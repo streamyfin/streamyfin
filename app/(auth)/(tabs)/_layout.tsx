@@ -25,7 +25,7 @@ import {
   useTVHomeBackHandler,
   useTVTabRootBackHandler,
 } from "@/hooks/useTVBackHandler";
-import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { tabSettingsAtom } from "@/utils/atoms/settings";
 import { eventBus } from "@/utils/eventBus";
 import {
   isTVTabGone,
@@ -252,7 +252,7 @@ function NativeTabsLayout() {
 
 // Only the two settings that build the tab set: a plugin refresh touching any
 // other setting must not knock the tab bar into a re-render.
-const watchlistsShownAtom = selectAtom(effectiveSettingsAtom, showsWatchlists);
+const watchlistsShownAtom = selectAtom(tabSettingsAtom, showsWatchlists);
 
 // Covered by components/TabsIndexGate.test.tsx and components/TabsIndexGate.perf-test.tsx.
 export default function TabLayout() {

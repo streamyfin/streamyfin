@@ -7,9 +7,11 @@ import { SETTINGS_KEY } from "@/utils/storedSettings";
 import {
   effectiveSettingsAtom,
   pluginSettingsAtom,
+  pluginSettingsServerAtom,
   recordDefaultsReset,
   type Settings,
   settingsAtom,
+  tabSettingsAtom,
   useSettings,
 } from "./settings";
 
@@ -63,6 +65,7 @@ const refreshWith = async (value: string) => {
 beforeEach(async () => {
   clearMmkv();
   store.set(pluginSettingsAtom, undefined);
+  store.set(pluginSettingsServerAtom, undefined);
   store.set(settingsAtom, null);
   await signIn(ALICE);
   await restart();
@@ -190,6 +193,52 @@ describe("the address the server gives", () => {
     await signIn(BOB);
     await update({ streamyStatsServerUrl: STATS });
     await refreshWith(PLUGIN_STATS);
+    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
+  });
+});
+
+// The plugin's settings outlive a switch of account until the next account's
+// arrive, so that a tab they turn on does not go and come back.
+describe("the address given by the server of the previous account", () => {
+  const CARL = { ServerId: "work", Id: "carl" };
+  const WORK_STATS = "https://stats.work.example";
+
+  test("waits for the answer of the next account's, its tab left in place", async () => {
+    await refreshWith(PLUGIN_STATS);
+    await signIn(CARL);
+    expect(inForce().streamyStatsServerUrl).toBe("");
+    expect(store.get(tabSettingsAtom).streamyStatsServerUrl).toBe(PLUGIN_STATS);
+
+    await refreshWith(WORK_STATS);
+    expect(inForce().streamyStatsServerUrl).toBe(WORK_STATS);
+    expect(store.get(tabSettingsAtom).streamyStatsServerUrl).toBe(WORK_STATS);
+  });
+
+  test("even when both servers give the same settings", async () => {
+    await refreshWith(PLUGIN_STATS);
+    await signIn(CARL);
+    await refreshWith(PLUGIN_STATS);
+    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
+  });
+
+  test("leaves the next account the one it typed", async () => {
+    await signIn(CARL);
+    await update({ streamyStatsServerUrl: STATS });
+    await signIn(ALICE);
+    await refreshWith(PLUGIN_STATS);
+    await signIn(CARL);
+    expect(inForce().streamyStatsServerUrl).toBe(STATS);
+  });
+
+  test("applies at once to another account of its own server", async () => {
+    await refreshWith(PLUGIN_STATS);
+    await signIn(BOB);
+    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
+  });
+
+  // Settings an earlier build stored do not say where they come from.
+  test("applies when nothing says which server gave it", async () => {
+    await pluginGives(true, PLUGIN_STATS);
     expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
   });
 });

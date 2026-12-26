@@ -67,6 +67,7 @@ import {
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
   PLUGIN_SETTINGS_KEY,
+  PLUGIN_SETTINGS_SERVER_KEY,
   readStoredSettings,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
@@ -1167,6 +1168,32 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
   loadPluginSettings(),
 );
 
+/** The Jellyfin server whose plugin gave them. Unknown for those an earlier build stored. */
+export const pluginSettingsServerAtom = atom<string | undefined>(
+  storage.getString(PLUGIN_SETTINGS_SERVER_KEY),
+);
+
+const resolveWith = (
+  stored: Partial<Settings> | null,
+  plugin: PluginLockableSettings | undefined,
+) =>
+  resolveEffectiveSettings(stored, plugin, defaultValues, normalizePluginValue);
+
+/**
+ * The settings that say which tabs show: `effectiveSettingsAtom`, with the
+ * addresses it holds back. No request goes to an address read from here.
+ */
+export const tabSettingsAtom = atom<Settings>((get) =>
+  resolveWith(get(settingsAtom), get(pluginSettingsAtom)),
+);
+
+/** True from an account's sign-in on another server to the answer of its plugin. */
+const pluginOfAnotherServerAtom = atom((get) => {
+  const from = get(pluginSettingsServerAtom);
+  const signedInTo = get(userAtom)?.ServerId;
+  return !!from && !!signedInTo && from !== signedInTo;
+});
+
 /**
  * User settings with the admin's plugin overrides applied — the same value
  * `useSettings().settings` returns, as an atom.
@@ -1174,15 +1201,17 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
  * Components that need a single setting should subscribe to this (or a
  * `selectAtom` of it) instead of calling `useSettings`, which also pulls in the
  * mutation helpers and a load effect.
+ *
+ * The plugin's settings outlive a switch of account until the next account's
+ * arrive. From another server, its Streamystats and Marlin addresses do not
+ * apply meanwhile: the account's token would go to a server that is not its own.
  */
-export const effectiveSettingsAtom = atom<Settings>((get) =>
-  resolveEffectiveSettings(
-    get(settingsAtom),
-    get(pluginSettingsAtom),
-    defaultValues,
-    normalizePluginValue,
-  ),
-);
+export const effectiveSettingsAtom = atom<Settings>((get) => {
+  const plugin = get(pluginSettingsAtom);
+  return plugin && get(pluginOfAnotherServerAtom)
+    ? resolveWith(get(settingsAtom), splitByOwner(plugin).device)
+    : get(tabSettingsAtom);
+});
 
 /**
  * How the app reads a value the plugin sends, for the settings rows: a free
@@ -1336,12 +1365,17 @@ export const useSettings = () => {
       if (!stillCurrent()) {
         return undefined;
       }
+      const server = jotaiStore.get(userAtom)?.ServerId ?? undefined;
+      if (server) storage.set(PLUGIN_SETTINGS_SERVER_KEY, server);
+      else storage.remove(PLUGIN_SETTINGS_SERVER_KEY);
+
       // This runs at launch and on every return to the foreground: an answer
       // equal to what is applied would render every useSettings() consumer
       // again for nothing.
       if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
         setPluginSettings(newPluginSettings);
       }
+      jotaiStore.set(pluginSettingsServerAtom, server);
 
       // Write against the atom's value at apply time, not the hook's render
       // snapshot: this runs while the user can be changing settings (the intro
