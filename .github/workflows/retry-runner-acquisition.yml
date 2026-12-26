@@ -8,7 +8,7 @@ name: 🔁 Retry runner acquisition
 # unacquired job never produced its input carries no information of its own.
 on:
   workflow_run:
-    workflows: ["🏗️ Build Apps"]
+    workflows: ["🏗️ Build Apps", "🧪 Native tests"]
     types: [completed]
 
 permissions:

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 
 /** Re-run a workflow attempt that failed only because no hosted runner was acquired.
  *
@@ -24,6 +25,9 @@ export const MISSING_INPUT_MESSAGES = new Set([
 ]);
 // Attempts 2..MAX_ATTEMPTS are automatic; GitHub allows far more re-runs per run.
 export const MAX_ATTEMPTS = 4;
+/** Tries of a call GitHub fails to answer, the first one included. */
+export const API_TRIES = 3;
+const API_PAUSE_MS = 10_000;
 
 type Run = {
   status?: string;
@@ -189,19 +193,37 @@ export const decideRetry = (
   };
 };
 
-const api = (path: string) =>
-  JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
+// What gh prints on stderr for a 5xx and for a connection that failed. Anything
+// else, a 4xx included, gets the same answer every time.
+const TRANSIENT_ERROR =
+  /\bHTTP 5\d\d\b|error connecting to|\b(Get|Post) "https?:|unexpected EOF|connection reset/;
 
-const attemptJobs = (
+const isTransient = (error: unknown) =>
+  TRANSIENT_ERROR.test(String((error as { stderr?: unknown }).stderr));
+
+const gh = (args: string[]) => execFileSync("gh", args, { encoding: "utf8" });
+
+const api = async (path: string) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      return JSON.parse(gh(["api", path]));
+    } catch (error) {
+      if (!isTransient(error) || tries === API_TRIES) throw error;
+      await delay(API_PAUSE_MS);
+    }
+  }
+};
+
+const attemptJobs = async (
   repository: string,
   runId: string,
   attempt: string,
-): Job[] => {
+): Promise<Job[]> => {
   const jobs: Job[] = [];
   for (let page = 1; page <= 10; page++) {
-    const records = api(
+    const { jobs: records }: { jobs: Job[] } = await api(
       `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100&page=${page}`,
-    ).jobs as Job[];
+    );
     jobs.push(...records);
     if (records.length < 100) return jobs;
   }
@@ -236,12 +258,32 @@ export const parseArgs = (args: string[]) => {
 export const supersededBy = (runAttempt: unknown, attempt: string) =>
   Number(runAttempt) > Number(attempt);
 
-export const main = () => {
+const rerunFailedJobs = async (
+  repository: string,
+  runId: string,
+  attempt: string,
+) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      gh(["run", "rerun", runId, "--failed", "--repo", repository]);
+      return;
+    } catch (error) {
+      // GitHub can answer 502 after it started the re-run, so the request is
+      // never sent again before the run is read again.
+      await delay(API_PAUSE_MS);
+      const run: Run = await api(`repos/${repository}/actions/runs/${runId}`);
+      if (supersededBy(run.run_attempt, attempt)) return;
+      if (!isTransient(error) || tries === API_TRIES) throw error;
+    }
+  }
+};
+
+export const main = async () => {
   const { runId, attempt, check } = parseArgs(process.argv.slice(2));
   const repository = process.env.GITHUB_REPOSITORY;
   if (!repository) throw new Error("GITHUB_REPOSITORY is not set");
 
-  const run: Run = api(`repos/${repository}/actions/runs/${runId}`);
+  const run: Run = await api(`repos/${repository}/actions/runs/${runId}`);
   if (String(run.run_attempt) !== attempt) {
     // A newer attempt already exists (for example a manual re-run); it owns its result.
     console.log(
@@ -250,12 +292,12 @@ export const main = () => {
     if (check) writeRetryOutput(supersededBy(run.run_attempt, attempt));
     return;
   }
-  const jobs = attemptJobs(repository, runId, attempt);
+  const jobs = await attemptJobs(repository, runId, attempt);
 
   // The dependency graph comes from the workflow file at the run's own commit:
   // data, not code, so the triggering ref cannot influence execution.
   const workflowPath = run.path ?? ".github/workflows/build-apps.yml";
-  const workflowFile = api(
+  const workflowFile = await api(
     `repos/${repository}/contents/${workflowPath}?ref=${run.head_sha}`,
   );
   const workflowYaml = Buffer.from(workflowFile.content, "base64").toString(
@@ -268,7 +310,9 @@ export const main = () => {
   for (const job of unsuccessful) {
     annotations.set(
       job.id,
-      api(`repos/${repository}/check-runs/${job.id}/annotations?per_page=100`),
+      await api(
+        `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`,
+      ),
     );
   }
 
@@ -284,13 +328,7 @@ export const main = () => {
     return;
   }
   if (decision.retry) {
-    execFileSync(
-      "gh",
-      ["run", "rerun", runId, "--failed", "--repo", repository],
-      {
-        stdio: "inherit",
-      },
-    );
+    await rerunFailedJobs(repository, runId, attempt);
     console.log(
       `Re-ran failed jobs of run ${runId} as attempt ${Number(attempt) + 1}`,
     );

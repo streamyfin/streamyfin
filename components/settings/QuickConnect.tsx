@@ -22,7 +22,6 @@ import {
   Platform,
   Pressable,
   View,
-  type ViewProps,
 } from "react-native";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -34,11 +33,8 @@ import { isQuickConnectEnabled } from "@/utils/seerrQuickConnect";
 import { Button } from "../Button";
 import { Text } from "../common/Text";
 import { PinInput } from "../inputs/PinInput";
-import { ListGroup } from "../list/ListGroup";
-import { ListItem } from "../list/ListItem";
 import { PlatformDropdown } from "../PlatformDropdown";
-
-interface Props extends ViewProps {}
+import { ActionRow } from "./rows/ActionRow";
 
 /** Jellyfin's Quick Connect codes are six digits. */
 const CODE_LENGTH = 6;
@@ -51,7 +47,8 @@ const SHEET_SNAP_POINT_WITH_USER_PICKER = "50%";
 // Stable reference so a pending users query does not churn the menu's groups.
 const EMPTY_USERS: UserDto[] = [];
 
-export const QuickConnect: React.FC<Props> = ({ ...props }) => {
+/** A row of the account that opens the sheet where a phone authorizes a code. */
+export const QuickConnect: React.FC = () => {
   const isTv = Platform.isTV;
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
@@ -296,14 +293,13 @@ export const QuickConnect: React.FC<Props> = ({ ...props }) => {
   if (isTv) return null;
 
   return (
-    <View {...props}>
-      <ListGroup title={t("home.settings.quick_connect.quick_connect_title")}>
-        <ListItem
-          onPress={openSheet}
-          title={t("home.settings.quick_connect.authorize_button")}
-          textColor='blue'
-        />
-      </ListGroup>
+    <>
+      <ActionRow
+        id='quick-connect'
+        title={t("home.settings.quick_connect.authorize_button")}
+        description={t("home.settings.quick_connect.quick_connect_title")}
+        onPress={openSheet}
+      />
 
       <BottomSheetModal
         ref={bottomSheetModalRef}
@@ -398,6 +394,6 @@ export const QuickConnect: React.FC<Props> = ({ ...props }) => {
           </DismissKeyboardArea>
         </BottomSheetView>
       </BottomSheetModal>
-    </View>
+    </>
   );
 };

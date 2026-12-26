@@ -98,6 +98,7 @@
           "title": "Gesture controls",
           "description": null,
           "settings": [
+            "enablePlayerGestures",
             "enableHorizontalSwipeSkip",
             "enableLeftSideBrightnessSwipe",
             "enableRightSideVolumeSwipe",
@@ -1410,8 +1411,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "switch"
@@ -1863,7 +1864,11 @@
       "step": null,
       "unit": null,
       "dependsOn": {
-        "enabledWhen": null,
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
         "visibleWhen": {
           "kind": "player",
           "is": "native"
@@ -1905,7 +1910,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -1942,7 +1954,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -1979,7 +1998,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -2017,12 +2043,53 @@
       "step": null,
       "unit": null,
       "dependsOn": {
-        "enabledWhen": null,
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
         "visibleWhen": {
           "kind": "player",
           "is": "native"
         }
       },
+      "internal": null,
+      "scope": "deviceType"
+    },
+    {
+      "key": "enablePlayerGestures",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Player gestures",
+      "description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
+      "page": "gestures",
+      "group": "gestures",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "A TV has no touch screen",
+        "androidtv": "A TV has no touch screen"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
       "internal": null,
       "scope": "deviceType"
     },
@@ -2059,7 +2126,14 @@
       "bounds": null,
       "step": null,
       "unit": null,
-      "dependsOn": null,
+      "dependsOn": {
+        "enabledWhen": {
+          "kind": "setting",
+          "key": "enablePlayerGestures",
+          "equals": true
+        },
+        "visibleWhen": null
+      },
       "internal": null,
       "scope": "deviceType"
     },
@@ -3117,7 +3191,7 @@
       "notDeclaredReason": null,
       "secret": false,
       "onlyLocked": null,
-      "title": "Native player (experimental)",
+      "title": "Native player",
       "description": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
       "page": "video-player",
       "group": "player",
@@ -3848,8 +3922,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",
@@ -3890,8 +3964,8 @@
       "platforms": {
         "ios": true,
         "android": true,
-        "tvos": true,
-        "androidtv": true
+        "tvos": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies",
+        "androidtv": "No sign-in to Seerr in the TV settings yet; what the plugin sets applies"
       },
       "control": {
         "kind": "text",
@@ -4964,7 +5038,10 @@
           "key": "subtitleBackground",
           "equals": true
         },
-        "visibleWhen": null
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
       },
       "internal": null,
       "scope": "deviceType"

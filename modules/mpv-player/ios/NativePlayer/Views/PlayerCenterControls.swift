@@ -126,10 +126,12 @@ struct PlayerCenterControls: View {
 				Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
 					.font(.system(size: m.playIconSize, weight: .bold))
 					.foregroundStyle(.white)
+					// On the icon: at opacity 0 the button would take no tap, and a loading video could not be paused.
+					.opacity(viewModel.isBuffering ? 0 : 1)
 					.frame(width: m.playButton, height: m.playButton)
 					.contentShape(Rectangle())
 			}
-			.opacity(viewModel.isBuffering ? 0 : 1)
+			.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
 
 			if hasChapters {
 				controlButton(systemName: "forward.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {

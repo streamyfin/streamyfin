@@ -8,10 +8,12 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom } from "@/utils/atoms/api";
 import {
   defaultValues,
+  type PluginLockableSettings,
   pluginSettingsAtom,
   type Settings,
   settingsAtom,
 } from "@/utils/atoms/settings";
+import { ORIGINAL_LANGUAGE } from "@/utils/jellyfin/serverVersion";
 import { useMediaPreferences } from "./useMediaPreferences";
 
 jest.mock(
@@ -66,16 +68,20 @@ type Page = Awaited<ReturnType<typeof open>>;
 // Changes a setting, and waits for its write to reach the server.
 const change = async (page: Page, update: Partial<Settings>) => {
   const writes = answer.length;
-  await act(async () => page.result.current.updateMediaSettings(update));
+  await act(async () => {
+    void page.result.current.updateMediaSettings(update);
+  });
   await waitFor(() => expect(answer).toHaveLength(writes + 1));
 };
 // Opening the page reads the profile again: waits for that read to land.
-const reopen = async () => {
-  const page = await open();
-  await waitFor(() => {
+const landed = (page: Page) =>
+  waitFor(() => {
     expect(client.isFetching()).toBe(0);
     expect(page.result.current.user).toBe(client.getQueryData(["authUser"]));
   });
+const reopen = async () => {
+  const page = await open();
+  await landed(page);
   return page;
 };
 const shown = () => {
@@ -110,8 +116,10 @@ beforeEach(() => {
   mock.onPost(/\/Configuration/).reply(
     ({ data }) =>
       new Promise((resolve) => {
+        const writer = userId;
         answer.push((status) => {
-          if (status < 300) profile = JSON.parse(data);
+          // `profile` is the current user's: another one's write is not in it.
+          if (status < 300 && writer === userId) profile = JSON.parse(data);
           resolve([status]);
         });
       }),
@@ -125,15 +133,147 @@ afterEach(async () => {
   });
 });
 
+// The TV's page of choices keeps the writer its row had when it opened.
+describe("a writer kept from an earlier render", () => {
+  const FRENCH = { ThreeLetterISOLanguageName: "fra" };
+  beforeEach(() => {
+    profile = {
+      AudioLanguagePreference: ORIGINAL_LANGUAGE,
+      PlayDefaultAudioTrack: false,
+    };
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "12.4.0" });
+    mock.onGet(/\/Localization\/Cultures$/).reply(200, [FRENCH]);
+  });
+
+  it("goes by the language as it is at the write", async () => {
+    const page = await open();
+    const kept = page.result.current.updateMediaSettings;
+    expect(store.get(settingsAtom)?.defaultAudioLanguage).toEqual({
+      ThreeLetterISOLanguageName: ORIGINAL_LANGUAGE,
+    });
+    await act(async () =>
+      store.set(settingsAtom, (now) => ({
+        ...(now as Settings),
+        defaultAudioLanguage: FRENCH,
+      })),
+    );
+
+    await act(async () => {
+      void kept({ defaultAudioLanguage: null });
+    });
+    await waitFor(() => expect(answer).toHaveLength(1));
+    // Only leaving the original language turns the default track back on.
+    expect(sent()[0].PlayDefaultAudioTrack).toBe(false);
+    expect(store.get(settingsAtom)?.playDefaultAudioTrack).toBe(false);
+  });
+
+  it("goes by the locks as they are at the write", async () => {
+    const page = await open();
+    const kept = page.result.current.updateMediaSettings;
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        playDefaultAudioTrack: { locked: true, value: false },
+      } as PluginLockableSettings),
+    );
+
+    let accepted: boolean | undefined;
+    await act(async () => {
+      void kept({ defaultAudioLanguage: null }).then((done) => {
+        accepted = done;
+      });
+    });
+    expect(accepted).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+});
+
+it("stops waiting for the languages once the server refused them", async () => {
+  mock.onGet(/\/Localization\/Cultures$/).reply(500);
+  const page = await renderHook(() => useMediaPreferences(), { wrapper });
+  await waitFor(() =>
+    expect(page.result.current.areCulturesPending).toBe(false),
+  );
+  expect(page.result.current.isReady).toBe(false);
+  await page.unmount();
+});
+
 describe("a setting of the Jellyfin profile", () => {
+  it("takes what the profile became since it was last read", async () => {
+    const first = await open();
+    await first.unmount();
+    profile = { ...profile, RememberSubtitleSelections: false };
+
+    const second = await reopen();
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await second.unmount();
+  });
+
+  // The read asked for by the screen that opens leaves before the change.
+  it.each([
+    ["before the write is answered", "read first", 204],
+    ["after the write is answered", "write first", 204],
+    ["after the write is refused", "write first", 500],
+  ])("keeps a change when an older read lands %s", async (_, order, status) => {
+    const first = await open();
+    await first.unmount();
+    profile = { ...profile, RememberAudioSelections: false };
+    let land = () => {};
+    landing = new Promise((resolve) => {
+      land = resolve;
+    });
+    const page = await open();
+    await change(page, { rememberSubtitleSelections: false });
+
+    const steps = [async () => land(), async () => answer[0](status)];
+    for (const step of order === "read first" ? steps : steps.reverse()) {
+      await act(step);
+      expect(shown().RememberSubtitleSelections).toBe(false);
+    }
+    await landed(page);
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await page.unmount();
+  });
+
+  it("takes nothing from a read that failed", async () => {
+    const first = await open();
+    await first.unmount();
+    mock.onGet(/\/Users\/Me$/).reply(500);
+    const page = await open();
+    await act(async () =>
+      store.set(settingsAtom, (now) => ({
+        ...(now as Settings),
+        rememberSubtitleSelections: false,
+      })),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    await page.unmount();
+  });
+
+  // On the TV the settings screen stays mounted under the page it opened.
+  it("keeps a change made on a page over another screen that read the profile", async () => {
+    const root = await open();
+    const page = await reopen();
+    await change(page, { rememberSubtitleSelections: false });
+    expect(shown().RememberSubtitleSelections).toBe(false);
+
+    await act(async () => answer[0](200));
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+      expect(root.result.current.user).toBe(client.getQueryData(["authUser"]));
+    });
+    expect(shown().RememberSubtitleSelections).toBe(false);
+    expect(sent()).toHaveLength(1);
+  });
+
   // The search of the settings mounts the writer again on nearly every query.
   it("keeps the change made just before its screen closed, once opened again", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
     await waitFor(() => expect(answer).toHaveLength(1));
     await act(async () => answer[0](204));
@@ -142,11 +282,11 @@ describe("a setting of the Jellyfin profile", () => {
     expect(store.get(settingsAtom)?.rememberSubtitleSelections).toBe(false);
 
     // The server replaces the whole profile: the next write must carry it too.
-    await act(async () =>
-      second.result.current.updateMediaSettings({
+    await act(async () => {
+      void second.result.current.updateMediaSettings({
         rememberAudioSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toMatchObject({
       RememberSubtitleSelections: false,
@@ -157,11 +297,11 @@ describe("a setting of the Jellyfin profile", () => {
 
   it("keeps it with the write still on its way", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
 
     const second = await open();
@@ -171,11 +311,11 @@ describe("a setting of the Jellyfin profile", () => {
 
   it("goes back to the server's once the server refused it", async () => {
     const first = await open();
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() => expect(answer).toHaveLength(1));
     await act(async () => answer[0](500));
     await first.unmount();
@@ -183,6 +323,30 @@ describe("a setting of the Jellyfin profile", () => {
     const second = await open();
     expect(store.get(settingsAtom)?.rememberSubtitleSelections).toBe(true);
     await second.unmount();
+  });
+
+  // Clearing it turns the default track on, unless the same write says otherwise:
+  // a reset to a server's default that keeps it off.
+  it.each([
+    [{ defaultAudioLanguage: null }, true],
+    [{ defaultAudioLanguage: null, playDefaultAudioTrack: false }, false],
+  ])("clears the original language with %j", async (update, playsDefault) => {
+    profile = {
+      AudioLanguagePreference: "OriginalLanguage",
+      PlayDefaultAudioTrack: false,
+    };
+    mock.onGet(/\/System\/Info\/Public$/).reply(200, { Version: "12.4.0" });
+    const page = await open();
+    await act(async () => {
+      void page.result.current.updateMediaSettings(update);
+    });
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toEqual({
+      AudioLanguagePreference: "",
+      PlayDefaultAudioTrack: playsDefault,
+    });
+    await page.unmount();
   });
 
   it("sends a change still on its way along with the next one, after a read of the old profile", async () => {
@@ -308,16 +472,16 @@ describe("a setting of the Jellyfin profile", () => {
       land = resolve;
     });
     const page = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+      });
+    });
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberAudioSelections: false,
-      }),
-    );
+      });
+    });
     await act(async () => land());
     await waitFor(() => expect(answer).toHaveLength(2));
     await waitFor(() => expect(page.result.current.isReady).toBe(true));
@@ -339,11 +503,11 @@ describe("a setting of the Jellyfin profile", () => {
       land = resolve;
     });
     const first = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      first.result.current.updateMediaSettings({
+    await act(async () => {
+      void first.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await first.unmount();
 
     client.clear();
@@ -364,11 +528,11 @@ describe("a setting of the Jellyfin profile", () => {
   it("sends nothing when the profile cannot be read", async () => {
     mock.onGet(/\/Users\/Me$/).reply(500);
     const page = await renderHook(() => useMediaPreferences(), { wrapper });
-    await act(async () =>
-      page.result.current.updateMediaSettings({
+    await act(async () => {
+      void page.result.current.updateMediaSettings({
         rememberSubtitleSelections: false,
-      }),
-    );
+      });
+    });
     await waitFor(() =>
       expect(client.getQueryState(["authUser"])).toMatchObject({
         status: "error",
@@ -401,7 +565,7 @@ describe("a setting of the Jellyfin profile", () => {
     await other.unmount();
 
     await act(async () => answer[0](204));
-    const again = await open();
+    const again = await reopen();
     expect(shown()).toEqual({
       RememberSubtitleSelections: true,
       RememberAudioSelections: false,

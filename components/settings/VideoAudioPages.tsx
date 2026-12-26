@@ -9,6 +9,7 @@ import { useAutoBitrateMeasure } from "@/hooks/useAutoBitrateMeasure";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { lastMeasureLabel } from "@/utils/autoBitrateLabels";
 import { CastReceiverSettings } from "./CastReceiverSettings";
+import { useIsOwnScreen } from "./foundRows";
 import { RemotePlaybackQualitySettings } from "./RemotePlaybackQualitySettings";
 import { ActionRow } from "./rows/ActionRow";
 import { InfoRow } from "./rows/InfoRow";
@@ -76,7 +77,7 @@ export const QualitySettingsPage = () => {
 
 export const AudioSubtitlesSettingsPage = () => {
   // The OpenSubtitles key is typed here: leaving the page puts the keyboard away.
-  useDismissKeyboardOnLeave();
+  useDismissKeyboardOnLeave(useIsOwnScreen());
   const { t } = useTranslation();
   const sources = useMemo(
     () => ({

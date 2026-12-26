@@ -61,6 +61,22 @@ const contextOf = (
   normalize: readPluginValue,
 });
 
+/** What a row reads, as the store holds it now: for a write, which comes after the render. */
+export const rowContextNow = (
+  store: ReturnType<typeof useStore>,
+  {
+    syncPlay,
+    serverVersion,
+  }: Pick<SettingRowEnv, "syncPlay" | "serverVersion">,
+): RowContext =>
+  contextOf(
+    store.get(effectiveSettingsAtom),
+    store.get(settingsAtom),
+    store.get(pluginSettingsAtom),
+    syncPlay,
+    serverVersion,
+  );
+
 /** The six settings that mirror the Jellyfin profile go to the server with it. */
 const writesToProfile = (key: SettingKey): boolean => {
   const entry = SETTINGS_REGISTRY[key];
@@ -110,16 +126,7 @@ export const useSettingRow = <K extends SettingKey>(
     // set of an earlier one, and a lock may have landed since, or the page
     // may have changed.
     const page = latestEnv.current;
-    const now = resolveRow(
-      key,
-      contextOf(
-        store.get(effectiveSettingsAtom),
-        store.get(settingsAtom),
-        store.get(pluginSettingsAtom),
-        page.syncPlay,
-        page.serverVersion,
-      ),
-    );
+    const now = resolveRow(key, rowContextNow(store, page));
     if (!now.canOpen || page.loading?.has(key)) return;
     const update = { [key]: value } as Partial<Settings>;
     if (writesToProfile(key)) page.updateMediaSettings(update);
