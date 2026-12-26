@@ -328,6 +328,37 @@ describe("the address given to the previous account", () => {
     });
   });
 
+  // The other way round: the foreground's fails while the sign-in's is still
+  // on its way. Only the last one to fail says there is no answer.
+  test("is not dropped by a failure while another answer is on its way", async () => {
+    await refreshWith(PLUGIN_STATS);
+    const { result: tab } = await renderHook(() => useWatchlistsShown());
+    const { result } = await renderHook(() => useSettings());
+    await signIn(CARL);
+    const ask = () => {
+      const { promise, reject } = Promise.withResolvers<undefined>();
+      store.set(apiAtom, {
+        getStreamyfinPluginSettings: () => promise,
+      } as never);
+      const asked = result.current.refreshStreamyfinPluginSettings();
+      return () =>
+        act(async () => {
+          reject(new AxiosError("Network Error", "ERR_NETWORK"));
+          await asked;
+        });
+    };
+    const failSignIn = ask();
+    const failForeground = ask();
+
+    await failForeground();
+    expect(store.get(pluginSettlingAtom)).toBe(true);
+    expect(tab.current).toBe(true);
+
+    await failSignIn();
+    expect(store.get(pluginSettlingAtom)).toBe(false);
+    expect(tab.current).toBe(false);
+  });
+
   // The Watchlists tab going and coming back takes the app down on Apple TV.
   const typed = async () => {
     await refreshWith(undefined);

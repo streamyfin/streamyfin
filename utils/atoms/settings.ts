@@ -1278,6 +1278,9 @@ export const recordDefaultsReset = (
     account,
   );
 
+/** The requests for the plugin's settings still on their way, whoever asked. */
+const pluginRequests = new Set<{ readonly token: string }>();
+
 export const useSettings = () => {
   const jotaiStore = useStore();
   const [_settings, setSettings] = useAtom(settingsAtom);
@@ -1334,6 +1337,8 @@ export const useSettings = () => {
       else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
       jotaiStore.set(pluginSettingsAccountAtom, account);
     };
+    const request = { token: api.accessToken };
+    pluginRequests.add(request);
     let newPluginSettings: PluginLockableSettings | undefined;
     try {
       newPluginSettings = await fetchPluginSettings(api);
@@ -1353,12 +1358,17 @@ export const useSettings = () => {
         logAndCaptureError("Refreshing plugin settings failed", error);
       }
       // Except when it was given to another account, and kept only until this
-      // answer.
-      if (jotaiStore.get(pluginSettlingAtom) && stillCurrent()) {
+      // answer. Another request of the same session can still bring it.
+      const stillAsked = [...pluginRequests].some(
+        (other) => other !== request && other.token === request.token,
+      );
+      if (!stillAsked && jotaiStore.get(pluginSettlingAtom) && stillCurrent()) {
         setPluginSettings(undefined);
         recordAccount();
       }
       return undefined;
+    } finally {
+      pluginRequests.delete(request);
     }
     if (!stillCurrent()) {
       return undefined;
