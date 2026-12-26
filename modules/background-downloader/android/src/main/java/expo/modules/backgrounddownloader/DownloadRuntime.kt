@@ -109,7 +109,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
   fun onJobStopped(job: ServiceKeeper.Service, lostNetwork: Boolean): Boolean {
     val isNeeded = keeper.onStopped(job, lostNetwork)
     // Not here: the main thread would wait for a queue that is being written to disk.
-    if (isNeeded) threads.execute { queue.interrupt() }
+    if (isNeeded) threads.execute { queue.interrupt(lostNetwork) }
     return isNeeded
   }
 
@@ -132,6 +132,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
   override fun nextTaskId() = taskIds.incrementAndGet()
 
   override fun onStatus(status: QueueStatus) = keeper.onQueue(status)
+
+  override fun mayGoOn(status: QueueStatus) = keeper.mayGoOn(status)
 
   private fun newTransfer(request: TransferRequest, onProgress: (Long, Long) -> Unit): Transfer =
     FileTransfer(client, request, onProgress)

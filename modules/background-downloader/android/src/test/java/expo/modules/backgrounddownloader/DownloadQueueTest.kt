@@ -61,6 +61,7 @@ private class FakeHost : QueueHost {
     this.status = status
     return keeper?.onQueue(status) ?: allows
   }
+  override fun mayGoOn(status: QueueStatus) = keeper?.mayGoOn(status) ?: allows
 }
 
 private class FakeListener : QueueListener {
@@ -745,6 +746,48 @@ class DownloadQueueTest {
 
     queue.interrupt()
     assertFalse(transfers.single().stopped)
+  }
+
+  @Test
+  fun `an interruption still cuts when the app does not come back`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+  }
+
+  @Test
+  fun `nor does an app that stayed in front keep a transfer the system stops`() {
+    keeper.onAppOpened()
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+
+    queue.interrupt()
+    assertTrue(transfers.single().stopped)
+    assertEquals(1, jobsAskedFor)
+  }
+
+  @Test
+  fun `a lost network cuts even with the app in front and another network there`() {
+    keeper.onAppOpened()
+    val queue = openInJob()
+    keeper.onNetworkGained()
+    assertTrue(keeper.onStopped(job, lostNetwork = true))
+
+    queue.interrupt(lostNetwork = true)
+    assertTrue(transfers.single().stopped)
+  }
+
+  @Test
+  fun `a lost network cuts even when the app is back first`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job, lostNetwork = true))
+    keeper.onAppOpened()
+    queue.advance()
+
+    queue.interrupt(lostNetwork = true)
+    assertTrue(transfers.single().stopped)
   }
 
   // After the process died.

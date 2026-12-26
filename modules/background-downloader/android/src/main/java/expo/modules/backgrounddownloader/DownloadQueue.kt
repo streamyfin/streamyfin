@@ -36,6 +36,9 @@ internal interface QueueHost {
    * let the app work now: nothing is then started, until the next [DownloadQueue.advance].
    */
   fun onStatus(status: QueueStatus): Boolean
+
+  /** Whether what runs may go on after all, asked as [DownloadQueue.interrupt] would stop it. */
+  fun mayGoOn(status: QueueStatus): Boolean
 }
 
 internal data class QueueStatus(
@@ -250,9 +253,15 @@ internal class DownloadQueue(
   /**
    * The system takes back the time it gave. What runs stops, to go on from there once [host] lets
    * it. A transfer that was cancelled or paused is already on its way out, for its own reason.
+   *
+   * This comes from a thread of its own, so the app can be back first: the transfer then goes on.
+   *
+   * @param lostNetwork whether that is why. The transfer is then stopped in any case: it would stay
+   * on the network that is gone.
    */
-  fun interrupt() = synchronized(lock) {
-    if (downloads.any { it.state == QueueState.RUNNING }) stopRunning(Stop.INTERRUPTED)
+  fun interrupt(lostNetwork: Boolean = false): Unit = synchronized(lock) {
+    if (downloads.none { it.state == QueueState.RUNNING }) return
+    if (lostNetwork || !host.mayGoOn(status())) stopRunning(Stop.INTERRUPTED)
   }
 
   // Everything below assumes the lock is held.
