@@ -326,7 +326,7 @@ export const TVPINEntryModal: React.FC<TVPINEntryModalProps> = ({
             </View>
 
             {/* Forgot PIN */}
-            {(asStep || onForgotPIN) && (
+            {onForgotPIN && (
               <View style={styles.forgotContainer}>
                 <ForgotPINLink
                   onPress={handleForgotPIN}

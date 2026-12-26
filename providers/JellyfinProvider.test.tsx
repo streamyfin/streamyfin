@@ -1112,6 +1112,38 @@ describe("JellyfinProvider saved account removal", () => {
     },
   );
 
+  // Its Seerr password goes first. The other way round, a keychain refusing
+  // that one left an account on the list with no token, its session ended.
+  it.each([
+    ["Seerr password", (key: string) => /seerr/i.test(key)],
+    ["token", (key: string) => key === credentialKey(SERVER, USER.Id)],
+  ])(
+    "keeps an account signing in when the keychain will not delete its %s",
+    async (_what, refused) => {
+      await saveAccount();
+      const remove = SecureStore.deleteItemAsync;
+      jest
+        .spyOn(SecureStore, "deleteItemAsync")
+        .mockImplementation((key, options) =>
+          refused(key)
+            ? Promise.reject(new Error("User interaction is not allowed"))
+            : remove(key, options),
+        );
+      const provider = await renderProvider();
+
+      await act(() =>
+        expect(provider.removeSavedCredential(SERVER, USER.Id)).rejects.toThrow(
+          "User interaction is not allowed",
+        ),
+      );
+      await act(() => sessionEndsSettled(SERVER));
+
+      expect((await getAccountCredential(SERVER, USER.Id))?.token).toBe(TOKEN);
+      expect(getPreviousServers()[0]?.accounts).toHaveLength(1);
+      expect(sessionEnds()).toHaveLength(0);
+    },
+  );
+
   it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
     await saveAccount();
     await saveOtherAccount();

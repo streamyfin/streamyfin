@@ -417,7 +417,8 @@ Select and directional navigation throughout the page.
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
 it instead. The page waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row. Android TV also waits
-`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
+`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen. The row
+stays reachable, greyed, once "Forgot PIN?" has left nobody to switch to.
 
 ---
 

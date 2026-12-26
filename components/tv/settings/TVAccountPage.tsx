@@ -1,7 +1,7 @@
 /** The TV's account page: who is signed in where, the other accounts, the lock and the way out. */
 import { useIsFocused } from "expo-router";
 import { useAtomValue } from "jotai";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -17,7 +17,6 @@ import { tvUserSwitchModalAtom } from "@/utils/atoms/tvUserSwitchModal";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import {
   getPreviousServers,
-  type SavedServer,
   type SavedServerAccount,
 } from "@/utils/secureCredentials";
 import type { TVRowPlacement } from "./rows/settingRowProps";
@@ -51,12 +50,15 @@ const UserInfo = ({ about, preferred }: TVRowPlacement) => {
   );
 };
 
-/** The current server as saved on this TV, when another account can be picked on it. */
-const useSwitchableServer = (
-  userId: string | null | undefined,
-): SavedServer | null => {
+/**
+ * The current server as saved on this TV, when another account can be picked on
+ * it. The picker can forget one, as a refused sign-in does, and be closed before
+ * it is gone: `readAgain` then.
+ */
+const useSwitchableServer = (userId: string | null | undefined) => {
   const address = useAtomValue(apiAtom)?.basePath;
-  return useMemo(() => {
+  const [version, setVersion] = useState(0);
+  const server = useMemo(() => {
     if (!address || !userId) return null;
     const server = getPreviousServers().find(
       (saved) => saved.address === address,
@@ -64,15 +66,17 @@ const useSwitchableServer = (
     return server?.accounts.some((account) => account.userId !== userId)
       ? server
       : null;
-  }, [address, userId]);
+  }, [address, userId, version]);
+  return { server, readAgain: () => setVersion((read) => read + 1) };
 };
 
 const SwitchUser = ({ about, preferred }: TVRowPlacement) => {
   const { t } = useTranslation();
-  const { loginWithSavedCredential, loginWithPassword } = useJellyfin();
+  const { loginWithSavedCredential, loginWithPassword, removeSavedCredential } =
+    useJellyfin();
   const { showUserSwitchModal } = useTVUserSwitchModal();
   const userId = useAtomValue(userAtom)?.Id;
-  const server = useSwitchableServer(userId);
+  const { server, readAgain } = useSwitchableServer(userId);
   const switchOpen = useSwitchOpen();
   const isFocused = useIsFocused();
   const rowRef = useRef<ViewInstance>(null);
@@ -104,6 +108,7 @@ const SwitchUser = ({ about, preferred }: TVRowPlacement) => {
     try {
       await loginWithSavedCredential(address, account.userId);
     } catch (error) {
+      readAgain();
       const expired = t("server.session_expired");
       const message = error instanceof Error ? error.message : expired;
       if (message.includes(expired)) {
@@ -143,6 +148,10 @@ const SwitchUser = ({ about, preferred }: TVRowPlacement) => {
           // of the wait: they already confirmed the switch.
           onPasswordSubmit: (username, password) =>
             loginWithPassword(server.address, username, password),
+          onAccountRemove: async (account) => {
+            await removeSavedCredential(server.address, account.userId);
+            readAgain();
+          },
         });
       }}
     />

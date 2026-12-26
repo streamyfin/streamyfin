@@ -101,6 +101,7 @@ const openSheet = async (securityType: AccountSecurityType = "none") => {
       "user-1",
       {
         onPasswordSubmit,
+        onAccountRemove: jest.fn(),
         onAccountSelect: (picked) => {
           mockCalls.push(`select ${picked.username}`);
         },
