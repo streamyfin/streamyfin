@@ -717,8 +717,11 @@ export const TVSeerrPage: React.FC = () => {
                 </TVButton>
               )}
 
+              {/* On Android TV the row mounts again once the sheet closes, so
+                  its first button takes the focus rather than this one. */}
               {canReport && details?.mediaInfo?.id !== undefined && (
                 <TVReportIssueButton
+                  hasTVPreferredFocus={!hasJellyfinMedia && !offersRequest}
                   report={{
                     title: mediaTitle,
                     mediaId: details.mediaInfo.id,

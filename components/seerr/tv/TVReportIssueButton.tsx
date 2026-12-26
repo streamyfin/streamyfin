@@ -15,14 +15,19 @@ import { scaleSize } from "@/utils/scaleSize";
 export const TVReportIssueButton = ({
   report,
   disabled,
+  hasTVPreferredFocus,
 }: {
   report: Omit<NonNullable<TVIssueModalState>, "seerrServerUrl">;
   disabled?: boolean;
+  hasTVPreferredFocus?: boolean;
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const { showIssueModal } = useTVIssueModal();
-  const opener = useTVModalOpener({ onPress: () => showIssueModal(report) });
+  const opener = useTVModalOpener({
+    onPress: () => showIssueModal(report),
+    hasTVPreferredFocus,
+  });
 
   return (
     <TVButton

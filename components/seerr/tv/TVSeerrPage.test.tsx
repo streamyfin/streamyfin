@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
 import { CanceledError } from "axios";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type React from "react";
@@ -93,17 +99,24 @@ jest.mock("@/components/tv", () => ({
     children,
     onPress,
     disabled,
+    hasTVPreferredFocus,
   }: {
     children: React.ReactNode;
     onPress: () => void;
     disabled?: boolean;
+    hasTVPreferredFocus?: boolean;
   }) => {
     jest.requireActual("react").useEffect(() => {
       mockButtonMounts++;
     }, []);
     const { Pressable: MockPressable } = jest.requireActual("react-native");
     return (
-      <MockPressable onPress={onPress} disabled={disabled}>
+      <MockPressable
+        role='button'
+        aria-label={hasTVPreferredFocus ? "preferred" : undefined}
+        onPress={onPress}
+        disabled={disabled}
+      >
         {children}
       </MockPressable>
     );
@@ -463,6 +476,27 @@ describe("reporting an issue from the TV's Seerr page", () => {
       mediaId: 44,
       seasons: [{ seasonNumber: 2, episodeCount: 18 }],
     });
+  });
+
+  // Android TV focuses nothing on its own once the sheet closes, and the row
+  // mounts again then: one of its buttons has to ask for the focus.
+  test.each([
+    ["alone in the row, takes the focus", undefined, true],
+    ["beside Play, leaves it the focus", "jf-1", false],
+  ])("the report button, %s", async (_name, jellyfinMediaId, takesFocus) => {
+    mockPermissions = Permission.CREATE_ISSUES;
+    mockOffer = { ...mockOffer, offersRequest: false };
+    mockSeerrApi.tvDetails.mockResolvedValue({
+      ...HELD,
+      mediaInfo: { ...HELD.mediaInfo, jellyfinMediaId },
+    });
+    await renderPage(createStore());
+    await flush();
+
+    const preferred = screen.getByRole("button", { name: "preferred" });
+    expect(
+      within(preferred).queryByText("seerr.report_issue_button") !== null,
+    ).toBe(takesFocus);
   });
 
   test("has no report button without the right to report", async () => {
