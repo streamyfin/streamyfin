@@ -364,6 +364,23 @@ describe("the address given to the previous account", () => {
     },
   );
 
+  // What the newer answer brought went with the switch: the older one is all
+  // there is.
+  test("is replaced by an answer older than one the switch away dropped", async () => {
+    await signIn(ALICE);
+    const slow = await ask("alice");
+    await (await ask("alice"))(NEWER);
+    await signIn(CARL);
+    await (await ask("carl"))(null);
+    await signIn(ALICE);
+    await (await ask("alice"))(null);
+    expect(store.get(pluginSettlingAtom)).toBe(true);
+
+    await slow(OLDER);
+    expect(store.get(pluginSettlingAtom)).toBe(false);
+    expect(inForce().streamyStatsServerUrl).toBe(OLDER);
+  });
+
   test("is replaced by an answer older than the one of an account left since", async () => {
     const alice = await ask("alice");
     await signIn(CARL);

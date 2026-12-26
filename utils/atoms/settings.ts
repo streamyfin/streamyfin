@@ -1386,9 +1386,15 @@ export const useSettings = () => {
     if (!stillCurrent()) {
       return undefined;
     }
-    // A later request of this session has been answered already.
+    // A later request of this session has been answered already, and its answer
+    // still applies: a switch of account and back can have dropped it.
     const { applied: last } = pluginRequests;
-    if (last && last.token === request.token && last.turn > request.turn) {
+    if (
+      last &&
+      last.token === request.token &&
+      last.turn > request.turn &&
+      !jotaiStore.get(pluginSettlingAtom)
+    ) {
       return jotaiStore.get(pluginSettingsAtom);
     }
     pluginRequests.applied = request;
