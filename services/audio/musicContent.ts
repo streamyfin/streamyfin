@@ -75,6 +75,11 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   // A start waits on the buttons before it plays: a newer start, or a stop,
   // made meanwhile wins over it.
   let startGeneration = 0;
+  // What the duration timer has counted since it was set, or since the TV last
+  // said what is left. Kept here: the screens can go while the music plays on.
+  let sleepElapsedMs = 0;
+  let sleepCountedAt: number | null = null;
+  let sleepCountedFrom: number | null = null;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
 
@@ -263,6 +268,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       await session.setSleepTimer("endOfTrack");
     } else if (timer.mode === "duration") {
       sleepTotalMs = timer.totalMs;
+      // The same time picked again counts from its start.
+      sleepCountedFrom = null;
       await session.setSleepTimer({
         durationMs: timer.totalMs,
         fadeMs: AUDIOBOOK_SLEEP_FADE_MS,
@@ -270,6 +277,25 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     } else {
       await session.setSleepTimer(null);
     }
+  };
+
+  /** Counts played time only, by the clock, as the engine's own timer does. */
+  const countSleepTime = () => {
+    const snapshot = session.getSnapshot();
+    const { mode, remainingMs } = snapshot.sleepTimer;
+    const now = Date.now();
+    if (remainingMs !== sleepCountedFrom) {
+      sleepCountedFrom = remainingMs;
+      sleepElapsedMs = 0;
+    } else if (sleepCountedAt !== null) {
+      sleepElapsedMs += now - sleepCountedAt;
+    }
+    sleepCountedAt = mode === "duration" && isPlayingOf(snapshot) ? now : null;
+  };
+
+  const elapsedSleepMs = () => {
+    countSleepTime();
+    return sleepElapsedMs;
   };
 
   /** The timer as the shared sleep menu reads it; "chapter" is the end of the track for music. */
@@ -292,6 +318,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       if (event.type === "remoteRequest") handleRemoteRequest(event.request);
       else if (event.type === "advanced") triggerLookahead();
     });
+    const unsubscribeSleepTime = session.subscribe(countSleepTime);
     let mode = store.get(settingsAtom)?.musicNormalizationMode;
     const unsubscribeSettings = store.sub(settingsAtom, () => {
       const next = store.get(settingsAtom)?.musicNormalizationMode;
@@ -316,6 +343,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const unsubscribeCacheSize = store.sub(settingsAtom, applyCacheSize);
     return () => {
       unsubscribeEvents();
+      unsubscribeSleepTime();
       unsubscribeSettings();
       unsubscribeCacheSize();
     };
@@ -342,6 +370,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     previous,
     jumpToIndex,
     sleepGeneration: () => sleepGeneration,
+    elapsedSleepMs,
     setRepeat,
     setShuffled,
     handleRemoteRequest,

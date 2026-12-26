@@ -141,6 +141,7 @@ export const SessionMusicPlayerProvider: React.FC<{
     musicContent.sleepTimerOf(snapshot),
     playing,
     musicContent.sleepGeneration(),
+    musicContent.elapsedSleepMs,
   );
   // Kept as they are while only the position moves: the queue's lists render from them.
   const queue = useMemo(() => entries.map((entry) => entry.item), [entries]);

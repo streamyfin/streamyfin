@@ -617,6 +617,39 @@ describe("SessionMusicPlayerProvider", () => {
     }
   });
 
+  // Android, the app swiped away: the screens go, the music and its timer do not.
+  it("the sleep countdown goes on while the screens are gone, and stands still in a pause", async () => {
+    jest.useFakeTimers();
+    try {
+      const first = await render();
+      await act(async () => first.result.current.playQueue(items("a", "b"), 0));
+      await flush();
+      await emit(playing("k0"));
+      await act(async () =>
+        first.result.current.setSleepTimer({
+          mode: "duration",
+          remainingMs: 600_000,
+          totalMs: 600_000,
+        }),
+      );
+      await flush();
+      await act(async () => jest.advanceTimersByTime(120_000));
+      await act(async () => first.unmount());
+      jest.setSystemTime(Date.now() + 60_000);
+      test$().output.emit({
+        ...playing("k0", 180),
+        state: "paused",
+        playWhenReady: false,
+      });
+      jest.setSystemTime(Date.now() + 30_000);
+
+      const { result } = await render();
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 420_000 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("another account stops the music and drops its queue", async () => {
     const { result } = await render();
     await act(async () => result.current.playQueue(items("a"), 0));
