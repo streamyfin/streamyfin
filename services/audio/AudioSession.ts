@@ -1235,6 +1235,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         writeStored();
         return;
       }
+      // Still resolving: it starts there, and its start report says so.
+      if (awaitingCurrentKey !== null) pendingStartSeconds = seconds;
       // The report follows the output's seeked event, at the position reached.
       await output.seekTo(seconds);
     },

@@ -431,4 +431,110 @@ describe("the phone output", () => {
     const load = mockAudio.calls.find((call) => call.name === "load");
     expect(load?.args[1]).toMatchObject({ play: true });
   });
+
+  const gated = () => {
+    let open = () => {};
+    const context = setup(
+      (target) =>
+        new Promise((resolve) => {
+          open = () => resolve(resolvedFor(target));
+        }),
+    );
+    const start = (play: boolean) =>
+      context.output.start({
+        current: entry("k0", "a"),
+        upcoming: [],
+        startSeconds: 5,
+        play,
+        rate: 1,
+      });
+    return { ...context, start, open: () => open() };
+  };
+
+  // The engine still holds the track before: the seek would move that one.
+  it("a seek asked while the current track resolves is where the load starts", async () => {
+    const { output, calls, start, open } = gated();
+    const starting = start(true);
+    await output.seekTo(30);
+    await output.seekTo(60);
+    open();
+    await starting;
+    expect(calls()).toEqual(["load", "setNext"]);
+    expect(mockAudio.calls[0].args[1]).toMatchObject({ startSeconds: 60 });
+
+    await output.seekTo(90);
+    expect(mockAudio.calls.at(-1)).toEqual({ name: "seekTo", args: [90] });
+  });
+
+  it("a seek kept for a start does not move the next one", async () => {
+    const { output, start, open } = gated();
+    void start(true);
+    await output.seekTo(60);
+    const starting = start(true);
+    open();
+    await starting;
+    const load = mockAudio.calls.find((call) => call.name === "load");
+    expect(load?.args[1]).toMatchObject({ startSeconds: 5 });
+  });
+
+  /** Holds the engine's answer to a load. */
+  const holdLoad = () => {
+    let settle = () => {};
+    const { AudioNative } = jest.requireMock(
+      "@/modules/mpv-player/src/audio/AudioModule",
+    ) as { AudioNative: { load: jest.Mock } };
+    AudioNative.load.mockImplementationOnce((...args: unknown[]) => {
+      mockAudio.calls.push({ name: "load", args });
+      return new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+    });
+    return () => settle();
+  };
+
+  it.each([
+    { name: "a play", play: false, ask: ["play"], after: ["play"] },
+    {
+      name: "a pause then a play",
+      play: true,
+      ask: ["pause", "play"],
+      after: ["pause", "play"],
+    },
+    {
+      name: "a play then a pause",
+      play: false,
+      ask: ["play", "pause"],
+      after: ["play", "pause"],
+    },
+  ] as const)(
+    "$name asked while the engine takes the load is the one it keeps",
+    async ({ play, ask, after }) => {
+      const settle = holdLoad();
+      const { output, calls, start, open } = gated();
+      const starting = start(play);
+      open();
+      await flush();
+      expect(calls()).toEqual(["load"]);
+      for (const gesture of ask) await output[gesture]();
+      settle();
+      await starting;
+      expect(calls()).toEqual(["load", ...after, "setNext"]);
+    },
+  );
+
+  it("a seek asked while the engine takes the load reaches the track loaded", async () => {
+    const settle = holdLoad();
+    const { output, start, open } = gated();
+    const starting = start(true);
+    open();
+    await flush();
+    await output.seekTo(60);
+    settle();
+    await starting;
+    expect(mockAudio.calls.map(({ name, args }) => [name, args[0]])).toEqual([
+      ["load", expect.objectContaining({ url: "stream:a" })],
+      ["seekTo", 60],
+      ["setNext", null],
+    ]);
+  });
 });

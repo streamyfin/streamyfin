@@ -1402,6 +1402,22 @@ describe("the audio session", () => {
     });
   });
 
+  it("a place chosen while the track resolves is the one its start report gives", async () => {
+    const { session, output, reports } = setup({ autoResolve: false });
+    await session.playEntries("music", items("a"), { index: 0 });
+    await session.seekTo(60);
+    output.emit({
+      type: "resolved",
+      key: "k0",
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url: "stream:a",
+    });
+    await flush();
+    expect(reports()).toEqual(["start k0 600000000"]);
+  });
+
   it("a shuffled queue edited on the TV comes back to the album's order", async () => {
     const { session, output } = setup();
     // k0, k2, k3, k1: what is left of it is not in the album's order either.
