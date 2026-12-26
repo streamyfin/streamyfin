@@ -10,6 +10,7 @@ import { IssueType } from "@/utils/seerr/types";
 // the way SeriesActions.tsx does (the sheet stays mounted between opens).
 let mockOnChange: ((index: number) => void) | undefined;
 let mockOnDismiss: (() => void) | undefined;
+const mockClose = jest.fn();
 jest.mock("@gorhom/bottom-sheet", () => {
   const React = jest.requireActual("react");
   const { View } = jest.requireActual("react-native");
@@ -26,7 +27,10 @@ jest.mock("@gorhom/bottom-sheet", () => {
         mockOnChange = props.onChange;
         mockOnDismiss = props.onDismiss;
         React.useImperativeHandle(ref, () => ({
-          close: () => mockOnDismiss?.(),
+          close: () => {
+            mockClose();
+            mockOnDismiss?.();
+          },
         }));
         return props.children;
       },
@@ -37,6 +41,19 @@ jest.mock("@gorhom/bottom-sheet", () => {
     BottomSheetScrollView: jest.requireActual("react-native").ScrollView,
   };
 });
+
+/** The options each dropdown of the form was last given, by its title. */
+const mockDropdowns: Record<string, { onPress: () => void }[]> = {};
+jest.mock("@/components/PlatformDropdown", () => ({
+  PlatformDropdown: (props: {
+    title: string;
+    trigger: React.ReactNode;
+    groups: { options: { onPress: () => void }[] }[];
+  }) => {
+    mockDropdowns[props.title] = props.groups[0].options;
+    return props.trigger;
+  },
+}));
 
 const mockSubmitIssue = jest.fn();
 jest.mock("@/hooks/useSeerr", () => ({
@@ -49,6 +66,7 @@ beforeEach(() => {
   mockOnChange = undefined;
   mockOnDismiss = undefined;
   mockSubmitIssue.mockReset();
+  mockClose.mockClear();
 });
 
 const fillAndSubmit = async (message = "It won't play past 10 minutes") => {
@@ -100,14 +118,12 @@ describe("ReportIssueModal", () => {
   test("retries after a failure without the earlier error reappearing", async () => {
     mockSubmitIssue.mockRejectedValueOnce(new Error("network down"));
     mockSubmitIssue.mockResolvedValueOnce(undefined);
-    const onSubmitted = jest.fn();
     await render(
       <ReportIssueModal
         ref={createRef<BottomSheetModalMethods>()}
         mediaId={44}
         mediaType='movie'
         title='Arrival'
-        onSubmitted={onSubmitted}
       />,
     );
     await openSheet();
@@ -120,7 +136,7 @@ describe("ReportIssueModal", () => {
     await act(async () => {});
 
     expect(mockSubmitIssue).toHaveBeenCalledTimes(2);
-    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
   test("does not let a submission from before a dismiss clear a reopened draft", async () => {
@@ -130,14 +146,12 @@ describe("ReportIssueModal", () => {
         resolveSubmit = resolve;
       }),
     );
-    const onSubmitted = jest.fn();
     await render(
       <ReportIssueModal
         ref={createRef<BottomSheetModalMethods>()}
         mediaId={44}
         mediaType='movie'
         title='Arrival'
-        onSubmitted={onSubmitted}
       />,
     );
     await openSheet();
@@ -155,7 +169,7 @@ describe("ReportIssueModal", () => {
     // Only now does the first (dismissed) request settle.
     await act(async () => resolveSubmit?.());
 
-    expect(onSubmitted).not.toHaveBeenCalled();
+    expect(mockClose).not.toHaveBeenCalled();
     expect(screen.getByPlaceholderText("seerr.issue_details").props.value).toBe(
       "second draft, typed after reopening",
     );
@@ -189,6 +203,54 @@ describe("ReportIssueModal", () => {
       "Episode 5 has no subtitles",
       2,
       5,
+    );
+  });
+
+  // Seerr keeps the message as text without a limit, and asks for a detailed
+  // explanation.
+  test("takes a message of any length", async () => {
+    await render(
+      <ReportIssueModal
+        ref={createRef<BottomSheetModalMethods>()}
+        mediaId={44}
+        mediaType='movie'
+        title='Arrival'
+      />,
+    );
+
+    expect(
+      screen.getByPlaceholderText("seerr.issue_details").props.maxLength,
+    ).toBeUndefined();
+  });
+
+  test("lets the page's episode be widened to its whole season", async () => {
+    mockSubmitIssue.mockResolvedValue(undefined);
+    await render(
+      <ReportIssueModal
+        ref={createRef<BottomSheetModalMethods>()}
+        mediaId={55}
+        mediaType='tv'
+        title='South Park'
+        seasons={[
+          { seasonNumber: 1, episodeCount: 13 },
+          { seasonNumber: 2, episodeCount: 18 },
+        ]}
+        seasonNumber={2}
+        episodeNumber={5}
+      />,
+    );
+    await openSheet();
+
+    await act(() => mockDropdowns["seerr.affected_episode"][0].onPress());
+    await fillAndSubmit("No subtitles in the whole season");
+    await act(async () => {});
+
+    expect(mockSubmitIssue).toHaveBeenCalledWith(
+      55,
+      IssueType.VIDEO,
+      "No subtitles in the whole season",
+      2,
+      0,
     );
   });
 });
