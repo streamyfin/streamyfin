@@ -48,6 +48,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
+  servedHomeSections,
 } from "@/utils/customHomeSection";
 import { eventBus } from "@/utils/eventBus";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
@@ -444,7 +445,10 @@ const HomeMobile = () => {
   const customSections = useMemo(() => {
     if (!api || !user?.Id || !settings?.home?.sections) return [];
     const ss: Section[] = [];
-    settings.home.sections.forEach((section, index) => {
+    servedHomeSections(
+      settings.home.sections,
+      settings.showUpcomingOnHome,
+    ).forEach((section, index) => {
       const id = section.title || `section-${index}`;
       const pageSize = homeSectionPageSize(section);
       ss.push({
@@ -467,7 +471,7 @@ const HomeMobile = () => {
       });
     });
     return ss;
-  }, [api, user?.Id, settings?.home?.sections, t]);
+  }, [api, user?.Id, settings?.home?.sections, settings.showUpcomingOnHome, t]);
 
   const sections = settings?.home?.sections ? customSections : defaultSections;
 
