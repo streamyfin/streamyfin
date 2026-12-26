@@ -3187,6 +3187,7 @@ describe("Auto during playback", () => {
     await mount();
     await playAt(8_000_000);
 
+    expect(mockNative.presented).toHaveLength(1);
     expect(mockNative.autoQuality).toBeUndefined();
   });
 
