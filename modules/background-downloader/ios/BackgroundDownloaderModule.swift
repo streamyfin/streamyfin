@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import UIKit
 import os
 
 /// Unified-log diagnostics for the background wake chain. `print` is invisible in release builds;
@@ -150,6 +151,8 @@ public class BackgroundDownloaderModule: Module {
   private var isQueueRead = false
   private var isLookingForRoom = false
   private var isLookingForStalls = false
+  /// An app that is inactive, under Control Center for one, still is in the foreground.
+  private var isInForeground = false
   /// Mirrors the JS `showDownloadLiveActivity` setting. Gates both the module's own activity
   /// (also gated inside the controller) and the continued-processing keeper, whose system UI is
   /// equally lock-screen download UI the user asked to turn off.
@@ -187,9 +190,24 @@ public class BackgroundDownloaderModule: Module {
         self.initializeSessionLocked()
         self.goOnAfterReadLocked()
       }
+      // The events only tell what changes from here on, and iOS also launches the app in the
+      // background.
+      DispatchQueue.main.async {
+        self.noteForeground(UIApplication.shared.applicationState != .background)
+      }
+    }
+
+    OnAppEntersBackground {
+      self.noteForeground(false)
+    }
+
+    OnAppBecomesActive {
+      // A launch may enter the foreground before the module hears about it.
+      self.noteForeground(true)
     }
 
     OnAppEntersForeground {
+      self.noteForeground(true)
       self.stateQueue.async {
         // The app can stay suspended for days without a new launch.
         self.resumeData.sweep(now: Date())
@@ -414,7 +432,7 @@ public class BackgroundDownloaderModule: Module {
     // No-op while a restored transfer is in flight. If it is actually gone (a swipe cancels
     // transfers), the session says so shortly after reconnecting and the queue goes on from there.
     advanceLocked()
-    lookForStallsLocked(due: Date())
+    lookForStallsLocked()
     cancelUnknownTransfersLocked()
     // From here and not from the launch: what ended before a late read found no title to end.
     stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
@@ -467,13 +485,24 @@ public class BackgroundDownloaderModule: Module {
     }
   }
 
+  /// Called on the main thread, which keeps what it is told in order.
+  private func noteForeground(_ isInForeground: Bool) {
+    stateQueue.async {
+      guard self.isInForeground != isInForeground else { return }
+      self.isInForeground = isInForeground
+      self.lookForStallsLocked()
+    }
+  }
+
   /// A transfer that goes quiet sends no event: only a timer can notice.
-  private func lookForStallsLocked(due: Date) {
-    guard !isLookingForStalls, let next = queue.lookForStalls(now: Date(), due: due) else { return }
+  private func lookForStallsLocked() {
+    // Ahead of the guard: a timer may still be pending when the app leaves or comes back.
+    let next = queue.lookForStalls(now: Date(), inForeground: isInForeground)
+    guard !isLookingForStalls, let next else { return }
     isLookingForStalls = true
     stateQueue.asyncAfter(deadline: .now() + next.timeIntervalSinceNow) {
       self.isLookingForStalls = false
-      self.lookForStallsLocked(due: next)
+      self.lookForStallsLocked()
       self.showTitleLocked()
     }
   }
@@ -683,7 +712,7 @@ public class BackgroundDownloaderModule: Module {
         // It may take the Live Activity over from one that has stalled.
         self.showTitleLocked()
       }
-      self.lookForStallsLocked(due: Date())
+      self.lookForStallsLocked()
       guard let entry = self.queue[id], let taskId = entry.taskId else { return }
 
       // Fed every callback, not just the throttled ones — the controller does its own rate limiting

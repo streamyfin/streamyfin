@@ -87,8 +87,8 @@ struct DownloadEntry: Codable {
   fileprivate var interruptions = 0
   fileprivate var receivedBytes: Int64 = 0
   fileprivate var expectedBytes: Int64 = 0
-  /// When a byte last came in, as far as this process saw, and whether that is too long ago. Not
-  /// saved: a new process has seen nothing yet.
+  /// Since when nothing has come in, as far as the app saw in the foreground, and whether that is too
+  /// long ago. Not saved: a new process has seen nothing yet.
   fileprivate var quietSince: Date?
   fileprivate var isStalled = false
 
@@ -186,8 +186,6 @@ struct DownloadQueue: Codable {
 
   /// Free space to leave on top of what a title still needs.
   static let spareRoom: Int64 = 200_000_000
-  /// How late a look for stalls may be before it means that the app was suspended.
-  private static let suspensionMargin: TimeInterval = 2
 
   private(set) var entries: [DownloadEntry] = []
   private var failures: [FailedDownload] = []
@@ -423,19 +421,23 @@ struct DownloadQueue: Codable {
   /// Notes the transfers that went quiet. When the server goes away iOS tries again by itself, for
   /// as long as it takes, and does not tell the app.
   ///
-  /// - Parameter due: when this look was planned. One that comes late means that the app was
-  ///   suspended and saw nothing of what came in: the silence counts from now.
+  /// - Parameter inForeground: in the background a silence proves nothing. iOS stops reporting what
+  ///   comes in seconds after the phone is locked, even to an app that still runs. So a real stall is
+  ///   not told there either, phone locked or not, and the silence counts from the return. What was
+  ///   said before stays until a byte comes in.
   /// - Returns: when to look again, nil when nothing is left that can go quiet.
-  mutating func lookForStalls(now: Date, due: Date) -> Date? {
-    let wasSuspended = now.timeIntervalSince(due) > Self.suspensionMargin
+  mutating func lookForStalls(now: Date, inForeground: Bool) -> Date? {
     var next: Date?
     for index in entries.indices {
       guard entries[index].activityState == .downloading,
         let limit = entries[index].metadata?.stallAfter
       else { continue }
-      var since = entries[index].quietSince ?? now
-      // After now when the clock went back.
-      if wasSuspended || since > now { since = now }
+      guard inForeground else {
+        entries[index].quietSince = nil
+        continue
+      }
+      // It is after now when the clock went back.
+      let since = min(entries[index].quietSince ?? now, now)
       entries[index].quietSince = since
       let stallsAt = since.addingTimeInterval(limit)
       if stallsAt <= now {

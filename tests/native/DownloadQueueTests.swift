@@ -630,10 +630,10 @@ enum DownloadQueueTests {
         // The one that gets its bytes comes before the one that went quiet, whichever is first.
         precondition(queue.shownTitle?.id == a)
         _ = queue.progressed(b, received: 20, expected: 100, now: start + 14)
-        _ = queue.lookForStalls(now: start + 15, due: start + 15)
+        _ = queue.lookForStalls(now: start + 15, inForeground: true)
         precondition(shown(queue, a) == .stalled && shown(queue, b) == .downloading)
         precondition(queue.shownTitle?.id == b, "a gets nothing")
-        _ = queue.lookForStalls(now: start + 29, due: start + 29)
+        _ = queue.lookForStalls(now: start + 29, inForeground: true)
         precondition(shown(queue, b) == .stalled && queue.shownTitle?.id == a, "both are quiet")
         _ = queue.progressed(b, received: 30, expected: 100, now: start + 30)
         precondition(queue.shownTitle?.id == b)
@@ -692,11 +692,11 @@ enum DownloadQueueTests {
     }
 
     static func lockScreenOfAQuietTransfer() {
-        /// Looks when it was planned to, and gives the seconds until the next look.
-        func look(_ queue: inout DownloadQueue, at seconds: TimeInterval, due: TimeInterval? = nil)
+        /// Gives the seconds until the next look.
+        func look(_ queue: inout DownloadQueue, at seconds: TimeInterval, inForeground: Bool = true)
             -> TimeInterval?
         {
-            queue.lookForStalls(now: start + seconds, due: start + (due ?? seconds))
+            queue.lookForStalls(now: start + seconds, inForeground: inForeground)
                 .map { $0.timeIntervalSince(start + seconds) }
         }
 
@@ -723,9 +723,22 @@ enum DownloadQueueTests {
         precondition(shown(queue, a) == .downloading)
         precondition(look(&queue, at: 110) == 5 && shown(queue, a) == .downloading)
 
-        // The app was suspended: it saw nothing of what came in.
-        precondition(look(&queue, at: 700, due: 115) == 15 && shown(queue, a) == .downloading)
+        // The phone is locked: iOS soon tells the app nothing more, whether it runs or not.
+        precondition(look(&queue, at: 112, inForeground: false) == nil, "nothing left to look for")
+        precondition(look(&queue, at: 115, inForeground: false) == nil)
+        precondition(shown(queue, a) == .downloading, "a silence means nothing in the background")
+        // The silence counts from the return, not from a byte that came in meanwhile.
+        _ = queue.progressed(a, received: 202, expected: 1000, now: start + 116)
+        precondition(look(&queue, at: 116, inForeground: false) == nil)
+        precondition(look(&queue, at: 700) == 15 && shown(queue, a) == .downloading)
+        precondition(look(&queue, at: 714) == 1 && shown(queue, a) == .downloading)
         precondition(look(&queue, at: 715) == nil && shown(queue, a) == .stalled)
+
+        // Said before the phone was locked, it stays true until a byte comes in.
+        precondition(look(&queue, at: 720, inForeground: false) == nil && shown(queue, a) == .stalled)
+        precondition(look(&queue, at: 730) == nil && shown(queue, a) == .stalled)
+        _ = queue.progressed(a, received: 203, expected: 1000, now: start + 731)
+        precondition(look(&queue, at: 731) == 15 && shown(queue, a) == .downloading)
 
         // A failure says more, and a new try has nothing of the silence of the one before.
         _ = queue.fail(a, .unreachable, keptBytes: 100, now: start)
@@ -738,6 +751,7 @@ enum DownloadQueueTests {
 
         // After a new start of the app, counted from its first look.
         queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        precondition(look(&queue, at: 4000, inForeground: false) == nil, "iOS woke it up")
         precondition(look(&queue, at: 5000) == 15 && shown(queue, a) == .downloading)
         precondition(look(&queue, at: 5015) == nil && shown(queue, a) == .stalled)
 
