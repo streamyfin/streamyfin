@@ -132,6 +132,10 @@ function MyComponent() {
   old token, and the new address is asked of the connected server, which answers 404. There is one
   notification per title, and asking for it again on its own server starts from the beginning.
   Nothing of one server is sent to the other (`door/otherServer.test.ts`)
+- On iOS the queue does not follow the network, so a cut that iOS reports to the app costs a try
+  even when the network then goes. In the iPhone runs with the network off for a minute, iOS retried
+  by itself and no error of the app was seen, but its log did not cover the whole runs. An error
+  told to the app and followed by a lost network within 10 seconds has never been observed
 
 ## Tests
 
