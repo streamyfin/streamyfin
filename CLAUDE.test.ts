@@ -316,7 +316,12 @@ describe("the review-pr skill stays true", () => {
     );
     const matrixCommands = listUnder(linting, "command");
     expect(matrixCommands.length).toBeGreaterThan(0);
-    expect(missing(scriptNames, matrixCommands)).toEqual([]);
+    const sharedJobCommands = [
+      ...linting.matchAll(/^ +run: bun run ([\w:-]+)$/gm),
+    ].map((match) => match[1]);
+    expect(
+      missing(scriptNames, [...matrixCommands, ...sharedJobCommands]),
+    ).toEqual([]);
 
     const scriptPaths = [
       ...runnable.matchAll(/(?:bun|bash) (scripts\/[\w./-]+)/g),
