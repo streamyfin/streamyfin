@@ -51,7 +51,19 @@
       },
       "preset": "recommended",
       "correctness": {
-        "useExhaustiveDependencies": "off"
+        "useExhaustiveDependencies": {
+          "level": "error",
+          "fix": "none",
+          "options": {
+            "hooks": [
+              {
+                "name": "useTVBackPress",
+                "closureIndex": 0,
+                "dependenciesIndex": 1
+              }
+            ]
+          }
+        }
       },
       "suspicious": {
         "noExplicitAny": "off",
@@ -138,6 +150,78 @@
         "rules": {
           "correctness": {
             "noComponentHookFactories": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "app/(auth)/(tabs)/(home)/downloads/index.tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/audiobooks/book/\\[bookId\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/\\[collectionId\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page.tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/series/\\[id\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/watchlists/\\[watchlistId\\].tsx",
+        "app/(auth)/(tabs)/(libraries)/\\[libraryId\\].tsx",
+        "app/(auth)/(tabs)/(more)/sessions/index.tsx",
+        "app/(auth)/(tabs)/(more)/settings/logs/viewer/index.tsx",
+        "app/(auth)/(tabs)/(search)/index.tsx",
+        "app/(auth)/player/direct-player.tsx",
+        "app/(auth)/tv-subtitle-modal.tsx",
+        "components/GlobalModal.reopen.test.tsx",
+        "components/IntroSheet.tsx",
+        "components/ItemContent.tv.tsx",
+        "components/PlatformDropdown.tsx",
+        "components/PlayButton.tsx",
+        "components/PlayButton.tv.tsx",
+        "components/PlaybackSpeedSelector.tsx",
+        "components/PreviousServersList.tsx",
+        "components/SaveAccountModal.tsx",
+        "components/filters/FilterSheetContent.tsx",
+        "components/home/Favorites.tsx",
+        "components/home/Favorites.tv.tsx",
+        "components/home/Home.tsx",
+        "components/library/LibraryItemCard.tsx",
+        "components/library/TVLibraryContent.tsx",
+        "components/library/TVLibrarySheet.tsx",
+        "components/livetv/TVGuideChannelRow.tsx",
+        "components/login/Login.tsx",
+        "components/login/TVLogin.tsx",
+        "components/music/TrackOptionsSheet.tsx",
+        "components/seerr/DetailFacts.tsx",
+        "components/seerr/ParallaxSlideShow.tsx",
+        "components/seerr/tv/TVSeerrPage.tsx",
+        "components/settings/SubtitlePreview.tsx",
+        "components/syncplay/SyncPlayQueue.tsx",
+        "components/syncplay/TVSyncPlaySheet.tsx",
+        "components/video-player/controls/AudioSlider.tsx",
+        "components/video-player/controls/BrightnessSlider.tsx",
+        "components/video-player/controls/Controls.tsx",
+        "components/video-player/controls/Controls.tv.tsx",
+        "components/video-player/controls/EpisodeList.tsx",
+        "components/video-player/controls/VideoScalingModeSelector.tsx",
+        "components/video-player/controls/contexts/VideoContext.tsx",
+        "components/video-player/controls/dropdown/DropdownView.tsx",
+        "components/video-player/controls/hooks/useAutoSubtitlesOnMute.ts",
+        "components/video-player/controls/hooks/useVideoSlider.ts",
+        "hooks/useMediaPreferences.ts",
+        "hooks/useMediaSegments.ts",
+        "hooks/useNotificationRegistration.ts",
+        "hooks/usePlaybackManager.ts",
+        "hooks/usePlaybackSpeed.ts",
+        "hooks/useSeerr.ts",
+        "hooks/useTVLibrarySheet.test.tsx",
+        "hooks/useTrickplay.ts",
+        "providers/AudiobookPlayerProvider.tsx",
+        "providers/Downloads/hooks/useDownloadOperations.ts",
+        "providers/JellyfinProvider.tsx",
+        "providers/MusicPlayerProvider.tsx",
+        "providers/NativePlayerProvider.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "useExhaustiveDependencies": "off"
           }
         }
       }
