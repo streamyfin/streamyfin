@@ -36,6 +36,9 @@ private class FakeHost : QueueHost {
   var time = 1_000_000L
   var free = Long.MAX_VALUE
   var allows = true
+
+  /** The real one, for the tests of both together. It then answers in place of [allows]. */
+  var keeper: ServiceKeeper? = null
   var wake: Long? = null
   var status = QueueStatus()
   val log = mutableListOf<String>()
@@ -56,7 +59,7 @@ private class FakeHost : QueueHost {
   override fun onStatus(status: QueueStatus): Boolean {
     log += "status"
     this.status = status
-    return allows
+    return keeper?.onQueue(status) ?: allows
   }
 }
 
@@ -678,6 +681,70 @@ class DownloadQueueTest {
 
     assertEquals(listOf("completed 1 a"), listener.take())
     assertEquals(SavedQueue(), saved())
+  }
+
+  // With the real keeper, as in [DownloadRuntime]: an interruption waits for a thread of its own,
+  // and the app can be back before it runs.
+
+  private val job = object : ServiceKeeper.Service {
+    override fun show(need: ServiceNeed) = Unit
+    override fun stop() = Unit
+  }
+  private var jobsAskedFor = 0
+  private var takesJobs = true
+  private val keeper = ServiceKeeper(isJob = true, isBarred = { !takesJobs }) {
+    jobsAskedFor++
+    takesJobs
+  }
+
+  private fun openKept() = open().also { host.keeper = keeper }
+
+  /** The queue while its first download runs in a job. */
+  private fun openInJob(): DownloadQueue {
+    val queue = openKept()
+    queue.enqueue(title("a"))
+    keeper.onStarted(job, promoted = true)
+    queue.advance()
+    return queue
+  }
+
+  @Test
+  fun `a transfer that a new job took over is not cut by the late stop of the old one`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+    keeper.onAppOpened()
+    queue.advance()
+    assertEquals(2, jobsAskedFor)
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
+  }
+
+  @Test
+  fun `nor is it when the app is back but has not looked at the queue yet`() {
+    val queue = openInJob()
+    assertTrue(keeper.onStopped(job))
+    keeper.onAppOpened()
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
+    queue.advance()
+    assertEquals(2, jobsAskedFor)
+    assertEquals(1, transfers.size)
+  }
+
+  @Test
+  fun `without the right to any job a quick return to the app cuts nothing`() {
+    takesJobs = false
+    val queue = openKept()
+    keeper.onAppOpened()
+    queue.enqueue(title("a"))
+    assertTrue(keeper.onAppLeft())
+    keeper.onAppOpened()
+    queue.advance()
+
+    queue.interrupt()
+    assertFalse(transfers.single().stopped)
   }
 
   // After the process died.
