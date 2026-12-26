@@ -20,6 +20,7 @@ export const router = {
 const navigation = {
   setOptions: () => {},
   addListener: () => () => {},
+  isFocused: () => true,
   getState: () => ({ routes: [] }),
   reset: () => {},
 };
@@ -44,5 +45,6 @@ export const expoRouterModule = {
 /** `expo-router/react-navigation`, with no navigator, so no navigation context. */
 export const reactNavigationModule = {
   NavigationContext: createContext(undefined),
+  useNavigation: () => navigation,
   useHeaderHeight: () => 64,
 };
