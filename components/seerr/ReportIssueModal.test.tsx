@@ -23,6 +23,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
       (
         props: {
           children: React.ReactNode;
+          accessible?: boolean;
           onChange: (index: number) => void;
           onDismiss: () => void;
         },
