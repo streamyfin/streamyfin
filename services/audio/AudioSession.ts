@@ -776,11 +776,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const takeUpEngineRestart = (
     event: Extract<OutputEvent, { type: "state" }>,
   ) => {
-    if (playbackState !== "ended" && playbackState !== "paused") return;
     const entry = currentEntry(queue);
     if (!entry) return;
+    // Nor is one that failed out of its reach.
+    const isRetry =
+      playbackState === "error" &&
+      event.key === entry.key &&
+      event.cause === "remote";
+    if (playbackState !== "ended" && playbackState !== "paused" && !isRetry)
+      return;
     // A place picked since the end is where it goes on, not the engine's 0.
-    const from = playbackState === "ended" ? 0 : position;
+    const from = playbackState === "paused" ? position : 0;
     if (event.key !== entry.key || from > 0) {
       // Silenced first: the engine's track would be heard until the load.
       output.pause().catch(ignore);

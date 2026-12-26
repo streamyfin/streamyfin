@@ -278,6 +278,26 @@ describe("the audio session", () => {
     expect(reports()).toEqual(["start k0 0", "progress k0 30000000 paused"]);
   });
 
+  // The engine opens the track again by itself there too: the session did not
+  // follow, and no button of the app reached the sound.
+  it("a headset's play after the last track failed is taken up", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "error", key: "k0", slot: "current", message: "404" });
+    await flush();
+    reset();
+    // The engine's own words about the failure change nothing.
+    output.emit(state("k0", "error", 0, true, "app"));
+    expect(session.getSnapshot().state).toBe("error");
+
+    output.emit(state("k0", "playing", 1, true, "remote"));
+    await flush();
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+    expect(reports()).toEqual(["start k0 10000000"]);
+    expect(output.callNames()).toEqual([]);
+  });
+
   describe("once the queue is finished", () => {
     const finished = async () => {
       const context = setup();
