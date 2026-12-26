@@ -4291,6 +4291,76 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       expect(session.getSnapshot().sleepTimer.remainingMs).toBe(590_000);
     });
 
+    // The question went as the session was suspended (#2751, once on a TV): the timer stayed on screen, the TV without it.
+    describe("the TV asked as the session goes", () => {
+      const refuse = () =>
+        castNative().sendMessage.mockRejectedValueOnce(
+          new Error("No Cast session to send on"),
+        );
+      const status = () => receiverStatus("a", "ps-1", "playing", 40);
+      const answer = async () => {
+        announce({ sleepTimer: {} });
+        await flush();
+      };
+
+      test("a question refused is asked again on the next status", async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        refuse();
+        await status();
+        wait(0.5);
+        const before = questions();
+        await status();
+        expect(questions() - before).toBe(2);
+        await answer();
+        await answer();
+
+        expect(timers()).toEqual([
+          { mode: "duration", seconds: 600 },
+          { mode: "duration", seconds: 592 },
+        ]);
+      });
+
+      test("the answer to half a question does not count for the next one", async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        // The first half goes out and is answered, the second is refused.
+        const { sendMessage } = castNative();
+        const send = sendMessage.getMockImplementation()!;
+        sendMessage.mockImplementationOnce(async (...sent: unknown[]) => {
+          await send(...sent);
+          announce({ sleepTimer: {} });
+        });
+        refuse();
+        await status();
+        wait(0.5);
+        await status();
+        await answer();
+        expect(timers()).toHaveLength(1);
+        await timerOnTv("duration", 590);
+        await answer();
+
+        expect(timers()).toHaveLength(1);
+        expect(shown(session)).toBe("duration");
+      });
+
+      test("a burst of statuses asks once", async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        refuse();
+        const before = castNative().sendMessage.mock.calls.length;
+        await Promise.all([status(), status(), status()]);
+        expect(castNative().sendMessage.mock.calls.length - before).toBe(1);
+
+        await Promise.all([status(), status(), status()]);
+        await status();
+        expect(castNative().sendMessage.mock.calls.length - before).toBe(3);
+      });
+    });
+
     test("lost again, it is no longer shown", async () => {
       const session = await musicOnTv({ sleepTimer: {} });
       await set(session, 600);

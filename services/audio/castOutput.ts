@@ -710,12 +710,16 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const checkTimer = async () => {
     const unheard = unheardSleep;
     if (!unheard) return;
-    if (Date.now() - unheard.askedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
-    unheard.askedAt = Date.now();
+    const askedAt = Date.now();
+    if (askedAt - unheard.askedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
+    unheard.askedAt = askedAt;
+    unheard.answers = 0;
     const { owner } = tvTimer;
-    await command("GetCapabilities", {}, owner);
-    if (unheard.request.mode === "off") return;
-    await command("GetCapabilities", {}, owner);
+    const ask = () => command("GetCapabilities", {}, owner);
+    const asked =
+      (await ask()) && (unheard.request.mode === "off" || (await ask()));
+    // Refused, its session on the way out: the next status asks both again.
+    if (!asked && unheard.askedAt === askedAt) unheard.askedAt = 0;
   };
 
   /**
