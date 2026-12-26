@@ -53,6 +53,7 @@ import {
   parseReceiverQueueRejection,
   planReceiverQueueEdits,
   type ReceiverQueue,
+  type ReceiverQueueEdit,
   requestReceiverQueue,
   sendReceiverQueueEdit,
 } from "@/utils/cast/receiverQueue";
@@ -320,6 +321,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let editing: number | null = null;
   /** The TV was asked for its queue after that edit: one without it says the edit never came. */
   let editChecked = false;
+  /** That edit, and the entries the TV held before it. */
+  let edited: { edit: ReceiverQueueEdit; before: SessionEntry[] } | null = null;
+  /** An edit lost went again: one lost twice leaves the queue the TV holds. */
+  let editResent = false;
+  /** Items of a PlayLast sent again: it names no version, so the first one, late after all, adds them once more. */
+  let resentItems: string[] | null = null;
+  /** When a status last had the TV asked for its queue. */
+  let queueCheckedAt = Number.NEGATIVE_INFINITY;
   /** The account that edit, or the question for the queue, went out for: only it asks again. */
   let queueOwner: string | null = null;
   /** A refusal came: the queue published next is the receiver's word. */
@@ -412,6 +421,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     floorVersion = published?.version ?? floorVersion;
     published = null;
     editing = null;
+    editResent = false;
+    resentItems = null;
+    queueCheckedAt = Number.NEGATIVE_INFINITY;
     refused = false;
     askedQueue = false;
     following = false;
@@ -909,7 +921,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /**
    * An edit, or the question for the queue, that the TV has not answered: with
    * the network cut, the Cast SDK says it went all the same. Asked now, the TV
-   * answers with the queue it holds, and the session follows it.
+   * answers with the queue it holds: an edit it lacks goes again.
    */
   const checkQueue = async () => {
     if (editing === null && (published || !askedQueue)) return;
@@ -917,6 +929,58 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!account || ownerOf(account) !== queueOwner) return;
     editChecked = editing !== null;
     await askQueue(account);
+  };
+
+  /**
+   * On a status of the TV, which comes again and again: one question at a time,
+   * or the answer to an earlier one would say an edit just sent again is lost.
+   */
+  const checkQueueOnStatus = async () => {
+    if (Date.now() - queueCheckedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
+    if (editing === null) return checkQueue();
+    queueCheckedAt = Date.now();
+    await checkQueue();
+  };
+
+  /**
+   * The TV answered without the edit: it never came. Its entries go back to
+   * what the TV holds, for the edit to be computed and sent again.
+   */
+  const takeBackEdit = () => {
+    if (!edited) return;
+    const { edit, before } = edited;
+    at = before.indexOf(receiverQueue[at]);
+    receiverQueue = before;
+    editResent = true;
+    resentItems =
+      edit.command === "PlayLast"
+        ? edit.options.items.map((item) => item.Id ?? "")
+        : null;
+  };
+
+  /**
+   * The TV holds the items of a PlayLast sent again twice: the first one came
+   * too. The copies are held here too, for the next edits to remove them.
+   */
+  const holdLateCopies = (queue: ReceiverQueue) => {
+    const copies = resentItems;
+    if (!copies) return;
+    const from = receiverQueue.length;
+    if (
+      queue.ids.length !== from + copies.length ||
+      !receiverQueue.every((entry, at) => entry.item.Id === queue.ids[at]) ||
+      !copies.every((id, at) => queue.ids[from + at] === id)
+    ) {
+      return;
+    }
+    resentItems = null;
+    receiverQueue = [
+      ...receiverQueue,
+      ...copies.map((id) => ({
+        key: `${keyPrefix}-${keyCount++}`,
+        item: { Id: id },
+      })),
+    ];
   };
 
   /**
@@ -948,9 +1012,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       receiverQueue,
       at,
       plan.linear,
+      plan.repeat === "RepeatAll",
     );
     if (edits.length === 0) return;
     const before = receiverQueue;
+    edited = { edit: edits[0], before };
     const beforeAt = at;
     const base = published.version;
     editing = base + 1;
@@ -972,6 +1038,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
     if (!sent && editing === base + 1) {
       editing = null;
+      editResent = false;
       receiverQueue = before;
       at = beforeAt;
     }
@@ -1088,10 +1155,23 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (published && queue.version < published.version) return;
     published = queue;
     if (editing !== null) {
-      if (queue.version < editing && !refused && !editChecked) return;
+      const lacksEdit = queue.version < editing && !refused;
+      if (lacksEdit && !editChecked) return;
+      if (lacksEdit && !editResent) {
+        // On its way to another track, or stopped, nothing goes: its next status asks again.
+        if (stopped || goingOn || skipTarget !== null) {
+          queueCheckedAt = Number.NEGATIVE_INFINITY;
+          return;
+        }
+        if (ownerOf(deps.session()) !== queueOwner) return;
+        takeBackEdit();
+      } else {
+        editResent = false;
+      }
       editing = null;
     }
     refused = false;
+    holdLateCopies(queue);
     void syncQueue();
   };
 
@@ -1269,6 +1349,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     load.reported = true;
     if (firstReport) replacedItems.clear();
     if (newLoad) {
+      resentItems = null;
       atPlaySession = media.playSessionId;
       finished = null;
       stopped = null;
@@ -1316,7 +1397,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
       if (showsRate(status)) followRate(status.playbackRate);
-      void checkQueue();
+      void checkQueueOnStatus();
       void checkTimerOff();
       emitState(
         key,

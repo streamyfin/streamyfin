@@ -7,6 +7,7 @@ import {
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
 import {
   CAST_DOUBLE_DEVICE_ID,
@@ -30,7 +31,7 @@ import {
   receiverCapabilities,
   requestReceiverCapabilities,
 } from "@/utils/cast/receiverCapabilities";
-import { createAudioSession } from "./AudioSession";
+import { type AudioSession, createAudioSession } from "./AudioSession";
 import { type CastAccount, createCastOutput } from "./castOutput";
 import type { AudioOutput, OutputEvent, SessionEntry } from "./output";
 
@@ -1726,8 +1727,308 @@ describe("the queue on a TV that edits it", () => {
       await playing();
       await settle();
     };
-    return { tv, idsOf, output, settle, finish };
+    /** What the phone sent since the TV last read never reaches it. */
+    const lose = () => {
+      const lost = allSent().slice(tv.read);
+      tv.read += lost.length;
+      return lost;
+    };
+    /** The TV's status of the track it plays. */
+    const report = (position: number) =>
+      receiverStatus(idsOf()[tv.index], `tv-${tv.plays}`, "playing", position);
+    return {
+      tv,
+      idsOf,
+      output,
+      settle,
+      finish,
+      lose,
+      report,
+      deliver: edit,
+    };
   };
+
+  // Seen on a TV (#2751): the network cut 7 s with the Cast session kept. The
+  // SDK says "sent" and the TV never gets it, then its statuses come back.
+  describe("an edit lost in a network cut", () => {
+    const start = async (index: number) => {
+      const double = receiverDouble();
+      const session = createAudioSession({
+        output: double.output,
+        send: async () => {},
+      });
+      session.configure({ api: apiA, userId: "user-a" });
+      await session.playEntries("music", [track("a"), track("b"), track("c")], {
+        index,
+      });
+      announce();
+      await double.settle();
+      const shown = () => ids(session.getSnapshot().entries);
+      return { ...double, session, shown };
+    };
+    const added = () =>
+      queueCommands().filter((sent) => sent.options.items !== undefined);
+
+    test("a track added on the last one goes to the TV once it is back, and plays once", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle, finish } =
+        await start(2);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      // Three statuses in 140 ms, as on the TV.
+      await report(140.1);
+      await report(140.1);
+      await report(140.1);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+      expect(added()).toHaveLength(2);
+
+      await finish();
+      expect(idsOf()[tv.index]).toBe("n");
+      expect(session.getSnapshot().index).toBe(3);
+      const { plays } = tv;
+      await finish();
+      expect(tv.plays).toBe(plays);
+    });
+
+    test("a track added with others to come goes to the TV once it is back", async () => {
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(40);
+      // The TV answers between two statuses: a second question would read as a second loss.
+      await publish(1, 0, ["a", "b", "c"]);
+      await report(40);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+      expect(added()).toHaveLength(2);
+    });
+
+    test("a track added that only comes late is not sent again", async () => {
+      const { session, shown, idsOf, report, settle } = await start(2);
+      session.append([track("n")]);
+      await flush();
+      await report(136);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+      expect(added()).toHaveLength(1);
+    });
+
+    test.each([
+      ["the last one", 2],
+      ["one with others to come", 0],
+    ])(
+      "a queue published before the add on %s, and read after the question, adds it once",
+      async (_label, index) => {
+        const { tv, session, shown, idsOf, report, settle } =
+          await start(index);
+        session.append([track("n")]);
+        await flush();
+        await report(40);
+        await publish(tv.version, tv.index, idsOf());
+        await settle();
+        expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+        expect(shown()).toEqual(["a", "b", "c", "n"]);
+      },
+    );
+
+    test.each([
+      ["the last one", 2],
+      ["one with others to come", 0],
+    ])(
+      "an add on %s that reaches the TV after it was sent again is there once",
+      async (_label, index) => {
+        const { session, shown, idsOf, lose, report, settle, deliver } =
+          await start(index);
+        session.append([track("n")]);
+        await flush();
+        const [late] = lose();
+        await report(40);
+        await settle();
+        await deliver(late);
+        await settle();
+        expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+        expect(shown()).toEqual(["a", "b", "c", "n"]);
+      },
+    );
+
+    test("a track added goes at the end when the TV went on meanwhile", async () => {
+      const { tv, session, shown, idsOf, lose, settle, finish } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await finish();
+      await settle();
+      expect(idsOf()[tv.index]).toBe("b");
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+      expect(session.getSnapshot().index).toBe(1);
+    });
+
+    test("another phone's edit meanwhile: the queue is the TV's, with nothing twice", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      tv.entries.splice(1, 1);
+      tv.version += 1;
+      await report(40);
+      await settle();
+      expect(shown()).toEqual(idsOf());
+      expect(idsOf().filter((id) => id === "n").length).toBeLessThan(2);
+    });
+
+    test.each([
+      [
+        "removed",
+        (session: AudioSession) => void session.removeAt(1),
+        ["a", "c", "d"],
+      ],
+      [
+        "moved",
+        (session: AudioSession) => void session.move(1, 3),
+        ["a", "c", "d", "b"],
+      ],
+      [
+        "played next",
+        (session: AudioSession) => void session.insertNext([track("n")]),
+        ["a", "n", "b", "c", "d"],
+      ],
+    ])(
+      "a track %s goes to the TV once it is back",
+      async (_label, edit, expected) => {
+        const { session, shown, idsOf, lose, report, settle } = await start(0);
+        session.append([track("d")]);
+        await settle();
+        edit(session);
+        await flush();
+        lose();
+        await report(40);
+        await settle();
+        expect(idsOf()).toEqual(expected);
+        expect(shown()).toEqual(expected);
+      },
+    );
+
+    test("a shuffle goes to the TV once it is back", async () => {
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("d"), track("e")]);
+      await settle();
+      const random = jest.spyOn(Math, "random").mockReturnValue(0.3);
+      session.setShuffled(true);
+      await flush();
+      random.mockRestore();
+      expect(shown()).not.toEqual(["a", "b", "c", "d", "e"]);
+      const wanted = shown();
+      lose();
+      await report(40);
+      await settle();
+      expect(idsOf()).toEqual(wanted);
+      expect(shown()).toEqual(wanted);
+    });
+
+    test("an edit lost again leaves the TV's queue on screen, and is not sent for ever", async () => {
+      jest.useFakeTimers();
+      const { session, shown, lose, report } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      for (let cut = 0; cut < 4; cut++) {
+        lose();
+        await report(40 + cut);
+        await publish(1, 0, ["a", "b", "c"]);
+        jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
+      }
+      expect(added()).toHaveLength(2);
+      expect(shown()).toEqual(["a", "b", "c"]);
+    });
+
+    test("an edit is not sent again for the account that signed in since", async () => {
+      const { session, lose, report } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(40);
+      castAccount = { api: apiB, userId: "user-b" };
+      await publish(1, 0, ["a", "b", "c"]);
+      expect(added()).toHaveLength(1);
+    });
+
+    test("the TV's answer between two tracks leaves the add for the next one", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(149);
+      await receiverStatus("a", `tv-${tv.plays}`, "idle", 150, "finished");
+      tv.index = 1;
+      await publish(tv.version, tv.index, idsOf());
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+      tv.plays += 1;
+      await receiverStatus("b", `tv-${tv.plays}`, "playing", 1);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+    });
+
+    test("an add and a Next lost together: the add goes once the TV is on that track", async () => {
+      const { session, shown, idsOf, lose, report, settle, finish } =
+        await start(1);
+      session.append([track("n")]);
+      await flush();
+      await session.next();
+      await flush();
+      lose();
+      await report(149);
+      await settle();
+      await finish();
+      expect(session.getSnapshot().index).toBe(2);
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+    });
+
+    test("an edit sent again that the SDK refuses leaves the next lost one its turn", async () => {
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(40);
+      castNative().sendMessage.mockRejectedValueOnce(new Error("offline"));
+      await publish(1, 0, ["a", "b", "c"]);
+      lose();
+      session.append([track("o")]);
+      await flush();
+      lose();
+      await publish(1, 0, ["a", "b", "c"]);
+      expect(added()).toHaveLength(2);
+      session.append([track("p")]);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n", "o", "p"]);
+      expect(shown()).toEqual(["a", "b", "c", "n", "o", "p"]);
+    });
+
+    test("the same track added by another phone later stays", async () => {
+      const { tv, session, idsOf, lose, report, settle, finish } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(40);
+      await settle();
+      await finish();
+      tv.entries.push({ id: "n" });
+      tv.version += 1;
+      await publish(tv.version, tv.index, idsOf());
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n", "n"]);
+    });
+  });
 
   // Shuffle puts the entry playing first: the entries the TV holds before it
   // are the session's next ones, not a way round the queue.
@@ -3518,7 +3819,7 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     expect(allSent()).toHaveLength(before);
   });
 
-  test("an edit of the queue the TV never got: its queue is back, and the edit made again goes", async () => {
+  test("an edit of the queue the TV never got goes again on the TV's answer", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);
     session.removeAt(1);
@@ -3529,10 +3830,6 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     await receiverStatus("a", "ps-1", "playing", 40);
     expect(commands("GetQueue")).toHaveLength(asked + 1);
     await publish(5, 0, ["a", "b", "c"]);
-    expect(titles(session)).toEqual(["a", "b", "c"]);
-
-    session.removeAt(1);
-    await flush();
     expect(commands("QueueRemove").map((sent) => sent.options)).toEqual([
       { index: 1, id: "b", baseVersion: 5 },
       { index: 1, id: "b", baseVersion: 5 },
@@ -3541,7 +3838,7 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     expect(titles(session)).toEqual(["a", "c"]);
   });
 
-  test("another edit after a lost one asks the TV for its queue", async () => {
+  test("another edit after a lost one asks the TV for its queue, and both go", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);
     session.append([track("n")]);
@@ -3552,15 +3849,14 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     await flush();
     expect(commands("GetQueue")).toHaveLength(asked + 1);
     await publish(5, 0, ["a", "b", "c"]);
-    expect(titles(session)).toEqual(["a", "b", "c"]);
-    // Sent again by the user only: PlayLast twice would add it twice.
-    expect(commands("PlayLast")).toHaveLength(1);
-    session.removeAt(1);
-    await flush();
     expect(commands("QueueRemove")).toHaveLength(1);
+    await publish(6, 0, ["a", "c"]);
+    expect(commands("PlayLast")).toHaveLength(2);
+    await publish(7, 0, ["a", "c", "n"]);
+    expect(titles(session)).toEqual(["a", "c", "n"]);
   });
 
-  test("a lost edit leaves the TV's queue on the track it went on to", async () => {
+  test("a lost edit goes again on the track the TV went on to", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);
     session.removeAt(2);
@@ -3568,11 +3864,10 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     await publish(5, 1, ["a", "b", "c"]);
     await receiverStatus("b", "ps-2");
     await publish(5, 1, ["a", "b", "c"]);
-    expect(titles(session)).toEqual(["a", "b", "c"]);
-    expect(session.getSnapshot().index).toBe(1);
-    session.removeAt(2);
-    await flush();
     expect(commands("QueueRemove")).toHaveLength(2);
+    await publish(6, 1, ["a", "b"]);
+    expect(titles(session)).toEqual(["a", "b"]);
+    expect(session.getSnapshot().index).toBe(1);
   });
 
   test("a queue published before the edit reached the TV leaves the edit alone", async () => {
@@ -3586,18 +3881,20 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     expect(titles(session)).toEqual(["a", "c"]);
   });
 
-  test("an edit made again is not taken for lost by a queue asked for before it", async () => {
+  test("an edit sent again is not taken for lost by a queue asked for before it", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);
     session.removeAt(1);
     await flush();
-    // Two statuses, two questions, two answers: the second comes after the new edit.
+    const asked = commands("GetQueue").length;
     await receiverStatus("a", "ps-1", "playing", 40);
     await receiverStatus("a", "ps-1", "playing", 40);
+    expect(commands("GetQueue")).toHaveLength(asked + 1);
     await publish(5, 0, ["a", "b", "c"]);
-    session.removeAt(1);
-    await flush();
+    await receiverStatus("a", "ps-1", "playing", 40);
+    // Another phone asked too: the TV answers every sender.
     await publish(5, 0, ["a", "b", "c"]);
+    expect(commands("QueueRemove")).toHaveLength(2);
     expect(titles(session)).toEqual(["a", "c"]);
   });
 
