@@ -55,10 +55,7 @@ function nativeExclusions(
       staticConfigPath: resolve(__dirname, "../app.json"),
       packageJsonPath: resolve(__dirname, "../package.json"),
     });
-    const pluginPath = config.plugins?.find(
-      (plugin) => plugin === "./plugins/withTVAutolinking.ts",
-    );
-    if (!pluginPath) return [];
+    if (!config.plugins?.includes("./plugins/withTVAutolinking.ts")) return [];
     const plugin = require("./withTVAutolinking").default;
     const result = plugin(config);
     const source =
