@@ -1,6 +1,6 @@
 # Background Downloader Module
 
-A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and a foreground service with OkHttp (Android).
+A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and OkHttp in a user-initiated data transfer job or, before Android 14, a foreground service (Android).
 
 ## Features
 
@@ -218,13 +218,19 @@ interface ActiveDownload {
 
 ### Android Background Downloads
 
-- `DownloadRuntime.kt` holds the downloads of the process, and `DownloadService.kt` is the `dataSync`
-  foreground service that keeps the process alive and shows the notification. The service starts with
-  the first download and stops when none can get further without the app
+- `DownloadRuntime.kt` holds the downloads of the process. What keeps the process alive and shows the
+  notification starts with the first download and stops when none can get further without the app
+  (`ServiceKeeper.kt`):
+  - Android 14 and later: `DownloadJobService.kt`, one user-initiated data transfer job for the whole
+    queue. The system runs it only while there is a network, starts it again after it stopped it, and
+    keeps it over a reboot. Android may refuse to schedule it while the app is in the background:
+    the title then waits until the app is opened
+  - before: `DownloadService.kt`, a `dataSync` foreground service. It is disabled from Android 14 on
+    (`res/values-v34`), so there is no falling back to it
 - The queue (`DownloadQueue.kt`) runs one title at a time and is written to
   `noBackupFilesDir/downloads-queue.json` after every change. A title is known by its
-  `destinationPath`. When the system kills the process and starts the service again, the queue goes on
-  without the app. After a reboot it waits until the app is opened
+  `destinationPath`. When the system kills the process and starts the service or the job again, the queue
+  goes on without the app. After a reboot, before Android 14, it waits until the app is opened
 - A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
   reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final.
   After a full disk, a title whose size nothing tells waits for the app to enqueue it again
@@ -234,8 +240,17 @@ interface ActiveDownload {
 - Address and custom headers are encrypted with a key of the Android Keystore, and leave the file when
   the download ends (`KeystoreSecretBox.kt`). If they can no longer be read, the title waits for the
   app to enqueue it again
-- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept
-- Not handled yet: Android 15 and later stop a `dataSync` service after 6 hours in a day
+- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept. They ask for
+  the job too, but go on without it if the system stops it
+- A title with `allowMetered: false` holds the job to unmetered networks. One that allows mobile data
+  then replaces that job, and the transfer goes on meanwhile
+- The system holds a wake lock for as long as the job runs. So once a server has been out of reach, or
+  the disk full, for ten tries a minute apart and nothing else can start, the job is given back
+  (`QueueRules.isLongWait`). The system starts it again after 1 minute, then 2, 3 and so on, for one try
+  each time. That is at the earliest: it does not wake a sleeping device up for it. With the app in front the job stays, and opening the app asks for a new one at once. The
+  service is never given back: it lets the device sleep during such a wait
+- If the app may not run such jobs at all (`canRunUserInitiatedJobs()`), the queue runs without one
+  while the app is in front, and stops when it is left
 - The files without an Android import have JVM tests:
   `cd android && ./gradlew :background-downloader:testDebugUnitTest`
 
