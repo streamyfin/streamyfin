@@ -308,7 +308,7 @@ class AudioEngine internal constructor(
     private fun portSetVolume(volume: Double) {
         requestedVolume = volume
         if (player != null) return player.setVolume(volume)
-        mpv?.setPropertyDouble("volume", volume * 100)
+        mpv?.setPropertyDouble("volume", AudioMpv.volume(volume))
     }
 
     private fun portStop() {
@@ -428,7 +428,7 @@ class AudioEngine internal constructor(
         debugLog?.let { log -> lib.observeLog("info") { module, _, text -> handler.post { log(module, text.trim()) } } }
         lib.initialize()
         lib.setPropertyDouble("speed", requestedSpeed)
-        lib.setPropertyDouble("volume", requestedVolume * 100)
+        lib.setPropertyDouble("volume", AudioMpv.volume(requestedVolume))
         lib.addObserver(this)
         lib.observeProperty("time-pos", MPVLayerRenderer.MPV_FORMAT_DOUBLE)
         lib.observeProperty("paused-for-cache", MPVLayerRenderer.MPV_FORMAT_FLAG)
