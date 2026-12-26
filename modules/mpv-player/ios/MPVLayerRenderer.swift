@@ -137,10 +137,36 @@ final class MPVLayerRenderer {
     private var statusObservation: NSKeyValueObservation?
     private var lifecycleObservers: [NSObjectProtocol] = []
     /// Set by the engine: picture in picture shows the layer while the app is away.
-    var isPictureInPictureActive: () -> Bool = { false }
+    var pictureInPicture: () -> LayerVisibility.PictureInPicture = { .off }
+    #if os(iOS)
+    /// Main thread: AVKit's scene for the picture in picture window. It is never
+    /// in connectedScenes; its own notifications name it (notePictureInPictureScene).
+    private weak var pictureInPictureScene: UIScene?
+    /// Main thread: the last frame the layer showed, kept while nothing can show
+    /// the picture (LastFrameCover). The retained buffer is not reused by the
+    /// decoder's pool.
+    private var lastFrameCover = LastFrameCover(keepsDeselectedVideo: false)
+    private var keptFrame: CVPixelBuffer?
+    /// When the layer could be seen again with the cover up, for the removal log.
+    private var coverWaitStart: TimeInterval = 0
+    private var coverLayer: CALayer?
+    /// The layer's isReadyForDisplay notification, observed while a cover is up.
+    private var readyObserver: NSObjectProtocol?
+    private var coverBackstop: DispatchWorkItem?
+    #endif
+    /// Main thread: the layer was flushed while paused and holds no frame
+    /// (DisplayLayerRecovery.flushAndRedraw), until it can be seen next.
+    private var pausedFrameFlushed = false
     /// Main thread: flushes not yet written to the log, and when the last line was.
     private var unloggedFlushes = 0
     private var lastFlushLog: CFTimeInterval = 0
+    /// Counts the times the layer was found visible, so a hide queued before
+    /// one can tell it is stale. Written on main, read on the mpv queue.
+    private var _visibleGeneration = 0
+    private var visibleGeneration: Int {
+        get { stateQueue.sync { _visibleGeneration } }
+        set { stateQueue.sync(flags: .barrier) { _visibleGeneration = newValue } }
+    }
     private var _decoderResetBudget = DecoderResetBudget()
     private var decoderResetBudget: DecoderResetBudget {
         get { stateQueue.sync { _decoderResetBudget } }
@@ -155,6 +181,8 @@ final class MPVLayerRenderer {
     #if os(iOS)
     /// Mutated only on the mpv queue.
     private var videoToolboxRecovery = VideoToolboxRecovery()
+    /// Mutated only on the mpv queue; replaced by every start().
+    private var unseenVideo = UnseenVideo(keepsDeselectedVideo: false)
     #endif
 
     weak var delegate: MPVLayerRendererDelegate?
@@ -264,49 +292,340 @@ final class MPVLayerRenderer {
             DispatchQueue.main.async { self?.recoverDisplayLayer() }
         }
         let center = NotificationCenter.default
-        for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification] {
-            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.layerMayBeVisible()
+        var shownNames = [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification]
+        #if os(iOS)
+        // The picture in picture window's scene may stay inactive after a lock.
+        shownNames.append(UIScene.willEnterForegroundNotification)
+        #endif
+        for name in shownNames {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                #if os(iOS)
+                self?.notePictureInPictureScene(note)
+                #endif
+                self?.layerSceneNotification(note)
             })
         }
-    }
-
-    /// Main thread. The layer can be seen: the window scene holding it is in
-    /// the foreground and active, or picture in picture shows it. Asked of the
-    /// layer's own scene rather than the app: a scene on an external display
-    /// stays active while the phone is locked.
-    private func isLayerVisible() -> Bool {
-        if isPictureInPictureActive() { return true }
-        guard let window = (displayLayer.superlayer?.delegate as? UIView)?.window else { return false }
-        guard let scene = window.windowScene else {
-            return UIApplication.shared.applicationState == .active
+        #if os(iOS)
+        lifecycleObservers.append(center.addObserver(forName: UIScene.willDeactivateNotification, object: nil, queue: .main) { [weak self] note in
+            self?.sceneWillDeactivate(note)
+        })
+        for name in [UIApplication.didEnterBackgroundNotification, UIScene.didEnterBackgroundNotification] {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                self?.notePictureInPictureScene(note)
+                self?.layerMayBeHidden()
+            })
         }
-        return scene.activationState == .foregroundActive
+        #endif
     }
 
-    /// Main thread: an activation, picture in picture starting, or the player
-    /// view joining a window may have brought the layer back. A flush deferred
-    /// while nothing showed the layer runs here.
-    func layerMayBeVisible() {
-        recoverDisplayLayer()
+    /// Main thread: a foreground notification. A scene may still read background
+    /// while its willEnterForeground is posted, so that notification counts it as
+    /// foreground inactive: the track comes back as the slide starts, not at the
+    /// activation, which the picture in picture window's scene may never reach
+    /// after a lock. Only the scene that would show the layer matters.
+    private func layerSceneNotification(_ note: Notification) {
+        var enteringScene: UIScene?
+        #if os(iOS)
+        if note.name == UIScene.willEnterForegroundNotification,
+           let scene = note.object as? UIScene {
+            enteringScene = scene
+        }
+        #endif
+        layerMayBeVisible(enteringScene: enteringScene)
     }
+
+    #if os(iOS)
+    private static let pictureInPictureSceneRole = "PGPictureInPictureSceneSessionRole"
+
+    /// Main thread: keeps the picture in picture scene a notification names,
+    /// before the same observer asks whether the layer can be seen.
+    private func notePictureInPictureScene(_ note: Notification) {
+        guard let scene = note.object as? UIScene,
+              scene.session.role.rawValue == Self.pictureInPictureSceneRole
+        else { return }
+        pictureInPictureScene = scene
+    }
+
+    /// Main thread: a new window opens. The last one's scene may still be around,
+    /// in the background, and says nothing about this one; until a notification
+    /// names the new scene the window is taken as shown (LayerVisibility).
+    func pictureInPictureWillStart() {
+        pictureInPictureScene = nil
+    }
+    #endif
+
+    /// Main thread. See LayerVisibility.
+    /// `enteringScene`: the scene a willEnterForeground names; it counts as at
+    /// least foreground inactive.
+    private func isLayerVisible(enteringScene: UIScene? = nil) -> Bool {
+        #if os(iOS)
+        let pictureInPictureSceneState = pictureInPictureScene.map { Self.sceneState($0, entering: enteringScene) }
+        #else
+        let pictureInPictureSceneState: LayerVisibility.SceneState? = nil
+        #endif
+        var layerSceneState: LayerVisibility.SceneState?
+        if let window = (displayLayer.superlayer?.delegate as? UIView)?.window {
+            if let scene = window.windowScene {
+                layerSceneState = Self.sceneState(scene, entering: enteringScene)
+            } else {
+                switch UIApplication.shared.applicationState {
+                case .active: layerSceneState = .foregroundActive
+                case .inactive: layerSceneState = .foregroundInactive
+                default: layerSceneState = .background
+                }
+            }
+        }
+        return LayerVisibility.isVisible(
+            pictureInPicture: pictureInPicture(),
+            pictureInPictureScene: pictureInPictureSceneState,
+            layerScene: layerSceneState)
+    }
+
+    private static func sceneState(_ scene: UIScene, entering: UIScene?) -> LayerVisibility.SceneState {
+        switch scene.activationState {
+        case .foregroundActive: return .foregroundActive
+        case .foregroundInactive: return .foregroundInactive
+        default: return scene === entering ? .foregroundInactive : .background
+        }
+    }
+
+    /// Main thread: an activation, picture in picture starting, the phone
+    /// unlocking or the player view joining a window may have brought the layer
+    /// back. A flush deferred while nothing showed the layer runs here, and the
+    /// picture comes back: a track turned off while nothing showed it is
+    /// selected again, and a frame flushed while paused is drawn again
+    /// (UnseenVideo). Neither seeks, so the sound and the clock are not moved.
+    func layerMayBeVisible(enteringScene: UIScene? = nil) {
+        recoverDisplayLayer(enteringScene: enteringScene)
+        #if os(iOS)
+        guard isRunning, !isStopping, isLayerVisible(enteringScene: enteringScene) else { return }
+        coverLayerMayCome()
+        let redraw = pausedFrameFlushed
+        pausedFrameFlushed = false
+        visibleGeneration += 1
+        queue.async { [weak self] in
+            guard let self, !self.isStopping, let handle = self.mpv else { return }
+            if self.unseenVideo.shown() {
+                // The track opens a new decoder, which asks for VideoToolbox
+                // again; a wake retry would reopen it a second time.
+                self.videoToolboxRecovery.cancelWake(.foreground)
+                Logger.shared.log("Video track on: the picture can be seen again", type: "Info")
+                // The app never picks a video track, so "auto" is the track mpv
+                // had chosen, and leaves the selection automatic for the next file.
+                self.commandSync(handle, ["set", "vid", "auto"])
+                return
+            }
+            guard redraw, self.unseenVideo.redrawsPausedFrame(
+                videoSelected: self.isTrackSelected("vid", on: handle), paused: self.isPaused)
+            else { return }
+            Logger.shared.log("Display layer flushed while paused: drawing the paused frame again", type: "Info")
+            self.commandSync(handle, ["set", "vid", "no"])
+            self.commandSync(handle, ["set", "vid", "auto"])
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    /// Main thread: the player's scene went to the background, picture in
+    /// picture stopped or failed to start, its window hid as the phone locked,
+    /// or a load opened. With nothing able to show the picture, the video track
+    /// goes off and only the sound plays (UnseenVideo).
+    func layerMayBeHidden() {
+        guard isRunning, !isStopping, !isLayerVisible(), let handle = mpv else { return }
+        showLastFrameCover()
+        let generation = visibleGeneration
+        queue.async { [weak self] in
+            // stop() then start() (next item on the same view) assigns a new
+            // handle at once but resets unseenVideo later on this queue; a hide
+            // asked of the old handle must not reach the new one, or the reset
+            // would leave its video off with nothing to turn it on.
+            // The picture was seen again while this waited: the shown() queued
+            // behind it would only turn the track back on after a decoder rebuild.
+            guard let self, !self.isStopping, self.mpv == handle,
+                  self.visibleGeneration == generation,
+                  self.unseenVideo.hidden(
+                    videoSelected: self.isTrackSelected("vid", on: handle),
+                    audioSelected: self.isTrackSelected("aid", on: handle))
+            else { return }
+            Logger.shared.log("Video track off: nothing can show the picture", type: "Info")
+            self.commandSync(handle, ["set", "vid", "no"])
+        }
+    }
+
+    // MARK: Last frame cover (see LastFrameCover)
+
+    /// Main thread: a scene is about to deactivate. The layer shows the picture
+    /// now, but didEnterBackground comes later (about 0.8 s on iOS 27) and the
+    /// video keeps playing behind the sliding Notification Center meanwhile, so
+    /// this image is only the fallback: showLastFrameCover takes a fresher one.
+    /// Only the layer's own scene counts, and an inactive one too: the
+    /// notification may arrive after the state changed.
+    ///
+    /// displayedPixelBuffer() is used only to take the image for the cover. It
+    /// returns a new object on every call and cycles through a pool of surfaces,
+    /// so its identity says nothing about whether a frame is new; the cover's
+    /// removal follows isReadyForDisplay instead.
+    private func sceneWillDeactivate(_ note: Notification) {
+        guard #available(iOS 17.4, *), isRunning, !isStopping,
+              let scene = note.object as? UIScene,
+              scene === (displayLayer.superlayer?.delegate as? UIView)?.window?.windowScene
+        else { return }
+        guard lastFrameCover.shouldCapture(pictureInPicture: pictureInPicture(), visible: true) else { return }
+        keptFrame = displayLayer.sampleBufferRenderer.displayedPixelBuffer()
+    }
+
+    /// Main thread, nothing can show the picture: the layer's current frame goes
+    /// over the emptied layer, falling back to the one kept at willDeactivate when
+    /// the layer has none. The kept one is up to a second old; covering with it
+    /// makes the picture jump back (jerk) under the Notification Center.
+    private func showLastFrameCover() {
+        guard lastFrameCover.keepsDeselectedVideo else { return }
+        // Hidden again during a wait: that wait and its backstop end here.
+        endCoverWait()
+        if #available(iOS 17.4, *), let current = displayLayer.sampleBufferRenderer.displayedPixelBuffer() {
+            keptFrame = current
+        }
+        guard lastFrameCover.show(pictureInPicture: pictureInPicture(), visible: false, hasFrame: keptFrame != nil),
+              let keptFrame
+        else { return }
+        let cover = coverLayer ?? CALayer()
+        coverLayer = cover
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cover.zPosition = 1
+        cover.contents = keptFrame
+        if #available(iOS 17.0, *) {
+            // Or Core Animation shows an HDR frame in SDR.
+            cover.wantsExtendedDynamicRangeContent = displayLayer.wantsExtendedDynamicRangeContent
+        }
+        if cover.superlayer !== displayLayer { displayLayer.addSublayer(cover) }
+        CATransaction.commit()
+        layoutLastFrameCover()
+        Logger.shared.log("Last frame cover on", type: "Info")
+    }
+
+    /// Main thread: the cover fills the display layer the way the video does. A
+    /// sublayer does not follow its parent's bounds, so every layout asks: the
+    /// phone may be turned while the cover is up.
+    private func layoutLastFrameCover() {
+        guard let cover = coverLayer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cover.frame = displayLayer.bounds
+        cover.contentsGravity = displayLayer.videoGravity == .resizeAspectFill ? .resizeAspectFill : .resizeAspect
+        CATransaction.commit()
+    }
+
+    /// Main thread: the layer can be seen again. With a cover up it goes at once
+    /// when the layer is ready for display (the track stayed on and nothing
+    /// failed, so the layer still shows a valid frame), else when the layer
+    /// becomes ready, or after the backstop; without one, the kept frame is not
+    /// needed.
+    private func coverLayerMayCome() {
+        guard #available(iOS 17.4, *), pictureInPicture() == .off else {
+            dropLastFrameCover()
+            return
+        }
+        layoutLastFrameCover()
+        switch lastFrameCover.visibleAgain(readyForDisplay: displayLayer.isReadyForDisplay) {
+        case .noCover:
+            keptFrame = nil
+        case .lift(let removal):
+            logCoverOff(removal)
+            dropLastFrameCover()
+        case .keepWaiting:
+            break
+        case .wait(let wait):
+            endCoverWait()
+            coverWaitStart = CACurrentMediaTime()
+            readyObserver = NotificationCenter.default.addObserver(
+                forName: .AVSampleBufferDisplayLayerReadyForDisplayDidChange,
+                object: displayLayer, queue: .main
+            ) { [weak self] _ in
+                self?.liftCoverIfReady()
+            }
+            let backstop = DispatchWorkItem { [weak self] in
+                guard let self, let removal = self.lastFrameCover.backstopElapsed(wait: wait) else { return }
+                self.logCoverOff(removal)
+                self.dropLastFrameCover()
+            }
+            coverBackstop = backstop
+            DispatchQueue.main.asyncAfter(deadline: .now() + LastFrameCover.backstop, execute: backstop)
+            // mpv's output thread may have made the layer ready between the
+            // question above and the observer, with nobody listening.
+            liftCoverIfReady()
+        }
+    }
+
+    @available(iOS 17.4, *)
+    private func liftCoverIfReady() {
+        guard let removal = lastFrameCover.readyForDisplayChanged(displayLayer.isReadyForDisplay) else { return }
+        logCoverOff(removal)
+        dropLastFrameCover()
+    }
+
+    /// Main thread: stop waiting for the layer, keeping the cover itself.
+    private func endCoverWait() {
+        if let readyObserver { NotificationCenter.default.removeObserver(readyObserver) }
+        readyObserver = nil
+        coverBackstop?.cancel()
+        coverBackstop = nil
+    }
+
+    private func logCoverOff(_ removal: LastFrameCover.Removal) {
+        switch removal {
+        case .readyForDisplay:
+            let ms = Int((CACurrentMediaTime() - coverWaitStart) * 1000)
+            Logger.shared.log("Last frame cover off: ready for display after \(ms) ms", type: "Info")
+        case .backstop:
+            Logger.shared.log("Last frame cover off: backstop", type: "Info")
+        case .layerStillShows:
+            Logger.shared.log("Last frame cover off: the layer still shows a frame", type: "Info")
+        }
+    }
+
+    /// Main thread: a load, a stop, picture in picture, or the end of the wait.
+    private func dropLastFrameCover() {
+        endCoverWait()
+        if let cover = coverLayer {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cover.removeFromSuperlayer()
+            CATransaction.commit()
+        }
+        coverLayer = nil
+        keptFrame = nil
+        lastFrameCover.clear()
+    }
+
+    private func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    /// mpv queue. `property`: `vid` or `aid`.
+    private func isTrackSelected(_ property: String, on handle: OpaquePointer) -> Bool {
+        guard let track = getStringProperty(handle: handle, name: property) else { return false }
+        return track != "no"
+    }
+    #endif
 
     /// Main thread. Flushes a layer iOS interrupted, as Apple documents and VLC
     /// and WebKit do; see DisplayLayerRecovery. Resetting mpv's decoder instead
     /// cleared such a layer only when the switch changed the frame format (the
     /// VO's reconfiguration flushes it), so the picture froze, the sound went
     /// on, and only a seek brought it back.
-    private func recoverDisplayLayer() {
+    private func recoverDisplayLayer(enteringScene: UIScene? = nil) {
         guard isRunning, !isStopping else { return }
         let action = DisplayLayerRecovery.action(
             failed: displayLayer.status == .failed,
             requiresFlush: displayLayer.requiresFlushToResumeDecoding,
-            visible: isLayerVisible())
+            visible: isLayerVisible(enteringScene: enteringScene),
+            paused: isPaused)
         let error = (displayLayer.error as NSError?).map { "\($0.domain)/\($0.code)" } ?? "no error"
         switch action {
         case .none:
             return
-        case .flush:
+        case .flush, .flushAndRedraw:
             // While iOS still withholds the resources the next frame fails the
             // layer again and it asks again: one line per 5 seconds of those.
             unloggedFlushes += 1
@@ -323,6 +642,10 @@ final class MPVLayerRenderer {
             } else {
                 displayLayer.flush()
             }
+            // Drawn at the next moment the layer can be seen, never from here:
+            // while iOS still withholds the resources the redrawn frame would
+            // fail the layer again, and the next flush would redraw again.
+            if action == .flushAndRedraw { pausedFrameFlushed = true }
         case .flushWhenVisible:
             Logger.shared.log(
                 "Display layer interrupted (\(error)) with nothing on screen: flushed once it can be seen",
@@ -495,6 +818,8 @@ final class MPVLayerRenderer {
         subtitleASSMetadata = nil
         subtitleASSLayout = nil
         subtitleASSOverrides = []
+        // The last handle's flush is gone with it.
+        pausedFrameFlushed = false
 
         // Logging. Release builds used to request nothing at all, so a
         // TestFlight log could never show WHY playback failed - #1673 (silent
@@ -548,6 +873,22 @@ final class MPVLayerRenderer {
         checkError(mpv_set_option_string(handle, "hwdec", configuredHwdec))
         checkError(mpv_set_option_string(handle, "hwdec-codecs", "all"))
         checkError(mpv_set_option_string(handle, "hwdec-software-fallback", "yes"))
+        #if os(iOS)
+        // Keeps a deselected video track's packets cached, so the track turned
+        // off while nothing shows the picture comes back from the cache (see
+        // UnseenVideo). Only an MPVKit carrying that patch knows the option; any
+        // other refuses it, and the track then stays on as it always did.
+        let keepsDeselectedVideo = mpv_set_option_string(handle, "demuxer-keep-unselected-video", "yes") >= 0
+        if !keepsDeselectedVideo {
+            Logger.shared.log(
+                "mpv has no demuxer-keep-unselected-video: video keeps decoding while nothing shows it",
+                type: "Info")
+        }
+        lastFrameCover = LastFrameCover(keepsDeselectedVideo: keepsDeselectedVideo)
+        queue.async { [weak self] in
+            self?.unseenVideo = UnseenVideo(keepsDeselectedVideo: keepsDeselectedVideo)
+        }
+        #endif
         // The avfoundation output draws decoder frames as they come, so interlaced video
         // combs. mpv's own filter chain runs in front of the output and, in auto mode,
         // only touches frames flagged interlaced. It downloads VideoToolbox frames itself.
@@ -788,6 +1129,9 @@ final class MPVLayerRenderer {
         statusObservation = nil
         lifecycleObservers.forEach(NotificationCenter.default.removeObserver)
         lifecycleObservers.removeAll()
+        #if os(iOS)
+        onMain { [weak self] in self?.dropLastFrameCover() }
+        #endif
 
         if let routeChangeObserver {
             NotificationCenter.default.removeObserver(routeChangeObserver)
@@ -894,6 +1238,13 @@ final class MPVLayerRenderer {
         loadGeneration: UInt
     ) {
         requestedLoadGeneration = loadGeneration
+        #if os(iOS)
+        onMain { [weak self] in
+            self?.dropLastFrameCover()
+            // The new file draws its own first frame.
+            self?.pausedFrameFlushed = false
+        }
+        #endif
         queue.async { [weak self] in
             guard let self, self.requestedLoadGeneration == loadGeneration, !self.isStopping else { return }
             // Assigned on the queue, not the caller's thread: these values are
@@ -927,9 +1278,20 @@ final class MPVLayerRenderer {
 
             guard let handle = self.mpv, self.isCurrentLoad(loadGeneration, on: handle) else { return }
 
+            #if os(iOS)
+            // After the guard: a load superseded during the wait above must leave
+            // the state alone, or `isOff` would clear while mpv keeps `vid=no`.
+            let selectsVideoFirst = self.unseenVideo.loadRequested(videoAtHand: UnseenVideo.videoAtHand(
+                localFile: url.isFileURL, cache: cacheEnabled, backBufferMiB: demuxerMaxBackBytes))
+            #endif
             self.apply(commands: preset.commands, on: handle)
             // Stop previous playback before loading new file
             self.command(handle, ["stop"])
+            #if os(iOS)
+            // mpv keeps the track selection across files: a file that cannot
+            // bring its video back later must not open with it off.
+            if selectsVideoFirst { self.setProperty(name: "vid", value: "auto") }
+            #endif
             self.updateHTTPHeaders(headers, on: handle)
 
             // Set looping
@@ -1361,6 +1723,11 @@ final class MPVLayerRenderer {
             if let handle = mpv {
                 refreshVideoToolboxRecovery(handle)
             }
+            // A file that opened while nothing could show it kept its track
+            // through the open (UnseenVideo): off now if still unseen.
+            if !isLoadPending, unseenVideo.playbackRestarted() {
+                DispatchQueue.main.async { [weak self] in self?.layerMayBeHidden() }
+            }
             #endif
             // The landed time-pos can be observed after this event, and a pause
             // that came while the seek was pending stored the pre-seek position.
@@ -1426,6 +1793,15 @@ final class MPVLayerRenderer {
                         if issueLoadfile(handle, target: currentURL.absoluteString, generation: activeLoadGeneration) >= 0 { break }
                     }
                 }
+                #if os(iOS)
+                if endFile.error == MPV_ERROR_NOTHING_TO_PLAY.rawValue,
+                   let handle = mpv, let currentURL = activeVideoURL, unseenVideo.nothingToPlay() {
+                    Logger.shared.log("No sound in this file: opening it again with its video", type: "Info")
+                    setProperty(name: "vid", value: "auto")
+                    let target = currentURL.isFileURL ? currentURL.path : currentURL.absoluteString
+                    if issueLoadfile(handle, target: target, generation: activeLoadGeneration) >= 0 { break }
+                }
+                #endif
                 // A file mpv could not open (401, 404, server gone) otherwise
                 // left the spinner up with no error.
                 Logger.shared.log(
@@ -1744,6 +2120,9 @@ final class MPVLayerRenderer {
     /// expanded video layer. MPVKit restores the overlay's frame on redraw, so
     /// leave that frame alone and map subtitle layout into its visible portion.
     func syncSubtitleLayerFrame() {
+        #if os(iOS)
+        layoutLastFrameCover()
+        #endif
         let canvas = displayLayer.bounds.size
         let viewport = displayLayer.superlayer?.bounds.size ?? canvas
         let fill = displayLayer.videoGravity == .resizeAspectFill

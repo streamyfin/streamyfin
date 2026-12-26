@@ -82,7 +82,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 		renderer = MPVLayerRenderer(displayLayer: displayLayer)
 		renderer?.delegate = self
-		renderer?.isPictureInPictureActive = { [weak self] in self?.isPictureInPictureActive() ?? false }
+		renderer?.pictureInPicture = { [weak self] in
+			guard let self else { return .off }
+			if self.isPictureInPictureStarting { return .starting }
+			return self.isPictureInPictureActive() ? .active : .off
+		}
 
 		NotificationCenter.default.addObserver(
 			self, selector: #selector(handleAudioSessionInterruption),
@@ -145,6 +149,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	@objc private func handleProtectedDataDidBecomeAvailable() {
 		retryVideoToolboxInBackgroundPiP()
+		// Unlocked with picture in picture up: its window shows the layer again.
+		renderer?.layerMayBeVisible()
 	}
 
 	private func retryVideoToolboxInBackgroundPiP() {
@@ -587,6 +593,17 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		#endif
 	}
 
+	/// No scene notification follows the move, so whether anything shows the layer is asked again here: a display that
+	/// left with the app away gave the video back to a screen nobody sees, and one that left in front may have hidden
+	/// the video first. Only back on the device can the video go off: the scene of a display that is just connecting is
+	/// not in the foreground yet, and its activation follows.
+	func displayLayerDidMove(toDevice: Bool) {
+		#if os(iOS)
+		renderer?.layerMayBeVisible()
+		if toDevice { renderer?.layerMayBeHidden() }
+		#endif
+	}
+
 	func setPictureInPictureHostVisible(_ visible: Bool) {
 		#if os(iOS)
 		isPictureInPictureHostVisible = visible
@@ -654,6 +671,15 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	#if os(iOS)
 	func expirePictureInPictureStart() {
 		pipStart.expire()
+		hideVideoAfterFailedStart()
+	}
+
+	/// A window that did not open leaves nothing showing the video, but only with the app away. In front, the host brings
+	/// back the screen it closed for the window: turned off meanwhile, the video would come back frozen until its decoder
+	/// is rebuilt.
+	private func hideVideoAfterFailedStart() {
+		guard UIApplication.shared.applicationState == .background else { return }
+		renderer?.layerMayBeHidden()
 	}
 
 	private func reconcilePictureInPictureState(
@@ -956,6 +982,9 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		pictureInPictureStopIsRestore = false
 		isPictureInPictureStopping = false
 		pipStart = .starting
+		#if os(iOS)
+		renderer?.pictureInPictureWillStart()
+		#endif
 		// Sync timebase before PiP starts for smooth transition
 		renderer?.syncTimebase()
 		// Hand the window the time range for the current position
@@ -977,6 +1006,15 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 		// The layer may have failed after the app left and before PiP showed it.
 		if didStartPictureInPicture {
 			renderer?.layerMayBeVisible()
+			#if os(iOS)
+			// Locked while the window was opening: a start under way counts as seen, so its scene going to the
+			// background turned nothing off.
+			renderer?.layerMayBeHidden()
+			#endif
+		} else {
+			#if os(iOS)
+			hideVideoAfterFailedStart()
+			#endif
 		}
 		// Notify the host of the actual PiP active state. `didStartPictureInPicture`
 		// is `false` when AVKit reports a failure to start, so reflect that.
@@ -993,6 +1031,10 @@ extension MPVPlayerEngine: PiPControllerDelegate {
 	func pipController(_ controller: PiPController, didStopPictureInPicture: Bool) {
 		Logger.shared.log("PiP: did stop", type: "Info")
 		pipStart = .idle
+		#if os(iOS)
+		// Closed from its window while the app is away: nothing shows the video.
+		renderer?.layerMayBeHidden()
+		#endif
 		// Ensure timebase is synced after PiP ends
 		renderer?.syncTimebase()
 		pipController?.updatePlaybackState()

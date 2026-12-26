@@ -171,6 +171,8 @@ protocol RenderingEngine: AnyObject {
 	/// Whether picture in picture is possible at all: not while an external
 	/// display shows the video.
 	func setPictureInPictureAvailable(_ available: Bool)
+	/// The host moved the display layer to an external display, or back to the device.
+	func displayLayerDidMove(toDevice: Bool)
 	func setPictureInPictureHostVisible(_ visible: Bool)
 	func startPictureInPicture()
 	func stopPictureInPicture()
