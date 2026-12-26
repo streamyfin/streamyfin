@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toast } from "sonner-native";
@@ -64,6 +64,17 @@ export const SeerrSettings = () => {
   const [resolvedUrl, setResolvedUrl] = useState<string | undefined>(
     settings?.seerrServerUrl ?? undefined,
   );
+  // The plugin can move Seerr after mount: signing in would go to the address
+  // left behind. What the user typed since stays.
+  const inForce = settings?.seerrServerUrl ?? "";
+  const shownInForce = useRef(inForce);
+  useEffect(() => {
+    const before = shownInForce.current;
+    shownInForce.current = inForce;
+    if (before === inForce || seerrServerUrl !== before) return;
+    setSeerrServerUrl(inForce);
+    setResolvedUrl(inForce || undefined);
+  }, [inForce, seerrServerUrl]);
   // Kept through the next attempt, unlike the mutation's own error, so the
   // password field does not vanish while that attempt runs.
   const [signInFailed, setSignInFailed] = useState(false);

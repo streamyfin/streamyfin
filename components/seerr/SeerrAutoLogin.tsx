@@ -42,7 +42,7 @@ export const SeerrAutoLogin: React.FC = () => {
   const attempt = useRef<{
     userId: string;
     state: "running" | "spent" | "cut";
-    /** Its headers were held back from the address. */
+    /** Its headers were held back from the address, or from its session since. */
     withoutHeaders: boolean;
   } | null>(null);
 
@@ -71,6 +71,9 @@ export const SeerrAutoLogin: React.FC = () => {
     const last = attempt.current;
     // Seen here as well as when it ends: its account can be back before that.
     if (last?.state === "running" && last.userId !== userId) last.state = "cut";
+    // The plugin moved Seerr: the session is refused there without them.
+    if (last?.state === "spent" && heldBack && seerrUser)
+      last.withoutHeaders = true;
     // Refused without its headers, for all this knows: once they go, it is
     // worth another try.
     const headersGoNow =
@@ -90,7 +93,11 @@ export const SeerrAutoLogin: React.FC = () => {
     // started too early would give up for good on the launch that needed it.
     if (!api) return;
     // Already signed in (session restored from storage) — nothing to do.
-    if (seerrUser) return;
+    if (seerrUser) {
+      // It outlived them: its end later is the user's own sign-out.
+      if (last) last.withoutHeaders = false;
+      return;
+    }
 
     const jellyfinUrl = storage.getString("serverUrl");
     if (!jellyfinUrl) return;

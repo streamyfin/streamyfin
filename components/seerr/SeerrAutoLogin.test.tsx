@@ -258,6 +258,39 @@ describe("signing in to Seerr at launch", () => {
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
   });
 
+  // The plugin moved Seerr under the session this one opened: it is refused
+  // without the headers, and ends once they go.
+  test("opens another session when the headers held back from its own go at last", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    expect(store.get(mockSeerrUserAtom)).toEqual({ id: 7 });
+
+    const sendThem = () =>
+      act(async () => {
+        store.set(mockHeldBackAtom, null);
+        store.set(mockSeerrUserAtom, undefined);
+      });
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    mockSignInWithQuickConnect.mockResolvedValue(undefined);
+    await sendThem();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+
+    // Once for that agreement, whatever came of it.
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await sendThem();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("leaves signed out who signs out after a session outlived its headers", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await act(async () => store.set(mockHeldBackAtom, null));
+
+    await act(async () => store.set(mockSeerrUserAtom, undefined));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
   // A sign-out or an account switch clears the Seerr data, and a sign-in still
   // on its way would bring the previous account's session back for the next.
   test("drops the session of an account that left while its stored password signed it in", async () => {

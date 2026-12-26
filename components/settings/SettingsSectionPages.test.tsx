@@ -866,6 +866,33 @@ describe("the integrations page", () => {
     ).toBe(false);
   });
 
+  describe("the Seerr address on the sign-in form", () => {
+    const OLD = "https://old.example.com";
+    const MOVED = "https://moved.example.com";
+    const provide = (value: string) =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value },
+      } as never);
+
+    beforeEach(() => provide(OLD));
+
+    it("follows the plugin's when that one changes", async () => {
+      await renderPage("integrations");
+      expect(screen.getByDisplayValue(OLD)).toBeOnTheScreen();
+
+      await act(async () => provide(MOVED));
+      expect(screen.getByDisplayValue(MOVED)).toBeOnTheScreen();
+    });
+
+    it("stays as typed when the plugin's changes", async () => {
+      await renderPage("integrations");
+      await fireEvent.changeText(screen.getByDisplayValue(OLD), "https://mine");
+
+      await act(async () => provide(MOVED));
+      expect(screen.getByDisplayValue("https://mine")).toBeOnTheScreen();
+    });
+  });
+
   // The plugin's address changed under the session: nothing signs it out.
   describe("Seerr's headers, held back while signed in to it", () => {
     const MOVED = "https://moved.example.com";
