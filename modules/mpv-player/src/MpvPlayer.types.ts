@@ -27,6 +27,11 @@ export type OnTracksReadyEventPayload = Record<string, never>;
 
 export type OnPictureInPictureChangePayload = {
   isActive: boolean;
+  /**
+   * Android: the app was left while playing, and a window may follow. The
+   * controls go so the window never shows them, and come back when none opened.
+   */
+  isExpected?: boolean;
 };
 
 export type NowPlayingMetadata = {

@@ -1502,12 +1502,13 @@ export default function DirectPlayerPage() {
   );
 
   const _onPictureInPictureChange = useCallback(
-    (e: { nativeEvent: { isActive: boolean } }) => {
-      const { isActive } = e.nativeEvent;
+    (e: { nativeEvent: { isActive: boolean; isExpected?: boolean } }) => {
+      const { isActive, isExpected = false } = e.nativeEvent;
+      const isPip = isActive || isExpected;
       // Sent before the Stop that closed the window, and nothing follows it.
-      if (Platform.OS === "android" && isActive && isPlaybackStoppedRef.current)
+      if (Platform.OS === "android" && isPip && isPlaybackStoppedRef.current)
         return;
-      setIsPipMode(isActive);
+      setIsPipMode(isPip);
       if (isActive) {
         _setShowControls(false);
       }

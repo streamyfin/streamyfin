@@ -124,6 +124,7 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  showControls: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
@@ -1503,15 +1504,17 @@ describe("direct player stop report", () => {
     beforeEach(() => stubReactNative({ OS: "android" }));
     afterEach(() => stubReactNative());
 
-    const enterPictureInPicture = async (isActive = true) => {
+    const announceWindow = async (
+      nativeEvent: Parameters<
+        NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
+      >[0]["nativeEvent"],
+    ) => {
       await act(async () => {
-        mockPlayerProps?.onPictureInPictureChange?.({
-          nativeEvent: { isActive },
-        } as Parameters<
-          NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
-        >[0]);
+        mockPlayerProps?.onPictureInPictureChange?.({ nativeEvent });
       });
     };
+    const enterPictureInPicture = (isActive = true) =>
+      announceWindow({ isActive });
 
     // Android suspends the report timeout while the activity is paused.
     test.each(["Start", "progress"])(
@@ -1595,6 +1598,39 @@ describe("direct player stop report", () => {
 
       // Native no longer watches the window: nothing would undo this one.
       await enterPictureInPicture();
+      expect(mockPipMode).toBe(false);
+    });
+
+    // Locking the screen, or Home with picture in picture refused, brings no
+    // window: the controls were gone on return until a tap.
+    test("puts the controls back as they were when no window followed", async () => {
+      await openPlayer();
+      expect(mockControlsProps?.showControls).toBe(true);
+
+      await announceWindow({ isActive: false, isExpected: true });
+      expect(screen.queryByTestId("controls")).toBeNull();
+
+      await announceWindow({ isActive: false, isExpected: false });
+      expect(screen.queryByTestId("controls")).not.toBeNull();
+      expect(mockControlsProps?.showControls).toBe(true);
+    });
+
+    test("keeps the controls hidden after a window that did open", async () => {
+      await openPlayer();
+
+      await announceWindow({ isActive: false, isExpected: true });
+      await announceWindow({ isActive: true });
+      expect(screen.queryByTestId("controls")).toBeNull();
+
+      await announceWindow({ isActive: false });
+      expect(mockControlsProps?.showControls).toBe(false);
+    });
+
+    test("ignores a window expected before the Stop that ended the player", async () => {
+      await openPlayer();
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      await announceWindow({ isActive: false, isExpected: true });
       expect(mockPipMode).toBe(false);
     });
 
