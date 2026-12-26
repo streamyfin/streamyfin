@@ -80,30 +80,44 @@ it.each([
     });
 
     emitAppState("inactive");
-    expect(focusManager.isFocused()).toBe(false);
     emitAppState("background");
     expect(stale).not.toHaveBeenCalled();
     emitAppState("active");
     await waitFor(() => expect(stale).toHaveBeenCalledTimes(1));
-    emitAppState("active");
-    expect(stale).toHaveBeenCalledTimes(1);
     expect(fresh).not.toHaveBeenCalled();
     expect(optedOut).not.toHaveBeenCalled();
     expect(disabled).not.toHaveBeenCalled();
   },
 );
 
-it("starts unfocused when mounted in the background and removes its listener", async () => {
-  AppState.currentState = "background";
+it("retries a failed query while the app is in the background", async () => {
+  await renderHook(useNativeQueryFocus);
+  emitAppState("background");
+  const request = jest
+    .fn()
+    .mockRejectedValueOnce(new Error("network blip"))
+    .mockResolvedValue("next episode");
+  const observer = new QueryObserver(client, {
+    queryKey: ["adjacentItems"],
+    queryFn: request,
+    retry: 1,
+    retryDelay: 1,
+  });
+  unsubscribe.push(observer.subscribe(() => {}));
+
+  await waitFor(() =>
+    expect(observer.getCurrentResult().data).toBe("next episode"),
+  );
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("stops listening once unmounted", async () => {
   const { unmount } = await renderHook(useNativeQueryFocus);
-  expect(focusManager.isFocused()).toBe(false);
   const request = observe("item", { refetchOnWindowFocus: true });
-  emitAppState("active");
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   await unmount();
   expect(appStateRemovalCount()).toBe(1);
-  emitAppState("background");
-  expect(focusManager.isFocused()).toBe(true);
+  emitAppState("active");
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("leaves browser focus management alone", async () => {
