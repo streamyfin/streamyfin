@@ -83,16 +83,20 @@ jest.mock("@/utils/atoms/settings", () =>
 // trigger rendered, since recreating the triggers on every navigation is the
 // regression this guards.
 const mockTriggerRenders: Record<string, number> = {};
+const mockPopToTopDisabled: Record<string, boolean> = {};
 jest.mock("expo-router/native-tabs", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
   const Trigger = ({
     children,
     name,
+    disablePopToTop,
   }: {
     name: string;
     children?: ReactNode;
+    disablePopToTop?: boolean;
   }) => {
+    mockPopToTopDisabled[name] = disablePopToTop ?? false;
     mockTriggerRenders[name] = (mockTriggerRenders[name] ?? 0) + 1;
     return children;
   };
@@ -196,6 +200,26 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  // tvOS counts focus moving up to the selected tab as selecting it again, so a
+  // tab that pops to its root there closes the page the user swiped up from.
+  test("on Apple TV no tab pops its stack when it is selected again", async () => {
+    stubReactNative({ isTV: true });
+    await renderLayout();
+
+    const popping = Object.keys(mockPopToTopDisabled).filter(
+      (name) => !mockPopToTopDisabled[name] && name !== "(more)",
+    );
+    expect(popping).toEqual([]);
+  });
+
+  test("on a phone Home and Search still pop to their root on a second press", async () => {
+    await renderLayout();
+
+    expect(mockPopToTopDisabled["(home)"]).toBe(false);
+    expect(mockPopToTopDisabled["(search)"]).toBe(false);
+    expect(mockPopToTopDisabled["(libraries)"]).toBe(false);
   });
 
   test("on TV the Menu key is intercepted only off the home tab root", async () => {
