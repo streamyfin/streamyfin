@@ -574,7 +574,10 @@ export const createBookContent = ({
     );
     const target = locateBookPosition(book, position);
     if (!isBook() || !session.getSnapshot().live) {
-      return load(book, target.partIndex, target.partPosition, false);
+      await load(book, target.partIndex, target.partPosition, false);
+      // Not heard by the server yet: its older place is not another device's.
+      if (picked && state.book?.id === book.id) persist({ pickedAt: now() });
+      return;
     }
     if (target.partIndex === partIndexNow()) {
       await session.seekTo(target.partPosition);

@@ -329,6 +329,38 @@ describe("the device's copy", () => {
     });
   });
 
+  it("a place picked in a book only shown since the launch is where Play starts", async () => {
+    const at = Date.parse("2026-12-09T08:00:00Z");
+    const book = bookWith({
+      PlaybackPositionTicks: 100 * TICKS,
+      LastPlayedDate: new Date(at).toISOString(),
+    });
+    saveSession({
+      account: ACCOUNT,
+      book,
+      partIndex: 0,
+      partPosition: 100,
+      queue: [],
+    });
+    setLocalProgress(ACCOUNT, {
+      bookId: "p1",
+      partIndex: 0,
+      partPosition: 100,
+      updatedAt: at,
+      told: { partIndex: 0, partPosition: 100 },
+    });
+    const context = started(setup(() => book));
+    await context.content.seekBook(900);
+    await flush();
+    context.advance(5_000);
+    await context.content.play();
+    await flush();
+
+    // Loaded there once, paused, then played from there.
+    expect(context.starts().map((start) => start.startSeconds)).toEqual([900]);
+    expect(context.output.callNames()).toContain("play");
+  });
+
   it("a finished book started over is no longer finished", async () => {
     setLocalProgress(ACCOUNT, {
       bookId: "p1",
