@@ -697,10 +697,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onEnded = (key: string, positionSeconds: number) => {
     if (!started || key !== currentKey()) return;
     reportStop(positionSeconds);
-    if (replayAtEnd) {
+    // Only while the entry still comes after itself: repeat may be off since,
+    // or a sleep asked at its end.
+    if (replayAtEnd && upcomingList()[0]?.key === key) {
       void startCurrent(0, true);
       return;
     }
+    replayAtEnd = false;
     // The next entry was still opening, so the output had nothing to advance
     // to: it starts now. A TV ends with its queue in hand when its own timer
     // stops it there.
@@ -725,6 +728,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (next !== null) {
         queue = jumpQueueToIndex(queue, next);
         position = 0;
+        durationSeconds = ticksToSecondsExact(
+          currentEntry(queue)?.item.RunTimeTicks,
+        );
         playbackState = "paused";
       } else {
         playbackState = "ended";
@@ -778,6 +784,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;
+    replayAtEnd = false;
     position = 0;
     if (event.toKey === expected) {
       queue = advanceTo(queue, event.toKey);

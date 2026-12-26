@@ -16,6 +16,7 @@ import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import {
   type AudioAccount,
+  type AudioSession,
   type AudioSessionSnapshot,
   createAudioSession,
   isPlayingOf,
@@ -1326,6 +1327,79 @@ describe("the audio session", () => {
     await flush();
     expect(startsOf(output).map((start) => start.current.key)).toEqual(["k0"]);
     expect(reports()).toEqual(["stop k0 1999000000", "start k0 0"]);
+  });
+
+  // The replay stands in for the slot that failed: it goes with what asked for it.
+  it.each([
+    [
+      "a sleep at the end of the track",
+      (session: AudioSession) => session.setSleepTimer("endOfTrack"),
+    ],
+    [
+      "repeat turned off",
+      async (session: AudioSession) => session.setRepeat("off"),
+    ],
+  ])(
+    "a repeat one that failed does not replay the track after %s",
+    async (_name, change) => {
+      const { session, output, reset } = setup();
+      await session.playEntries("music", items("a"), { index: 0 });
+      session.setRepeat("one");
+      output.emit({
+        type: "error",
+        key: "k0",
+        slot: "next",
+        message: "offline",
+      });
+      await change(session);
+      await flush();
+      reset();
+
+      output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+      await flush();
+      expect(output.callNames()).not.toContain("start");
+      expect(isPlayingOf(session.getSnapshot())).toBe(false);
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    },
+  );
+
+  it("a replay left behind by an advance does not repeat a later track", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    session.setRepeat("one");
+    output.emit({ type: "error", key: "k0", slot: "next", message: "offline" });
+    session.setRepeat("off");
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 199.9,
+      toKey: "k1",
+    });
+    await flush();
+    reset();
+
+    output.emit({ type: "ended", key: "k1", positionSeconds: 199.9 });
+    await flush();
+    expect(output.callNames()).not.toContain("start");
+    expect(session.getSnapshot().state).toBe("ended");
+  });
+
+  it("the track a sleep at the end stops on shows its own length", async () => {
+    const { session, output } = setup();
+    const [a, b] = items("a", "b");
+    await session.playEntries(
+      "music",
+      [a, { ...b, RunTimeTicks: 1_000_000_000 }],
+      { index: 0 },
+    );
+    await session.setSleepTimer("endOfTrack");
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    expect(session.getSnapshot()).toMatchObject({
+      index: 1,
+      state: "paused",
+      durationSeconds: 100,
+    });
   });
 
   it("a shuffled queue edited on the TV comes back to the album's order", async () => {
