@@ -458,6 +458,19 @@ describe("a download that starts", () => {
     });
   });
 
+  // Its start can still be on its way when it is cancelled and the item handed to native again.
+  // Taken for the new download's, it showed it as running and aimed its cancel at the old task.
+  it("does not mark a new download as running when it was cancelled", async () => {
+    await start({ ...started, taskId: 29 });
+    expect(mockCancelDownload).toHaveBeenCalledWith(29);
+    const again = { ...record, status: "queued", taskId: undefined } as const;
+    putOnItsWay(again);
+
+    await start({ ...started, taskId: 29 });
+
+    expect(findOnItsWay("item-1")).toEqual(seenAs(again));
+  });
+
   // Music downloads go through the same native module without an item id.
   it("is left alone when it is not a video download", async () => {
     await start({ ...started, itemId: undefined });
@@ -788,6 +801,45 @@ describe("a download that fails", () => {
     },
   );
 
+  // At launch, the reconciliation puts the card back and a refusal can come in before the screen
+  // has drawn it. The card then stayed for good, spinning.
+  it.each<[string, JobStatus["status"], number]>([
+    ["takes down the card of the failure", "error", 1],
+    ["leaves the card of a new start alone", "queued", 0],
+  ])(
+    "%s when no card was drawn yet as it failed",
+    async (_, status, removals) => {
+      putOnItsWay(record);
+      const removeProcess = jest.fn();
+      const { rerender } = await renderHook(
+        ({ processes }: { processes: JobStatus[] }) =>
+          useDownloadEventHandlers({
+            processes,
+            setProcesses: jest.fn(),
+            updateProcess: jest.fn(),
+            removeProcess,
+          }),
+        { initialProps: { processes: [] as JobStatus[] } },
+      );
+
+      await mockListeners.error?.(failed("HTTP error: 401"));
+      await rerender({
+        processes: [
+          {
+            ...record,
+            id: record.itemId,
+            progress: 0,
+            status,
+            timestamp: new Date(),
+          },
+        ],
+      });
+      jest.advanceTimersByTime(FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
+
+      expect(removeProcess).toHaveBeenCalledTimes(removals);
+    },
+  );
+
   // The item was cancelled and started again before the first transfer's error came in. Taken for
   // the new download's, it removed its record and its files, and said it had failed.
   it.each<[string, number, Partial<AskedDownload>]>([
@@ -820,6 +872,18 @@ describe("a download that fails", () => {
 
     expect(findOnItsWay("item-1")).toMatchObject({ taskId: 8 });
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+  });
+
+  // iOS starts the next one of its queue at launch, before the app listens, and Android only tells
+  // a start with the first byte: a refusal can be the first thing heard.
+  it("fails when its start was never heard", async () => {
+    putOnItsWay({ ...record, status: "queued", taskId: undefined });
+    const error = await listenerFor("error");
+
+    await error({ ...failed("HTTP error: 500"), taskId: 32 });
+
+    expect(findOnItsWay("item-1")).toBeUndefined();
+    expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
   });
 
   // A completion can arrive before reconciliation has put the card back.

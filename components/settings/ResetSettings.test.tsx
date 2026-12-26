@@ -377,6 +377,43 @@ describe("a reset the server refuses", () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
+  // Left at its default on the device, there was nothing to send: the reset said
+  // done over a server that still held the other value.
+  it("still has a setting to send after its default, set by hand, was refused", async () => {
+    mock.onGet(/\/Users\/Me$/).reply(200, {
+      Id: "user-1",
+      Configuration: { RememberSubtitleSelections: false },
+    });
+    await show(
+      <>
+        <SettingsHome />
+        <AudioSubtitlesSettingsPage />
+      </>,
+    );
+    await waitFor(() =>
+      expect(stored().rememberSubtitleSelections).toBe(false),
+    );
+    mock.onPost(/\/Configuration/).reply(403);
+    await fireEvent.press(
+      screen.getByTestId("setting-rememberSubtitleSelections"),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        en.home.settings.profile_not_saved,
+        expect.anything(),
+      ),
+    );
+    expect(stored().rememberSubtitleSelections).toBe(false);
+
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    await answer("Reset");
+    await waitFor(() => expect(profileWrites()).toHaveLength(2));
+    expect(profileWrites()[1]).toMatchObject({
+      RememberSubtitleSelections: true,
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("keeps what the user picked before the answer", async () => {
     await refuse();
     mock.onPost(/\/Configuration/).reply(() => {
@@ -795,6 +832,42 @@ describe("the reset of every setting", () => {
     expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
   });
 
+  // The same over the reset of one page, still waiting for its answer.
+  it("waits for a page's reset too", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await show(
+      <>
+        <SettingsHome />
+        <AudioSubtitlesSettingsPage />
+      </>,
+    );
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    // Its question open already when the page's reset starts.
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [403];
+    });
+    await act(async () => {
+      fireEvent.press(link());
+    });
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+
+    expect(screen.getByTestId("setting-reset-all")).toBeDisabled();
+    await answer("Reset");
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
+  });
+
   // A screen opened meanwhile reads the profile with the reset in it, and
   // writes "no language" its own way: undefined where the reset wrote null.
   it.each([
@@ -816,8 +889,9 @@ describe("the reset of every setting", () => {
         refuse = resolve;
       });
       mock.onPost(/\/Configuration/).reply(async () => {
+        const status = profileWrites().length > 1 ? 204 : 500;
         await answered;
-        return [500];
+        return [status];
       });
       let openAudio = () => {};
       const Screens = () => {
@@ -860,9 +934,16 @@ describe("the reset of every setting", () => {
       await act(async () => refuse());
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+        picked
+          ? expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done)
+          : expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
       );
-      expect(languages()).toEqual([language("fre"), language(subtitles)]);
+      expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(picked ? 0 : 1);
+      expect(languages()).toEqual([
+        // The accepted write carried the reset along: the server has none.
+        picked ? undefined : language("fre"),
+        language(subtitles),
+      ]);
     },
   );
 

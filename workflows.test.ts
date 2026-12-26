@@ -912,7 +912,7 @@ describe("perf-comment.yml contract", () => {
       source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
     ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
     expect(workflow).toContain(
-      "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
+      "uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe",
     );
     expect(workflow).toMatch(
       /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,

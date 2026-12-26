@@ -60,7 +60,7 @@ export const isOnItsWay = (record: DownloadRecord): boolean =>
   isInQueue(record) || record.state === "paused";
 
 /** One that shows how its download ended, for the moment before it leaves the screen. */
-const isOver = ({ status }: JobStatus): boolean =>
+export const isOver = ({ status }: JobStatus): boolean =>
   status === "error" || status === "completed";
 
 function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {

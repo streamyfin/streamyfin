@@ -28,6 +28,7 @@ const mockEnqueue = jest.fn(async (..._args: unknown[]) => -1);
 let mockActive: ActiveDownload[] = [];
 let mockFailed: FailedDownload[] = [];
 let mockQueries = 0;
+let mockCannotList = false;
 jest.mock("@/modules/background-downloader", () => ({
   __esModule: true,
   managedDownload: (options: unknown) => options,
@@ -39,6 +40,7 @@ jest.mock("@/modules/background-downloader", () => ({
     forgetPausedDownload: () => {},
     getActiveDownloads: async () => {
       mockQueries += 1;
+      if (mockCannotList) throw new Error("no list");
       return mockActive;
     },
     rejectLiveActivity: () => {},
@@ -88,9 +90,10 @@ beforeEach(() => {
   clearAllDownloadedItems();
   fakeFiles.clear();
   mockCancelQueued.mockClear();
-  mockEnqueue.mockClear();
+  mockEnqueue.mockReset().mockResolvedValue(-1);
   mockHeaders = undefined;
   mockFailed = [];
+  mockCannotList = false;
   store.set(apiAtom, makeApi());
   store.set(userAtom, { Id: "user-1" });
   mockActive = [{ taskId: -1, url: URL, itemId: "item-1", state: "queued" }];
@@ -338,5 +341,64 @@ describe("the screens come back in the same JS", () => {
     expect(mockCancelQueued).not.toHaveBeenCalled();
     expect(processes).toMatchObject([{ id: "item-1", status: "queued" }]);
     expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+  });
+
+  // The launch could not tell whether it still ran, so its absence now proves no failure.
+  test("a download the launch could not ask about is not dropped, but asked for again", async () => {
+    mockCannotList = true;
+    await openTwice(() => {
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      mockCannotList = false;
+      mockActive = [];
+    });
+
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledTimes(1));
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+    expect(processes).toMatchObject([{ id: "item-1", status: "queued" }]);
+  });
+
+  // It is in no native queue until its turn comes, which is not a failure either.
+  test("a download that the launch has yet to hand back is not dropped, nor asked for twice", async () => {
+    mockActive = [];
+    putOnItsWay({ ...record, itemId: "item-2", videoFileName: "film-2.mkv" });
+    let answer = (_taskId: number) => {};
+    mockEnqueue.mockImplementation(async (_url, path) => {
+      mockActive.push({
+        taskId: -1,
+        url: URL,
+        itemId: path === "/documents/film.mkv" ? "item-1" : "item-2",
+        state: "queued",
+      });
+      return -1;
+    });
+    mockEnqueue.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const props = { setProcesses };
+    const first = await renderHook(() => useDownloadReconciliation(props));
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledTimes(1));
+    await first.unmount();
+    await renderHook(() => useDownloadReconciliation(props));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockEnqueue).toHaveBeenCalledTimes(1);
+    mockActive.push({
+      taskId: -1,
+      url: URL,
+      itemId: "item-1",
+      state: "queued",
+    });
+    answer(-1);
+
+    await waitFor(() => expect(mockEnqueue).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockEnqueue.mock.calls.map(([, path]) => path)).toEqual([
+      "/documents/film.mkv",
+      "/documents/film-2.mkv",
+    ]);
+    expect(findOnItsWay("item-1")).toMatchObject({ status: "queued" });
+    expect(findOnItsWay("item-2")).toMatchObject({ status: "queued" });
   });
 });
