@@ -12,7 +12,8 @@ internal data class NotificationContent(
   /** The bar runs from side to side. Only while bytes come in: a wait has to look like one. */
   val isBarMoving: Boolean,
   /** The name of the channel in the settings of Android, null while the app has not said it. */
-  val channel: String? = null
+  val channel: String? = null,
+  val hasBar: Boolean = true
 ) {
   companion object {
     /** @param shown null when only transfers outside of the queue run. */

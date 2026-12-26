@@ -89,6 +89,15 @@ class NotificationContentTest {
     }
   }
 
+  // Folded, a notification with a bar shows its title and no text: the wait would go unsaid.
+  @Test
+  fun `a wait for the server or for room has no bar, a running download has one`() {
+    for (state in listOf(QueueState.WAITING_SERVER, QueueState.WAITING_SPACE)) {
+      assertEquals(state.name, false, content(state = state, bytes = 42, total = 100).hasBar)
+    }
+    assertEquals(true, content(bytes = 42, total = 100).hasBar)
+  }
+
   @Test
   fun `the channel is named as the app says`() {
     assertEquals("Téléchargements", content().channel)
