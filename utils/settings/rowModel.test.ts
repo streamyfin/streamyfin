@@ -259,6 +259,21 @@ describe("a row that depends on another setting", () => {
       { autoPlayNextEpisode: true },
       reason("autoplay_off"),
     ],
+    ...(
+      [
+        "enableHorizontalSwipeSkip",
+        "enableLeftSideBrightnessSwipe",
+        "enableRightSideVolumeSwipe",
+        "enableHoldToSpeed",
+        "enablePinchToZoom",
+        "enableDoubleTapToSeek",
+      ] as const
+    ).map((key): [SettingKey, Scene["stored"], Scene["stored"], string] => [
+      key,
+      { enablePlayerGestures: false },
+      { enablePlayerGestures: true },
+      reason("player_gestures_off"),
+    ]),
     [
       "holdToSpeedRate",
       { enableHoldToSpeed: false },
@@ -327,6 +342,21 @@ describe("a row that depends on another setting", () => {
         disabled: false,
         disabledReason: null,
         canOpen: true,
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "greys the hold speed for the gestures switch, with hold to speed at %s",
+    (enableHoldToSpeed) => {
+      const row = rowOf("holdToSpeedRate", {
+        stored: { enablePlayerGestures: false, enableHoldToSpeed },
+      });
+
+      expect(row).toMatchObject({
+        disabled: true,
+        canOpen: false,
+        disabledReason: reason("player_gestures_off"),
       });
     },
   );
