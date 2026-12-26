@@ -224,6 +224,59 @@ test("goes back to the last page when the lineup shrinks, and asks for it again"
   );
 });
 
+test("drops the cached channels when a later page says the lineup is empty", async () => {
+  const api = makeApi();
+  const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+  channels.replyOnce(200, firstPage);
+  channels.reply(200, { Items: [], TotalRecordCount: 0 });
+  await renderChannelsGrid(api);
+  await screen.findByText("Cached channel");
+
+  await fireEvent.press(screen.getByText("live_tv.next"));
+
+  await screen.findByText("live_tv.no_channels");
+  await waitFor(() => expect(api.mock.history.get).toHaveLength(3));
+  await waitFor(() => expect(screen.queryByText("Cached channel")).toBeNull());
+  expect(screen.getByText("home.retry")).toBeOnTheScreen();
+});
+
+test("opens a page cached as empty once the lineup has grown again", async () => {
+  const api = makeApi();
+  let pages = 2;
+  api.mock.onGet(/\/LiveTv\/Channels\?/).reply(({ url }) => {
+    const start = Number(
+      new URL(url!, api.basePath).searchParams.get("startIndex"),
+    );
+    const page = start / TV_CHANNEL_GRID_PAGE_SIZE + 1;
+    const Name = `Page ${page}, lineup of ${pages}`;
+    return [
+      200,
+      {
+        Items: page <= pages ? [{ Id: Name, Name, Type: "TvChannel" }] : [],
+        TotalRecordCount: pages * TV_CHANNEL_GRID_PAGE_SIZE,
+      },
+    ];
+  });
+  const { client } = await renderChannelsGrid(api);
+  await screen.findByText("Page 1, lineup of 2");
+  pages = 1;
+  await fireEvent.press(screen.getByText("live_tv.next"));
+  await screen.findByText("Page 1, lineup of 1");
+
+  pages = 2;
+  // Only the page on screen: the empty one stays in the cache as it was.
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["livetv", "channels-grid"],
+      type: "active",
+    });
+  });
+  await screen.findByText("Page 1, lineup of 2");
+  await fireEvent.press(screen.getByText("live_tv.next"));
+
+  await screen.findByText("Page 2, lineup of 2");
+});
+
 // Android TV focuses the first tab, which opens, when the focused button goes.
 test("keeps the paging row when the lineup shrinks to one page", async () => {
   const api = makeApi();

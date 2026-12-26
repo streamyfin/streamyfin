@@ -43,10 +43,11 @@ export const TVChannelsGrid: React.FC = () => {
   const playMedia = usePlayMedia();
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const [{ page, lastKnownTotalPages }, setPagination] = useState({
-    page: 1,
-    lastKnownTotalPages: 0,
-  });
+  // Zero is an answer too, an empty lineup: undefined until the server gave one.
+  const [{ page, lastKnownTotalPages }, setPagination] = useState<{
+    page: number;
+    lastKnownTotalPages?: number;
+  }>({ page: 1 });
   const [retryStarted, setRetryStarted] = useState(false);
   const [retryFocused, setRetryFocused] = useState(false);
   const retryDestination = useRef<ViewInstance>(null);
@@ -82,7 +83,7 @@ export const TVChannelsGrid: React.FC = () => {
     placeholderData: keepPreviousData,
     // A page cached before the lineup changed still counts the old pages.
     staleTime: ({ state }) =>
-      lastKnownTotalPages > 0 &&
+      lastKnownTotalPages !== undefined &&
       state.data &&
       countPages(state.data) !== lastKnownTotalPages
         ? 0
@@ -103,8 +104,9 @@ export const TVChannelsGrid: React.FC = () => {
   const totalPages = data ? countPages(data) : lastKnownTotalPages;
 
   // The lineup can shrink between two pages, leaving this one past the end.
-  const lastPage = Math.max(totalPages, 1);
-  if (data && !isPlaceholderData && page > lastPage) {
+  // A cached page can say so from before the lineup grew: wait for its refresh.
+  const lastPage = Math.max(totalPages ?? 1, 1);
+  if (pageLoaded && fetchStatus !== "fetching" && page > lastPage) {
     if (!retryFocused) setRetryStarted(false);
     setPagination({ page: lastPage, lastKnownTotalPages: totalPages });
   }
@@ -162,7 +164,7 @@ export const TVChannelsGrid: React.FC = () => {
       >
         <TVGuidePageNavigation
           currentPage={page}
-          totalPages={Math.max(page, totalPages)}
+          totalPages={Math.max(page, totalPages ?? 1)}
           extendFocusArea
           takesFocus={focusLost && !showRetry}
           onPrevious={() => changePage(page - 1)}
