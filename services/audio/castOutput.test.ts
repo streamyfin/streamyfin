@@ -2460,6 +2460,19 @@ describe("the playback speed on a TV that sets it", () => {
       mediaInfo: { customData: { itemId, playSessionId } },
       customData: null,
     });
+  /** What the TV answers when it is asked where it is. */
+  const answersAt = (rate: number) => {
+    mockCast.freshMediaStatus = {
+      playerState: "playing",
+      currentItemId: 1,
+      streamPosition: 36.4,
+      playbackRate: rate,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: { customData: { itemId: "p1", playSessionId: "ps-1" } },
+      customData: null,
+    } as never;
+  };
   const bookOnTv = async (rate: number, announced: "first" | "late" | null) => {
     const output = makeOutput();
     const session = createAudioSession({ output, send: async () => {} });
@@ -2485,6 +2498,7 @@ describe("the playback speed on a TV that sets it", () => {
       const { session } = await bookOnTv(1.5, announced);
       // The TV starts a new queue at 1: a status of it from before the rate
       // landed does not take the book down to 1.
+      answersAt(1.5);
       await playingAt("p1", "ps-1", 1, 10);
       expect(session.getSnapshot().rate).toBe(1.5);
 
@@ -2711,6 +2725,168 @@ describe("the playback speed on a TV that sets it", () => {
     });
   });
 
+  // Seen on a TV (#2751): the phone's network cut for 10 s, the Cast session
+  // kept. The SDK says "sent" within 32 ms and the TV never gets the message.
+  describe("a speed the SDK sent and the TV never got", () => {
+    /** The book plays at 1, 1.5 is lost in the cut, the network is back. */
+    const lostSpeed = async () => {
+      const { output, session } = await bookOnTv(1, "first");
+      await playingAt("p1", "ps-1", 1, 26.4);
+      await session.setRate(1.5);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+      expect(session.getSnapshot().rate).toBe(1.5);
+      return { output, session };
+    };
+    test("the TV's speed is back on screen, and the same one asked again goes", async () => {
+      const { session } = await lostSpeed();
+      answersAt(1);
+      // The three statuses the TV sent as the network came back.
+      for (let i = 0; i < 3; i++) await playingAt("p1", "ps-1", 1, 36.4);
+      expect(session.getSnapshot().rate).toBe(1);
+
+      await session.setRate(1.5);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.5 }]);
+      await playingAt("p1", "ps-1", 1.5, 40);
+      expect(session.getSnapshot().rate).toBe(1.5);
+    });
+
+    test("asked again before the TV said anything, it goes", async () => {
+      const { session } = await lostSpeed();
+      await session.setRate(1.5);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.5 }]);
+    });
+
+    test("no answer from the TV says nothing, its next status asks again", async () => {
+      const { session } = await lostSpeed();
+      mockCast.statusRequestAnswered = false;
+      await playingAt("p1", "ps-1", 1, 30);
+      expect(session.getSnapshot().rate).toBe(1.5);
+      mockCast.statusRequestAnswered = true;
+      await playingAt("p1", "ps-1", 1, 36.4);
+      expect(session.getSnapshot().rate).toBe(1);
+    });
+
+    test("a status that comes while the TV is asked in vain asks again", async () => {
+      const { session } = await lostSpeed();
+      let timeOut = () => {};
+      castNative().requestMediaStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            timeOut = () => resolve({ fresh: false });
+          }),
+      );
+      await playingAt("p1", "ps-1", 1, 30);
+      await playingAt("p1", "ps-1", 1, 36.4);
+      timeOut();
+      await flush();
+      expect(session.getSnapshot().rate).toBe(1);
+    });
+
+    test("an old status right after a speed the TV got does not move the one shown", async () => {
+      const { output, session } = await lostSpeed();
+      const events = recordEvents(output);
+      answersAt(1.5);
+      await playingAt("p1", "ps-1", 1, 27);
+      await playingAt("p1", "ps-1", 1.5, 27.2);
+      expect(
+        events.flatMap((event) => (event.type === "rate" ? [event.rate] : [])),
+      ).toEqual([1.5]);
+      expect(session.getSnapshot().rate).toBe(1.5);
+      expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+    });
+
+    test("an answer from before another speed went says nothing of it", async () => {
+      const { session } = await lostSpeed();
+      let answer = () => {};
+      castNative().requestMediaStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            const { mediaStatus } = mockCast;
+            answer = () => resolve({ ...mediaStatus, fresh: true } as never);
+          }),
+      );
+      await playingAt("p1", "ps-1", 1, 27);
+      await session.setRate(1.75);
+      await flush();
+      answer();
+      await flush();
+      expect(session.getSnapshot().rate).toBe(1.75);
+      await playingAt("p1", "ps-1", 1.75, 28);
+      expect(session.getSnapshot().rate).toBe(1.75);
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.75 }]);
+    });
+
+    test("three speeds in a row, the last one lost: the TV's one is shown", async () => {
+      const { session } = await bookOnTv(1, "first");
+      await playingAt("p1", "ps-1", 1, 25);
+      for (const rate of [1.25, 1.75, 1.5]) await session.setRate(rate);
+      await flush();
+      expect(rateCommands()).toEqual([
+        { rate: 1.25 },
+        { rate: 1.75 },
+        { rate: 1.5 },
+      ]);
+      answersAt(1.75);
+      await playingAt("p1", "ps-1", 1.25, 25);
+      expect(session.getSnapshot().rate).toBe(1.75);
+    });
+
+    test("three speeds in a row, all of them got: the last one stays", async () => {
+      const { session } = await bookOnTv(1, "first");
+      await playingAt("p1", "ps-1", 1, 25);
+      for (const rate of [1.25, 1.75, 1.5]) await session.setRate(rate);
+      // Asked at the first status, the TV answers after the ones it sent before.
+      let answer = () => {};
+      castNative().requestMediaStatus.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = () =>
+              resolve({ ...mockCast.mediaStatus, fresh: true } as never);
+          }),
+      );
+      for (const rate of [1.25, 1.75, 1.5]) {
+        await playingAt("p1", "ps-1", rate, 25);
+        expect(session.getSnapshot().rate).toBe(1.5);
+      }
+      answer();
+      await flush();
+      expect(session.getSnapshot().rate).toBe(1.5);
+      expect(rateCommands()).toHaveLength(3);
+    });
+
+    test("a speed past the TV's range, lost: asked again, it goes within it", async () => {
+      const { session } = await bookOnTv(1, "first");
+      await playingAt("p1", "ps-1", 1);
+      await session.setRate(3);
+      await playingAt("p1", "ps-1", 1, 5);
+      expect(session.getSnapshot().rate).toBe(1);
+      await session.setRate(3);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 2 }, { rate: 2 }]);
+    });
+
+    test("another phone's speed set meanwhile is the one shown", async () => {
+      const { session } = await lostSpeed();
+      answersAt(1.25);
+      await playingAt("p1", "ps-1", 1.25, 36.4);
+      expect(session.getSnapshot().rate).toBe(1.25);
+      expect(rateCommands()).toEqual([{ rate: 1.5 }]);
+    });
+
+    test("one that could not be sent after one that went: the one that went is checked", async () => {
+      const { session } = await lostSpeed();
+      castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+      await session.setRate(1.75);
+      await flush();
+      expect(session.getSnapshot().rate).toBe(1.5);
+      await playingAt("p1", "ps-1", 1, 36.4);
+      expect(session.getSnapshot().rate).toBe(1);
+    });
+  });
+
   // CodeRabbit on #2716.
   describe("while a speed is on its way to the TV", () => {
     /** Messages to the TV wait from now on, until `release` lets them go or fail. */
@@ -2750,6 +2926,29 @@ describe("the playback speed on a TV that sets it", () => {
       expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 1.75 }]);
     });
 
+    // The picker writes the setting, which sets the speed, then sets it itself.
+    test("the same one set twice at once goes once", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      void session.setRate(2);
+      await session.setRate(2);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 2 }]);
+    });
+
+    test("one the TV shows before the SDK says it went is not sent twice", async () => {
+      const { session } = await bookOnTv(1.5, "first");
+      await playingAt("p1", "ps-1", 1.5);
+      const release = holdSends();
+      void session.setRate(2);
+      await flush();
+      await playingAt("p1", "ps-1", 2, 2);
+      await release("go");
+      await session.setRate(2);
+      await flush();
+      expect(rateCommands()).toEqual([{ rate: 1.5 }, { rate: 2 }]);
+    });
+
     test("back to the TV's speed while another one fails: the TV's stays on screen", async () => {
       const { session } = await bookOnTv(1.5, "first");
       await playingAt("p1", "ps-1", 1.5);
@@ -2781,6 +2980,7 @@ describe("the playback speed on a TV that sets it", () => {
         { rate: 1.5 },
       ]);
       // The TV's word on the first one is not the speed to show.
+      answersAt(1.5);
       await playingAt("p1", "ps-1", 2, 2);
       expect(session.getSnapshot().rate).toBe(1.5);
     });
@@ -3282,6 +3482,17 @@ describe("a queue sent while the TV still loads the one before", () => {
     await pick(["p1", "p2"], 0, "book", 1.5);
     await replacedLoad("p1", "ps-1");
     expect(playing()).toEqual(["p1", "loading"]);
+    // At 1 as it starts, the TV asked after the speed went answers with it.
+    mockCast.freshMediaStatus = {
+      playerState: "playing",
+      currentItemId: 1,
+      streamPosition: 0,
+      playbackRate: 1.5,
+      volume: 1,
+      isMuted: false,
+      mediaInfo: { customData: { itemId: "p1", playSessionId: "ps-2" } },
+      customData: null,
+    } as never;
     await taken("p1", "ps-2");
     expect(playing()).toEqual(["p1", "playing"]);
     expect(session.getSnapshot().rate).toBe(1.5);

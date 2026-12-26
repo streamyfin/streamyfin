@@ -6,6 +6,7 @@ import {
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
 import type { AudioPlaybackState } from "@/modules/mpv-player/src/audio/Audio.types";
 import {
@@ -152,6 +153,11 @@ const TICKS_PER_SECOND = 10_000_000;
 const RATE_DECIMALS = 3;
 const roundRate = (rate: number) => Number(rate.toFixed(RATE_DECIMALS));
 const sameRate = (a: number, b: number) => roundRate(a) === roundRate(b);
+
+/** Loading or buffering, a status may not carry the rate the TV holds yet. */
+const showsRate = ({ playerState }: CastMediaStatus): boolean =>
+  playerState === CastMediaPlayerState.PLAYING ||
+  playerState === CastMediaPlayerState.PAUSED;
 
 /** By the server's id, as in the session: its address changes between home and away. */
 const ownerOf = (session: CastAccount | null): string | null =>
@@ -343,12 +349,21 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const rateRange = () => receiverCapabilities().features.playbackRate ?? null;
   /** The speed the session asks for: the TV gets it within its range. */
   let askedRate = 1;
-  /** The speed the TV plays the queue at, as far as this output knows: a new queue starts at 1. */
+  /** The speed the TV last showed for the queue: a new one starts at 1. */
   let tvRate = 1;
+  /**
+   * The speed the Cast SDK last took, until the TV shows it. Taken is not
+   * received: with the network cut, the SDK says so all the same (#2751).
+   */
+  let sentRate: number | null = null;
+  /** Counts the speeds sent: what the TV answered before the last one says nothing of it. */
+  let ratesSent = 0;
   /** The speed the TV was last sent and has not shown yet: until it does, its status speaks of an earlier one. */
   let awaitedRate: number | null = null;
-  /** The load whose queue a speed is on its way to: one goes at a time, so `tvRate` is one the TV got. */
+  /** The load whose queue a speed is on its way to: one goes at a time. */
   let sendingRate: LoadState | null = null;
+  /** The load the TV is being asked the speed of, and whether it showed another than the one sent meanwhile. */
+  let checkingRate: { queue: LoadState; again: boolean } | null = null;
 
   const entryOf = (key: string | null) =>
     receiverQueue.find((entry) => entry.key === key);
@@ -677,9 +692,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * Sends the TV the speed the session asks for, within its range, when it
    * plays another. Only to our queue on the TV, once it reported, or right
    * after its load went through (`loaded`): the receiver starts a new queue
-   * at 1, a rate sent before that would be lost.
+   * at 1, a rate sent before that would be lost. `again`: the user asked, so
+   * one the TV has not shown yet goes once more.
    */
-  const syncRate = async (owner: string | null, loaded = false) => {
+  const syncRate = async (
+    owner: string | null,
+    { loaded = false, again = false } = {},
+  ) => {
     const range = rateRange();
     if (!range || !active || !load || stopped) return;
     if (!load.reported && !loaded) return;
@@ -690,7 +709,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       awaitedRate = target;
       return;
     }
-    while (!sameRate(target, tvRate)) {
+    let resend = again && sentRate !== null;
+    while (resend || !sameRate(target, sentRate ?? tvRate)) {
+      resend = false;
       sendingRate = queue;
       awaitedRate = target;
       const sent = await command(
@@ -702,12 +723,16 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       // Another queue took its place, with a speed of its own.
       if (load !== queue) return;
       sendingRate = null;
-      if (sent) tvRate = target;
+      if (sent) {
+        // The TV may have shown it already.
+        sentRate = awaitedRate === null ? null : target;
+        ratesSent += 1;
+      }
       const asked = receiverRateWithin(askedRate, range);
       if (!sent && sameRate(asked, target)) {
-        // Not sent: the TV plays on at its speed, which the session shows again.
-        awaitedRate = null;
-        emit({ type: "rate", rate: tvRate });
+        // Not sent: the TV plays on at its speed, or at the one before it on its way, which the session shows again.
+        awaitedRate = sentRate;
+        emit({ type: "rate", rate: sentRate ?? tvRate });
         return;
       }
       target = asked;
@@ -717,11 +742,46 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   };
 
   /**
+   * The TV still shows another speed than the one sent: its status may be from
+   * before, or the message was lost. Asked after that send, the TV settles it.
+   * Without an answer, its next status asks again.
+   */
+  const checkRate = async () => {
+    const queue = load;
+    const own = client;
+    if (!queue || !own || sentRate === null || sendingRate === queue) return;
+    if (checkingRate?.queue === queue) {
+      checkingRate.again = true;
+      return;
+    }
+    const check = { queue, again: false };
+    checkingRate = check;
+    const sends = ratesSent;
+    const status = await own
+      .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
+      .catch(() => null);
+    if (checkingRate === check) checkingRate = null;
+    if (!active || load !== queue || sentRate === null) return;
+    const settled =
+      sends === ratesSent &&
+      sendingRate !== queue &&
+      status !== null &&
+      "playerState" in status &&
+      status.fresh !== false &&
+      showsRate(status) &&
+      parseReceiverCustomData(status.mediaInfo?.customData).playSessionId ===
+        atPlaySession;
+    if (settled) followRate(status.playbackRate, true);
+    else if (check.again) await checkRate();
+  };
+
+  /**
    * The speed in the TV's status: the session shows it once the TV played the
    * one it was last sent. One set there after (another sender, the TV's own
-   * remote) is the speed the queue goes on at on this TV.
+   * remote) is the speed the queue goes on at on this TV, and so is the one
+   * the TV answers with when asked after that send (`settled`).
    */
-  const followRate = (reported: number | undefined) => {
+  const followRate = (reported: number | undefined, settled = false) => {
     if (
       typeof reported !== "number" ||
       !Number.isFinite(reported) ||
@@ -730,17 +790,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     let rate: number;
-    if (awaitedRate !== null) {
-      if (!sameRate(reported, awaitedRate)) return;
+    if (awaitedRate !== null && sameRate(reported, awaitedRate)) {
       // The rate sent, not the float the status carries it as.
       rate = awaitedRate;
-      awaitedRate = null;
-    } else if (sameRate(reported, tvRate)) {
+    } else if (awaitedRate !== null && !settled) {
+      void checkRate();
+      return;
+    } else if (awaitedRate === null && sameRate(reported, tvRate)) {
       return;
     } else {
       rate = roundRate(reported);
       askedRate = rate;
     }
+    awaitedRate = null;
+    sentRate = null;
     tvRate = rate;
     emit({ type: "rate", rate });
   };
@@ -1203,13 +1266,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         rate: playing ? status.playbackRate || 1 : 0,
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
-      // Loading or buffering, the status may not carry the rate the TV holds yet.
-      if (
-        status.playerState === CastMediaPlayerState.PLAYING ||
-        status.playerState === CastMediaPlayerState.PAUSED
-      ) {
-        followRate(status.playbackRate);
-      }
+      if (showsRate(status)) followRate(status.playbackRate);
       emitState(
         key,
         stateOf(status.playerState),
@@ -1408,6 +1465,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // is loaded: its statuses at 1 meanwhile are not the speed to show.
     const range = rateRange();
     tvRate = 1;
+    sentRate = null;
     awaitedRate = range ? receiverRateWithin(askedRate, range) : 1;
 
     let outcome: ReceiverLoadOutcome;
@@ -1458,7 +1516,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (reveal) deps.onRevealed?.();
     const seekAsked = requested?.startSeconds ?? startSeconds;
     if (seekAsked !== startSeconds) await output.seekTo(seekAsked);
-    await syncRate(owner, true);
+    await syncRate(owner, { loaded: true });
     // Something else may have taken the TV while those went.
     if (gen !== generation || !active || load !== sent) return;
     if (requested?.play === false) {
@@ -1698,7 +1756,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // otherwise. Nothing goes to a TV that does not announce it.
     async setRate(rate) {
       askedRate = rate;
-      await syncRate(ownerOf(deps.session()));
+      await syncRate(ownerOf(deps.session()), { again: true });
     },
     // The TV keeps its own volume: the Cast session's.
     setVolume: async () => {},
