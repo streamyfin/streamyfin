@@ -39,7 +39,8 @@ answers nothing for any other one.
   its headers are held back, and the integration's settings say so, with a way
   to send them (`useHeldBackHeaders`).
 - The Jellyfin headers are those of the server connected, so they are agreed to
-  for that server: with an account of another one, the question comes again.
+  for that server, by its whole address, path included: with an account of
+  another one, the question comes again.
 - `http://` is another origin than `https://`: an address typed without a scheme
   asks about https, and http is then tried without the headers.
 - The update that brought this agreed to the addresses then in force

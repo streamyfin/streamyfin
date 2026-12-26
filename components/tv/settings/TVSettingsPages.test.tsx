@@ -123,7 +123,12 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const SETTING_KEYS = Object.keys(SETTINGS_REGISTRY) as SettingKey[];
 
 stubReactNative({ OS: "ios", isTV: true });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const {
+  defaultValues,
+  pluginSettingsAccountAtom,
+  pluginSettingsAtom,
+  settingsAtom,
+} =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { TVSettingsPage } =
   require("./TVSettingsPage") as typeof import("./TVSettingsPage");
@@ -144,6 +149,8 @@ beforeEach(() => {
   stubReactNative({ OS: "ios", isTV: true });
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
+  // What a test locks was given to the account signed in.
+  store.set(pluginSettingsAccountAtom, ":user-1");
 });
 let consoleError: jest.SpyInstance | undefined;
 /** For a test that expects an error to be logged. */

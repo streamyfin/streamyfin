@@ -17,6 +17,7 @@ import { AUTO_BITRATE } from "@/utils/bitrate";
 import {
   acceptedOriginsKey,
   agreement,
+  baseOf,
   INTEGRATION_ADDRESS_KEYS,
   originOf,
 } from "@/utils/customHeaders/origins";
@@ -27,8 +28,8 @@ import { redactStoredLog } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
+  PLUGIN_SETTINGS_ACCOUNT_KEY,
   PLUGIN_SETTINGS_KEY,
-  PLUGIN_SETTINGS_SERVER_KEY,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
 
@@ -106,7 +107,7 @@ const acceptAddressesInForce = (
       | PluginLockableSettings
       | undefined,
   ) ?? {}) as Record<string, { locked?: boolean; value?: unknown } | undefined>;
-  const jellyfin = originOf(store.getString("serverUrl"));
+  const jellyfin = baseOf(store.getString("serverUrl"));
   for (const [integration, key] of Object.entries(INTEGRATION_ADDRESS_KEYS)) {
     const given = plugin[key];
     const address = given?.locked ? given.value : settings[key] || given?.value;
@@ -196,13 +197,16 @@ const MIGRATIONS: Migration[] = [
         ? readStoredObject(store, "user")
         : undefined;
       const account = accountKeyFor(user);
-      // The plugin settings stored are the ones its server gave.
-      if (typeof user?.ServerId === "string") {
-        store.set(PLUGIN_SETTINGS_SERVER_KEY, user.ServerId);
-      }
+      // The plugin settings stored are the ones given to it.
+      if (account) store.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
       // With nobody signed in nothing says whose they are, and the next
       // account's token would go there: they are dropped, to be typed again.
-      if (account && Object.values(settings.own).some(Boolean)) {
+      // The defaults applied go with an address emptied too: applied again,
+      // they would land over the next one typed.
+      const hasOwn =
+        Object.values(settings.own).some(Boolean) ||
+        Object.keys(applied.own).length > 0;
+      if (account && hasOwn) {
         store.set(
           SETTINGS_BY_ACCOUNT_KEY,
           JSON.stringify({

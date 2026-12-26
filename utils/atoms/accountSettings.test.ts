@@ -2,13 +2,14 @@ import { act, renderHook } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { useWatchlistsShown } from "@/hooks/useWatchlistsShown";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { storage } from "@/utils/mmkv";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 import {
   effectiveSettingsAtom,
+  pluginSettingsAccountAtom,
   pluginSettingsAtom,
-  pluginSettingsServerAtom,
   recordDefaultsReset,
   type Settings,
   settingsAtom,
@@ -49,7 +50,7 @@ const pluginGives = (locked: boolean, value: string) =>
     store.set(pluginSettingsAtom, {
       streamyStatsServerUrl: { locked, value },
     } as never);
-    store.set(pluginSettingsServerAtom, ALICE.ServerId);
+    store.set(pluginSettingsAccountAtom, accountKeyFor(store.get(userAtom)));
   });
 const refreshWith = async (value: string | undefined) => {
   store.set(apiAtom, {
@@ -65,7 +66,7 @@ const refreshWith = async (value: string | undefined) => {
 beforeEach(async () => {
   clearMmkv();
   store.set(pluginSettingsAtom, undefined);
-  store.set(pluginSettingsServerAtom, undefined);
+  store.set(pluginSettingsAccountAtom, null);
   store.set(settingsAtom, null);
   await signIn(ALICE);
   await restart();
@@ -148,6 +149,7 @@ describe("the address the server gives", () => {
     await pluginGives(locked, PLUGIN_STATS);
     expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
     await signIn(BOB);
+    await pluginGives(locked, PLUGIN_STATS);
     expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
   });
 
@@ -199,7 +201,7 @@ describe("the address the server gives", () => {
 
 // The plugin's settings outlive a switch of account until the next account's
 // arrive, so that a tab they turn on does not go and come back.
-describe("the address given by the server of the previous account", () => {
+describe("the address given to the previous account", () => {
   const CARL = { ServerId: "work", Id: "carl" };
   const WORK_STATS = "https://stats.work.example";
 
@@ -228,46 +230,52 @@ describe("the address given by the server of the previous account", () => {
     expect(inForce().streamyStatsServerUrl).toBe(STATS);
   });
 
-  test("applies at once to another account of its own server", async () => {
+  // The plugin can aim an address at one account of a server alone.
+  test("waits for another account of the same server too", async () => {
     await refreshWith(PLUGIN_STATS);
     await signIn(BOB);
+    expect(inForce().streamyStatsServerUrl).toBe("");
+
+    await refreshWith(PLUGIN_STATS);
     expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
   });
 
   // Migration 6 says it for the settings an earlier build stored with a session.
-  test("waits when nothing says which server gave it", async () => {
+  test("waits when nothing says whom it was given to", async () => {
     await pluginGives(true, PLUGIN_STATS);
-    await act(async () => store.set(pluginSettingsServerAtom, undefined));
+    await act(async () => store.set(pluginSettingsAccountAtom, null));
     expect(inForce().streamyStatsServerUrl).toBe("");
   });
 
   // The Watchlists tab going and coming back takes the app down on Apple TV.
-  test.each([
-    ["the plugin gave it", async () => refreshWith(PLUGIN_STATS)],
-    [
-      "the previous account typed it",
-      async () => {
-        await refreshWith(undefined);
-        await update({ streamyStatsServerUrl: STATS });
-      },
-    ],
-  ])("keeps its tab in place until that answer when %s", async (_, give) => {
-    await give();
-    const seen: boolean[] = [];
-    const { result } = await renderHook(() => {
-      const shown = useWatchlistsShown();
-      seen.push(shown);
-      return shown;
-    });
-    await signIn(CARL);
-    expect(result.current).toBe(true);
-    await refreshWith(WORK_STATS);
-    expect(result.current).toBe(true);
-    expect(seen).not.toContain(false);
-
-    await signIn(ALICE);
-    await update({ streamyStatsServerUrl: "" });
+  const typed = async () => {
     await refreshWith(undefined);
-    expect(result.current).toBe(false);
-  });
+    await update({ streamyStatsServerUrl: STATS });
+  };
+  test.each([
+    ["the plugin gave it", async () => refreshWith(PLUGIN_STATS), CARL],
+    ["the previous account typed it", typed, CARL],
+    ["that one was of the same server", typed, BOB],
+  ])(
+    "keeps its tab in place until that answer when %s",
+    async (_, give, next) => {
+      await give();
+      const seen: boolean[] = [];
+      const { result } = await renderHook(() => {
+        const shown = useWatchlistsShown();
+        seen.push(shown);
+        return shown;
+      });
+      await signIn(next);
+      expect(result.current).toBe(true);
+      await refreshWith(WORK_STATS);
+      expect(result.current).toBe(true);
+      expect(seen).not.toContain(false);
+
+      await signIn(ALICE);
+      await update({ streamyStatsServerUrl: "" });
+      await refreshWith(undefined);
+      expect(result.current).toBe(false);
+    },
+  );
 });

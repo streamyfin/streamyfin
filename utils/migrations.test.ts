@@ -289,8 +289,24 @@ describe("the addresses of Streamystats and Marlin", () => {
     expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
       skipIntro: "auto",
     });
-    // What the plugin gives is held back from the accounts of another server.
-    expect(data.get("STREAMYFIN_PLUGIN_SETTINGS_SERVER")).toBe("home");
+    // What the plugin gives is held back from the other accounts.
+    expect(data.get("STREAMYFIN_PLUGIN_SETTINGS_ACCOUNT")).toBe("home:alice");
+  });
+
+  // Emptied by the user: seeded again, it would land over the next one typed.
+  test("leave the account the default of the server it emptied", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    data.set(
+      "settings",
+      JSON.stringify({ streamyStatsServerUrl: "", marlinServerUrl: "" }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")["home:alice"].applied).toEqual({
+      streamyStatsServerUrl: STATS,
+    });
   });
 
   // Nobody can say whose they are: kept for whoever signs in next, that
@@ -384,7 +400,7 @@ describe("the addresses of Streamystats and Marlin", () => {
     runStorageMigrations(store);
     expect(read("custom_headers_origins_streamystats")).toEqual([
       STATS,
-      `https://jellyfin.example ${STATS}`,
+      `https://jellyfin.example/base ${STATS}`,
     ]);
   });
 

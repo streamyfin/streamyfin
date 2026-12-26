@@ -1,5 +1,5 @@
 import { storage } from "@/utils/mmkv";
-import { acceptedOriginsKey, agreement, originOf } from "./origins";
+import { acceptedOriginsKey, agreement, baseOf } from "./origins";
 import type { HeaderSource, IntegrationKey } from "./types";
 
 const readAgreements = (integration: IntegrationKey): string[] => {
@@ -16,7 +16,7 @@ const readAgreements = (integration: IntegrationKey): string[] => {
 const agreementFor = (source: HeaderSource, origin: string) =>
   agreement(
     origin,
-    source === "jellyfin" ? originOf(storage.getString("serverUrl")) : null,
+    source === "jellyfin" ? baseOf(storage.getString("serverUrl")) : null,
   );
 
 /** Whether the user agreed to send the headers of this source to this origin. */

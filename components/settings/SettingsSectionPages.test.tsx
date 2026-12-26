@@ -21,6 +21,7 @@ import { getDefaultStore } from "jotai";
 import type React from "react";
 import { initReactI18next } from "react-i18next";
 import { Alert, Text } from "react-native";
+import { accountKeyFor } from "@/utils/accountKey";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
 import {
@@ -144,7 +145,7 @@ stubReactNative({ OS: "ios", isTV: false });
 const {
   defaultValues,
   pluginSettingsAtom,
-  pluginSettingsServerAtom,
+  pluginSettingsAccountAtom,
   settingsAtom,
 } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
@@ -193,11 +194,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
-  // What a test locks comes from the server of the account signed in.
-  store.set(
-    pluginSettingsServerAtom,
-    store.get(userAtom)?.ServerId ?? undefined,
-  );
+  // What a test locks was given to the account signed in.
+  store.set(pluginSettingsAccountAtom, accountKeyFor(store.get(userAtom)));
   api().reset();
   api()
     .onGet(/\/UserViews/)

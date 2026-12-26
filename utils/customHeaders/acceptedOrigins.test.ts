@@ -80,31 +80,39 @@ describe("the custom headers of an integration", () => {
 
 // "Use the Jellyfin headers" sends those of the server connected, which changes
 // with the account.
-test("the Jellyfin headers go where they were agreed to from that server", () => {
-  const HOME = "https://home.example";
-  const WORK = "https://work.example";
-  for (const server of [HOME, WORK]) {
-    updateServerCustomHeaders(server, [
-      { key: "X-Gate", value: server, enabled: true },
-    ]);
-  }
-  storage.set("serverUrl", HOME);
-  updateIntegrationHeaderConfig(
-    "streamystats",
-    { source: "jellyfin", customHeaders: [] },
-    STATS,
-  );
-  expect(sentTo(STATS)).toEqual({ "X-Gate": HOME });
+test.each([
+  ["another host", "https://home.example", "https://work.example"],
+  [
+    "another path of its host",
+    "https://me.example/home",
+    "https://me.example/work",
+  ],
+])(
+  "the Jellyfin headers go where they were agreed to from that server, not from %s",
+  (_, HOME, WORK) => {
+    for (const server of [HOME, WORK]) {
+      updateServerCustomHeaders(server, [
+        { key: "X-Gate", value: server, enabled: true },
+      ]);
+    }
+    storage.set("serverUrl", HOME);
+    updateIntegrationHeaderConfig(
+      "streamystats",
+      { source: "jellyfin", customHeaders: [] },
+      STATS,
+    );
+    expect(sentTo(STATS)).toEqual({ "X-Gate": HOME });
 
-  storage.set("serverUrl", WORK);
-  expect(sentTo(STATS)).toEqual({});
-  expect(heldBackOrigin("streamystats", STATS)).toBe(STATS);
-  acceptOrigin("streamystats", STATS);
-  expect(sentTo(STATS)).toEqual({ "X-Gate": WORK });
+    storage.set("serverUrl", WORK);
+    expect(sentTo(STATS)).toEqual({});
+    expect(heldBackOrigin("streamystats", STATS)).toBe(STATS);
+    acceptOrigin("streamystats", STATS);
+    expect(sentTo(STATS)).toEqual({ "X-Gate": WORK });
 
-  storage.set("serverUrl", HOME);
-  expect(sentTo(STATS)).toEqual({ "X-Gate": HOME });
-});
+    storage.set("serverUrl", HOME);
+    expect(sentTo(STATS)).toEqual({ "X-Gate": HOME });
+  },
+);
 
 describe("the origin to ask about before an address typed is tried", () => {
   beforeEach(() => configure(STATS));

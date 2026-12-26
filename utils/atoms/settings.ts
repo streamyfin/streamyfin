@@ -66,8 +66,8 @@ import {
 } from "@/utils/stillWatching";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
+  PLUGIN_SETTINGS_ACCOUNT_KEY,
   PLUGIN_SETTINGS_KEY,
-  PLUGIN_SETTINGS_SERVER_KEY,
   readStoredSettings,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
@@ -1168,15 +1168,18 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
   loadPluginSettings(),
 );
 
-/** The Jellyfin server whose plugin gave them. Unknown before the first answer. */
-export const pluginSettingsServerAtom = atom<string | undefined>(
-  storage.getString(PLUGIN_SETTINGS_SERVER_KEY),
+/** The account they were given to. Unknown before the first answer. */
+export const pluginSettingsAccountAtom = atom<string | null>(
+  storage.getString(PLUGIN_SETTINGS_ACCOUNT_KEY) ?? null,
 );
 
-/** True from an account's sign-in on another server to the answer of its plugin. */
+/**
+ * True from an account's sign-in to the answer of its plugin. Of the same
+ * server too: the plugin can aim a setting at one account alone.
+ */
 export const pluginSettlingAtom = atom((get) => {
-  const signedInTo = get(userAtom)?.ServerId;
-  return !!signedInTo && get(pluginSettingsServerAtom) !== signedInTo;
+  const account = get(accountAtom);
+  return account !== null && get(pluginSettingsAccountAtom) !== account;
 });
 
 /**
@@ -1188,8 +1191,8 @@ export const pluginSettlingAtom = atom((get) => {
  * mutation helpers and a load effect.
  *
  * The plugin's settings outlive a switch of account until the next account's
- * arrive. From another server, its Streamystats and Marlin addresses do not
- * apply meanwhile: the account's token would go to a server that is not its own.
+ * arrive. Its Streamystats and Marlin addresses do not apply meanwhile: the
+ * account's token would go to a server that may not be its own.
  */
 export const effectiveSettingsAtom = atom<Settings>((get) => {
   const plugin = get(pluginSettingsAtom);
@@ -1325,12 +1328,12 @@ export const useSettings = () => {
         const current = jotaiStore.get(apiAtom);
         return !!current && current.accessToken === api.accessToken;
       };
-      // What applies now is this server's, nothing included.
-      const recordServer = () => {
-        const server = jotaiStore.get(userAtom)?.ServerId ?? undefined;
-        if (server) storage.set(PLUGIN_SETTINGS_SERVER_KEY, server);
-        else storage.remove(PLUGIN_SETTINGS_SERVER_KEY);
-        jotaiStore.set(pluginSettingsServerAtom, server);
+      // What applies now is this account's, nothing included.
+      const recordAccount = () => {
+        const account = jotaiStore.get(accountAtom);
+        if (account) storage.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
+        else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
+        jotaiStore.set(pluginSettingsAccountAtom, account);
       };
       let newPluginSettings: PluginLockableSettings | undefined;
       try {
@@ -1354,7 +1357,7 @@ export const useSettings = () => {
         // kept only until this answer.
         if (atSignIn && stillCurrent()) {
           setPluginSettings(undefined);
-          recordServer();
+          recordAccount();
         }
         return undefined;
       }
@@ -1368,7 +1371,7 @@ export const useSettings = () => {
       if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
         setPluginSettings(newPluginSettings);
       }
-      recordServer();
+      recordAccount();
 
       // Write against the atom's value at apply time, not the hook's render
       // snapshot: this runs while the user can be changing settings (the intro

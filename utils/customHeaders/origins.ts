@@ -10,12 +10,11 @@ export const INTEGRATION_ADDRESS_KEYS = {
 
 /**
  * One origin agreed to, as it is stored. The Jellyfin headers are those of the
- * server connected, which changes with the account: agreed to for that one.
+ * server connected, which changes with the account: agreed to for that one, by
+ * its whole address, since one host can serve two under two paths.
  */
-export const agreement = (
-  origin: string,
-  jellyfinOrigin: string | null,
-): string => (jellyfinOrigin ? `${jellyfinOrigin} ${origin}` : origin);
+export const agreement = (origin: string, jellyfin: string | null): string =>
+  jellyfin ? `${jellyfin} ${origin}` : origin;
 
 /** MMKV: where an integration's headers may go. An origin is no secret. */
 export const acceptedOriginsKey = (integration: IntegrationKey): string =>
@@ -31,4 +30,11 @@ export const originOf = (url: string | null | undefined): string | null => {
   if (!address || /[\\\s]/.test(address) || !isHttpUrl(address)) return null;
   const { protocol, host } = new URL(address);
   return `${protocol}//${host}`;
+};
+
+/** The same with the path the server is under, if any. */
+export const baseOf = (url: string | null | undefined): string | null => {
+  const origin = originOf(url);
+  if (!url || !origin) return null;
+  return origin + new URL(url.trim()).pathname.replace(/\/+$/, "");
 };

@@ -12,9 +12,9 @@ import { showsWatchlists } from "@/utils/tvTabs";
 const watchlistsShownAtom = selectAtom(effectiveSettingsAtom, showsWatchlists);
 
 /**
- * Whether the Watchlists tab shows. From an account's sign-in on another server
- * to the answer of its plugin, it stays as it was: a tab that goes and comes
- * back takes the app down on Apple TV.
+ * Whether the Watchlists tab shows. From an account's sign-in to the answer of
+ * its plugin, it stays as it was: a tab that goes and comes back takes the app
+ * down on Apple TV.
  */
 export const useWatchlistsShown = (): boolean => {
   const shown = useAtomValue(watchlistsShownAtom);
