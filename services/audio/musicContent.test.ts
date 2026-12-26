@@ -638,6 +638,29 @@ describe("music on the audio session", () => {
     });
   });
 
+  it("a tap on the row that plays leaves it playing; once finished, it plays again", async () => {
+    const { content, output } = started(setup());
+    await content.start(items("a"), { index: 0 });
+    output.emit({
+      type: "state",
+      key: "k0",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 90,
+      durationSeconds: 200,
+      cause: "app",
+    });
+    await flush();
+    output.calls.length = 0;
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toEqual([]);
+
+    output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
+    await flush();
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toContain("start");
+  });
+
   it("a command is left alone for a queue restored at launch and never played", async () => {
     const { session, output } = started(setup());
     await session.playEntries("music", items("a", "b"), { index: 0 });

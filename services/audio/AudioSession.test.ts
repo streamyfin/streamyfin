@@ -278,6 +278,45 @@ describe("the audio session", () => {
     expect(reports()).toEqual(["start k0 0", "progress k0 30000000 paused"]);
   });
 
+  describe("once the queue is finished", () => {
+    const finished = async () => {
+      const context = setup();
+      await context.session.playEntries("music", items("a", "b"), { index: 1 });
+      await flush();
+      context.output.emit({ type: "ended", key: "k1", positionSeconds: 199.9 });
+      await flush();
+      context.reset();
+      return context;
+    };
+    const started = (output: FakeAudioOutput) =>
+      startsOf(output).map((start) => [start.current.key, start.startSeconds]);
+
+    it("play starts at the place picked since", async () => {
+      const { session, output } = await finished();
+      await session.seekTo(120);
+      expect(session.getPosition()).toBe(120);
+      expect(output.callNames()).toEqual([]);
+      await session.play();
+      await flush();
+      expect(started(output)).toEqual([["k1", 120]]);
+    });
+
+    it("a headset's play starts there too, not where the engine starts again", async () => {
+      const { session, output } = await finished();
+      await session.seekTo(120);
+      output.emit(state("k1", "playing", 0, true, "remote"));
+      await flush();
+      expect(started(output)).toEqual([["k1", 120]]);
+    });
+
+    it("previous plays the last track again", async () => {
+      const { session, output } = await finished();
+      await session.previous();
+      await flush();
+      expect(started(output)).toEqual([["k1", 0]]);
+    });
+  });
+
   it("an engine restart after the end arms the entries added while it sat ended", async () => {
     const { session, output, reset } = setup();
     await session.playEntries("music", items("a"), { index: 0 });

@@ -779,10 +779,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     if (playbackState !== "ended" && playbackState !== "paused") return;
     const entry = currentEntry(queue);
     if (!entry) return;
-    if (event.key !== entry.key) {
+    // A place picked since the end is where it goes on, not the engine's 0.
+    const from = playbackState === "ended" ? 0 : position;
+    if (event.key !== entry.key || from > 0) {
       // Silenced first: the engine's track would be heard until the load.
       output.pause().catch(ignore);
-      void startCurrent(0, true);
+      void startCurrent(from, true);
       return;
     }
     started = true;
@@ -1280,6 +1282,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       position = seconds;
       notifyPosition();
       if (!started) {
+        // Picked after the end: the next play starts there, not over.
+        if (playbackState === "ended") {
+          playbackState = "paused";
+          notify();
+        }
         writeStored();
         return;
       }
@@ -1295,13 +1302,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async previous() {
-      if (position > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
-        await session.seekTo(0);
-        return;
-      }
       const index = previousIndex(queue);
-      if (index === null) await session.seekTo(0);
-      else await session.jumpToIndex(index);
+      if (index !== null && position <= PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS)
+        await session.jumpToIndex(index);
+      // The queue is finished: a seek alone would play nothing.
+      else if (playbackState === "ended") await startCurrent(0, true);
+      else await session.seekTo(0);
     },
 
     async jumpToIndex(index, options = {}) {

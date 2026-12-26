@@ -224,7 +224,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const jumpToIndex = async (index: number) => {
-    await session.jumpToIndex(index);
+    const { index: current, live, state } = session.getSnapshot();
+    if (index !== current) await session.jumpToIndex(index);
+    // The row that plays is left alone; stopped, it plays.
+    else if (!live || state === "error") await play();
   };
 
   const handleRemoteRequest = (request: "next" | "previous" | "play") => {
