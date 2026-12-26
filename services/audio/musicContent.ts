@@ -80,6 +80,12 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   const isMusic = () => session.getSnapshot().kind === "music";
 
+  /** The queue of the book on the session: a new one at each start of a book. */
+  const bookEntries = () => {
+    const { kind, entries } = session.getSnapshot();
+    return kind === "book" ? entries : null;
+  };
+
   /** Music that a command may act on: played since its start, not a queue restored and left alone. */
   const hasLiveMusic = () => {
     const snapshot = session.getSnapshot();
@@ -157,8 +163,12 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
     session.claimPlay();
+    const bookBefore = bookEntries();
     await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     if (generation !== startGeneration) return;
+    // A book started meanwhile is the later press.
+    const book = bookEntries();
+    if (book && book !== bookBefore) return;
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
     await session.playEntries("music", items, {

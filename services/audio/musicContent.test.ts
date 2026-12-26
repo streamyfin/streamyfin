@@ -286,6 +286,21 @@ describe("music on the audio session", () => {
     expect(starts.at(-1)?.rate).toBe(1);
   });
 
+  it("a start still on its way when a book starts leaves the book playing", async () => {
+    const { content, session, output } = started(setup());
+    // Another book was there before: the music tapped replaces that one only.
+    await session.playEntries("book", items("p0"), { index: 0 });
+    const starting = content.start(items("a", "b"), { index: 0 });
+    await session.playEntries("book", items("p1"), { index: 0 });
+    await starting;
+    await flush();
+    expect(session.getSnapshot().entries[0].item.Id).toBe("p1");
+    expect(output.argsOf("start")).toHaveLength(2);
+
+    await content.start(items("a", "b"), { index: 0 });
+    expect(session.getSnapshot().kind).toBe("music");
+  });
+
   it.each([
     ["another account signs in", { Id: "user-b" }],
     ["the account signs out", null],
