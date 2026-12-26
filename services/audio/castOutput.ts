@@ -1448,11 +1448,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const moved = index !== at || replay;
     // Our queue was stopped there, and the TV plays neither that track nor the
     // next one: another phone's play, of an album that holds this track too.
+    // That track is not the one it was on when a Previous outlasted the wait.
     if (
       newLoad &&
       stopped &&
       skipTarget === null &&
       moved &&
+      key !== stopped.key &&
       index !== (at + 1) % receiverQueue.length
     ) {
       handBack(false);

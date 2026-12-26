@@ -465,6 +465,22 @@ describe("our queue stopped on the TV by another play", () => {
     expect(kept(session)).toEqual(["abcd", 0, "playing"]);
   });
 
+  test("our Previous is followed when the TV opens the track after the wait", async () => {
+    jest.useFakeTimers();
+    const session = await onTv();
+    await receiverStatus("b", "ps-2", "playing", 1);
+    await receiverStatus("c", "ps-3", "playing", 1);
+    await session.previous();
+    await flush();
+    await receiverStatus("c", "ps-3", "idle", 0, "cancelled");
+    jest.advanceTimersByTime(RECEIVER_NEXT_ITEM_WAIT_MS);
+    await flush();
+    expect(kept(session)).toEqual(["abcd", 1, "paused"]);
+    await receiverStatus("b", "ps-4", "playing", 1, "cancelled");
+    expect(kept(session)).toEqual(["abcd", 1, "playing"]);
+    expect(loads).toHaveLength(1);
+  });
+
   test("the track stopped, played again on the TV, is followed", async () => {
     const session = await onTv();
     await receiverStatus("a", "ps-1", "idle", 0, "cancelled");
