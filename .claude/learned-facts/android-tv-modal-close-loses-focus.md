@@ -36,7 +36,7 @@ copy either. On the Seerr page, 30 `requestTVFocus()` calls spread over
 ~500 ms after the modal unmounted were all refused, verified with a real
 D-pad on a Shield.
 
-The Switch user row in `settings.tv.tsx` asks like the toolbar, after the same
+The Switch user row in `TVAccountPage.tsx` asks like the toolbar, after the same
 `TVSheetTiming.focusReturnDelayMs`. Asking one frame after navigation focus came
 back kept the row focused 7 times out of 20 on an Android TV 16 emulator.
 

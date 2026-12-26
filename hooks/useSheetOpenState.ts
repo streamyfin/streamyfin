@@ -1,5 +1,5 @@
-import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
+import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 
 /**
  * Presents a BottomSheetModal while `open` is true and dismisses it when

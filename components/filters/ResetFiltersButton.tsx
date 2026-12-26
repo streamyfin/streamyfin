@@ -1,21 +1,25 @@
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity, type TouchableOpacityProps } from "react-native";
 import { useFilterReset } from "@/hooks/useFilterReset";
-import type { SortOption } from "@/utils/atoms/filters";
+import type { SortByOption, SortOption } from "@/utils/atoms/filters";
 
 interface Props extends TouchableOpacityProps {
   libraryId: string;
   sortOptions: readonly SortOption[];
+  /** The sort the library opens on, when it is not Name. */
+  defaultSortBy?: SortByOption;
 }
 
 export const ResetFiltersButton: React.FC<Props> = ({
   libraryId,
   sortOptions,
+  defaultSortBy,
   ...props
 }) => {
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
     libraryId,
     sortOptions,
+    defaultSortBy,
   );
 
   if (!hasActiveFilters) {

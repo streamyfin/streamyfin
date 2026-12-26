@@ -21,7 +21,11 @@ import { selectedFirst } from "@/utils/selectedFirst";
 interface Props<T> {
   title: string;
   data: T[];
-  initialValues: T[];
+  /**
+   * A function is read when the list opens rather than when it is asked for:
+   * the same list, still closing by then, applies its choice in between.
+   */
+  initialValues: T[] | (() => T[]);
   set: (value: T[]) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
@@ -199,6 +203,7 @@ export const FilterSheetContent = <T,>({
   const padding = useSheetContentPadding();
 
   const [values, setValues] = useState<T[]>(initialValues);
+  const [openedWith] = useState(values);
   const [search, setSearch] = useState("");
   const isSelected = useMemo(() => entryIn(values), [values]);
   // The first render's order and groups, kept while the list is open: what was
@@ -216,8 +221,7 @@ export const FilterSheetContent = <T,>({
       pending.current = null;
       if (!next) return;
       const unchanged =
-        next.length === initialValues.length &&
-        next.every(entryIn(initialValues));
+        next.length === openedWith.length && next.every(entryIn(openedWith));
       if (!unchanged) set(next);
     },
     [],

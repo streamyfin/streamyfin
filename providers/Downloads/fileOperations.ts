@@ -43,14 +43,18 @@ function ownedNames(owner: FileOwner): OwnedNames {
 }
 
 /**
- * Names in use by every download other than the one being cleaned up, which is left out by its
- * item id: `pending` when it is a pending record, `finished` when it is a finished download.
+ * Names in use by every download other than the one being cleaned up: `pending` is the item id of
+ * a pending record, `finished` the finished downloads that go together, left out by their version
+ * too, as the storage can have kept another version of the title.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
-function namesUsedByOthers(self: {
+function namesUsedByOthers({
+  pending: pendingId,
+  finished = [],
+}: {
   pending?: string;
-  finished?: string | null;
+  finished?: DownloadedItem[];
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -60,11 +64,15 @@ function namesUsedByOthers(self: {
     }
   };
   for (const download of getAllDownloadedItems()) {
-    if (self.finished && download.item.Id === self.finished) continue;
-    add(download);
+    const isGoing = finished.some(
+      ({ item, mediaSource }) =>
+        download.item.Id === item.Id &&
+        download.mediaSource?.Id === mediaSource?.Id,
+    );
+    if (!isGoing) add(download);
   }
   for (const pending of getPendingDownloads()) {
-    if (pending.itemId !== self.pending) add(pending);
+    if (pending.itemId !== pendingId) add(pending);
   }
   return used;
 }
@@ -119,24 +127,37 @@ export function deleteVideoFile(filePath: string): void {
  * Includes: video, subtitles, trickplay images
  *
  * Files another download uses are left alone. The item itself may still be in the database, so
- * it is left out of that check by its id.
+ * it is left out of that check.
  */
 export function deleteAllAssociatedFiles(item: DownloadedItem): void {
-  try {
-    const names = ownedNames(item);
-    const usedElsewhere = namesUsedByOthers({ finished: item.item.Id });
+  deleteFilesOfVersions([item]);
+}
 
-    if (
-      item.videoFilePath &&
-      !(names.video && usedElsewhere.has(names.video))
-    ) {
-      deleteVideoFile(item.videoFilePath);
+/**
+ * The same for every version of a title at once: a file they share goes too, which each of them
+ * alone would leave to the other. A video that cannot be deleted does not stop the rest, and
+ * throws at the end. A subtitle or a trickplay folder is only logged: thrown, it would keep a
+ * title in the list without its video.
+ */
+export function deleteFilesOfVersions(versions: DownloadedItem[]): void {
+  const usedElsewhere = namesUsedByOthers({ finished: versions });
+  const failures: unknown[] = [];
+  for (const version of versions) {
+    try {
+      const names = ownedNames(version);
+      if (
+        version.videoFilePath &&
+        !(names.video && usedElsewhere.has(names.video))
+      ) {
+        deleteVideoFile(version.videoFilePath);
+      }
+      deleteSidecars(names, usedElsewhere);
+    } catch (error) {
+      console.error("[DELETE] Error deleting associated files:", error);
+      failures.push(error);
     }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Error deleting associated files:", error);
-    throw error;
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 /**

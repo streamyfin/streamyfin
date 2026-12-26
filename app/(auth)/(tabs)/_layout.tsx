@@ -152,8 +152,14 @@ function NativeTabsLayout() {
         tintColor={Platform.isTV ? undefined : Colors.primary}
         indicatorColor='#392c3b'
       >
+        {/* tvOS reports focus coming back to the selected tab as a repeated
+            selection, which pops the tab to its root: swiping up from a detail
+            page closed it, and a page with nothing to focus yet, such as a
+            watchlist while it loads, sends focus there at once and closed
+            before it showed. No tab pops on TV. */}
         <NativeTabs.Trigger
           name='(home)'
+          disablePopToTop={Platform.isTV}
           listeners={{ tabPress: () => eventBus.emit("scrollToTop") }}
         >
           <NativeTabs.Trigger.Label>{t("tabs.home")}</NativeTabs.Trigger.Label>
@@ -172,6 +178,7 @@ function NativeTabsLayout() {
           // activation iOS 27 folds the tab into the bar, hence prominent.
           disableAutomaticSearchActivation
           prominent={!Platform.isTV}
+          disablePopToTop={Platform.isTV}
           listeners={{ tabPress: () => eventBus.emit("searchTabPressed") }}
         >
           <NativeTabs.Trigger.Label>
@@ -182,11 +189,7 @@ function NativeTabsLayout() {
             src={require("@/assets/icons/magnifyingglass.png")}
           />
         </NativeTabs.Trigger>
-        {/* The TV bar keeps every section as a tab (utils/tvTabs.ts).
-            tvOS reports focus coming back to the selected tab as a repeated
-            selection, which pops the tab to its root: a page with nothing to
-            focus yet, such as a watchlist while it loads, sends focus there at
-            once and closed before it showed. */}
+        {/* The TV bar keeps every section as a tab (utils/tvTabs.ts). */}
         <NativeTabs.Trigger
           name='(tv-favorites)'
           hidden={!Platform.isTV}
@@ -207,8 +210,7 @@ function NativeTabsLayout() {
           </NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf='list.star' />
         </NativeTabs.Trigger>
-        {/* tvOS can reselect Library while a row opens, popping its new page back to root.
-            See https://docs.expo.dev/router/advanced/native-tabs/#dismiss-behavior. */}
+        {/* See https://docs.expo.dev/router/advanced/native-tabs/#dismiss-behavior. */}
         <NativeTabs.Trigger name='(libraries)' disablePopToTop={Platform.isTV}>
           <NativeTabs.Trigger.Label>
             {t("tabs.library")}

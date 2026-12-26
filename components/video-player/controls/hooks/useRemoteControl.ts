@@ -102,6 +102,7 @@ export function useRemoteControl({
   const onWillExitRef = useRef(onWillExit);
   const onCancelExitRef = useRef(onCancelExit);
   const onLongSeekStopRef = useRef(onLongSeekStop);
+  const heldArrowRef = useRef<"left" | "right" | null>(null);
 
   useEffect(() => {
     showControlsRef.current = showControls;
@@ -125,7 +126,9 @@ export function useRemoteControl({
 
   // A hold that began before the sheet opened would keep seeking under it.
   useEffect(() => {
-    if (disableSeeking) onLongSeekStopRef.current?.();
+    if (!disableSeeking) return;
+    heldArrowRef.current = null;
+    onLongSeekStopRef.current?.();
   }, [disableSeeking]);
 
   // BackHandler owns player exit: Android TV sends hardware back here, and
@@ -201,9 +204,11 @@ export function useRemoteControl({
     if (evt.eventType === "longLeft") {
       if (evt.eventKeyAction === 0 && onLongSeekLeftStart) {
         // Key pressed - start continuous seeking backward
+        heldArrowRef.current = "left";
         onLongSeekLeftStart();
       } else if (evt.eventKeyAction === 1 && onLongSeekStop) {
         // Key released - stop seeking
+        heldArrowRef.current = null;
         onLongSeekStop();
       }
       return;
@@ -212,11 +217,21 @@ export function useRemoteControl({
     if (evt.eventType === "longRight") {
       if (evt.eventKeyAction === 0 && onLongSeekRightStart) {
         // Key pressed - start continuous seeking forward
+        heldArrowRef.current = "right";
         onLongSeekRightStart();
       } else if (evt.eventKeyAction === 1 && onLongSeekStop) {
         // Key released - stop seeking
+        heldArrowRef.current = null;
         onLongSeekStop();
       }
+      return;
+    }
+
+    // Android keeps one long press state for every arrow: releasing a second one
+    // resets it, and the held arrow is then released as a short press.
+    if (evt.eventKeyAction === 1 && evt.eventType === heldArrowRef.current) {
+      heldArrowRef.current = null;
+      onLongSeekStop?.();
       return;
     }
 

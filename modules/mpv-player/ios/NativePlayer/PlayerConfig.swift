@@ -43,6 +43,9 @@ struct MetadataRecord: Record {
 	/// The artwork's width over its height, known before it loads; couched, the remote screen's image takes it.
 	@Field var artworkAspectRatio: Double?
 	@Field var isEpisode: Bool = false
+	/// The item's length as the server gives it, in seconds: the scrubber's
+	/// length while a stream opens, until the player reads the file's own.
+	@Field var durationSec: Double?
 }
 
 struct ChapterRecord: Record {

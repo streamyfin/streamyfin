@@ -100,6 +100,7 @@ wrapper adds the offline parameter. A double of it would decide the result of th
 | `@expo/ui/swift-ui`, `@expo/ui/jetpack-compose` | Boundary | Native views; each double stands in as what it carries |
 | `@/utils/device` | Boundary | Reads the native device name; the double gives a fixed id and name |
 | `@/modules/wifi-ssid` | Boundary | Reads the Wi-Fi network natively |
+| `@/modules/system-log` | Boundary | Writes to the operating system's log natively |
 | `@/utils/atoms/settings` | App logic | Callers branch on every setting |
 | `@/providers/JellyfinProvider` | App logic | The session decides what each request carries |
 | `@/hooks/useAppRouter` | App logic | Adds `offline=true` inside an offline context |
@@ -264,6 +265,10 @@ jest.mock(
   availability, devices, session, media status, channels and what was sent on them.
   `emitCastEvent()` and `emitCastSessionEvent()` fire its listeners as the module would. The
   JS side of the module runs for real on top of it.
+- `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
+  that records its calls and lets the spec play the output's part with `emit(event)`. It
+  announces the current entry and the first upcoming one as resolved, each with a play
+  session id of its own; `autoResolve: false` leaves that to the spec.
 
 ### Writing your own mock
 

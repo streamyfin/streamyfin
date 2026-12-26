@@ -85,14 +85,21 @@ jest.mock("../PlatformDropdown", () => ({
   PlatformDropdown: ({
     trigger,
     groups,
+    accessibilityLabel,
+    accessibilityValue,
   }: {
+    accessibilityLabel?: string;
+    accessibilityValue?: string;
     trigger: React.ReactNode;
     groups: { options: { label: string; onPress: () => void }[] }[];
   }) => {
     const { Text: OptionText, View: MenuView } =
       jest.requireActual("react-native");
     return (
-      <MenuView>
+      <MenuView
+        accessibilityLabel={accessibilityLabel}
+        accessibilityValue={{ text: accessibilityValue }}
+      >
         {trigger}
         {groups
           .flatMap((group) => group.options)
@@ -205,6 +212,18 @@ describe("Settings, Quick Connect", () => {
   });
 
   // Like the PIN entry: the code goes as soon as it is complete.
+  test("tells screen readers who the user picker is set to", async () => {
+    mockGetPublicSystemInfo.mockResolvedValue({ data: { Version: "10.11.0" } });
+    mockGetUsers.mockResolvedValue({ data: [ADMIN, BOB] });
+    await renderSheet(ADMIN);
+
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("home.settings.quick_connect.user"),
+      ).toHaveAccessibilityValue({ text: "alice" }),
+    );
+  });
+
   test("authorizes on its own once the sixth digit is in", async () => {
     await renderSheet();
     await typeCode("12345");

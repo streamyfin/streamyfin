@@ -45,6 +45,24 @@ enum PlayerAudioSessionTests {
       check("activationsForDifferentPurposesRunInTheOrderTheyWereAsked", order == ["music", "video", "spokenAudio"])
     }
 
+    // The audio engine's stop can wait behind a TLS handshake while a video starts: carried out then, it cut
+    // the video's sound. The same the other way, for a video closed after music took over.
+    do {
+      func givesUp(_ stopping: PlayerAudioSession.Purpose, after started: [PlayerAudioSession.Purpose]) -> Bool? {
+        var answer: Bool?
+        started.forEach { PlayerAudioSession.shared.activate(for: $0) }
+        PlayerAudioSession.shared.tearDown(for: stopping) { answer = $0 }
+        PlayerAudioSession.shared.waitForPendingChanges()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        return answer
+      }
+      check("aLateMusicStopLeavesTheVideoItsSession", givesUp(.music, after: [.music, .video]) == false)
+      check("theVideoStillGivesItsSessionUp", givesUp(.video, after: []) == true)
+      check("aLateVideoStopLeavesTheBookItsSession", givesUp(.video, after: [.video, .spokenAudio]) == false)
+      check("musicAfterABookIsTheSamePlayer", givesUp(.music, after: [.spokenAudio]) == true)
+      check("aStopWithNothingStartedStillTearsDown", givesUp(.music, after: []) == true)
+    }
+
     if failures.isEmpty {
       print("PASS: player audio session (" + String(cases) + " cases)")
     } else {

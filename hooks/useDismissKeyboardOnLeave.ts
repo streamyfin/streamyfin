@@ -12,7 +12,15 @@ import { Keyboard } from "react-native";
  * Losing focus covers every way out of the screen: the native back button,
  * the iOS swipe-back gesture, Android's hardware back, and a screen pushed on
  * top. Expo Router 58 removed `beforeRemove`, which this listened to before.
+ *
+ * Not `enabled`, it leaves the keyboard alone: a page drawn inside another
+ * screen, whose unmounting is not a way out of it.
  */
-export function useDismissKeyboardOnLeave() {
-  useFocusEffect(useCallback(() => () => Keyboard.dismiss(), []));
+export function useDismissKeyboardOnLeave(enabled = true) {
+  useFocusEffect(
+    useCallback(
+      () => (enabled ? () => Keyboard.dismiss() : undefined),
+      [enabled],
+    ),
+  );
 }

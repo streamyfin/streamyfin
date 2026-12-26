@@ -23,6 +23,7 @@ import {
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
+import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 import { resolveSort } from "@/utils/library/sortOption";
 
 /**
@@ -39,6 +40,9 @@ import { resolveSort } from "@/utils/library/sortOption";
 export const useFilterReset = (
   libraryId: string,
   sortOptions: readonly SortOption[],
+  // What the library opens on: a playlist keeps its own order, see
+  // defaultSortFor. Anything else counts as a changed sort.
+  defaultSortBy: SortByOption = SortByOption.SortName,
 ) => {
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useAtom(
@@ -67,10 +71,15 @@ export const useFilterReset = (
     subtitleLanguagePreferenceAtom,
   );
 
-  // SortName / Ascending is the baseline a library opens with (the mount-effect
-  // fallback), so any other value counts as an active, resettable sort. One
-  // the screen does not offer is drawn as Name, so it does not count.
+  // The default sort / Ascending is the baseline a library opens with (the
+  // mount-effect fallback), so any other value counts as an active, resettable
+  // sort. One the screen does not offer is drawn as Name.
   const shownSort = resolveSort({ sortBy, sortOrder }, sortOptions);
+  // A playlist on Default keeps its own order and sends no sort order, so a
+  // Descending saved earlier has no effect there and is not an active sort.
+  const orderIgnored =
+    defaultSortBy === SortByOption.Default &&
+    keepsPlaylistOrder(true, shownSort.sortBy[0]);
   const hasActiveFilters =
     selectedGenres.length > 0 ||
     selectedOfficialRatings.length > 0 ||
@@ -79,8 +88,8 @@ export const useFilterReset = (
     selectedAudioLanguages.length > 0 ||
     selectedSubtitleLanguages.length > 0 ||
     filterBy.length > 0 ||
-    shownSort.sortBy[0] !== SortByOption.SortName ||
-    shownSort.sortOrder[0] !== SortOrderOption.Ascending;
+    shownSort.sortBy[0] !== defaultSortBy ||
+    (!orderIgnored && shownSort.sortOrder[0] !== SortOrderOption.Ascending);
 
   const resetAllFilters = useCallback(() => {
     setSelectedGenres([]);
@@ -90,7 +99,7 @@ export const useFilterReset = (
     setSelectedAudioLanguages([]);
     setSelectedSubtitleLanguages([]);
     setFilterBy([]);
-    setSortBy([SortByOption.SortName]);
+    setSortBy([defaultSortBy]);
     setSortOrder([SortOrderOption.Ascending]);
 
     const forget = <T extends Record<string, unknown>>(prev: T): T => {
@@ -110,6 +119,7 @@ export const useFilterReset = (
     setSubtitleLanguagePreference(forget);
   }, [
     libraryId,
+    defaultSortBy,
     setSelectedGenres,
     setSelectedOfficialRatings,
     setSelectedYears,

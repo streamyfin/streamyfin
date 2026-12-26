@@ -66,6 +66,7 @@ import {
   DOWNLOAD_FAILURE_TOAST_DURATION_MS,
   FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS,
 } from "@/constants/Downloads";
+import { awaitStart } from "../cancelledTransfers";
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
 import {
   finalizePendingDownload,
@@ -439,6 +440,19 @@ describe("a download that starts", () => {
     });
   });
 
+  // Its start can still be on its way when it is cancelled and the item handed to native again.
+  // Taken for the new download's, it showed it as running and aimed its cancel at the old task.
+  it("does not mark a new download as running when it was cancelled", async () => {
+    await start({ ...started, taskId: 29 });
+    expect(mockCancelDownload).toHaveBeenCalledWith(29);
+    const again = { ...record, status: "queued", taskId: undefined } as const;
+    savePendingDownload(again);
+
+    await start({ ...started, taskId: 29 });
+
+    expect(getPendingDownload("item-1")).toEqual(again);
+  });
+
   // Music downloads go through the same native module without an item id.
   it("is left alone when it is not a video download", async () => {
     await start({ ...started, itemId: undefined });
@@ -564,6 +578,44 @@ describe("a download that fails", () => {
 
     expect(getPendingDownload("item-1")).toMatchObject({ taskId: 8 });
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+  });
+
+  describe("when its record has no task id yet", () => {
+    const waiting = { ...record, status: "queued", taskId: undefined } as const;
+
+    beforeEach(() => {
+      savePendingDownload(waiting);
+      fakeFiles.add(VIDEO);
+    });
+
+    // iOS can report the transfer of the previous session once the download was handed back. It
+    // removed the record, and the new transfer was then cancelled as it started.
+    it("is left alone after it was handed back, until its new transfer starts", async () => {
+      awaitStart("item-1");
+      const error = await listenerFor("error");
+
+      await error({ ...failed("HTTP error: 500"), taskId: 30 });
+
+      expect(getPendingDownload("item-1")).toEqual(waiting);
+      expect(fakeFiles.deleted()).toEqual([]);
+      expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+
+      await start({ ...started, taskId: 31 });
+      await error({ ...failed("HTTP error: 500"), taskId: 31 });
+
+      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
+    });
+
+    // iOS starts the next one of its queue at launch, before the app listens: its start is missed.
+    it("fails when native had started it by itself", async () => {
+      const error = await listenerFor("error");
+
+      await error({ ...failed("HTTP error: 403"), taskId: 32 });
+
+      expect(getPendingDownload("item-1")).toBeUndefined();
+      expect(mockSendDownloadNotification).toHaveBeenCalledTimes(1);
+    });
   });
 
   // A completion can arrive before reconciliation has put the card back.
