@@ -505,6 +505,20 @@ describe("before the first comparison of a new process", () => {
   });
 });
 
+// The app was killed between the record and the address, which holds the token.
+test.each(["done", "failed"] as const)(
+  "a title that is %s keeps no address",
+  async (state) => {
+    given(state);
+    putTransfer(ID, transfer());
+
+    await reconcile(context);
+
+    expect(getTransfer(ID)).toBeUndefined();
+    expect(getRecord(ID)?.state).toBe(state);
+  },
+);
+
 describe("a transfer nothing wants", () => {
   test("is stopped by its task", async () => {
     nativeDownloads.setActive([
