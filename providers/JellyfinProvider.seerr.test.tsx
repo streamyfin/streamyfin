@@ -20,6 +20,13 @@ import { saveSeerrPassword } from "@/utils/seerrPassword";
 import { store } from "@/utils/store";
 import { JellyfinProvider, useJellyfin } from "./JellyfinProvider";
 
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 // The settings and the Seerr client stay real: which of them the provider
 // waits for, and what it then sends to Seerr, is what this spec is about.
 // The TV home screen tiles live in native modules.

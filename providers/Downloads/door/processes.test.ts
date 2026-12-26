@@ -2,12 +2,17 @@ import {
   conversion,
   given,
   ID,
+  request,
   transfer,
   urlOf,
 } from "@/test-utils/downloadDoor";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { userAtom } from "@/utils/atoms/api";
+import { store } from "@/utils/store";
 import {
   deleteRecord,
+  getRecord,
   getRequest,
   putRecord,
   putRequest,
@@ -15,7 +20,12 @@ import {
 } from "../store/store";
 import type { DownloadRecordState } from "../store/types";
 import type { JobStatus } from "../types";
-import { listJobs, toJobStatus } from "./processes";
+import {
+  cancelOfOthers,
+  listJobs,
+  listOfOthers,
+  toJobStatus,
+} from "./processes";
 import { deleteTransfer, putTransfer } from "./transferStore";
 
 jest.mock(
@@ -29,6 +39,8 @@ jest.mock(
 beforeEach(() => {
   clearMmkv();
   resetStoreCache();
+  fakeFiles.clear();
+  store.set(userAtom, { Id: "user-1" });
 });
 
 const jobOf = (state: DownloadRecordState) => {
@@ -165,5 +177,50 @@ describe("the cards on screen", () => {
     given("running");
     const jobs = listJobs([]);
     expect(listJobs(jobs)).toBe(jobs);
+  });
+});
+
+describe("the titles of another account", () => {
+  const givenOfOther = (state: DownloadRecordState, itemId: string) => {
+    given(state, { itemId });
+    putRequest(request(itemId, { userId: "user-2" }));
+    fakeFiles.add(`${DOCUMENTS}/${itemId}.src.mkv.part`);
+  };
+
+  test("have no card, and are told apart while they wait", () => {
+    given("queued");
+    givenOfOther("queued", "second");
+    givenOfOther("paused", "third");
+    givenOfOther("failed", "fourth");
+    givenOfOther("done", "fifth");
+    expect(listJobs([]).map(({ id }) => id)).toEqual(["film"]);
+    expect(listOfOthers().map(({ itemId }) => itemId)).toEqual([
+      "second",
+      "third",
+    ]);
+  });
+
+  test("lose the card they had once their account has left", () => {
+    given("queued");
+    const cards = listJobs([]);
+    store.set(userAtom, { Id: "user-2" });
+    expect(listJobs(cards)).toEqual([]);
+  });
+
+  test("go with the bytes they kept, and nothing else does", () => {
+    given("queued");
+    fakeFiles.add(`${DOCUMENTS}/film.src.mkv.part`);
+    givenOfOther("queued", "second");
+    givenOfOther("done", "third");
+    cancelOfOthers();
+    expect(listOfOthers()).toEqual([]);
+    expect(getRecord("second.src")).toBeUndefined();
+    expect(getRequest("movie:second:src")).toBeUndefined();
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(getRecord("third.src")?.state).toBe("done");
+    expect(fakeFiles.remaining()).toEqual([
+      `${DOCUMENTS}/film.src.mkv.part`,
+      `${DOCUMENTS}/third.src.mkv.part`,
+    ]);
   });
 });

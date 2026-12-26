@@ -65,7 +65,10 @@ export function forgetOnItsWay(itemId: string): void {
   }
 }
 
-/** Puts a title in the store as native has it, in place of another version of it on its way. */
+/**
+ * Puts a title in the store as native has it, in place of another version of it on its way. Asked
+ * for by `user-1`: one of another account than the one signed in would be left alone.
+ */
 export function putOnItsWay(asked: AskedDownload): void {
   forgetOnItsWay(asked.itemId);
   const { record, request } = toRecord(
@@ -73,7 +76,7 @@ export function putOnItsWay(asked: AskedDownload): void {
     asked.itemId,
     Date.parse(asked.enqueuedAt),
   );
-  putRequest(request);
+  putRequest({ ...request, userId: "user-1" });
   putTransfer(record.id, {
     url: asked.inputUrl,
     taskId: asked.taskId,

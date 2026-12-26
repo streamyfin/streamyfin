@@ -4,12 +4,18 @@ import {
   conversion,
   given,
   ID,
+  REQUEST,
   SERVER,
 } from "@/test-utils/downloadDoor";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { updateServerCustomHeaders } from "@/utils/secureCredentials";
-import { getRecord, resetStoreCache } from "../store/store";
+import {
+  getRecord,
+  getRequest,
+  putRequest,
+  resetStoreCache,
+} from "../store/store";
 import { applyError } from "./nativeEvents";
 import { reconcile } from "./reconcile";
 import { putTransfer } from "./transferStore";
@@ -35,7 +41,7 @@ const B = {
 };
 const LINK_OF_A = `${A.server}/videos/film/stream.mp4?ApiKey=${A.token}`;
 
-/** A film asked for on A, whose user now uses B. */
+/** A film of the account signed in on B, whose address is still the one it had on A. */
 function filmOfA() {
   const answer = {
     MediaSources: [
@@ -59,7 +65,7 @@ function filmOfA() {
     maxBitrate: { key: "Max", value: undefined },
     taskId: 7,
   });
-  return { api, contextOfB: { ...context, api, userId: "user-of-b" } };
+  return { api, contextOfB: { ...context, api } };
 }
 const handedOver = () => {
   const [, url, , , headers] = nativeDownloads.callsTo("enqueueDownload")[0]!;
@@ -82,7 +88,7 @@ beforeEach(() => {
   }
 });
 
-describe("a title of another server than the connected one", () => {
+describe("a title whose address is on another server than the connected one", () => {
   test("goes back to its own, with nothing of the connected one", async () => {
     const { api, contextOfB } = filmOfA();
 
@@ -124,4 +130,30 @@ describe("a title of another server than the connected one", () => {
     );
     expect(getRecord(ID)?.state).toBe("queued");
   });
+});
+
+// The connected server would answer 404, and the title fail for good.
+test("a title of an account of another server waits for it, and asks the connected one nothing", async () => {
+  const { api, contextOfB } = filmOfA();
+  putRequest({ ...getRequest(REQUEST)!, serverId: "server-a" });
+  api.mock.reset();
+  api.mock.onAny().reply(404);
+  const signedInOnB = { ...contextOfB, userId: "user-of-b" };
+
+  await applyError(
+    {
+      itemId: "film",
+      taskId: 7,
+      error: "refused",
+      failure: { kind: "http", status: 401 },
+      keptBytes: 40,
+    },
+    signedInOnB,
+  );
+  const settled = await reconcile(signedInOnB);
+
+  expect(getRecord(ID)?.state).toBe("queued");
+  expect(settled?.failed).toEqual([]);
+  expect(api.mock.history).toHaveLength(0);
+  expect(nativeDownloads.callsTo("enqueueDownload")).toEqual([]);
 });

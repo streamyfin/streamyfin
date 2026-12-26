@@ -8,6 +8,7 @@ import {
   given,
   ID,
   original,
+  request,
   urlOf,
 } from "@/test-utils/downloadDoor";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
@@ -23,7 +24,7 @@ import { AudioTranscodeMode, settingsAtom } from "@/utils/atoms/settings";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
-import { getRecord, resetStoreCache } from "../store/store";
+import { getRecord, putRequest, resetStoreCache } from "../store/store";
 import { currentDoorContext, watchOpenings } from "./openings";
 import type { Settled } from "./reconcile";
 import { deleteTransfer } from "./transferStore";
@@ -210,6 +211,17 @@ describe("an opening of the app", () => {
     ]);
   });
 
+  // On a full phone every opening ended there, before the removals that make room.
+  test("compares with native when it cannot note who asked", async () => {
+    given("running", { taskId: 7 });
+    putRequest(request("film", { serverUrl: undefined }));
+    const { freeSpace } = fillDisk();
+    const settled = watch();
+    await settle();
+    freeSpace();
+    expect(settled).not.toEqual([]);
+  });
+
   test("ends all the same when native could not be asked, with nothing to tell", async () => {
     given("running");
     const asked = jest
@@ -230,8 +242,11 @@ describe("an opening of the app", () => {
     const onSettled = jest.fn();
     stop = watchOpenings(onSettled);
     await settle();
-    expect(getRecord(ID)).toBeUndefined();
-    expect(onSettled).not.toHaveBeenCalled();
+    // Carried over by the sign-out, for its account to go on with.
+    expect(getRecord(ID)?.state).toBe("queued");
+    expect(enqueued()).toEqual([]);
+    // Only for the cards of the account that left to go.
+    expect(onSettled.mock.calls).toEqual([[{ finished: [], failed: [] }]]);
   });
 
   test("asks for the network first: it can have changed while the app was away", async () => {
@@ -279,6 +294,8 @@ describe("the app is opened", () => {
 
   test("once the session is known, and again for another one", async () => {
     signOut();
+    // Without it, the launch is one of somebody who signed out.
+    storage.set("token", "token");
     leavePending();
     const asked = openings();
     watch();
@@ -296,9 +313,31 @@ describe("the app is opened", () => {
     await settle();
     expect(asked).toHaveBeenCalledTimes(1);
 
+    // Once to stop the downloads of the first, once for the opening.
     store.set(userAtom, { Id: "user-2" });
     await settle();
-    expect(asked).toHaveBeenCalledTimes(2);
+    expect(asked).toHaveBeenCalledTimes(3);
+  });
+
+  // The next opening can wait minutes for one still asking its server: the cards of the account
+  // that left stayed until then, for the next one to cancel.
+  test("and the cards are told to go as soon as the account leaves", async () => {
+    const onSettled = jest.fn();
+    stop = watchOpenings(onSettled);
+    await settle();
+    onSettled.mockClear();
+    let answer = () => {};
+    jest.mocked(NetInfo.fetch).mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        answer = () => reject(new Error("no answer"));
+      }),
+    );
+    leaveAndReturn();
+    await settle();
+
+    store.set(userAtom, { Id: "user-2" });
+    expect(onSettled.mock.calls).toEqual([[{ finished: [], failed: [] }]]);
+    answer();
   });
 
   test("never on TV", async () => {

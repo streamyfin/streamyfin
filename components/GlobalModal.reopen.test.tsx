@@ -169,6 +169,13 @@ jest.mock("@gorhom/bottom-sheet", () => {
 });
 
 const mockServer = { address: "http://server.test", accounts: [] };
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("react-native-mmkv", () => ({
   ...jest.requireActual("@/test-utils/mmkv").mmkvModule,
   useMMKVString: () => [JSON.stringify([mockServer]), () => {}],

@@ -8,6 +8,7 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useMMKVString } from "react-native-mmkv";
 import { Colors } from "@/constants/Colors";
+import { cancelForServer } from "@/providers/Downloads/door/account";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { useJellyfin } from "@/providers/JellyfinProvider";
 import {
@@ -322,6 +323,8 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
         ))}
         <ListItem
           onPress={() => {
+            // Before they go: each server is told by what the list has of it.
+            for (const { address } of previousServers) cancelForServer(address);
             setPreviousServers("[]");
           }}
           title={t("server.clear_button")}

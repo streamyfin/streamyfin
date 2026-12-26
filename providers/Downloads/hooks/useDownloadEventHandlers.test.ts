@@ -18,7 +18,9 @@ import {
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { transcodedMp4 } from "@/test-utils/mp4";
+import { userAtom } from "@/utils/atoms/api";
 import * as log from "@/utils/log";
+import { store } from "@/utils/store";
 
 // The pending records and the downloads database are real, over the MMKV double: together they
 // are what says whether a completed file belongs to anything.
@@ -173,6 +175,7 @@ beforeEach(() => {
   // The database caches what it parsed, so emptying the store alone would not reset it.
   clearAllDownloadedItems();
   fakeFiles.clear();
+  store.set(userAtom, { Id: "user-1" });
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
 

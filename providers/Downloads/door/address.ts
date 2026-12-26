@@ -1,7 +1,9 @@
 import type { Api } from "@jellyfin/sdk";
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
-import { getHeadersForUrl } from "@/utils/customHeaders";
+import { getHeadersForUrl, isUrlForBaseUrl } from "@/utils/customHeaders";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import { redactCredentials } from "@/utils/redactCredentials";
+import { getServerLocalConfig } from "@/utils/secureCredentials";
 import { withDownloadAuthorization } from "../downloadHeaders";
 import type { DownloadRecord, DownloadRequest } from "../store/types";
 import type { DoorContext } from "./context";
@@ -14,6 +16,27 @@ function isOfAnotherAccount(url: string, api: Api): boolean {
   const token = TOKEN_IN_LINK.exec(url)?.[1];
   return !!token && token !== encodeURIComponent(api.accessToken);
 }
+
+/** Whether an address is on this saved server, by the one it is saved under or its local one. */
+export const isOnServer = (address: string, serverUrl = ""): boolean =>
+  isUrlForBaseUrl(address, serverUrl) ||
+  isUrlForBaseUrl(address, getServerLocalConfig(serverUrl)?.localUrl ?? "");
+
+/** What a request keeps of an address: no token, and no user nor password of a proxy. */
+export const serverAddress = (url: string): string =>
+  (url.split("?")[0] ?? "").replace(/^(https?:\/\/)[^/]*@/i, "$1");
+
+/**
+ * Whether a link to the connected server has the token of another account, as a title carried over
+ * from an earlier version can. This one must not download with it.
+ */
+export const isLinkOfAnother = (
+  url: string,
+  { api, serverUrl }: Pick<DoorContext, "api" | "serverUrl">,
+): boolean =>
+  !!api &&
+  isOfAnotherAccount(url, api) &&
+  (isUrlForBaseUrl(url, api.basePath) || isOnServer(url, serverUrl));
 
 /**
  * The headers to ask for `url` with: those of the user's proxy, and Authorization when it goes to
@@ -33,6 +56,21 @@ export function transferHeaders(
     api && !isOfAnotherAccount(url, api) ? api : null,
     proxyHeaders,
   );
+}
+
+/**
+ * The record without the token its links have, as the server gave them: the one of a conversion and
+ * those of the subtitles. The same object when there is none. The links are not used again.
+ */
+export function withoutToken(record: DownloadRecord): DownloadRecord {
+  if (!record.media) return record;
+  const saved = JSON.stringify(record.media.mediaSource);
+  // Value by value: in the text as a whole, an escaped quote would be cut in two.
+  const mediaSource = JSON.parse(saved, (_key, value) =>
+    typeof value === "string" ? redactCredentials(value) : value,
+  );
+  if (JSON.stringify(mediaSource) === saved) return record;
+  return { ...record, media: { ...record.media, mediaSource } };
 }
 
 /** The index of a stream the source still has, or -1 for the server to choose. */
