@@ -33,6 +33,7 @@ import { ServerMessageNotice } from "@/components/ServerMessageNotice";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
+import { TOAST_MAX_FONT_SCALE } from "@/constants/Values";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
@@ -545,6 +546,9 @@ function Layout() {
                                           duration={4000}
                                           toastOptions={toastOptions}
                                           closeButton
+                                          maxFontSizeMultiplier={
+                                            TOAST_MAX_FONT_SCALE
+                                          }
                                         />
                                         {!Platform.isTV && <GlobalModal />}
                                         {!Platform.isTV && (
