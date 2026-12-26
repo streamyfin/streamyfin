@@ -6,6 +6,9 @@ on:
   merge_group:
     types: [checks_requested]
 
+# A cache saved here serves no other branch, and pushes develop's out of the 10 GB.
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

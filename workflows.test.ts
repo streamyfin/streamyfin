@@ -1054,6 +1054,46 @@ const triggersOf = (name: string) =>
   withoutComments(readWorkflow(name)).match(/^on:\n(?:(?: .*)?\n)+/m)?.[0] ??
   "";
 
+describe("the caches", () => {
+  // A run reads the caches of its own branch and of the default one, so what a
+  // pull request or a merge queue entry saves serves no other. Those copies
+  // filled the 10 GB of the repository and pushed develop's caches out.
+  // setup-bun keeps the bun binary in the same place.
+  const USES_A_CACHE =
+    /uses: (actions\/cache(\/save)?@|oven-sh\/setup-bun@|\.\/\.github\/actions\/setup-ccache)/;
+  const eventsOf = (name: string) =>
+    [...triggersOf(name).matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]);
+  // A run started by hand does not make a workflow one that feeds develop.
+  const neverRunsOnDevelop = workflowFiles.filter((name) => {
+    const events = eventsOf(name).filter(
+      (event) => event !== "workflow_dispatch",
+    );
+    return (
+      events.length > 0 &&
+      events.every((event) => ["pull_request", "merge_group"].includes(event))
+    );
+  });
+  const cached = neverRunsOnDevelop.filter((name) =>
+    USES_A_CACHE.test(withoutComments(readWorkflow(name))),
+  );
+
+  test("are only read by a workflow of pull requests and the queue", () => {
+    expect(cached).not.toEqual([]);
+    // At the top level it holds for every job; one that sets its own mode
+    // would override it.
+    expect(
+      cached.filter((name) => {
+        const modes = [
+          ...withoutComments(readWorkflow(name)).matchAll(
+            /^( *)cache-mode: *(\S+)/gm,
+          ),
+        ].map((match) => `${match[1]}${match[2]}`);
+        return modes.length !== 1 || modes[0] !== "read";
+      }),
+    ).toEqual([]);
+  });
+});
+
 const nameOf = (file: string) =>
   readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
 
