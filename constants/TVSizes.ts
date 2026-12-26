@@ -45,6 +45,8 @@ export const TVHorizontalListBatching = {
   windowSize: 5,
 } as const;
 
+export const TV_CHANNEL_GRID_PAGE_SIZE = 24;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art

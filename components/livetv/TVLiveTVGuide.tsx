@@ -1,6 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import React, {
   useCallback,
@@ -14,6 +14,7 @@ import {
   ActivityIndicator,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  Platform,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
@@ -29,6 +30,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { TVGuideChannelRow } from "./TVGuideChannelRow";
 import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
 import { TVGuideTimeHeader } from "./TVGuideTimeHeader";
+import { useLostGridFocus } from "./useLostGridFocus";
 
 // Design constants
 const CHANNEL_COLUMN_WIDTH = 240;
@@ -147,11 +149,19 @@ export const TVLiveTVGuide: React.FC = () => {
   const totalPages = Math.ceil(totalChannels / CHANNELS_PER_PAGE);
   const allChannels = channelsData?.Items ?? [];
 
+  // The lineup can shrink while a later page is on screen.
+  const lastPage = Math.max(totalPages, 1);
+  if (channelsData && currentPage > lastPage) setCurrentPage(lastPage);
+
   // Get channels for current page
   const paginatedChannels = useMemo(() => {
     const startIndex = (currentPage - 1) * CHANNELS_PER_PAGE;
     return allChannels.slice(startIndex, startIndex + CHANNELS_PER_PAGE);
   }, [allChannels, currentPage]);
+
+  const { focusLost, gridFocusProps, clearLostFocus } = useLostGridFocus(
+    paginatedChannels.length > 0 ? currentPage : null,
+  );
 
   const channelIds = useMemo(
     () => paginatedChannels.map((c) => c.Id).filter(Boolean) as string[],
@@ -185,6 +195,8 @@ export const TVLiveTVGuide: React.FC = () => {
       return res.data;
     },
     enabled: channelIds.length > 0,
+    // The channels that stay keep their programs, and the focus with them.
+    placeholderData: keepPreviousData,
     staleTime: 2 * 60 * 1000, // 2 minutes
   });
 
@@ -236,30 +248,42 @@ export const TVLiveTVGuide: React.FC = () => {
     );
   }
 
+  const pageNavigation = (
+    <View
+      onFocusCapture={clearLostFocus}
+      style={{ paddingHorizontal: insets.left + HORIZONTAL_PADDING }}
+    >
+      <TVGuidePageNavigation
+        currentPage={currentPage}
+        totalPages={lastPage}
+        onPrevious={handlePreviousPage}
+        onNext={handleNextPage}
+        takesFocus={focusLost}
+        prevButtonRefSetter={setPrevButtonRef}
+      />
+    </View>
+  );
+
+  // When the focused program goes, this guide takes the focus back on Android
+  // TV, which would otherwise focus the first tab and open it.
+  const keepsFocus = Platform.OS === "android";
+
   if (paginatedChannels.length === 0) {
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={[styles.emptyText, { fontSize: typography.body }]}>
-          {t("live_tv.no_programs")}
-        </Text>
-      </View>
+      <TVFocusGuideView autoFocus={keepsFocus} style={styles.container}>
+        {pageNavigation}
+        <View style={styles.emptyContainer}>
+          <Text style={[styles.emptyText, { fontSize: typography.body }]}>
+            {t("live_tv.no_programs")}
+          </Text>
+        </View>
+      </TVFocusGuideView>
     );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Page Navigation */}
-      {totalPages > 1 && (
-        <View style={{ paddingHorizontal: insets.left + HORIZONTAL_PADDING }}>
-          <TVGuidePageNavigation
-            currentPage={currentPage}
-            totalPages={totalPages}
-            onPrevious={handlePreviousPage}
-            onNext={handleNextPage}
-            prevButtonRefSetter={setPrevButtonRef}
-          />
-        </View>
-      )}
+    <TVFocusGuideView autoFocus={keepsFocus} style={styles.container}>
+      {pageNavigation}
 
       {/* Bidirectional focus guides */}
       {firstProgramRef && (
@@ -276,7 +300,7 @@ export const TVLiveTVGuide: React.FC = () => {
       )}
 
       {/* Main grid container */}
-      <View style={styles.gridWrapper}>
+      <TVFocusGuideView {...gridFocusProps} style={styles.gridWrapper}>
         {/* Fixed channel column */}
         <View
           style={[
@@ -370,8 +394,8 @@ export const TVLiveTVGuide: React.FC = () => {
             )}
           </View>
         </ScrollView>
-      </View>
-    </View>
+      </TVFocusGuideView>
+    </TVFocusGuideView>
   );
 };
 
