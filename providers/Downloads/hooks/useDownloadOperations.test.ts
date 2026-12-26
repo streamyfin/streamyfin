@@ -1179,9 +1179,10 @@ describe("deleteAllFiles", () => {
     }
     const { operations } = await renderOperations();
 
-    await expect(operations.deleteFile("first")).rejects.toThrow();
+    await expect(operations.deleteFile("first")).resolves.toBe(false);
     expect(listedIds()).toEqual(["first"]);
     expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
     refusal.mockRestore();
   });
 
@@ -1294,8 +1295,9 @@ describe("deleteFileByType", () => {
 });
 
 describe("deleteFile and deleteItems", () => {
-  // The title is off the list by then: the error is all that says the file is still there.
-  it("fails when a file could not be deleted, after the titles that follow", async () => {
+  // The title is off the list by then: the toast is all that says the file is still there. The
+  // screens drop the promise, so a rejection here would go unhandled.
+  it("says a file could not be deleted without rejecting, and goes on to the next title", async () => {
     const ids = ["first", "second", "third"];
     const pathOf = (id: string) => `${DOCUMENTS}/${id}.mp4`;
     for (const Id of ids) {
@@ -1317,11 +1319,16 @@ describe("deleteFile and deleteItems", () => {
     fakeFiles.lock(pathOf("second"));
     const { operations } = await renderOperations();
 
-    await expect(operations.deleteFile("first")).rejects.toThrow();
+    await expect(operations.deleteFile("first")).resolves.toBe(false);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.settings.toasts.error_deleting_files",
+    );
 
-    await expect(operations.deleteItems(["second", "third"])).rejects.toThrow();
+    await expect(operations.deleteItems(["second", "third"])).resolves.toBe(1);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(toast.success).toHaveBeenCalledTimes(1);
     expect(fakeFiles.remaining()).toEqual([pathOf("first"), pathOf("second")]);
     expect(getAllDownloadedItems()).toEqual([]);
   });

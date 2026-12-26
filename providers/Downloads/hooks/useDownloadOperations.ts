@@ -404,7 +404,7 @@ export function useDownloadOperations({
   );
 
   const deleteFile = useCallback(
-    async (id: string) => {
+    async (id: string): Promise<boolean> => {
       const removed = removeDownloadedItem(id);
       let failed = 0;
       if (removed.length > 0) {
@@ -420,24 +420,24 @@ export function useDownloadOperations({
         onDataChange?.();
       }
       if (failed > 0 || getDownloadedItemById(id)) {
-        // The screens that call this do not show an error of their own.
+        // The screens that call this do not show an error of their own. They drop the promise
+        // too, so the failure is returned: a rejection would go unhandled.
         toast.error(t("home.settings.toasts.error_deleting_files"));
-        throw new Error("A download or its files could not be deleted");
+        return false;
       }
+      return true;
     },
     [t, onDataChange],
   );
 
   const deleteItems = useCallback(
-    async (ids: string[]) => {
+    async (ids: string[]): Promise<number> => {
       let failed = 0;
       for (const id of ids) {
         // One that stays must not keep the others from being deleted.
-        await deleteFile(id).catch(() => failed++);
+        if (!(await deleteFile(id))) failed++;
       }
-      if (failed > 0) {
-        throw new Error(`${failed} downloads could not be deleted`);
-      }
+      return failed;
     },
     [deleteFile],
   );
