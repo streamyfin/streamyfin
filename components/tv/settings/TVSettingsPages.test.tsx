@@ -794,14 +794,16 @@ describe("integrations", () => {
     expect(await panel().findByText(`→ ${STATS}`)).toBeOnTheScreen();
   });
 
-  it("gives the searches back to Jellyfin with the address of the engine emptied", async () => {
+  // The pick is the device's: another account can have its own address.
+  it("reads as Jellyfin with the address of the engine emptied, and keeps the pick", async () => {
     storeSettings({ marlinServerUrl: STATS, searchEngine: "Marlin" });
     await open();
     await type("marlinServerUrl", "");
     expect(stored()).toMatchObject({
       marlinServerUrl: "",
-      searchEngine: "Jellyfin",
+      searchEngine: "Marlin",
     });
+    expect(inRow("searchEngine").getByText("Jellyfin")).toBeOnTheScreen();
   });
 
   it("turns Streamystats off at once", async () => {
