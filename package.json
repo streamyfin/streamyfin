@@ -118,7 +118,7 @@
     "tailwindcss": "3.3.2"
   },
   "devDependencies": {
-    "@babel/core": "7.29.17",
+    "@babel/core": "7.29.21",
     "@biomejs/biome": "2.6.10",
     "@expo/prebuild-config": "58.0.20",
     "@expo/repack-app": "0.10.4",
