@@ -14,6 +14,7 @@ import {
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { settingsAtom } from "@/utils/atoms/settings";
+import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { store } from "@/utils/store";
 import { createAudioSession } from "./AudioSession";
 import { createBookContent } from "./bookContent";
@@ -413,6 +414,89 @@ test("a Change that never connects leaves the next TV to wait for a play", async
   emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   await flush();
   expect(session.getSnapshot().output).toBe("cast");
+  expect(startsOf(cast)).toEqual([]);
+});
+
+// The app connects the TV left again when the next one does not answer
+// (utils/cast/switchBack): the queue played there, it goes on there.
+describe("a Change the next TV never takes", () => {
+  const failed = {
+    ...NO_REMOTE_TARGET,
+    error: "timeout",
+    failedTarget: castDoubleTarget("connecting", otherDevice).target,
+  };
+  const failedChange = async () => {
+    const context = await playingOnTv(30);
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+    context.cast.emit({
+      type: "lost",
+      key: "k0",
+      positionSeconds: 31,
+      playing: true,
+    });
+    await flush();
+    context.cast.calls.length = 0;
+    emitRemoteTarget(mockCast, failed);
+    await flush();
+    return context;
+  };
+  let stopWatching = () => {};
+  beforeEach(() => {
+    stopWatching = watchSwitchBack({
+      tell: () => {},
+      connect: async () => true,
+    });
+  });
+  afterEach(() => stopWatching());
+
+  test("goes on playing on the TV left", async () => {
+    const { cast } = await failedChange();
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    await flush();
+    expect(startsOf(cast)).toEqual([
+      expect.objectContaining({ startSeconds: 31, play: true }),
+    ]);
+  });
+
+  test("waits for a play once the way back failed too", async () => {
+    const { cast } = await failedChange();
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    await flush();
+    emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    await flush();
+    expect(startsOf(cast)).toEqual([]);
+  });
+});
+
+// The iPhone says the TV left is ending before the next one connects.
+test("a Change carries the queue through the end of the TV left; a stop there does not", async () => {
+  const { cast } = await playingOnTv(30);
+  const end = async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("ending"));
+    cast.emit({ type: "lost", key: "k0", positionSeconds: 31, playing: true });
+    await flush();
+    cast.calls.length = 0;
+  };
+  await end();
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+  await flush();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+  await flush();
+  expect(startsOf(cast)).toEqual([
+    expect.objectContaining({ startSeconds: 31, play: true }),
+  ]);
+
+  cast.emit(state("k0", "playing", 31));
+  await flush();
+  await end();
+  emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
+  await flush();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
   expect(startsOf(cast)).toEqual([]);
 });
 

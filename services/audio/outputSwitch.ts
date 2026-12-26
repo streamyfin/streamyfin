@@ -3,6 +3,7 @@ import {
   type RemoteTargetState,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
+import { switchBackInFlight } from "@/utils/cast/switchBack";
 import { logAndCaptureError } from "@/utils/log";
 import { type AudioSession, audioOutputs } from "./AudioSession";
 import type { AudioOutput, OutputEvent } from "./output";
@@ -49,10 +50,17 @@ export const watchAudioOutput = (
     const snapshot = session.getSnapshot();
     if (castTargetOf(target) === null) {
       heldBack = null;
-      // A Change that never connected: the next TV waits for a play.
-      if (target.state !== "connecting") {
-        carry = null;
+      if (target.state === "none") {
         castId = null;
+        const carried = carry;
+        const wayBack = switchBackInFlight();
+        // A Change that never connected: the next TV waits for a play, unless
+        // the app goes back to the TV left, which plays on.
+        if (!wayBack) carry = null;
+        else
+          void wayBack.then((cameBack) => {
+            if (!cameBack && carry === carried) carry = null;
+          });
       }
       // A TV that holds the queue says where it was itself, with its loss.
       if (snapshot.output === "cast" && !snapshot.live) {
@@ -102,12 +110,11 @@ export const watchAudioOutput = (
       return;
     }
     await session.setOutput(outputs.phone);
-    // A Change: the next TV takes the queue as it was.
+    // A Change: the next TV takes the queue as it was. The TV left may still
+    // be ending; with none after it, the end drops what is carried.
     const { entries, index } = session.getSnapshot();
-    carry =
-      event.playing && (target.state === "connecting" || target.reconnecting)
-        ? (entries[index]?.key ?? null)
-        : null;
+    const isChange = target.state !== "none" || switchBackInFlight() !== null;
+    carry = event.playing && isChange ? (entries[index]?.key ?? null) : null;
   };
 
   const targetEvents = onRemoteTargetChanged(() => run(reconcile));
