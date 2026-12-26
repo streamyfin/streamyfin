@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook } from "@testing-library/react-native";
+import { AxiosError, type AxiosResponse } from "axios";
 import { toast } from "sonner-native";
 import type {
   DownloadCompleteEvent,
@@ -70,6 +71,10 @@ jest.mock("@/hooks/useImageStorage", () => ({
 jest.mock("@/utils/download", () => ({
   __esModule: true,
   default: () => ({ saveSeriesPrimaryImage: jest.fn() }),
+}));
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: () => mockStreamUrl(),
 }));
 const mockGetNotificationContent = jest.fn(() => ({ title: "", body: "" }));
 const mockSendDownloadNotification = jest.fn(async () => true);
@@ -925,6 +930,45 @@ describe("a download that fails", () => {
       item,
       expect.any(Function),
       { kind: "refused", status: 404 },
+    );
+  });
+
+  // The first refusal is not what ended it: the new address it was given another try with is.
+  it("tells the user why the second try failed after a first refusal", async () => {
+    mockStreamUrl.mockRejectedValueOnce(
+      new AxiosError("", "", undefined, undefined, {
+        status: 404,
+      } as AxiosResponse),
+    );
+    putOnItsWay(record);
+    const error = await listenerFor("error");
+
+    await error({
+      ...failed("HTTP error: 403"),
+      failure: { kind: "http", status: 403 },
+    });
+
+    expect(mockGetNotificationContent).toHaveBeenCalledWith(
+      item,
+      expect.any(Function),
+      { kind: "refused", status: 404 },
+    );
+  });
+
+  // "other" is all native can say of it, where its sentence tells more.
+  it("goes by native's sentence when that is what ended it", async () => {
+    putOnItsWay(record);
+    const error = await listenerFor("error");
+
+    await error({
+      ...failed("The certificate is not trusted"),
+      failure: { kind: "other" },
+    });
+
+    expect(mockGetNotificationContent).toHaveBeenCalledWith(
+      item,
+      expect.any(Function),
+      { kind: "connection" },
     );
   });
 
