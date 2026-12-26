@@ -1087,17 +1087,28 @@ describe("retry-runner-acquisition.yml", () => {
 
   // notification.yml stays quiet on a predicted retry and does not follow this
   // workflow, so a retry that breaks has nobody else to say so. A job that
-  // times out is cancelled, not failed.
+  // times out is cancelled, not failed, and at job level failure() and
+  // cancelled() both miss it: only the result of the job tells.
   test("pings Discord itself when the retry breaks", () => {
-    const ping = withoutComments(readWorkflow("retry-runner-acquisition.yml"))
-      .split(/^ {6}- /m)
-      .at(-1);
-    expect(ping).toMatch(/^ +if: .*failure\(\) \|\| cancelled\(\)/m);
+    const [, jobs] = withoutComments(
+      readWorkflow("retry-runner-acquisition.yml"),
+    ).split(/^jobs:\n/m);
+    const [, retry, ping, ...others] = jobs.split(/^ {2}(?=[\w-]+:\s*$)/m);
+    expect(others).toEqual([]);
+    expect(retry).toMatch(/^retry:/);
+    expect(ping).toMatch(/^ {4}needs: retry$/m);
+    expect(ping).toContain(
+      `if: \${{ always() && contains(fromJSON('["failure", "cancelled"]'), needs.retry.result) }}\n`,
+    );
+    expect(ping).toMatch(/^ {4}permissions: \{\}$/m);
     expect(ping).toContain("secrets.WEBHOOK_FAILED_JOB_URL");
     const action = /uses: Ilshidur\/action-discord@\w+/;
     expect(ping?.match(action)?.[0]).toBe(
       readWorkflow("notification.yml").match(action)?.[0],
     );
+    // A Docker action: its image is built before the first step of its job, so
+    // in the retry's own job a broken build would stop the re-run and the ping.
+    expect(retry).not.toMatch(action);
   });
 
   // A workflow missing there pings Discord for a run that is being retried.
