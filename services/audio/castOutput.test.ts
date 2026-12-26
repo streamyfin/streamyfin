@@ -3410,6 +3410,51 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     expect(commands("SetSleepTimer")).toHaveLength(2);
   });
 
+  test("a timer turned off that still runs on the TV shows again, and off goes again", async () => {
+    const session = await musicOnTv({ sleepTimer: {} });
+    const timerOnTv = async (remainingSeconds: number) => {
+      receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+        data: { mode: "duration", remainingSeconds, expired: false },
+        type: "sleepTimer",
+      });
+      await flush();
+    };
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await timerOnTv(600);
+    await session.setSleepTimer(null);
+    await flush();
+    const asked = () =>
+      allSent().filter((sent) => sent.command === "GetCapabilities").length;
+    const before = asked();
+    // The network is back: the TV's status, then its answer.
+    await receiverStatus("a", "ps-1", "playing", 40);
+    expect(asked()).toBe(before + 1);
+    announce({ sleepTimer: {} });
+    await timerOnTv(560);
+    expect(session.getSnapshot().sleepTimer.mode).toBe("duration");
+    await session.setSleepTimer(null);
+    await flush();
+    expect(commands("SetSleepTimer").map((sent) => sent.options.mode)).toEqual([
+      "duration",
+      "off",
+      "off",
+    ]);
+  });
+
+  test("a timer turned off that the TV says is off is not asked about", async () => {
+    const session = await musicOnTv({ sleepTimer: {} });
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+    await session.setSleepTimer(null);
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: { mode: "off", remainingSeconds: null, expired: false },
+      type: "sleepTimer",
+    });
+    await flush();
+    const before = allSent().length;
+    await receiverStatus("a", "ps-1", "playing", 40);
+    expect(allSent()).toHaveLength(before);
+  });
+
   test("an edit of the queue the TV never got: its queue is back, and the edit made again goes", async () => {
     const session = await musicOnTv({ queueEdit: {} });
     await publish(5, 0, ["a", "b", "c"]);

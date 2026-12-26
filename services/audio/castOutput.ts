@@ -43,6 +43,7 @@ import {
 } from "@/utils/cast/jellyfinReceiver";
 import {
   onReceiverCapabilitiesChanged,
+  parseReceiverCapabilities,
   receiverCapabilities,
   receiverRateWithin,
   requestReceiverCapabilities,
@@ -337,6 +338,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     receiverCapabilities().features.sleepTimer !== undefined;
   /** A clear goes out only for a timer it runs. */
   let tvTimer = NO_TIMER;
+  /** A clear went out, and the TV has not said its timer is off: lost, it would still stop the queue. */
+  let clearUnheard = false;
   /** A timer asked while the TV plays no queue of ours: it goes once it plays one. */
   let wantedSleep: {
     request: ReceiverSleepTimerRequest;
@@ -441,6 +444,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     load = null;
     // What a TV said is not the next one's.
     tvTimer = NO_TIMER;
+    clearUnheard = false;
     report = null;
     stopped = null;
   };
@@ -644,7 +648,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       at: Date.now(),
     };
     tvTimer = asked;
+    clearUnheard = request.mode === "off";
     if (await command("SetSleepTimer", request, owner)) return;
+    clearUnheard = false;
     // The TV spoke since, or another timer was asked: that one counts.
     if (tvTimer !== asked) return;
     tvTimer = was;
@@ -658,6 +664,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     emitTimer({ ...was, remainingMs: Math.max(0, remainingMs) });
     // That is a guess, a pause stops its clock: the TV answers with the time left.
     await command("GetCapabilities", {}, owner);
+  };
+
+  /** Asked what it can do, the TV also says the timer it runs, if any: the session shows it again. */
+  const checkTimerOff = async () => {
+    if (clearUnheard) {
+      await command("GetCapabilities", {}, ownerOf(deps.session()));
+    }
   };
 
   /** The TV plays our queue: the timer asked meanwhile goes, for the account that asked. */
@@ -817,6 +830,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * TV loads no next item: its idle at the end is the end.
    */
   const onSleepTimer = (timer: ReceiverSleepTimer) => {
+    clearUnheard = false;
     tvTimer =
       timer.expired || timer.mode === "off"
         ? NO_TIMER
@@ -1054,6 +1068,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (canSetSleepTimer()) onSleepTimer(timer);
       return;
     }
+    // Its answer: a timer that still runs follows it.
+    if (parseReceiverCapabilities(message)) clearUnheard = false;
     if (!canEditQueue()) return;
     if (parseReceiverQueueRejection(message)) {
       refused = true;
@@ -1293,6 +1309,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       };
       if (showsRate(status)) followRate(status.playbackRate);
       void checkQueue(ownerOf(deps.session()));
+      void checkTimerOff();
       emitState(
         key,
         stateOf(status.playerState),
