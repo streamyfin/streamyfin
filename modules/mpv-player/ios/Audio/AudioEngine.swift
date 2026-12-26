@@ -46,7 +46,8 @@ final class AudioEngine: AudioPlayerPort {
 	private var tls = AudioTls()
 	// What the last replacing loadfile opened, or the queued file started since: a TLS failure on it is retried once.
 	private var openedLoad: (entryId: Int64, track: AudioTrack, startSeconds: Double)?
-	// Counts the opens, so a refusal reported late knows whether its track is still the one opening.
+	// Counts the opens and the stops, so a refusal or a CA check that comes late knows whether its track is still the
+	// one opening.
 	private var opens = 0
 
 	private var seekTarget: Double?
@@ -247,6 +248,7 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	func stop() {
+		opens += 1
 		if let handle = mpv { command(handle, ["stop"]) }
 		entryTracks.dropAll()
 		nextEntryId = nil
@@ -374,20 +376,32 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	/// A load, or a file queued behind it, that failed on a cached CA file (the server changed its certificate) goes once
-	/// more with fresh CAs.
-	private func retryAfterTlsFailure(entryId: Int64) -> Bool {
+	/// more with fresh CAs, or fails with `message`. True when it takes the failure over: a server that is down takes ten
+	/// seconds to give up on, and this queue carries the lock screen's commands, so it is asked elsewhere.
+	private func retryAfterTlsFailure(entryId: Int64, message: String) -> Bool {
 		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
-		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
-		      let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors),
-		      let caFile = refreshed.path, mpv == handle,
-		      MpvTlsOptions.apply(caFile: caFile, verify: true, { mpv_set_property_string(handle, $0, $1) },
-		                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
+		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url)
 		else { return false }
-		tls.refreshed(anchors: refreshed.anchors)
-		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
-		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
-		// The replacing load dropped the track queued behind it: queued again.
-		if let next = core.nextTrackId.flatMap({ tracks[$0] }) { setNext(track: next) }
+		// mpv would go on to the file queued behind this one.
+		command(handle, ["stop"])
+		entryTracks.dropAll()
+		nextEntryId = nil
+		let thisOpen = opens
+		MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors, on: queue) { [weak self] refreshed in
+			guard let self, self.mpv == handle, self.opens == thisOpen else { return }
+			guard let refreshed, let caFile = refreshed.path,
+			      MpvTlsOptions.apply(caFile: caFile, verify: true, { mpv_set_property_string(handle, $0, $1) },
+			                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
+			else {
+				self.core.onEndFile(eof: false, message: message)
+				return
+			}
+			self.tls.refreshed(anchors: refreshed.anchors)
+			Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
+			self.issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
+			// The stop dropped the track queued behind it: queued again.
+			if let next = self.core.nextTrackId.flatMap({ self.tracks[$0] }) { self.setNext(track: next) }
+		}
 		return true
 	}
 
@@ -434,6 +448,7 @@ final class AudioEngine: AudioPlayerPort {
 		switch event.event_id {
 		case MPV_EVENT_START_FILE:
 			let entry = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
+			entryTracks.fileStarted(entry)
 			// An entry a replace or a stop dropped, started before mpv read the command: no track's start.
 			if let entry, entryTracks.isDropped(entry) { return }
 			if let entry, entry == nextEntryId { nextEntryId = nil }
@@ -446,6 +461,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
 		case MPV_EVENT_FILE_LOADED:
+			guard !entryTracks.droppedFileOpen else { return }
 			tls.fileDidOpen()
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
@@ -457,11 +473,13 @@ final class AudioEngine: AudioPlayerPort {
 			if end.reason == MPV_END_FILE_REASON_EOF {
 				onEof()
 			} else if end.reason == MPV_END_FILE_REASON_ERROR {
-				if retryAfterTlsFailure(entryId: end.playlist_entry_id) { return }
-				core.onEndFile(eof: false, message: String(cString: mpv_error_string(end.error)))
+				let message = String(cString: mpv_error_string(end.error))
+				if retryAfterTlsFailure(entryId: end.playlist_entry_id, message: message) { return }
+				core.onEndFile(eof: false, message: message)
 			}
 			// A stop, a quit or a replace was asked for: the core already knows.
 		case MPV_EVENT_PLAYBACK_RESTART:
+			guard !entryTracks.droppedFileOpen else { return }
 			onRestart()
 		case MPV_EVENT_IDLE:
 			// The idle between a track and the one loaded after it is no end.
@@ -476,7 +494,8 @@ final class AudioEngine: AudioPlayerPort {
 			guard core.playWhenReady else { return }
 			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
-			guard let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
+			guard !entryTracks.droppedFileOpen,
+			      let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
 			      let data = property.data else { return }
 			switch String(cString: property.name) {
 			case "time-pos" where property.format == MPV_FORMAT_DOUBLE:

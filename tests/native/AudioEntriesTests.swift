@@ -38,6 +38,24 @@ enum AudioEntriesTests {
 		expect(entries[6], nil, "a stop forgets every entry")
 		expect(entries.isDropped(6), true, "and drops it")
 
-		print("PASS: audio entries (13 checks)")
+		// mpv names no entry when a file is loaded or its position moves. A failed and is checked again: what mpv says
+		// until A starts anew is about B, which it had gone on to, and would show A as playing.
+		entries.replaced(by: 7, track: "a")
+		entries.queued(8, track: "b")
+		expect(entries.droppedFileOpen, false, "nothing started yet")
+		entries.fileStarted(7)
+		expect(entries.droppedFileOpen, false, "A's own events are its")
+		entries.dropAll()
+		entries.fileStarted(8)
+		expect(entries.droppedFileOpen, true, "B's are no track's once the engine dropped it")
+		entries.replaced(by: 9, track: "a")
+		expect(entries.droppedFileOpen, true, "nor are they after the retry was asked for")
+		entries.fileStarted(9)
+		expect(entries.droppedFileOpen, false, "until the retried file starts")
+		entries.dropAll()
+		entries.fileStarted(nil)
+		expect(entries.droppedFileOpen, false, "a start without an id is not a dropped one")
+
+		print("PASS: audio entries (19 checks)")
 	}
 }

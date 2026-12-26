@@ -1209,6 +1209,32 @@ final class MPVLayerRenderer {
         }
     }
 
+    /// A load that failed on a cached CA file goes once more if the server's CAs changed. A server that is down takes
+    /// ten seconds to give up on, and this queue carries the pause, the stop and the next load: it is asked elsewhere.
+    private func retryAfterTlsFailure(_ handle: OpaquePointer, url: URL, generation: UInt, error: CInt) {
+        MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: activeLoadCaAnchors, on: queue) { [weak self] refreshed in
+            guard let self, self.isCurrentLoad(generation, on: handle), self.latestLoadGeneration == generation else { return }
+            if let refreshedPath = refreshed?.path,
+               MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
+                                   warn: { Logger.shared.log($0, type: "Warn") }) {
+                Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
+                guard self.isCurrentLoad(generation, on: handle) else { return }
+                if self.issueLoadfile(handle, target: url.absoluteString, generation: generation) >= 0 { return }
+            }
+            self.reportDroppedFile(generation: generation, error: error)
+        }
+    }
+
+    /// A file mpv could not open (401, 404, server gone) otherwise left the
+    /// spinner up with no error.
+    private func reportDroppedFile(generation: UInt, error: CInt) {
+        Logger.shared.log(
+            "mpv dropped the file it was loading: \(String(cString: mpv_error_string(error)))",
+            type: "Error"
+        )
+        notifyLoadFailure(generation: generation)
+    }
+
     /// Tells the delegate the loading an event changed, as `playbackStart`
     /// answered it; nil when it did not change. Named by its load: the end of
     /// the replaced file's stall can land after load() was asked for, and
@@ -1414,25 +1440,10 @@ final class MPVLayerRenderer {
                        fileOpened: isReadyToSeek
                    ) {
                     activeLoadTlsRetryAttempted = true
-                    let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: currentURL, previousAnchors: activeLoadCaAnchors)
-                    guard isCurrentLoad(activeLoadGeneration, on: handle)
-                            && latestLoadGeneration == activeLoadGeneration else { break }
-                    if let refreshedPath = refreshed?.path,
-                       MpvTlsOptions.apply(caFile: refreshedPath, verify: true, { mpv_set_property_string(handle, $0, $1) },
-                                           warn: { Logger.shared.log($0, type: "Warn") }) {
-                        Logger.shared.log("Retrying stream load after refreshing CA file for mpv", type: "Info")
-                        guard isCurrentLoad(activeLoadGeneration, on: handle)
-                                && latestLoadGeneration == activeLoadGeneration else { break }
-                        if issueLoadfile(handle, target: currentURL.absoluteString, generation: activeLoadGeneration) >= 0 { break }
-                    }
+                    retryAfterTlsFailure(handle, url: currentURL, generation: activeLoadGeneration, error: endFile.error)
+                    break
                 }
-                // A file mpv could not open (401, 404, server gone) otherwise
-                // left the spinner up with no error.
-                Logger.shared.log(
-                    "mpv dropped the file it was loading: \(String(cString: mpv_error_string(endFile.error)))",
-                    type: "Error"
-                )
-                notifyLoadFailure(generation: activeLoadGeneration)
+                reportDroppedFile(generation: activeLoadGeneration, error: endFile.error)
             }
 
         case MPV_EVENT_PROPERTY_CHANGE:
@@ -1447,8 +1458,10 @@ final class MPVLayerRenderer {
         case MPV_EVENT_LOG_MESSAGE:
             if let logMessagePointer = event.data?.assumingMemoryBound(to: mpv_event_log_message.self) {
                 let component = String(cString: logMessagePointer.pointee.prefix)
-                let text = String(cString: logMessagePointer.pointee.text)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                // A stream mpv cannot open is written whole, the session's token in its query: masked before any log.
+                let text = LogRedaction.redactCredentials(
+                    String(cString: logMessagePointer.pointee.text).trimmingCharacters(in: .whitespacesAndNewlines)
+                )
                 // Route on mpv's own level, not on the message text: CoreAudio
                 // failures read "unable to ... (what/-10879)" and contain
                 // neither "error" nor "warn", so the old substring match
