@@ -1229,6 +1229,19 @@ describe("deleteAllFiles", () => {
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
+  it("does not announce a success while a failed download stays", async () => {
+    addDownloadedItem(film("first"));
+    given("failed", { itemId: "stopped" });
+    const refusal = refuseRemoving("stopped");
+    const { operations } = await renderOperations();
+
+    await expect(operations.deleteAllFiles()).rejects.toThrow();
+
+    expect(listRecords().map(({ itemId }) => itemId)).toEqual(["stopped"]);
+    expect(toast.success).not.toHaveBeenCalled();
+    refusal.mockRestore();
+  });
+
   it("deletes the file two titles share, unless one of them stays", async () => {
     for (const id of ["first", "second"])
       addDownloadedItem(film(id, "third.mp4"));
@@ -1393,6 +1406,29 @@ describe("deleteFileByType", () => {
       ]);
       expect(toast.success).not.toHaveBeenCalled();
       expect(onDataChange).toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["alone", []],
+    ["next to a finished one", ["first"]],
+  ])(
+    "does not announce a success while a failed download stays, %s",
+    async (_, finished) => {
+      for (const id of finished) addDownloadedItem(film(id));
+      given("failed", { itemId: "stopped" });
+      const remove = storage.remove;
+      jest
+        .spyOn(storage, "remove")
+        .mockImplementation((key) =>
+          key.includes("stopped") ? false : remove.call(storage, key),
+        );
+      const { operations } = await renderOperations();
+
+      await expect(operations.deleteFileByType("Movie")).rejects.toThrow();
+
+      expect(getAllDownloadedItems()).toEqual([]);
+      expect(toast.success).not.toHaveBeenCalled();
     },
   );
 
