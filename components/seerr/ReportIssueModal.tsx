@@ -216,9 +216,12 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
       [],
     );
 
+    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
+    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
+        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onChange={(index) => {
@@ -233,7 +236,10 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
         keyboardBehavior='fillParent'
         keyboardBlurBehavior='restore'
       >
-        <SheetScrollView contentContainerStyle={{ gap: 16 }}>
+        <SheetScrollView
+          contentContainerStyle={{ gap: 16 }}
+          keyboardShouldPersistTaps='handled'
+        >
           <View>
             <Text className='font-bold text-2xl text-neutral-100'>
               {t("seerr.report_issue_button")}
@@ -282,7 +288,10 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
             <Text className='opacity-50 text-xs'>{t("seerr.whats_wrong")}</Text>
             <View className='p-3 border border-neutral-800 rounded-xl bg-neutral-900'>
               <BottomSheetTextInput
-                value={message}
+                // Not controlled: the sheet's portal renders one pass late, and
+                // a value from before the last key would be written back.
+                // https://github.com/callstack/react-native-paper/issues/1668
+                defaultValue={message}
                 onChangeText={(value) => {
                   setMessage(value);
                   setSubmitError(undefined);

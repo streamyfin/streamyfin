@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type React from "react";
 import { createRef } from "react";
 import ReportIssueModal from "@/components/seerr/ReportIssueModal";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { IssueType } from "@/utils/seerr/types";
 
 // Captures the sheet lifecycle callbacks the real @gorhom/bottom-sheet drives,
@@ -10,10 +11,13 @@ import { IssueType } from "@/utils/seerr/types";
 // the way SeriesActions.tsx does (the sheet stays mounted between opens).
 let mockOnChange: ((index: number) => void) | undefined;
 let mockOnDismiss: (() => void) | undefined;
+/** What the form last gave the sheet, and the list its fields scroll in. */
+let mockSheetProps: { accessible?: boolean } = {};
+let mockScrollProps: { keyboardShouldPersistTaps?: unknown } = {};
 const mockClose = jest.fn();
 jest.mock("@gorhom/bottom-sheet", () => {
   const React = jest.requireActual("react");
-  const { View } = jest.requireActual("react-native");
+  const { ScrollView, View } = jest.requireActual("react-native");
   return {
     BottomSheetModal: React.forwardRef(
       (
@@ -24,6 +28,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
         },
         ref: React.Ref<unknown>,
       ) => {
+        mockSheetProps = props;
         mockOnChange = props.onChange;
         mockOnDismiss = props.onDismiss;
         React.useImperativeHandle(ref, () => ({
@@ -38,7 +43,10 @@ jest.mock("@gorhom/bottom-sheet", () => {
     BottomSheetBackdrop: () => null,
     BottomSheetTextInput: jest.requireActual("react-native").TextInput,
     BottomSheetView: View,
-    BottomSheetScrollView: jest.requireActual("react-native").ScrollView,
+    BottomSheetScrollView: (props: object) => {
+      mockScrollProps = props;
+      return <ScrollView {...props} />;
+    },
   };
 });
 
@@ -59,6 +67,9 @@ const mockSubmitIssue = jest.fn();
 jest.mock("@/hooks/useSeerr", () => ({
   useSeerr: () => ({ seerrApi: { submitIssue: mockSubmitIssue } }),
 }));
+
+const draft = () =>
+  screen.getByPlaceholderText("seerr.issue_details").props.defaultValue;
 
 const openSheet = () => act(() => mockOnChange?.(0));
 
@@ -102,9 +113,7 @@ describe("ReportIssueModal", () => {
     });
 
     expect(screen.getByText("seerr.submit_error")).toBeTruthy();
-    expect(screen.getByPlaceholderText("seerr.issue_details").props.value).toBe(
-      "It won't play past 10 minutes",
-    );
+    expect(draft()).toBe("It won't play past 10 minutes");
 
     // Editing the message clears the stale error instead of leaving it shown
     // next to a draft the user has already changed.
@@ -170,9 +179,7 @@ describe("ReportIssueModal", () => {
     await act(async () => resolveSubmit?.());
 
     expect(mockClose).not.toHaveBeenCalled();
-    expect(screen.getByPlaceholderText("seerr.issue_details").props.value).toBe(
-      "second draft, typed after reopening",
-    );
+    expect(draft()).toBe("second draft, typed after reopening");
   });
 
   test("sends the fixed season and episode context in the submitted payload", async () => {
@@ -204,6 +211,51 @@ describe("ReportIssueModal", () => {
       2,
       5,
     );
+  });
+
+  // A tap on Submit with the keyboard up only closed the keyboard.
+  test("takes a tap while the keyboard is up", async () => {
+    await render(
+      <ReportIssueModal
+        ref={createRef<BottomSheetModalMethods>()}
+        mediaId={44}
+        mediaType='movie'
+        title='Arrival'
+      />,
+    );
+
+    expect(mockScrollProps.keyboardShouldPersistTaps).toBe("handled");
+  });
+
+  // The sheet's portal renders the field one pass late: a controlled one
+  // writes the text from before each key back, and the cursor jumps.
+  test("does not control the message field", async () => {
+    await render(
+      <ReportIssueModal
+        ref={createRef<BottomSheetModalMethods>()}
+        mediaId={44}
+        mediaType='movie'
+        title='Arrival'
+      />,
+    );
+
+    expect(
+      screen.getByPlaceholderText("seerr.issue_details").props.value,
+    ).toBeUndefined();
+  });
+
+  test("leaves its fields to VoiceOver on an iPhone", async () => {
+    stubReactNative({ OS: "ios", isTV: false });
+    await render(
+      <ReportIssueModal
+        ref={createRef<BottomSheetModalMethods>()}
+        mediaId={44}
+        mediaType='movie'
+        title='Arrival'
+      />,
+    );
+
+    expect(mockSheetProps.accessible).toBe(false);
   });
 
   // Seerr keeps the message as text without a limit, and asks for a detailed
