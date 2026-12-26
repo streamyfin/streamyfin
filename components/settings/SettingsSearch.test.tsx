@@ -468,7 +468,7 @@ describe.each(["ios", "android"] as const)("on %s", (OS) => {
   it.each(PAGES)(
     "sets from the results the settings of the %s page",
     async (page) => {
-      stubReactNative({ OS, isTV: false });
+      stubReactNative({ OS, isTV: false, Version: 36 });
       for (const id of rowsOf(page, OS)) {
         const key = settingRowKey(id);
         const titleKey = key

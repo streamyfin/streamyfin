@@ -3,6 +3,8 @@ import { AppState, Platform } from "react-native";
 type PlatformOverrides = {
   OS?: "ios" | "android";
   isTV?: boolean;
+  /** Android's API level, for a spec that depends on it. */
+  Version?: number;
 };
 
 type AppStateListener = (state: string) => void;
@@ -36,6 +38,12 @@ export const stubReactNative = (overrides: PlatformOverrides = {}) => {
     value: overrides.isTV ?? false,
     configurable: true,
   });
+  if (overrides.Version !== undefined) {
+    Object.defineProperty(Platform, "Version", {
+      value: overrides.Version,
+      configurable: true,
+    });
+  }
   Object.defineProperty(AppState, "addEventListener", {
     configurable: true,
     writable: true,

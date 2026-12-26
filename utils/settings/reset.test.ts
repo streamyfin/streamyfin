@@ -49,6 +49,7 @@ const contextOf = (
     engine: "mpv",
     syncPlay: true,
     tvosVersion: null,
+    androidApi: null,
     serverVersion: "10.11.5",
     normalize: readPluginValue,
   };

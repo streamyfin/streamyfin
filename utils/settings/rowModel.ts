@@ -45,6 +45,8 @@ export interface RowContext {
   readonly syncPlay: boolean;
   /** The Apple TV's system major version; null on any other device. */
   readonly tvosVersion: number | null;
+  /** Android's API level; null on any other device. */
+  readonly androidApi: number | null;
   /** The Jellyfin server's version; null until it is known. */
   readonly serverVersion: string | null;
   /** How the app reads a value the plugin sends. */
@@ -180,6 +182,10 @@ const holds = (condition: SettingCondition, context: RowContext): boolean => {
     case "tvosVersion":
       return (
         context.tvosVersion !== null && context.tvosVersion >= condition.atLeast
+      );
+    case "androidApi":
+      return (
+        context.androidApi !== null && context.androidApi >= condition.atLeast
       );
   }
 };
@@ -375,3 +381,12 @@ export const tvosVersionOf = (platform: {
   const major = Number.parseInt(String(platform.Version), 10);
   return Number.isNaN(major) ? null : major;
 };
+
+/** Android's API level, from `Platform`, which gives it as a number; null elsewhere. */
+export const androidApiOf = (platform: {
+  readonly OS: string;
+  readonly Version: unknown;
+}): number | null =>
+  platform.OS === "android" && typeof platform.Version === "number"
+    ? platform.Version
+    : null;

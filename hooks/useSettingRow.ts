@@ -14,6 +14,7 @@ import {
 } from "@/utils/atoms/settings";
 import { isInternal, SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import {
+  androidApiOf,
   platformFamilyOf,
   type RowContext,
   type RowState,
@@ -57,6 +58,7 @@ const contextOf = (
   engine: getActivePlayerType(settings),
   syncPlay,
   tvosVersion: tvosVersionOf(Platform),
+  androidApi: androidApiOf(Platform),
   serverVersion,
   normalize: readPluginValue,
 });

@@ -134,7 +134,8 @@ export type SettingCondition =
   /** What decodes. */
   | { readonly kind: "engine"; readonly is: "mpv" | "exoplayer" }
   | { readonly kind: "syncPlay" }
-  | { readonly kind: "tvosVersion"; readonly atLeast: number };
+  | { readonly kind: "tvosVersion"; readonly atLeast: number }
+  | { readonly kind: "androidApi"; readonly atLeast: number };
 
 export type ValueKind =
   | "boolean"

@@ -5,6 +5,7 @@ import { resolveEffectiveSettings } from "@/utils/atoms/settingsOverrides";
 import { NO_REMOTE_QUALITY } from "@/utils/cast/remoteQuality";
 import { isInternal, SETTINGS_REGISTRY } from "./registry";
 import {
+  androidApiOf,
   DISABLED_BY_ADMIN,
   disabledReasonFor,
   platformFamilyOf,
@@ -47,6 +48,7 @@ interface Scene {
   engine?: "mpv" | "exoplayer";
   syncPlay?: boolean;
   tvosVersion?: number | null;
+  androidApi?: number | null;
   serverVersion?: string | null;
 }
 
@@ -59,6 +61,7 @@ const contextOf = ({
   engine = "mpv",
   syncPlay = true,
   tvosVersion = null,
+  androidApi = platform.startsWith("android") ? 36 : null,
   serverVersion = "10.11.5",
 }: Scene = {}): RowContext => {
   const served = plugin as PluginLockableSettings | undefined;
@@ -77,6 +80,7 @@ const contextOf = ({
     engine,
     syncPlay,
     tvosVersion,
+    androidApi,
     serverVersion,
     normalize: normalizePluginValue,
   };
@@ -478,6 +482,21 @@ describe("the player section", () => {
     );
   });
 
+  // Below Android 10 the player has no offscreen surface, so the switch would do nothing.
+  it.each<[PlatformFamily, number | null, boolean]>([
+    ["android", 28, false],
+    ["android", 29, true],
+    ["androidtv", 36, false],
+    ["ios", null, false],
+  ])(
+    "on %s with API %s, shows audio only: %s",
+    (platform, androidApi, shown) => {
+      expect(
+        rowOf("audioOnlyWhenScreenOff", { platform, androidApi }).visible,
+      ).toBe(shown);
+    },
+  );
+
   it("names the native Apple TV player without calling it experimental", () => {
     const { titleKey } = rowOf("nativeVideoPlayerTV", { platform: "tvos" });
     expect(textOf(titleKey)).toBe("Native player");
@@ -776,5 +795,13 @@ describe("the device", () => {
     [{ OS: "ios", isTV: true, Version: "" }, null],
   ])("reads the tvOS version of %j as %s", (platform, version) => {
     expect(tvosVersionOf(platform)).toBe(version);
+  });
+
+  it.each<[{ OS: string; Version: unknown }, number | null]>([
+    [{ OS: "android", Version: 29 }, 29],
+    [{ OS: "ios", Version: "26.1" }, null],
+    [{ OS: "android", Version: undefined }, null],
+  ])("reads the Android API level of %j as %s", (platform, api) => {
+    expect(androidApiOf(platform)).toBe(api);
   });
 });

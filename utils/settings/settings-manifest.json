@@ -75,7 +75,8 @@
           "title": null,
           "description": null,
           "settings": [
-            "defaultVideoOrientation"
+            "defaultVideoOrientation",
+            "audioOnlyWhenScreenOff"
           ]
         },
         {
@@ -757,6 +758,49 @@
       "step": null,
       "unit": "megabytes",
       "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "audioOnlyWhenScreenOff",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Audio only when screen is off",
+      "description": "Stops decoding the video a few seconds after the screen turns off or you leave the app, to save battery. The picture comes back when you return.",
+      "page": "playback",
+      "group": "display",
+      "platforms": {
+        "ios": "Only the Android player switches the video off",
+        "android": true,
+        "tvos": "Only the Android player switches the video off",
+        "androidtv": "Never asked of a TV player, which keeps its video on"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "androidApi",
+          "atLeast": 29
+        }
+      },
       "internal": null,
       "scope": "device"
     },
