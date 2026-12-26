@@ -186,6 +186,8 @@ class SharedVectorTests(unittest.TestCase):
             {"mode": "duration", "remainingSeconds": None, "expired": False},
             {"mode": "duration", "remainingSeconds": -1, "expired": False},
             {"mode": "off", "remainingSeconds": None, "expired": "no"},
+            {"mode": [], "remainingSeconds": None, "expired": False},
+            {"mode": {}, "remainingSeconds": None, "expired": False},
         ):
             with self.subTest(data=data):
                 self.assertIsNone(sender.read_sleep_timer(parse_bus_message(json.dumps({"data": data, "type": "sleepTimer"}))))

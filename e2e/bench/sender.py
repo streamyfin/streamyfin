@@ -250,7 +250,7 @@ def read_sleep_timer(message: BusMessage) -> dict | None:
     if message.type != "sleepTimer" or not isinstance(message.data, dict):
         return None
     mode, remaining, expired = message.data.get("mode"), message.data.get("remainingSeconds"), message.data.get("expired")
-    if mode not in SLEEP_TIMER_MODES or not isinstance(expired, bool):
+    if not isinstance(mode, str) or mode not in SLEEP_TIMER_MODES or not isinstance(expired, bool):
         return None
     if mode != "duration":
         return {"mode": mode, "remainingSeconds": None, "expired": expired}

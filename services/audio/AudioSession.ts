@@ -658,7 +658,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     dropEngineSleep();
     writeStored();
     notify();
-    return hadOutput ? output.stop().catch(ignore) : Promise.resolve();
+    if (hadOutput) return output.stop().catch(ignore);
+    // A TV another sender took keeps the timer asked for our next queue: it goes too.
+    return keepsSleepTimer()
+      ? output.setSleepTimer(null).catch(ignore)
+      : Promise.resolve();
   };
 
   const clearQueue = () => {

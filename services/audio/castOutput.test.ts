@@ -1988,6 +1988,27 @@ describe("the sleep timer on a TV that keeps it", () => {
     return { output, session, events };
   };
 
+  /** The queue sent to a TV that still plays what it had. */
+  const loadingOnTv = async () => {
+    const session = createAudioSession({
+      output: makeOutput(),
+      send: async () => {},
+    });
+    session.configure({ api: apiA, userId: "user-a" });
+    await session.playEntries("music", [track("a"), track("b")], { index: 0 });
+    await flush();
+    announce();
+    return { session };
+  };
+  /** Another sender's media takes the TV. */
+  const otherMedia = () =>
+    rawStatus({
+      playerState: "PLAYING",
+      streamPosition: 5,
+      playbackRate: 1,
+      mediaInfo: { contentId: "other", customData: {} },
+    });
+
   test("the timer set on the phone is sent to the TV with the feature, and the entry is hidden without it", async () => {
     const without = await playingOnTv();
     expect(without.session.getSnapshot().features.sleepTimer).toBe(false);
@@ -2198,33 +2219,147 @@ describe("the sleep timer on a TV that keeps it", () => {
   test("a timer set while another sender holds the TV goes to it with the next play", async () => {
     const { session } = await playingOnTv({ sleepTimer: {} });
     // Another sender's media: the queue waits on the TV for a play.
-    await rawStatus({
-      playerState: "PLAYING",
-      streamPosition: 5,
-      playbackRate: 1,
-      mediaInfo: { contentId: "other", customData: {} },
-    });
+    await otherMedia();
     await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
     await flush();
     expect(session.getSnapshot().sleepTimer.mode).toBe("duration");
 
+    // The TV still plays the other media: the timer would act on it.
     await session.play();
     await flush();
+    expect(timerCommands()).toEqual([]);
+    await receiverStatus("a", "ps-2", "playing", 1);
     expect(timerCommands()).toEqual([{ mode: "duration", seconds: 1_800 }]);
+  });
+
+  test("a timer set for a queue the TV refuses goes with the next one it takes", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await otherMedia();
+    await session.setSleepTimer("endOfTrack");
+    loadAnswer = { status: "failed", error: "playback_failed", message: "no" };
+    await session.play();
+    await flush();
+    expect(timerCommands()).toEqual([]);
+    expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+
+    loadAnswer = { status: "loaded" };
+    await session.play();
+    await flush();
+    await receiverStatus("a", "ps-2", "playing", 1);
+    expect(timerCommands()).toEqual([{ mode: "endOfItem" }]);
+  });
+
+  test("a timer set while the TV loads the queue waits for it", async () => {
+    const { session } = await loadingOnTv();
+    await session.setSleepTimer("endOfTrack");
+    // The timer of what the TV still plays is not the one asked.
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 300,
+      expired: false,
+    });
+    expect(timerCommands()).toEqual([]);
+    expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+
+    await receiverStatus("a", "ps-1", "playing", 1);
+    expect(timerCommands()).toEqual([{ mode: "endOfItem" }]);
+  });
+
+  test.each([
+    ["a stop before the TV took the queue leaves another phone's timer", false],
+    ["a stop of the queue on the TV clears the timer over it", true],
+  ])("%s", async (_name, taken) => {
+    const { session } = await loadingOnTv();
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 300,
+      expired: false,
+    });
+    if (taken) await receiverStatus("a", "ps-1", "playing", 1);
+    await session.stop();
+    await flush();
+    expect(timerCommands()).toEqual(taken ? [{ mode: "off" }] : []);
+  });
+
+  test("a timer the TV did not get is not shown", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+    await session.setSleepTimer({ durationMs: 600_000, fadeMs: 5_000 });
+    await flush();
+    expect(session.getSnapshot().sleepTimer).toEqual({
+      mode: "off",
+      remainingMs: null,
+    });
+  });
+
+  test("a timer the TV was not told to drop still shows, and the time left is asked", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 1_200,
+      expired: false,
+    });
+    const asked = () =>
+      allSent().filter((sent) => sent.command === "GetCapabilities").length;
+    const before = asked();
+    castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+    await session.setSleepTimer(null);
+    await flush();
+    const { sleepTimer } = session.getSnapshot();
+    expect(sleepTimer.mode).toBe("duration");
+    expect(sleepTimer.remainingMs).toBeGreaterThan(1_190_000);
+    expect(sleepTimer.remainingMs).toBeLessThanOrEqual(1_200_000);
+    expect(asked()).toBe(before + 1);
+  });
+
+  test("a stop while another sender holds the TV drops the timer set meanwhile", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await otherMedia();
+    await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
+    await session.stop();
+    await session.playEntries("music", [track("c")], { index: 0 });
+    await flush();
+    await receiverStatus("c", "ps-2", "playing", 1);
+    expect(timerCommands()).toEqual([]);
+  });
+
+  test("a timer of a TV another sender took is no longer shown", async () => {
+    const { session } = await playingOnTv({ sleepTimer: {} });
+    await timerOnTv({
+      mode: "duration",
+      remainingSeconds: 1_200,
+      expired: false,
+    });
+    await otherMedia();
+    // That sender may turn it off: this phone would not hear of it.
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    // Back on the TV, nothing it does not run is cleared there.
+    await session.play();
+    await flush();
+    await receiverStatus("a", "ps-2", "playing", 1);
+    await session.stop();
+    await flush();
+    expect(timerCommands()).toEqual([]);
+  });
+
+  test("a timer that ends in the last seconds gives the position the session keeps", async () => {
+    const { session, events } = await playingOnTv({ sleepTimer: {} });
+    await receiverStatus("a", "ps-1", "playing", 149);
+    await timerOnTv({ mode: "duration", remainingSeconds: 0, expired: true });
+    expect(session.getPosition()).toBe(0);
+    expect(events.filter((event) => event.type === "sleepTimer")).toEqual([
+      { type: "sleepTimer", reason: "elapsed", positionSeconds: 0 },
+    ]);
   });
 
   test("a timer set then turned off while another sender holds the TV goes nowhere", async () => {
     const { session } = await playingOnTv({ sleepTimer: {} });
-    await rawStatus({
-      playerState: "PLAYING",
-      streamPosition: 5,
-      playbackRate: 1,
-      mediaInfo: { contentId: "other", customData: {} },
-    });
+    await otherMedia();
     await session.setSleepTimer({ durationMs: 1_800_000, fadeMs: 5_000 });
     await session.setSleepTimer(null);
     await session.play();
     await flush();
+    await receiverStatus("a", "ps-2", "playing", 1);
     expect(timerCommands()).toEqual([]);
   });
 });
