@@ -24,12 +24,6 @@ jest.mock("@/utils/atoms/settings", () => ({
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
-}));
 jest.mock("expo-router/native-tabs", () => {
   const Trigger = () => null;
   Trigger.Label = () => null;
