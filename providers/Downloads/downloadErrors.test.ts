@@ -1,4 +1,9 @@
-import { classifyDownloadError, downloadFailureReason } from "./downloadErrors";
+import { conversion, given, original } from "@/test-utils/downloadDoor";
+import {
+  classifyDownloadError,
+  downloadFailureReason,
+  recordFailureReason,
+} from "./downloadErrors";
 
 const environment = { kind: "environment" };
 const reportedAs = (detail: string) => ({ kind: "report", detail });
@@ -14,6 +19,15 @@ const refusals = (status: number, reason: string): [string][] => [
   [`HTTP error: ${status} `],
   [`HTTP error: ${status}`],
   [`Server responded with HTTP ${status}`],
+];
+
+// A proxy's sign-in or the portal of a hotel's Wi-Fi, sent as a success in place of the file.
+const webPages = [
+  ...refusals(200, "OK"),
+  ...refusals(206, "Partial Content"),
+  ["Server responded with HTTP 200 and no file"],
+  // Android, which gives no status.
+  ["The server sent a web page instead of the file"],
 ];
 
 describe("classifyDownloadError — the user's environment", () => {
@@ -93,6 +107,13 @@ describe("classifyDownloadError — HTTP statuses", () => {
 
   test.each(refusals(502, "Bad Gateway"))(
     "a gateway status is the server being unreachable: %j",
+    (error) => {
+      expect(classifyDownloadError(error)).toEqual(environment);
+    },
+  );
+
+  test.each(webPages)(
+    "a web page sent as a success is the network's: %j",
     (error) => {
       expect(classifyDownloadError(error)).toEqual(environment);
     },
@@ -218,9 +239,44 @@ describe("downloadFailureReason", () => {
     }
   });
 
+  it("takes a web page sent as a success for a lost connection, transcoded or not", () => {
+    for (const [error] of webPages) {
+      for (const transcoded of [true, false]) {
+        expect(downloadFailureReason(error, transcoded)).toEqual({
+          kind: "connection",
+        });
+      }
+    }
+  });
+
   it("falls back to a plain failure for an error it cannot read", () => {
     expect(downloadFailureReason("NSURLErrorDomain -1", false)).toEqual({
       kind: "other",
     });
+  });
+});
+
+describe("recordFailureReason", () => {
+  test.each([
+    ["http_404", original, { kind: "refused", status: 404 }],
+    ["http_500", conversion, { kind: "conversion" }],
+    ["http_502", original, { kind: "connection" }],
+    ["incomplete", conversion, { kind: "conversion" }],
+    ["incomplete", original, { kind: "connection" }],
+    ["no_space", original, { kind: "no_space" }],
+    ["cut", original, { kind: "connection" }],
+    ["unreachable", original, { kind: "connection" }],
+    ["file_changed", original, { kind: "other" }],
+  ])("reads %s off the record", (code, source, reason) => {
+    const record = given("failed", { source, lastError: { code, at: 1 } });
+    expect(recordFailureReason(record)).toEqual(reason);
+  });
+
+  test("reads it off a record that does not say what it downloads", () => {
+    const record = given("failed", {
+      media: undefined,
+      lastError: { code: "incomplete", at: 1 },
+    });
+    expect(recordFailureReason(record)).toEqual({ kind: "connection" });
   });
 });

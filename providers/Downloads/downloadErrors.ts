@@ -1,4 +1,5 @@
 import { isGatewayStatus } from "@/utils/errors";
+import type { DownloadRecord } from "./store/types";
 
 /**
  * What to do with a native download error:
@@ -26,8 +27,11 @@ export type DownloadErrorClass =
 // iOS hands over its errors in the user's language ("impossibile analizzare
 // la risposta"), which no list of words covers: only the English wording is
 // known here.
+//
+// "The server sent a web page instead of the file" is Android's wording for what iOS tells as a
+// failure with a success status (isOutOfReach).
 const ENVIRONMENT_PATTERN =
-  /connect|network|internet|offline|time.?out|timed out|unreachable|resolve|dns|route|\bssl\b|\btls\b|handshake|certificate|stream was reset|unexpected end of stream|cannot parse response/i;
+  /connect|network|internet|offline|time.?out|timed out|unreachable|resolve|dns|route|\bssl\b|\btls\b|handshake|certificate|stream was reset|unexpected end of stream|cannot parse response|sent a web page/i;
 
 const NO_SPACE_PATTERN =
   /no space|enospc|disk full|not enough (?:free )?space|insufficient storage/i;
@@ -38,10 +42,17 @@ const NO_SPACE_PATTERN =
 const HTTP_STATUS_PATTERN = /\bHTTP(?: error:)? (\d{3})\b/i;
 
 /**
+ * The server could not be reached. A failure with a success status is a web page in place of the
+ * file: a proxy's sign-in, or the portal of a hotel's Wi-Fi.
+ */
+const isOutOfReach = (status: number): boolean =>
+  isGatewayStatus(status) || (status >= 200 && status < 300);
+
+/**
  * Sorts a native download error the way the same failure is sorted when it
  * comes from axios: a download refused with a status is a request like any
- * other. A gateway status is the server being unreachable, and a 401 is a
- * session that ended (the app never reports those); every other status is
+ * other. A gateway status or a web page is the server being unreachable, and
+ * a 401 is a session that ended (the app never reports those); every other status is
  * reported, as the status alone: the reason phrase after it differs from one
  * server and one HTTP version to the next, and each wording would otherwise
  * be an issue of its own.
@@ -49,7 +60,7 @@ const HTTP_STATUS_PATTERN = /\bHTTP(?: error:)? (\d{3})\b/i;
 export const classifyDownloadError = (error: string): DownloadErrorClass => {
   const status = Number(HTTP_STATUS_PATTERN.exec(error)?.[1]);
   if (status) {
-    if (status === 401 || isGatewayStatus(status)) {
+    if (status === 401 || isOutOfReach(status)) {
       return { kind: "environment" };
     }
     return { kind: "report", detail: `HTTP error: ${status}` };
@@ -68,10 +79,10 @@ export type DownloadFailureReason = {
 };
 
 /**
- * Reads a native download error for the user. A gateway status is the server out of reach, like
- * a dropped connection. A transcoded download the server answers with any other 5xx is one it
- * could not convert (an encoder it lacks, a codec its GPU cannot write), and the original file at
- * Max quality downloads all the same.
+ * Reads a native download error for the user. A gateway status or a web page is the server out of
+ * reach, like a dropped connection. A transcoded download the server answers with any other 5xx is
+ * one it could not convert (an encoder it lacks, a codec its GPU cannot write), and the original
+ * file at Max quality downloads all the same.
  */
 export const downloadFailureReason = (
   error: string,
@@ -79,7 +90,7 @@ export const downloadFailureReason = (
 ): DownloadFailureReason => {
   const status = Number(HTTP_STATUS_PATTERN.exec(error)?.[1]);
   if (status) {
-    if (isGatewayStatus(status)) {
+    if (isOutOfReach(status)) {
       return { kind: "connection" };
     }
     if (transcoded && status >= 500) {
@@ -103,3 +114,24 @@ export const downloadFailureReason = (
 export const cutShortReason = (transcoded: boolean): DownloadFailureReason => ({
   kind: transcoded ? "conversion" : "connection",
 });
+
+/** The same for a record that failed while nobody listened: native's sentence is gone by then. */
+export function recordFailureReason(
+  record: DownloadRecord,
+): DownloadFailureReason {
+  const transcoded = !!record.media?.mediaSource.TranscodingUrl;
+  const code = record.lastError?.code ?? "";
+  const status = /^http_(\d+)$/.exec(code)?.[1];
+  if (status) return downloadFailureReason(`HTTP error: ${status}`, transcoded);
+  switch (code) {
+    case "incomplete":
+      return cutShortReason(transcoded);
+    case "no_space":
+      return { kind: "no_space" };
+    case "cut":
+    case "unreachable":
+      return { kind: "connection" };
+    default:
+      return { kind: "other" };
+  }
+}

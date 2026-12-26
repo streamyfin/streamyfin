@@ -1,4 +1,4 @@
-import { BackgroundDownloader } from "@/modules";
+import BackgroundDownloader from "@/modules/background-downloader";
 
 // Never stored: native can give the same ids to other transfers once the app is relaunched.
 const cancelledTaskIds = new Set<number>();

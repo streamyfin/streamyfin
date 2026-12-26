@@ -39,6 +39,22 @@ const configuredForServer = (serverUrl?: string | null): boolean =>
     normalizeHttpBaseUrl(serverUrl) === normalizeHttpBaseUrl(configuredFor));
 
 /**
+ * Keeps the real gate: this function exists so a poster or stream hosted
+ * off-server never receives the proxy credentials, and a stub that answers
+ * for every URL would let a spec assert that leak away.
+ */
+const jellyfinHeadersForUrl = (
+  url?: string | null,
+  serverUrl?: string | null,
+) => {
+  if (!url || !serverUrl || !isUrlForBaseUrl(url, serverUrl)) {
+    return undefined;
+  }
+  const headers = configuredForServer(serverUrl) ? jellyfinHeaders : {};
+  return Object.keys(headers).length > 0 ? headers : undefined;
+};
+
+/**
  * The custom-header barrel re-exports modules with native dependencies (MMKV,
  * SecureStore), so specs replace it with the real pure helpers plus stubbed
  * resolvers. Wire it at the top of a spec, where Jest hoists it above the
@@ -69,20 +85,12 @@ export const customHeadersModule = () => ({
   // beforeEach applies to the test that follows.
   getJellyfinHeaders: (serverUrl?: string | null) =>
     configuredForServer(serverUrl) ? jellyfinHeaders : {},
-  // Keeps the real gate: this function exists so a poster or stream hosted
-  // off-server never receives the proxy credentials, and a stub that answers
-  // for every URL would let a spec assert that leak away.
-  getJellyfinHeadersForUrl: (
+  getJellyfinHeadersForUrl: jellyfinHeadersForUrl,
+  // No integration is configured here, so only the Jellyfin server has some.
+  getHeadersForUrl: (
     url?: string | null,
-    serverUrl?: string | null,
-  ) => {
-    if (!url || !serverUrl || !isUrlForBaseUrl(url, serverUrl)) {
-      return undefined;
-    }
-    const headers = configuredForServer(serverUrl) ? jellyfinHeaders : {};
-    return Object.keys(headers).length > 0 ? headers : undefined;
-  },
-  getHeadersForUrl: () => undefined,
+    { jellyfinBaseUrl }: { jellyfinBaseUrl?: string | null } = {},
+  ) => jellyfinHeadersForUrl(url, jellyfinBaseUrl),
   getIntegrationHeaders: () => ({}),
   getIntegrationHeaderConfig: () => undefined,
   updateIntegrationHeaderConfig: () => {},

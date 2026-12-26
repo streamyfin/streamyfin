@@ -1,7 +1,15 @@
 import { Directory, File, Paths } from "expo-file-system";
-import { DOWNLOAD_PART_FILE_SUFFIX } from "@/constants/Downloads";
+import {
+  DOWNLOAD_PART_FILE_SUFFIX,
+  DOWNLOAD_PART_VALIDATOR_SUFFIX,
+  DOWNLOAD_PENDING_CARRIED_KEY,
+} from "@/constants/Downloads";
+import { storage } from "@/utils/mmkv";
 import { getAllDownloadedItems, getDownloadedItemById } from "./database";
-import { getPendingDownloads, type PendingDownload } from "./pendingDownloads";
+import { getPendingDownloads } from "./pendingDownloads";
+import { isFinished, toDownloadedItem } from "./store/downloadedItem";
+import { listRecords } from "./store/store";
+import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
 import {
   filePathToUri,
@@ -42,18 +50,26 @@ function ownedNames(owner: FileOwner): OwnedNames {
   };
 }
 
+const ownerOf = ({ media, files }: DownloadRecord): FileOwner => ({
+  mediaSource: media?.mediaSource ?? {},
+  videoFileName: files.find(({ role }) => role === "media")?.relativePath,
+});
+
 /**
  * Names in use by every download other than the one being cleaned up: `pending` is the item id of
- * a pending record, `finished` the finished downloads that go together, left out by their version
- * too, as the storage can have kept another version of the title.
+ * a pending record, `record` the id of one still on its way, `finished` the finished downloads
+ * that go together, left out by their version too, as the storage can have kept another version of
+ * the title.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
 function namesUsedByOthers({
   pending: pendingId,
+  record: recordId,
   finished = [],
 }: {
   pending?: string;
+  record?: string;
   finished?: DownloadedItem[];
 }): Set<string> {
   const used = new Set<string>();
@@ -71,8 +87,14 @@ function namesUsedByOthers({
     );
     if (!isGoing) add(download);
   }
-  for (const pending of getPendingDownloads()) {
-    if (pending.itemId !== pendingId) add(pending);
+  for (const record of listRecords()) {
+    if (!isFinished(record) && record.id !== recordId) add(ownerOf(record));
+  }
+  // Once they are all in the store, what the previous version left is only its backup.
+  if (!storage.getBoolean(DOWNLOAD_PENDING_CARRIED_KEY)) {
+    for (const pending of getPendingDownloads()) {
+      if (pending.itemId !== pendingId) add(pending);
+    }
   }
   return used;
 }
@@ -179,45 +201,62 @@ export function deleteReplacedDownload(replaced: DownloadedItem): void {
   }
 }
 
-/** What the cleanup needs of a pending record. A start knows it before it saves one. */
-type AbandonedDownload = Pick<
-  PendingDownload,
-  "itemId" | "mediaSource" | "videoFileName"
->;
-
-/**
- * Delete what an abandoned download left on disk.
- *
- * Subtitles and trickplay sheets are written before the video is handed to native, so a download
- * that is cancelled or fails has already put them in Documents. The video itself is staged
- * elsewhere until it is complete: iOS keeps it in a system temp file, Android in
- * `<name>.part`, which native removes on cancel and on error but cannot remove when the process
- * is killed mid-transfer.
- *
- * Best effort, never throws: this runs on failure paths where a throw would skip the error
- * handling that follows it. Files another download uses are left alone.
- */
-export function deletePendingDownloadFiles(download: AbandonedDownload): void {
-  try {
-    const names = ownedNames(download);
-    const usedElsewhere = namesUsedByOthers({ pending: download.itemId });
-
-    if (names.video && !usedElsewhere.has(names.video)) {
-      removeFromDocuments(File, names.video, "Video file");
-      removeFromDocuments(
-        File,
-        `${names.video}${DOWNLOAD_PART_FILE_SUFFIX}`,
-        "Partial video file",
-      );
-    }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Failed to clean up an abandoned download:", error);
+/** Removes a video under its own name and what Android staged it in. Sidecars go on their own. */
+function deleteVideoAndPartials(name: string): void {
+  removeFromDocuments(File, name, "Video file");
+  for (const suffix of [
+    DOWNLOAD_PART_FILE_SUFFIX,
+    DOWNLOAD_PART_VALIDATOR_SUFFIX,
+  ]) {
+    removeFromDocuments(File, `${name}${suffix}`, "Partial video file");
   }
 }
 
 /**
- * Delete a video that native reported complete and that no download accounts for.
+ * Deletes everything a record has on disk, finished or not. Never throws: what is left of a
+ * removal has to go on. Files another download uses are left alone.
+ *
+ * One that never finished has files too: its subtitles and trickplay sheets are written before
+ * native gets the video, and Android stages that in `<name>.part`, which native cannot remove when
+ * the process is killed on the way.
+ */
+export function deleteRecordFiles(record: DownloadRecord): void {
+  try {
+    const names = ownedNames(ownerOf(record));
+    const download = isFinished(record) ? toDownloadedItem(record) : undefined;
+    const usedElsewhere = namesUsedByOthers({
+      record: record.id,
+      pending: record.itemId,
+      finished: download && [download],
+    });
+    if (names.video && !usedElsewhere.has(names.video)) {
+      deleteVideoAndPartials(names.video);
+    }
+    deleteSidecars(names, usedElsewhere);
+  } catch (error) {
+    console.error("[DELETE] Failed to delete the files of a download:", error);
+  }
+}
+
+/**
+ * Deletes the video of a record that is still on its way, and leaves the files next to it for its
+ * next try. Never throws. A video another download uses is left alone.
+ */
+export function deleteRecordVideo(record: DownloadRecord): void {
+  try {
+    const { video } = ownedNames(ownerOf(record));
+    const usedElsewhere = namesUsedByOthers({
+      record: record.id,
+      pending: record.itemId,
+    });
+    if (video && !usedElsewhere.has(video)) deleteVideoAndPartials(video);
+  } catch (error) {
+    console.error("[DELETE] Failed to delete the video of a download:", error);
+  }
+}
+
+/**
+ * Delete a video that native reported complete, or still had in line, and that no download accounts for.
  *
  * That is a download cancelled while its last bytes came in: the native cancel is asynchronous,
  * so the transfer can still finish and land in Documents after the cancel dropped the record
@@ -231,7 +270,7 @@ export function deleteUnclaimedVideo(filePath: string): void {
   try {
     const name = filePath.split("/").pop();
     if (!isPlainFileName(name) || namesUsedByOthers({}).has(name)) return;
-    removeFromDocuments(File, name, "Unclaimed video file");
+    deleteVideoAndPartials(name);
   } catch (error) {
     console.error("[DELETE] Failed to remove an unclaimed video:", error);
   }

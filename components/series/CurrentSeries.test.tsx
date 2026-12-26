@@ -24,6 +24,13 @@ jest.mock("@/components/common/ItemActionSheetHost", () => ({
 }));
 // The sheet's transitive imports require the native downloader at module load.
 jest.mock("@/modules", () => ({ BackgroundDownloader: {} }));
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 
 const api = makeApi();
 const base = api.basePath;

@@ -25,6 +25,8 @@ export const DOWNLOAD_TRICKPLAY_DIR_SUFFIX = "_trickplay";
 // Android stages the transfer in `<destination>.part` and renames it once it is complete
 // (PartialFile.kt). The native side owns the value; this mirrors it.
 export const DOWNLOAD_PART_FILE_SUFFIX = ".part";
+// Next to it, which file of the server those bytes are from. Same owner.
+export const DOWNLOAD_PART_VALIDATOR_SUFFIX = ".part.validator";
 
 // A failed download's toast says why and what to do in two or three lines, more than the four
 // seconds the Toaster gives a toast leave time to read.
@@ -83,6 +85,8 @@ export const DOWNLOAD_STORE_INDEX_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}index`;
 // The single JSON every finished download was kept in before the store. It is read to carry them
 // over, and never written: it stays as the backup.
 export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
+// The downloads that version had in flight. They are only read and removed since.
+export const LEGACY_PENDING_DOWNLOADS_KEY = "downloads.pending.v1.json";
 // Set once the finished videos of that JSON are all in the store. One key per source: the pending
 // downloads and the audio index are carried over on their own, each when the store starts to serve
 // them.
@@ -90,6 +94,15 @@ export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.v
 // The ids of the titles deleted or downloaded again before those videos were all carried over.
 // Only there while a phone without room refuses the carry-over.
 export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;
+// What native needs to download a title and its record does not say, one key per record
+// (providers/Downloads/door/transferStore.ts). It holds the address, and so the user's token: it
+// goes as soon as the title is finished, failed for good or removed.
+export const DOWNLOAD_TRANSFER_KEY_PREFIX = `${DOWNLOAD_STORE_KEY_PREFIX}transfer.`;
+// Set while the user has paused the queue, so that a pause outlives the app.
+export const DOWNLOAD_QUEUE_PAUSED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}paused`;
+// Set once the downloads that waited in the previous version are all in the store, next to
+// DOWNLOAD_VIDEO_CARRIED_KEY for the finished ones.
+export const DOWNLOAD_PENDING_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.pending`;
 
 // How many downloads run at once in each lane (providers/Downloads/engine/lanes.ts), so that a
 // long film does not hold back the music. One video at a time is what the native queue has always

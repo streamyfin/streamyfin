@@ -5,8 +5,10 @@ import {
 } from "@/constants/Downloads";
 import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { removePendingDownloadOf } from "./pendingDownloads";
 import {
   FILE_MISSING_ERROR,
+  isFinished,
   mediaOf,
   placeOf,
   recordIdOf,
@@ -125,8 +127,9 @@ function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
 function withNotCarriedOver(
   carried: DownloadRecord[],
 ): Pick<Listed, "items" | "unlisted"> {
+  // Not those still on their way: they would hide a version the user has.
   const ids = new Set(
-    carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
+    carried.flatMap(downloadedItemOf).map(({ item }) => item.Id),
   );
   // By record: of the entries of one episode, the carry-over keeps the first that has its file.
   const late = new Map<string, DownloadRecord>();
@@ -134,9 +137,9 @@ function withNotCarriedOver(
   for (const { record } of entries) {
     // Another version of a title the store has is listed too, or its file would look unused and
     // go with a title that shares it. Without a file, it is one that a new download replaced.
-    const isNews =
-      record.state === "done" && getRecord(record.id)?.state !== "done";
-    if (ids.has(record.itemId) && !isNews) continue;
+    const existing = getRecord(record.id);
+    const isNews = record.state === "done" && existing?.state !== "done";
+    if ((existing || ids.has(record.itemId)) && !isNews) continue;
     const picked = late.get(record.id);
     if (!picked || (picked.state !== "done" && isNews)) {
       late.set(record.id, record);
@@ -168,8 +171,8 @@ const built = new WeakMap<DownloadRecord, DownloadedItem>();
 function downloadedItemOf(record: DownloadRecord): DownloadedItem[] {
   const known = built.get(record);
   if (known) return [known];
-  const item = toDownloadedItem(record);
-  // A record the engine has not finished has nothing to show here yet.
+  // One still on its way has nothing to play yet.
+  const item = isFinished(record) ? toDownloadedItem(record) : undefined;
   if (!item) return [];
   built.set(record, item);
   return [item];
@@ -262,18 +265,18 @@ function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
 }
 
 /**
- * Adds a finished download and returns those it replaces, whose files are for the caller to
- * delete. One the storage refused to remove is among them but stays listed: its files stay too.
+ * Lists a download whose transfer has ended and returns those it replaces, whose files are for the
+ * caller to delete. One the storage refused to remove is among them but stays listed: its files
+ * stay too. Throws when the storage refuses the new one, with nothing replaced.
  */
-export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
-  const itemId = download.item.Id;
-  if (!itemId) return [];
+export function addFinishedRecord(record: DownloadRecord): DownloadedItem[] {
   const isComplete = ensureCarriedOver();
-
-  const { record, request } = toRecord(download, itemId, Date.now());
-  const replaced = listRecords().filter((old) => isReplacedBy(old, record));
+  // Another version still on its way takes this one's place when it finishes, not before.
+  const replaced = listRecords().filter(
+    (old) =>
+      old.id === record.id || (isFinished(old) && isReplacedBy(old, record)),
+  );
   const outdated = [...replaced];
-  putRequest(request);
   putRecord(record);
   if (!isComplete) {
     // The previous database can still hold the episode this one replaces, carried over or not.
@@ -281,13 +284,13 @@ export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
       .map((converted) => converted.record)
       .filter((old) => isReplacedBy(old, record));
     outdated.push(...legacy);
-    settleBeforeCarryOver(itemId, ...outdated.map((old) => old.itemId));
+    settleBeforeCarryOver(record.itemId, ...outdated.map((old) => old.itemId));
   }
   // Last, so that an app killed on the way has a title twice rather than not at all. The download
   // is stored by now, so a refusal here must not make it look failed.
   try {
     for (const old of replaced) {
-      dropOwnRequests(old, request.id);
+      dropOwnRequests(old, record.wantedBy);
       if (old.id !== record.id) deleteRecord(old.id);
     }
   } catch (error) {
@@ -313,9 +316,9 @@ export function removeDownloadedItem(id: string): DownloadedItem[] {
 }
 
 /** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
-function dropOwnRequests(record: DownloadRecord, except?: string): void {
+function dropOwnRequests(record: DownloadRecord, except: string[] = []): void {
   for (const id of record.wantedBy) {
-    if (id !== except && getRequest(id)?.itemId === record.itemId) {
+    if (!except.includes(id) && getRequest(id)?.itemId === record.itemId) {
       deleteRequest(id);
     }
   }
@@ -324,6 +327,7 @@ function dropOwnRequests(record: DownloadRecord, except?: string): void {
 /** The requests go first: one left behind would ask for the title again. */
 function forget(record: DownloadRecord): void {
   dropOwnRequests(record);
+  removePendingDownloadOf(record);
   deleteRecord(record.id);
 }
 
@@ -331,7 +335,7 @@ function forget(record: DownloadRecord): void {
 function forgetAll(records: DownloadRecord[]): DownloadedItem[] {
   const refused: DownloadedItem[] = [];
   for (const record of records) {
-    if (!record.media) continue;
+    if (!isFinished(record)) continue;
     try {
       forget(record);
     } catch (error) {

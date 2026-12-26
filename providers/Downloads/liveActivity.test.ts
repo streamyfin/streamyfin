@@ -7,8 +7,9 @@ import { stubReactNative } from "@/test-utils/reactNative";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
-jest.mock("@/modules", () => ({
-  BackgroundDownloader: {
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  default: {
     // The native side hands back a plain path, not a file:// URI.
     getLiveActivityDirectory: () => "/app-group/LiveActivity",
   },

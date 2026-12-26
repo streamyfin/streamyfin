@@ -21,7 +21,7 @@ export function requestId(
 }
 
 /** A record can still name a request that is gone, or that was never saved. */
-const isWanted = ({ wantedBy }: DownloadRecord): boolean =>
+export const isWanted = ({ wantedBy }: DownloadRecord): boolean =>
   wantedBy.some(isRequestSaved);
 
 /** Takes the request off the records that name it, or off the `only` ones, and returns those. */

@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import {
   DOWNLOAD_CONVERSION_RETRY_LIMIT,
   DOWNLOAD_NETWORK_LOSS_GRACE_MS,
@@ -8,11 +9,13 @@ import {
 import BackgroundDownloader, { managedDownload } from ".";
 
 const mockEnqueue = jest.fn(async (..._args: unknown[]) => 7);
+const mockForget = jest.fn();
 
 jest.mock("./src/BackgroundDownloaderModule", () => ({
   __esModule: true,
   default: {
     enqueueDownload: (...args: unknown[]) => mockEnqueue(...args),
+    forgetPausedDownload: (path: string) => mockForget(path),
   },
 }));
 
@@ -78,5 +81,22 @@ describe("enqueueDownload", () => {
   test("sends no fifth argument without options", async () => {
     await BackgroundDownloader.enqueueDownload(URL, PATH);
     expect(mockEnqueue.mock.calls[0]).toHaveLength(4);
+  });
+});
+
+describe("forgetPausedDownload", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    mockForget.mockClear();
+  });
+
+  // Android has no such function: its partial file is one the app can delete.
+  test.each([
+    ["ios", [[PATH]]],
+    ["android", []],
+  ] as const)("on %s", (os, calls) => {
+    jest.replaceProperty(Platform, "OS", os);
+    BackgroundDownloader.forgetPausedDownload(PATH);
+    expect(mockForget.mock.calls).toEqual(calls);
   });
 });

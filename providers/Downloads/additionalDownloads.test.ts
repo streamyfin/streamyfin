@@ -28,18 +28,33 @@ type RecordedDownload = {
 const downloads: RecordedDownload[] = [];
 let inFlight = 0;
 let maxInFlight = 0;
+/** Paths the file system throws on, whatever is asked of them. */
+const broken = new Set<string>();
+/** Paths whose next download is cut halfway, which on Android leaves what came under that name. */
+const cut = new Set<string>();
+const leftovers = new Set<string>();
 
 class mockFakeDirectory {
   uri: string;
-  exists = true;
+  get exists() {
+    return !broken.has(this.uri);
+  }
   constructor(...parts: (string | mockFakeDirectory)[]) {
     this.uri = `${parts.map((p) => (typeof p === "string" ? p : p.uri)).join("/")}/`;
   }
-  create() {}
+  create() {
+    if (broken.has(this.uri)) throw new Error("EACCES");
+  }
 }
 class mockFakeFile {
   uri: string;
-  exists = false;
+  get exists() {
+    if (broken.has(this.uri)) throw new Error("EIO");
+    return leftovers.has(this.uri);
+  }
+  delete() {
+    leftovers.delete(this.uri);
+  }
   size = 0;
   constructor(...parts: (string | mockFakeDirectory | mockFakeFile)[]) {
     this.uri = parts
@@ -55,6 +70,10 @@ class mockFakeFile {
     maxInFlight = Math.max(maxInFlight, inFlight);
     await new Promise((resolve) => setTimeout(resolve, 1));
     inFlight--;
+    if (cut.delete(destination.uri)) {
+      leftovers.add(destination.uri);
+      throw new Error("unexpected end of stream");
+    }
     downloads.push({ url, destination: destination.uri, options });
     return destination;
   };
@@ -113,6 +132,9 @@ beforeEach(() => {
   downloads.length = 0;
   inFlight = 0;
   maxInFlight = 0;
+  broken.clear();
+  cut.clear();
+  leftovers.clear();
   store.set(apiAtom, api);
 });
 
@@ -324,5 +346,80 @@ describe("downloadAdditionalAssets", () => {
     expect(downloads[0].destination).toBe(
       "file:///documents/item-1.alt_trickplay/0.jpg",
     );
+  });
+
+  // Sentry's "Failed to start download" on a full disk: the folder of the trickplay sheets could
+  // not be created, and the film never started for it.
+  describe("when a file next to the video fails", () => {
+    const subtitle = (index: number) => ({
+      Type: "Subtitle" as const,
+      DeliveryMethod: "External" as const,
+      DeliveryUrl: `/Videos/item-1/subs/${index}/Stream.srt`,
+      Index: index,
+      Codec: "srt",
+    });
+    const fetchAssets = () =>
+      downloadAdditionalAssets({
+        item: trickplayItem,
+        mediaSource: { MediaStreams: [subtitle(2), subtitle(3)] },
+        videoFileName: VIDEO,
+        api,
+        saveImageFn: async () => {},
+        saveSeriesImageFn: async () => {},
+      });
+    const FOLDER = "file:///documents/item-1.source-1_trickplay/";
+
+    test("goes without the trickplay whose folder cannot be created", async () => {
+      broken.add(FOLDER);
+
+      const result = await fetchAssets();
+
+      expect(result.trickPlayData).toBeUndefined();
+      expect(downloads.map(({ destination }) => destination)).toEqual([
+        "file:///documents/item-1.source-1_subtitle_2.srt",
+        "file:///documents/item-1.source-1_subtitle_3.srt",
+      ]);
+    });
+
+    test("keeps the other sheets when one cannot be written", async () => {
+      broken.add(`${FOLDER}1.jpg`);
+
+      const result = await fetchAssets();
+
+      expect(result.trickPlayData?.path).toBe(FOLDER);
+      expect(
+        downloads
+          .map(({ destination }) => destination)
+          .filter((destination) => destination.startsWith(FOLDER)),
+      ).toEqual([`${FOLDER}0.jpg`, `${FOLDER}2.jpg`, `${FOLDER}3.jpg`]);
+    });
+
+    test("keeps the other subtitles when one cannot be written", async () => {
+      broken.add("file:///documents/item-1.source-1_subtitle_2.srt");
+
+      const { updatedMediaSource } = await fetchAssets();
+
+      expect(
+        updatedMediaSource.MediaStreams?.map(({ DeliveryUrl }) => DeliveryUrl),
+      ).toEqual([
+        "/Videos/item-1/subs/2/Stream.srt",
+        "file:///documents/item-1.source-1_subtitle_3.srt",
+      ]);
+    });
+
+    // Asked for again, a failed title keeps the files next to it that are there.
+    test.each([
+      ["subtitle", "file:///documents/item-1.source-1_subtitle_2.srt"],
+      ["sheet", `${FOLDER}1.jpg`],
+    ])("fetches a %s cut halfway again the next time", async (_file, uri) => {
+      cut.add(uri);
+      await fetchAssets();
+      expect(leftovers).toEqual(new Set());
+      downloads.length = 0;
+
+      await fetchAssets();
+
+      expect(downloads.map(({ destination }) => destination)).toContain(uri);
+    });
   });
 });
