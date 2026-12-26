@@ -308,6 +308,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   // and its opening (cleared, evicted past the cache's limit, purged by the
   // system).
   let localRetryKey: string | null = null;
+  // The entry heard since its start: failing after that, it was cut, not unplayable.
+  let heardKey: string | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
   // The armed next slot held the current entry again (repeat one) and failed
@@ -613,6 +615,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
+    heardKey = null;
     dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
@@ -791,6 +794,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const expected = armedNextKey;
     armedNextKey = null;
     replayAtEnd = false;
+    heardKey = null;
     position = 0;
     if (event.toKey === expected) {
       queue = advanceTo(queue, event.toKey);
@@ -835,7 +839,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         void startCurrent(position, playWhenReady, { skipLocalCopy: true });
         return;
       }
-      if (kind === "music" && current) {
+      // Cut while it played, the engine could not open it again: the server is
+      // gone, and the tracks after it would fail too. The queue waits there.
+      const wasCut = current === heardKey && !output.reportsItself;
+      if (kind === "music" && current && !wasCut) {
         failedKeys.add(current);
         const next = nextIndex();
         if (next !== null) {
@@ -911,8 +918,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The engine stopped, nobody paused: its error state drops the play
         // asked, and the error right behind it decides. A music skip keeps it.
         if (event.state !== "error") playWhenReady = event.playWhenReady;
-        if (event.state === "playing" && event.key === localRetryKey) {
-          localRetryKey = null;
+        if (event.state === "playing") {
+          heardKey = event.key;
+          if (event.key === localRetryKey) localRetryKey = null;
         }
         position = event.positionSeconds;
         if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;

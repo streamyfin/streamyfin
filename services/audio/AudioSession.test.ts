@@ -685,6 +685,37 @@ describe("the audio session", () => {
     expect(startsOf(output)[0].current.key).toBe("k1");
   });
 
+  it("a track cut while it plays keeps its place, and the queue waits there", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    output.emit(state("k0", "playing", 119));
+    // The engine opens the file again where it was cut, and the server is gone.
+    output.emit(state("k0", "loading", 118));
+    output.emit(state("k0", "error", 118, false));
+    output.emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: "loading failed",
+    });
+    await flush();
+
+    const { index, state: shown } = session.getSnapshot();
+    expect({ index, shown, at: session.getPosition() }).toEqual({
+      index: 0,
+      shown: "error",
+      at: 118,
+    });
+
+    await session.play();
+    expect(startsOf(output).at(-1)).toMatchObject({
+      current: { key: "k0" },
+      startSeconds: 118,
+      play: true,
+    });
+  });
+
   it("a track that opened, then failed, needs no stop, and neither does a TV", async () => {
     const opened = setup();
     await opened.session.playEntries("book", items("a"), { index: 0 });
