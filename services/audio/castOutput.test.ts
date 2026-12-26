@@ -2230,6 +2230,7 @@ describe("the queue on a TV that edits it", () => {
     });
 
     test("an edit sent again that the SDK refuses leaves the next lost one its turn", async () => {
+      jest.useFakeTimers();
       const { session, shown, idsOf, lose, report, settle } = await start(0);
       session.append([track("n")]);
       await flush();
@@ -2243,10 +2244,178 @@ describe("the queue on a TV that edits it", () => {
       lose();
       await publish(1, 0, ["a", "b", "c"]);
       expect(added()).toHaveLength(2);
+      jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
       session.append([track("p")]);
       await settle();
       expect(idsOf()).toEqual(["a", "b", "c", "n", "o", "p"]);
       expect(shown()).toEqual(["a", "b", "c", "n", "o", "p"]);
+    });
+
+    // Seen on a TV (#2751): "No Cast session to send on", 0.5 s before the next status.
+    test("a question the SDK refuses is asked again on the next status", async () => {
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      castNative().sendMessage.mockRejectedValueOnce(new Error("offline"));
+      await report(40);
+      lose();
+      await report(40.5);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+    });
+
+    test("the TV is asked for its queue once per load", async () => {
+      const double = receiverDouble();
+      const session = createAudioSession({
+        output: double.output,
+        send: async () => {},
+      });
+      session.configure({ api: apiA, userId: "user-a" });
+      await session.playEntries("music", [track("a"), track("b")], {
+        index: 0,
+      });
+      announce();
+      await double.report(1);
+      await double.report(1.1);
+      expect(
+        allSent().filter((sent) => sent.command === "GetQueue"),
+      ).toHaveLength(1);
+    });
+
+    test("two edits after the cut ask once: an answer from before the resend is no second loss", async () => {
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("d")]);
+      await settle();
+      session.append([track("n")]);
+      await flush();
+      lose();
+      void session.move(1, 3);
+      await flush();
+      void session.removeAt(1);
+      await flush();
+      const questions = lose().length;
+      const wanted = shown();
+      for (let answer = 0; answer < questions; answer++) {
+        await publish(2, 0, ["a", "b", "c", "d"]);
+        await report(40);
+      }
+      await settle();
+      expect(shown()).toEqual(wanted);
+      expect(idsOf()).toEqual(wanted);
+    });
+
+    test("an add taken off before the TV answered: the next edit lost goes again", async () => {
+      jest.useFakeTimers();
+      const { session, shown, idsOf, lose, report, settle } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      session.removeAt(3);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c"]);
+      jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
+      session.append([track("m")]);
+      await flush();
+      lose();
+      await report(40);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "m"]);
+      expect(shown()).toEqual(["a", "b", "c", "m"]);
+    });
+
+    test("an add taken off before the TV answered: another phone's add of it stays", async () => {
+      const { tv, session, idsOf, lose, settle } = await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      session.removeAt(3);
+      await settle();
+      tv.entries.push({ id: "n" });
+      tv.version += 1;
+      await publish(tv.version, tv.index, idsOf());
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+    });
+
+    test("a shuffle goes on when the TV refuses a move sent twice", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle, deliver } =
+        await start(0);
+      session.append([track("d"), track("e"), track("f")]);
+      await settle();
+      const random = jest.spyOn(Math, "random").mockReturnValue(0.3);
+      session.setShuffled(true);
+      await flush();
+      random.mockRestore();
+      const wanted = shown();
+      const [first] = lose();
+      await report(40);
+      // Published before the first move came, read after the question.
+      await publish(tv.version, tv.index, idsOf());
+      const again = lose().filter((sent) => sent.command === "QueueMove");
+      expect(again).toEqual([first]);
+      await deliver(first);
+      await deliver(again[0]);
+      await settle();
+      expect(shown()).toEqual(wanted);
+      expect(idsOf()).toEqual(wanted);
+    });
+
+    test("the track playing added next, lost, and the TV on its own copy: the player follows it", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle, finish } =
+        await start(1);
+      session.insertNext([track("c")]);
+      await flush();
+      lose();
+      await finish();
+      await report(40);
+      await settle();
+      await report(60);
+      expect(tv.index).toBe(2);
+      expect(session.getSnapshot().index).toBe(2);
+      expect(session.getPosition()).toBe(60);
+      expect(shown()).toEqual(["a", "b", "c", "c"]);
+      expect(idsOf()).toEqual(["a", "b", "c", "c"]);
+    });
+
+    test("a track queued twice and moved, lost, and the TV on that copy: one move puts it right", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle, finish } =
+        await start(1);
+      session.append([track("c"), track("d")]);
+      await settle();
+      session.move(2, 4);
+      await flush();
+      lose();
+      const sent = queueCommands().length;
+      await finish();
+      await report(40);
+      await settle();
+      expect(tv.index).toBe(2);
+      expect(shown()).toEqual(["a", "b", "c", "d", "c"]);
+      expect(idsOf()).toEqual(["a", "b", "c", "d", "c"]);
+      expect(
+        queueCommands()
+          .slice(sent)
+          .map((command) => command.command),
+      ).toEqual(["QueueMove"]);
+    });
+
+    test("the TV answers from its next track before its status says so: the add goes there", async () => {
+      const { tv, session, shown, idsOf, lose, report, settle } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(149);
+      tv.index = 1;
+      await publish(tv.version, tv.index, idsOf());
+      tv.plays += 1;
+      await receiverStatus("b", `tv-${tv.plays}`, "playing", 1);
+      await settle();
+      expect(session.getSnapshot().index).toBe(1);
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
     });
 
     test("the same track added by another phone later stays", async () => {
@@ -4490,11 +4659,13 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
   });
 
   test("the TV's queue asked for in vain is asked for again", async () => {
+    jest.useFakeTimers();
     const session = await musicOnTv({ queueEdit: {} });
     session.removeAt(1);
     await flush();
     const asked = commands("GetQueue").length;
     expect(asked).toBeGreaterThan(0);
+    jest.advanceTimersByTime(RECEIVER_STATUS_TIMEOUT_MS);
     await receiverStatus("a", "ps-1", "playing", 40);
     expect(commands("GetQueue")).toHaveLength(asked + 1);
     await publish(5, 0, ["a", "b", "c"]);

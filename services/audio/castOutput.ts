@@ -341,7 +341,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let editResent = false;
   /** Items of a PlayLast sent again: it names no version, so the first one, late after all, adds them once more. */
   let resentItems: string[] | null = null;
-  /** When a status last had the TV asked for its queue. */
+  /** When the TV was last asked for its queue. */
   let queueCheckedAt = Number.NEGATIVE_INFINITY;
   /** The account that edit, or the question for the queue, went out for: only it asks again. */
   let queueOwner: string | null = null;
@@ -964,6 +964,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
   const askQueue = async (account: CastAccount) => {
     askedQueue = true;
+    queueCheckedAt = Date.now();
     const onLoad = load;
     const owner = ownerOf(account);
     queueOwner = owner;
@@ -978,15 +979,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // It never went: the next edit asks again. A queue sent since asks its own.
     askedQueue = false;
     editChecked = false;
+    queueCheckedAt = Number.NEGATIVE_INFINITY;
   };
 
   /**
    * An edit, or the question for the queue, that the TV has not answered: with
    * the network cut, the Cast SDK says it went all the same. Asked now, the TV
-   * answers with the queue it holds: an edit it lacks goes again.
+   * answers with the queue it holds: an edit it lacks goes again. One question
+   * at a time, statuses and edits come in bursts: the answer to an earlier one
+   * would say an edit just sent again is lost.
    */
   const checkQueue = async () => {
     if (editing === null && (published || !askedQueue)) return;
+    if (Date.now() - queueCheckedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
     const account = deps.session();
     if (!account || ownerOf(account) !== queueOwner) return;
     editChecked = editing !== null;
@@ -994,25 +999,22 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   };
 
   /**
-   * On a status of the TV, which comes again and again: one question at a time,
-   * or the answer to an earlier one would say an edit just sent again is lost.
-   */
-  const checkQueueOnStatus = async () => {
-    if (Date.now() - queueCheckedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
-    if (editing === null) return checkQueue();
-    queueCheckedAt = Date.now();
-    await checkQueue();
-  };
-
-  /**
    * The TV answered without the edit: it never came. Its entries go back to
-   * what the TV holds, for the edit to be computed and sent again.
+   * what the TV holds, for the edit to be computed and sent again. `index` is
+   * the one the TV plays: it may have gone on to its own copy of a track that
+   * the edit added or removed, which is then the session's current entry.
    */
-  const takeBackEdit = () => {
+  const takeBackEdit = (index: number) => {
     if (!edited) return;
     const { edit, before } = edited;
-    at = before.indexOf(receiverQueue[at]);
-    receiverQueue = before;
+    const playing = receiverQueue[at];
+    receiverQueue = [...before];
+    at = before.indexOf(playing);
+    if (at !== index && before[index]?.item.Id === playing?.item.Id) {
+      if (at >= 0) receiverQueue[at] = before[index];
+      receiverQueue[index] = playing;
+      at = index;
+    }
     editResent = true;
     resentItems =
       edit.command === "PlayLast"
@@ -1207,15 +1209,23 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
     if (parseReceiverCapabilities(message)) onTimerAnswer();
     if (!canEditQueue()) return;
-    if (parseReceiverQueueRejection(message)) {
-      refused = true;
+    const rejection = parseReceiverQueueRejection(message);
+    if (rejection) {
+      // Stale on the very version our edit names: it is about another one, an
+      // earlier one of ours that came twice, or another phone's.
+      if (rejection.reason === "range" || rejection.version + 1 !== editing) {
+        refused = true;
+      }
       return;
     }
     const queue = parseReceiverQueue(message);
     if (!queue || queue.version <= floorVersion) return;
     if (published && queue.version < published.version) return;
     published = queue;
-    if (editing !== null) {
+    let tookBack = false;
+    // Answered: an edit lost right after has the TV asked at once.
+    if (editing === null) queueCheckedAt = Number.NEGATIVE_INFINITY;
+    else {
       const lacksEdit = queue.version < editing && !refused;
       if (lacksEdit && !editChecked) return;
       if (lacksEdit && !editResent) {
@@ -1225,7 +1235,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           return;
         }
         if (ownerOf(deps.session()) !== queueOwner) return;
-        takeBackEdit();
+        takeBackEdit(queue.index);
+        tookBack = true;
       } else {
         editResent = false;
       }
@@ -1234,6 +1245,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     refused = false;
     holdLateCopies(queue);
     void syncQueue();
+    // Nothing went again, the edit taken back is no longer wanted: the next one lost is lost once.
+    if (editing === null) {
+      editResent = false;
+      if (tookBack) resentItems = null;
+    }
   };
 
   /** Brings the receiver's repeat and its queue's end in line with the session's upcoming list. */
@@ -1484,7 +1500,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
       if (showsRate(status)) followRate(status.playbackRate);
-      void checkQueueOnStatus();
+      void checkQueue();
       void checkTimer();
       emitState(
         key,
