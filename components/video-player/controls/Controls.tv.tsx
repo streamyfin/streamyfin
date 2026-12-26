@@ -244,7 +244,7 @@ export const Controls: FC<Props> = ({
   seek,
   play: _play,
   pause,
-  togglePlay,
+  togglePlay: togglePlayProp,
   isPlaying,
   isSeeking,
   progress,
@@ -570,6 +570,7 @@ export const Controls: FC<Props> = ({
     stillWatchingVisible,
     holdsAutoplay,
     willShowNextEpisode,
+    isAtEnd,
     disarmStillWatching,
   } = useStillWatchingPrompt({
     item,
@@ -582,6 +583,11 @@ export const Controls: FC<Props> = ({
     isOutroActive,
     pause,
   });
+
+  // Nothing may resume playback under the prompt but its own answer.
+  const togglePlay = useCallback(() => {
+    if (!stillWatchingVisible) togglePlayProp();
+  }, [stillWatchingVisible, togglePlayProp]);
 
   // Countdown logic
   const isCountdownActive = useMemo(() => {
@@ -1087,10 +1093,19 @@ export const Controls: FC<Props> = ({
 
   // Callback for up/down D-pad - show controls with play button focused
   const handleVerticalDpad = useCallback(() => {
-    if (isSkipOrCountdownVisible) return; // Skip/countdown has focus, don't show controls
+    // Skip/countdown has focus, don't show controls. Skip Credits can stay up
+    // to the very end, and Next is in the controls.
+    if (isSkipOrCountdownVisible && (isCountdownActive || !isOutroActive)) {
+      return;
+    }
     setFocusPlayButton(true);
     setShowControls(true);
-  }, [setShowControls, isSkipOrCountdownVisible]);
+  }, [
+    setShowControls,
+    isSkipOrCountdownVisible,
+    isCountdownActive,
+    isOutroActive,
+  ]);
 
   const hideControls = useCallback(() => {
     setShowControls(false);
@@ -1197,8 +1212,7 @@ export const Controls: FC<Props> = ({
     showControls: showControls,
     disableSeeking: !isPlayerFocused,
     toggleControls,
-    // Nothing may resume playback under the prompt but its own answer.
-    togglePlay: stillWatchingVisible ? undefined : togglePlay,
+    togglePlay,
     isProgressBarFocused,
     onSeekLeft: handleProgressSeekLeft,
     onSeekRight: handleProgressSeekRight,
@@ -1320,10 +1334,19 @@ export const Controls: FC<Props> = ({
 
   goToNextItemRef.current = goToNextItem;
 
+  // Once per episode: the card's countdown and the end can both ask for it.
+  const autoPlayedFromRef = useRef<string | null>(null);
   const handleAutoPlayFinish = useCallback(() => {
-    if (exitingRef.current) return;
+    if (exitingRef.current || autoPlayedFromRef.current === item.Id) return;
+    autoPlayedFromRef.current = item.Id ?? null;
     goToNextItem({ isAutoPlay: true });
-  }, [goToNextItem]);
+  }, [goToNextItem, item.Id]);
+
+  // The card counts eight seconds of its own. One that came later than that, a
+  // key having called the prompt off, would leave the episode on its last frame.
+  useEffect(() => {
+    if (isAtEnd && willShowNextEpisode && !isExiting) handleAutoPlayFinish();
+  }, [isAtEnd, willShowNextEpisode, isExiting, handleAutoPlayFinish]);
 
   // "Still watching?" is the shared option sheet, a route over the player.
   // Apple TV's Menu closes a sheet without telling JavaScript, so the player
@@ -1335,36 +1358,40 @@ export const Controls: FC<Props> = ({
       if (promptRef.current === "asked") promptRef.current = "open";
       return;
     }
-    if (promptRef.current === "open") {
-      // The sheet hands its choice over on a microtask, once it is closed.
-      const timer = setTimeout(() => {
-        if (promptRef.current === "open") handleBack();
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-    // "Stop playback?" asks first, and may leave.
-    if (promptRef.current || isExiting) return;
-    promptRef.current = "asked";
-    // As on the phone: mpv can reach the end without a pause event.
-    deactivateKeepAwake().catch(() => {});
-    showOptions({
-      title: t("player.still_watching"),
-      options: [
-        {
-          label: t("player.continue_watching"),
-          value: true,
-          selected: false,
-        },
-        { label: t("player.go_back"), value: false, selected: false },
-      ],
-      onSelect: (goOn) => {
-        if (!goOn) return;
+    // A task later: a sheet hands its choice over on a microtask once it is
+    // closed, and the router drops a push until the player's focus event, which
+    // comes after this effect.
+    const timer = setTimeout(() => {
+      if (promptRef.current === "open") {
         promptRef.current = "answered";
-        handleNextItemButton();
-      },
-      cardWidth: 240,
-      deferApplyUntilDismissed: true,
-    });
+        handleBack();
+        return;
+      }
+      // "Stop playback?" asks first, and may leave.
+      if (promptRef.current || isExiting) return;
+      promptRef.current = "asked";
+      // As on the phone: mpv can reach the end without a pause event.
+      deactivateKeepAwake().catch(() => {});
+      showOptions({
+        title: t("player.still_watching"),
+        options: [
+          {
+            label: t("player.continue_watching"),
+            value: true,
+            selected: false,
+          },
+          { label: t("player.go_back"), value: false, selected: false },
+        ],
+        onSelect: (goOn) => {
+          if (!goOn) return;
+          promptRef.current = "answered";
+          handleNextItemButton();
+        },
+        cardWidth: 240,
+        deferApplyUntilDismissed: true,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
   }, [
     stillWatchingVisible,
     isPlayerFocused,

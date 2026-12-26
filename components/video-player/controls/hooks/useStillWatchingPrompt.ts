@@ -164,6 +164,11 @@ export function useStillWatchingPrompt({
     // prompt keeps it away even after a touch makes the prompt no longer due,
     // or the countdown would auto-advance under an unanswered prompt.
     willShowNextEpisode: autoPlayWanted && !holdsAutoplay,
+    /** This episode has played, and is in its last moments. */
+    isAtEnd:
+      stillWatchingArmed &&
+      maxMs > 0 &&
+      remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS,
     /** For every navigation, before it. */
     disarmStillWatching: useCallback(() => {
       stillWatchingArmedRef.current = false;

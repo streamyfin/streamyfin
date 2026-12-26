@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { type ReactNode, useEffect } from "react";
 import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
@@ -47,6 +48,8 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 /** Whether an animation is over as soon as it starts: the TV's countdown is one. */
 let mockAnimationsFinish = false;
+/** Whether useAppRouter drops a push: the last one has not come back yet. */
+let mockPushLocked = false;
 let mockNextItem: BaseItemDto | null = null;
 let mockHeaderProps: any = null;
 let mockOffline = true;
@@ -119,7 +122,9 @@ jest.mock("@/hooks/useAppRouter", () => ({
   default: () => ({
     setParams: mockSetParams,
     replace: mockReplace,
-    push: mockPush,
+    push: (href: string) => {
+      if (!mockPushLocked) mockPush(href);
+    },
     back: mockBack,
   }),
 }));
@@ -273,6 +278,7 @@ const advanceFrom = async (
 beforeEach(() => {
   mockIsFocused = true;
   mockAnimationsFinish = false;
+  mockPushLocked = false;
   mockOffline = true;
   mockDownloadedItem = null;
   mockDownloads = {};
@@ -688,6 +694,20 @@ describe("at the end of an episode", () => {
   const CREDITS_MS = 1_380_000;
   const MINUTE = 60_000;
   const pause = jest.fn();
+  const togglePlay = jest.fn();
+  const setShowControls = jest.fn();
+
+  /**
+   * The navigator around the player: its own effect says "focus", after the
+   * player's, and useAppRouter drops a push until then.
+   */
+  const Navigator = ({ children }: { children: ReactNode }) => {
+    const isFocused = mockIsFocused;
+    useEffect(() => {
+      mockPushLocked = !isFocused;
+    }, [isFocused]);
+    return <Provider store={store}>{children}</Provider>;
+  };
 
   const start = async (
     Player: typeof Controls | typeof TVControls,
@@ -704,8 +724,8 @@ describe("at the end of an episode", () => {
       isPlaying: true,
       isBuffering: false,
       showControls,
-      setShowControls: () => {},
-      togglePlay: () => {},
+      setShowControls,
+      togglePlay,
       play: () => {},
       pause,
       seek: () => {},
@@ -723,9 +743,9 @@ describe("at the end of an episode", () => {
       ] as unknown as DownloadedItem[],
     };
     const { rerender } = await render(
-      <Provider store={store}>
+      <Navigator>
         <Player {...props} />
-      </Provider>,
+      </Navigator>,
       { wrapper: QueryWrapper },
     );
     const to = (ms: number) =>
@@ -739,9 +759,9 @@ describe("at the end of an episode", () => {
       focus: async (isFocused: boolean) => {
         mockIsFocused = isFocused;
         await rerender(
-          <Provider store={store}>
+          <Navigator>
             <Player {...props} />
-          </Provider>,
+          </Navigator>,
         );
       },
     };
@@ -812,12 +832,16 @@ describe("at the end of an episode", () => {
   });
 
   describe("asking on the TV", () => {
+    /** The sheet opens, and the player leaves, a task later. */
+    const settle = () =>
+      act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
     /** The question is up: a sheet, so a route over the player. */
     const ask = async (settings?: Partial<Settings>) => {
       watchLong();
       const player = await start(TVControls, settings);
       await player.to(RUNTIME_MS - 9_000);
       await player.to(RUNTIME_MS - 1_000);
+      await settle();
       await player.focus(false);
       return player;
     };
@@ -832,8 +856,7 @@ describe("at the end of an episode", () => {
       await act(async () => {
         if (choice) sheet?.onSelect(choice.value);
       });
-      // Leaving waits for the choice.
-      await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+      await settle();
     };
 
     test("opens the option sheet, on Continue watching", async () => {
@@ -872,6 +895,18 @@ describe("at the end of an episode", () => {
       expect(mockReplace).not.toHaveBeenCalled();
     });
 
+    test("lets nothing else resume playback", async () => {
+      watchLong();
+      const { to } = await start(TVControls);
+      await to(RUNTIME_MS - 1_000);
+      await fireEvent.press(screen.getByText("pause"));
+      await act(async () =>
+        mockRemote({ eventType: "playPause" } as TVRemoteKeyEvent),
+      );
+
+      expect(togglePlay).not.toHaveBeenCalled();
+    });
+
     test("waits for a sheet already open to close", async () => {
       watchLong();
       const player = await start(TVControls);
@@ -879,6 +914,7 @@ describe("at the end of an episode", () => {
       await player.to(RUNTIME_MS - 1_000);
       expect(mockPush).not.toHaveBeenCalled();
       await player.focus(true);
+      await settle();
 
       expect(mockPush).toHaveBeenCalledTimes(1);
       expect(mockBack).not.toHaveBeenCalled();
@@ -908,12 +944,44 @@ describe("at the end of an episode", () => {
             ?.find((button) => button.style === style)
             ?.onPress?.(),
         );
+        await settle();
         alert.mockRestore();
 
         expect(mockPush).toHaveBeenCalledTimes(asked);
         expect(mockBack).toHaveBeenCalledTimes(left);
       },
     );
+  });
+
+  // The card has no eight seconds left to count, and Android pauses at the end.
+  test("still goes on when a key calls the question off at the end", async () => {
+    resetStillWatchingSession(Date.now() - 95 * MINUTE);
+    const { to } = await start(TVControls);
+    await to(CREDITS_MS + MINUTE / 2);
+    await act(async () =>
+      mockRemote({ eventType: "select" } as TVRemoteKeyEvent),
+    );
+    await to(RUNTIME_MS - 2_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await to(RUNTIME_MS - 1_000);
+    await to(RUNTIME_MS);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  // Skip Credits stays up for as long as the credits do.
+  test("brings the TV's controls up over Skip Credits", async () => {
+    const { to } = await start(
+      TVControls,
+      { autoPlayNextEpisode: false },
+      false,
+    );
+    await to(CREDITS_MS + MINUTE / 2);
+    expect(screen.getByText("player.skip_credits")).toBeTruthy();
+    await act(async () => mockRemote({ eventType: "up" } as TVRemoteKeyEvent));
+
+    expect(setShowControls).toHaveBeenCalledWith(true);
   });
 
   describe("the TV's session", () => {
