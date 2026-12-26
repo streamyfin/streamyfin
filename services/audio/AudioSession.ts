@@ -304,6 +304,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   /** Every upcoming key the output was handed, for an output that holds the queue itself. */
   let armedUpcoming = "";
   const failedKeys = new Set<string>();
+  // The next track that failed last, until one opens: a second in a row is the
+  // network, not the tracks. None is skipped then, and the next one is armed
+  // again at the next report, or tried at the end of this one.
+  let failedNextKey: string | null = null;
+  let retryNext = false;
   // The entry that failed from the phone's own copy and was started again,
   // once, from the server: the copy can be damaged, or go between its arming
   // and its opening (cleared, evicted past the cache's limit, purged by the
@@ -564,6 +569,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     }
     armedNextKey = first;
     armedUpcoming = all;
+    retryNext = false;
     output
       .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
       .catch(ignore);
@@ -617,6 +623,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     started = true;
     replayAtEnd = false;
     heardKey = null;
+    failedNextKey = null;
+    retryNext = false;
     dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
@@ -717,8 +725,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     // The next entry was still opening, so the output had nothing to advance
     // to: it starts now. A TV ends with its queue in hand when its own timer
     // stops it there.
-    if (armedNextKey !== null && !output.reportsItself) {
-      queue = advanceTo(queue, armedNextKey);
+    const nextKey = retryNext ? (upcomingList()[0]?.key ?? null) : armedNextKey;
+    if (nextKey !== null && !output.reportsItself) {
+      queue = advanceTo(queue, nextKey);
       persistQueue();
       void startCurrent(0, playWhenReady);
       return;
@@ -883,7 +892,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     } else if (kind === "music") {
       // The track after it plays instead: the one that failed is skipped.
       failedKeys.add(key);
-      rearm();
+      const isCut = failedNextKey !== null || upcomingList().length === 0;
+      if (isCut && !output.reportsItself) {
+        failedKeys.delete(key);
+        if (failedNextKey) failedKeys.delete(failedNextKey);
+        failedNextKey = null;
+        armedNextKey = null;
+        retryNext = true;
+      } else {
+        failedNextKey = key;
+        rearm();
+      }
     } else {
       stopAfterCurrent = true;
       armedNextKey = null;
@@ -911,6 +930,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           notify();
         } else {
           armedMedia = { ...armedMedia, [event.key]: info };
+          failedNextKey = null;
         }
         break;
       }
@@ -959,6 +979,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           progressTicks = 0;
           reportProgress(position);
           writeStored();
+          if (retryNext) rearm();
         }
         notifyPosition();
         break;

@@ -508,6 +508,64 @@ describe("the audio session", () => {
     expect(isPlayingOf(book.session.getSnapshot())).toBe(false);
   });
 
+  describe("a short network cut while a track plays", () => {
+    const failNext = (output: FakeAudioOutput, key: string) =>
+      output.emit({ type: "error", key, slot: "next", message: "offline" });
+    const tick = (output: FakeAudioOutput, times: number) => {
+      for (let second = 1; second <= times; second++)
+        output.emit({
+          type: "progress",
+          key: "k0",
+          positionSeconds: second,
+          durationSeconds: 200,
+        });
+    };
+    const cutWith = async (...ids: string[]) => {
+      const context = setup({ autoResolve: false });
+      await context.session.playEntries("music", items(...ids), { index: 0 });
+      context.output.emit(state("k0", "playing", 2));
+      // Every track asked for fails, at once.
+      failNext(context.output, "k1");
+      if (ids.length > 2) failNext(context.output, "k2");
+      await flush();
+      return context;
+    };
+
+    it("takes no track out of the queue: the next one is armed again", async () => {
+      const { session, output, reset } = await cutWith("a", "b", "c", "d");
+      expect(keysOf(output.argsOf("setUpcoming").at(-1))).toEqual(["k2", "k3"]);
+      reset();
+
+      tick(output, AUDIO_REPORT_INTERVAL_SECONDS - 1);
+      expect(output.argsOf("setUpcoming")).toEqual([]);
+      tick(output, 1);
+      expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([
+        ["k1", "k2", "k3"],
+      ]);
+
+      await session.next();
+      expect(session.getSnapshot().index).toBe(1);
+    });
+
+    it("still there at the end of the track, the next one is tried then", async () => {
+      const { session, output, reset } = await cutWith("a", "b", "c");
+      reset();
+      output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
+      await flush();
+      expect(startsOf(output).map((start) => start.current.key)).toEqual([
+        "k1",
+      ]);
+      expect(session.getSnapshot().state).toBe("loading");
+    });
+
+    it("does not end the queue one track early", async () => {
+      const { output, reset } = await cutWith("a", "b");
+      reset();
+      tick(output, AUDIO_REPORT_INTERVAL_SECONDS);
+      expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([["k1"]]);
+    });
+  });
+
   // The engine's own order when the next track does not open at the end of
   // the one playing (core vector "going idle while a next track was
   // expected"): the advance, its error state with play no longer asked, then
