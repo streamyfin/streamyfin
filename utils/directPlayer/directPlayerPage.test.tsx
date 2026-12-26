@@ -15,7 +15,8 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import { Alert, AppState, StyleSheet, View } from "react-native";
+import { useEffect } from "react";
+import { Alert, AppState, Pressable, StyleSheet } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
@@ -74,7 +75,14 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
-const mockControlsView = () => <View testID='controls' />;
+/** How many controls have mounted: a new one seeds the position again. */
+let mockControlsMounts = 0;
+const MockControlsView = ({ onPress }: { onPress?: () => void }) => {
+  useEffect(() => {
+    mockControlsMounts += 1;
+  }, []);
+  return <Pressable testID='controls' onPress={onPress} />;
+};
 /** Whether the page is the one on screen, or under another. */
 let mockIsFocused = true;
 const mockRouter = {
@@ -140,6 +148,7 @@ type ControlsProps = {
   addSubtitleFile?: (path: string) => Promise<void>;
 };
 let mockControlsProps: ControlsProps | null = null;
+const mockControlsPress = jest.fn();
 let mockSubtitleTracks: Track[] | null = null;
 /** The sections of the phone's playback menu, as last rendered. */
 let mockPhoneMenuGroups: OptionGroup[] = [];
@@ -393,7 +402,7 @@ jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
 jest.mock("@/components/video-player/controls/Controls", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
-    return mockControlsView();
+    return <MockControlsView onPress={mockControlsPress} />;
   },
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
@@ -407,7 +416,7 @@ jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
     mockSubtitleTracks = mockUseVideoContext().subtitleTracks;
-    return mockControlsView();
+    return <MockControlsView onPress={mockControlsPress} />;
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
@@ -599,6 +608,7 @@ describe("direct player stop report", () => {
     mockPlayerProps = null;
     mockPlayerMounts = 0;
     mockControlsProps = null;
+    mockControlsPress.mockClear();
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockMediaStreams = [];
@@ -1608,11 +1618,47 @@ describe("direct player stop report", () => {
       expect(mockControlsProps?.showControls).toBe(true);
 
       await announceWindow({ isActive: false, isExpected: true });
-      expect(screen.queryByTestId("controls")).toBeNull();
+      expect(screen.getByTestId("controls")).not.toBeVisible();
+      await fireEvent.press(screen.getByTestId("controls"));
+      expect(mockControlsPress).not.toHaveBeenCalled();
 
       await announceWindow({ isActive: false, isExpected: false });
-      expect(screen.queryByTestId("controls")).not.toBeNull();
+      expect(screen.getByTestId("controls")).toBeVisible();
       expect(mockControlsProps?.showControls).toBe(true);
+      await fireEvent.press(screen.getByTestId("controls"));
+      expect(mockControlsPress).toHaveBeenCalledTimes(1);
+    });
+
+    // The automatic skips live in them, and mounting them again sets the
+    // position back to the route's: the bar went back on return.
+    test("keeps the same controls while a window is expected", async () => {
+      await openPlayer();
+      const mounts = mockControlsMounts;
+
+      await announceWindow({ isActive: false, isExpected: true });
+      await announceWindow({ isActive: false, isExpected: false });
+
+      expect(mockControlsMounts).toBe(mounts);
+    });
+
+    // A new stream brings a new native view, which never expected a window and
+    // so never says that none came.
+    test("shows the controls on return when the stream was replaced meanwhile", async () => {
+      await openPlayer();
+      await announceWindow({ isActive: false, isExpected: true });
+      await act(async () => emitAppState("background"));
+      mockParams.bitrateValue = "8000000";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockPlayerMounts).toBe(2));
+        expect(screen.getByTestId("controls")).not.toBeVisible();
+
+        await act(async () => emitAppState("active"));
+
+        expect(screen.getByTestId("controls")).toBeVisible();
+      } finally {
+        mockParams.bitrateValue = "";
+      }
     });
 
     test("keeps the controls hidden after a window that did open", async () => {
@@ -1630,8 +1676,9 @@ describe("direct player stop report", () => {
       await openPlayer();
       await act(async () => mockSocketCommands.stopPlayback?.());
 
+      // Native no longer watches the activity: nothing would show them again.
       await announceWindow({ isActive: false, isExpected: true });
-      expect(mockPipMode).toBe(false);
+      expect(screen.getByTestId("controls")).toBeVisible();
     });
 
     // The alert waits for the viewer, as React Native's own did on Android
