@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
+import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -96,13 +97,25 @@ interface PlatformDropdownProps {
   accessibilityRole?: AccessibilityRole;
 }
 
-const ToggleSwitch: React.FC<{ value: boolean }> = ({ value }) => (
+/** Keeps Android's keyboard focus off the drawn switch, as in SwitchRow. */
+const NO_FOCUS_INSIDE = { tvFocusable: false };
+
+/**
+ * The switch a toggle row draws. The row is the one press and the one thing
+ * screen readers find. The parent drops the touches: a Switch ignores its own
+ * pointerEvents on Android (.claude/learned-facts/switch-pointerevents-ignored.md).
+ */
+const DrawnSwitch: React.FC<{ value: boolean; disabled?: boolean }> = ({
+  value,
+  disabled: isDisabled,
+}) => (
   <View
-    className={`w-12 h-7 rounded-full ${value ? "bg-purple-600" : "bg-neutral-600"} flex-row items-center`}
+    pointerEvents='none'
+    {...NO_FOCUS_INSIDE}
+    accessibilityElementsHidden
+    importantForAccessibility='no-hide-descendants'
   >
-    <View
-      className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${value ? "translate-x-6" : "translate-x-1"}`}
-    />
+    <SettingSwitch testID='option-switch' value={value} disabled={isDisabled} />
   </View>
 );
 
@@ -121,11 +134,16 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
       <TouchableOpacity
         onPress={handlePress}
         disabled={option.disabled}
+        {...(isToggle && {
+          accessibilityRole: "switch",
+          accessibilityLabel: option.label,
+          accessibilityState: { checked: option.value },
+        })}
         className={`px-4 py-3 flex flex-row items-center justify-between ${option.disabled ? "opacity-50" : ""}`}
       >
         <Text className='flex-1 text-white'>{option.label}</Text>
         {isToggle ? (
-          <ToggleSwitch value={option.value} />
+          <DrawnSwitch value={option.value} disabled={option.disabled} />
         ) : isAction ? null : (option as RadioOption).selected ? (
           <Ionicons name='checkmark-circle' size={24} color='#9333ea' />
         ) : (
