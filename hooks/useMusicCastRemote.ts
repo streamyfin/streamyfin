@@ -552,10 +552,20 @@ export const useMusicCastRemote = ({
   const stop = useCallback(async () => {
     const stopped = sentRef.current?.id;
     await transport("stop", () => client?.stop());
-    // A queue cast before the receiver answered is not this stop's to drop.
-    if (sentRef.current?.id !== stopped) return;
-    lastView.current = null;
-    setSent(null);
+    const sentId = sentRef.current?.id;
+    // The place last shown is the stopped queue's, unless the receiver already
+    // plays one cast since.
+    if (sentId === stopped || reportedId.current !== sentId) {
+      lastView.current = null;
+    }
+    // A queue cast before the receiver answered is not this stop's to drop, but
+    // it must not bring the stopped one back if it does not start.
+    setSent((value) => {
+      if (!value || value.id === stopped) return null;
+      return value.previous?.id === stopped
+        ? { ...value, previous: null }
+        : value;
+    });
   }, [transport, client]);
 
   // Until the effects above hand the queue back, the phone shows where the receiver was. Without it, the render in
