@@ -104,9 +104,15 @@ export const TVChannelsGrid: React.FC = () => {
   const totalPages = data ? countPages(data) : lastKnownTotalPages;
 
   // The lineup can shrink between two pages, leaving this one past the end.
-  // A cached page can say so from before the lineup grew: wait for its refresh.
+  // A cached page can say so from before the lineup grew: only a refresh that
+  // went through counts, not one in flight, waiting for the network or failed.
   const lastPage = Math.max(totalPages ?? 1, 1);
-  if (pageLoaded && fetchStatus !== "fetching" && page > lastPage) {
+  if (
+    pageLoaded &&
+    fetchStatus === "idle" &&
+    !isRefetchError &&
+    page > lastPage
+  ) {
     if (!retryFocused) setRetryStarted(false);
     setPagination({ page: lastPage, lastKnownTotalPages: totalPages });
   }

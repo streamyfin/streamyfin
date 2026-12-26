@@ -1,5 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -240,41 +244,97 @@ test("drops the cached channels when a later page says the lineup is empty", asy
   expect(screen.getByText("home.retry")).toBeOnTheScreen();
 });
 
-test("opens a page cached as empty once the lineup has grown again", async () => {
-  const api = makeApi();
-  let pages = 2;
-  api.mock.onGet(/\/LiveTv\/Channels\?/).reply(({ url }) => {
-    const start = Number(
-      new URL(url!, api.basePath).searchParams.get("startIndex"),
-    );
-    const page = start / TV_CHANNEL_GRID_PAGE_SIZE + 1;
-    const Name = `Page ${page}, lineup of ${pages}`;
-    return [
-      200,
-      {
-        Items: page <= pages ? [{ Id: Name, Name, Type: "TvChannel" }] : [],
-        TotalRecordCount: pages * TV_CHANNEL_GRID_PAGE_SIZE,
-      },
-    ];
-  });
-  const { client } = await renderChannelsGrid(api);
-  await screen.findByText("Page 1, lineup of 2");
-  pages = 1;
-  await fireEvent.press(screen.getByText("live_tv.next"));
-  await screen.findByText("Page 1, lineup of 1");
+describe("a page cached as empty, once the lineup has grown again", () => {
+  afterEach(() => onlineManager.setOnline(true));
 
-  pages = 2;
-  // Only the page on screen: the empty one stays in the cache as it was.
-  await act(async () => {
-    await client.refetchQueries({
-      queryKey: ["livetv", "channels-grid"],
-      type: "active",
+  const growLineupAgain = async () => {
+    const api = makeApi();
+    const server = { pages: 2, down: false };
+    api.mock.onGet(/\/LiveTv\/Channels\?/).reply(({ url }) => {
+      if (server.down) return [503];
+      const start = Number(
+        new URL(url!, api.basePath).searchParams.get("startIndex"),
+      );
+      const page = start / TV_CHANNEL_GRID_PAGE_SIZE + 1;
+      const Name = `Page ${page}, lineup of ${server.pages}`;
+      return [
+        200,
+        {
+          Items:
+            page <= server.pages ? [{ Id: Name, Name, Type: "TvChannel" }] : [],
+          TotalRecordCount: server.pages * TV_CHANNEL_GRID_PAGE_SIZE,
+        },
+      ];
     });
-  });
-  await screen.findByText("Page 1, lineup of 2");
-  await fireEvent.press(screen.getByText("live_tv.next"));
+    const { client } = await renderChannelsGrid(api);
+    await screen.findByText("Page 1, lineup of 2");
+    server.pages = 1;
+    await fireEvent.press(screen.getByText("live_tv.next"));
+    await screen.findByText("Page 1, lineup of 1");
 
-  await screen.findByText("Page 2, lineup of 2");
+    server.pages = 2;
+    // Only the page on screen: the empty one stays in the cache as it was.
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["livetv", "channels-grid"],
+        type: "active",
+      });
+    });
+    await screen.findByText("Page 1, lineup of 2");
+    return { client, server };
+  };
+
+  test("opens", async () => {
+    await growLineupAgain();
+
+    await fireEvent.press(screen.getByText("live_tv.next"));
+
+    await screen.findByText("Page 2, lineup of 2");
+  });
+
+  test("stays with Retry when its request fails", async () => {
+    const { server } = await growLineupAgain();
+    server.down = true;
+
+    await fireEvent.press(screen.getByText("live_tv.next"));
+
+    await screen.findByText("live_tv.channels_refresh_failed");
+    expect(screen.getByText("live_tv.no_channels")).toBeOnTheScreen();
+    server.down = false;
+    await fireEvent.press(screen.getByText("home.retry"));
+    await screen.findByText("Page 2, lineup of 2");
+  });
+
+  test("stays while its request waits for the network", async () => {
+    const { client, server } = await growLineupAgain();
+    // As in the app: a first try even offline, the next one once back online.
+    client.setDefaultOptions({
+      queries: { networkMode: "offlineFirst", retry: 1, retryDelay: 0 },
+    });
+    server.down = true;
+    onlineManager.setOnline(false);
+
+    await fireEvent.press(screen.getByText("live_tv.next"));
+
+    await waitFor(() =>
+      expect(client.getQueryCache().findAll({ fetchStatus: "paused" })).toEqual(
+        [expect.objectContaining({ queryKey: expect.arrayContaining([2]) })],
+      ),
+    );
+    expect(screen.getByText("live_tv.no_channels")).toBeOnTheScreen();
+    server.down = false;
+    await act(async () => onlineManager.setOnline(true));
+    await screen.findByText("Page 2, lineup of 2");
+  });
+
+  test("gives way to the last page when the lineup is short again", async () => {
+    const { server } = await growLineupAgain();
+    server.pages = 1;
+
+    await fireEvent.press(screen.getByText("live_tv.next"));
+
+    await screen.findByText("Page 1, lineup of 1");
+  });
 });
 
 // Android TV focuses the first tab, which opens, when the focused button goes.
