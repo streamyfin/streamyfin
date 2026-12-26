@@ -56,6 +56,10 @@ class MediaPlaybackController(
         // A position report further than this from where the session's
         // extrapolation says it should be is a seek or a stall: republish.
         private const val POSITION_DRIFT_REPUBLISH_MS = 1500L
+        // Ticks closer than this (a duration change, a restart) measure frame
+        // jitter, not a rate; position ticks come once a second.
+        private const val RATE_WINDOW_MIN_MS = 500L
+        private const val RATE_TOLERANCE = 0.15
         // How long a pause asked by a focus loss may take to come back as a paused state. The player applies it
         // on its own thread within milliseconds; the bound only matters when a play arrived merged with it.
         internal const val INTERRUPTION_PAUSE_WAIT_MS = 1000L
@@ -119,9 +123,24 @@ class MediaPlaybackController(
     private var publishedDurationMs = -1L
 
     // What the last published PlaybackState said, to detect seeks between ticks.
-    private var publishedPositionMs = 0L
+    internal var publishedPositionMs = 0L
+        private set
     private var publishedAtRealtime = 0L
     private var publishedSpeed = 0f
+    // A start, a resume or the end of a buffering is published from the
+    // position the player is asked to move from (a load's start position, the
+    // paused one), but its clock starts later and often elsewhere (the
+    // keyframe before a start position). The session extrapolates from the
+    // publish: the first tick that has moved off it is republished.
+    private var startedFromMs: Long? = null
+    // A rate change (speed menu, hold-to-speed) is published at the new rate
+    // from the clock at the change, but the player goes on at the old rate for
+    // a moment (audio already queued), so the session settles off the picture
+    // by that much. The first tick that has moved at the published rate since
+    // the one before is republished.
+    private var rateSettling = false
+    private var rateTickPositionMs = 0L
+    private var rateTickAtRealtime = -1L
 
     val sessionToken: MediaSession.Token? get() = mediaSession?.sessionToken
 
@@ -252,10 +271,23 @@ class MediaPlaybackController(
         val session = mediaSession ?: return
         val playing = target.isPlaying
         val published = buildPlaybackState()
+        val previousSpeed = publishedSpeed
+        val wasMoving = previousSpeed > 0f
         session.setPlaybackState(published)
         publishedPositionMs = published.position
         publishedAtRealtime = SystemClock.elapsedRealtime()
         publishedSpeed = published.playbackSpeed
+        startedFromMs = when {
+            published.playbackSpeed == 0f -> null
+            !wasMoving -> published.position
+            else -> startedFromMs
+        }
+        if (published.playbackSpeed == 0f) {
+            rateSettling = false
+        } else if (wasMoving && published.playbackSpeed != previousSpeed) {
+            rateSettling = true
+            rateTickAtRealtime = -1L
+        }
 
         if (playing) {
             // Never play over whoever holds the focus (a call): refused,
@@ -309,7 +341,33 @@ class MediaPlaybackController(
         val expected = publishedPositionMs +
             ((SystemClock.elapsedRealtime() - publishedAtRealtime) * publishedSpeed).toLong()
         val actual = (target.positionSeconds * 1000).toLong()
-        if (abs(actual - expected) > POSITION_DRIFT_REPUBLISH_MS) updatePlaybackState()
+        val startedFrom = startedFromMs
+        val settled = settledAtPublishedRate(actual)
+        if (startedFrom != null && actual != startedFrom) {
+            startedFromMs = null
+            updatePlaybackState()
+        } else if (settled || abs(actual - expected) > POSITION_DRIFT_REPUBLISH_MS) {
+            updatePlaybackState()
+        }
+    }
+
+    private fun settledAtPublishedRate(positionMs: Long): Boolean {
+        if (!rateSettling) return false
+        val now = SystemClock.elapsedRealtime()
+        val previousAt = rateTickAtRealtime
+        if (previousAt < 0) {
+            rateTickPositionMs = positionMs
+            rateTickAtRealtime = now
+            return false
+        }
+        val elapsedMs = now - previousAt
+        if (elapsedMs < RATE_WINDOW_MIN_MS) return false
+        val measured = (positionMs - rateTickPositionMs).toDouble() / elapsedMs
+        rateTickPositionMs = positionMs
+        rateTickAtRealtime = now
+        if (abs(measured - publishedSpeed) > publishedSpeed * RATE_TOLERANCE) return false
+        rateSettling = false
+        return true
     }
 
     fun updateMetadata() {

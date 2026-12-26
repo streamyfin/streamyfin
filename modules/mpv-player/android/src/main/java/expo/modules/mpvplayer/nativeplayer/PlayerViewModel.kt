@@ -252,6 +252,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         ))
     }
     var isHoldSpeedActive by mutableStateOf(false)
+
+    /** The rate the engine plays at: the hold rate while hold-to-speed is held. */
+    val playbackRate: Double
+        get() = if (isHoldSpeedActive) uiOptions.holdToSpeedRate else speed
     var isPipActive by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
     var isZoomedToFill by mutableStateOf(false)
@@ -373,6 +377,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val active = state?.takeIf { it.groupId.isNotEmpty() }
         syncScheduler.updateIdentity(active?.groupId, active?.currentPlaylistItemId, active?.connected == true)
         val previous = syncPlay
+        // Before the publish below: a hold still running would be published at the hold rate.
+        if (active != null) forceNormalSpeed()
         syncPlay = active
         // The media session offers Previous and Next from the group's queue:
         // republish when that changes, even while paused.
@@ -383,7 +389,6 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (active == null) {
             showSyncPlayQueue = false
         } else {
-            forceNormalSpeed()
             cancelCountdown()
             countdownRemaining = null
             showStillWatching = false
@@ -481,8 +486,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             if (isPlaying && hasAuthoritativePosition && !isScrubbing && !isBuffering) {
                 if (lastTickNanos != 0L) {
                     val deltaSec = (frameTimeNanos - lastTickNanos) / 1_000_000_000.0
-                    val currentSpeed = if (isHoldSpeedActive) (uiOptions.holdToSpeedRate) else speed
-                    val newPos = displayPosition + (deltaSec * currentSpeed)
+                    val newPos = displayPosition + (deltaSec * playbackRate)
                     if (duration > 0 && newPos <= duration) {
                         displayPosition = newPos
                         checkSegmentsAndCountdown(newPos)
@@ -878,9 +882,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!capabilities.speed) return
         // Not told to JS: the speed the viewer saved stays theirs.
         if (!canChangeSpeed) { forceNormalSpeed(); return }
+        // A speed picked during a hold-to-speed replaces the hold.
+        isHoldSpeedActive = false
+        speedBeforeHold = null
         speed = newSpeed
         engine?.setSpeed(newSpeed)
         emit?.invoke("onSpeedChange", mapOf("speed" to newSpeed))
+        anchorOnEngineClock()
         onPlaybackStateSync?.invoke()
         scheduleAutoHide()
     }
@@ -891,6 +899,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         speedBeforeHold = speed
         isHoldSpeedActive = true
         engine?.setSpeed(uiOptions.holdToSpeedRate)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
     }
 
     fun stopHoldSpeed() {
@@ -899,6 +909,23 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val original = speedBeforeHold ?: 1.0
         speedBeforeHold = null
         engine?.setSpeed(original)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
+    }
+
+    /**
+     * Moves the position onto the engine's latest clock before a rate change is
+     * published: position ticks arrive once a second, and session followers
+     * extrapolate from the published position at the published rate.
+     */
+    private fun anchorOnEngineClock() {
+        // Only mpv's cached clock follows every frame and every seek target;
+        // ExoPlayerEngine's is a 1 s poll that a seek does not update, and
+        // anchoring on it would move the position back, before a recent seek.
+        if (!isMpvEngine || !hasAuthoritativePosition || isScrubbing) return
+        val clock = engine?.currentPosition?.takeIf { it.isFinite() && it >= 0 } ?: return
+        authoritativePosition = clock
+        displayPosition = clock
     }
 
     // MARK: - Scrubbing (Phone Touch)
@@ -1591,6 +1618,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     override fun onSeekCompleted(requestId: Long, position: Double, duration: Double, cacheSeconds: Double) {
         if (!pendingSeekReport.acceptCompletion(requestId, position)) return
         reportPosition(position, duration, cacheSeconds, requestId)
+        // seekLocal published the requested target; the decoder landed here
+        // (mpv seeks to a keyframe), often within the drift republish's threshold.
+        if (!isTearingDown) onPlaybackStateSync?.invoke()
     }
 
     private fun reportPosition(position: Double, duration: Double, cacheSeconds: Double, requestId: Long?) {
