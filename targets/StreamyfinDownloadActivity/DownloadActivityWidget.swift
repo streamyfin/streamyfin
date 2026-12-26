@@ -117,9 +117,11 @@ private struct ProgressBar: View {
   var body: some View {
     // The timer-driven bar is one of the two primitives iOS animates while the app is suspended —
     // it keeps advancing toward the projected completion with no process running. Without a
-    // projection (no speed sample yet, a wait, or a terminal state) fall back to the measured bar.
+    // projection (no speed sample yet, a wait, a terminal state, or one that has expired) fall back
+    // to the measured bar.
     if let interval = context.state.state.movingBar(
-      from: context.state.progressBarStartDate, to: context.state.projectedEndDate)
+      from: context.state.progressBarStartDate, to: context.state.projectedEndDate,
+      isStale: context.isStale)
     {
       ProgressView(timerInterval: interval, countsDown: false) {
         EmptyView()
@@ -289,7 +291,7 @@ private func compactSymbol(for state: DownloadActivityState) -> String {
   switch state {
   case .completed: return "checkmark.circle.fill"
   case .failed: return "exclamationmark.triangle.fill"
-  case .queued, .waitingServer, .noSpace: return "clock"
+  case .queued, .waitingServer, .noSpace, .stalled: return "clock"
   case .downloading: return "arrow.down.circle.fill"
   }
 }

@@ -121,9 +121,11 @@ export interface DownloadActivityMetadata {
   estimatedTotalBytes?: number;
   /**
    * Localized labels keyed by state: `downloading` | `completed` | `failed` | `queued` |
-   * `waiting_server` | `no_space`. On Android, `channel` names the notification channel.
+   * `waiting_server` | `no_space` | `stalled` (iOS only). On Android, `channel` names the notification channel.
    */
   labels: Record<string, string>;
+  /** iOS only. How long a transfer goes without a byte before it is said to be stalled. */
+  stallAfterMs?: number;
 }
 
 export interface BackgroundDownloaderModuleType {

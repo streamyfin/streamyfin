@@ -25,6 +25,7 @@ struct DownloadMetadataRecord: Record {
   @Field var posterFileName: String?
   @Field var estimatedTotalBytes: Double = 0
   @Field var labels: [String: String] = [:]
+  @Field var stallAfterMs: Double?
 
   func toMetadata() -> DownloadActivityMetadata {
     DownloadActivityMetadata(
@@ -33,7 +34,8 @@ struct DownloadMetadataRecord: Record {
       subtitle: subtitle,
       posterFileName: posterFileName,
       estimatedTotalBytes: Int64(max(estimatedTotalBytes, 0)),
-      labels: labels
+      labels: labels,
+      stallAfter: stallAfterMs.map { $0 / 1000 }
     )
   }
 }
@@ -147,6 +149,7 @@ public class BackgroundDownloaderModule: Module {
   /// in this one.
   private var isQueueRead = false
   private var isLookingForRoom = false
+  private var isLookingForStalls = false
   /// Mirrors the JS `showDownloadLiveActivity` setting. Gates both the module's own activity
   /// (also gated inside the controller) and the continued-processing keeper, whose system UI is
   /// equally lock-screen download UI the user asked to turn off.
@@ -411,6 +414,7 @@ public class BackgroundDownloaderModule: Module {
     // No-op while a restored transfer is in flight. If it is actually gone (a swipe cancels
     // transfers), the session says so shortly after reconnecting and the queue goes on from there.
     advanceLocked()
+    lookForStallsLocked(due: Date())
     cancelUnknownTransfersLocked()
     // From here and not from the launch: what ended before a late read found no title to end.
     stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
@@ -460,6 +464,17 @@ public class BackgroundDownloaderModule: Module {
     stateQueue.asyncAfter(deadline: .now() + Self.roomInterval) {
       self.isLookingForRoom = false
       self.advanceLocked()
+    }
+  }
+
+  /// A transfer that goes quiet sends no event: only a timer can notice.
+  private func lookForStallsLocked(due: Date) {
+    guard !isLookingForStalls, let next = queue.lookForStalls(now: Date(), due: due) else { return }
+    isLookingForStalls = true
+    stateQueue.asyncAfter(deadline: .now() + next.timeIntervalSinceNow) {
+      self.isLookingForStalls = false
+      self.lookForStallsLocked(due: next)
+      self.showTitleLocked()
     }
   }
 
@@ -660,10 +675,11 @@ public class BackgroundDownloaderModule: Module {
     guard Self.refusal(of: task) == nil else { return }
     stateQueue.async {
       guard let id = self.titleId(of: task) else { return }
-      if self.queue.progressed(id, received: bytesWritten, expected: totalBytes) {
+      if self.queue.progressed(id, received: bytesWritten, expected: totalBytes, now: Date()) {
         self.queueDidChangeLocked()
         self.announceStartLocked(id)
       }
+      self.lookForStallsLocked(due: Date())
       guard let entry = self.queue[id], let taskId = entry.taskId else { return }
 
       // Fed every callback, not just the throttled ones — the controller does its own rate limiting
@@ -899,18 +915,21 @@ public class BackgroundDownloaderModule: Module {
   /// keeps its own copy of the count because its updates come from the delegate callbacks.
   private func queueDidChangeLocked() {
     if isQueueRead { taskStore.save(queue) }
-    #if os(iOS)
-      if #available(iOS 16.2, *) {
-        DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
-        if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
-          DownloadLiveActivityController.shared.show(
-            taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: shown))
-        }
-      }
-    #endif
+    showTitleLocked()
     #if os(iOS) && compiler(>=6.2)
       if #available(iOS 26.0, *), queue.isIdle {
         DownloadContinuedProcessingKeeper.shared.finish()
+      }
+    #endif
+  }
+
+  private func showTitleLocked() {
+    #if os(iOS)
+      guard #available(iOS 16.2, *) else { return }
+      DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
+      if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
+        DownloadLiveActivityController.shared.show(
+          taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: shown))
       }
     #endif
   }

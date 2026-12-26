@@ -3,7 +3,10 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Directory, File } from "expo-file-system";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
-import { DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT } from "@/constants/Downloads";
+import {
+  DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT,
+  DOWNLOAD_STALL_AFTER_MS,
+} from "@/constants/Downloads";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import BackgroundDownloader from "@/modules/background-downloader";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
@@ -139,6 +142,7 @@ export async function buildDownloadActivityMetadata({
     subtitle,
     posterFileName,
     estimatedTotalBytes: estimatedTotalBytes ?? 0,
+    stallAfterMs: DOWNLOAD_STALL_AFTER_MS,
     // Resolved here rather than in native code so translations stay in translations/*.json only.
     labels: {
       downloading: t("home.downloads.live_activity.downloading"),
@@ -147,6 +151,7 @@ export async function buildDownloadActivityMetadata({
       queued: t("home.downloads.live_activity.queued"),
       waiting_server: t("home.downloads.live_activity.waiting_server"),
       no_space: t("home.downloads.live_activity.no_space"),
+      stalled: t("home.downloads.stalled"),
       // The name of the notification channel, in the settings of Android.
       channel: t("home.downloads.downloads_title"),
     },

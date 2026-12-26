@@ -44,9 +44,6 @@
     /// projection drives a bar that advances on its own while the app is suspended, so it must
     /// under-promise: finishing late looks like a slow network, finishing early looks like a lie.
     private static let projectionSpeedFactor = 0.85
-    /// Grace past the projected completion before the activity is marked stale — enough for the
-    /// completion wake-up to land and flip the state for real.
-    private static let projectionStaleGrace: TimeInterval = 60
 
     /// The one live activity and the download currently bound to it.
     private struct Tracker {
@@ -271,15 +268,13 @@
           projectedEndDate: projectedEndDate
         )
 
-        // With a projection the content stays "current" until the promise expires (plus grace for
-        // the completion wake-up); past that, the stale treatment stops a parked bar and a 0:00
-        // countdown from looking confident. Without one, fall back to the fixed window.
+        // With a projection the content stays "current" until the promise expires: past that, the
+        // stale treatment puts the bar back where the download was last seen, as a full one would
+        // be a lie. Not before a silence means something, which leaves a short download the time to
+        // say that it is over. Without a projection, fall back to the fixed window.
         let staleDate =
           projectedEndDate.map {
-            max(
-              $0.addingTimeInterval(Self.projectionStaleGrace),
-              now.addingTimeInterval(2 * 60)
-            )
+            max($0, now.addingTimeInterval(tracker.metadata.stallAfter ?? 0))
           } ?? now.addingTimeInterval(Self.staleInterval)
 
         self.push(

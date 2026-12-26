@@ -13,13 +13,13 @@ enum DownloadQueueTests {
 
     static func title(
         _ name: String, options: DownloadOptions? = options, needsAppHeaders: Bool = false,
-        headers: [String: String]? = nil, estimated: Int64 = 0
+        headers: [String: String]? = nil, estimated: Int64 = 0, stallAfter: TimeInterval? = 15
     ) -> DownloadEntry {
         DownloadEntry(
             url: "https://a.example/\(name)", destinationPath: "/d/\(name)",
             metadata: DownloadActivityMetadata(
                 itemId: name, title: name, subtitle: "", posterFileName: nil,
-                estimatedTotalBytes: estimated, labels: [:]),
+                estimatedTotalBytes: estimated, labels: [:], stallAfter: stallAfter),
             options: options, needsAppHeaders: needsAppHeaders, headers: headers, createdAt: start)
     }
 
@@ -68,6 +68,7 @@ enum DownloadQueueTests {
         lockScreenWithTwoTransfers()
         lockScreenWithMusic()
         lockScreenDuringAWait()
+        lockScreenOfAQuietTransfer()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -225,8 +226,8 @@ enum DownloadQueueTests {
             // Handed to the system with its delay, it waits; the first byte makes it run.
             let id = begin(&queue, at: now)
             precondition(state(queue, id) == .waiting)
-            precondition(queue.progressed(id, received: 1, expected: 10) == true)
-            precondition(queue.progressed(id, received: 2, expected: 10) == false)
+            precondition(queue.progressed(id, received: 1, expected: 10, now: start) == true)
+            precondition(queue.progressed(id, received: 2, expected: 10, now: start) == false)
             precondition(state(queue, id) == .running && queue[id]!.retryAt == nil)
             _ = queue.interrupt(id, keptBytes: 0, now: start)
             now += 1000
@@ -362,7 +363,7 @@ enum DownloadQueueTests {
         // No room: it keeps its turn and starts when there is enough for the rest of it.
         var queue = filled(title("a", estimated: 3 * gigabyte), title("b"))
         var a = begin(&queue)
-        _ = queue.progressed(a, received: gigabyte, expected: 4 * gigabyte)
+        _ = queue.progressed(a, received: gigabyte, expected: 4 * gigabyte, now: start)
         guard case .retrying(let entry) = queue.fail(a, .noSpace, keptBytes: gigabyte, now: start) else {
             preconditionFailure("a full disk is not final")
         }
@@ -375,7 +376,7 @@ enum DownloadQueueTests {
         // A size that was guessed too low: what was received and did not fit is not enough room.
         queue = filled(title("a", options: conversion, estimated: gigabyte))
         a = begin(&queue)
-        _ = queue.progressed(a, received: 2 * gigabyte, expected: -1)
+        _ = queue.progressed(a, received: 2 * gigabyte, expected: -1, now: start)
         _ = queue.fail(a, .noSpace, keptBytes: 0, now: start)
         precondition(next(queue, at: later, free: 2 * gigabyte) == nil)
         precondition(next(queue, at: later, free: 2 * gigabyte + DownloadQueue.spareRoom) == "a")
@@ -452,7 +453,7 @@ enum DownloadQueueTests {
         }
         // Bytes came in: the next one is a swipe like any other.
         begin(&queue)
-        _ = queue.progressed(a, received: 10, expected: 100)
+        _ = queue.progressed(a, received: 10, expected: 100, now: start)
         precondition(queue.interrupt(a, keptBytes: 0, now: start)?.state == .queued)
     }
 
@@ -502,7 +503,7 @@ enum DownloadQueueTests {
         var queue = filled(title("a", estimated: 1000))
         let a = begin(&queue)
         precondition(shown(queue, a) == .queued)
-        _ = queue.progressed(a, received: 400, expected: 2000)
+        _ = queue.progressed(a, received: 400, expected: 2000, now: start)
         precondition(shown(queue, a) == .downloading && queue[a]!.activityBytes == 400)
         precondition(queue[a]!.activityTotal == 2000, "the server's size wins over the estimate")
         precondition(queue.shownTitle?.id == a)
@@ -517,7 +518,7 @@ enum DownloadQueueTests {
         _ = queue.fail(a, .cut, keptBytes: 300, now: start)
         begin(&queue, at: start + 1000)
         precondition(state(queue, a) == .running && shown(queue, a) == .waitingServer)
-        _ = queue.progressed(a, received: 301, expected: 2000)
+        _ = queue.progressed(a, received: 301, expected: 2000, now: start)
         precondition(shown(queue, a) == .downloading)
 
         // The disk is full, then it has room.
@@ -525,7 +526,7 @@ enum DownloadQueueTests {
         precondition(shown(queue, a) == .noSpace && queue.shownTitle?.id == a)
         begin(&queue, free: 10 * gigabyte)
         precondition(state(queue, a) == .waiting && shown(queue, a) == .queued)
-        _ = queue.progressed(a, received: 302, expected: 2000)
+        _ = queue.progressed(a, received: 302, expected: 2000, now: start)
         precondition(shown(queue, a) == .downloading)
 
         // iOS stopped it: nobody waits for a server.
@@ -539,7 +540,7 @@ enum DownloadQueueTests {
         // A conversion has nothing to go on from, and no size but the estimate.
         queue = filled(title("a", options: conversion, estimated: 1000))
         let converted = begin(&queue)
-        _ = queue.progressed(converted, received: 400, expected: -1)
+        _ = queue.progressed(converted, received: 400, expected: -1, now: start)
         precondition(queue[converted]!.activityTotal == 1000)
         _ = queue.fail(converted, .cut, keptBytes: 400, now: start)
         precondition(queue[converted]!.activityBytes == 0)
@@ -577,7 +578,7 @@ enum DownloadQueueTests {
         precondition(queue.shownTitle != nil && shown(queue, queue.shownTitle!.id) == .waitingServer)
         let cut = queue.shownTitle!.id
         queue.begin(cut, attempt: "found", notBefore: nil)
-        _ = queue.progressed(cut, received: 10, expected: 100)
+        _ = queue.progressed(cut, received: 10, expected: 100, now: start)
         _ = queue.interrupt(cut, keptBytes: 10, now: start)
         precondition(queue.shownTitle?.id == cut && shown(queue, cut) == .queued)
         precondition(queue.hasNext, "the activity stays for it")
@@ -622,8 +623,8 @@ enum DownloadQueueTests {
         try! queue.enqueue(title("b"))
         let b = begin(&queue)
         precondition(queue[a]!.hasTransfer && a != b)
-        _ = queue.progressed(b, received: 10, expected: 100)
-        _ = queue.progressed(a, received: 10, expected: 100)
+        _ = queue.progressed(b, received: 10, expected: 100, now: start)
+        _ = queue.progressed(a, received: 10, expected: 100, now: start)
         precondition(state(queue, a) == .running && state(queue, b) == .running)
 
         // The first to end leaves the activity to the other.
@@ -645,7 +646,7 @@ enum DownloadQueueTests {
         let a = begin(&queue)
         let playing = queue.entries[1].id
         queue.begin(playing, attempt: "track", notBefore: nil)
-        _ = queue.progressed(playing, received: 10, expected: 100)
+        _ = queue.progressed(playing, received: 10, expected: 100, now: start)
         _ = queue.fail(a, .unreachable, keptBytes: 0, now: start)
         precondition(queue.shownTitle?.id == a, "a waits, whatever the track does")
         queue.remove(a)
@@ -674,8 +675,65 @@ enum DownloadQueueTests {
 
         // One that downloads is up to its progress.
         begin(&queue)
-        _ = queue.progressed(a, received: 10, expected: 100)
+        _ = queue.progressed(a, received: 10, expected: 100, now: start)
         precondition(!said(queue).replaces(waiting))
+    }
+
+    static func lockScreenOfAQuietTransfer() {
+        /// Looks when it was planned to, and gives the seconds until the next look.
+        func look(_ queue: inout DownloadQueue, at seconds: TimeInterval, due: TimeInterval? = nil)
+            -> TimeInterval?
+        {
+            queue.lookForStalls(now: start + seconds, due: start + (due ?? seconds))
+                .map { $0.timeIntervalSince(start + seconds) }
+        }
+
+        // Nothing to look for before the first byte: the title is queued.
+        var queue = filled(title("a", estimated: 1000), title("b"))
+        let a = begin(&queue)
+        precondition(look(&queue, at: 0) == nil)
+
+        // The server goes away: iOS tries again by itself and tells the app nothing.
+        _ = queue.progressed(a, received: 200, expected: 1000, now: start)
+        let downloading = queue.activitySnapshot(of: queue[a]!)
+        precondition(look(&queue, at: 0) == 15)
+        precondition(look(&queue, at: 14) == 1 && shown(queue, a) == .downloading)
+        precondition(look(&queue, at: 15) == nil && shown(queue, a) == .stalled)
+        // The bar stops where the download really is, and the lock screen is told.
+        precondition(queue[a]!.activityBytes == 200 && queue.shownTitle?.id == a)
+        precondition(queue.activitySnapshot(of: queue[a]!).replaces(downloading))
+        // The transfer is the same one: nothing else starts, and it is no failure.
+        precondition(state(queue, a) == .running && queue[a]!.tries == 0 && next(queue) == nil)
+        precondition(!queue.isIdle && queue[a]!.reportedState == "running")
+
+        // The first byte takes it back, and the silence counts from there.
+        _ = queue.progressed(a, received: 201, expected: 1000, now: start + 100)
+        precondition(shown(queue, a) == .downloading)
+        precondition(look(&queue, at: 110) == 5 && shown(queue, a) == .downloading)
+
+        // The app was suspended: it saw nothing of what came in.
+        precondition(look(&queue, at: 700, due: 115) == 15 && shown(queue, a) == .downloading)
+        precondition(look(&queue, at: 715) == nil && shown(queue, a) == .stalled)
+
+        // A failure says more, and a new try has nothing of the silence of the one before.
+        _ = queue.fail(a, .unreachable, keptBytes: 100, now: start)
+        precondition(shown(queue, a) == .waitingServer && queue[a]!.activityBytes == 100)
+        _ = queue.progressed(begin(&queue), received: 101, expected: 1000, now: start + 800)
+        precondition(shown(queue, a) == .downloading && look(&queue, at: 800) == 15)
+
+        // The clock went back: no wait longer than the limit.
+        precondition(look(&queue, at: 100) == 15)
+
+        // After a new start of the app, counted from its first look.
+        queue = try! JSONDecoder().decode(DownloadQueue.self, from: JSONEncoder().encode(queue))
+        precondition(look(&queue, at: 5000) == 15 && shown(queue, a) == .downloading)
+        precondition(look(&queue, at: 5015) == nil && shown(queue, a) == .stalled)
+
+        // Asked for by a version that gave neither the limit nor the sentence.
+        queue = filled(title("a", stallAfter: nil))
+        let former = begin(&queue)
+        _ = queue.progressed(former, received: 10, expected: 100, now: start)
+        precondition(look(&queue, at: 100) == nil && shown(queue, former) == .downloading)
     }
 
     static func storage() throws {

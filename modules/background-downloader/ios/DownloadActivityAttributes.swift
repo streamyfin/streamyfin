@@ -13,6 +13,8 @@ public enum DownloadActivityState: String, Codable, Hashable {
   case queued
   case waitingServer = "waiting_server"
   case noSpace = "no_space"
+  /// Under way for iOS, and nothing has come in for a while: the server or the network is gone.
+  case stalled
 }
 
 /// What a state looks like, for the widget. Out of the guard too, so that it has a check that runs
@@ -20,15 +22,16 @@ public enum DownloadActivityState: String, Codable, Hashable {
 extension DownloadActivityState {
   var isWaiting: Bool {
     switch self {
-    case .queued, .waitingServer, .noSpace: return true
+    case .queued, .waitingServer, .noSpace, .stalled: return true
     case .downloading, .completed, .failed: return false
     }
   }
 
   /// The interval of a bar that iOS moves by itself, app suspended or not. Nil for a bar that stays
-  /// where it is: only a download that gets its bytes may move without us.
-  func movingBar(from start: Date?, to end: Date?) -> ClosedRange<Date>? {
-    guard self == .downloading, let start, let end, end > start else { return nil }
+  /// where it is: only a download that gets its bytes may move without us, and no further than the
+  /// end it was thought to have, past which the activity is stale.
+  func movingBar(from start: Date?, to end: Date?, isStale: Bool) -> ClosedRange<Date>? {
+    guard !isStale, self == .downloading, let start, let end, end > start else { return nil }
     return start...end
   }
 

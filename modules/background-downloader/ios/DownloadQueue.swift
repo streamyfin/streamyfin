@@ -9,6 +9,9 @@ struct DownloadActivityMetadata: Codable {
   var posterFileName: String?
   var estimatedTotalBytes: Int64
   var labels: [String: String]
+  /// Seconds without a byte before a transfer is said to be stalled. Optional, to read a queue saved
+  /// before it was given.
+  var stallAfter: TimeInterval?
 }
 
 /// `ManagedDownloadOptions` (src/BackgroundDownloader.types.ts), without what iOS has no use for:
@@ -84,6 +87,10 @@ struct DownloadEntry: Codable {
   fileprivate var interruptions = 0
   fileprivate var receivedBytes: Int64 = 0
   fileprivate var expectedBytes: Int64 = 0
+  /// When a byte last came in, as far as this process saw, and whether that is too long ago. Not
+  /// saved: a new process has seen nothing yet.
+  fileprivate var quietSince: Date?
+  fileprivate var isStalled = false
 
   private enum CodingKeys: String, CodingKey {
     case id, url, destinationPath, metadata, options, needsAppHeaders, createdAt, state, taskId,
@@ -121,10 +128,13 @@ struct DownloadEntry: Codable {
     if waitsForServer == true { return .waitingServer }
     // iOS can hold a transfer for minutes, and does not say so: only a byte proves that it runs.
     // The one place that decides it.
-    return isRunning && receivedBytes > 0 ? .downloading : .queued
+    guard isRunning, receivedBytes > 0 else { return .queued }
+    return isStalled ? .stalled : .downloading
   }
-  /// Where its bar stands: what is kept, during a wait.
-  var activityBytes: Int64 { activityState == .downloading ? receivedBytes : keptBytes }
+  /// Where its bar stands: what is kept, during a wait for another try.
+  var activityBytes: Int64 {
+    [.downloading, .stalled].contains(activityState) ? receivedBytes : keptBytes
+  }
   /// 0 when nothing tells the size.
   var activityTotal: Int64 {
     expectedBytes > 0 ? expectedBytes : metadata?.estimatedTotalBytes ?? 0
@@ -147,6 +157,8 @@ struct DownloadEntry: Codable {
     unnamedTaskId = nil
     retryAt = nil
     roomNeeded = nil
+    quietSince = nil
+    isStalled = false
   }
 
   /// Whether the transfer made for this title is no longer the one it is asked with. Headers that
@@ -174,6 +186,8 @@ struct DownloadQueue: Codable {
 
   /// Free space to leave on top of what a title still needs.
   static let spareRoom: Int64 = 200_000_000
+  /// How late a look for stalls may be before it means that the app was suspended.
+  private static let suspensionMargin: TimeInterval = 2
 
   private(set) var entries: [DownloadEntry] = []
   private var failures: [FailedDownload] = []
@@ -388,19 +402,48 @@ struct DownloadQueue: Codable {
   }
 
   /// - Returns: whether these are the first bytes of a transfer that had to wait.
-  mutating func progressed(_ id: UUID, received: Int64, expected: Int64) -> Bool {
+  mutating func progressed(_ id: UUID, received: Int64, expected: Int64, now: Date) -> Bool {
     var started = false
     update(id) { entry in
       entry.receivedBytes = received
       entry.expectedBytes = expected
       entry.interruptions = 0
       entry.waitsForServer = nil
+      entry.quietSince = now
+      entry.isStalled = false
       guard entry.state == .waiting else { return }
       entry.state = .running
       entry.retryAt = nil
       started = true
     }
     return started
+  }
+
+  /// Notes the transfers that went quiet. When the server goes away iOS tries again by itself, for
+  /// as long as it takes, and does not tell the app.
+  ///
+  /// - Parameter due: when this look was planned. One that comes late means that the app was
+  ///   suspended and saw nothing of what came in: the silence counts from now.
+  /// - Returns: when to look again, nil when nothing is left that can go quiet.
+  mutating func lookForStalls(now: Date, due: Date) -> Date? {
+    let wasSuspended = now.timeIntervalSince(due) > Self.suspensionMargin
+    var next: Date?
+    for index in entries.indices {
+      guard entries[index].activityState == .downloading,
+        let limit = entries[index].metadata?.stallAfter
+      else { continue }
+      var since = entries[index].quietSince ?? now
+      // After now when the clock went back.
+      if wasSuspended || since > now { since = now }
+      entries[index].quietSince = since
+      let stallsAt = since.addingTimeInterval(limit)
+      if stallsAt <= now {
+        entries[index].isStalled = true
+      } else {
+        next = min(next ?? stallsAt, stallsAt)
+      }
+    }
+    return next
   }
 
   /// iOS stopped the transfer and nobody asked for it. The title keeps its place and starts again,

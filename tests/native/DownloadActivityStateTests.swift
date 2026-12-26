@@ -5,18 +5,22 @@ enum DownloadActivityStateTests {
     static func main() {
         let start = Date(timeIntervalSince1970: 1_000_000)
         let end = start.addingTimeInterval(60)
-        let waiting: [DownloadActivityState] = [.queued, .waitingServer, .noSpace]
+        let waiting: [DownloadActivityState] = [.queued, .waitingServer, .noSpace, .stalled]
         let still = waiting + [.completed, .failed]
 
         // iOS moves such a bar by itself, up to the end, with nothing coming in.
-        precondition(DownloadActivityState.downloading.movingBar(from: start, to: end) == start...end)
+        precondition(DownloadActivityState.downloading.movingBar(from: start, to: end, isStale: false) == start...end)
         for state in still {
-            precondition(state.movingBar(from: start, to: end) == nil, "\(state) moves by itself")
+            precondition(state.movingBar(from: start, to: end, isStale: false) == nil, "\(state) moves by itself")
         }
         // No speed yet, or none that makes sense.
-        precondition(DownloadActivityState.downloading.movingBar(from: nil, to: end) == nil)
-        precondition(DownloadActivityState.downloading.movingBar(from: start, to: nil) == nil)
-        precondition(DownloadActivityState.downloading.movingBar(from: end, to: start) == nil)
+        precondition(DownloadActivityState.downloading.movingBar(from: nil, to: end, isStale: false) == nil)
+        precondition(DownloadActivityState.downloading.movingBar(from: start, to: nil, isStale: false) == nil)
+        precondition(DownloadActivityState.downloading.movingBar(from: end, to: start, isStale: false) == nil)
+
+        // The app is suspended and the end it promised has passed: a full bar would be a lie.
+        precondition(
+            DownloadActivityState.downloading.movingBar(from: start, to: end, isStale: true) == nil)
 
         // The bar stops where the download really is.
         for state in waiting + [.downloading, .failed] {
@@ -32,13 +36,13 @@ enum DownloadActivityStateTests {
 
         let labels = [
             "downloading": "D", "completed": "C", "failed": "F", "queued": "Q",
-            "waiting_server": "S", "no_space": "N",
+            "waiting_server": "S", "no_space": "N", "stalled": "W",
         ]
         let said = (still + [.downloading]).map { $0.label(in: labels) }
-        precondition(said == ["Q", "S", "N", "C", "F", "D"])
+        precondition(said == ["Q", "S", "N", "W", "C", "F", "D"])
         // An activity keeps the labels it was opened with, by an earlier version of the app too.
-        let former = labels.filter { !["waiting_server", "no_space"].contains($0.key) }
-        precondition(waiting.map { $0.label(in: former) } == ["Q", "Q", "Q"])
+        let former = labels.filter { !["waiting_server", "no_space", "stalled"].contains($0.key) }
+        precondition(waiting.map { $0.label(in: former) } == ["Q", "Q", "Q", "Q"])
         precondition(DownloadActivityState.noSpace.label(in: [:]) == "")
 
         print("DownloadActivityState: all checks passed")

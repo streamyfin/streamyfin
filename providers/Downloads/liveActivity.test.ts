@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { PixelRatio } from "react-native";
+import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
@@ -206,6 +207,8 @@ describe("the text native shows of a download", () => {
         title: "Some Movie",
         subtitle: "2019",
         estimatedTotalBytes: 1000,
+        // The same silence as on the downloads page.
+        stallAfterMs: DOWNLOAD_STALL_AFTER_MS,
         labels: {
           downloading: "home.downloads.live_activity.downloading",
           completed: "home.downloads.live_activity.completed",
@@ -213,6 +216,7 @@ describe("the text native shows of a download", () => {
           queued: "home.downloads.live_activity.queued",
           waiting_server: "home.downloads.live_activity.waiting_server",
           no_space: "home.downloads.live_activity.no_space",
+          stalled: "home.downloads.stalled",
           channel: "home.downloads.downloads_title",
         },
       });
