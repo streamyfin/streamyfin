@@ -103,7 +103,7 @@
         "jest-expo": "~58.0.14",
         "lint-staged": "17.7.0",
         "openapi-typescript": "7.13.0",
-        "reassure": "1.6.1",
+        "reassure": "1.7.0",
         "simple-plist": "1.3.1",
         "tsx": "4.23.16",
         "typescript": "6.0.3",
@@ -324,15 +324,15 @@
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.10", "", { "os": "win32", "cpu": "x64" }, "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA=="],
 
-    "@callstack/reassure-cli": ["@callstack/reassure-cli@1.6.1", "", { "dependencies": { "@callstack/reassure-compare": "1.6.1", "@callstack/reassure-logger": "1.6.1", "chalk": "4.1.2", "simple-git": "^4.0.2", "yargs": "^17.7.3" }, "bin": { "reassure": "lib/commonjs/bin.js" } }, "sha512-MAV98coeVfWZuMI0KhMrsWZSISoZePfN3glvRGgVv55jnnjO0sRysL1ZQRJu7ciF1+8XHcXN+ju9C6P/Ii8umw=="],
+    "@callstack/reassure-cli": ["@callstack/reassure-cli@1.7.0", "", { "dependencies": { "@callstack/reassure-compare": "1.7.0", "@callstack/reassure-logger": "1.7.0", "chalk": "4.1.2", "simple-git": "^4.0.2", "yargs": "^17.7.3" }, "bin": { "reassure": "lib/commonjs/bin.js" } }, "sha512-uJEML019aAXKkdzbLQVJMZJGW6CxlB7BykaiMJAaxn0zHKbt/J2xOxus+QJNQ1aH8bLcarsRSyd9UEcqLlMAdg=="],
 
-    "@callstack/reassure-compare": ["@callstack/reassure-compare@1.6.1", "", { "dependencies": { "@callstack/reassure-logger": "1.6.1", "mathjs": "^15.2.0", "ts-markdown-builder": "0.6.0", "ts-regex-builder": "^1.8.2", "zod": "^4.6.7" } }, "sha512-Kf6K9jidLlW91jCuYYuUatxmWgjQaWbgeEHyKqMOAqQWb6+NrgyG6UyNss+1delgdngkvSpn3XD/3DVEpFwHYw=="],
+    "@callstack/reassure-compare": ["@callstack/reassure-compare@1.7.0", "", { "dependencies": { "@callstack/reassure-logger": "1.7.0", "mathjs": "^15.2.0", "ts-markdown-builder": "0.6.0", "ts-regex-builder": "^1.8.2", "zod": "^4.6.7" } }, "sha512-i8LK8FqUwqvf1VbD48u3/NBP+KRGO3OIGAOv1nLrHmzSshnPTvDJDHT7mzTAmhnb09d4NcrGqwpVhQNaYKSg9A=="],
 
-    "@callstack/reassure-danger": ["@callstack/reassure-danger@1.6.1", "", {}, "sha512-O+pcW43e5UPDu5FFnie6yFFQHvJnT4uvSD1vGs31oTtQECmjAwU220xjgwdp0FbLYvf+LWuq4uv0WCfHTbtLDw=="],
+    "@callstack/reassure-danger": ["@callstack/reassure-danger@1.7.0", "", {}, "sha512-b4mD/MOn7o+Cp/l3rh3+NcrDnZKLHR/dJHFTHabquPI/Qw4xFRVc6Ef9PWXKT+yz4CrcxlxICfhFaoWhjKCb0A=="],
 
-    "@callstack/reassure-logger": ["@callstack/reassure-logger@1.6.1", "", { "dependencies": { "chalk": "4.1.2" } }, "sha512-kZaZUu24T9lPVK22S/3W9Mpmz5nV+Url3TXdSVy1fQYGY/CqdsUI+8TcT43Rb2rJvtTDtjtD0mDJAhAAjZOOPg=="],
+    "@callstack/reassure-logger": ["@callstack/reassure-logger@1.7.0", "", { "dependencies": { "chalk": "4.1.2" } }, "sha512-0og4ONHb1xNj3wkr3DYPfKohItnvPrwofpzTi8FjaJ8K6b3/lk3lba0tlCtRrCw4BuDtejAFGpzomKUDN/dpKg=="],
 
-    "@callstack/reassure-measure": ["@callstack/reassure-measure@1.6.1", "", { "dependencies": { "@callstack/reassure-logger": "1.6.1", "mathjs": "^15.2.0", "pretty-format": "^30.5.1", "react-test-config": "^1.0.0" }, "peerDependencies": { "react": ">=18.0.0" } }, "sha512-BNYUEwNcpqSnTkwzRv4yP9KnSv6dhRoCY5PsV02+li/UnD4bsyG4QcWJFN6LvKna7xsgwc1WGnY1dLvGjYX17g=="],
+    "@callstack/reassure-measure": ["@callstack/reassure-measure@1.7.0", "", { "dependencies": { "@callstack/reassure-logger": "1.7.0", "mathjs": "^15.2.0", "pretty-format": "^30.5.1", "react-test-config": "^1.0.0" }, "peerDependencies": { "react": ">=18.0.0" } }, "sha512-uGokM9zieNxVh0/CGn2dQI5e2kvp0ttopg2r/+vrUjUclfoQLQywc/kbQ7Dc5NgzxCVxNnYNDtq4tQALL7NiBw=="],
 
     "@csstools/color-helpers": ["@csstools/color-helpers@5.1.0", "", {}, "sha512-S11EXWJyy0Mz5SYvRmY8nJYTFFd1LCNV+7cXyAgQtOOuzb4EsgfqDufL+9esx72/eLhsRdGZwaldu/h+E4t4BA=="],
 
@@ -1884,7 +1884,7 @@
 
     "readdirp": ["readdirp@3.6.0", "", { "dependencies": { "picomatch": "^2.2.1" } }, "sha512-hOS089on8RduqdbhvQ5Z37A0ESjsqz6qnRcffsMU3495FuTdqSm+7bhJ29JvIOsBDEEnan5DPu9t3To9VRlMzA=="],
 
-    "reassure": ["reassure@1.6.1", "", { "dependencies": { "@callstack/reassure-cli": "1.6.1", "@callstack/reassure-compare": "1.6.1", "@callstack/reassure-danger": "1.6.1", "@callstack/reassure-measure": "1.6.1" }, "bin": { "reassure": "lib/commonjs/bin/reassure.js" } }, "sha512-//fLtMMUd/r7ULP7q40ipPdfNKvZ7ZjeIwGRqKJ3TsIf89qFl2b62g1qnsbxYSNnMAjGzBWgh8QYsIsFaum3jQ=="],
+    "reassure": ["reassure@1.7.0", "", { "dependencies": { "@callstack/reassure-cli": "1.7.0", "@callstack/reassure-compare": "1.7.0", "@callstack/reassure-danger": "1.7.0", "@callstack/reassure-measure": "1.7.0" }, "bin": { "reassure": "lib/commonjs/bin/reassure.js" } }, "sha512-pN5d3GwXAbibTX91krw3Z3fjjxI2VyKGPNKvpy1lSO2ujhWv9ltCBv98xBL96NFoj2YE56GQsb4LUjJqivj+QA=="],
 
     "redent": ["redent@3.0.0", "", { "dependencies": { "indent-string": "^4.0.0", "strip-indent": "^3.0.0" } }, "sha512-6tDA8g98We0zd0GvVeMT9arEOnTw9qM03L9cJXaCjrip1OO764RDBLBfrB4cwzNGDj5OA5ioymC9GkizgWJDUg=="],
 
