@@ -410,6 +410,10 @@ describe("generateDeviceProfile", () => {
           [3072, 2304],
         ],
         [
+          [4320, 3240],
+          [3072, 2304],
+        ],
+        [
           [5760, 5760],
           [2304, 2304],
         ],
@@ -461,14 +465,26 @@ describe("generateDeviceProfile", () => {
       });
     });
 
-    // Its bitrate can be why, on a device that decodes it in 8K.
-    test("a VP9 square is held whenever it is converted", () => {
-      const decodes = generateDeviceProfile({
-        ...player,
-        ...device({ vp9: 60 }),
-      });
-      expect(convertedSize("vp9", decodes, [3840, 3840])).toEqual([2304, 2304]);
-    });
+    // On a device that decodes it in 8K, for its bitrate or its sound. For the
+    // sound alone, 10.11 leaves out the size the conversion itself asks for.
+    test.each(["av1", "vp9"] as const)(
+      "%s is held whenever it cannot be copied",
+      (codec) => {
+        const decodes = generateDeviceProfile({
+          ...player,
+          ...device({ [codec]: 60 }),
+          supportsAv1Transcode: false,
+        });
+        expect(convertedSize(codec, decodes, [3840, 3840])).toEqual([
+          2304, 2304,
+        ]);
+        expect(
+          asked(decodes, ["h264", "hevc"], FILES[codec]).map(
+            (c) => `${c.Property} ${c.Value}`,
+          ),
+        ).toEqual(expect.arrayContaining(["Width 3840", "Height 2304"]));
+      },
+    );
 
     test("a converted HEVC or H.264 picture keeps the size it had", () => {
       const stops = generateDeviceProfile({
