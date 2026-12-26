@@ -33,6 +33,7 @@ import type { Home as HomeLayout, HomeSection } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
+import { enterVideoSession } from "@/utils/videoSession";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
 
@@ -459,8 +460,30 @@ describe("Home.tv behaviours", () => {
     expect(hasPreferredFocus(screen.toJSON())).toBe(true);
   });
 
-  // With no signed-in user yet, the queries are disabled rather than loading:
-  // nothing is pending and nothing is fetching, so heroLoading is false.
+  test("a cold Home mounted under video gives the first focus to its hero", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    const close = enterVideoSession();
+    try {
+      await render(<Home />, { wrapper: Wrapper });
+      expect(api.mock.history.get).toHaveLength(0);
+      expect(hasPreferredFocus(screen.toJSON())).toBe(false);
+
+      await act(async () => {
+        close();
+      });
+      await screen.findByText("Resume 0");
+      expect(screen.queryByText("home.continue_watching")).toBeNull();
+      const preferred = findNodesWithPreferredFocus(screen.toJSON());
+      expect(preferred).toHaveLength(1);
+      expect(testIds(preferred[0]).join(" ")).toMatch(/\/Items\/Resume-0\//);
+    } finally {
+      await act(async () => {
+        close();
+      });
+    }
+  });
+
+  // With no signed-in user yet, the queries are pending but not fetching.
   // Settling then would lock in "rows" before the hero ever starts, and the
   // hero that arrives with the user could never take the initial focus.
   test("initial focus does not settle before the user is ready", async () => {

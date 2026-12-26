@@ -11,6 +11,8 @@ export function useVisibleScreen() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", setAppState);
+    // A native transition can land between render and this subscription.
+    setAppState(AppState.currentState);
     return () => subscription.remove();
   }, []);
 

@@ -1,13 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook } from "@testing-library/react-native";
-import type { ReactNode } from "react";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { type ReactNode, useLayoutEffect } from "react";
+import { AppState } from "react-native";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { enterVideoSession } from "@/utils/videoSession";
 import { useItemQuery, useItemQueryOptions } from "./useItemQuery";
 
-const mockGetItems = jest.fn(async () => ({
-  data: { Items: [{ Id: "movie" }] },
-}));
+const movieResponse = (played: boolean) => ({
+  data: {
+    Items: [{ Id: "movie", UserData: { Key: "movie", Played: played } }],
+  },
+});
+const mockGetItems = jest.fn(async () => movieResponse(false));
 const mockDownloadedItem = jest.fn(() => ({ item: { Id: "movie" } }));
 jest.mock(
   "@/providers/JellyfinProvider",
@@ -23,9 +27,14 @@ jest.mock("@/providers/DownloadProvider", () => ({
 
 beforeEach(() => {
   stubReactNative({ isTV: true });
+  AppState.currentState = "active";
+  mockGetItems.mockReset().mockResolvedValue(movieResponse(false));
   jest.useFakeTimers();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => {
+  AppState.currentState = "active";
+  jest.useRealTimers();
+});
 
 const setup = () => {
   const client = new QueryClient({
@@ -37,26 +46,67 @@ const setup = () => {
   return { client, wrapper };
 };
 
-test("a native video pauses item refreshes, then reads playback invalidation immediately", async () => {
+test("an activation between render and subscription enables the item read", async () => {
   const { client, wrapper } = setup();
-  const view = await renderHook(() => useItemQuery("movie"), { wrapper });
+  AppState.currentState = "background";
+  const view = await renderHook(
+    () => {
+      const item = useItemQuery("movie");
+      // The native transition precedes passive effects. There is no second
+      // change event to rescue a subscriber that missed it.
+      useLayoutEffect(() => {
+        AppState.currentState = "active";
+      }, []);
+      return item.data;
+    },
+    { wrapper },
+  );
+
+  await waitFor(() => expect(view.result.current?.Id).toBe("movie"));
   expect(mockGetItems).toHaveBeenCalledTimes(1);
-  let close = () => {};
-  await act(async () => {
-    close = enterVideoSession();
-  });
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["item"] });
-    jest.advanceTimersByTime(180_000);
-  });
-  expect(mockGetItems).toHaveBeenCalledTimes(1);
-  await act(async () => {
-    close();
-  });
-  expect(mockGetItems).toHaveBeenCalledTimes(2);
   await view.unmount();
   client.clear();
 });
+
+test.each([false, true])(
+  "a five-second native video refreshes a fresh item only if invalidated (%s)",
+  async (invalidate) => {
+    const { client, wrapper } = setup();
+    const view = await renderHook(() => useItemQuery("movie").data, {
+      wrapper,
+    });
+    await waitFor(() =>
+      expect(view.result.current?.UserData?.Played).toBe(false),
+    );
+    expect(mockGetItems).toHaveBeenCalledTimes(1);
+    mockGetItems.mockResolvedValue(movieResponse(true));
+
+    let close = () => {};
+    try {
+      await act(async () => {
+        close = enterVideoSession();
+      });
+      await act(async () => {
+        if (invalidate) await client.invalidateQueries({ queryKey: ["item"] });
+        jest.advanceTimersByTime(5_000);
+      });
+      expect(mockGetItems).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        close();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+
+      expect(mockGetItems).toHaveBeenCalledTimes(invalidate ? 2 : 1);
+      expect(view.result.current?.UserData?.Played).toBe(invalidate);
+    } finally {
+      await view.unmount();
+      close();
+      client.clear();
+    }
+  },
+);
 
 test("offline items stay readable while hidden and never poll the server", async () => {
   const { client, wrapper } = setup();

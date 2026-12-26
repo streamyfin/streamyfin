@@ -147,32 +147,36 @@ describe("useSeriesQueries offline", () => {
 });
 
 // TV pages stay mounted under playback; mobile retains its existing query policy.
-test.each([true, false])(
-  "background series queries respect the TV gate (TV: %s)",
-  async (isTV) => {
-    stubReactNative({ isTV });
-    jest.useFakeTimers();
-    mockGetUserItemData.mockResolvedValue({ Id: SERIES_ID, Name: "Show" });
-    mockGetEpisodes.mockResolvedValue({ data: { Items: [episode(1)] } });
-    const view = await renderSeriesQueries(false);
-    await act(async () => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      emitAppState("background");
-    });
-    await act(async () => {
-      jest.advanceTimersByTime(180_000);
-    });
-    expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
-    expect(mockGetUserItemData).toHaveBeenCalledTimes(1);
-    await act(async () => {
-      emitAppState("active");
-    });
-    // Re-enabling a stale TV read refreshes immediately. Mobile did not disable it.
-    expect(mockGetEpisodes).toHaveBeenCalledTimes(isTV ? 2 : 1);
-    await view.unmount();
-    jest.useRealTimers();
-  },
-);
+describe("useSeriesQueries background visibility", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test.each([true, false])(
+    "background series queries respect the TV gate (TV: %s)",
+    async (isTV) => {
+      stubReactNative({ isTV });
+      jest.useFakeTimers();
+      mockGetUserItemData.mockResolvedValue({ Id: SERIES_ID, Name: "Show" });
+      mockGetEpisodes.mockResolvedValue({ data: { Items: [episode(1)] } });
+      const view = await renderSeriesQueries(false);
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        emitAppState("background");
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(180_000);
+      });
+      expect(mockGetEpisodes).toHaveBeenCalledTimes(1);
+      expect(mockGetUserItemData).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        emitAppState("active");
+      });
+      // Re-enabling a stale TV read refreshes immediately.
+      // Mobile kept its observer enabled.
+      expect(mockGetEpisodes).toHaveBeenCalledTimes(isTV ? 2 : 1);
+      await view.unmount();
+    },
+  );
+});

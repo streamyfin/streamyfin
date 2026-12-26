@@ -5,6 +5,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { useStore } from "jotai";
 import { useCallback, useMemo } from "react";
 import { invalidateQueriesWhenOnline } from "@/utils/query/networkAwareInvalidate";
 
@@ -21,6 +22,7 @@ type NetworkAwareQueryClient = QueryClient & {
  */
 export function useNetworkAwareQueryClient(): NetworkAwareQueryClient {
   const queryClient = useQueryClient();
+  const store = useStore();
 
   const networkAwareInvalidate = useCallback(
     <TTaggedQueryKey extends QueryKey = QueryKey>(
@@ -30,9 +32,9 @@ export function useNetworkAwareQueryClient(): NetworkAwareQueryClient {
       if (!filters) {
         return Promise.resolve();
       }
-      return invalidateQueriesWhenOnline(queryClient, filters, options);
+      return invalidateQueriesWhenOnline(queryClient, filters, options, store);
     },
-    [queryClient],
+    [queryClient, store],
   );
 
   return useMemo(() => {

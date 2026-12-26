@@ -204,6 +204,7 @@ export const Home = () => {
     data,
     isError: e1,
     isLoading: l1,
+    isSuccess: viewsReady,
   } = useQuery({
     queryKey: ["home", "userViews", user?.Id],
     queryFn: async () => {
@@ -224,7 +225,7 @@ export const Home = () => {
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const { data: heroData, isLoading: heroLoading } = useQuery({
+  const { data: heroData, isPending: heroPending } = useQuery({
     queryKey: ["home", "heroItems", user?.Id],
     queryFn: async (): Promise<HeroQueryResult> => {
       if (!api || !user?.Id) {
@@ -572,7 +573,7 @@ export const Home = () => {
     heroItems && heroItems.length > 0 && settings.showHeroCarousel,
   );
   const showHeroSkeleton = Boolean(
-    !showHero && settings.showHeroCarousel && heroLoading,
+    !showHero && settings.showHeroCarousel && heroPending && api && user?.Id,
   );
   const heroSlotActive = showHero || showHeroSkeleton;
 
@@ -584,16 +585,18 @@ export const Home = () => {
   // hero nor the first row may steal focus afterward.
   const userFocusedDuringHeroWaitRef = useRef(false);
   const initialFocusOwner = useRef<"hero" | "rows" | "none" | null>(null);
+  // Disabled and paused cold queries have no answer even when isLoading
+  // is false. Keep the choice open until Home can actually take focus.
   const canSettleInitialFocus =
+    visible &&
     Boolean(isConnected) &&
     serverConnected === true &&
-    !e1 &&
-    !l1 &&
+    viewsReady &&
     Boolean(api && user?.Id);
   if (
     initialFocusOwner.current === null &&
     canSettleInitialFocus &&
-    (!settings.showHeroCarousel || !heroLoading)
+    (!settings.showHeroCarousel || !heroPending)
   ) {
     if (userFocusedDuringHeroWaitRef.current) {
       initialFocusOwner.current = "none";
