@@ -57,11 +57,12 @@ export const createPhoneOutput = (deps: {
   let startLoading = false;
   let latestUpcoming: SessionEntry[] = [];
   // While the current track resolves the engine still holds the one before: a
-  // play or a seek asked meanwhile goes with the load. Once the load is sent,
+  // play, a seek or a speed asked meanwhile goes with the load. Once the load is sent,
   // the engine takes what follows in order.
   let resolvingCurrent = false;
   let playOnLoad = true;
   let seekOnLoad: number | null = null;
+  let rateOnLoad = 1;
   // The engine id of the armed next track, which tells its errors from the
   // current track's.
   let nextTrackId: string | null = null;
@@ -224,6 +225,7 @@ export const createPhoneOutput = (deps: {
       resolvingCurrent = true;
       playOnLoad = request.play;
       seekOnLoad = null;
+      rateOnLoad = request.rate;
       const isCurrent = () => generation === startGeneration;
       try {
         const track = await resolveFor(
@@ -241,7 +243,7 @@ export const createPhoneOutput = (deps: {
           {
             startSeconds: seekOnLoad ?? request.startSeconds,
             play: playOnLoad,
-            rate: request.rate,
+            rate: rateOnLoad,
           },
         );
         if (!isCurrent()) return;
@@ -280,7 +282,10 @@ export const createPhoneOutput = (deps: {
       }
       return audioSeekTo(seconds);
     },
-    setRate: audioSetRate,
+    setRate(rate) {
+      rateOnLoad = rate;
+      return audioSetRate(rate);
+    },
     setVolume: audioSetVolume,
     setStopAt: audioSetStopAt,
     setSleepTimer: audioSetSleepTimer,

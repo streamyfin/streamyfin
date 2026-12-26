@@ -484,6 +484,23 @@ describe("the phone output", () => {
     expect(mockAudio.calls.at(-1)).toEqual({ name: "seekTo", args: [90] });
   });
 
+  it("a speed picked while the current track resolves is the one the load plays at", async () => {
+    const { output, start, open } = gated();
+    const loadedRate = () =>
+      mockAudio.calls.findLast((call) => call.name === "load")?.args[1];
+    let starting = start(true);
+    await output.setRate(1.5);
+    open();
+    await starting;
+    expect(loadedRate()).toMatchObject({ rate: 1.5 });
+
+    // The next start comes with its own.
+    starting = start(true);
+    open();
+    await starting;
+    expect(loadedRate()).toMatchObject({ rate: 1 });
+  });
+
   it("a seek kept for a start does not move the next one", async () => {
     const { output, start, open } = gated();
     void start(true);
