@@ -199,6 +199,32 @@ test("leaves the build number alone outside a repack", () => {
   expect(resolved.ios?.buildNumber).toBe(appJson.expo.ios?.buildNumber);
 });
 
+/** The resolved Android config with GOOGLE_SERVICES_JSON set to a path, or unset. */
+const androidWithGoogleServices = (path?: string) => {
+  const previous = process.env.GOOGLE_SERVICES_JSON;
+  if (path === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+  else process.env.GOOGLE_SERVICES_JSON = path;
+  try {
+    return resolveConfig({
+      config: structuredClone(appJson.expo),
+    } as ConfigContext).android;
+  } finally {
+    if (previous === undefined) delete process.env.GOOGLE_SERVICES_JSON;
+    else process.env.GOOGLE_SERVICES_JSON = previous;
+  }
+};
+
+test("takes the Google services file from the environment and keeps the rest of the Android config", () => {
+  expect(androidWithGoogleServices("/tmp/from-env.json")).toEqual({
+    ...appJson.expo.android,
+    googleServicesFile: "/tmp/from-env.json",
+  });
+});
+
+test("keeps the committed Google services file without the environment override", () => {
+  expect(androidWithGoogleServices()).toEqual(appJson.expo.android);
+});
+
 const readPngDimensions = (assetPath: string) => {
   const png = readFileSync(join(__dirname, assetPath));
   // PNG signature followed by IHDR chunk (width at offset 16, height at 20).
