@@ -29,8 +29,8 @@ export const watchAudioOutput = (
   outputs: AudioOutputs = audioOutputs,
 ): (() => void) => {
   let watching = true;
-  /** A queue that played on a TV lost to a Change goes on, playing, on the next one. */
-  let carry = false;
+  /** The entry a TV lost to a Change played: the queue goes on, playing, on the next one. */
+  let carry: string | null = null;
   /** The TV the queue went to last: a loss that leaves it connected is not a move to another one. */
   let castId: string | null = null;
   /** The first part's item of a book the TV handed back: started again, it stays on the phone while that TV is connected. */
@@ -51,7 +51,7 @@ export const watchAudioOutput = (
       heldBack = null;
       // A Change that never connected: the next TV waits for a play.
       if (target.state !== "connecting") {
-        carry = false;
+        carry = null;
         castId = null;
       }
       // A TV that holds the queue says where it was itself, with its loss.
@@ -64,8 +64,12 @@ export const watchAudioOutput = (
     if (snapshot.kind === "book" && snapshot.entries[0]?.item.Id === heldBack) {
       return;
     }
-    const play = carry;
-    carry = false;
+    // Not a queue the phone played since, paused there or not, nor another account's.
+    const play =
+      carry !== null &&
+      !snapshot.live &&
+      snapshot.entries[snapshot.index]?.key === carry;
+    carry = null;
     castId = castTargetOf(target);
     // Music that plays moves as the press on the output sheet asked: the TV shows it in the music player once it plays.
     await session.setOutput(
@@ -99,8 +103,11 @@ export const watchAudioOutput = (
     }
     await session.setOutput(outputs.phone);
     // A Change: the next TV takes the queue as it was.
+    const { entries, index } = session.getSnapshot();
     carry =
-      !!event.playing && (target.state === "connecting" || target.reconnecting);
+      event.playing && (target.state === "connecting" || target.reconnecting)
+        ? (entries[index]?.key ?? null)
+        : null;
   };
 
   const targetEvents = onRemoteTargetChanged(() => run(reconcile));

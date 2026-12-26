@@ -67,7 +67,7 @@ let loads: {
   startIndex: number;
   startPositionTicks?: number;
 }[];
-let loadAnswer: ReceiverLoadOutcome;
+let loadAnswer: ReceiverLoadOutcome | Promise<ReceiverLoadOutcome>;
 /** How many messages had gone to the TV when each load went out. */
 let sentAtLoad: number[];
 let notStarted: ReceiverLoadOutcome[];
@@ -2346,5 +2346,216 @@ describe("the playback speed on a TV that sets it", () => {
     expect(phone.argsOf("start")).toEqual([
       expect.objectContaining({ rate: 3 }),
     ]);
+  });
+});
+
+// CodeRabbit on #2695.
+describe("a queue still loading on the TV", () => {
+  /** A queue sent to the TV, whose word on the load the test gives with `answer`. */
+  const loading = async (play = true) => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b");
+    let answer: (outcome: ReceiverLoadOutcome) => void = () => {};
+    loadAnswer = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const starting = output.start({
+      previous: [],
+      current: queue[0],
+      upcoming: [queue[1]],
+      startSeconds: 0,
+      play,
+      rate: 1,
+    });
+    await flush();
+    return {
+      output,
+      events,
+      queue,
+      settle: async (outcome: ReceiverLoadOutcome = { status: "loaded" }) => {
+        answer(outcome);
+        await starting;
+        await flush();
+      },
+    };
+  };
+
+  test("stopped before the TV reports it, is stopped there once it starts", async () => {
+    const { output, settle } = await loading();
+    await output.stop();
+    // What plays on the TV until then is not this queue.
+    expect(castNative().stop).not.toHaveBeenCalled();
+    await settle();
+    expect(castNative().stop).toHaveBeenCalledTimes(1);
+  });
+
+  test("stopped, then refused by the TV, leaves what the TV plays alone", async () => {
+    const { output, settle } = await loading();
+    await output.stop();
+    await settle({
+      status: "failed",
+      error: "playback_failed",
+      message: "no",
+    });
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
+
+  test("stopped, then another queue sent: the TV is not stopped under it", async () => {
+    const { output, settle } = await loading();
+    await output.stop();
+    loadAnswer = { status: "loaded" };
+    await startOn(output, entries("x"));
+    await settle();
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
+
+  test("a pause pressed meanwhile holds once the TV takes the queue", async () => {
+    const { output, settle } = await loading();
+    await output.pause();
+    expect(castNative().pause).not.toHaveBeenCalled();
+    await receiverStatus("a", "ps-1");
+    await settle();
+    expect(castNative().pause).toHaveBeenCalledTimes(1);
+  });
+
+  test("a pause then a play pressed meanwhile lets it play", async () => {
+    const { output, settle } = await loading();
+    await output.pause();
+    await output.play();
+    await receiverStatus("a", "ps-1");
+    await settle();
+    expect(castNative().pause).not.toHaveBeenCalled();
+  });
+
+  test("a place picked meanwhile is where the TV goes once it takes the queue", async () => {
+    const { output, events, queue, settle } = await loading();
+    await output.seekTo(80);
+    expect(castNative().seek).not.toHaveBeenCalled();
+    await receiverStatus("a", "ps-1");
+    await settle();
+    expect(castNative().seek.mock.calls.map(([seconds]) => seconds)).toEqual([
+      80,
+    ]);
+    expect(events.at(-1)).toEqual({
+      type: "seeked",
+      key: queue[0].key,
+      positionSeconds: 80,
+    });
+  });
+
+  test("a repeat changed meanwhile stays the one the TV plays", async () => {
+    const { output, queue, settle } = await loading();
+    await receiverStatus("a", "ps-1");
+    await output.setUpcoming([queue[0]]);
+    await settle();
+    expect(
+      sentCommands()
+        .filter((sent) => sent.command === "SetRepeatMode")
+        .map((sent) => sent.options.RepeatMode),
+    ).toEqual(["RepeatOne"]);
+  });
+});
+
+describe("a command the TV did not get", () => {
+  /** The next message to the TV fails when the test says so. */
+  const holdNextSend = () => {
+    let fail = () => {};
+    castNative().sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = () => reject(new Error("not sent"));
+        }),
+    );
+    return () => fail();
+  };
+  const repeatsSent = () =>
+    sentCommands()
+      .filter((sent) => sent.command === "SetRepeatMode")
+      .map((sent) => sent.options.RepeatMode);
+
+  test("a seek refused shows the place the TV is still at", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b");
+    await startOn(output, queue);
+    await receiverStatus("a", "ps-1", "paused", 20);
+    castNative().seek.mockRejectedValueOnce(new Error("refused"));
+    await output.seekTo(90);
+    expect(events.some((event) => event.type === "seeked")).toBe(false);
+    expect(events.at(-1)).toEqual(
+      expect.objectContaining({
+        type: "state",
+        key: queue[0].key,
+        state: "paused",
+        playWhenReady: false,
+        positionSeconds: 20,
+      }),
+    );
+  });
+
+  test("an append that fails after another queue was sent takes nothing from it", async () => {
+    const output = makeOutput();
+    const events = recordEvents(output);
+    const queue = entries("a", "b", "c");
+    await startOn(output, queue.slice(0, 1));
+    await receiverStatus("a", "ps-1");
+    const fail = holdNextSend();
+    const appending = output.setUpcoming(queue.slice(1));
+    await flush();
+    // A pick further down: the whole queue goes, those two with it.
+    await startOn(output, queue, 2);
+    fail();
+    await appending;
+    await flush();
+    await receiverStatus("c", "ps-2");
+    expect(events.filter((event) => event.type === "lost")).toEqual([]);
+    expect(lastState(events)?.key).toBe(queue[2].key);
+  });
+
+  test("a repeat asked again while its first send fails goes out again", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b");
+    await startOn(output, queue);
+    await receiverStatus("a", "ps-1");
+    const fail = holdNextSend();
+    const first = output.setUpcoming([queue[0]]);
+    await flush();
+    await output.setUpcoming([queue[0]]);
+    expect(repeatsSent()).toEqual([]);
+    fail();
+    await first;
+    await flush();
+    expect(repeatsSent()).toEqual(["RepeatOne"]);
+  });
+
+  test("a repeat whose send fails is not sent over and over", async () => {
+    const output = makeOutput();
+    const queue = entries("a", "b");
+    await startOn(output, queue);
+    await receiverStatus("a", "ps-1");
+    castNative().sendMessage.mockClear();
+    castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+    await output.setUpcoming([queue[0]]);
+    await flush();
+    expect(castNative().sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test("a track the TV did not get goes to it once the connection is back", async () => {
+    const output = makeOutput();
+    const [current, added] = entries("a", "n");
+    await startOn(output, [current]);
+    await receiverStatus("a", "ps-1");
+    castNative().sendMessage.mockRejectedValueOnce(new Error("not sent"));
+    await output.setUpcoming([added]);
+    expect(sentCommands()).toEqual([]);
+
+    const target = mockCast.remoteTarget;
+    emitRemoteTarget(mockCast, { ...target, reconnecting: true });
+    await flush();
+    expect(sentCommands()).toEqual([]);
+    emitRemoteTarget(mockCast, { ...target, reconnecting: false });
+    await flush();
+    expect(sentCommands().map((sent) => sent.command)).toEqual(["PlayLast"]);
   });
 });

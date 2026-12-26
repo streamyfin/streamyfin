@@ -86,7 +86,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const play = async () => {
+    // A queue the TV gave back, or restored at launch: nothing is kept ahead of it yet.
+    const starts = !session.getSnapshot().live;
     await session.play();
+    if (starts) triggerLookahead();
   };
 
   const triggerLookahead = () => {
@@ -118,8 +121,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
           itemId,
           generateAudioProfile(),
         );
-        // Another account since: caching for the old one is waste.
+        // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
+        if (session.getSnapshot().output !== "phone") return;
         // A transcode is made on the fly: nothing to keep.
         if (!stream?.url || stream.isTranscoding) continue;
         audioStorage

@@ -415,3 +415,40 @@ test("a Change that never connects leaves the next TV to wait for a play", async
   expect(session.getSnapshot().output).toBe("cast");
   expect(startsOf(cast)).toEqual([]);
 });
+
+// CodeRabbit on #2695: the next TV started what the user had paused on the phone.
+test("a queue started then paused on the phone during a Change waits for a play on the next TV", async () => {
+  const { phone, cast, session } = await playingOnTv(30);
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 31, playing: true });
+  await flush();
+  await session.playEntries("music", tracks("x", "y"), { index: 0 });
+  phone.emit(state("k2", "playing", 4));
+  await session.pause();
+  phone.emit(state("k2", "paused", 5));
+  await flush();
+  cast.calls.length = 0;
+
+  emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+  await flush();
+  expect(session.getSnapshot().output).toBe("cast");
+  expect(startsOf(cast)).toEqual([]);
+});
+
+test("a Change does not start another account's queue on the next TV", async () => {
+  const { cast, session } = await playingOnTv(30);
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 31, playing: true });
+  await flush();
+  session.configure({
+    api: { basePath: "https://a.example" } as Api,
+    userId: "user-b",
+  });
+  session.append(tracks("z"));
+  await flush();
+  cast.calls.length = 0;
+
+  emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+  await flush();
+  expect(startsOf(cast)).toEqual([]);
+});

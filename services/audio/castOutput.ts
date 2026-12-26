@@ -207,9 +207,10 @@ interface LoadState {
   replacedPlaySession: string | null;
   startIndex: number;
   startSeconds: number;
-  play: boolean;
   /** The receiver has reported on this load: the controls act on it from then on. */
   reported: boolean;
+  /** The output let the TV go before that report: the queue stops there if it starts after all. */
+  released: boolean;
 }
 
 /** Where the receiver last played, as of its report: the position counts on from it while it plays. */
@@ -263,7 +264,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let report: Report | null = null;
   /** The session's current entry. */
   let currentKey: string | null = null;
-  /** What the last start or play asked for: where the queue is until the receiver reports. */
+  /**
+   * What the last start or play asked for, and a pause or a seek pressed since:
+   * where the queue is until the receiver reports, and goes once it does.
+   */
   let requested: { startSeconds: number; play: boolean } | null = null;
   let latestUpcoming: SessionEntry[] = [];
   /** The session's entries before the current one: where its repeat all comes back to. */
@@ -272,6 +276,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
   let repeatSessionId: string | null = null;
+  /** Counts the plans applied: a repeat that failed goes again only if one came since. */
+  let plansAsked = 0;
   let progressTimer: ReturnType<typeof setInterval> | null = null;
 
   // The queue as our receiver publishes it, when it announces the edits.
@@ -389,6 +395,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const release = async () => {
     const own = client;
     const ours = active && !!load?.reported && !stopped;
+    if (load && !load.reported) load.released = true;
     wantedSleep = null;
     // The session drops its timer with the queue: left on the TV, it would
     // stop what plays there next. Sent apart from the output, which lets go
@@ -532,11 +539,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
-  const transport = async (label: string, action: () => Promise<void>) => {
+  /** False when the TV did not get it. */
+  const transport = async (
+    label: string,
+    action: () => Promise<void>,
+  ): Promise<boolean> => {
     try {
       await action();
+      return true;
     } catch (error) {
       logAndCaptureError(`Cast music ${label} failed`, error);
+      return false;
     }
   };
 
@@ -875,17 +888,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     owner: string | null,
   ) => {
     if (!active) return;
+    plansAsked += 1;
     if (canEditQueue()) await editQueue(plan, owner);
     else await appendMissing(plan, owner);
-    if (plan.repeat !== knownRepeat) {
-      const was = knownRepeat;
-      knownRepeat = plan.repeat;
-      if (
-        !(await command("SetRepeatMode", { RepeatMode: plan.repeat }, owner))
-      ) {
-        if (knownRepeat === plan.repeat) knownRepeat = was;
-      }
-    }
+    // Another mode may have been asked while that went.
+    const repeat = planFromReceiver(latestUpcoming)?.repeat ?? plan.repeat;
+    if (repeat === knownRepeat) return;
+    const asked = plansAsked;
+    const was = knownRepeat;
+    knownRepeat = repeat;
+    if (await command("SetRepeatMode", { RepeatMode: repeat }, owner)) return;
+    if (knownRepeat !== repeat) return;
+    knownRepeat = was;
+    // Asked again meanwhile, the mode looked sent and nothing went.
+    if (asked !== plansAsked) await applyPlanOfLatest();
   };
 
   /** Without the edits, the receiver's queue only grows: what it lacks goes at its end. */
@@ -901,6 +917,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       : [];
     if (missing.length > 0) {
       receiverQueue = [...receiverQueue, ...missing];
+      const onLoad = load;
       const account = deps.session();
       let queued = false;
       try {
@@ -916,7 +933,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       } catch (error) {
         logAndCaptureError("Cast music queue failed", error);
       }
-      if (!queued) {
+      // A queue sent since replaced this one: what it holds is its own.
+      if (!queued && load === onLoad) {
         const dropped = new Set(missing.map((entry) => entry.key));
         receiverQueue = receiverQueue.filter(
           (entry) => !dropped.has(entry.key),
@@ -1164,7 +1182,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
   const onTarget = (state: RemoteTargetState) => {
     if (!active || state.reconnecting) return;
-    if (state.state === "connected" && state.target?.id === targetId) return;
+    if (state.state === "connected" && state.target?.id === targetId) {
+      // Back from a lost connection, say: what the TV did not get goes now.
+      void applyPlanOfLatest();
+      return;
+    }
     handBack(null);
   };
 
@@ -1226,8 +1248,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     entries: SessionEntry[],
     index: number,
     startSeconds: number,
-    play: boolean,
-    plan: { repeat: ReceiverRepeat; linear: SessionEntry[] } | null,
+    withPlan: boolean,
     owner: string | null,
     reveal = false,
   ) => {
@@ -1246,8 +1267,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         .playSessionId,
       startIndex: window.startIndex,
       startSeconds,
-      play,
       reported: false,
+      released: false,
     };
     receiverQueue = window.items;
     // The receiver publishes the queue it loads: what it said before is not it.
@@ -1290,6 +1311,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         message: messageOf(error),
       };
     }
+    if (sent.released && !active && outcome.status === "loaded") {
+      // Let go before the TV took the queue: it would play on with nothing on the phone to stop it.
+      await transport("stop", () => own.stop());
+      return;
+    }
     if (gen !== generation || !active || load !== sent) return;
     if (outcome.status === "superseded") return;
     if (outcome.status !== "loaded") {
@@ -1299,9 +1325,14 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     if (reveal) deps.onRevealed?.();
+    const seekAsked = requested?.startSeconds ?? startSeconds;
+    if (seekAsked !== startSeconds) await output.seekTo(seekAsked);
     await syncRate(owner, true);
-    if (!play) await transport("pause", () => own.pause());
-    if (plan) await applyPlan(plan, owner);
+    if (requested?.play === false) {
+      await transport("pause", () => own.pause());
+    }
+    // The latest one: the queue or its repeat may have changed since the start.
+    if (withPlan) await applyPlanOfLatest();
   };
 
   const output: AudioOutput = {
@@ -1445,8 +1476,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         [...previous, current, ...plan.linear],
         previous.length,
         startSeconds,
-        play,
-        plan,
+        true,
         owner,
         request.reveal,
       );
@@ -1471,18 +1501,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           receiverQueue,
           index,
           stopped.position,
-          true,
-          null,
+          false,
           ownerOf(deps.session()),
         );
         return;
       }
+      if (requested) requested = { ...requested, play: true };
       const own = client;
       if (!load?.reported || !own) return;
       await transport("play", () => own.play());
     },
 
     async pause() {
+      if (requested) requested = { ...requested, play: false };
       const own = client;
       if (!active || !load?.reported || stopped || !own) return;
       await transport("pause", () => own.pause());
@@ -1490,6 +1521,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
     async seekTo(seconds) {
       const own = client;
+      if (active && load && !load.reported && requested) {
+        requested = { ...requested, startSeconds: seconds };
+        return;
+      }
       if (!active || !load?.reported || goingOn || !own || !currentKey) return;
       if (stopped) {
         stopped = { ...stopped, position: seconds };
@@ -1505,8 +1540,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         ) {
           return;
         }
-      } else {
-        await transport("seek", () => own.seek(seconds));
+      } else if (!(await transport("seek", () => own.seek(seconds)))) {
+        // The TV is where it was: the place asked is not to show.
+        if (report?.key === currentKey) {
+          emitState(
+            report.key,
+            report.playing ? "playing" : "paused",
+            report.playing,
+            positionAt(Date.now()),
+          );
+        }
+        return;
       }
       if (report?.key === currentKey) {
         report = { ...report, position: seconds, at: Date.now() };

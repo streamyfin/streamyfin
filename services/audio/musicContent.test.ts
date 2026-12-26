@@ -469,6 +469,56 @@ describe("music on the audio session", () => {
       ]);
     });
 
+    // CodeRabbit on #2695: the queue moved on by the TV had nothing kept ahead.
+    it("caches the next track again when a queue the TV gave back plays on", async () => {
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+      const { content, session } = started(setup());
+      await content.start(items("a", "b", "c", "d"), { index: 0 });
+      await flush();
+      const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+      await session.setOutput(tv);
+      tv.emit({ type: "lost", key: "k2", positionSeconds: 12, playing: true });
+      await session.setOutput(fakeAudioOutput());
+      await flush();
+      jest.mocked(downloadTrack).mockClear();
+
+      await content.play();
+      await flush();
+      expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual([
+        "d",
+      ]);
+
+      // A pause and a play of what plays here ask for nothing more.
+      jest.mocked(getAudioStreamUrl).mockClear();
+      await session.pause();
+      await content.play();
+      await flush();
+      expect(getAudioStreamUrl).not.toHaveBeenCalled();
+    });
+
+    it("stops caching when the queue goes to a TV while an address is asked", async () => {
+      const answers: (() => void)[] = [];
+      jest.mocked(getAudioStreamUrl).mockImplementation(
+        (_api, _user, itemId) =>
+          new Promise((resolve) => {
+            answers.push(() => resolve(direct(itemId)));
+          }),
+      );
+      const { content, session } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 3 });
+      await content.start(items("a", "b", "c", "d"), { index: 0 });
+      await flush();
+      await session.setOutput(
+        fakeAudioOutput({ id: "cast", reportsItself: true }),
+      );
+      for (const answer of answers) answer();
+      await flush();
+      expect(downloadTrack).not.toHaveBeenCalled();
+      expect(getAudioStreamUrl).toHaveBeenCalledTimes(1);
+    });
+
     it("leaves a transcoded stream, a stored track, and everything when it is off", async () => {
       jest.mocked(getAudioStreamUrl).mockImplementation(async (_a, _u, id) => ({
         ...direct(id),
