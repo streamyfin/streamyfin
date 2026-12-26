@@ -1077,6 +1077,8 @@ export const createBookContent = ({
     opening++;
     loadingBookId = null;
     if (previous !== null && state.book) clearBook();
+    // Books queued behind one still being read; the session saved may be the next account's.
+    else if (previous !== null) setState({ queue: [] });
     restoreBook();
   };
 

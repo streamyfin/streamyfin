@@ -369,6 +369,7 @@ describe("music on the audio session", () => {
   ])("a start still on its way when %s does not play", async (_name, user) => {
     const { content, session, output } = started(setup());
     const starting = content.start(items("a", "b"), { index: 0 });
+    content.addToQueue(items("c"));
     store.set(userAtom, user);
     session.configure(user && { api, userId: user.Id });
     await starting;

@@ -2771,6 +2771,21 @@ describe("a book asked for while something else happens", () => {
     expect(context.starts()).toEqual([]);
   });
 
+  it("another account signed in while a book is read: the books queued behind it go too", async () => {
+    let owner = ACCOUNT;
+    const { withDetail, answer } = slowDetail();
+    const context = started(
+      setup(undefined, undefined, withDetail, () => owner),
+    );
+    context.content.addToQueue(listed("first"));
+    context.content.addToQueue(listed("second"));
+    owner = "account-b";
+    context.content.followAccount();
+    await answer("first");
+
+    expect(context.content.getState()).toMatchObject({ book: null, queue: [] });
+  });
+
   it("a Pause while the next queued book is read leaves it loaded and paused", async () => {
     const { withDetail, answer } = slowDetail();
     const context = started(setup(undefined, undefined, withDetail));
