@@ -86,7 +86,7 @@ const convertedSegmentSeconds = (lengths: number[]): number | null => {
  * 10.11 and 12 have this route, the SDK does not. Best effort: the server also
  * ends by itself, after a while, a conversion nobody reads.
  */
-const stopConversion = (api: Api, playSessionId: string) => {
+export const stopConversion = (api: Api, playSessionId: string) => {
   api.axiosInstance
     .delete(`${api.basePath}/Videos/ActiveEncodings`, {
       ...ANY_STATUS,

@@ -219,11 +219,11 @@ describe("usePlayMedia", () => {
 
     expect(mockPresentFromRequest).toHaveBeenCalledWith(
       { itemId: "channel-1", offline: false },
-      { isCurrent: expect.any(Function) },
+      { signal: expect.any(AbortSignal) },
     );
     expect(mockPresentFromRequest).toHaveBeenCalledWith(
       { itemId: "program-1", offline: false },
-      { isCurrent: expect.any(Function) },
+      { signal: expect.any(AbortSignal) },
     );
     expect(mockPush).not.toHaveBeenCalled();
   });
@@ -330,21 +330,27 @@ describe("usePlayMedia", () => {
     expect(firstPlays).toBe(true);
   });
 
-  // The provider drops a request whose isCurrent() turns false while it
-  // negotiates, and closes the live stream it opened.
-  const presentAfterLeaving = async (item: BaseItemDto) => {
+  // The provider drops a request whose signal is aborted while it negotiates,
+  // and gives back what the server opened for it.
+  const presentAfterLeaving = async (
+    item: BaseItemDto,
+    options?: { outlivesScreen?: boolean },
+  ) => {
     mockNativeChromeActive = true;
     let settle: () => void = () => {};
     mockPresentFromRequest.mockImplementationOnce(
-      (_req: unknown, options?: { isCurrent?: () => boolean }) =>
+      (_req: unknown, options?: { signal?: AbortSignal }) =>
         new Promise<boolean>((resolve) => {
-          settle = () => resolve(options?.isCurrent?.() !== false);
+          settle = () => resolve(options?.signal?.aborted !== true);
         }),
     );
     const { result, unmount } = await renderHook(() => usePlayMedia());
     let playing: Promise<boolean> = Promise.resolve(true);
     await act(async () => {
-      playing = result.current({ itemId: item.Id!, offline: false }, { item });
+      playing = result.current(
+        { itemId: item.Id!, offline: false },
+        { item, ...options },
+      );
     });
     await unmount();
     await act(async () => {
@@ -354,19 +360,26 @@ describe("usePlayMedia", () => {
     return mockPresentFromRequest.mock.results[0].value as Promise<boolean>;
   };
 
-  // A tuner takes seconds to open a channel. A viewer who went back meanwhile
-  // got the player over the screen they went to, seconds later.
-  test("a live play the viewer left before it opened is dropped", async () => {
-    await expect(
-      presentAfterLeaving({ Id: "channel-1", Type: "TvChannel" }),
-    ).resolves.toBe(false);
-    expect(mockPush).not.toHaveBeenCalled();
-  });
+  // A tuner takes seconds to open a channel, a server as long to convert a
+  // film. A viewer who went back meanwhile got the player over the screen they
+  // went to, seconds later.
+  test.each(["TvChannel", "Movie"] as const)(
+    "a %s the viewer left before it opened is dropped",
+    async (Type) => {
+      await expect(presentAfterLeaving({ Id: "item-1", Type })).resolves.toBe(
+        false,
+      );
+      expect(mockPush).not.toHaveBeenCalled();
+    },
+  );
 
   // The top shelf route replaces itself with Home before it plays.
   test("a video still opens after the screen that asked for it left", async () => {
     await expect(
-      presentAfterLeaving({ Id: "episode-1", Type: "Episode" }),
+      presentAfterLeaving(
+        { Id: "episode-1", Type: "Episode" },
+        { outlivesScreen: true },
+      ),
     ).resolves.toBe(true);
   });
 
@@ -492,7 +505,7 @@ describe("usePlayMedia", () => {
 
     expect(mockPresentFromRequest).toHaveBeenCalledWith(
       { itemId: "episode-1", offline: false },
-      { item },
+      { signal: expect.any(AbortSignal), item },
     );
   });
 
@@ -505,7 +518,7 @@ describe("usePlayMedia", () => {
 
     expect(mockPresentFromRequest).toHaveBeenCalledWith(
       { itemId: "episode-1", offline: false },
-      { isCurrent: undefined, item: undefined },
+      { signal: expect.any(AbortSignal), item: undefined },
     );
   });
 

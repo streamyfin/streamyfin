@@ -36,6 +36,8 @@ interface PlayMediaOptions {
    * takes it rather than fetching it again.
    */
   itemIsComplete?: boolean;
+  /** The screen goes before its play opens (the top shelf route): the play goes on without it. */
+  outlivesScreen?: boolean;
 }
 
 // Module level, not per hook: the channel grid, the guide and the Play button
@@ -65,13 +67,12 @@ export const usePlayMedia = () => {
   syncPlayRef.current = currentSyncPlay;
   const { t } = useTranslation();
 
-  // False once the screen that asked for the play is gone.
-  const mountedRef = useRef(true);
+  // Aborted once the screen that asked for the play is gone.
+  const screenRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
+    const screen = new AbortController();
+    screenRef.current = screen;
+    return () => screen.abort();
   }, []);
 
   return useCallback(
@@ -132,15 +133,17 @@ export const usePlayMedia = () => {
       }
 
       const request = ++latestPlayRequest;
-      // A tuner takes seconds to open a channel. A viewer who went back
-      // meanwhile gave up on it, and the player must not open over wherever
-      // they went. Live only: the top shelf route replaces itself with Home
-      // before it plays a video, which must still open.
-      const isCurrent = isLive ? () => mountedRef.current : undefined;
+      // A tuner takes seconds to open a channel, a server as long to convert a
+      // film. A viewer who went back meanwhile gave up on it, and the player
+      // must not open over wherever they went.
+      const signal = options?.outlivesScreen
+        ? undefined
+        : screenRef.current?.signal;
+      const isCurrent = signal && (() => !signal.aborted);
       if (
         isNativeChromeActive(settings) &&
         (await presentFromRequest(req, {
-          isCurrent,
+          signal,
           item:
             options?.itemIsComplete && options.item ? options.item : undefined,
         }))

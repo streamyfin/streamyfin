@@ -150,6 +150,7 @@ import {
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
+import { stopConversion } from "@/utils/jellyfin/media/resumePlaylist";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { subtitleSearchErrorMessage } from "@/utils/jellyfin/subtitleSearchAccess";
 import {
@@ -396,9 +397,11 @@ interface NativePlayerContextValue {
      * `item`: the server's whole answer for the item, which the player then does not fetch again.
      * `staysInWindow`: nobody here asked for this item, so a player whose screen closed for picture in picture
      * plays it in its window, as it does the next episode.
+     * `signal`: aborted once the viewer left the page that asked, which drops a play no player took yet.
      */
     options?: {
       isCurrent?: () => boolean;
+      signal?: AbortSignal;
       item?: BaseItemDto;
       staysInWindow?: boolean;
       remotePlay?: boolean;
@@ -1004,10 +1007,16 @@ const NativePlayerProviderInner: React.FC<{
     (
       session: Pick<NativeSession, "stream" | "offline"> & {
         liveStreamReleased?: boolean;
+        committed?: boolean;
       },
     ) => {
       const liveStreamId = session.stream.mediaSource?.LiveStreamId;
       const currentApi = apiRef.current;
+      // Never played, so no stop report ends the conversion started for it
+      // ahead of the player.
+      if (currentApi && session.stream.serverUrl && !session.committed) {
+        stopConversion(currentApi, session.stream.sessionId);
+      }
       if (!liveStreamId || !currentApi || session.offline) return;
       // Once per negotiation: a swap, its failure path and the teardown can
       // all reach here for the same session, and the server counts one
@@ -1477,6 +1486,8 @@ const NativePlayerProviderInner: React.FC<{
         /** The session a swap is for, when the caller holds it. */
         over?: NativeSession;
         isCurrent?: () => boolean;
+        /** Aborted once the viewer left the page that asked. */
+        signal?: AbortSignal;
         remotePlay?: boolean;
         /** The cap of a same-item, same-quality swap, see the builder. */
         maxStreamingBitrate?: { value: number | undefined };
@@ -1494,6 +1505,7 @@ const NativePlayerProviderInner: React.FC<{
       if (!currentSettings) return false;
       const isCurrent = () =>
         aliveRef.current &&
+        !options.signal?.aborted &&
         options.isCurrent?.() !== false &&
         (!options.remotePlay || canPlayRemotely());
       if (!isCurrent()) return true;
@@ -1510,6 +1522,8 @@ const NativePlayerProviderInner: React.FC<{
       }
       syncBufferingReporter.reset();
       const token = supersedePlayRequest();
+      const preparation = preparationRef.current;
+      options.signal?.addEventListener("abort", () => preparation?.abort());
       // The session a swap is meant for: the caller's, or the one on screen
       // when it was asked for.
       const requestedOver = options.over ?? sessionRef.current;
@@ -1548,7 +1562,7 @@ const NativePlayerProviderInner: React.FC<{
           !!requestedOver &&
           !requestedOver.offline &&
           !requestedOver.cachedToEnd,
-        signal: preparationRef.current?.signal,
+        signal: preparation?.signal,
         outputPickerStrings: buildOutputPickerStrings(t),
       }).catch((error) => {
         logAndCaptureError("NativePlayer config build failed", error, {
@@ -1965,6 +1979,7 @@ const NativePlayerProviderInner: React.FC<{
       req: PlayRequest,
       options?: {
         isCurrent?: () => boolean;
+        signal?: AbortSignal;
         item?: BaseItemDto;
         staysInWindow?: boolean;
         remotePlay?: boolean;
@@ -1983,6 +1998,7 @@ const NativePlayerProviderInner: React.FC<{
         replace: sessionRef.current !== null,
         remotePlay: options?.remotePlay,
         isCurrent: options?.isCurrent,
+        signal: options?.signal,
         audioOverride: req.audioIndex !== undefined,
         opensPlayer: !options?.staysInWindow,
       });
@@ -3339,6 +3355,9 @@ const NativePlayerProviderInner: React.FC<{
         if (!session) return;
         nativePipRef.current = false;
         lastDismissalRef.current = { session, reason: payload.reason };
+        // The swap still being prepared goes with its player, but for another
+        // item after the end of the stream (continuesAfterStreamEnd).
+        if (payload.reason !== "playbackEnded") preparationRef.current?.abort();
         // Closing the player is not leaving the group: only Leave is.
         if (syncRef.current.enabled && payload.reason !== "programmatic")
           void syncRef.current.stopWatching().catch(() => {});
