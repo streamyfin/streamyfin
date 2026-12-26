@@ -9,6 +9,12 @@ package expo.modules.backgrounddownloader
  *   being reported and then taken back.
  */
 internal object QueueRules {
+  /**
+   * Tries a whole interval apart, so ten minutes, before the wait is a long one. A server that
+   * restarts is back by then; one that is down for the night is not worth a phone that stays awake.
+   */
+  private const val LONG_WAIT_TRIES = 10
+
   private enum class Rule { WAIT, COUNT, SPACE, RESTART, FAIL }
 
   /**
@@ -40,8 +46,12 @@ internal object QueueRules {
       // Its first failure is final, and would cost the bytes that it has.
       network == NetworkAccess.NONE && download.keptBytes > 0
     } else {
-      network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !download.allowMetered)
+      network == NetworkAccess.NONE || (network == NetworkAccess.METERED && !allowsMetered(download))
     }
+
+  /** Without the app's options, a download takes the network there is. */
+  fun allowsMetered(download: QueuedDownload): Boolean =
+    download.retry == null || download.allowMetered
 
   /** Whether it can get further without the app. */
   fun goesOnAlone(download: QueuedDownload): Boolean = download.access != null &&
@@ -50,6 +60,24 @@ internal object QueueRules {
   /** Whether the device must not sleep on it. A long wait is not worth the battery. */
   fun needsAwake(download: QueuedDownload): Boolean =
     download.state == QueueState.RUNNING || isShortWait(download)
+
+  /**
+   * Whether nothing moves until a server is back or the disk has room, and has not for a while.
+   * Not for a queue that only waits for its network: the system watches that by itself.
+   */
+  fun isLongWait(downloads: List<QueuedDownload>, network: NetworkAccess): Boolean {
+    val alone = downloads.filter(::goesOnAlone)
+    // The next ones cannot start then, see nextToStart().
+    val isHeld = alone.any(::holdsForSpace)
+    return alone.any(::hasWaitedLong) && alone.all {
+      when (it.state) {
+        QueueState.RUNNING -> false
+        QueueState.QUEUED -> isHeld || missesNetwork(it, network)
+        QueueState.WAITING_SERVER -> hasWaitedLong(it) || (isHeld && !isShortWait(it))
+        QueueState.WAITING_SPACE -> hasWaitedLong(it)
+      }
+    }
+  }
 
   fun started(download: QueuedDownload): QueuedDownload =
     download.copy(state = QueueState.RUNNING, retryAt = null, failsAt = null)
@@ -80,7 +108,8 @@ internal object QueueRules {
     val retry = download.retry ?: return null
     if (rule == Rule.SPACE) {
       val retryAt = if (spaceNeeded(download) == null) null else now + retry.intervalMs
-      return download.copy(state = QueueState.WAITING_SPACE, retryAt = retryAt)
+      // The looks at the disk, from here on: the tries on a server are over.
+      return download.copy(state = QueueState.WAITING_SPACE, tries = 1, retryAt = retryAt)
     }
     // Without the network it needs, a transfer cannot do anything but break.
     if (missesNetwork(download, network)) return download.copy(state = QueueState.QUEUED)
@@ -133,9 +162,9 @@ internal object QueueRules {
   fun afterSpaceCheck(download: QueuedDownload, freeBytes: Long, now: Long): QueuedDownload {
     val needed = spaceNeeded(download) ?: return download
     return if (freeBytes >= needed) {
-      download.copy(state = QueueState.QUEUED, retryAt = null)
+      download.copy(state = QueueState.QUEUED, tries = 0, retryAt = null)
     } else {
-      download.copy(retryAt = now + (download.retry?.intervalMs ?: 0))
+      download.copy(tries = download.tries + 1, retryAt = now + (download.retry?.intervalMs ?: 0))
     }
   }
 
@@ -194,6 +223,14 @@ internal object QueueRules {
 
   private fun holdsForSpace(download: QueuedDownload): Boolean =
     download.state == QueueState.WAITING_SPACE && download.retryAt != null
+
+  private fun hasWaitedLong(download: QueuedDownload): Boolean = when (download.state) {
+    QueueState.WAITING_SERVER -> !isShortWait(download) &&
+      download.tries > (download.retry?.delaysMs?.size ?: 0) + LONG_WAIT_TRIES
+    // No short waits there: a disk does not make room in seconds.
+    QueueState.WAITING_SPACE -> download.tries > LONG_WAIT_TRIES
+    else -> false
+  }
 
   private fun isShortWait(download: QueuedDownload): Boolean =
     download.state == QueueState.WAITING_SERVER &&

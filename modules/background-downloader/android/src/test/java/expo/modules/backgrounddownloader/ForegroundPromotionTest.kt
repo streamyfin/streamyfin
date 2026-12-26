@@ -65,9 +65,9 @@ class ForegroundPromotionTest {
     assertEquals(0, demotions)
   }
 
-  // Android 15+ refuses a repeat startForeground() for a dataSync service once the app is in
-  // the background. The first promotion still stands: the service keeps running, and leaves
-  // the foreground when the downloads end.
+  // The system can refuse a repeat startForeground() once the app is in the background. The first
+  // promotion still stands: the service keeps running, and leaves the foreground when the
+  // downloads end.
   @Test
   fun keepsAnEarlierPromotionWhenALaterStartIsRefused() {
     foreground.onStartCommand()

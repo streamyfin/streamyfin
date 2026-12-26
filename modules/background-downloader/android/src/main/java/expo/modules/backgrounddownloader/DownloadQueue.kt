@@ -43,6 +43,10 @@ internal data class QueueStatus(
   val goesOnAlone: Boolean = false,
   /** Whether the device must not sleep. */
   val needsAwake: Boolean = false,
+  /** Whether one of those downloads may use mobile data. Means nothing without any. */
+  val allowsMetered: Boolean = true,
+  /** Whether it is time to let the system say when to look again, see [QueueRules.isLongWait]. */
+  val isLongWait: Boolean = false,
   /** The download to show, the one that runs or else the first that will. */
   val shown: Shown? = null
 ) {
@@ -94,7 +98,7 @@ internal class DownloadQueue(
   private var network: NetworkAccess,
   private val newTransfer: (TransferRequest, (Long, Long) -> Unit) -> Transfer
 ) {
-  private enum class Stop { CANCELLED, PAUSED, NETWORK }
+  private enum class Stop { CANCELLED, PAUSED, INTERRUPTED }
 
   private class Running(val taskId: Int, val download: QueuedDownload) {
     lateinit var transfer: Transfer
@@ -245,8 +249,16 @@ internal class DownloadQueue(
       if (QueueRules.missesNetwork(it, access)) QueueRules.withoutNetwork(it, now) else it
     }
     val current = downloads.find { it.state == QueueState.RUNNING }
-    if (current != null && QueueRules.missesNetwork(current, access)) stopRunning(Stop.NETWORK)
+    if (current != null && QueueRules.missesNetwork(current, access)) stopRunning(Stop.INTERRUPTED)
     settle()
+  }
+
+  /**
+   * The system takes back the time it gave. What runs stops, to go on from there once [host] lets
+   * it. A transfer that was cancelled or paused is already on its way out, for its own reason.
+   */
+  fun interrupt() = synchronized(lock) {
+    if (downloads.any { it.state == QueueState.RUNNING }) stopRunning(Stop.INTERRUPTED)
   }
 
   // Everything below assumes the lock is held.
@@ -316,11 +328,15 @@ internal class DownloadQueue(
   }
 
   private fun status(): QueueStatus {
+    val alone = downloads.filter(QueueRules::goesOnAlone)
     val shown = downloads.find { it.state == QueueState.RUNNING }
-      ?: downloads.find(QueueRules::goesOnAlone)
+      ?: alone.firstOrNull()
     return QueueStatus(
-      goesOnAlone = downloads.any(QueueRules::goesOnAlone),
+      goesOnAlone = alone.isNotEmpty(),
       needsAwake = downloads.any(QueueRules::needsAwake),
+      allowsMetered = alone.isEmpty() || alone.any(QueueRules::allowsMetered),
+      // A transfer that still stops may have left the list, but not its file.
+      isLongWait = running == null && QueueRules.isLongWait(downloads, network),
       shown = shown?.let {
         val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
         QueueStatus.Shown(it.details, it.state, bytes ?: it.keptBytes, it.totalBytes)
@@ -369,7 +385,7 @@ internal class DownloadQueue(
     when (current.stop) {
       Stop.CANCELLED -> endCancelled(current, result)
       Stop.PAUSED -> endPaused(current, result)
-      Stop.NETWORK, null -> endInQueue(current, result)
+      Stop.INTERRUPTED, null -> endInQueue(current, result)
     }
     settle()
   }
@@ -398,7 +414,7 @@ internal class DownloadQueue(
       TransferResult.Completed -> complete(current)
       is TransferResult.Stopped -> interrupt(current, download, result.keptBytes)
       is TransferResult.Failed -> {
-        if (current.stop == Stop.NETWORK) return interrupt(current, download, result.keptBytes)
+        if (current.stop == Stop.INTERRUPTED) return interrupt(current, download, result.keptBytes)
         // Without the app's options, the first failure is final, but for bytes of an earlier
         // process that turn out to be worth nothing.
         val mayGoOn = download.retry != null || current.download.keptBytes > 0
