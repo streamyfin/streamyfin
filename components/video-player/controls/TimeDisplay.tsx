@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { formatTimeString } from "@/utils/time";
+import { useFinishTime } from "./hooks/useFinishTime";
 
 interface TimeDisplayProps {
   currentTime: number;
@@ -19,17 +20,7 @@ export const TimeDisplay: FC<TimeDisplayProps> = ({
 }) => {
   const { t } = useTranslation();
 
-  const getFinishTime = () => {
-    if (!Number.isFinite(remainingTime)) return "—";
-    const now = new Date();
-    // remainingTime is in ms
-    const finishTime = new Date(now.getTime() + remainingTime);
-    return finishTime.toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  };
+  const finishTime = useFinishTime(remainingTime);
 
   return (
     <View className='flex flex-row items-center justify-between mt-2'>
@@ -41,7 +32,7 @@ export const TimeDisplay: FC<TimeDisplayProps> = ({
           -{formatTimeString(remainingTime, "ms")}
         </Text>
         <Text className='text-[10px] text-neutral-500 opacity-70'>
-          {t("player.ends_at", { time: getFinishTime() })}
+          {t("player.ends_at", { time: finishTime })}
         </Text>
       </View>
     </View>
