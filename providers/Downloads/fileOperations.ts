@@ -7,7 +7,7 @@ import {
 import { storage } from "@/utils/mmkv";
 import { getAllDownloadedItems, getDownloadedItemById } from "./database";
 import { getPendingDownloads } from "./pendingDownloads";
-import { isFinished } from "./store/downloadedItem";
+import { isFinished, toDownloadedItem } from "./store/downloadedItem";
 import { listRecords } from "./store/store";
 import type { DownloadRecord } from "./store/types";
 import type { DownloadedItem } from "./types";
@@ -56,16 +56,21 @@ const ownerOf = ({ media, files }: DownloadRecord): FileOwner => ({
 });
 
 /**
- * Names in use by every download other than the one being cleaned up, which is left out by its
- * item id: `pending` when it is a pending record, `finished` when it is a finished download. One
- * still on its way is left out by the id of its `record`.
+ * Names in use by every download other than the one being cleaned up: `pending` is the item id of
+ * a pending record, `record` the id of one still on its way, `finished` the finished downloads
+ * that go together, left out by their version too, as the storage can have kept another version of
+ * the title.
  * Two downloads made by an older version can share files: it named them after the title, which is
  * the same for movies of one title and year or for episodes without a number.
  */
-function namesUsedByOthers(self: {
+function namesUsedByOthers({
+  pending: pendingId,
+  record: recordId,
+  finished = [],
+}: {
   pending?: string;
-  finished?: string | null;
   record?: string;
+  finished?: DownloadedItem[];
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -75,16 +80,20 @@ function namesUsedByOthers(self: {
     }
   };
   for (const download of getAllDownloadedItems()) {
-    if (self.finished && download.item.Id === self.finished) continue;
-    add(download);
+    const isGoing = finished.some(
+      ({ item, mediaSource }) =>
+        download.item.Id === item.Id &&
+        download.mediaSource?.Id === mediaSource?.Id,
+    );
+    if (!isGoing) add(download);
   }
   for (const record of listRecords()) {
-    if (!isFinished(record) && record.id !== self.record) add(ownerOf(record));
+    if (!isFinished(record) && record.id !== recordId) add(ownerOf(record));
   }
   // Once they are all in the store, what the previous version left is only its backup.
   if (!storage.getBoolean(DOWNLOAD_PENDING_CARRIED_KEY)) {
     for (const pending of getPendingDownloads()) {
-      if (pending.itemId !== self.pending) add(pending);
+      if (pending.itemId !== pendingId) add(pending);
     }
   }
   return used;
@@ -140,24 +149,37 @@ export function deleteVideoFile(filePath: string): void {
  * Includes: video, subtitles, trickplay images
  *
  * Files another download uses are left alone. The item itself may still be in the database, so
- * it is left out of that check by its id.
+ * it is left out of that check.
  */
 export function deleteAllAssociatedFiles(item: DownloadedItem): void {
-  try {
-    const names = ownedNames(item);
-    const usedElsewhere = namesUsedByOthers({ finished: item.item.Id });
+  deleteFilesOfVersions([item]);
+}
 
-    if (
-      item.videoFilePath &&
-      !(names.video && usedElsewhere.has(names.video))
-    ) {
-      deleteVideoFile(item.videoFilePath);
+/**
+ * The same for every version of a title at once: a file they share goes too, which each of them
+ * alone would leave to the other. A video that cannot be deleted does not stop the rest, and
+ * throws at the end. A subtitle or a trickplay folder is only logged: thrown, it would keep a
+ * title in the list without its video.
+ */
+export function deleteFilesOfVersions(versions: DownloadedItem[]): void {
+  const usedElsewhere = namesUsedByOthers({ finished: versions });
+  const failures: unknown[] = [];
+  for (const version of versions) {
+    try {
+      const names = ownedNames(version);
+      if (
+        version.videoFilePath &&
+        !(names.video && usedElsewhere.has(names.video))
+      ) {
+        deleteVideoFile(version.videoFilePath);
+      }
+      deleteSidecars(names, usedElsewhere);
+    } catch (error) {
+      console.error("[DELETE] Error deleting associated files:", error);
+      failures.push(error);
     }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Error deleting associated files:", error);
-    throw error;
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 /**
@@ -201,10 +223,11 @@ function deleteVideoAndPartials(name: string): void {
 export function deleteRecordFiles(record: DownloadRecord): void {
   try {
     const names = ownedNames(ownerOf(record));
+    const download = isFinished(record) ? toDownloadedItem(record) : undefined;
     const usedElsewhere = namesUsedByOthers({
       record: record.id,
       pending: record.itemId,
-      finished: isFinished(record) ? record.itemId : undefined,
+      finished: download && [download],
     });
     if (names.video && !usedElsewhere.has(names.video)) {
       deleteVideoAndPartials(names.video);

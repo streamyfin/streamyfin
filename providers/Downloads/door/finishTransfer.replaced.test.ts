@@ -1,5 +1,9 @@
 import { File } from "expo-file-system";
-import { LEGACY_DOWNLOADS_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+  LEGACY_DOWNLOADS_KEY,
+} from "@/constants/Downloads";
 import {
   type AskedDownload,
   putOnItsWay,
@@ -158,6 +162,42 @@ describe("a finished download that takes another one's place in the database", (
     expect(finish(copy("item-2", "item-2.source-2.mp4"))).toBe("done");
 
     expect(fakeFiles.deleted().sort()).toEqual(filesOf("show_s01e01").sort());
+  });
+
+  // A title that finishes is stored before the old one goes, so only then is there room.
+  it("finishes the carry-over with the room the old one leaves", () => {
+    const { item, mediaSource } = copy("item-1", "show_s01e01.mp4");
+    const old = {
+      item,
+      mediaSource,
+      videoFilePath: `${DOCUMENTS}/show_s01e01.mp4`,
+      videoFileName: "show_s01e01.mp4",
+    };
+    clearMmkv();
+    resetStoreCache();
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({ movies: { "item-1": old } }),
+    );
+    fakeFiles.add(...filesOf("show_s01e01"));
+    const write = storage.set;
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const isFull = fakeFiles.remaining().includes(old.videoFilePath);
+      const isCarryOver =
+        key.includes("item-1") ||
+        key === DOWNLOAD_VIDEO_CARRIED_KEY ||
+        key === DOWNLOAD_VIDEO_SETTLED_KEY;
+      if (isFull && isCarryOver) throw new Error("disk full");
+      write.call(storage, key, value);
+    });
+
+    expect(finish(copy("item-2", "item-2.source-2.mp4"))).toBe("done");
+
+    // Otherwise the next launch would list the old one again, without its file.
+    expect(storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)).toBe(true);
+    expect(getAllDownloadedItems().map((each) => each.item.Id)).toEqual([
+      "item-2",
+    ]);
   });
 
   it("keeps the files of an old one the storage refuses to remove", () => {
