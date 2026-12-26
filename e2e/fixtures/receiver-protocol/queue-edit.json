@@ -1,0 +1,243 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "GetQueue publishes the queue as it is",
+      "input": {
+        "queue": {
+          "index": 1,
+          "items": [{ "id": "a" }, { "id": "b" }],
+          "version": 9
+        },
+        "request": {
+          "command": "GetQueue",
+          "options": {}
+        }
+      },
+      "expected": [
+        {
+          "data": {
+            "index": 1,
+            "items": [{ "id": "a" }, { "id": "b" }],
+            "version": 9
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "insert next lands after the current item",
+      "input": {
+        "queue": {
+          "index": 1,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }],
+          "version": 3
+        },
+        "request": {
+          "command": "QueueInsertNext",
+          "options": {
+            "baseVersion": 3,
+            "items": [
+              {
+                "Id": "x",
+                "IsFolder": false,
+                "MediaType": "Audio",
+                "Name": "Track X",
+                "Type": "Audio"
+              },
+              {
+                "Id": "y",
+                "IsFolder": false,
+                "MediaType": "Audio",
+                "Name": "Track Y",
+                "Type": "Audio"
+              }
+            ]
+          }
+        }
+      },
+      "expected": [
+        {
+          "data": {
+            "index": 1,
+            "items": [
+              { "id": "a" },
+              { "id": "b" },
+              { "id": "x" },
+              { "id": "y" },
+              { "id": "c" }
+            ],
+            "version": 4
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "remove before the current item keeps it playing and shifts the index",
+      "input": {
+        "queue": {
+          "index": 2,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }, { "id": "d" }],
+          "version": 5
+        },
+        "request": {
+          "command": "QueueRemove",
+          "options": { "baseVersion": 5, "id": "a", "index": 0 }
+        }
+      },
+      "expected": [
+        {
+          "data": {
+            "index": 1,
+            "items": [{ "id": "b" }, { "id": "c" }, { "id": "d" }],
+            "version": 6
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "remove the current item is refused with range",
+      "input": {
+        "queue": {
+          "index": 2,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }, { "id": "d" }],
+          "version": 5
+        },
+        "request": {
+          "command": "QueueRemove",
+          "options": { "baseVersion": 5, "id": "c", "index": 2 }
+        }
+      },
+      "expected": [
+        {
+          "data": { "reason": "range", "version": 5 },
+          "type": "queueRejected"
+        },
+        {
+          "data": {
+            "index": 2,
+            "items": [
+              { "id": "a" },
+              { "id": "b" },
+              { "id": "c" },
+              { "id": "d" }
+            ],
+            "version": 5
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "the same item twice is removed at the index given",
+      "input": {
+        "queue": {
+          "index": 0,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "a" }],
+          "version": 1
+        },
+        "request": {
+          "command": "QueueRemove",
+          "options": { "baseVersion": 1, "id": "a", "index": 2 }
+        }
+      },
+      "expected": [
+        {
+          "data": {
+            "index": 0,
+            "items": [{ "id": "a" }, { "id": "b" }],
+            "version": 2
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "move keeps the current item current",
+      "input": {
+        "queue": {
+          "index": 1,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }, { "id": "d" }],
+          "version": 2
+        },
+        "request": {
+          "command": "QueueMove",
+          "options": { "baseVersion": 2, "from": 3, "id": "d", "to": 0 }
+        }
+      },
+      "expected": [
+        {
+          "data": {
+            "index": 2,
+            "items": [
+              { "id": "d" },
+              { "id": "a" },
+              { "id": "b" },
+              { "id": "c" }
+            ],
+            "version": 3
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "a stale baseVersion is refused and the queue is published again",
+      "input": {
+        "queue": {
+          "index": 0,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }],
+          "version": 7
+        },
+        "request": {
+          "command": "QueueRemove",
+          "options": { "baseVersion": 6, "id": "c", "index": 2 }
+        }
+      },
+      "expected": [
+        {
+          "data": { "reason": "stale", "version": 7 },
+          "type": "queueRejected"
+        },
+        {
+          "data": {
+            "index": 0,
+            "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }],
+            "version": 7
+          },
+          "type": "queue"
+        }
+      ]
+    },
+    {
+      "name": "the id that does not match the index is refused",
+      "input": {
+        "queue": {
+          "index": 0,
+          "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }],
+          "version": 4
+        },
+        "request": {
+          "command": "QueueMove",
+          "options": { "baseVersion": 4, "from": 2, "id": "b", "to": 1 }
+        }
+      },
+      "expected": [
+        {
+          "data": { "reason": "range", "version": 4 },
+          "type": "queueRejected"
+        },
+        {
+          "data": {
+            "index": 0,
+            "items": [{ "id": "a" }, { "id": "b" }, { "id": "c" }],
+            "version": 4
+          },
+          "type": "queue"
+        }
+      ]
+    }
+  ]
+}

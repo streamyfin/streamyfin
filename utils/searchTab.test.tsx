@@ -17,12 +17,6 @@ jest.mock("@/utils/atoms/settings", () => ({
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
-}));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each
 // trigger was given.

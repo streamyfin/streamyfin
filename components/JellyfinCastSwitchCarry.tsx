@@ -306,12 +306,15 @@ export function JellyfinCastSwitchCarry() {
           settled.target,
           isStale,
         );
-        // Only a remote player that could not open is the caller's to tell: logged, as a carry has no alert.
+        // A remote player that could not open is only logged. With the iPad's panel closed by hand none was to open: the
+        // film stopped on the TV left, and nothing else says why.
         if (result.status === "failed") {
           writeErrorLog(
             "Cast: the video a switch carries was not sent",
             result,
           );
+          if (result.noScreen)
+            Alert.alert(tRef.current("player.client_error"), result.message);
         }
       } finally {
         release();

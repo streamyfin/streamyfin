@@ -9,6 +9,7 @@ import {
   emitRemoteTarget,
 } from "@/test-utils/cast";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { measureInWindow } from "@/utils/cast/measureInWindow";
 import { logAndCaptureError } from "@/utils/log";
 import { OutputButton } from "./OutputButton";
@@ -91,6 +92,21 @@ test("hidden offline", async () => {
 test("hidden on a page that says it is offline", async () => {
   await render(<OutputButton offline />);
   expect(screen.queryByLabelText(LABEL)).toBeNull();
+});
+
+// The player's panel has its own, on the same screen.
+test("a header's hides beside the player's panel, a screen's own does not", async () => {
+  const store = getDefaultStore();
+  store.set(remotePanelUpAtom, true);
+  const { rerender } = await render(<OutputButton />);
+  expect(screen.queryByLabelText(LABEL)).toBeNull();
+
+  await rerender(<OutputButton variant='inline' />);
+  expect(screen.getByLabelText(LABEL)).toBeTruthy();
+
+  await rerender(<OutputButton />);
+  await act(async () => store.set(remotePanelUpAtom, false));
+  expect(screen.getByLabelText(LABEL)).toBeTruthy();
 });
 
 test("hidden on Catalyst", async () => {

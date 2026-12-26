@@ -20,12 +20,6 @@ jest.mock("@/utils/atoms/settings", () => ({
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
-}));
 
 // The tabs layout's real exports around a stand-in navigator: NativeTabs needs
 // the native tab bar, which Jest does not have.

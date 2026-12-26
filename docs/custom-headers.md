@@ -94,7 +94,7 @@ them.
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
-| Music streams and artwork | `itemToTrack` (TrackPlayer) |
+| Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
 | Seerr / Streamystats / Marlin | `getIntegrationHeaders(key, url)` |
 
 ## Rules worth knowing
@@ -136,6 +136,12 @@ them.
   URL while its external subtitles are on Jellyfin, those subtitles load
   without headers and fail. Fixing that needs a prefetch-to-local-file path for
   protected subtitle URLs.
+- **Android keeps them with the download queue**, so that it can go on without
+  the app. Address and headers are encrypted with an Android Keystore key that
+  never leaves the device, in a private file kept out of backups, and removed
+  when the download ends or is cancelled. If the phone cannot write that file
+  at that moment, a full disk for instance, they stay in it until the next
+  time it is written. A redirect to another host does not get them.
 - **Headers are not persisted with the iOS download queue.** The background
   downloader saves it to an App Group container, which is not encrypted;
   writing credentials there would undo the SecureStore protection. The queue

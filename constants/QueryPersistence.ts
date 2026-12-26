@@ -42,6 +42,9 @@ export const PERSISTED_QUERY_FAMILIES: readonly string[] = [
   // How many tracks of each playlist are downloaded: the badge that tells
   // which playlists play without a connection.
   "playlist-tracks-status",
+  // The color of the player's artwork: a download plays without the server its
+  // image is asked of.
+  "playerTint",
 ];
 
 /**
