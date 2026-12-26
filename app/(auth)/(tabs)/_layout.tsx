@@ -1,12 +1,6 @@
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
@@ -16,6 +10,7 @@ import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { useLeaveGoneTVTab } from "@/hooks/useLeaveGoneTVTab";
 import { NativeTabContentContext } from "@/hooks/useSafeAreaInsets";
 import {
   isAtTabRoot,
@@ -25,7 +20,7 @@ import {
 } from "@/hooks/useTVBackHandler";
 import { useWatchlistsShown } from "@/hooks/useWatchlistsShown";
 import { eventBus } from "@/utils/eventBus";
-import { isTVTabGone, type TVTabGroup, tvTabGroups } from "@/utils/tvTabs";
+import { type TVTabGroup, tvTabGroups } from "@/utils/tvTabs";
 
 // Music components are not available on tvOS (TrackPlayer not supported)
 const MiniPlayerBar = Platform.isTV
@@ -97,13 +92,6 @@ function TVTabLayout() {
   }, [router]);
   useTVTabRootBackHandler(navigateHome, atTabRoot, currentTab);
 
-  // A settings refresh can take Watchlists out of the bar while it is open;
-  // tvOS's native tabs handle that themselves, this JS bar does not.
-  const tabGone = isTVTabGone(currentTab, watchlists);
-  useEffect(() => {
-    if (tabGone) navigateHome();
-  }, [tabGone, navigateHome]);
-
   return (
     <View style={{ flex: 1 }}>
       <SystemBars hidden={false} style='light' />
@@ -129,6 +117,12 @@ function TVTabLayout() {
 // and the layout above it does not re-render with them.
 function TVHomeBackHandler() {
   useTVHomeBackHandler();
+  return null;
+}
+
+// Reads the segments too, and is a component of its own for the same reason.
+function LeaveGoneTVTab() {
+  useLeaveGoneTVTab();
   return null;
 }
 
@@ -249,6 +243,7 @@ export default function TabLayout() {
   return (
     <TabsIndexGate>
       <TVHomeBackHandler />
+      <LeaveGoneTVTab />
       {isAndroidTV ? (
         <TVTabLayout />
       ) : (
