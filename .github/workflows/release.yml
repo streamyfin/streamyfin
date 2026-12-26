@@ -82,10 +82,10 @@ jobs:
             uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
             with:
               # renovate: datasource=npm depName=bun
-              bun-version: "1.5.0"
+              bun-version: "1.4.5"
 
           - name: 🏗️ Setup EAS
-            uses: expo/expo-github-action@fff17c9d151baaa36bea7a3c408ba2345fd38b7e # main
+            uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # main
             with:
               eas-version: latest
               token: ${{ secrets.EXPO_TOKEN }}
