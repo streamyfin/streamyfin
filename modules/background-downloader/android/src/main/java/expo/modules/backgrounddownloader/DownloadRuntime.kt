@@ -79,6 +79,12 @@ internal class DownloadRuntime private constructor(private val context: Context)
   /** For a request of the app: the system may let the service start again. */
   fun allow() = keeper.allow()
 
+  /** The app is loaded, maybe by a background task: that alone does not put it in front. */
+  fun load() {
+    keeper.allow()
+    threads.execute { queue.advance() }
+  }
+
   /** The app is in front. The keeper hears of it here, so in the same order as of [leave]. */
   fun resume() {
     keeper.onAppOpened()

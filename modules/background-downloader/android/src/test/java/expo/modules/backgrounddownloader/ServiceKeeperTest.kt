@@ -362,6 +362,15 @@ class ServiceKeeperTest {
   }
 
   @Test
+  fun `a request of the app is not enough to hold on to the job in a long wait`() {
+    val job = startedJob(BUSY)
+    jobKeeper.allow()
+
+    assertFalse(jobKeeper.onQueue(LONG_WAIT))
+    assertEquals(1, job.handBacks)
+  }
+
+  @Test
   fun `the job that the system starts again has its try, then is given back as well`() {
     jobKeeper.onQueue(BUSY)
     startedJob(LONG_WAIT)
