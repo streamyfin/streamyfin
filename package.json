@@ -124,7 +124,7 @@
     "@expo/repack-app": "0.10.4",
     "@react-native-tvos/config-tv": "0.1.7",
     "@react-native/jest-preset": "0.88.1",
-    "@testing-library/react-native": "14.1.0",
+    "@testing-library/react-native": "14.1.1",
     "@types/bun": "1.4.5",
     "@types/jest": "30.0.0",
     "@types/lodash": "4.17.28",
