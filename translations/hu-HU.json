@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Beállítások",
       "disabled_by_admin": "Letiltva a rendszergazda által",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "A módosításhoz kapcsold be ezt a beállítást: „Következő epizód automatikus lejátszása”.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "A módosításhoz kapcsold be ezt a beállítást: „Nyomva tartás a sebesség módosításához”.",
         "subtitles_on_mute_off": "A módosításhoz kapcsold be ezt a beállítást: „Feliratok bekapcsolása némításkor”.",
         "subtitle_background_off": "A módosításhoz kapcsold be ezt a beállítást: „Felirat háttere”.",
         "lookahead_off": "A módosításhoz kapcsold be ezt a beállítást: „Előretöltés bekapcsolása”.",
         "no_streamystats_url": "A módosításhoz add meg a Streamystats-szervered URL-jét.",
         "hero_carousel_off": "A módosításhoz kapcsold be ezt a beállítást: „Kiemelt körhinta”.",
-        "needs_tvos_26": "tvOS 26 szükséges hozzá. A használatához frissítsd az Apple TV-t."
+        "needs_tvos_26": "tvOS 26 szükséges hozzá. A használatához frissítsd az Apple TV-t.",
+        "needs_native_player": "Csak a natív lejátszóval működik."
+      },
+      "tv": {
+        "all_languages": "Összes nyelv",
+        "hint_choose": "Nyomd meg a választáshoz.",
+        "hint_keyboard": "Nyomd meg a billentyűzet megnyitásához.",
+        "hint_number": "A bal és a jobb gomb módosítja az értéket. Nyomd meg a listához.",
+        "hint_turn_off": "Nyomd meg a kikapcsoláshoz.",
+        "hint_turn_on": "Nyomd meg a bekapcsoláshoz.",
+        "phone_keyboard_android": "A telefonodon lévő Google TV alkalmazás használható billentyűzetként.",
+        "phone_keyboard_apple": "Az Apple TV közelében lévő iPhone használható billentyűzetként.",
+        "waiting": "Várakozás a szervered válaszára."
       },
       "units": {
         "seconds": "{{value}} mp",
@@ -169,10 +183,8 @@
         "title": "Felhasználóváltás",
         "account": "Fiók",
         "switch_user": "Felhasználóváltás ezen a kiszolgálón",
+        "no_other_account": "Ezen a tévén nincs másik mentett fiók ehhez a szerverhez.",
         "current": "jelenlegi"
-      },
-      "categories": {
-        "title": "Kategóriák"
       },
       "remote_quality": {
         "title": "Távoli lejátszás minősége",
@@ -258,6 +270,10 @@
         "user": "Felhasználó",
         "server": "Szerver",
         "token": "Token",
+        "token_hidden": "Rejtett",
+        "copy_token": "Token másolása",
+        "token_copied": "Token másolva",
+        "token_copy_failed": "A tokent nem sikerült másolni",
         "app_version": "Alkalmazásverzió"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Mindkét lehetőség ugyanazt az MPV motort használja, csak a lejátszó kezelőelemei változnak. A natív lejátszó az iOS rendszerkezelőit használja, és azonnal megnyílik. Válts vissza, ha lejátszási gondba ütközöl.",
         "exoplayer_note": "Az ExoPlayer nem támogatja a fejlett ASS/SSA feliratformázást vagy a vízszintes felirat-igazítást. Ha ezekre szükséged van, válts az MPV-re.",
         "mpv_note": "Az MPV TV-n jelenleg nem továbbítja a HDR metaadatokat a kijelzőnek, ezért a HDR10/HDR10+ tartalom SDR-re van konvertálva. Válts az ExoPlayerre a HDR-kimenethez.",
+        "native_apple_tv": "Natív lejátszó",
         "native_tv": "Natív lejátszó (kísérleti)",
         "native_tv_note": "Az új, teljesen natív Apple TV-lejátszó használata. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
         "native_android_tv_note": "Az új, teljesen natív Android TV-lejátszó használata ugyanazzal a fent kiválasztott MPV vagy ExoPlayer motorral. Kapcsold ki, hogy visszatérj a korábbi lejátszóra, ha lejátszási gondba ütközöl.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gesztusvezérlés",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Vízszintes Húzás Ugráshoz",
         "horizontal_swipe_skip_description": "Ha a vezérlők el vannak rejtve, húzd balra vagy jobbra az ugráshoz.",
         "left_side_brightness": "Fényerő a Bal Oldalon",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Alapértelmezett hangsáv lejátszása",
         "set_audio_track": "Hangsáv Beállítása az Előző Elemből",
         "audio_language": "Hangsáv Nyelve",
-        "none": "Nincs",
         "original_language": "Eredeti nyelv",
-        "language": "Nyelv",
         "transcode_mode": {
           "title": "Hang átkódolása",
           "description": "Meghatározza, hogyan kezelje a térhatású hangot (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Piros"
         },
-        "none": "Nincs",
-        "language": "Nyelv",
         "modes": {
           "Default": "Alapértelmezett",
           "Smart": "Intelligens",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Egyéb",
         "video_orientation": "Videó Tájolás",
-        "orientation": "Tájolás",
         "orientations": {
           "DEFAULT": "Eszköz tájolásának követése",
           "ALL": "Összes",
@@ -445,8 +458,6 @@
           "long": "Hosszú",
           "veryLong": "Nagyon hosszú"
         },
-        "segment_skip_settings": "Szakaszok átugrása",
-        "segment_skip_settings_description": "Az átugrás beállítása a főcímeknél, a stáblistáknál és más szakaszoknál",
         "skip_intro": "Főcím átugrása",
         "skip_intro_description": "Mi történjen, ha a lejátszó főcímet észlel",
         "skip_outro": "Stáblista átugrása",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Kattints a Részletekért",
         "level": "Szint",
         "no_logs_available": "Nincsenek Naplók",
-        "delete_all_logs": "Összes Napló Törlése",
         "copy": "Másolás",
         "copied": "Vágólapra másolva"
       },
@@ -702,6 +712,50 @@
           "help": "Minden értesítéstípushoz, az Android beállításaiban"
         },
         "account_footer": "Ezek a beállítások a fiókodhoz tartoznak, minden eszközön."
+      },
+      "search": {
+        "clear": "Keresés törlése",
+        "open_page": "{{page}} megnyitása",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} találat",
+        "results_one": "{{count}} találat",
+        "results_other": "{{count}} találat",
+        "words": {
+          "auto_play": "autoplay, automatikus lejátszás, sorozatmaraton, binge",
+          "orientation": "forgatás, elforgatás, fekvő, álló",
+          "hold_to_speed": "hosszú nyomás, gyorstekerés, gyorsítás",
+          "haptics": "rezgés, vibráció, rezeg",
+          "safe_area": "notch, kivágás, bevágás",
+          "bitrate": "bitráta, bitrate, sávszélesség, felbontás",
+          "remote_quality": "Chromecast, cast, átküldés",
+          "language": "fordítás, nyelvek, régió",
+          "seerr": "Jellyseerr, Overseerr, kérések, igénylések",
+          "crash_reports": "telemetria, adatvédelem, statisztika, elemzés",
+          "log_out": "kilépés, leválasztás",
+          "local_network": "wifi, otthoni hálózat, SSID",
+          "pair_tv": "televízió, tévé, TV, bejelentkezés, csatlakozás"
+        }
+      },
+      "reset": {
+        "page": "Az oldal beállításainak visszaállítása",
+        "page_confirm_title": "Visszaállítod ezt az oldalt?",
+        "erases_seerr_address": "A Seerr-címed törlődik.",
+        "erases_seerr_key": "A Seerr API-kulcsod törlődik.",
+        "erases_streamystats_address": "A Streamystats-címed törlődik.",
+        "erases_marlin_address": "A Marlin-címed törlődik.",
+        "erases_opensubtitles_key": "Az OpenSubtitles API-kulcsod törlődik.",
+        "seerr_sign_in_again": "Lehet, hogy újra be kell jelentkezned a Seerrbe.",
+        "all": "Összes beállítás visszaállítása",
+        "all_description": "Az adminisztrátor által kezelt beállítások nem változnak.",
+        "all_confirm_title": "Visszaállítod az összes beállítást?",
+        "all_confirm_changes": "Minden beállítás visszaáll a szervered alapértékére, vagy az alkalmazáséra, ha a szerver nem ad meg ilyet.",
+        "all_confirm_integrations": "A Seerr, a Streamystats, a Marlin és az OpenSubtitles címei és kulcsai törlődnek, ha a szerver nem adja meg őket, és lehet, hogy újra be kell jelentkezned a Seerrbe.",
+        "all_confirm_integrations_tv": "A Seerr, a Streamystats, a Marlin és az OpenSubtitles címei és kulcsai törlődnek, ha a szerver nem adja meg őket. A tévé beállításaiból egyelőre nem lehet bejelentkezni a Seerrbe.",
+        "all_confirm_kept": "Az adminisztrátor által kezelt beállítások, az összeomlási jelentések, a fiókok, a szerverek, az egyéni fejlécek, a helyi hálózat és a letöltések nem változnak.",
+        "all_done": "Beállítások visszaállítva",
+        "nothing_changed": "Ezen az oldalon semmi sem módosult.",
+        "profile_left": "A Jellyfin-profilod hang- és feliratbeállításai nem álltak vissza, mert a szerver nem válaszolt vagy elutasította őket. Próbáld újra később.",
+        "changed": "Eltér az alapértéktől"
       },
       "sections": {
         "video_audio": "Videó és hang",
@@ -1155,7 +1209,45 @@
       "download_movie": "Film Letöltése",
       "download_x_item": "{{item_count}} Elem Letöltése",
       "download_unwatched_only": "Csak Nem Megtekintett",
-      "download_button": "Letöltés"
+      "download_button": "Letöltés",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Megjelölés megtekintettként",
     "mark_unplayed": "Megjelölés meg nem tekintettként",
@@ -1659,7 +1751,6 @@
     "open_settings": "Beállítások megnyitása"
   },
   "pairing": {
-    "pair_with_phone": "Párosítás telefonnal",
     "pair_with_phone_title": "Bejelentkezés a tévén",
     "scan_quick_connect": "Szkenneld be a QR-kódot a Streamyfin alkalmazással vagy a telefonod kamerájával.",
     "code_expired": "Ez a kód lejárt.",

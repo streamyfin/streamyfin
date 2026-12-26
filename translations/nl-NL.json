@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Instellingen",
       "disabled_by_admin": "Uitgeschakeld door beheerder",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Schakel \"Volgende aflevering automatisch afspelen\" in om dit te wijzigen.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Schakel \"Ingedrukt houden om de snelheid te wijzigen\" in om dit te wijzigen.",
         "subtitles_on_mute_off": "Schakel \"Ondertitels inschakelen bij gedempt geluid\" in om dit te wijzigen.",
         "subtitle_background_off": "Schakel \"Ondertitelachtergrond\" in om dit te wijzigen.",
         "lookahead_off": "Schakel \"Vooraf cachen inschakelen\" in om dit te wijzigen.",
         "no_streamystats_url": "Vul de URL van je Streamystats-server in om dit te wijzigen.",
         "hero_carousel_off": "Schakel \"Uitgelichte carrousel\" in om dit te wijzigen.",
-        "needs_tvos_26": "Vereist tvOS 26. Werk je Apple TV bij om dit te gebruiken."
+        "needs_tvos_26": "Vereist tvOS 26. Werk je Apple TV bij om dit te gebruiken.",
+        "needs_native_player": "Werkt alleen met de native speler."
+      },
+      "tv": {
+        "all_languages": "Alle talen",
+        "hint_choose": "Druk om te kiezen.",
+        "hint_keyboard": "Druk om het toetsenbord te openen.",
+        "hint_number": "Links en rechts wijzigen de waarde. Druk voor de lijst.",
+        "hint_turn_off": "Druk om uit te schakelen.",
+        "hint_turn_on": "Druk om in te schakelen.",
+        "phone_keyboard_android": "De Google TV-app op je telefoon kan als toetsenbord dienen.",
+        "phone_keyboard_apple": "Een iPhone in de buurt van je Apple TV kan als toetsenbord dienen.",
+        "waiting": "Wachten op het antwoord van je server."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Wissel van gebruiker",
         "account": "Account",
         "switch_user": "Wissel van gebruiker op deze server",
+        "no_other_account": "Er is op deze tv geen ander account opgeslagen voor deze server.",
         "current": "huidige"
-      },
-      "categories": {
-        "title": "Categorieën"
       },
       "remote_quality": {
         "title": "Kwaliteit voor afspelen op afstand",
@@ -258,6 +270,10 @@
         "user": "Gebruiker",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Verborgen",
+        "copy_token": "Token kopiëren",
+        "token_copied": "Token gekopieerd",
+        "token_copy_failed": "Het token kon niet worden gekopieerd",
         "app_version": "App Versie"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Beide opties gebruiken dezelfde MPV-engine, alleen de bediening van de speler verandert. De native speler gebruikt de systeembediening van iOS en opent direct. Schakel terug als je afspeelproblemen hebt.",
         "exoplayer_note": "ExoPlayer ondersteunt geen geavanceerde ASS/SSA-ondertitelopmaak of horizontale ondertitelsuitlijning. Schakel over naar MPV als je dit nodig hebt.",
         "mpv_note": "MPV geeft op tv momenteel geen HDR-metadata door aan het scherm, waardoor HDR10/HDR10+-inhoud wordt omgezet naar SDR. Schakel over naar ExoPlayer voor HDR-uitvoer.",
+        "native_apple_tv": "Native speler",
         "native_tv": "Native speler (experimenteel)",
         "native_tv_note": "Gebruik de nieuwe volledig native Apple TV-speler. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
         "native_android_tv_note": "Gebruik de nieuwe volledig native Android TV-speler met dezelfde MPV- of ExoPlayer-engine die je hierboven hebt gekozen. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gebaar Bediening",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Horizontale Swipe om over te slaan",
         "horizontal_swipe_skip_description": "Veeg naar links/rechts wanneer de knoppen verborgen zijn om over te slaan",
         "left_side_brightness": "Linker Zijkant Helderheidscontrole",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Standaardaudiospoor afspelen",
         "set_audio_track": "Gebruik Audio Track Van Vorig Item",
         "audio_language": "Audio taal",
-        "none": "Geen",
         "original_language": "Oorspronkelijke taal",
-        "language": "Taal",
         "transcode_mode": {
           "title": "Audio-transcodering",
           "description": "Bepaalt hoe surround audio (7.1, TrueHD, DTS-HD) wordt behandeld",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Rood"
         },
-        "none": "Geen",
-        "language": "Taal",
         "modes": {
           "Default": "Standaard",
           "Smart": "Slim",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Andere",
         "video_orientation": "Video oriëntatie",
-        "orientation": "Oriëntatie",
         "orientations": {
           "DEFAULT": "Apparaatoriëntatie volgen",
           "ALL": "Alle",
@@ -445,8 +458,6 @@
           "long": "Lang",
           "veryLong": "Heel lang"
         },
-        "segment_skip_settings": "Segmenten overslaan",
-        "segment_skip_settings_description": "Stel in hoe intro's, outro's en andere segmenten worden overgeslagen",
         "skip_intro": "Intro overslaan",
         "skip_intro_description": "Actie wanneer de intro wordt gedetecteerd",
         "skip_outro": "Aftiteling overslaan",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Klik voor meer info",
         "level": "Niveau",
         "no_logs_available": "Geen logs beschikbaar",
-        "delete_all_logs": "Alle logs verwijderen",
         "copy": "Kopiëren",
         "copied": "Gekopieerd naar klembord"
       },
@@ -702,6 +712,50 @@
           "help": "Per soort melding, in de instellingen van Android"
         },
         "account_footer": "Deze keuzes gelden voor je account op al je apparaten."
+      },
+      "search": {
+        "clear": "Zoekopdracht wissen",
+        "open_page": "{{page}} openen",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} resultaten",
+        "results_one": "{{count}} resultaat",
+        "results_other": "{{count}} resultaten",
+        "words": {
+          "auto_play": "autoplay, bingen, doorkijken",
+          "orientation": "draaien, rotatie, liggend, staand",
+          "hold_to_speed": "lang indrukken, vooruitspoelen, versnellen",
+          "haptics": "trillen, trilling, vibratie",
+          "safe_area": "notch, inkeping, uitsparing",
+          "bitrate": "bitrate, bandbreedte, resolutie",
+          "remote_quality": "Chromecast, cast, casten",
+          "language": "vertaling, talen, regio",
+          "seerr": "Jellyseerr, Overseerr, verzoeken, aanvragen",
+          "crash_reports": "telemetrie, privacy, statistieken, analyse",
+          "log_out": "uitloggen, verbinding verbreken",
+          "local_network": "wifi, thuisnetwerk, SSID",
+          "pair_tv": "televisie, aanmelden, inloggen, verbinden"
+        }
+      },
+      "reset": {
+        "page": "Instellingen op deze pagina herstellen",
+        "page_confirm_title": "Deze pagina herstellen?",
+        "erases_seerr_address": "Je Seerr-adres wordt gewist.",
+        "erases_seerr_key": "Je Seerr-API-sleutel wordt gewist.",
+        "erases_streamystats_address": "Je Streamystats-adres wordt gewist.",
+        "erases_marlin_address": "Je Marlin-adres wordt gewist.",
+        "erases_opensubtitles_key": "Je OpenSubtitles-API-sleutel wordt gewist.",
+        "seerr_sign_in_again": "Mogelijk moet je je opnieuw aanmelden bij Seerr.",
+        "all": "Alle instellingen herstellen",
+        "all_description": "Instellingen die je beheerder beheert, blijven ongewijzigd.",
+        "all_confirm_title": "Alle instellingen herstellen?",
+        "all_confirm_changes": "Elke instelling gaat terug naar de standaardwaarde van je server, of naar die van de app als de server er geen opgeeft.",
+        "all_confirm_integrations": "De adressen en sleutels van Seerr, Streamystats, Marlin en OpenSubtitles worden gewist als de server er geen opgeeft, en mogelijk moet je je opnieuw aanmelden bij Seerr.",
+        "all_confirm_integrations_tv": "De adressen en sleutels van Seerr, Streamystats, Marlin en OpenSubtitles worden gewist als de server er geen opgeeft. Aanmelden bij Seerr kan nog niet via de instellingen op de tv.",
+        "all_confirm_kept": "Instellingen die je beheerder beheert, crashrapporten, accounts, servers, aangepaste headers, het lokale netwerk en downloads blijven ongewijzigd.",
+        "all_done": "Instellingen hersteld",
+        "nothing_changed": "Er is niets gewijzigd op deze pagina.",
+        "profile_left": "De audio- en ondertitelinstellingen van je Jellyfin-profiel zijn niet hersteld, omdat de server niet antwoordde of ze weigerde. Probeer het later opnieuw.",
+        "changed": "Wijkt af van de standaardwaarde"
       },
       "sections": {
         "video_audio": "Video en audio",
@@ -1155,7 +1209,45 @@
       "download_movie": "Download Film",
       "download_x_item": "{{item_count}} items downloaden",
       "download_unwatched_only": "Alleen niet bekeken",
-      "download_button": "Downloaden"
+      "download_button": "Downloaden",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Markeer als bekeken",
     "mark_unplayed": "Markeer als niet bekeken",
@@ -1659,7 +1751,6 @@
     "open_settings": "Instellingen openen"
   },
   "pairing": {
-    "pair_with_phone": "Koppelen met telefoon",
     "pair_with_phone_title": "Inloggen op tv",
     "scan_quick_connect": "Scan de QR-code met de Streamyfin-app of de camera van je telefoon.",
     "code_expired": "Deze code is verlopen.",

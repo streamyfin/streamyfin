@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "설정",
       "disabled_by_admin": "관리자에 의해 비활성화됨",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "\"다음 에피소드 자동 재생\" 설정을 켜야 변경할 수 있습니다.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "\"길게 눌러 재생 속도 변경\" 설정을 켜야 변경할 수 있습니다.",
         "subtitles_on_mute_off": "\"음소거하면 자막 자동 켜기\" 설정을 켜야 변경할 수 있습니다.",
         "subtitle_background_off": "\"자막 배경\" 설정을 켜야 변경할 수 있습니다.",
         "lookahead_off": "\"다음 곡 미리 캐싱 활성화\" 설정을 켜야 변경할 수 있습니다.",
         "no_streamystats_url": "Streamystats 서버 URL을 입력해야 변경할 수 있습니다.",
         "hero_carousel_off": "\"메인 캐러셀\" 설정을 켜야 변경할 수 있습니다.",
-        "needs_tvos_26": "tvOS 26이 필요합니다. 사용하려면 Apple TV를 업데이트하세요."
+        "needs_tvos_26": "tvOS 26이 필요합니다. 사용하려면 Apple TV를 업데이트하세요.",
+        "needs_native_player": "기기 기본 플레이어에서만 작동합니다."
+      },
+      "tv": {
+        "all_languages": "모든 언어",
+        "hint_choose": "누르면 선택할 수 있습니다.",
+        "hint_keyboard": "누르면 키보드가 열립니다.",
+        "hint_number": "왼쪽과 오른쪽으로 값을 변경합니다. 누르면 목록이 열립니다.",
+        "hint_turn_off": "누르면 꺼집니다.",
+        "hint_turn_on": "누르면 켜집니다.",
+        "phone_keyboard_android": "휴대폰의 Google TV 앱을 키보드로 사용할 수 있습니다.",
+        "phone_keyboard_apple": "Apple TV 근처에 있는 iPhone을 키보드로 사용할 수 있습니다.",
+        "waiting": "서버의 응답을 기다리는 중입니다."
       },
       "units": {
         "seconds": "{{value}}초",
@@ -169,10 +183,8 @@
         "title": "사용자 전환",
         "account": "계정",
         "switch_user": "이 서버에서 사용자 전환",
+        "no_other_account": "이 TV에 저장된 이 서버의 다른 계정이 없습니다.",
         "current": "현재"
-      },
-      "categories": {
-        "title": "카테고리"
       },
       "remote_quality": {
         "title": "원격 재생 화질",
@@ -258,6 +270,10 @@
         "user": "사용자",
         "server": "서버",
         "token": "토큰",
+        "token_hidden": "숨김",
+        "copy_token": "토큰 복사",
+        "token_copied": "토큰이 복사되었습니다",
+        "token_copy_failed": "토큰을 복사할 수 없습니다",
         "app_version": "앱 버전"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "두 옵션 모두 동일한 MPV 엔진을 사용하며, 플레이어 조작 방식만 변경됩니다. 네이티브 플레이어는 iOS 시스템 컨트롤을 사용하며 즉시 실행됩니다. 재생 문제가 발생하면 클래식으로 다시 전환하세요.",
         "exoplayer_note": "ExoPlayer는 고급 ASS/SSA 자막 스타일과 자막의 가로 정렬을 지원하지 않습니다. 해당 기능이 필요하면 MPV로 전환하세요.",
         "mpv_note": "TV에서 MPV는 현재 HDR 메타데이터를 디스플레이로 전달하지 않으므로 HDR10/HDR10+ 콘텐츠가 SDR로 톤 매핑됩니다. HDR로 출력하려면 ExoPlayer로 전환하세요.",
+        "native_apple_tv": "기기 기본 플레이어",
         "native_tv": "기기 기본 플레이어 (실험적)",
         "native_tv_note": "새로운 Apple TV 전용 플레이어를 사용합니다. 재생 문제가 발생하면 이 기능을 끄고 기존 플레이어를 사용하세요.",
         "native_android_tv_note": "위에서 선택한 MPV 또는 ExoPlayer 엔진을 그대로 사용하는 새로운 Android TV 전용 플레이어를 사용합니다. 재생 문제가 발생하면 이 기능을 끄고 기존 플레이어를 사용하세요.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "제스처 컨트롤",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "좌/우로 스와이프하여 건너뛰기",
         "horizontal_swipe_skip_description": "컨트롤이 숨겨진 상태에서 좌/우로 스와이프하여 건너뛰기",
         "left_side_brightness": "왼쪽 영역 밝기 조정 컨트롤",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "기본 오디오 트랙 재생",
         "set_audio_track": "이전 영상의 음성 언어 유지",
         "audio_language": "오디오 언어",
-        "none": "없음",
         "original_language": "원어",
-        "language": "언어",
         "transcode_mode": {
           "title": "오디오 트랜스코딩",
           "description": "서라운드 오디오(7.1, TrueHD, DTS-HD)를 어떻게 처리할지 설정합니다",
@@ -387,8 +404,6 @@
           "magenta": "자홍색",
           "red": "빨간색"
         },
-        "none": "없음",
-        "language": "언어",
         "modes": {
           "Default": "기본",
           "Smart": "스마트",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "기타",
         "video_orientation": "영상 방향",
-        "orientation": "화면 방향",
         "orientations": {
           "DEFAULT": "기기 설정 따르기",
           "ALL": "모두",
@@ -445,8 +458,6 @@
           "long": "길게",
           "veryLong": "아주 길게"
         },
-        "segment_skip_settings": "구간 건너뛰기 설정",
-        "segment_skip_settings_description": "오프닝, 엔딩 등 영상의 특정 구간을 건너뛰는 방식을 설정합니다",
         "skip_intro": "오프닝 건너뛰기",
         "skip_intro_description": "오프닝 구간이 감지되었을 때 어떻게 할지 설정합니다",
         "skip_outro": "엔딩 건너뛰기",
@@ -583,7 +594,6 @@
         "click_for_more_info": "자세한 정보를 보려면 클릭",
         "level": "로그 수준",
         "no_logs_available": "사용 가능한 로그가 없습니다",
-        "delete_all_logs": "모든 로그 삭제",
         "copy": "복사",
         "copied": "클립보드에 복사되었습니다"
       },
@@ -702,6 +712,50 @@
           "help": "알림 종류별로 Android 설정에서 변경"
         },
         "account_footer": "이 설정은 모든 기기에서 계정에 적용됩니다."
+      },
+      "search": {
+        "clear": "검색어 지우기",
+        "open_page": "{{page}} 열기",
+        "place": "{{page}} › {{group}}",
+        "results": "결과 {{count}}개",
+        "results_one": "결과 {{count}}개",
+        "results_other": "결과 {{count}}개",
+        "words": {
+          "auto_play": "자동재생, 오토플레이, autoplay, 연속 재생, 몰아보기, 정주행",
+          "orientation": "회전, 화면 회전, 가로, 세로",
+          "hold_to_speed": "길게 누르기, 빨리 감기, 배속",
+          "haptics": "진동, 떨림",
+          "safe_area": "노치, 펀치홀, 컷아웃",
+          "bitrate": "비트레이트, 비트 전송률, bitrate, 대역폭, 해상도",
+          "remote_quality": "Chromecast, cast, 크롬캐스트, 캐스트, 전송",
+          "language": "번역, 지역, 로케일",
+          "seerr": "Jellyseerr, Overseerr, 요청",
+          "crash_reports": "원격 분석, 개인정보, 프라이버시, 분석, 통계",
+          "log_out": "사인아웃, 연결 해제",
+          "local_network": "wifi, 와이파이, 홈 네트워크, 무선, SSID",
+          "pair_tv": "텔레비전, 티비, 로그인, 연결"
+        }
+      },
+      "reset": {
+        "page": "이 페이지의 설정 초기화",
+        "page_confirm_title": "이 페이지를 초기화할까요?",
+        "erases_seerr_address": "Seerr 주소가 삭제됩니다.",
+        "erases_seerr_key": "Seerr API 키가 삭제됩니다.",
+        "erases_streamystats_address": "Streamystats 주소가 삭제됩니다.",
+        "erases_marlin_address": "Marlin 주소가 삭제됩니다.",
+        "erases_opensubtitles_key": "OpenSubtitles API 키가 삭제됩니다.",
+        "seerr_sign_in_again": "Seerr에 다시 로그인해야 할 수 있습니다.",
+        "all": "모든 설정 초기화",
+        "all_description": "관리자가 관리하는 설정은 그대로 유지됩니다.",
+        "all_confirm_title": "모든 설정을 초기화할까요?",
+        "all_confirm_changes": "모든 설정이 서버의 기본값으로 돌아갑니다. 서버에 지정된 값이 없으면 앱의 기본값으로 돌아갑니다.",
+        "all_confirm_integrations": "Seerr, Streamystats, Marlin, OpenSubtitles의 주소와 키는 서버에 지정된 값이 없으면 삭제되며, Seerr에 다시 로그인해야 할 수 있습니다.",
+        "all_confirm_integrations_tv": "Seerr, Streamystats, Marlin, OpenSubtitles의 주소와 키는 서버에 지정된 값이 없으면 삭제됩니다. TV 설정에서는 아직 Seerr에 로그인할 수 없습니다.",
+        "all_confirm_kept": "관리자가 관리하는 설정, 오류 보고서, 계정, 서버, 사용자 지정 헤더, 로컬 네트워크, 다운로드는 그대로 유지됩니다.",
+        "all_done": "설정이 초기화되었습니다",
+        "nothing_changed": "이 페이지에서 변경된 항목이 없습니다.",
+        "profile_left": "서버가 응답하지 않았거나 거부하여 Jellyfin 프로필의 오디오 및 자막 설정이 초기화되지 않았습니다. 나중에 다시 시도하세요.",
+        "changed": "기본값에서 변경됨"
       },
       "sections": {
         "video_audio": "비디오 및 오디오",
@@ -1155,7 +1209,45 @@
       "download_movie": "영화 다운로드",
       "download_x_item": "{{item_count}}개 항목 다운로드",
       "download_unwatched_only": "시청하지 않은 것만",
-      "download_button": "다운로드"
+      "download_button": "다운로드",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "시청 완료로 표시",
     "mark_unplayed": "미시청으로 표시",
@@ -1659,7 +1751,6 @@
     "open_settings": "설정 열기"
   },
   "pairing": {
-    "pair_with_phone": "휴대폰과 페어링",
     "pair_with_phone_title": "TV에서 로그인",
     "scan_quick_connect": "Streamyfin 앱이나 휴대폰 카메라로 QR 코드를 스캔하세요.",
     "code_expired": "이 코드는 만료되었습니다.",

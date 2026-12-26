@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Setări",
       "disabled_by_admin": "Dezactivat de administrator",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Activează opțiunea „Redă automat episodul următor” pentru a modifica această setare.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Activează opțiunea „Ține apăsat pentru a schimba viteza” pentru a modifica această setare.",
         "subtitles_on_mute_off": "Activează opțiunea „Activează subtitrările când sunetul este oprit” pentru a modifica această setare.",
         "subtitle_background_off": "Activează opțiunea „Fundal subtitrări” pentru a modifica această setare.",
         "lookahead_off": "Activează opțiunea „Activează preîncărcarea” pentru a modifica această setare.",
         "no_streamystats_url": "Introdu URL-ul serverului Streamystats pentru a modifica această setare.",
         "hero_carousel_off": "Activează opțiunea „Carusel principal” pentru a modifica această setare.",
-        "needs_tvos_26": "Necesită tvOS 26. Actualizează Apple TV pentru a folosi funcția."
+        "needs_tvos_26": "Necesită tvOS 26. Actualizează Apple TV pentru a folosi funcția.",
+        "needs_native_player": "Funcționează doar cu playerul nativ."
+      },
+      "tv": {
+        "all_languages": "Toate limbile",
+        "hint_choose": "Apasă pentru a alege.",
+        "hint_keyboard": "Apasă pentru a deschide tastatura.",
+        "hint_number": "Stânga și dreapta schimbă valoarea. Apasă pentru a vedea lista.",
+        "hint_turn_off": "Apasă pentru a dezactiva.",
+        "hint_turn_on": "Apasă pentru a activa.",
+        "phone_keyboard_android": "Aplicația Google TV de pe telefonul tău poate fi folosită ca tastatură.",
+        "phone_keyboard_apple": "Un iPhone aflat lângă Apple TV poate fi folosit ca tastatură.",
+        "waiting": "Se așteaptă răspunsul serverului tău."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Schimbă utilizatorul",
         "account": "Cont",
         "switch_user": "Schimbă utilizatorul pe acest server",
+        "no_other_account": "Niciun alt cont nu este salvat pe acest televizor pentru acest server.",
         "current": "curent"
-      },
-      "categories": {
-        "title": "Categorii"
       },
       "remote_quality": {
         "title": "Calitatea redării la distanță",
@@ -258,6 +270,10 @@
         "user": "Utilizator",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Ascuns",
+        "copy_token": "Copiază tokenul",
+        "token_copied": "Token copiat",
+        "token_copy_failed": "Tokenul nu a putut fi copiat",
         "app_version": "Versiune aplicație"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Ambele opțiuni folosesc același motor MPV, se schimbă doar comenzile playerului. Playerul nativ folosește comenzile de sistem iOS și se deschide instantaneu. Revino la celălalt dacă întâmpini probleme la redare.",
         "exoplayer_note": "ExoPlayer nu acceptă stilizarea avansată a subtitrărilor ASS/SSA sau alinierea orizontală a subtitrărilor. Treceți la MPV dacă aveți nevoie de acestea.",
         "mpv_note": "În prezent, MPV pe TV nu transmite metadatele HDR către afișaj, astfel încât conținutul HDR10/HDR10+ este convertit în SDR. Treceți la ExoPlayer pentru ieșire HDR.",
+        "native_apple_tv": "Player nativ",
         "native_tv": "Player nativ (experimental)",
         "native_tv_note": "Folosește noul player Apple TV complet nativ. Dezactivează-l pentru a reveni la playerul anterior dacă întâmpini probleme la redare.",
         "native_android_tv_note": "Folosește noul player Android TV complet nativ, cu același motor MPV sau ExoPlayer selectat mai sus. Dezactivează-l pentru a reveni la playerul anterior dacă întâmpini probleme la redare.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Controale gesturi",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Glisați orizontal pentru a sări",
         "horizontal_swipe_skip_description": "Glisați stânga/dreapta când controalele sunt ascunse pentru a sări înapoi sau înainte",
         "left_side_brightness": "Control luminozitate parte stângă",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Redă pista audio implicită",
         "set_audio_track": "Setează pista audio de la elementul anterior",
         "audio_language": "Limba audio",
-        "none": "Niciuna",
         "original_language": "Limba originală",
-        "language": "Limba",
         "transcode_mode": {
           "title": "Transcodare audio",
           "description": "Stabilește modul de tratare a sunetului surround (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Roșu"
         },
-        "none": "Niciuna",
-        "language": "Limba",
         "modes": {
           "Default": "Implicit",
           "Smart": "Inteligent",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Altele",
         "video_orientation": "Orientarea video",
-        "orientation": "Orientare",
         "orientations": {
           "DEFAULT": "Urmează orientarea dispozitivului",
           "ALL": "Toate",
@@ -445,8 +458,6 @@
           "long": "Lung",
           "veryLong": "Foarte lung"
         },
-        "segment_skip_settings": "Setări de omitere a segmentelor",
-        "segment_skip_settings_description": "Configurează cum se sare peste intro, genericul de final și alte segmente",
         "skip_intro": "Sari peste intro",
         "skip_intro_description": "Acțiune când este detectat un intro",
         "skip_outro": "Sari peste genericul de final",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Apasă pt mai multe informații",
         "level": "Nivel",
         "no_logs_available": "Niciun log disponibil",
-        "delete_all_logs": "Șterge toate logurile",
         "copy": "Copiază",
         "copied": "Copiat în clipboard"
       },
@@ -702,6 +712,50 @@
           "help": "Pentru fiecare tip de notificare, în setările Android"
         },
         "account_footer": "Aceste preferințe vă urmează contul pe toate dispozitivele."
+      },
+      "search": {
+        "clear": "Șterge căutarea",
+        "open_page": "Deschide {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} rezultate",
+        "results_one": "{{count}} rezultat",
+        "results_other": "{{count}} de rezultate",
+        "words": {
+          "auto_play": "autoplay, redare automată, maraton",
+          "orientation": "rotește, rotire, rotație, peisaj, portret",
+          "hold_to_speed": "apăsare lungă, derulare rapidă, accelerare",
+          "haptics": "vibrație, vibrare, haptic",
+          "safe_area": "notch, decupaj, crestătură",
+          "bitrate": "bitrate, rată de biți, lățime de bandă, rezoluție",
+          "remote_quality": "Chromecast, cast, proiectare",
+          "language": "traducere, limbi, regiune",
+          "seerr": "Jellyseerr, Overseerr, cereri, solicitări",
+          "crash_reports": "telemetrie, confidențialitate, statistici, analiză",
+          "log_out": "ieșire, delogare, logout",
+          "local_network": "wifi, rețea de acasă, SSID",
+          "pair_tv": "televizor, televiziune, autentificare, conectare, împerechere"
+        }
+      },
+      "reset": {
+        "page": "Resetează setările acestei pagini",
+        "page_confirm_title": "Resetezi această pagină?",
+        "erases_seerr_address": "Adresa ta Seerr va fi ștearsă.",
+        "erases_seerr_key": "Cheia ta API Seerr va fi ștearsă.",
+        "erases_streamystats_address": "Adresa ta Streamystats va fi ștearsă.",
+        "erases_marlin_address": "Adresa ta Marlin va fi ștearsă.",
+        "erases_opensubtitles_key": "Cheia ta API OpenSubtitles va fi ștearsă.",
+        "seerr_sign_in_again": "Este posibil să trebuiască să te autentifici din nou în Seerr.",
+        "all": "Resetează toate setările",
+        "all_description": "Setările gestionate de administrator rămân neschimbate.",
+        "all_confirm_title": "Resetezi toate setările?",
+        "all_confirm_changes": "Fiecare setare revine la valoarea implicită a serverului tău sau la cea a aplicației, dacă serverul nu oferă una.",
+        "all_confirm_integrations": "Adresele și cheile pentru Seerr, Streamystats, Marlin și OpenSubtitles sunt șterse dacă serverul nu le oferă și este posibil să trebuiască să te autentifici din nou în Seerr.",
+        "all_confirm_integrations_tv": "Adresele și cheile pentru Seerr, Streamystats, Marlin și OpenSubtitles sunt șterse dacă serverul nu le oferă. Încă nu te poți autentifica în Seerr din setările televizorului.",
+        "all_confirm_kept": "Setările gestionate de administrator, rapoartele de blocare, conturile, serverele, antetele personalizate, rețeaua locală și descărcările rămân neschimbate.",
+        "all_done": "Setări resetate",
+        "nothing_changed": "Nu s-a modificat nimic pe această pagină.",
+        "profile_left": "Setările audio și de subtitrare ale profilului tău Jellyfin nu au fost resetate, deoarece serverul nu a răspuns sau le-a refuzat. Încearcă din nou mai târziu.",
+        "changed": "Diferit de valoarea implicită"
       },
       "sections": {
         "video_audio": "Video și audio",
@@ -1155,7 +1209,45 @@
       "download_movie": "Descărcați filmul",
       "download_x_item": "Elemente de descărcat: {{item_count}}",
       "download_unwatched_only": "Numai nevizionate",
-      "download_button": "Descarcă"
+      "download_button": "Descarcă",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Marchează ca vizionat",
     "mark_unplayed": "Marchează ca nevizionat",
@@ -1659,7 +1751,6 @@
     "open_settings": "Deschide setările"
   },
   "pairing": {
-    "pair_with_phone": "Asociază cu telefonul",
     "pair_with_phone_title": "Autentificare pe televizor",
     "scan_quick_connect": "Scanați codul QR cu aplicația Streamyfin sau cu camera telefonului.",
     "code_expired": "Acest cod a expirat.",

@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "設定",
       "disabled_by_admin": "已被管理員停用",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "開啟「自動播放下一集」後才能變更此設定。",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "開啟「長按變更播放速度」後才能變更此設定。",
         "subtitles_on_mute_off": "開啟「靜音時開啟字幕」後才能變更此設定。",
         "subtitle_background_off": "開啟「字幕背景」後才能變更此設定。",
         "lookahead_off": "開啟「啟用預先快取」後才能變更此設定。",
         "no_streamystats_url": "輸入您的 Streamystats 伺服器網址後才能變更此設定。",
         "hero_carousel_off": "開啟「主打輪播」後才能變更此設定。",
-        "needs_tvos_26": "需要 tvOS 26。請更新 Apple TV 後使用。"
+        "needs_tvos_26": "需要 tvOS 26。請更新 Apple TV 後使用。",
+        "needs_native_player": "僅適用於原生播放器。"
+      },
+      "tv": {
+        "all_languages": "所有語言",
+        "hint_choose": "按下即可選擇。",
+        "hint_keyboard": "按下即可開啟鍵盤。",
+        "hint_number": "按左右鍵變更數值。按下可開啟清單。",
+        "hint_turn_off": "按下即可關閉。",
+        "hint_turn_on": "按下即可開啟。",
+        "phone_keyboard_android": "可將手機上的 Google TV 應用程式當作鍵盤。",
+        "phone_keyboard_apple": "可將 Apple TV 附近的 iPhone 當作鍵盤。",
+        "waiting": "正在等待伺服器回應。"
       },
       "units": {
         "seconds": "{{value}} 秒",
@@ -169,10 +183,8 @@
         "title": "切換使用者",
         "account": "帳戶",
         "switch_user": "在此伺服器上切換使用者",
+        "no_other_account": "這台電視上沒有儲存此伺服器的其他帳戶。",
         "current": "目前"
-      },
-      "categories": {
-        "title": "分類"
       },
       "remote_quality": {
         "title": "遠端播放畫質",
@@ -258,6 +270,10 @@
         "user": "使用者",
         "server": "伺服器",
         "token": "權杖",
+        "token_hidden": "已隱藏",
+        "copy_token": "複製權杖",
+        "token_copied": "已複製權杖",
+        "token_copy_failed": "無法複製權杖",
         "app_version": "應用程式版本"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "兩個選項使用相同的 MPV 引擎，只是播放器控制項不同。原生播放器使用 iOS 系統控制項，可立即開啟。如果遇到播放問題，請切換回去。",
         "exoplayer_note": "ExoPlayer 不支援進階 ASS/SSA 字幕樣式或字幕水平對齊。如果需要這些功能，請切換至 MPV。",
         "mpv_note": "電視版的 MPV 目前不會將 HDR 中繼資料傳遞給顯示器，因此 HDR10/HDR10+ 內容會被色調對應為 SDR。如需 HDR 輸出，請切換至 ExoPlayer。",
+        "native_apple_tv": "原生播放器",
         "native_tv": "原生播放器（實驗性）",
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放問題，可將其關閉以回復先前的播放器。",
         "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，並沿用您在上方選擇的 MPV 或 ExoPlayer 引擎。如果遇到播放問題，可將其關閉以回復先前的播放器。",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "手勢控制",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "左右滑動快轉或倒轉",
         "horizontal_swipe_skip_description": "隱藏控制項時左右滑動可快轉或倒轉",
         "left_side_brightness": "左側亮度控制",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "播放預設音軌",
         "set_audio_track": "從上一個項目設定音軌",
         "audio_language": "音訊語言",
-        "none": "無",
         "original_language": "原始語言",
-        "language": "語言",
         "transcode_mode": {
           "title": "音訊轉碼",
           "description": "控制如何處理環繞音效（7.1、TrueHD、DTS-HD）",
@@ -387,8 +404,6 @@
           "magenta": "洋紅色",
           "red": "紅色"
         },
-        "none": "無",
-        "language": "語言",
         "modes": {
           "Default": "預設",
           "Smart": "智慧",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "其他",
         "video_orientation": "影片方向",
-        "orientation": "方向",
         "orientations": {
           "DEFAULT": "跟隨裝置方向",
           "ALL": "全部",
@@ -445,8 +458,6 @@
           "long": "長",
           "veryLong": "很長"
         },
-        "segment_skip_settings": "片段略過設定",
-        "segment_skip_settings_description": "設定片頭、片尾及其他片段的略過方式",
         "skip_intro": "略過片頭",
         "skip_intro_description": "偵測到片頭時的動作",
         "skip_outro": "略過片尾",
@@ -583,7 +594,6 @@
         "click_for_more_info": "點選以檢視更多資訊",
         "level": "等級",
         "no_logs_available": "無可用日誌",
-        "delete_all_logs": "刪除所有日誌",
         "copy": "複製",
         "copied": "已複製到剪貼簿"
       },
@@ -702,6 +712,50 @@
           "help": "在 Android 設定中為每種通知分別設定"
         },
         "account_footer": "這些選項會跟著您的帳號同步到所有裝置。"
+      },
+      "search": {
+        "clear": "清除搜尋",
+        "open_page": "開啟{{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} 個結果",
+        "results_one": "{{count}} 個結果",
+        "results_other": "{{count}} 個結果",
+        "words": {
+          "auto_play": "自動播放, 連續播放, 連播, 追劇, autoplay",
+          "orientation": "旋轉, 螢幕旋轉, 橫向, 直向",
+          "hold_to_speed": "長按, 快轉, 倍速, 加速",
+          "haptics": "振動, 震動",
+          "safe_area": "瀏海, 挖孔, 缺口",
+          "bitrate": "位元率, 流量, bitrate, 頻寬, 解析度, 畫質",
+          "remote_quality": "Chromecast, cast, 投放, 投影",
+          "language": "翻譯, 地區, 區域",
+          "seerr": "Jellyseerr, Overseerr, 請求, 要求",
+          "crash_reports": "遙測, 隱私, 隱私權, 分析, 統計",
+          "log_out": "登出帳號, 中斷連線, 離開",
+          "local_network": "wifi, 無線, 家用網路, 本地網路, SSID",
+          "pair_tv": "電視機, TV, 登入, 連線"
+        }
+      },
+      "reset": {
+        "page": "重設此頁面的設定",
+        "page_confirm_title": "要重設此頁面嗎？",
+        "erases_seerr_address": "您的 Seerr 位址將被清除。",
+        "erases_seerr_key": "您的 Seerr API 金鑰將被清除。",
+        "erases_streamystats_address": "您的 Streamystats 位址將被清除。",
+        "erases_marlin_address": "您的 Marlin 位址將被清除。",
+        "erases_opensubtitles_key": "您的 OpenSubtitles API 金鑰將被清除。",
+        "seerr_sign_in_again": "您可能需要重新登入 Seerr。",
+        "all": "重設所有設定",
+        "all_description": "由管理員管理的設定維持不變。",
+        "all_confirm_title": "要重設所有設定嗎？",
+        "all_confirm_changes": "所有設定將恢復為伺服器的預設值；如果伺服器未提供，則恢復為應用程式的預設值。",
+        "all_confirm_integrations": "如果伺服器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的位址和金鑰將被清除，您可能需要重新登入 Seerr。",
+        "all_confirm_integrations_tv": "如果伺服器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的位址和金鑰將被清除。目前還無法在電視的設定中登入 Seerr。",
+        "all_confirm_kept": "由管理員管理的設定、當機報告、帳戶、伺服器、自訂標頭、區域網路和下載內容維持不變。",
+        "all_done": "設定已重設",
+        "nothing_changed": "此頁面上沒有任何變更。",
+        "profile_left": "由於伺服器未回應或拒絕了要求，您的 Jellyfin 個人檔案中的音訊和字幕設定未重設。請稍後再試。",
+        "changed": "已變更，與預設值不同"
       },
       "sections": {
         "video_audio": "影片與音訊",
@@ -1155,7 +1209,45 @@
       "download_movie": "下載電影",
       "download_x_item": "下載 {{item_count}} 項目",
       "download_unwatched_only": "僅限未觀看",
-      "download_button": "下載"
+      "download_button": "下載",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "標記為已觀看",
     "mark_unplayed": "標記為未觀看",
@@ -1659,7 +1751,6 @@
     "open_settings": "開啟設定"
   },
   "pairing": {
-    "pair_with_phone": "與手機配對",
     "pair_with_phone_title": "在電視上登入",
     "scan_quick_connect": "使用 Streamyfin 應用程式或手機相機掃描 QR code。",
     "code_expired": "此代碼已過期。",

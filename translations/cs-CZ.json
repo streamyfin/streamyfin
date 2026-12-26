@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Nastavení",
       "disabled_by_admin": "Zakázáno administrátorem",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Chcete-li to změnit, zapněte možnost „Automaticky přehrát další epizodu“.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Chcete-li to změnit, zapněte možnost „Podržením změnit rychlost“.",
         "subtitles_on_mute_off": "Chcete-li to změnit, zapněte možnost „Zapnout titulky při ztlumení“.",
         "subtitle_background_off": "Chcete-li to změnit, zapněte možnost „Pozadí titulků“.",
         "lookahead_off": "Chcete-li to změnit, zapněte možnost „Zapnout přednačítání“.",
         "no_streamystats_url": "Chcete-li to změnit, zadejte adresu URL svého serveru Streamystats.",
         "hero_carousel_off": "Chcete-li to změnit, zapněte možnost „Hlavní karusel“.",
-        "needs_tvos_26": "Vyžaduje tvOS 26. Chcete-li tuto funkci používat, aktualizujte Apple TV."
+        "needs_tvos_26": "Vyžaduje tvOS 26. Chcete-li tuto funkci používat, aktualizujte Apple TV.",
+        "needs_native_player": "Funguje pouze s nativním přehrávačem."
+      },
+      "tv": {
+        "all_languages": "Všechny jazyky",
+        "hint_choose": "Stisknutím vyberete.",
+        "hint_keyboard": "Stisknutím otevřete klávesnici.",
+        "hint_number": "Doleva a doprava změníte hodnotu. Stisknutím zobrazíte seznam.",
+        "hint_turn_off": "Stisknutím vypnete.",
+        "hint_turn_on": "Stisknutím zapnete.",
+        "phone_keyboard_android": "Jako klávesnice může sloužit aplikace Google TV v telefonu.",
+        "phone_keyboard_apple": "Jako klávesnice může sloužit iPhone v blízkosti Apple TV.",
+        "waiting": "Čeká se na odpověď vašeho serveru."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Přepnout uživatele",
         "account": "Účet",
         "switch_user": "Přepnout uživatele na tomto serveru",
+        "no_other_account": "Na této televizi není pro tento server uložen žádný jiný účet.",
         "current": "aktuální"
-      },
-      "categories": {
-        "title": "Kategorie"
       },
       "remote_quality": {
         "title": "Kvalita vzdáleného přehrávání",
@@ -258,6 +270,10 @@
         "user": "Uživatel",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Skrytý",
+        "copy_token": "Kopírovat token",
+        "token_copied": "Token zkopírován",
+        "token_copy_failed": "Token se nepodařilo zkopírovat",
         "app_version": "Verze aplikace"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Obě možnosti používají stejné jádro MPV, mění se pouze ovládání přehrávače. Nativní přehrávač používá systémové ovládání iOS a otevře se okamžitě. Pokud narazíte na potíže s přehráváním, přepněte zpět.",
         "exoplayer_note": "ExoPlayer nepodporuje pokročilé stylování titulků ASS/SSA ani jejich vodorovné zarovnání. Pokud to potřebujete, přepněte na MPV.",
         "mpv_note": "MPV na TV v současnosti nepředává metadata HDR do zobrazovacího zařízení, takže obsah HDR10/HDR10+ je tónově mapován na SDR. Pro výstup HDR přepněte na ExoPlayer.",
+        "native_apple_tv": "Nativní přehrávač",
         "native_tv": "Nativní přehrávač (experimentální)",
         "native_tv_note": "Použije nový plně nativní přehrávač pro Apple TV. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
         "native_android_tv_note": "Použije nový plně nativní přehrávač pro Android TV se stejným jádrem MPV nebo ExoPlayer, jaké jste vybrali výše. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Ovládání gest",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Přeskočení vodorovným přejetím",
         "horizontal_swipe_skip_description": "Když jsou ovládací prvky skryté, přejetím vlevo/vpravo přeskočíte",
         "left_side_brightness": "Levé boční ovládání jasu",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Přehrávat výchozí zvukovou stopu",
         "set_audio_track": "Nastavit zvukovou stopu z předchozí položky",
         "audio_language": "Zvukové jazyky",
-        "none": "Nic",
         "original_language": "Původní jazyk",
-        "language": "Jazyk",
         "transcode_mode": {
           "title": "Překódování zvuku",
           "description": "Určuje, jak se zachází s prostorovým zvukem (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Purpurová",
           "red": "Červená"
         },
-        "none": "Nic",
-        "language": "Jazyk",
         "modes": {
           "Default": "Výchozí",
           "Smart": "Chytré",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Ostatní",
         "video_orientation": "Orientace videa",
-        "orientation": "Orientace",
         "orientations": {
           "DEFAULT": "Výchozí",
           "ALL": "Vše",
@@ -445,8 +458,6 @@
           "long": "Dlouhý",
           "veryLong": "Velmi dlouhý"
         },
-        "segment_skip_settings": "Nastavení přeskakování segmentů",
-        "segment_skip_settings_description": "Nastavte, jak přeskakovat úvody, závěrečné titulky a další segmenty",
         "skip_intro": "Přeskočit úvod",
         "skip_intro_description": "Akce při rozpoznání úvodu",
         "skip_outro": "Přeskočit závěrečné titulky",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Klikněte pro více informací",
         "level": "Úrovně",
         "no_logs_available": "Žádné protokoly nejsou k dispozici",
-        "delete_all_logs": "Odstranit všechny logy",
         "copy": "Kopírovat",
         "copied": "Zkopírováno do schránky"
       },
@@ -702,6 +712,50 @@
           "help": "Pro každý typ oznámení v nastavení Androidu"
         },
         "account_footer": "Tyto volby platí pro váš účet na všech zařízeních."
+      },
+      "search": {
+        "clear": "Vymazat hledání",
+        "open_page": "Otevřít {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} výsledky",
+        "results_one": "{{count}} výsledek",
+        "results_other": "{{count}} výsledků",
+        "words": {
+          "auto_play": "autoplay, automatické přehrávání, maraton, binge",
+          "orientation": "otočit, otáčení, rotace, na šířku, na výšku",
+          "hold_to_speed": "dlouhé stisknutí, rychlé přetáčení, zrychlit",
+          "haptics": "vibrace, vibrovat",
+          "safe_area": "notch, výřez, zářez",
+          "bitrate": "bitrate, datový tok, šířka pásma, rozlišení",
+          "remote_quality": "Chromecast, cast, odesílání",
+          "language": "překlad, jazyky, oblast",
+          "seerr": "Jellyseerr, Overseerr, žádosti, požadavky",
+          "crash_reports": "telemetrie, soukromí, statistiky, analytika",
+          "log_out": "odhlášení, odpojit",
+          "local_network": "wifi, domácí síť, SSID",
+          "pair_tv": "televizor, TV, přihlásit, přihlášení, připojit"
+        }
+      },
+      "reset": {
+        "page": "Obnovit nastavení na této stránce",
+        "page_confirm_title": "Obnovit tuto stránku?",
+        "erases_seerr_address": "Vaše adresa Seerr bude vymazána.",
+        "erases_seerr_key": "Váš klíč API Seerr bude vymazán.",
+        "erases_streamystats_address": "Vaše adresa Streamystats bude vymazána.",
+        "erases_marlin_address": "Vaše adresa Marlin bude vymazána.",
+        "erases_opensubtitles_key": "Váš klíč API OpenSubtitles bude vymazán.",
+        "seerr_sign_in_again": "Možná se budete muset znovu přihlásit k Seerr.",
+        "all": "Obnovit všechna nastavení",
+        "all_description": "Nastavení spravovaná vaším správcem se nezmění.",
+        "all_confirm_title": "Obnovit všechna nastavení?",
+        "all_confirm_changes": "Každé nastavení se vrátí na výchozí hodnotu vašeho serveru, nebo aplikace, pokud ji server neurčuje.",
+        "all_confirm_integrations": "Adresy a klíče služeb Seerr, Streamystats, Marlin a OpenSubtitles budou vymazány, pokud je server neurčuje, a možná se budete muset znovu přihlásit k Seerr.",
+        "all_confirm_integrations_tv": "Adresy a klíče služeb Seerr, Streamystats, Marlin a OpenSubtitles budou vymazány, pokud je server neurčuje. V nastavení na televizi se zatím nelze přihlásit k Seerr.",
+        "all_confirm_kept": "Nastavení spravovaná vaším správcem, hlášení o pádech, účty, servery, vlastní hlavičky, místní síť a stažené soubory se nezmění.",
+        "all_done": "Nastavení obnovena",
+        "nothing_changed": "Na této stránce nebylo nic změněno.",
+        "profile_left": "Nastavení zvuku a titulků ve vašem profilu Jellyfin nebyla obnovena, protože server neodpověděl nebo je odmítl. Zkuste to znovu později.",
+        "changed": "Změněno oproti výchozí hodnotě"
       },
       "sections": {
         "video_audio": "Video a zvuk",
@@ -1155,7 +1209,45 @@
       "download_movie": "Stáhnout film",
       "download_x_item": "Stáhnout položky ({{item_count}})",
       "download_unwatched_only": "Pouze nezhlédnuté",
-      "download_button": "Stáhnout"
+      "download_button": "Stáhnout",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Označit jako zhlédnuté",
     "mark_unplayed": "Označit jako nezhlédnuté",
@@ -1659,7 +1751,6 @@
     "open_settings": "Otevřít nastavení"
   },
   "pairing": {
-    "pair_with_phone": "Spárovat s telefonem",
     "pair_with_phone_title": "Přihlášení na televizi",
     "scan_quick_connect": "Naskenujte QR kód aplikací Streamyfin nebo fotoaparátem telefonu.",
     "code_expired": "Platnost tohoto kódu vypršela.",

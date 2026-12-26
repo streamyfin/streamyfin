@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Configuració",
       "disabled_by_admin": "Desactivat per l'administrador",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Activa l'opció «Reprodueix automàticament l'episodi següent» per canviar aquest ajust.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Activa l'opció «Mantén premut per canviar la velocitat» per canviar aquest ajust.",
         "subtitles_on_mute_off": "Activa l'opció «Activa els subtítols quan el so estigui silenciat» per canviar aquest ajust.",
         "subtitle_background_off": "Activa l'opció «Fons dels subtítols» per canviar aquest ajust.",
         "lookahead_off": "Activa l'opció «Activa la precàrrega» per canviar aquest ajust.",
         "no_streamystats_url": "Introdueix l'URL del teu servidor Streamystats per canviar aquest ajust.",
         "hero_carousel_off": "Activa l'opció «Carrusel destacat» per canviar aquest ajust.",
-        "needs_tvos_26": "Requereix tvOS 26. Actualitza el teu Apple TV per fer-lo servir."
+        "needs_tvos_26": "Requereix tvOS 26. Actualitza el teu Apple TV per fer-lo servir.",
+        "needs_native_player": "Només funciona amb el reproductor natiu."
+      },
+      "tv": {
+        "all_languages": "Tots els idiomes",
+        "hint_choose": "Prem per triar.",
+        "hint_keyboard": "Prem per obrir el teclat.",
+        "hint_number": "Esquerra i dreta canvien el valor. Prem per veure la llista.",
+        "hint_turn_off": "Prem per desactivar-ho.",
+        "hint_turn_on": "Prem per activar-ho.",
+        "phone_keyboard_android": "L'aplicació Google TV del teu telèfon pot fer de teclat.",
+        "phone_keyboard_apple": "Un iPhone a prop del teu Apple TV pot fer de teclat.",
+        "waiting": "S'està esperant la resposta del teu servidor."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Canvia d'usuari",
         "account": "Compte",
         "switch_user": "Canvia d'usuari en aquest servidor",
+        "no_other_account": "No hi ha cap altre compte desat en aquest televisor per a aquest servidor.",
         "current": "actual"
-      },
-      "categories": {
-        "title": "Categories"
       },
       "remote_quality": {
         "title": "Qualitat de reproducció remota",
@@ -258,6 +270,10 @@
         "user": "Usuari",
         "server": "Servidor",
         "token": "Testimoni",
+        "token_hidden": "Ocult",
+        "copy_token": "Copia el testimoni",
+        "token_copied": "S'ha copiat el testimoni",
+        "token_copy_failed": "No s'ha pogut copiar el testimoni",
         "app_version": "Versió de l'aplicació"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Les dues opcions utilitzen el mateix motor MPV, això només canvia els controls del reproductor. El reproductor natiu utilitza els controls del sistema d'iOS i s'obre a l'instant. Torna a l'anterior si tens problemes de reproducció.",
         "exoplayer_note": "ExoPlayer no admet estils avançats de subtítols ASS/SSA ni l'alineació horitzontal de subtítols. Canvia a MPV si els necessites.",
         "mpv_note": "MPV a la TV actualment no transmet les metadades HDR a la pantalla, per la qual cosa el contingut HDR10/HDR10+ es converteix a SDR. Canvia a ExoPlayer per obtenir sortida HDR.",
+        "native_apple_tv": "Reproductor natiu",
         "native_tv": "Reproductor natiu (experimental)",
         "native_tv_note": "Utilitza el nou reproductor d'Apple TV totalment natiu. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
         "native_android_tv_note": "Utilitza el nou reproductor d'Android TV totalment natiu amb el mateix motor MPV o ExoPlayer que has seleccionat a dalt. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Control per gestos",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Llisca horitzontalment per saltar",
         "horizontal_swipe_skip_description": "Llisca a l'esquerra o a la dreta quan els controls estiguin amagats per saltar",
         "left_side_brightness": "Control de brillantor a l'esquerra",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Reprodueix la pista d'àudio per defecte",
         "set_audio_track": "Establir pista d'àudio de l'element anterior",
         "audio_language": "Idioma de l'àudio",
-        "none": "Cap",
         "original_language": "Idioma original",
-        "language": "Idioma",
         "transcode_mode": {
           "title": "Transcodificació d'àudio",
           "description": "Controla com es tracta l'àudio envoltant (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Vermell"
         },
-        "none": "Cap",
-        "language": "Idioma",
         "modes": {
           "Default": "Per defecte",
           "Smart": "Intel·ligent",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Altres",
         "video_orientation": "Orientació del vídeo",
-        "orientation": "Orientació",
         "orientations": {
           "DEFAULT": "Segueix l'orientació del dispositiu",
           "ALL": "Totes",
@@ -445,8 +458,6 @@
           "long": "Llarg",
           "veryLong": "Molt llarg"
         },
-        "segment_skip_settings": "Configuració per ometre segments",
-        "segment_skip_settings_description": "Configura com s'ometen les introduccions, els crèdits i altres segments",
         "skip_intro": "Omet la introducció",
         "skip_intro_description": "Acció en detectar la introducció",
         "skip_outro": "Omet els crèdits",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Fes clic per obtenir més informació",
         "level": "Nivell",
         "no_logs_available": "No hi ha registres disponibles",
-        "delete_all_logs": "Suprimeix tots els registres",
         "copy": "Copia",
         "copied": "Copiat al porta-retalls"
       },
@@ -702,6 +712,50 @@
           "help": "Per a cada tipus de notificació, a la configuració d'Android"
         },
         "account_footer": "Aquestes preferències segueixen el teu compte a tots els dispositius."
+      },
+      "search": {
+        "clear": "Esborra la cerca",
+        "open_page": "Obre {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} resultats",
+        "results_one": "{{count}} resultat",
+        "results_other": "{{count}} resultats",
+        "words": {
+          "auto_play": "autoplay, reproducció automàtica, marató",
+          "orientation": "gira, rotació, horitzontal, vertical, apaïsat",
+          "hold_to_speed": "pulsació llarga, avança ràpid, accelera",
+          "haptics": "vibració, vibrar",
+          "safe_area": "notch, osca, retall",
+          "bitrate": "bitrate, taxa de bits, amplada de banda, resolució",
+          "remote_quality": "Chromecast, cast, emet",
+          "language": "traducció, idiomes, llengua, regió",
+          "seerr": "Jellyseerr, Overseerr, sol·licituds, peticions",
+          "crash_reports": "telemetria, privadesa, privacitat, estadístiques",
+          "log_out": "surt, desconnecta",
+          "local_network": "wifi, xarxa domèstica, casa, SSID",
+          "pair_tv": "televisió, tele, inicia la sessió, connecta, emparella"
+        }
+      },
+      "reset": {
+        "page": "Restableix la configuració d'aquesta pàgina",
+        "page_confirm_title": "Vols restablir aquesta pàgina?",
+        "erases_seerr_address": "S'esborrarà la teva adreça de Seerr.",
+        "erases_seerr_key": "S'esborrarà la teva clau API de Seerr.",
+        "erases_streamystats_address": "S'esborrarà la teva adreça de Streamystats.",
+        "erases_marlin_address": "S'esborrarà la teva adreça de Marlin.",
+        "erases_opensubtitles_key": "S'esborrarà la teva clau API d'OpenSubtitles.",
+        "seerr_sign_in_again": "Potser hauràs de tornar a iniciar la sessió a Seerr.",
+        "all": "Restableix tota la configuració",
+        "all_description": "Els ajustos gestionats per l'administrador no canvien.",
+        "all_confirm_title": "Vols restablir tota la configuració?",
+        "all_confirm_changes": "Cada ajust torna al valor per defecte del teu servidor, o al de l'aplicació si el servidor no en dona cap.",
+        "all_confirm_integrations": "Les adreces i les claus de Seerr, Streamystats, Marlin i OpenSubtitles s'esborren si el servidor no en dona cap, i potser hauràs de tornar a iniciar la sessió a Seerr.",
+        "all_confirm_integrations_tv": "Les adreces i les claus de Seerr, Streamystats, Marlin i OpenSubtitles s'esborren si el servidor no en dona cap. Encara no es pot iniciar la sessió a Seerr des de la configuració del televisor.",
+        "all_confirm_kept": "Els ajustos gestionats per l'administrador, els informes de fallades, els comptes, els servidors, les capçaleres personalitzades, la xarxa local i les descàrregues no canvien.",
+        "all_done": "S'ha restablert la configuració",
+        "nothing_changed": "No s'ha canviat res en aquesta pàgina.",
+        "profile_left": "Els ajustos d'àudio i subtítols del teu perfil de Jellyfin no s'han restablert perquè el servidor no ha respost o els ha rebutjat. Torna-ho a provar més tard.",
+        "changed": "Diferent del valor per defecte"
       },
       "sections": {
         "video_audio": "Vídeo i àudio",
@@ -1155,7 +1209,45 @@
       "download_movie": "Descarrega la pel·lícula",
       "download_x_item": "Descarrega {{item_count}} elements",
       "download_unwatched_only": "Només els no vistos",
-      "download_button": "Descarrega"
+      "download_button": "Descarrega",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Marca com a vist",
     "mark_unplayed": "Marca com a no vist",
@@ -1659,7 +1751,6 @@
     "open_settings": "Obre la configuració"
   },
   "pairing": {
-    "pair_with_phone": "Vincula amb el telèfon",
     "pair_with_phone_title": "Inicia la sessió a la TV",
     "scan_quick_connect": "Escaneja el codi QR amb l'aplicació Streamyfin o la càmera del teu telèfon.",
     "code_expired": "Aquest codi ha caducat.",

@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Ayarlar",
       "disabled_by_admin": "Yönetici tarafından devre dışı bırakıldı",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Bunu değiştirmek için \"Otomatik Sonraki Bölümü Oynat\" ayarını açın.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Bunu değiştirmek için \"Hızı değiştirmek için basılı tut\" ayarını açın.",
         "subtitles_on_mute_off": "Bunu değiştirmek için \"Ses kapalıyken altyazıları aç\" ayarını açın.",
         "subtitle_background_off": "Bunu değiştirmek için \"Alt yazı arkaplanı\" ayarını açın.",
         "lookahead_off": "Bunu değiştirmek için \"Önceden Yüklemeli Önbelleklemeyi Etkinleştir\" ayarını açın.",
         "no_streamystats_url": "Bunu değiştirmek için Streamystats sunucunuzun URL'sini girin.",
         "hero_carousel_off": "Bunu değiştirmek için \"Öne Çıkanlar Atlıkarıncası\" ayarını açın.",
-        "needs_tvos_26": "tvOS 26 gerektirir. Kullanmak için Apple TV'nizi güncelleyin."
+        "needs_tvos_26": "tvOS 26 gerektirir. Kullanmak için Apple TV'nizi güncelleyin.",
+        "needs_native_player": "Yalnızca yerel oynatıcıyla çalışır."
+      },
+      "tv": {
+        "all_languages": "Tüm diller",
+        "hint_choose": "Seçmek için basın.",
+        "hint_keyboard": "Klavyeyi açmak için basın.",
+        "hint_number": "Sol ve sağ değeri değiştirir. Liste için basın.",
+        "hint_turn_off": "Kapatmak için basın.",
+        "hint_turn_on": "Açmak için basın.",
+        "phone_keyboard_android": "Telefonunuzdaki Google TV uygulaması klavye olarak kullanılabilir.",
+        "phone_keyboard_apple": "Apple TV'nizin yakınındaki bir iPhone klavye olarak kullanılabilir.",
+        "waiting": "Sunucunuzun yanıtı bekleniyor."
       },
       "units": {
         "seconds": "{{value}} sn",
@@ -169,10 +183,8 @@
         "title": "Kullanıcı değiştir",
         "account": "Hesap",
         "switch_user": "Bu sunucuda kullanıcı değiştir",
+        "no_other_account": "Bu TV'de bu sunucu için kayıtlı başka hesap yok.",
         "current": "güncel"
-      },
-      "categories": {
-        "title": "Kategoriler"
       },
       "remote_quality": {
         "title": "Uzaktan oynatma kalitesi",
@@ -258,6 +270,10 @@
         "user": "Kullanıcı",
         "server": "Sunucu",
         "token": "Erişim Anahtarı",
+        "token_hidden": "Gizli",
+        "copy_token": "Erişim anahtarını kopyala",
+        "token_copied": "Erişim anahtarı kopyalandı",
+        "token_copy_failed": "Erişim anahtarı kopyalanamadı",
         "app_version": "Uygulama Sürümü"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Her iki seçenek de aynı MPV motorunu kullanır, yalnızca oynatıcı denetimleri değişir. Yerel oynatıcı iOS sistem denetimlerini kullanır ve anında açılır. Oynatma sorunlarıyla karşılaşırsanız geri dönün.",
         "exoplayer_note": "ExoPlayer gelişmiş ASS/SSA altyazı biçimlendirmesini veya yatay altyazı hizalamasını desteklemez. Bunlara ihtiyacınız varsa MPV'ye geçin.",
         "mpv_note": "MPV, TV'de şu anda HDR meta verilerini ekrana iletmiyor, bu yüzden HDR10/HDR10+ içerik SDR'ye dönüştürülür (tone-mapped). HDR çıkışı için ExoPlayer'a geçin.",
+        "native_apple_tv": "Yerel oynatıcı",
         "native_tv": "Yerel oynatıcı (deneysel)",
         "native_tv_note": "Yeni, tamamen yerel Apple TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
         "native_android_tv_note": "Yukarıda seçtiğiniz MPV veya ExoPlayer motoruyla yeni, tamamen yerel Android TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Hareketle Kontrol",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Atlamak için yatay kaydırma",
         "horizontal_swipe_skip_description": "Kontroller gizliyken sola/sağa kaydırarak atlama",
         "left_side_brightness": "Sol Taraf Parlaklık Kontrolü",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Varsayılan ses parçasını oynat",
         "set_audio_track": "Önceki Öğeden Ses Parçası Ayarla",
         "audio_language": "Ses Dili",
-        "none": "Yok",
         "original_language": "Orijinal dil",
-        "language": "Dil",
         "transcode_mode": {
           "title": "Ses Kod Dönüştürmesi",
           "description": "Surround sesin (7.1, TrueHD, DTS-HD) nasıl işleneceğini kontrol eder.",
@@ -387,8 +404,6 @@
           "magenta": "Macenta",
           "red": "Kırmızı"
         },
-        "none": "Yok",
-        "language": "Dil",
         "modes": {
           "Default": "Varsayılan",
           "Smart": "Akıllı",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Diğer",
         "video_orientation": "Video Yönü",
-        "orientation": "Yön",
         "orientations": {
           "DEFAULT": "Varsayılan",
           "ALL": "Tümü",
@@ -445,8 +458,6 @@
           "long": "Uzun",
           "veryLong": "Çok uzun"
         },
-        "segment_skip_settings": "Bölüm atlama ayarları",
-        "segment_skip_settings_description": "Giriş, jenerik ve diğer bölümleri atlama davranışını ayarlayın",
         "skip_intro": "Girişi Atla",
         "skip_intro_description": "Giriş jeneriği algılandığında yapılacak işlem",
         "skip_outro": "Jeneriği atla",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Daha fazla bilgi için tıklayın",
         "level": "Düzey",
         "no_logs_available": "Günlükler mevcut değil",
-        "delete_all_logs": "Tüm günlükleri sil",
         "copy": "Kopyala",
         "copied": "Panoya kopyalandı"
       },
@@ -702,6 +712,50 @@
           "help": "Her bildirim türü için, Android ayarlarında"
         },
         "account_footer": "Bu tercihler, hesabınızla birlikte tüm cihazlarda geçerlidir."
+      },
+      "search": {
+        "clear": "Aramayı temizle",
+        "open_page": "{{page}} sayfasını aç",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} sonuç",
+        "results_one": "{{count}} sonuç",
+        "results_other": "{{count}} sonuç",
+        "words": {
+          "auto_play": "autoplay, otomatik oynatma, maraton, binge",
+          "orientation": "döndür, döndürme, yatay, dikey",
+          "hold_to_speed": "uzun basma, ileri sarma, hızlandırma",
+          "haptics": "titreşim, titretme",
+          "safe_area": "çentik, notch, kesik",
+          "bitrate": "bit hızı, bitrate, bant genişliği, çözünürlük",
+          "remote_quality": "Chromecast, cast, yayınlama",
+          "language": "çeviri, diller, bölge",
+          "seerr": "Jellyseerr, Overseerr, istekler, talepler",
+          "crash_reports": "telemetri, gizlilik, istatistik, analiz",
+          "log_out": "oturumu kapat, bağlantıyı kes",
+          "local_network": "wifi, ev ağı, kablosuz, SSID",
+          "pair_tv": "televizyon, oturum aç, giriş yap, bağlan"
+        }
+      },
+      "reset": {
+        "page": "Bu sayfadaki ayarları sıfırla",
+        "page_confirm_title": "Bu sayfa sıfırlansın mı?",
+        "erases_seerr_address": "Seerr adresiniz silinecek.",
+        "erases_seerr_key": "Seerr API anahtarınız silinecek.",
+        "erases_streamystats_address": "Streamystats adresiniz silinecek.",
+        "erases_marlin_address": "Marlin adresiniz silinecek.",
+        "erases_opensubtitles_key": "OpenSubtitles API anahtarınız silinecek.",
+        "seerr_sign_in_again": "Seerr'de yeniden oturum açmanız gerekebilir.",
+        "all": "Tüm ayarları sıfırla",
+        "all_description": "Yöneticinizin yönettiği ayarlar değişmez.",
+        "all_confirm_title": "Tüm ayarlar sıfırlansın mı?",
+        "all_confirm_changes": "Her ayar sunucunuzun varsayılan değerine, sunucu bir değer vermiyorsa uygulamanınkine döner.",
+        "all_confirm_integrations": "Sunucu vermiyorsa Seerr, Streamystats, Marlin ve OpenSubtitles adresleri ve anahtarları silinir ve Seerr'de yeniden oturum açmanız gerekebilir.",
+        "all_confirm_integrations_tv": "Sunucu vermiyorsa Seerr, Streamystats, Marlin ve OpenSubtitles adresleri ve anahtarları silinir. TV'deki ayarlardan Seerr'de henüz oturum açılamıyor.",
+        "all_confirm_kept": "Yöneticinizin yönettiği ayarlar, çökme raporları, hesaplar, sunucular, özel başlıklar, yerel ağ ve indirilenler değişmez.",
+        "all_done": "Ayarlar sıfırlandı",
+        "nothing_changed": "Bu sayfada hiçbir şey değiştirilmedi.",
+        "profile_left": "Sunucu yanıt vermediği veya reddettiği için Jellyfin profilinizin ses ve alt yazı ayarları sıfırlanmadı. Daha sonra tekrar deneyin.",
+        "changed": "Varsayılandan farklı"
       },
       "sections": {
         "video_audio": "Video ve ses",
@@ -1155,7 +1209,45 @@
       "download_movie": "Filmi indir",
       "download_x_item": "{{item_count}} tane ögeyi indir",
       "download_unwatched_only": "Yalnızca İzlenmemişler",
-      "download_button": "İndir"
+      "download_button": "İndir",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "İzlendi Olarak İşaretle",
     "mark_unplayed": "İzlenmedi Olarak İşaretle",
@@ -1659,7 +1751,6 @@
     "open_settings": "Ayarları Aç"
   },
   "pairing": {
-    "pair_with_phone": "Telefonla Eşleştir",
     "pair_with_phone_title": "TV'de oturum aç",
     "scan_quick_connect": "QR kodunu Streamyfin uygulamasıyla veya telefonunuzun kamerasıyla tarayın.",
     "code_expired": "Bu kodun süresi doldu.",

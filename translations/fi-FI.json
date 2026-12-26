@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Asetukset",
       "disabled_by_admin": "Ylläpitäjä on poistanut käytöstä",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Ota ”Toista seuraava jakso automaattisesti” käyttöön, niin voit muuttaa tätä.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Ota ”Pidä painettuna vaihtaaksesi nopeutta” käyttöön, niin voit muuttaa tätä.",
         "subtitles_on_mute_off": "Ota ”Näytä tekstitys, kun ääni on mykistetty” käyttöön, niin voit muuttaa tätä.",
         "subtitle_background_off": "Ota ”Tekstityksen tausta” käyttöön, niin voit muuttaa tätä.",
         "lookahead_off": "Ota ”Ota ennakkolataus käyttöön” käyttöön, niin voit muuttaa tätä.",
         "no_streamystats_url": "Anna Streamystats-palvelimesi URL-osoite, niin voit muuttaa tätä.",
         "hero_carousel_off": "Ota ”Nostokaruselli” käyttöön, niin voit muuttaa tätä.",
-        "needs_tvos_26": "Vaatii tvOS 26:n. Päivitä Apple TV, jotta voit käyttää tätä."
+        "needs_tvos_26": "Vaatii tvOS 26:n. Päivitä Apple TV, jotta voit käyttää tätä.",
+        "needs_native_player": "Toimii vain natiivisoittimella."
+      },
+      "tv": {
+        "all_languages": "Kaikki kielet",
+        "hint_choose": "Valitse painamalla.",
+        "hint_keyboard": "Avaa näppäimistö painamalla.",
+        "hint_number": "Vasen ja oikea muuttavat arvoa. Avaa luettelo painamalla.",
+        "hint_turn_off": "Poista käytöstä painamalla.",
+        "hint_turn_on": "Ota käyttöön painamalla.",
+        "phone_keyboard_android": "Puhelimesi Google TV -sovellusta voi käyttää näppäimistönä.",
+        "phone_keyboard_apple": "Apple TV:n lähellä olevaa iPhonea voi käyttää näppäimistönä.",
+        "waiting": "Odotetaan palvelimesi vastausta."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Vaihda käyttäjää",
         "account": "Tili",
         "switch_user": "Vaihda käyttäjää tällä palvelimella",
+        "no_other_account": "Tähän televisioon ei ole tallennettu muita tilejä tälle palvelimelle.",
         "current": "nykyinen"
-      },
-      "categories": {
-        "title": "Kategoriat"
       },
       "remote_quality": {
         "title": "Etätoiston laatu",
@@ -258,6 +270,10 @@
         "user": "Käyttäjä",
         "server": "Palvelin",
         "token": "Pääsymerkki",
+        "token_hidden": "Piilotettu",
+        "copy_token": "Kopioi pääsymerkki",
+        "token_copied": "Pääsymerkki kopioitu",
+        "token_copy_failed": "Pääsymerkkiä ei voitu kopioida",
         "app_version": "Sovelluksen versio"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Molemmat vaihtoehdot käyttävät samaa MPV-moottoria, tämä muuttaa vain soittimen säätimiä. Natiivisoitin käyttää iOS:n järjestelmäsäätimiä ja avautuu heti. Vaihda takaisin, jos toistossa on ongelmia.",
         "exoplayer_note": "ExoPlayer ei tue kehittynyttä ASS/SSA-tekstitystyyliä eikä tekstityksen vaakasuuntaista tasausta. Vaihda MPV:hen, jos tarvitset niitä.",
         "mpv_note": "MPV ei tällä hetkellä välitä HDR-metatietoja näytölle televisiossa, joten HDR10-/HDR10+-sisältö muunnetaan SDR:ksi. Vaihda ExoPlayeriin HDR-ulostuloa varten.",
+        "native_apple_tv": "Natiivisoitin",
         "native_tv": "Natiivisoitin (kokeellinen)",
         "native_tv_note": "Käytä uutta täysin natiivia Apple TV -soitinta. Poista se käytöstä palataksesi edelliseen soittimeen, jos toistossa on ongelmia.",
         "native_android_tv_note": "Käytä uutta täysin natiivia Android TV -soitinta samalla MPV- tai ExoPlayer-moottorilla, jonka valitsit yllä. Poista se käytöstä palataksesi edelliseen soittimeen, jos toistossa on ongelmia.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Eleohjaus",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Ohita vaakatasossa pyyhkäisemällä",
         "horizontal_swipe_skip_description": "Pyyhkäise vasemmalle tai oikealle siirtyäksesi taakse- tai eteenpäin, kun ohjaimet ovat piilossa",
         "left_side_brightness": "Näytön kirkkauden säätö vasemmalla",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Toista oletusääniraita",
         "set_audio_track": "Aseta ääniraita edellisestä kohteesta",
         "audio_language": "Äänen kieli",
-        "none": "Ei mitään",
         "original_language": "Alkuperäinen kieli",
-        "language": "Kieli",
         "transcode_mode": {
           "title": "Äänen transkoodaus",
           "description": "Määrittää, miten tilaääni (7.1, TrueHD, DTS-HD) käsitellään",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Punainen"
         },
-        "none": "Ei mitään",
-        "language": "Kieli",
         "modes": {
           "Default": "Oletus",
           "Smart": "Älykäs",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Muut",
         "video_orientation": "Videon suunta",
-        "orientation": "Suunta",
         "orientations": {
           "DEFAULT": "Seuraa laitteen suuntaa",
           "ALL": "Kaikki",
@@ -445,8 +458,6 @@
           "long": "Pitkä",
           "veryLong": "Hyvin pitkä"
         },
-        "segment_skip_settings": "Segmenttien ohitusasetukset",
-        "segment_skip_settings_description": "Määritä, miten alkutekstit, lopputekstit ja muut segmentit ohitetaan",
         "skip_intro": "Ohita alkutekstit",
         "skip_intro_description": "Toiminto, kun alkutekstit tunnistetaan",
         "skip_outro": "Ohita lopputekstit",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Napsauta lisätietoja varten",
         "level": "Taso",
         "no_logs_available": "Ei lokitietoja saatavilla",
-        "delete_all_logs": "Poista kaikki lokit",
         "copy": "Kopioi",
         "copied": "Kopioitu leikepöydälle"
       },
@@ -702,6 +712,50 @@
           "help": "Jokaiselle ilmoitustyypille Androidin asetuksissa"
         },
         "account_footer": "Nämä valinnat seuraavat tiliäsi kaikilla laitteilla."
+      },
+      "search": {
+        "clear": "Tyhjennä haku",
+        "open_page": "Avaa {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} tulosta",
+        "results_one": "{{count}} tulos",
+        "results_other": "{{count}} tulosta",
+        "words": {
+          "auto_play": "autoplay, automaattinen toisto, maraton, binge",
+          "orientation": "kierrä, kierto, käännä, vaaka, pysty",
+          "hold_to_speed": "pitkä painallus, pikakelaus, nopeuta",
+          "haptics": "värinä, tärinä, värise",
+          "safe_area": "lovi, notch, aukko, kamera",
+          "bitrate": "bittinopeus, bitrate, kaistanleveys, resoluutio, tarkkuus",
+          "remote_quality": "Chromecast, cast, suoratoisto",
+          "language": "käännös, kielet, alue",
+          "seerr": "Jellyseerr, Overseerr, pyynnöt, toiveet",
+          "crash_reports": "telemetria, yksityisyys, tietosuoja, tilastot, analytiikka",
+          "log_out": "katkaise yhteys, poistu",
+          "local_network": "wifi, kotiverkko, lähiverkko, langaton, SSID",
+          "pair_tv": "televisio, TV, kirjaudu, yhdistä, laitepari"
+        }
+      },
+      "reset": {
+        "page": "Nollaa tämän sivun asetukset",
+        "page_confirm_title": "Nollataanko tämä sivu?",
+        "erases_seerr_address": "Seerr-osoitteesi poistetaan.",
+        "erases_seerr_key": "Seerrin API-avaimesi poistetaan.",
+        "erases_streamystats_address": "Streamystats-osoitteesi poistetaan.",
+        "erases_marlin_address": "Marlin-osoitteesi poistetaan.",
+        "erases_opensubtitles_key": "OpenSubtitlesin API-avaimesi poistetaan.",
+        "seerr_sign_in_again": "Sinun on ehkä kirjauduttava Seerriin uudelleen.",
+        "all": "Nollaa kaikki asetukset",
+        "all_description": "Ylläpitäjän hallitsemat asetukset pysyvät ennallaan.",
+        "all_confirm_title": "Nollataanko kaikki asetukset?",
+        "all_confirm_changes": "Jokainen asetus palautuu palvelimesi oletusarvoon tai sovelluksen oletusarvoon, jos palvelin ei anna sellaista.",
+        "all_confirm_integrations": "Seerrin, Streamystatsin, Marlinin ja OpenSubtitlesin osoitteet ja avaimet poistetaan, jos palvelin ei anna niitä, ja sinun on ehkä kirjauduttava Seerriin uudelleen.",
+        "all_confirm_integrations_tv": "Seerrin, Streamystatsin, Marlinin ja OpenSubtitlesin osoitteet ja avaimet poistetaan, jos palvelin ei anna niitä. Seerriin ei voi vielä kirjautua television asetuksista.",
+        "all_confirm_kept": "Ylläpitäjän hallitsemat asetukset, kaatumisraportit, tilit, palvelimet, mukautetut otsakkeet, paikallisverkko ja lataukset pysyvät ennallaan.",
+        "all_done": "Asetukset nollattu",
+        "nothing_changed": "Tällä sivulla ei ole muutettu mitään.",
+        "profile_left": "Jellyfin-profiilisi ääni- ja tekstitysasetuksia ei nollattu, koska palvelin ei vastannut tai hylkäsi ne. Yritä myöhemmin uudelleen.",
+        "changed": "Muutettu oletusarvosta"
       },
       "sections": {
         "video_audio": "Video ja ääni",
@@ -1155,7 +1209,45 @@
       "download_movie": "Lataa elokuva",
       "download_x_item": "Lataa {{item_count}} kohdetta",
       "download_unwatched_only": "Vain katsomattomat",
-      "download_button": "Lataa"
+      "download_button": "Lataa",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Merkitse katsotuksi",
     "mark_unplayed": "Merkitse katsomattomaksi",
@@ -1659,7 +1751,6 @@
     "open_settings": "Avaa asetukset"
   },
   "pairing": {
-    "pair_with_phone": "Pariliitos puhelimen kanssa",
     "pair_with_phone_title": "Kirjaudu televisiossa",
     "scan_quick_connect": "Skannaa QR-koodi Streamyfin-sovelluksella tai puhelimesi kameralla.",
     "code_expired": "Tämä koodi on vanhentunut.",

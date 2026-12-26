@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Параметри",
       "disabled_by_admin": "Вимкнено адміністратором",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Щоб змінити цей параметр, увімкніть «Автовідтворення наступного епізоду».",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Щоб змінити цей параметр, увімкніть «Утримувати, щоб змінити швидкість».",
         "subtitles_on_mute_off": "Щоб змінити цей параметр, увімкніть «Вмикати субтитри при вимкненому звуці».",
         "subtitle_background_off": "Щоб змінити цей параметр, увімкніть «Фон субтитрів».",
         "lookahead_off": "Щоб змінити цей параметр, увімкніть «Увімкнути попереднє кешування».",
         "no_streamystats_url": "Щоб змінити цей параметр, введіть URL вашого сервера Streamystats.",
         "hero_carousel_off": "Щоб змінити цей параметр, увімкніть «Головна каруселя».",
-        "needs_tvos_26": "Потрібна tvOS 26. Оновіть Apple TV, щоб користуватися цією функцією."
+        "needs_tvos_26": "Потрібна tvOS 26. Оновіть Apple TV, щоб користуватися цією функцією.",
+        "needs_native_player": "Працює лише з нативним плеєром."
+      },
+      "tv": {
+        "all_languages": "Усі мови",
+        "hint_choose": "Натисніть, щоб вибрати.",
+        "hint_keyboard": "Натисніть, щоб відкрити клавіатуру.",
+        "hint_number": "Ліворуч і праворуч змінюють значення. Натисніть, щоб відкрити список.",
+        "hint_turn_off": "Натисніть, щоб вимкнути.",
+        "hint_turn_on": "Натисніть, щоб увімкнути.",
+        "phone_keyboard_android": "Застосунок Google TV на телефоні може бути клавіатурою.",
+        "phone_keyboard_apple": "iPhone поруч з Apple TV може бути клавіатурою.",
+        "waiting": "Очікування відповіді вашого сервера."
       },
       "units": {
         "seconds": "{{value}} с",
@@ -169,10 +183,8 @@
         "title": "Змінити користувача",
         "account": "Обліковий запис",
         "switch_user": "Змінити користувача на цьому сервері",
+        "no_other_account": "На цьому телевізорі немає інших збережених облікових записів для цього сервера.",
         "current": "поточний"
-      },
-      "categories": {
-        "title": "Категорії"
       },
       "remote_quality": {
         "title": "Якість на віддаленому пристрої",
@@ -258,6 +270,10 @@
         "user": "Користувач",
         "server": "Сервер",
         "token": "Токен",
+        "token_hidden": "Приховано",
+        "copy_token": "Копіювати токен",
+        "token_copied": "Токен скопійовано",
+        "token_copy_failed": "Не вдалося скопіювати токен",
         "app_version": "Версія Застосунку"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Обидва варіанти використовують той самий рушій MPV, змінюються лише елементи керування плеєра. Нативний плеєр використовує системні елементи керування iOS і відкривається миттєво. Поверніться назад, якщо виникнуть проблеми з відтворенням.",
         "exoplayer_note": "ExoPlayer не підтримує розширене оформлення субтитрів ASS/SSA або горизонтальне вирівнювання субтитрів. Перемкніться на MPV, якщо це потрібно.",
         "mpv_note": "MPV на ТБ наразі не передає метадані HDR на екран, тому контент HDR10/HDR10+ перетворюється в SDR (тональне відображення). Перемкніться на ExoPlayer для виведення HDR.",
+        "native_apple_tv": "Нативний плеєр",
         "native_tv": "Нативний плеєр (експериментально)",
         "native_tv_note": "Використовувати новий повністю нативний плеєр Apple TV. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
         "native_android_tv_note": "Використовувати новий повністю нативний плеєр Android TV з тим самим рушієм MPV або ExoPlayer, який вибрано вище. Вимкніть його, щоб повернутися до попереднього плеєра, якщо виникнуть проблеми з відтворенням.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Керування жестами",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Горизонтальне проведення для перемотування",
         "horizontal_swipe_skip_description": "Проведіть ліворуч/праворуч, коли елементи керування приховані, щоб перемотати",
         "left_side_brightness": "Керування яскравістю ліворуч",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Відтворювати аудіодоріжку за замовчуванням",
         "set_audio_track": "Аудіо доріжка як в попередньому епізоді",
         "audio_language": "Мова аудіо",
-        "none": "Ніяка",
         "original_language": "Мова оригіналу",
-        "language": "Мова",
         "transcode_mode": {
           "title": "Транскодування аудіо",
           "description": "Визначає, як обробляється об'ємний звук (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Пурпуровий",
           "red": "Червоний"
         },
-        "none": "Ніякі",
-        "language": "Мова",
         "modes": {
           "Default": "За замовчування",
           "Smart": "Розумний",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Інші",
         "video_orientation": "Орієнтація відео",
-        "orientation": "Орієнтація",
         "orientations": {
           "DEFAULT": "За змовчуванням",
           "ALL": "Всі",
@@ -445,8 +458,6 @@
           "long": "Довго",
           "veryLong": "Дуже довго"
         },
-        "segment_skip_settings": "Пропуск сегментів",
-        "segment_skip_settings_description": "Налаштуйте пропуск заставок, титрів та інших сегментів",
         "skip_intro": "Пропуск заставки",
         "skip_intro_description": "Дія, коли виявлено заставку",
         "skip_outro": "Пропуск титрів",
@@ -583,7 +594,6 @@
         "click_for_more_info": "Натисніть для подробиць",
         "level": "Рівень",
         "no_logs_available": "Нема доступних журналів",
-        "delete_all_logs": "Видалити усі журнали",
         "copy": "Копіювати",
         "copied": "Скопійовано в буфер обміну"
       },
@@ -702,6 +712,50 @@
           "help": "Для кожного типу сповіщень, у налаштуваннях Android"
         },
         "account_footer": "Ці налаштування діють для вашого акаунта на всіх пристроях."
+      },
+      "search": {
+        "clear": "Очистити пошук",
+        "open_page": "Відкрити: {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "Результати: {{count}}",
+        "results_one": "{{count}} результат",
+        "results_other": "Результати: {{count}}",
+        "words": {
+          "auto_play": "автовідтворення, автоплей, autoplay, марафон",
+          "orientation": "поворот, повернути, обертання, альбомна, портретна",
+          "hold_to_speed": "довге натискання, перемотування вперед, прискорення",
+          "haptics": "вібрація, вібрувати, вібровідгук",
+          "safe_area": "виріз, чубчик, notch",
+          "bitrate": "бітрейт, bitrate, пропускна здатність, роздільна здатність",
+          "remote_quality": "Chromecast, cast, трансляція",
+          "language": "переклад, мови, регіон",
+          "seerr": "Jellyseerr, Overseerr, запити, заявки",
+          "crash_reports": "телеметрія, конфіденційність, приватність, аналітика, статистика",
+          "log_out": "вийти, від'єднатися",
+          "local_network": "wifi, вайфай, домашня мережа, SSID",
+          "pair_tv": "телевізор, телебачення, вхід, увійти, під'єднати"
+        }
+      },
+      "reset": {
+        "page": "Скинути параметри на цій сторінці",
+        "page_confirm_title": "Скинути цю сторінку?",
+        "erases_seerr_address": "Вашу адресу Seerr буде видалено.",
+        "erases_seerr_key": "Ваш ключ API Seerr буде видалено.",
+        "erases_streamystats_address": "Вашу адресу Streamystats буде видалено.",
+        "erases_marlin_address": "Вашу адресу Marlin буде видалено.",
+        "erases_opensubtitles_key": "Ваш ключ API OpenSubtitles буде видалено.",
+        "seerr_sign_in_again": "Можливо, доведеться знову увійти в Seerr.",
+        "all": "Скинути всі параметри",
+        "all_description": "Параметри, якими керує адміністратор, не зміняться.",
+        "all_confirm_title": "Скинути всі параметри?",
+        "all_confirm_changes": "Кожен параметр повернеться до значення за замовчуванням вашого сервера або застосунку, якщо сервер його не задає.",
+        "all_confirm_integrations": "Адреси та ключі Seerr, Streamystats, Marlin і OpenSubtitles буде видалено, якщо сервер їх не задає. Можливо, доведеться знову увійти в Seerr.",
+        "all_confirm_integrations_tv": "Адреси та ключі Seerr, Streamystats, Marlin і OpenSubtitles буде видалено, якщо сервер їх не задає. Увійти в Seerr з параметрів на телевізорі поки що не можна.",
+        "all_confirm_kept": "Параметри, якими керує адміністратор, звіти про збої, облікові записи, сервери, власні заголовки, локальна мережа та завантаження не зміняться.",
+        "all_done": "Параметри скинуто",
+        "nothing_changed": "На цій сторінці нічого не змінено.",
+        "profile_left": "Параметри звуку й субтитрів у вашому профілі Jellyfin не скинуто, бо сервер не відповів або відхилив їх. Спробуйте пізніше.",
+        "changed": "Відрізняється від значення за замовчуванням"
       },
       "sections": {
         "video_audio": "Відео та звук",
@@ -1155,7 +1209,45 @@
       "download_movie": "Завантажити Фільм",
       "download_x_item": "Елементів для завантаження: {{item_count}}",
       "download_unwatched_only": "Лише непереглянуті",
-      "download_button": "Завантажити"
+      "download_button": "Завантажити",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Позначити як переглянуте",
     "mark_unplayed": "Позначити як непереглянуте",
@@ -1659,7 +1751,6 @@
     "open_settings": "Відкрити налаштування"
   },
   "pairing": {
-    "pair_with_phone": "Підключити телефон",
     "pair_with_phone_title": "Увійти на ТБ",
     "scan_quick_connect": "Відскануйте QR-код застосунком Streamyfin або камерою телефона.",
     "code_expired": "Термін дії цього коду минув.",
