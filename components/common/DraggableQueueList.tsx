@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
 import { TouchableOpacity, View, type ViewInstance } from "react-native";
@@ -26,34 +25,18 @@ export interface QueueRow {
 interface Props {
   rows: QueueRow[];
   currentIndex: number;
-  /** Square album art, or a 2:3 poster. */
-  artwork?: "square" | "poster";
   /** Shown where a row has no image, and on the row that is playing. */
   icon: keyof typeof Ionicons.glyphMap;
-  header?: string;
   emptyText: string;
-  /**
-   * Off when something around the list already scrolls (a sheet, a screen).
-   * The list then lays out every row and leaves the scrolling to its parent,
-   * which is the one nesting React Native accepts for a virtualized list.
-   */
-  scrollable?: boolean;
   /** Rows show but ignore presses: a request is pending or the list is stale. */
   disabled?: boolean;
-  /** Whether the playing row can be removed. Music cannot drop its own track. */
-  canRemoveCurrent?: boolean;
-  /**
-   * Off when rows cannot be moved or removed, as while a Cast receiver plays
-   * the music queue: the rows then show no handle and no remove button.
-   */
-  editable?: boolean;
   testID?: string;
   onPressRow: (index: number) => void;
   onRemoveRow: (index: number) => void;
   onMoveRow: (from: number, to: number) => void;
   /**
-   * Whether a row is being dragged. For a parent that scrolls: it has to
-   * stand still meanwhile, or on iOS its own pan takes the drag.
+   * Whether a row is being dragged. The parent that scrolls has to stand
+   * still meanwhile, or on iOS its own pan takes the drag.
    */
   onDragActiveChange?: (active: boolean) => void;
 }
@@ -61,7 +44,7 @@ interface Props {
 const ACCENT = "#9334E9";
 /**
  * A drag starts on the handle at once: the rest of a row stays free to
- * scroll and to be pressed, in a list that scrolls itself as in a sheet.
+ * scroll the sheet around the list and to be pressed.
  */
 const HANDLE_DRAG_DELAY_MS = 0;
 
@@ -99,27 +82,25 @@ const QueueHandle: React.FC = () => {
 };
 
 /**
- * A queue as the music player shows it: artwork, title and subtitle, a drag
- * handle to reorder and a button to remove. Shared with the SyncPlay queue.
+ * A queue, the SyncPlay one's: poster, title and subtitle, a drag handle to
+ * reorder and a button to remove. The audio player's lists are native.
+ *
+ * It does not scroll: every row is laid out and the parent scrolls, so a swipe
+ * on a row (off its handle) moves the parent, and the queue never hides what
+ * comes after it.
  */
 export const DraggableQueueList: React.FC<Props> = ({
   rows,
   currentIndex,
-  artwork = "square",
   icon,
-  header,
   emptyText,
-  scrollable = true,
   disabled = false,
-  canRemoveCurrent = false,
-  editable = true,
   testID,
   onPressRow,
   onRemoveRow,
   onMoveRow,
   onDragActiveChange,
 }) => {
-  const listRef = useRef<FlashListRef<QueueRow>>(null);
   const columnRef = useRef<ViewInstance>(null);
   const draggingRef = useRef(false);
 
@@ -168,7 +149,7 @@ export const DraggableQueueList: React.FC<Props> = ({
           sortable={sortable}
           index={slot}
           dragHandle
-          draggable={!disabled && editable}
+          draggable={!disabled}
           hoverDraggingStyle={{ backgroundColor: "#2a2a2a" }}
           onDragEnd={endDrag}
           onDragDrop={endDrag}
@@ -182,22 +163,17 @@ export const DraggableQueueList: React.FC<Props> = ({
                 : "#121212",
             }}
           >
-            {editable && <QueueHandle />}
+            <QueueHandle />
 
             <TouchableOpacity
               testID={testID ? `${testID}-row-${item.key}` : undefined}
               onPress={() => index >= 0 && onPressRow(index)}
               disabled={disabled}
-              // Without a handle, the row keeps the margin the handle gave it.
-              className={`flex-1 flex-row items-center py-3 pr-4 ${editable ? "" : "pl-4"}`}
+              className='flex-1 flex-row items-center py-3 pr-4'
             >
-              <View
-                className={`rounded overflow-hidden bg-neutral-800 mr-3 ${
-                  artwork === "poster" ? "w-10 h-[60px]" : "w-12 h-12"
-                }`}
-              >
+              <View className='rounded overflow-hidden bg-neutral-800 mr-3 w-10 h-[60px]'>
                 {item.imageUrl ? (
-                  // A recycled row kept the cover it had, the previous queue's after a cast handed the queue back.
+                  // drax keys rows by their place: a row given another item keeps its poster until the new one loads.
                   <ArtworkImage
                     source={{ uri: item.imageUrl }}
                     style={{ width: "100%", height: "100%" }}
@@ -227,17 +203,15 @@ export const DraggableQueueList: React.FC<Props> = ({
 
               {isCurrent && <Ionicons name={icon} size={16} color={ACCENT} />}
 
-              {editable && (!isCurrent || canRemoveCurrent) && (
-                <TouchableOpacity
-                  testID={testID ? `${testID}-remove-${item.key}` : undefined}
-                  onPress={() => index >= 0 && onRemoveRow(index)}
-                  disabled={disabled}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  className='p-2'
-                >
-                  <Ionicons name='close' size={20} color='#666' />
-                </TouchableOpacity>
-              )}
+              <TouchableOpacity
+                testID={testID ? `${testID}-remove-${item.key}` : undefined}
+                onPress={() => index >= 0 && onRemoveRow(index)}
+                disabled={disabled}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                className='p-2'
+              >
+                <Ionicons name='close' size={20} color='#666' />
+              </TouchableOpacity>
             </TouchableOpacity>
           </View>
         </SortableItem>
@@ -249,10 +223,7 @@ export const DraggableQueueList: React.FC<Props> = ({
       currentKey,
       currentIndex,
       disabled,
-      canRemoveCurrent,
-      editable,
       icon,
-      artwork,
       testID,
       onPressRow,
       onRemoveRow,
@@ -260,62 +231,22 @@ export const DraggableQueueList: React.FC<Props> = ({
     ],
   );
 
-  const headerView = header ? (
-    <View className='px-4 py-2'>
-      <Text className='text-neutral-400 text-xs uppercase tracking-wider'>
-        {header}
-      </Text>
-    </View>
-  ) : undefined;
-  const emptyView = (
-    <View
-      className={`items-center justify-center ${scrollable ? "flex-1 py-20" : "py-8"}`}
-    >
-      <Text className='text-neutral-500'>{emptyText}</Text>
-    </View>
-  );
-
-  if (!scrollable) {
-    // Inside something else that scrolls: every row is laid out here and
-    // the parent scrolls, so a swipe on a row (off its handle) moves the
-    // parent, and the queue never hides what comes after it.
-    return (
-      <DraxProvider>
-        <SortableContainer sortable={sortable} scrollRef={columnRef}>
-          <View ref={columnRef} testID={testID}>
-            {headerView}
-            {rows.length === 0
-              ? emptyView
-              : sortable.data.map((item, index) => (
-                  <View key={sortable.stableKeyExtractor(item, index)}>
-                    {row(item, index)}
-                  </View>
-                ))}
-          </View>
-        </SortableContainer>
-      </DraxProvider>
-    );
-  }
-
   return (
-    <DraxProvider style={{ flex: 1 }}>
-      <SortableContainer
-        sortable={sortable}
-        scrollRef={listRef}
-        style={{ flex: 1 }}
-      >
-        <FlashList
-          ref={listRef}
-          testID={testID}
-          data={sortable.data}
-          keyExtractor={sortable.stableKeyExtractor}
-          onScroll={sortable.onScroll}
-          onContentSizeChange={sortable.onContentSizeChange}
-          renderItem={({ item, index }) => row(item, index)}
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={headerView}
-          ListEmptyComponent={emptyView}
-        />
+    <DraxProvider>
+      <SortableContainer sortable={sortable} scrollRef={columnRef}>
+        <View ref={columnRef} testID={testID}>
+          {rows.length === 0 ? (
+            <View className='items-center justify-center py-8'>
+              <Text className='text-neutral-500'>{emptyText}</Text>
+            </View>
+          ) : (
+            sortable.data.map((item, index) => (
+              <View key={sortable.stableKeyExtractor(item, index)}>
+                {row(item, index)}
+              </View>
+            ))
+          )}
+        </View>
       </SortableContainer>
     </DraxProvider>
   );

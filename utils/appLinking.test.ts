@@ -26,8 +26,9 @@ jest.mock("expo-linking", () => ({
   getLinkingURL: () => mockLaunchUrl,
 }));
 
-// Android opens the app with this link when the music notification or the
-// system media controls are tapped: react-native-track-player's MusicService.
+// Android opened the app with this link when the music notification or the
+// system media controls were tapped, while react-native-track-player played
+// music (its MusicService).
 const MUSIC_NOTIFICATION_LINK = "trackplayer://notification.click";
 const TOP_SHELF_LINK =
   "streamyfin://topshelf/item?id=f137a2dd21bbc1b99aa5c0f6bf02a805";

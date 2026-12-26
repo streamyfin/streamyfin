@@ -36,6 +36,7 @@ enum RemoteScreenModelTests {
 		check(!screen.controlsDimmed, "aPlayingTvLeavesEveryControlOn: dimmed")
 		check(screen.transportEnabled, "aPlayingTvLeavesEveryControlOn: transport")
 		check(screen.seekEnabled, "aPlayingTvLeavesEveryControlOn: seek")
+		check(!screen.barDimmed, "aPlayingTvLeavesEveryControlOn: bar")
 		check(screen.trackMenusEnabled, "aPlayingTvLeavesEveryControlOn: track menus")
 		check(!screen.playShowsSpinner, "aPlayingTvLeavesEveryControlOn: spinner")
 		check(!screen.nextUpVisible, "aPlayingTvLeavesEveryControlOn: next up")
@@ -47,6 +48,7 @@ enum RemoteScreenModelTests {
 		check(screen.playShowsSpinner, "aLoadingTvSpinsInThePlayButton: spinner")
 		check(screen.transportEnabled, "aLoadingTvSpinsInThePlayButton: transport")
 		check(screen.seekEnabled, "aLoadingTvSpinsInThePlayButton: seek")
+		check(!screen.barDimmed, "aLoadingTvSpinsInThePlayButton: bar")
 		check(screen.closes == nil, "aLoadingTvSpinsInThePlayButton: closes")
 	}
 
@@ -64,6 +66,7 @@ enum RemoteScreenModelTests {
 	static func betweenTwoItemsTheBarAndTrackMenusAreInactive() {
 		let screen = model(tv(.between))
 		check(!screen.seekEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: seek")
+		check(screen.barDimmed, "betweenTwoItemsTheBarAndTrackMenusAreInactive: bar")
 		check(!screen.trackMenusEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: track menus")
 		check(screen.playShowsSpinner, "betweenTwoItemsTheBarAndTrackMenusAreInactive: spinner")
 		check(screen.transportEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: transport")

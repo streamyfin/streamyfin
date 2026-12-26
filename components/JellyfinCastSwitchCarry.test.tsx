@@ -193,6 +193,25 @@ test("a film playing on the TV left goes on on the TV a Change connects", async 
   expect(remote).toMatchObject({ id: "next-tv" });
 });
 
+// The remote player says a load the next TV refuses, unless the iPad's panel was closed by hand: no screen opens then.
+test.each([
+  ["with no screen to say it on is said here", { noScreen: true }, 1],
+  ["before any screen is only logged", {}, 0],
+])("a film the next TV did not take, %s", async (_label, where, alerts) => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  mockSend.mockResolvedValueOnce({
+    status: "failed",
+    message: "The TV said no",
+    ...where,
+  } as never);
+  await start();
+  await change();
+
+  expect(alert.mock.calls.map(([, message]) => message)).toEqual(
+    Array(alerts).fill("The TV said no"),
+  );
+});
+
 // The Streamer unplugged as it was tapped (03/12): the film had stopped on the TV left and played nowhere. The app
 // goes back to the TV left, and the film with it, from where it was.
 test.each([
