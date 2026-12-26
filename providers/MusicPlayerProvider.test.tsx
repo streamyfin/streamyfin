@@ -5622,6 +5622,28 @@ describe("a play that waits for its queue", () => {
     expect(storage.getString("music_player_queue")).toBeUndefined();
   });
 
+  // CodeRabbit on #2265: Play all pressed before the receiver answered, which
+  // then fails, finds no songs or is left behind, kept the stopped queue paused.
+  test("a play still waiting leaves nothing of the queue stopped before it", async () => {
+    await mount();
+    await run((p) => p.playQueue(ALBUM, 0));
+    await connectCast();
+    await settle();
+    await receiverLoads("t0");
+    await receiverStatus("t0", "playing", 5);
+    let isLatestPlay = () => false;
+    await stopReceiverWith(() => {
+      isLatestPlay = player.claimPlay();
+    });
+    expect(player.currentTrack).toBeNull();
+    expect(player.queue).toEqual([]);
+    expect(storage.getString("music_player_queue")).toBeUndefined();
+    // The wait outlives the emptied queue, and what it brings still plays.
+    expect(isLatestPlay()).toBe(true);
+    await run((p) => p.playQueue([TRACK]));
+    expect(player.currentTrack?.Id).toBe(TRACK.Id);
+  });
+
   test("does not start after Stop on the lock screen", async () => {
     await mount();
     await run((p) => p.playQueue(ALBUM));

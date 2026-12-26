@@ -1929,14 +1929,16 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   // Its own count, not the start sequence or the cast picks: those also move
   // when the phone hands its queue to a receiver, which supersedes no press.
   // The generation moves on a stop, another account and an audiobook, which do.
-  const playClaimRef = useRef(0);
+  const playClaimRef = useRef({ generation: 0 });
   const claimPlay = useCallback(() => {
-    const claim = ++playClaimRef.current;
-    const generation = sessionGenerationRef.current;
+    const claim = { generation: sessionGenerationRef.current };
+    playClaimRef.current = claim;
     return () =>
       claim === playClaimRef.current &&
-      generation === sessionGenerationRef.current;
+      claim.generation === sessionGenerationRef.current;
   }, []);
+  // Picks that did start playing, where a claim may still wait for its songs.
+  const playStartsRef = useRef(0);
 
   // Stop on the lock screen or a headset reaches the player through
   // PlaybackService, not through `stop`.
@@ -1951,6 +1953,7 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
       claimPlay();
+      playStartsRef.current += 1;
       const newQueue = queue || [track];
       const queueIndex = newQueue.findIndex((t) => t.Id === track.Id);
       // Ready, not just connected: iOS reads connected before the session has
@@ -1986,6 +1989,8 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
           return;
         }
       }
+
+      playStartsRef.current += 1;
 
       // Apply shuffle if enabled
       if (state.shuffleEnabled) {
@@ -2434,12 +2439,15 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [playerReadyForControl, state.streamUrl, state.currentTrack],
   );
 
-  const stop = useCallback(async () => {
+  // Empties the player and leaves the latest claim standing: `stop` drops it,
+  // a stop the receiver answers late does not when it was made since.
+  const emptyPlayer = useCallback(async () => {
     if (!TrackPlayer) return;
     // Starts and queue edits waiting behind a wait check the generation
     // before touching the player: a stop must cancel them too, or one behind
     // the setup would play after the queue it stood for is gone.
     sessionGenerationRef.current += 1;
+    playClaimRef.current.generation = sessionGenerationRef.current;
     // A downloaded track, or one played again after the queue ended, plays in a session without a play session id.
     if (
       state.currentTrack &&
@@ -2505,6 +2513,11 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     state.shuffleEnabled,
     reportPlaybackStopped,
   ]);
+
+  const stop = useCallback(async () => {
+    claimPlay();
+    await emptyPlayer();
+  }, [claimPlay, emptyPlayer]);
 
   // Queue management
   const addToQueue = useCallback(
@@ -3249,12 +3262,22 @@ const MobileMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
     [remotePlaying, pauseRemote, resumeRemote],
   );
   const stopRemote = useCallback(async () => {
-    // `stop` drops a waiting play too, but only once the receiver answered: by
-    // then a newer press may own the player, and it is not this stop's to end.
-    const isLatestPress = claimPlay();
+    // Drops a waiting play now, not once the receiver answered: by then a newer
+    // press may own the player, and it is not this stop's to end. One that only
+    // waits for its songs keeps waiting, but the stopped queue goes all the
+    // same: if nothing comes of that press, it would stay paused on the phone.
+    claimPlay();
+    const generation = sessionGenerationRef.current;
+    const starts = playStartsRef.current;
     await stopOnReceiver();
-    if (isLatestPress()) await stop();
-  }, [stopOnReceiver, stop, claimPlay]);
+    if (
+      generation !== sessionGenerationRef.current ||
+      starts !== playStartsRef.current
+    ) {
+      return;
+    }
+    await emptyPlayer();
+  }, [stopOnReceiver, emptyPlayer, claimPlay]);
   // The mode shows once the receiver has it: a command held back or lost
   // would leave the player showing one the receiver does not play in.
   const setRepeatModeRemote = useCallback(
