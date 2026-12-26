@@ -10,7 +10,7 @@ jest.mock(
   () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
 );
 
-import type { VideoDecoders } from "./codecSupport";
+import * as codecSupport from "./codecSupport";
 import { generateDownloadProfile } from "./download";
 import { generateDeviceProfile } from "./native";
 
@@ -144,7 +144,7 @@ describe("generateDeviceProfile", () => {
   });
 
   type Options = Parameters<typeof generateDeviceProfile>[0];
-  type FrameRates = VideoDecoders["max8kFrameRate"];
+  type FrameRates = codecSupport.VideoDecoders["max8kFrameRate"];
   const STOPS_AT_4K: FrameRates = { hevc: 0, av1: 0, vp9: 0 };
   const device = (
     max8kFrameRate: Partial<FrameRates>,
@@ -163,41 +163,47 @@ describe("generateDeviceProfile", () => {
       .flatMap((p) => p.Conditions ?? [])
       .find((c) => c.Property === "VideoLevel")?.Value;
 
-  // The levels are the ones Jellyfin reads in real 8K files.
+  // The levels and profiles are the ones Jellyfin reads in real 8K files.
+  const SIZE_8K = { Width: 7680, Height: 4320, VideoFramerate: 24 };
   const FILES = {
-    hevc: { Width: 7680, Height: 4320, VideoFramerate: 24, VideoLevel: 180 },
-    av1: { Width: 7680, Height: 4320, VideoFramerate: 24, VideoLevel: 16 },
-    vp9: { Width: 7680, Height: 4320, VideoFramerate: 24, VideoLevel: -99 },
-    h264: { Width: 7680, Height: 4320, VideoFramerate: 24, VideoLevel: 60 },
+    hevc: { ...SIZE_8K, VideoLevel: 180, VideoProfile: "Main 10" },
+    av1: { ...SIZE_8K, VideoLevel: 16, VideoProfile: "Main" },
+    vp9: { ...SIZE_8K, VideoLevel: -99, VideoProfile: "Profile 2" },
+    h264: { ...SIZE_8K, VideoLevel: 60, VideoProfile: "High" },
   };
   type Codec = keyof typeof FILES;
-  type File = Record<string, number | undefined>;
+  type File = Record<string, number | string | undefined>;
   const CODECS = Object.keys(FILES) as Codec[];
   const ASKED = ["hevc", "av1", "vp9"] as const;
 
-  /** As Jellyfin's ConditionProcessor does, for the numbers this spec is about. */
+  /** As Jellyfin's ConditionProcessor does, for the conditions this spec is about. */
   const meets = (condition: ProfileCondition, file: File) => {
     const property = condition.Property ?? "";
     if (!(property in file)) return true;
     const value = file[property];
     if (value === undefined) return !condition.IsRequired;
+    if (condition.Condition === "EqualsAny")
+      return condition.Value?.split("|").includes(String(value)) ?? false;
     return condition.Condition === "GreaterThanEqual"
-      ? value >= Number(condition.Value)
-      : value <= Number(condition.Value);
+      ? Number(value) >= Number(condition.Value)
+      : Number(value) <= Number(condition.Value);
   };
-  /** Whether the rules of these codecs leave the file as it is. */
-  const allowed = (profile: DeviceProfile, codecs: string[], file: File) =>
+  /** What the rules of these codecs ask of the file. */
+  const asked = (profile: DeviceProfile, codecs: string[], file: File) =>
     (profile.CodecProfiles ?? [])
       .filter(
         (rule) =>
           rule.Codec?.split(",").some((codec) => codecs.includes(codec)) &&
           (rule.ApplyConditions ?? []).every((c) => meets(c, file)),
       )
-      .every((rule) => (rule.Conditions ?? []).every((c) => meets(c, file)));
+      .flatMap((rule) => rule.Conditions ?? []);
+  /** Whether the rules of these codecs leave the file as it is. */
+  const allowed = (profile: DeviceProfile, codecs: string[], file: File) =>
+    asked(profile, codecs, file).every((c) => meets(c, file));
+  const videoConversion = (profile: DeviceProfile) =>
+    profile.TranscodingProfiles?.find((p) => p.Type === "Video");
   const conversion = (options: Options) =>
-    (generateDeviceProfile(options) as DeviceProfile).TranscodingProfiles?.find(
-      (p) => p.Type === "Video",
-    );
+    videoConversion(generateDeviceProfile(options));
 
   /** The file's own codec decides whether it plays as it is. */
   const plays = (codec: Codec, options: Options, file: File = {}) =>
@@ -215,6 +221,36 @@ describe("generateDeviceProfile", () => {
       conversion(options)?.VideoCodec?.split(",") ?? [],
       { ...FILES[codec], ...file },
     );
+
+  /**
+   * The size a picture is converted to. Jellyfin reads it from the rules of the
+   * codecs it may convert to, never from those of the file's own codec.
+   */
+  const convertedSize = (
+    codec: Codec,
+    profile: DeviceProfile,
+    [Width, Height]: number[],
+    file: File = {},
+  ) => {
+    const target = videoConversion(profile);
+    const limits = [
+      ...asked(profile, target?.VideoCodec?.split(",") ?? [], {
+        ...FILES[codec],
+        ...file,
+        Width,
+        Height,
+      }),
+      ...(target?.Conditions ?? []),
+    ];
+    const most = (property: string) =>
+      Math.min(
+        ...limits
+          .filter((c) => c.Property === property)
+          .map((c) => Number(c.Value)),
+      );
+    const scale = Math.min(1, most("Width") / Width, most("Height") / Height);
+    return [Width, Height].map((side) => Math.round(side * scale));
+  };
 
   test("MPV claims the HEVC level the device reports", () => {
     expect(hevcLevel(device({}, 186))).toBe("186");
@@ -354,6 +390,98 @@ describe("generateDeviceProfile", () => {
       });
     });
 
+    // At 3840 a side, a square has more pixels than a 4K decoder takes.
+    describe.each(["av1", "vp9"] as const)("%s converted", (codec) => {
+      const SIZES = [
+        [
+          [3840, 3840],
+          [2304, 2304],
+        ],
+        [
+          [3840, 4320],
+          [2304, 2592],
+        ],
+        [
+          [4320, 5760],
+          [2304, 3072],
+        ],
+        [
+          [5760, 4320],
+          [3072, 2304],
+        ],
+        [
+          [5760, 5760],
+          [2304, 2304],
+        ],
+        [
+          [7680, 7680],
+          [2304, 2304],
+        ],
+        // These fit at 3840: a smaller picture would lose detail for nothing.
+        [
+          [4320, 7680],
+          [2160, 3840],
+        ],
+        [
+          [7680, 4320],
+          [3840, 2160],
+        ],
+        [
+          [7680, 3840],
+          [3840, 1920],
+        ],
+      ];
+      const converted = (options: Options, file: File = {}) =>
+        SIZES.map(([size]) => [
+          size,
+          convertedSize(
+            codec,
+            generateDeviceProfile({
+              ...player,
+              ...options,
+              supportsAv1Transcode: false,
+            }),
+            size,
+            file,
+          ),
+        ]);
+
+      test("fits a 4K decoder, any shape", () => {
+        expect(converted(device({}))).toEqual(SIZES);
+      });
+
+      test("fits it too when only the frame rate is too much", () => {
+        const limited = device({ [codec]: 30 });
+        expect(converted(limited, { VideoFramerate: 59.94 })).toEqual(SIZES);
+      });
+
+      test("fits it too when the device decodes the others in 8K", () => {
+        const others = device({ hevc: 60, av1: 60, vp9: 60, [codec]: 0 });
+        expect(converted(others)).toEqual(SIZES);
+      });
+    });
+
+    // Its bitrate can be why, on a device that decodes it in 8K.
+    test("a VP9 square is held whenever it is converted", () => {
+      const decodes = generateDeviceProfile({
+        ...player,
+        ...device({ vp9: 60 }),
+      });
+      expect(convertedSize("vp9", decodes, [3840, 3840])).toEqual([2304, 2304]);
+    });
+
+    test("a converted HEVC or H.264 picture keeps the size it had", () => {
+      const stops = generateDeviceProfile({
+        ...player,
+        ...device({}),
+        supportsAv1Transcode: false,
+      });
+      expect(convertedSize("hevc", stops, [3840, 4320])).toEqual([2048, 2304]);
+      expect(convertedSize("hevc", stops, [4320, 7680])).toEqual([1296, 2304]);
+      expect(convertedSize("h264", stops, [3840, 4320])).toEqual([3413, 3840]);
+      expect(convertedSize("h264", stops, [4320, 7680])).toEqual([2160, 3840]);
+    });
+
     // The level says what the size alone does not: 4:3 is past 4K by a little.
     test("an HEVC level past 4K is trusted, except upright", () => {
       const stops = { ...player, ...device({}) };
@@ -395,6 +523,32 @@ describe("generateDeviceProfile", () => {
 
   test("an AV1 picture is copied too when only its sound is converted", () => {
     const options = { ...device({ av1: 60 }), supportsAv1Transcode: true };
-    expect(copiesPicture("av1", options)).toBe(true);
+    for (const size of [{}, { Width: 3840, Height: 4320 }])
+      expect(copiesPicture("av1", options, size)).toBe(true);
+  });
+
+  // Jellyfin gives a level of 0, -99 or none when it could not read one.
+  test.each([180, 0, -99, undefined])(
+    "a square HEVC picture of level %s follows the HEVC decoder alone",
+    (VideoLevel) => {
+      const square = { Width: 3840, Height: 3840, VideoLevel };
+      const decodes = { ...device({ hevc: 60 }), supportsAv1Transcode: false };
+      expect(plays("hevc", decodes, square)).toBe(true);
+      expect(copiesPicture("hevc", decodes, square)).toBe(true);
+    },
+  );
+
+  // It takes no option for the decoders: they come from the device.
+  test("a download converts a square to the size a stream does", () => {
+    const asked = [
+      jest
+        .spyOn(codecSupport, "videoDecoders")
+        .mockReturnValue(device({}).decoders),
+      jest.spyOn(codecSupport, "supportsAv1Transcode").mockReturnValue(false),
+    ];
+    const profile = generateDownloadProfile();
+    for (const spy of asked) spy.mockRestore();
+    expect(convertedSize("vp9", profile, [3840, 3840])).toEqual([2304, 2304]);
+    expect(convertedSize("av1", profile, [3840, 4320])).toEqual([2304, 2592]);
   });
 });
