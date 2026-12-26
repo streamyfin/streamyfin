@@ -236,6 +236,24 @@ describe("deleteRecordFiles", () => {
     });
   });
 
+  // An older version of the app named both after the title.
+  it("keeps the files that a finished title shares with another version of it", () => {
+    fakeFiles.add(VIDEO, ...SIDECARS);
+    const record: DownloadRecord = { ...onItsWay(), state: "done" };
+    const own = makeDownloaded();
+    mockDownloaded = [
+      own,
+      { ...own, mediaSource: { ...own.mediaSource, Id: "4k" } },
+    ];
+
+    deleteRecordFiles(record);
+    expect(fakeFiles.deleted()).toEqual([]);
+
+    mockDownloaded = [own];
+    deleteRecordFiles(record);
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
   // The names come from the video's, never from a stored DeliveryUrl, so nothing the server puts
   // in one can steer the cleanup to another file.
   describe("only removes files the app wrote", () => {

@@ -1,8 +1,11 @@
+import { LEGACY_DOWNLOADS_KEY } from "@/constants/Downloads";
 import { addDownloadedItem } from "@/test-utils/downloadedItems";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { storage } from "@/utils/mmkv";
 import {
   clearAllDownloadedItems,
+  ensureCarriedOver,
   getAllDownloadedItems,
   removeDownloadedItem,
 } from "./database";
@@ -50,6 +53,8 @@ beforeEach(() => {
   fakeFiles.add(finished.videoFilePath);
 });
 
+afterEach(() => jest.restoreAllMocks());
+
 // The door fills in `media` as soon as a title is asked for, long before there is a file to play.
 describe("a title still on its way", () => {
   test.each(["queued", "running", "waiting", "paused", "failed"] as const)(
@@ -63,7 +68,9 @@ describe("a title still on its way", () => {
   test("stays when another version of it is deleted", () => {
     addDownloadedItem(finished);
     putRecord(record());
-    expect(removeDownloadedItem("film")?.videoFileName).toBe("film.hd.mkv");
+    expect(
+      removeDownloadedItem("film").map(({ videoFileName }) => videoFileName),
+    ).toEqual(["film.hd.mkv"]);
     expect(getRecord("film.hd")).toBeUndefined();
     expect(getRecord("film.4k")).toEqual(record());
   });
@@ -79,6 +86,49 @@ describe("a title still on its way", () => {
     putRecord(record());
     expect(clearAllDownloadedItems()).toHaveLength(1);
     expect(getRecord("film.4k")).toEqual(record());
+  });
+
+  // The carry-over will list it, as nothing else lets the user delete it.
+  test("does not hide a version without its file that a full phone kept out of the store", () => {
+    putRecord(record());
+    fakeFiles.clear();
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({ movies: { film: finished } }),
+    );
+    const refusal = jest.spyOn(storage, "set").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const listedVersions = () =>
+      getAllDownloadedItems().map(({ mediaSource }) => mediaSource.Id);
+    expect(listedVersions()).toEqual(["hd"]);
+
+    refusal.mockRestore();
+    expect(ensureCarriedOver()).toBe(true);
+    expect(listedVersions()).toEqual(["hd"]);
+  });
+
+  test("takes the place of the same version without its file, as once it is carried over", () => {
+    putRecord(
+      record({
+        id: "film.hd",
+        mediaSourceId: "hd",
+        media: { ...media!, mediaSource: { Id: "hd" } },
+      }),
+    );
+    fakeFiles.clear();
+    storage.set(
+      LEGACY_DOWNLOADS_KEY,
+      JSON.stringify({ movies: { film: finished } }),
+    );
+    const refusal = jest.spyOn(storage, "set").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    expect(getAllDownloadedItems()).toEqual([]);
+
+    refusal.mockRestore();
+    expect(ensureCarriedOver()).toBe(true);
+    expect(getAllDownloadedItems()).toEqual([]);
   });
 });
 
