@@ -6,16 +6,14 @@ on:
     types: [opened, reopened]
     branches: [develop]
   workflow_run:
-    # What runs on develop by itself, and the two started by hand. Not "*": a
-    # workflow that answers another one runs on develop for every pull request.
+    # What runs on develop by itself, and two of those started by hand. Not "*":
+    # a workflow that answers another one runs on develop for every pull request.
     # The conflict labeler does both, so it is left out: each of its runs checks
     # every open pull request again, and the next one makes up for a failed one.
     workflows:
       - "🏗️ Build Apps"
       - "🧪 Native tests"
       - '🚀 Release (EAS build \+ submit)'
-      - "🚦 Security & Quality Gate"
-      - "🔒 Lockfile Consistency Check"
       - "🛡️ CodeQL Analysis"
       - "🛡️ Trivy Security Scan"
       - "🌐 Translation Sync"
