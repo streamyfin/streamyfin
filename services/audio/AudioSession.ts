@@ -1482,7 +1482,7 @@ const audioStorage = () =>
   require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
 
 /** The setting is about songs: a book always plays from its copy. */
-const prefersLocalCopies = (kind: AudioKind | null) =>
+export const prefersLocalCopies = (kind: AudioKind | null) =>
   kind === "book" || store.get(settingsAtom)?.preferLocalAudio !== false;
 
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */

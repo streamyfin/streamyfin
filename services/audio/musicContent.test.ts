@@ -625,7 +625,7 @@ describe("music on the audio session", () => {
       },
     );
 
-    it("arms the next track again once its copy is on its way", async () => {
+    it("arms the next track again once its copy is on its way, unless songs are streamed", async () => {
       jest
         .mocked(getAudioStreamUrl)
         .mockImplementation(async (_api, _user, itemId) => direct(itemId));
@@ -634,6 +634,13 @@ describe("music on the audio session", () => {
       await content.start(items("a", "b"), { index: 0 });
       await flush();
       expect(rearmNext.mock.calls).toEqual([["b"]]);
+
+      // The copy is not what plays: the next track armed is already the right one.
+      store.set(settingsAtom, { preferLocalAudio: false });
+      await content.start(items("c", "d"), { index: 0 });
+      await flush();
+      expect(downloadTrack).toHaveBeenCalledTimes(2);
+      expect(rearmNext).toHaveBeenCalledTimes(1);
     });
 
     it("stops caching when the queue goes to a TV while an address is asked", async () => {

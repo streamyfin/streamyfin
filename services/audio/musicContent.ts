@@ -29,6 +29,7 @@ import {
   type AudioSessionSnapshot,
   audioSession,
   isPlayingOf,
+  prefersLocalCopies,
 } from "./AudioSession";
 
 /**
@@ -146,7 +147,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
             container: stream.mediaSource?.Container || undefined,
             headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
           })
-          .then(() => session.rearmNext(itemId))
+          // Songs streamed by choice: the next track armed stays the right one.
+          .then(() => {
+            if (prefersLocalCopies("music")) session.rearmNext(itemId);
+          })
           .catch(() => {});
       }
     })().catch(() => {});
