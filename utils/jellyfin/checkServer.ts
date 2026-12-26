@@ -1,6 +1,7 @@
 import type { PublicSystemInfo } from "@jellyfin/sdk/lib/generated-client";
 import escapeRegExp from "lodash/escapeRegExp";
 import { JELLYFIN_PRODUCT_NAME } from "@/constants/Jellyfin";
+import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
 import { REDACTED_SERVER } from "@/constants/Sentry";
 import {
   type CustomHeader,
@@ -83,6 +84,22 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
 /**
+ * An address as the log gets it: everything between the scheme and the last @
+ * is credentials. The log's own redaction (utils/redactCredentials.ts) reads
+ * free text, where it cannot tell `token@host` from an email, nor a password
+ * holding a / or a # from the end of the address. Here it is known.
+ */
+const addressForLog = (address: string): string =>
+  address.replace(/^(https?:\/\/)?.*@/is, `$1${REDACTED_PLACEHOLDER}@`);
+
+/**
+ * Credentials holding a character that ends an address' authority. The
+ * platform then reads the host and the port out of them, and its error can
+ * quote what it read: a piece of the password.
+ */
+const BROKEN_CREDENTIALS_PATTERN = /[\s/\\?#].*@/s;
+
+/**
  * The host in an address whose scheme is already off, read the way the
  * probe's URL is built from it: what precedes the path, less any credentials
  * in front and the port behind, and without the brackets of an IPv6 address.
@@ -112,8 +129,8 @@ const hostNameOf = (host: string): string => {
  *
  * @param host The address as it is probed, without its scheme.
  */
-function describeProbeFailure(error: unknown, host: string): string {
-  const detail = errorText(error).split("\n")[0];
+function describeProbeFailure(error: string, host: string): string {
+  const detail = error.split("\n")[0];
   const hostName = hostNameOf(host);
   return hostName
     ? detail.replace(new RegExp(escapeRegExp(hostName), "gi"), REDACTED_SERVER)
@@ -168,7 +185,7 @@ export async function checkJellyfinServer(
   // The address goes with the entry as data, which stays in the log on the
   // device, and not into the message, which is also a Sentry breadcrumb: an
   // address typed without a scheme reads there as it was typed.
-  const typed = { address: trimmed };
+  const typed = { address: addressForLog(trimmed) };
   writeInfoLog(
     `Server check: probing via ${protocols.join(", ")} (custom headers: ${
       customHeaders === undefined ? "saved" : customHeaders.length
@@ -183,6 +200,7 @@ export async function checkJellyfinServer(
   let withHeaders = false;
   for (const { url, typedUrl } of candidates) {
     const isRoot = url !== typedUrl;
+    const shownUrl = addressForLog(url);
     // A dead HTTPS port on a LAN IP can leave the connection hanging instead
     // of refusing it, which would block the http fallback forever.
     const abort = new AbortController();
@@ -220,7 +238,7 @@ export async function checkJellyfinServer(
         // events — they stay in the local log and breadcrumb trail.
         writeToLog(
           "WARN",
-          `Server check: ${url} answered HTTP ${response.status}`,
+          `Server check: ${shownUrl} answered HTTP ${response.status}`,
         );
         continue;
       }
@@ -234,10 +252,14 @@ export async function checkJellyfinServer(
         isRoot &&
         (data.ProductName !== JELLYFIN_PRODUCT_NAME || !supported)
       ) {
-        writeToLog("WARN", `Server check: ${url} is not the server typed`, {
-          product: data.ProductName,
-          version: data.Version,
-        });
+        writeToLog(
+          "WARN",
+          `Server check: ${shownUrl} is not the server typed`,
+          {
+            product: data.ProductName,
+            version: data.Version,
+          },
+        );
         continue;
       }
       if (!supported) throw new ServerTooOldError();
@@ -250,7 +272,7 @@ export async function checkJellyfinServer(
         updateServerCustomHeaders(url, sentHeaders);
       }
       // The name is the admin's to choose, and is often the host again.
-      writeInfoLog(`Server check: ${url} OK — v${data.Version}`, {
+      writeInfoLog(`Server check: ${shownUrl} OK — v${data.Version}`, {
         name: data.ServerName,
       });
       return {
@@ -266,16 +288,20 @@ export async function checkJellyfinServer(
       if (e instanceof ServerTooOldError || e instanceof HttpNotTriedError)
         throw e;
       failing = abort.signal.aborted;
+      const failure =
+        e instanceof Error && BROKEN_CREDENTIALS_PATTERN.test(host)
+          ? e.name
+          : errorText(e);
       // The error as it came goes with the entry as data: the lines cut
       // from the message are what a user fixing their certificate reads.
       writeToLog(
         "WARN",
-        `Server check: ${url} failed — ${
+        `Server check: ${shownUrl} failed — ${
           abort.signal.aborted
             ? `timed out after ${probeTimeoutMs}ms`
-            : describeProbeFailure(e, host)
+            : describeProbeFailure(failure, host)
         }`,
-        { error: errorText(e) },
+        { error: failure },
       );
     } finally {
       clearTimeout(timeout);

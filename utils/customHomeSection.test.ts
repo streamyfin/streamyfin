@@ -7,6 +7,7 @@ import {
   fetchCustomHomeSection,
   homeSectionPageSize,
   resetLoggedHomeSections,
+  servedHomeSections,
 } from "./customHomeSection";
 
 const mockWriteToLog = jest.mocked(writeToLog);
@@ -263,6 +264,41 @@ describe("an upcoming section", () => {
       fetchPage(api, { upcoming: { parentId: "Shows" } }),
     ).resolves.toEqual([]);
     expect(api.mock.history.get).toHaveLength(0);
+  });
+});
+
+describe("the sections of the server's layout", () => {
+  const nextUp: HomeSection = { title: "Next", nextUp: {} };
+
+  test("end with a row of upcoming episodes when the setting is on", () => {
+    expect(servedHomeSections([nextUp], true)).toEqual([
+      nextUp,
+      { title: "upcoming.title", orientation: "horizontal", upcoming: {} },
+    ]);
+  });
+
+  test("are left as they are when the setting is off", () => {
+    expect(servedHomeSections([nextUp], false)).toEqual([nextUp]);
+  });
+
+  test.each<[string, HomeSection]>([
+    ["an upcoming section", { upcoming: { parentId: LIBRARY_ID } }],
+    [
+      "a custom one on the same route",
+      { custom: { endpoint: "/shows/upcoming?limit=5" } },
+    ],
+  ])("do not get a second row beside %s", (_kind, section) => {
+    expect(servedHomeSections([section, nextUp], true)).toEqual([
+      section,
+      nextUp,
+    ]);
+  });
+
+  // The first kind a section names is the one drawn.
+  test("get the row beside a section that draws something else first", () => {
+    const section: HomeSection = { nextUp: {}, upcoming: {} };
+
+    expect(servedHomeSections([section], true)).toHaveLength(2);
   });
 });
 
