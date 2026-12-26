@@ -45,4 +45,23 @@ describe("PinInput", () => {
     await fireEvent.press(screen.getByText("1"));
     expect(around).not.toHaveBeenCalled();
   });
+
+  test("tells screen readers how many digits a secret has, not which", async () => {
+    await render(<PinInput value='12' onChangeText={() => {}} secret />);
+
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      "pin.digits_entered",
+    );
+  });
+
+  test("marks a secret's field as a password, and a code's not", async () => {
+    const pin = <PinInput testID='pin' value='12' onChangeText={() => {}} />;
+    const { rerender } = await render(pin);
+    expect(screen.getByTestId("pin").props.secureTextEntry).toBe(false);
+
+    await rerender(
+      <PinInput testID='pin' value='12' onChangeText={() => {}} secret />,
+    );
+    expect(screen.getByTestId("pin").props.secureTextEntry).toBe(true);
+  });
 });
