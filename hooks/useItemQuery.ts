@@ -45,7 +45,19 @@ export const useItemQueryOptions = (
     : fields;
 
   return buildQueryOptions({
-    queryKey: ["item", itemId, finalFields],
+    // Keep the item prefix for played/favorite updates across field selections.
+    queryKey: [
+      "item",
+      itemId,
+      {
+        source: isOffline ? "download" : "server",
+        // Not the address: it changes when the app moves between the local and
+        // the remote url of one server, and the open page would lose its item.
+        server: user?.ServerId,
+        userId: user?.Id,
+      },
+      finalFields,
+    ],
     queryFn: async () => {
       if (!itemId) throw new Error("Item ID is required");
 

@@ -1,12 +1,25 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import type { AxiosAdapter } from "axios";
 import React from "react";
 import { SeerrApi } from "@/hooks/useSeerr";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { appRouter } from "@/test-utils/stubModules";
 import { type DiscoverSlider, DiscoverSliderType } from "@/utils/seerr/types";
 import GenreSlide from "./GenreSlide";
 import { TVGenreSlide } from "./TVGenreSlide";
 
+let mockTab = "(search)";
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useSegments: () => ["(auth)", "(tabs)", mockTab],
+}));
 jest.mock(
   "@/hooks/useAppRouter",
   () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
@@ -189,4 +202,27 @@ describe.each(
     expect(errors).toEqual([]);
     expect(screen.queryByText(heading)).toBeNull();
   });
+});
+
+// The segments are those of the tab on screen, not of the tab the row is in.
+test("opens a genre in the tab on screen, not the one the row was drawn under", async () => {
+  mockSeerrApi = answering(() => genres);
+  const tree = () => (
+    <QueryWrapper>
+      <GenreSlide slide={movieGenres} />
+    </QueryWrapper>
+  );
+  mockTab = "(home)";
+  const view = await render(tree());
+  await screen.findByText("Drama");
+
+  mockTab = "(search)";
+  await view.rerender(tree());
+  await fireEvent.press(screen.getByText("Drama"));
+
+  expect(appRouter.push).toHaveBeenCalledWith(
+    expect.objectContaining({
+      pathname: "/(auth)/(tabs)/(search)/seerr/genre/18",
+    }),
+  );
 });
