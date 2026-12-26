@@ -3,6 +3,7 @@ import {
   type RemoteTargetState,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
+import { isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { switchBackInFlight } from "@/utils/cast/switchBack";
 import { logAndCaptureError } from "@/utils/log";
 import { type AudioSession, audioOutputs } from "./AudioSession";
@@ -78,6 +79,12 @@ export const watchAudioOutput = (
       !snapshot.live &&
       snapshot.entries[snapshot.index]?.key === carry;
     carry = null;
+    // A film pressed while the TV connected is on its way there: the music
+    // gives way to it, and stays on the phone.
+    if (isPressForTargetHeld()) {
+      if (snapshot.live && snapshot.playWhenReady) await session.pause();
+      return;
+    }
     castId = castTargetOf(target);
     // Music that plays moves as the press on the output sheet asked: the TV shows it in the music player once it plays.
     await session.setOutput(

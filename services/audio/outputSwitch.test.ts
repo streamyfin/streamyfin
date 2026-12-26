@@ -14,6 +14,7 @@ import {
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { settingsAtom } from "@/utils/atoms/settings";
+import { holdForTarget } from "@/utils/cast/playTarget";
 import { watchSwitchBack } from "@/utils/cast/switchBack";
 import { store } from "@/utils/store";
 import { createAudioSession } from "./AudioSession";
@@ -498,6 +499,29 @@ test("a Change carries the queue through the end of the TV left; a stop there do
   emitRemoteTarget(mockCast, castDoubleTarget("connected"));
   await flush();
   expect(startsOf(cast)).toEqual([]);
+});
+
+test("a film pressed while the TV connects gets it: the music pauses on the phone", async () => {
+  const { phone, cast, session } = await playingOnPhone(30);
+  emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+  const release = holdForTarget();
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  phone.emit(state("k0", "paused", 30));
+  await flush();
+  expect(startsOf(cast)).toEqual([]);
+  expect(phone.callNames()).toContain("pause");
+  expect(session.getSnapshot()).toEqual(
+    expect.objectContaining({ output: "phone", playWhenReady: false }),
+  );
+
+  // The film sent, music played again goes to the TV as any other.
+  release();
+  await session.play();
+  await flush();
+  expect(startsOf(cast)).toEqual([
+    expect.objectContaining({ startSeconds: 30, play: true }),
+  ]);
 });
 
 // CodeRabbit on #2695: the next TV started what the user had paused on the phone.
