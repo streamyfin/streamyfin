@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type React from "react";
@@ -14,6 +13,7 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
@@ -61,6 +61,8 @@ const OptionItem: React.FC<{
     <TouchableOpacity
       onPress={onPress}
       disabled={itemDisabled}
+      accessibilityRole='button'
+      accessibilityState={{ selected }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}
@@ -94,6 +96,8 @@ const ToggleItem: React.FC<{
     <TouchableOpacity
       onPress={onToggle}
       disabled={itemDisabled}
+      accessibilityRole='switch'
+      accessibilityState={{ checked: value }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}

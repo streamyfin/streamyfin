@@ -1,7 +1,6 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BottomSheetModalMethods } from "@gorhom/bottom-sheet/lib/typescript/types";
@@ -9,13 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Platform,
   Pressable,
   useWindowDimensions,
   View,
   type ViewProps,
 } from "react-native";
 import { Button } from "@/components/Button";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import { SeasonPicker } from "@/components/seerr/SeasonPicker";
@@ -374,12 +373,9 @@ const RequestModal = forwardRef<
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
     const requestDisabled = isSeries && seriesBlocked;
 
-    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
-    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
-        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onDismiss={handleDismiss}
