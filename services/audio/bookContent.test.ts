@@ -1428,6 +1428,47 @@ describe("the end of chapter timer", () => {
     });
   });
 
+  // The engine drops its stop with the copy that failed: the book went on past the chapter.
+  it("the end of chapter timer holds when a part goes on from the server", async () => {
+    const context = await playingAt(990);
+    context.output.emit({
+      type: "resolved",
+      key: "k1",
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url: "file:///downloads/p2.mp3",
+    });
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 1000,
+      toKey: "k1",
+    });
+    playing(context, "k1", 30);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(500);
+    context.reset();
+
+    context.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "The file cannot be read",
+    });
+    await flush();
+    expect(context.starts().map((start) => start.skipLocalCopy)).toEqual([
+      true,
+    ]);
+    playing(context, "k1", 30);
+    await flush();
+
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(500);
+    expect(context.output.callNames().lastIndexOf("setStopAt")).toBeGreaterThan(
+      context.output.callNames().indexOf("start"),
+    );
+  });
+
   it("the end of chapter timer stays on while a part before loads", async () => {
     const context = await playingAt(1060);
     await context.content.setBookSleepTimer({ mode: "chapter" });

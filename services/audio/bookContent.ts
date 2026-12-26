@@ -136,7 +136,7 @@ export const createBookContent = ({
   let chapterStop: number | null = null;
   // The timer a TV that took the book left behind: back with a book the TV did not play.
   let timerLeft: SleepTimer | null = null;
-  // Back on the phone, it is set there once the book plays.
+  // Back on the phone, or its part started again there, it is set once the book plays.
   let timerToArm = false;
   // That end came: settled on the session's next snapshot.
   let timerSpentAtPartEnd = false;
@@ -866,13 +866,13 @@ export const createBookContent = ({
           persist({ partPosition: event.positionSeconds });
           break;
         case "error":
-          // Not when the session tries the part again, from the stream: its
-          // copy on the phone is gone.
-          if (
-            event.slot !== "current" ||
-            session.getSnapshot().state !== "error"
-          )
+          if (event.slot !== "current") break;
+          // The session tries the part again, from the server: its copy on the
+          // phone failed, and the engine's stop at the chapter's end with it.
+          if (session.getSnapshot().state !== "error") {
+            timerToArm = true;
             break;
+          }
           setState({ error: event.message });
           void session.stop();
           break;
