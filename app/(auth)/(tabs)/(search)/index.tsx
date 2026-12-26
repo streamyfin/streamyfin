@@ -66,6 +66,7 @@ import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { searchPeople, searchStudios } from "@/utils/jellyfin/search";
 import { logAndCaptureError } from "@/utils/log";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { isSeerrQuery } from "@/utils/seerr/queries";
 import { searchSeerr } from "@/utils/seerr/search";
 import { loadDiscoverSliders } from "@/utils/seerr/sliders";
@@ -145,9 +146,7 @@ export default function SearchPage() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>("Relevance");
   const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>("asc");
 
-  const searchEngine = useMemo(() => {
-    return settings?.searchEngine || "Jellyfin";
-  }, [settings]);
+  const searchEngine = searchEngineInUse(settings);
 
   useEffect(() => {
     if (q && q.length > 0) {

@@ -23,13 +23,11 @@ import {
   clearSecureStore,
   refuseSecureStoreDeletes,
 } from "@/test-utils/secureStore";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
-import {
-  PLUGIN_APPLIED_DEFAULTS_KEY,
-  SETTINGS_KEY,
-} from "@/utils/storedSettings";
+import { PLUGIN_APPLIED_DEFAULTS_KEY } from "@/utils/storedSettings";
 
 jest.mock("react-i18next", () =>
   jest.requireActual("@/test-utils/realI18next"),
@@ -115,8 +113,7 @@ const PROFILE = {
   HidePlayedInLatest: true,
 };
 
-const stored = (): Partial<Settings> & Record<string, unknown> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const set = (values: Partial<Record<keyof Settings, unknown>>) =>
   store.set(settingsAtom, { ...defaultValues, ...values } as Settings);
 const serve = (

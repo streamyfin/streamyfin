@@ -16,6 +16,7 @@ import "@/augmentations/number";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
@@ -23,8 +24,6 @@ import {
   getIntegrationHeaderConfig,
   updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
-import { storage } from "@/utils/mmkv";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
 
 /**
  * The resets of the TV, of a page and of everything, and the question they and
@@ -94,7 +93,7 @@ jest.mock("@/utils/requestTVFocus", () => ({
 stubReactNative({ OS: "ios", isTV: true });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 const { tvConfirmAtom } =
   require("@/utils/atoms/tvConfirm") as typeof import("@/utils/atoms/tvConfirm");
@@ -133,8 +132,7 @@ beforeAll(() =>
   }),
 );
 
-const stored = (): Partial<Settings> & Record<string, unknown> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const set = (values: Partial<Record<keyof Settings, unknown>>) =>
   store.set(settingsAtom, { ...defaultValues, ...values } as Settings);
 const serve = (

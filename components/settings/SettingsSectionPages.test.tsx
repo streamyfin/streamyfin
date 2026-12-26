@@ -37,6 +37,7 @@ import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
@@ -198,8 +199,7 @@ const renderPage = async (page: PageId) => {
   // The libraries and the disk answer after the first render.
   await act(async () => {});
 };
-const stored = (): Partial<Settings> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const storeSettings = (update: Partial<Settings>) =>
   store.set(settingsAtom, { ...defaultValues, ...update });
 const rowOf = (id: string) => within(screen.getByTestId(`setting-row-${id}`));

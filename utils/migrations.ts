@@ -6,12 +6,17 @@ import {
   SEERR_COOKIES_STORAGE_KEY,
   SEERR_USER_STORAGE_KEY,
 } from "@/constants/Seerr";
+import { accountKeyFor } from "@/utils/accountKey";
+import { SETTINGS_BY_ACCOUNT_KEY, splitByOwner } from "@/utils/accountSettings";
 import { AUTO_BITRATE } from "@/utils/bitrate";
 import { isPlainObject } from "@/utils/errors";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { redactStoredLog } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
+import {
+  PLUGIN_APPLIED_DEFAULTS_KEY,
+  SETTINGS_KEY,
+} from "@/utils/storedSettings";
 
 /**
  * One-off migrations for locally stored (MMKV) data.
@@ -128,6 +133,41 @@ const MIGRATIONS: Migration[] = [
       if (!settings || quality?.key !== MAX_BITRATE_KEY) return;
       settings.defaultBitrate = AUTO_BITRATE;
       store.set(SETTINGS_KEY, JSON.stringify(settings));
+    },
+  },
+  {
+    version: 6,
+    description:
+      "give the addresses of Streamystats and Marlin, kept for the whole device until now, to the account signed in",
+    run: (store) => {
+      const settings = splitByOwner(
+        readStoredObject(store, SETTINGS_KEY) ?? {},
+      );
+      const applied = splitByOwner(
+        readStoredObject(store, PLUGIN_APPLIED_DEFAULTS_KEY) ?? {},
+      );
+      // A user can stay stored without a session: only one with a token is in.
+      const account = store.getString("token")
+        ? accountKeyFor(readStoredObject(store, "user"))
+        : null;
+      // With nobody signed in nothing says whose they are, and the next
+      // account's token would go there: they are dropped, to be typed again.
+      if (account && Object.values(settings.own).some(Boolean)) {
+        store.set(
+          SETTINGS_BY_ACCOUNT_KEY,
+          JSON.stringify({
+            // Written by an earlier run that failed after this point.
+            ...readStoredObject(store, SETTINGS_BY_ACCOUNT_KEY),
+            [account]: { settings: settings.own, applied: applied.own },
+          }),
+        );
+      }
+      for (const [key, { own, device }] of [
+        [SETTINGS_KEY, settings],
+        [PLUGIN_APPLIED_DEFAULTS_KEY, applied],
+      ] as const) {
+        if (Object.keys(own).length > 0) store.set(key, JSON.stringify(device));
+      }
     },
   },
 ];

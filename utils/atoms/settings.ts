@@ -10,7 +10,13 @@ import {
   SubtitlePlaybackMode,
 } from "@jellyfin/sdk/lib/generated-client";
 import { isAxiosError } from "axios";
-import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import {
+  atom,
+  type SetStateAction,
+  useAtom,
+  useAtomValue,
+  useStore,
+} from "jotai";
 import isEqual from "lodash/isEqual";
 import { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
@@ -38,7 +44,15 @@ import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 // From where it is defined, not from the Cast module's types: importing those counts this file as Cast code,
 // and every settings change would run the Cast end-to-end job (workflows.test.ts). Type-only, nothing is bundled.
 import type { CastReceiverChannel } from "@/plugins/withCast";
-import { apiAtom } from "@/utils/atoms/api";
+import { accountKeyFor } from "@/utils/accountKey";
+import {
+  readSettingsByAccount,
+  type SettingsByAccount,
+  saveAccountRecord,
+  splitByOwner,
+  withAccountRecord,
+} from "@/utils/accountSettings";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import {
   NO_REMOTE_QUALITY,
@@ -977,7 +991,7 @@ const loadSettings = (): Partial<Settings> => {
   // An earlier build seeded the plugin's secrets here, where they stayed for
   // every account signed in after the one they were served to. The record of
   // what was seeded is read under the same names as the settings.
-  const applied = { ...loadAppliedPluginDefaults() } as Record<string, unknown>;
+  const applied = { ...loadDeviceAppliedDefaults() } as Record<string, unknown>;
   renameLegacySeerrSettings(applied);
   if (dropSeededSecrets(stored as Record<string, unknown>, applied)) {
     storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, applied);
@@ -1009,9 +1023,11 @@ const loadSettings = (): Partial<Settings> => {
 
 const EXCLUDE_FROM_SAVE = ["home"];
 
-const saveSettings = (settings: Settings) => {
+const saveSettings = (settings: Settings, account: string | null) => {
   try {
-    const persistedSettings = { ...settings };
+    const { own, device } = splitByOwner(settings);
+    saveAccountRecord(account, { settings: own });
+    const persistedSettings: Partial<Settings> = { ...device };
     for (const key of Object.keys(persistedSettings)) {
       if (EXCLUDE_FROM_SAVE.includes(key)) {
         delete persistedSettings[key as keyof Settings];
@@ -1025,7 +1041,46 @@ const saveSettings = (settings: Settings) => {
   }
 };
 
-export const settingsAtom = atom<Partial<Settings> | null>(null);
+/** What the device holds, and what each account keeps to itself. */
+const storedSettingsAtom = atom<{
+  readonly device: Partial<Settings>;
+  readonly byAccount: SettingsByAccount;
+} | null>(null);
+
+const accountAtom = atom((get) => accountKeyFor(get(userAtom)));
+
+/**
+ * The user's settings: the device's, with the ones the account signed in keeps
+ * to itself. Null until they are read from storage. A write tells them apart
+ * the same way, and without an account drops those.
+ */
+export const settingsAtom = atom(
+  (get): Partial<Settings> | null => {
+    const stored = get(storedSettingsAtom);
+    if (!stored) return null;
+    const account = get(accountAtom);
+    const own = account === null ? {} : stored.byAccount[account]?.settings;
+    return { ...stored.device, ...own };
+  },
+  (get, set, update: SetStateAction<Partial<Settings> | null>) => {
+    const current = get(settingsAtom);
+    const next = typeof update === "function" ? update(current) : update;
+    if (next === current) return;
+    if (next === null) {
+      set(storedSettingsAtom, null);
+      return;
+    }
+    const { own, device } = splitByOwner(next);
+    set(storedSettingsAtom, {
+      device,
+      byAccount: withAccountRecord(
+        get(storedSettingsAtom)?.byAccount ?? {},
+        get(accountAtom),
+        { settings: own },
+      ),
+    });
+  },
+);
 
 /**
  * Server-side counterpart to the `showTVHeroCarousel` migration in
@@ -1157,32 +1212,50 @@ export const fetchPluginSettings = (api: {
     return migratePluginSettings(settings);
   });
 
-const loadAppliedPluginDefaults = (): AppliedPluginDefaults => {
+const loadDeviceAppliedDefaults = (): AppliedPluginDefaults => {
   try {
     const applied =
       storage.get<AppliedPluginDefaults>(PLUGIN_APPLIED_DEFAULTS_KEY) ?? {};
     // Under the old name, a default applied then would be applied again over
     // whatever the user has chosen since.
     migrateStillWatchingSetting(applied as Record<string, unknown>);
-    return applied;
+    return splitByOwner(applied).device;
   } catch {
     return {};
   }
+};
+
+/** The defaults applied so far to the device, and to this account. */
+const loadAppliedPluginDefaults = (
+  account: string | null,
+): AppliedPluginDefaults => ({
+  ...loadDeviceAppliedDefaults(),
+  ...(account === null ? {} : readSettingsByAccount()[account]?.applied),
+});
+
+const saveAppliedPluginDefaults = (
+  applied: AppliedPluginDefaults,
+  account: string | null,
+) => {
+  const { own, device } = splitByOwner(applied);
+  saveAccountRecord(account, { applied: own });
+  storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, device);
 };
 
 /** Records what a reset of these settings did to the server's defaults applied so far. */
 export const recordDefaultsReset = (
   keys: readonly (keyof Settings)[],
   plugin: PluginLockableSettings | undefined,
+  account: string | null,
 ): void =>
-  storage.setAny(
-    PLUGIN_APPLIED_DEFAULTS_KEY,
+  saveAppliedPluginDefaults(
     appliedAfterReset(
       keys,
       plugin,
-      loadAppliedPluginDefaults(),
+      loadAppliedPluginDefaults(account),
       normalizePluginValue,
     ),
+    account,
   );
 
 export const useSettings = () => {
@@ -1192,10 +1265,13 @@ export const useSettings = () => {
 
   useEffect(() => {
     if (_settings === null) {
-      const loadedSettings = loadSettings();
-      setSettings(loadedSettings);
+      jotaiStore.set(storedSettingsAtom, {
+        // An address an older build put back there is nobody's.
+        device: splitByOwner(loadSettings()).device,
+        byAccount: readSettingsByAccount(),
+      });
     }
-  }, [_settings, setSettings]);
+  }, [_settings, jotaiStore]);
 
   const setPluginSettings = useCallback(
     (settings: PluginLockableSettings | undefined) => {
@@ -1275,7 +1351,8 @@ export const useSettings = () => {
         setSettings((currentSettings) => {
           if (!currentSettings) return currentSettings;
 
-          const applied = loadAppliedPluginDefaults();
+          const account = jotaiStore.get(accountAtom);
+          const applied = loadAppliedPluginDefaults(account);
           const result = pluginRefreshOverlay(
             newPluginSettings,
             applied,
@@ -1288,8 +1365,8 @@ export const useSettings = () => {
             ...currentSettings,
             ...result.overlay,
           } as Settings;
-          saveSettings(newSettings);
-          storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, result.applied);
+          saveSettings(newSettings, account);
+          saveAppliedPluginDefaults(result.applied, account);
           return newSettings;
         });
       }
@@ -1330,7 +1407,7 @@ export const useSettings = () => {
         ...currentSettings,
         ...sanitizedUpdate,
       } as Settings;
-      saveSettings(newSettings);
+      saveSettings(newSettings, jotaiStore.get(accountAtom));
       return newSettings;
     });
   };

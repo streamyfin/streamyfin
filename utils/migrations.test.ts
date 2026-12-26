@@ -250,3 +250,73 @@ describe("the default quality", () => {
     expect(version()).toBe(LATEST_SCHEMA_VERSION);
   });
 });
+
+describe("the addresses of Streamystats and Marlin", () => {
+  const STATS = "https://stats.example";
+  const MARLIN = "https://marlin.example";
+  const read = (key: string) => JSON.parse(data.get(key) as string);
+
+  beforeEach(() => {
+    data.set("storageSchemaVersion", 5);
+    data.set(
+      "settings",
+      JSON.stringify({
+        streamyStatsServerUrl: STATS,
+        marlinServerUrl: MARLIN,
+        searchEngine: "Marlin",
+      }),
+    );
+    // What the plugin's defaults seeded, one of them an address.
+    data.set(
+      "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS",
+      JSON.stringify({ streamyStatsServerUrl: STATS, skipIntro: "auto" }),
+    );
+  });
+
+  test("go to the account signed in, and leave the device's settings", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")).toEqual({
+      "home:alice": {
+        settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+        applied: { streamyStatsServerUrl: STATS },
+      },
+    });
+    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+  });
+
+  // Nobody can say whose they are: kept for whoever signs in next, that
+  // account's token would go to an address it never typed.
+  test.each([
+    ["nobody signed in", undefined],
+    ["a user left behind without a session", { Id: "alice" }],
+  ])("are dropped with %s", (_who, user) => {
+    if (user) data.set("user", JSON.stringify(user));
+
+    runStorageMigrations(store);
+
+    expect(data.has("settingsByAccount")).toBe(false);
+    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+  });
+
+  test("leave a device that never had one as it is", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    data.set("settings", JSON.stringify({ searchEngine: "Jellyfin" }));
+    data.delete("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS");
+
+    runStorageMigrations(store);
+
+    expect(data.has("settingsByAccount")).toBe(false);
+    expect(read("settings")).toEqual({ searchEngine: "Jellyfin" });
+  });
+});

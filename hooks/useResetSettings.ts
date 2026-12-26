@@ -4,6 +4,7 @@ import type { MediaPreferences } from "@/hooks/useMediaPreferences";
 import { useSeerr } from "@/hooks/useSeerr";
 import { rowContextNow, type SettingRowEnv } from "@/hooks/useSettingRow";
 import { userAtom } from "@/providers/JellyfinProvider";
+import { accountKeyFor } from "@/utils/accountKey";
 import { addressSavesAtom } from "@/utils/atoms/addressSaves";
 import {
   pluginSettingsAtom,
@@ -70,6 +71,7 @@ export const useResetSettings = () => {
     writers: ResetWriters,
   ): Promise<ResetLeft> => {
     const context = rowContextNow(store, writers);
+    const account = accountKeyFor(store.get(userAtom));
     const plan = resetPlan(scope, context, writers.profileReady);
     let passwordGone: Promise<boolean> | undefined;
     if (Object.keys(plan.seerr).length > 0) {
@@ -91,6 +93,7 @@ export const useResetSettings = () => {
     recordDefaultsReset(
       plan.keys.filter((key) => !sent.includes(key)),
       context.plugin,
+      account,
     );
     const left = async (profile: boolean): Promise<ResetLeft> => ({
       profile,
@@ -105,7 +108,7 @@ export const useResetSettings = () => {
       store.set(waitingResetsAtom, (count) => count - 1);
     }
     // The server's defaults can have been refreshed while it answered.
-    recordDefaultsReset(sent, store.get(pluginSettingsAtom));
+    recordDefaultsReset(sent, store.get(pluginSettingsAtom), account);
     return left(plan.profileLeft);
   };
 };
