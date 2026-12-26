@@ -2,16 +2,16 @@
 
 **Date**: 2026-12-21
 **Category**: tv
-**Key files**: `app/(auth)/(tabs)/(more)/settings.tv.tsx`,
-`components/tv/settings/settingsTabRoot.test.tsx`,
+**Key files**: `components/tv/settings/TVAccountPage.tsx`,
+`components/tv/settings/TVAccountPage.test.tsx`,
 `node_modules/react-native/Libraries/Components/TV/TVFocusGuideView.js`,
 `node_modules/react-native/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm`
 
 ## Rule
 
-Keep `autoFocus={Platform.OS === "ios"}` on the Settings guide.
+Keep `autoFocus={Platform.OS === "ios"}` on the guide of the account page.
 
-The Settings guide uses `focusable={!switchOpen}`. This blocks the background
+That guide uses `focusable={!switchOpen}`. This blocks the background
 while the Switch user sheet is open. It is the only `TVFocusGuideView` in `app/`
 or `components/` that changes `focusable` at runtime.
 
@@ -35,7 +35,8 @@ With `autoFocus` on, `isTVSelectable` follows `focusable`.
 
 ## What is verified
 
-Release builds on the tvOS 27.2 simulator, with `autoFocus` on:
+Release builds on the tvOS 27.2 simulator, with `autoFocus` on, when the guide was
+still around the single settings screen:
 
 - The Switch user sheet opened three times in a row.
 - A real account switch worked.
@@ -48,5 +49,5 @@ Android TV does not have this failure. It uses `tvFocusable`.
 Close the Switch user sheet one time with Menu. The row looks focused. Select
 does nothing. Down cannot leave the row.
 
-If you see this, check the guide around Settings first. The row can be enabled
+If you see this, check the guide around the page first. The row can be enabled
 and the guide can still block it.

@@ -67,6 +67,11 @@ export type NativePlayerMetadata = {
    */
   artworkAspectRatio?: number;
   isEpisode?: boolean;
+  /**
+   * The item's length as the server gives it, in seconds: the scrubber's length
+   * while a stream opens, until the player reads the file's own.
+   */
+  durationSec?: number;
 };
 
 export type NativePlayerChapter = {

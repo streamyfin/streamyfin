@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Agordoj",
       "disabled_by_admin": "Malŝaltita de administranto",
+      "disabled_reasons": {
+        "autoplay_off": "Ŝaltu \"Aŭtomate ludi la sekvan epizodon\" por ŝanĝi ĉi tiun agordon.",
+        "hold_to_speed_off": "Ŝaltu \"Teni por ŝanĝi la rapidon\" por ŝanĝi ĉi tiun agordon.",
+        "subtitles_on_mute_off": "Ŝaltu \"Subtekstoj sen sono\" por ŝanĝi ĉi tiun agordon.",
+        "subtitle_background_off": "Ŝaltu \"Fono de subtekstoj\" por ŝanĝi ĉi tiun agordon.",
+        "lookahead_off": "Ŝaltu \"Ŝalti anticipan konservadon\" por ŝanĝi ĉi tiun agordon.",
+        "no_streamystats_url": "Enigu la URL-on de via Streamystats-servilo por ŝanĝi ĉi tiun agordon.",
+        "hero_carousel_off": "Ŝaltu \"Granda karuselo\" por ŝanĝi ĉi tiun agordon.",
+        "needs_tvos_26": "Postulas tvOS 26. Ĝisdatigu vian Apple TV por uzi ĝin."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Elsaluti",
       "switch_user": {
         "title": "Ŝanĝi uzanton",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategorioj"
-      },
-      "playback_controls": {
-        "title": "Ludado kaj regiloj"
       },
       "remote_quality": {
         "title": "Kvalito de fora ludado",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Kaŝi la butonon de foraj sesioj el la kaplinio de la hejma ekrano.",
         "show_home_backdrop": "Dinamika fonbildo de la hejma ekrano",
         "show_hero_carousel": "Granda karuselo",
-        "show_hero_carousel_hint": "Montri la grandan ŝoveblan karuselon supre de la hejma ekrano.",
+        "show_hero_carousel_hint": "Granda ŝovebla vico supre de la hejma ekrano, kun eroj el \"Daŭrigi spektadon\", \"Sekva\" kaj \"Ĵus aldonitaj\".",
         "show_series_poster_on_episode": "Montri la afiŝon de la serio ĉe epizodoj",
         "theme_music": "Tema muziko",
         "display_size": "Vidiga grandeco",
         "display_size_small": "Malgranda",
         "display_size_default": "Defaŭlta",
         "display_size_large": "Granda",
-        "display_size_extra_large": "Tre granda"
+        "display_size_extra_large": "Tre granda",
+        "hero_sections": "Kaŝi sekciojn en la granda karuselo",
+        "hero_media_types": "Kaŝi aŭdvidaĵojn en la granda karuselo"
       },
       "network": {
         "title": "Reto",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Regiloj de ludado",
         "forward_skip_length": "Daŭro de antaŭensalto",
-        "rewind_length": "Daŭro de retrosalto",
-        "seconds_unit": "s"
+        "rewind_length": "Daŭro de retrosalto"
       },
       "video_player": {
         "title": "Videoludilo",
@@ -275,7 +292,8 @@
         "native_tv_note": "Uzi la novan plene denaskan ludilon por Apple TV. Malŝaltu ĝin por reveni al la antaŭa ludilo, se vi renkontas problemojn pri ludado.",
         "native_android_tv_note": "Uzi la novan plene denaskan ludilon por Android TV kun la sama motoro, MPV aŭ ExoPlayer, kiun vi elektis supre. Malŝaltu ĝin por reveni al la antaŭa ludilo, se vi renkontas problemojn pri ludado.",
         "match_refresh_rate": "Adapti la refreŝigan frekvencon de la ekrano",
-        "match_refresh_rate_note": "Ŝanĝi la televidilon al refreŝiga frekvenco konforma al la bildfrekvenco de la video, ekzemple 50 Hz por 25 bildoj sekunde, por ke movoj estu glataj kaj ne saltetu. La ekrano mallonge ekbrilas, kiam la frekvenco ŝanĝiĝas. Nur por Android TV."
+        "match_refresh_rate_note": "Ŝanĝi la televidilon al refreŝiga frekvenco konforma al la bildfrekvenco de la video, ekzemple 50 Hz por 25 bildoj sekunde, por ke movoj estu glataj kaj ne saltetu. La ekrano mallonge ekbrilas, kiam la frekvenco ŝanĝiĝas. Nur por Android TV.",
+        "engine": "Ludada motoro"
       },
       "buffer": {
         "title": "Agordoj de bufro",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtekstoj",
-        "language_behavior_title": "Lingvo kaj konduto",
-        "language_behavior_hint": "Elektu la preferatajn aŭdiajn kaj subtekstajn trakojn kaj kiel viaj elektoj estas memorataj.",
         "subtitle_appearance_title": "Aspekto de subtekstoj",
         "subtitle_appearance_hint": "Adaptu la tiparon, koloron, grandecon, pozicion kaj fonon de la subtekstoj.",
         "subtitle_language": "Subteksta lingvo",
@@ -354,8 +370,8 @@
         "subtitle_font": "Tiparo de subtekstoj",
         "subtitle_color": "Koloro de subtekstoj",
         "unknown_language": "Nekonata",
+        "preview_title": "Antaŭrigardo de subtekstoj",
         "preview_load_error": "Malsukcesis ŝarĝi la antaŭrigardon",
-        "color_accessibility_label": "Koloro de subtekstoj: {{color}}",
         "fonts": {
           "system": "Sistema",
           "sans_serif": "Senserifa",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Ŝalti Marlin-serĉon",
           "url": "URL",
           "server_url_placeholder": "http(s)://domajno.org:pordo",
           "marlin_search_hint": "Enigu la URL-on por la Marlin-servilo. La URL devus inkluzivi http aŭ https kaj laŭvole la pordon.",
-          "read_more_about_marlin": "Legi pli pri Marlin.",
-          "save_button": "Konservi",
-          "toasts": {
-            "saved": "Konservita"
-          }
+          "read_more_about_marlin": "Legi pli pri Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Malŝalti Streamystats",
-          "enable_search": "Uzi por serĉado",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Enigu la URL-on de via Streamystats-servilo. La URL devus inkluzivi http aŭ https kaj laŭvole la pordon.",
           "read_more_about_streamystats": "Legi pli pri Streamystats.",
-          "save": "Konservi",
-          "features_title": "Trajtoj",
           "enable_movie_recommendations": "Rekomendoj de filmoj",
           "enable_series_recommendations": "Rekomendoj de serioj",
           "enable_promoted_watchlists": "Elstarigitaj spektolistoj",
@@ -529,7 +537,6 @@
           "recommended_movies": "Rekomendataj filmoj",
           "recommended_series": "Rekomendataj serioj",
           "toasts": {
-            "saved": "Konservita",
             "refreshed": "Agordoj aktualigitaj el la servilo",
             "refresh_failed": "Ne povis aktualigi la agordojn el la servilo",
             "disabled": "Streamystats malŝaltita"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Ŝalti la integriĝon de spektolisto"
-        }
+        },
+        "search_engine": "Serĉilo"
       },
       "storage": {
         "storage_title": "Stokado",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Forigi ĉiujn elŝutitajn kantojn",
         "downloaded_songs_size": "{{size}} elŝutitaj",
         "downloaded_songs_deleted": "Elŝutitaj kantoj forigitaj",
+        "clear_cache": "Malplenigi la kaŝmemoron",
+        "clear_cache_description": "Afiŝoj, fonbildoj kaj la koloroj prenitaj el ili denove ŝargiĝas de la servilo. Elŝutoj, kontoj, agordoj kaj historio restas.",
+        "cache_cleared": "Kaŝmemoro malplenigita",
         "clear_all_cache": "Malplenigi la tutan kaŝmemoron",
         "clear_all_cache_confirm": "Ĉu malplenigi la tutan kaŝmemoron?",
         "clear_all_cache_confirm_desc": "Ĉu vi certe volas malplenigi la tutan kaŝmemoron? Tio forigos ĉiujn konservitajn bildojn, muzikdosierojn, subtekstojn kaj rezultojn de petoj. Viaj agordoj kaj via ensaluta sesio restos.",
@@ -691,6 +702,24 @@
           "help": "Por ĉiu speco de sciigo, en la agordoj de Android"
         },
         "account_footer": "Ĉi tiuj elektoj sekvas vian konton sur ĉiu aparato."
+      },
+      "sections": {
+        "video_audio": "Video kaj aŭdio",
+        "personalization": "Personigo",
+        "connections": "Konektoj",
+        "advanced": "Altnivelaj"
+      },
+      "pages": {
+        "playback": "Ludado",
+        "gestures": "Gestoj kaj regiloj",
+        "segment_skip": "Transsalto de segmentoj",
+        "home": "Hejmo",
+        "interface": "Interfaco",
+        "downloads": "Elŝutoj",
+        "integrations": "Integraĵoj",
+        "storage": "Stokado kaj kaŝmemoro",
+        "logs": "Protokoloj kaj diagnozo",
+        "about": "Pri la aplikaĵo"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "La saltobutonoj difinas ankaŭ la salton de la ŝlosita ekrano kaj de la kapaŭskultiloj.",
       "skip_back": "Salti malantaŭen",
       "skip_forward": "Salti antaŭen",
-      "seconds": "{{count}} sekundoj",
-      "seconds_one": "{{count}} sekundo",
-      "seconds_other": "{{count}} sekundoj",
       "auto_rewind": "Retrosalti ĉe daŭrigo",
       "auto_rewind_hint": "Reiras kelkajn sekundojn post paŭzo, des pli multe, ju pli longa ĝi estis.",
       "storage_title": "Elŝutoj kaj kaŝmemoro",

@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Cilësimet",
       "disabled_by_admin": "Çaktivizuar nga administratori",
+      "disabled_reasons": {
+        "autoplay_off": "Aktivizoni \"Luaj automatikisht episodin e ardhshëm\" për ta ndryshuar këtë cilësim.",
+        "hold_to_speed_off": "Aktivizoni \"Mbajtje shtypur për të ndryshuar shpejtësinë\" për ta ndryshuar këtë cilësim.",
+        "subtitles_on_mute_off": "Aktivizoni \"Titra kur zëri është i fikur\" për ta ndryshuar këtë cilësim.",
+        "subtitle_background_off": "Aktivizoni \"Sfondi i titrave\" për ta ndryshuar këtë cilësim.",
+        "lookahead_off": "Aktivizoni \"Aktivizo ruajtjen paraprake\" për ta ndryshuar këtë cilësim.",
+        "no_streamystats_url": "Shkruani URL-në e serverit tuaj Streamystats për ta ndryshuar këtë cilësim.",
+        "hero_carousel_off": "Aktivizoni \"Karuseli kryesor\" për ta ndryshuar këtë cilësim.",
+        "needs_tvos_26": "Kërkon tvOS 26. Përditësoni Apple TV-në tuaj për ta përdorur."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Dil",
       "switch_user": {
         "title": "Ndërro përdoruesin",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategoritë"
-      },
-      "playback_controls": {
-        "title": "Luajtja & kontrollet"
       },
       "remote_quality": {
         "title": "Kvaliteti i luajtjes në distancë",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Fsheh butonin e sesioneve në distancë në krye të ekranit kryesor.",
         "show_home_backdrop": "Sfond dinamik te kreu",
         "show_hero_carousel": "Karuseli kryesor",
-        "show_hero_carousel_hint": "Shfaq karuselin e madh me rrëshqitje në krye të ekranit kryesor.",
+        "show_hero_carousel_hint": "Një rresht i madh me rrëshqitje në krye të ekranit kryesor, me përmbajtje nga \"Vazhdo shikimin\", \"Në vijim\" dhe \"Shtuar së fundmi\".",
         "show_series_poster_on_episode": "Shfaq posterin e serialit te episodet",
         "theme_music": "Muzika tematike",
         "display_size": "Madhësia e shfaqjes",
         "display_size_small": "E vogël",
         "display_size_default": "Standarde",
         "display_size_large": "E madhe",
-        "display_size_extra_large": "Shumë e madhe"
+        "display_size_extra_large": "Shumë e madhe",
+        "hero_sections": "Fshih seksione te karuseli kryesor",
+        "hero_media_types": "Fshih media te karuseli kryesor"
       },
       "network": {
         "title": "Rrjeti",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Kontrollet e medias",
         "forward_skip_length": "Gjatësia e kalimit përpara",
-        "rewind_length": "Gjatësia e rikthimit",
-        "seconds_unit": "s"
+        "rewind_length": "Gjatësia e rikthimit"
       },
       "video_player": {
         "title": "Luajtësi i videos",
@@ -275,7 +292,8 @@
         "native_tv_note": "Përdorni luajtësin e ri plotësisht vendas për Apple TV. Çaktivizojeni për t'u kthyer te luajtësi i mëparshëm nëse hasni probleme me luajtjen.",
         "native_android_tv_note": "Përdorni luajtësin e ri plotësisht vendas për Android TV me të njëjtin motor MPV ose ExoPlayer që keni zgjedhur më sipër. Çaktivizojeni për t'u kthyer te luajtësi i mëparshëm nëse hasni probleme me luajtjen.",
         "match_refresh_rate": "Përshtat shpejtësinë e rifreskimit të ekranit",
-        "match_refresh_rate_note": "Kalon TV-në në një shpejtësi rifreskimi që përputhet me shpejtësinë e kuadrove të videos, për shembull 50 Hz për 25 fps, që lëvizja të jetë e rrjedhshme dhe pa dridhje. Ekrani pulson shkurt kur ndryshon shpejtësia. Vetëm për Android TV."
+        "match_refresh_rate_note": "Kalon TV-në në një shpejtësi rifreskimi që përputhet me shpejtësinë e kuadrove të videos, për shembull 50 Hz për 25 fps, që lëvizja të jetë e rrjedhshme dhe pa dridhje. Ekrani pulson shkurt kur ndryshon shpejtësia. Vetëm për Android TV.",
+        "engine": "Motori i luajtjes"
       },
       "buffer": {
         "title": "Cilësimet e buferit",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Titrat",
-        "language_behavior_title": "Gjuha dhe sjellja",
-        "language_behavior_hint": "Zgjidhni pistat e parapëlqyera të audios dhe të titrave dhe si mbahen mend zgjedhjet.",
         "subtitle_appearance_title": "Pamja e titrave",
         "subtitle_appearance_hint": "Personalizoni shkronjat, ngjyrën, madhësinë, pozicionin dhe sfondin e titrave.",
         "subtitle_language": "Gjuha e titrave",
@@ -354,8 +370,8 @@
         "subtitle_font": "Shkronjat e titrave",
         "subtitle_color": "Ngjyra e titrave",
         "unknown_language": "E panjohur",
+        "preview_title": "Pamja paraprake e titrave",
         "preview_load_error": "Ngarkimi i pamjes paraprake dështoi",
-        "color_accessibility_label": "Ngjyra e titrave: {{color}}",
         "fonts": {
           "system": "Sistemi",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Aktivizo kërkimin Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Vendos URL-në për serverin Marlin. URL-ja duhet të përfshijë http ose https dhe opsionalisht portën.",
-          "read_more_about_marlin": "Lexo më shumë rreth Marlin.",
-          "save_button": "Ruaj",
-          "toasts": {
-            "saved": "U ruajt"
-          }
+          "read_more_about_marlin": "Lexo më shumë rreth Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Çaktivizo Streamystats",
-          "enable_search": "Përdor për kërkimin",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Shkruani URL-në e serverit tuaj Streamystats. URL-ja duhet të përfshijë http ose https dhe opsionalisht portën.",
           "read_more_about_streamystats": "Lexo më shumë rreth Streamystats.",
-          "save": "Ruaj",
-          "features_title": "Karakteristikat",
           "enable_movie_recommendations": "Rekomandime filmash",
           "enable_series_recommendations": "Rekomandime serialesh",
           "enable_promoted_watchlists": "Lista shikimi të promovuara",
@@ -529,7 +537,6 @@
           "recommended_movies": "Filma të rekomanduar",
           "recommended_series": "Seriale të rekomanduara",
           "toasts": {
-            "saved": "U ruajt",
             "refreshed": "Cilësimet u rifreskuan nga serveri",
             "refresh_failed": "Rifreskimi i cilësimeve nga serveri dështoi",
             "disabled": "Streamystats u çaktivizua"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Aktivizo integrimin e listës së shikimit"
-        }
+        },
+        "search_engine": "Motori i kërkimit"
       },
       "storage": {
         "storage_title": "Hapësira",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Fshi të gjitha këngët e shkarkuara",
         "downloaded_songs_size": "{{size}} të shkarkuara",
         "downloaded_songs_deleted": "Këngët e shkarkuara u fshinë",
+        "clear_cache": "Pastro memorien e përkohshme",
+        "clear_cache_description": "Posterat, sfondet dhe ngjyrat e nxjerra prej tyre ngarkohen sërish nga serveri. Shkarkimet, llogaritë, cilësimet dhe historiku ruhen.",
+        "cache_cleared": "Memoria e përkohshme u pastrua",
         "clear_all_cache": "Pastro të gjithë memorien e përkohshme",
         "clear_all_cache_confirm": "Të pastrohet e gjithë memoria e përkohshme?",
         "clear_all_cache_confirm_desc": "Jeni të sigurt që doni të pastroni të gjitha të dhënat e përkohshme? Do të pastrohen të gjitha imazhet, skedarët e muzikës, titrat dhe rezultatet e kërkesave të ruajtura përkohësisht. Cilësimet dhe sesioni juaj i hyrjes do të ruhen.",
@@ -691,6 +702,24 @@
           "help": "Për çdo lloj njoftimi, te cilësimet e Android"
         },
         "account_footer": "Këto zgjedhje ndjekin llogarinë tuaj në çdo pajisje."
+      },
+      "sections": {
+        "video_audio": "Video dhe audio",
+        "personalization": "Personalizimi",
+        "connections": "Lidhjet",
+        "advanced": "Të avancuara"
+      },
+      "pages": {
+        "playback": "Luajtja",
+        "gestures": "Gjestet dhe kontrollet",
+        "segment_skip": "Anashkalimi i segmenteve",
+        "home": "Kreu",
+        "interface": "Ndërfaqja",
+        "downloads": "Shkarkimet",
+        "integrations": "Integrimet",
+        "storage": "Hapësira dhe memoria e përkohshme",
+        "logs": "Regjistri dhe diagnostikimi",
+        "about": "Rreth aplikacionit"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Butonat e kalimit përcaktojnë edhe sa kalohet nga ekrani i kyçjes dhe nga kufjet.",
       "skip_back": "Kalimi prapa",
       "skip_forward": "Kalimi përpara",
-      "seconds": "{{count}} sekonda",
-      "seconds_one": "{{count}} sekondë",
-      "seconds_other": "{{count}} sekonda",
       "auto_rewind": "Kthim prapa kur rifillon luajtja",
       "auto_rewind_hint": "Kthehet disa sekonda prapa pas një pauze, më shumë kur pauza ka qenë më e gjatë.",
       "storage_title": "Shkarkimet dhe memoria e përkohshme",

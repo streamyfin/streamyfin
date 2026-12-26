@@ -1,6 +1,22 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
+import { type ComponentProps, StrictMode } from "react";
+import { StyleSheet } from "react-native";
 import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
 import { FilterSheetContent } from "./FilterSheetContent";
+
+// The shared double drops the counts, which the header is about. One `t` for
+// every render, as react-i18next keeps it.
+jest.mock("react-i18next", () => {
+  const t = (key: string, options?: { count: number }) =>
+    options ? `${options.count} ${key}` : key;
+  return { useTranslation: () => ({ t }) };
+});
 
 const noop = () => {};
 
@@ -11,6 +27,45 @@ const press = async (text: string) => {
   await act(async () => {
     fireEvent.press(screen.getByText(text));
   });
+};
+
+const renderList = (
+  props: Partial<ComponentProps<typeof FilterSheetContent<string>>> = {},
+) =>
+  render(
+    <FilterSheetContent
+      title='Genres'
+      data={["Action", "Comedy", "Drama"]}
+      initialValues={[]}
+      set={noop}
+      renderItemLabel={(item) => item}
+      onClose={noop}
+      {...props}
+    />,
+  );
+
+// The rows as listed, by the label each one shows.
+const rows = (role: "checkbox" | "radio" = "checkbox") =>
+  screen
+    .getAllByRole(role)
+    .map((row) => within(row).getByText(/./).props.children);
+
+// The rows by group: a group starts and ends with rounded corners.
+const groups = () => {
+  const labels = rows();
+  const corners = screen
+    .getAllByRole("checkbox")
+    .map((row) => StyleSheet.flatten(row.props.style));
+  const found: string[][] = [];
+  corners.forEach(({ borderTopLeftRadius, borderBottomLeftRadius }, index) => {
+    if (borderTopLeftRadius) found.push([]);
+    found[found.length - 1].push(labels[index]);
+    const next = corners[index + 1];
+    expect(Boolean(borderBottomLeftRadius)).toBe(
+      !next || Boolean(next.borderTopLeftRadius),
+    );
+  });
+  return found;
 };
 
 describe("FilterSheetContent", () => {
@@ -53,25 +108,206 @@ describe("FilterSheetContent", () => {
     expect(screen.queryByText("Genre 5")).toBeNull();
   });
 
-  test("toggles multi-select entries and reports each change", async () => {
-    const set = jest.fn();
-    await render(
-      <FilterSheetContent
-        title='Genres'
-        data={["Action", "Comedy", "Drama"]}
-        initialValues={["Action"]}
-        set={set}
-        renderItemLabel={(item) => item}
-        multiple
-        onClose={noop}
-      />,
-    );
+  test.each([
+    ["checkbox", true],
+    ["radio", false],
+  ] as const)(
+    "opens a %s list on its selected entries, however short",
+    async (role, multiple) => {
+      await renderList({ initialValues: ["Drama"], multiple });
+
+      expect(rows(role)).toEqual(["Drama", "Action", "Comedy"]);
+    },
+  );
+
+  test("keeps every row where it is while entries are picked", async () => {
+    await renderList({ initialValues: ["Drama"], multiple: true });
 
     await press("Comedy");
-    expect(set).toHaveBeenLastCalledWith(["Action", "Comedy"]);
+    await press("Drama");
 
+    expect(rows()).toEqual(["Drama", "Action", "Comedy"]);
+  });
+
+  test("keeps what was selected at opening in a group of its own", async () => {
+    await renderList({ initialValues: ["Drama"], multiple: true });
+    const opened = [["Drama"], ["Action", "Comedy"]];
+    expect(groups()).toEqual(opened);
+
+    await press("Comedy");
+    await press("Drama");
+    expect(groups()).toEqual(opened);
+  });
+
+  test.each<[string, string[]]>([
+    ["nothing", []],
+    ["everything", ["Action", "Comedy", "Drama"]],
+    ["only what the list does not have", ["Western"]],
+  ])("is one group when it opens with %s selected", async (_, selected) => {
+    await renderList({ initialValues: selected, multiple: true });
+
+    expect(groups()).toEqual([["Action", "Comedy", "Drama"]]);
+  });
+
+  test("shows what a search finds as one group", async () => {
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 12"],
+      multiple: true,
+    });
+    const search = screen.getByPlaceholderText("search.search");
+
+    await act(async () => {
+      fireEvent.changeText(search, "genre 12");
+    });
+    expect(groups()).toEqual([["Genre 12"]]);
+    await act(async () => {
+      fireEvent.changeText(search, "genre 1");
+    });
+    expect(groups()).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.changeText(search, "");
+    });
+    expect(groups()[0]).toEqual(["Genre 12"]);
+  });
+
+  test("searches a list that has its selected entries first", async () => {
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 12", "Genre 5"],
+      multiple: true,
+    });
+    const search = screen.getByPlaceholderText("search.search");
+
+    await act(async () => {
+      fireEvent.changeText(search, "genre 1");
+    });
+    expect(rows().slice(0, 3)).toEqual(["Genre 12", "Genre 1", "Genre 10"]);
+
+    // Picked while searching: back in the whole list, it has not moved up.
+    await press("Genre 10");
+    await act(async () => {
+      fireEvent.changeText(search, "");
+    });
+    expect(rows().slice(0, 4)).toEqual([
+      "Genre 5",
+      "Genre 12",
+      "Genre 0",
+      "Genre 1",
+    ]);
+    expect(
+      screen.getByRole("checkbox", { name: "Genre 10", checked: true }),
+    ).toBeTruthy();
+  });
+
+  test("applies a multiple choice once, as the list goes away", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action"],
+      set,
+      multiple: true,
+    });
+
+    await press("Comedy");
     await press("Action");
-    expect(set).toHaveBeenLastCalledWith(["Comedy"]);
+    await press("Drama");
+    expect(set).not.toHaveBeenCalled();
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Comedy", "Drama"]]]);
+  });
+
+  test("applies nothing when the list closes on the choice it opened with", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action", "Comedy"],
+      set,
+      multiple: true,
+    });
+
+    // Taken out and put back: the same choice, now held in another order.
+    await press("Action");
+    await press("Action");
+
+    await view.unmount();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  // Strict mode runs every effect, its cleanup and the effect again on mount.
+  test("applies once under strict mode, and nothing on mount", async () => {
+    const set = jest.fn();
+    const view = await render(
+      <StrictMode>
+        <FilterSheetContent
+          title='Genres'
+          data={["Action", "Comedy"]}
+          initialValues={["Action"]}
+          set={set}
+          renderItemLabel={(item) => item}
+          multiple
+          onClose={noop}
+        />
+      </StrictMode>,
+    );
+    expect(set).not.toHaveBeenCalled();
+
+    await press("Comedy");
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Action", "Comedy"]]]);
+  });
+
+  test("counts the entries, or the selected ones once there are any", async () => {
+    await renderList({ multiple: true });
+    expect(screen.getByText("3 search.x_items")).toBeTruthy();
+    expect(screen.queryByText(/selected_count/)).toBeNull();
+
+    await press("Drama");
+    expect(screen.getByText("1 library.filters.selected_count")).toBeTruthy();
+    expect(screen.queryByText(/x_items/)).toBeNull();
+  });
+
+  test("counts the entries of a single choice, which always has one", async () => {
+    await renderList({ initialValues: ["Action"] });
+
+    expect(screen.getByText("3 search.x_items")).toBeTruthy();
+    expect(screen.queryByText(/selected_count/)).toBeNull();
+  });
+
+  test("clears every entry and stays open", async () => {
+    const set = jest.fn();
+    const onClose = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action", "Drama"],
+      set,
+      multiple: true,
+      onClose,
+    });
+    const clear = () =>
+      screen.getByRole("button", { name: "seerr.clear_selection" });
+    expect(clear()).toBeEnabled();
+
+    await press("seerr.clear_selection");
+
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
+    expect(clear()).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[[]]]);
+  });
+
+  test("offers Done and Clear for a multiple choice only", async () => {
+    const onClose = jest.fn();
+    const view = await renderList({ multiple: true, onClose });
+    await press("custom_headers.done");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await view.unmount();
+
+    await renderList();
+    expect(screen.queryByText("custom_headers.done")).toBeNull();
+    expect(screen.queryByText("seerr.clear_selection")).toBeNull();
   });
 
   // The sheet compares entries structurally, not by identity: an initial
@@ -83,7 +319,7 @@ describe("FilterSheetContent", () => {
       { id: "1", name: "One" },
       { id: "2", name: "Two" },
     ];
-    await render(
+    const view = await render(
       <FilterSheetContent
         title='Studios'
         data={data}
@@ -96,10 +332,11 @@ describe("FilterSheetContent", () => {
     );
 
     await press("One");
-    expect(set).toHaveBeenLastCalledWith([]);
+    expect(screen.queryAllByRole("checkbox", { checked: true })).toEqual([]);
 
     await press("Two");
-    expect(set).toHaveBeenLastCalledWith([data[1]]);
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[[data[1]]]]);
   });
 
   test("reports a single pick and closes after the delay", async () => {
