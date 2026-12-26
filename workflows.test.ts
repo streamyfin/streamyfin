@@ -981,6 +981,51 @@ describe("every workflow", () => {
   });
 });
 
+/** The `on:` block of a workflow, without its comments. */
+const triggersOf = (name: string) =>
+  withoutComments(readWorkflow(name)).match(/^on:\n(?:(?: .*)?\n)+/m)?.[0] ??
+  "";
+
+const nameOf = (file: string) =>
+  readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
+
+describe("notification.yml", () => {
+  const followed = listUnder(triggersOf("notification.yml"), "workflows");
+  const answersAnother = (file: string) =>
+    /^ {2}workflow_run:/m.test(triggersOf(file));
+
+  test("follows what develop starts by itself", () => {
+    const startedByDevelop = workflowFiles.filter(
+      (file) =>
+        !answersAnother(file) &&
+        /^ {2}(schedule:|push:\n {4}branches: \[.*\bdevelop\b)/m.test(
+          triggersOf(file),
+        ),
+    );
+    expect(startedByDevelop).toContain("build-apps.yml");
+    // A non-empty list here names the workflows to add to notification.yml.
+    expect(
+      startedByDevelop.map(nameOf).filter((name) => !followed.includes(name)),
+    ).toEqual([]);
+  });
+
+  // A workflow that answers another one runs on develop for every pull request,
+  // so following those fills the list of runs with skipped notifications.
+  test("follows no workflow that answers another one", () => {
+    const names = workflowFiles
+      .filter((file) => !answersAnother(file))
+      .map(nameOf);
+    expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // GitHub gives a fork's pull request no secret, so its ping can only fail.
+  test("announces no pull request of a fork", () => {
+    expect(readWorkflow("notification.yml")).toContain(
+      "github.event.pull_request.head.repo.full_name == github.repository",
+    );
+  });
+});
+
 describe("retry-runner-acquisition.yml", () => {
   const namesIn = (list: string | undefined): string[] =>
     JSON.parse(list ?? "[]");
@@ -992,9 +1037,7 @@ describe("retry-runner-acquisition.yml", () => {
 
   // A name no workflow answers to never fires: no error, no run.
   test("follows workflows that exist", () => {
-    const names = workflowFiles.map(
-      (file) => readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1],
-    );
+    const names = workflowFiles.map(nameOf);
     expect(followed).not.toEqual([]);
     expect(followed.filter((name) => !names.includes(name))).toEqual([]);
   });

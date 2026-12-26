@@ -6,14 +6,27 @@ on:
     types: [opened, reopened]
     branches: [develop]
   workflow_run:
-    workflows: ["*"]
+    # What runs on develop by itself, and the two started by hand. Not "*": a
+    # workflow that answers another one runs on develop for every pull request.
+    workflows:
+      - "🏗️ Build Apps"
+      - "🧪 Native tests"
+      - "🚀 Release (EAS build + submit)"
+      - "🚦 Security & Quality Gate"
+      - "🔒 Lockfile Consistency Check"
+      - "🛡️ CodeQL Analysis"
+      - "🛡️ Trivy Security Scan"
+      - "🌐 Translation Sync"
+      - "🔄 Refresh Seerr API Types"
+      - "🐛 Update Issue Form Versions"
     types: [completed]
     branches: [develop]
 
 jobs:
   notify:
     runs-on: ubuntu-26.04
-    if: github.event_name == 'pull_request'
+    # A fork's pull request gets no secret, so there is no webhook to post to.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: 🛎️ Notify Discord
         uses: Ilshidur/action-discord@d2594079a10f1d6739ee50a2471f0ca57418b554 # 0.4.0
@@ -41,7 +54,8 @@ jobs:
     steps:
       # retry-runner-acquisition.yml re-runs an attempt of these that only lost
       # its runner. That attempt is not a failure worth a ping: the retry reports
-      # its own result. Code comes from the default branch, never the triggering ref.
+      # its own result, or the newer push that made it pointless does. Code comes
+      # from the default branch, never the triggering ref.
       - name: 📥 Checkout default branch
         if: env.RETRIED_WORKFLOW == 'true'
         continue-on-error: true
