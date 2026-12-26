@@ -434,8 +434,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     published = null;
     editing = null;
     editResent = false;
-    resentItems = null;
-    queueCheckedAt = Number.NEGATIVE_INFINITY;
     refused = false;
     askedQueue = false;
     following = false;
@@ -472,7 +470,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     load = null;
     // What a TV said is not the next one's.
     tvTimer = NO_TIMER;
-    unheardSleep = null;
     report = null;
     stopped = null;
   };
@@ -721,13 +718,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     await command("GetCapabilities", {}, owner);
   };
 
-  /** Counts the time played since the last report, before another one replaces it. */
-  const countPlayed = (unheard: UnheardSleep) => {
-    const now = Date.now();
-    if (report && report.rate > 0) unheard.playedMs += now - unheard.at;
-    unheard.at = now;
-  };
-
   /**
    * The TV runs no timer, the one sent never came: it goes again, once, with
    * the time left. One that is over, or lost again, is no longer shown.
@@ -745,8 +735,6 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     unheard.settled = true;
-    unheard.answers = 0;
-    countPlayed(unheard);
     await sendSleepTimer(
       request.mode === "duration"
         ? receiverSleepDuration(request.seconds * 1000 - unheard.playedMs)
@@ -1481,7 +1469,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const now = Date.now();
     if (status && status.playerState !== CastMediaPlayerState.IDLE) {
       const playing = status.playerState === CastMediaPlayerState.PLAYING;
-      if (unheardSleep) countPlayed(unheardSleep);
+      if (unheardSleep) {
+        // Before this report replaces the last one, which says if it played since.
+        if (report && report.rate > 0) {
+          unheardSleep.playedMs += now - unheardSleep.at;
+        }
+        unheardSleep.at = now;
+      }
       report = {
         key,
         position: receiverPositionInItem(status.streamPosition, media),
