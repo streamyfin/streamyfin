@@ -119,6 +119,37 @@ export const homeSectionPageSize = (section: HomeSection): number => {
   return section.upcoming?.limit || DEFAULT_PAGE_SIZE;
 };
 
+const drawsUpcoming = ({
+  items,
+  nextUp,
+  latest,
+  upcoming,
+  custom,
+}: HomeSection): boolean => {
+  if (items || nextUp || latest) return false;
+  return (
+    Boolean(upcoming) ||
+    /\/shows\/upcoming\b/i.test(String(custom?.endpoint ?? ""))
+  );
+};
+
+/**
+ * The sections of the layout the server's plugin serves, which replace the
+ * app's own rows. The Upcoming row somebody turned on comes after them, unless
+ * the layout already places one.
+ */
+export const servedHomeSections = (
+  sections: HomeSection[],
+  showUpcoming: boolean,
+): HomeSection[] =>
+  showUpcoming && !sections.some(drawsUpcoming)
+    ? [
+        ...sections,
+        // The home translates the titles of the sections it is served.
+        { title: "upcoming.title", orientation: "horizontal", upcoming: {} },
+      ]
+    : sections;
+
 /**
  * One page of a home section the server's plugin describes, for the phone and
  * the TV home alike. Covered by utils/customHomeSection.test.ts.

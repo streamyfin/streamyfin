@@ -192,6 +192,10 @@ const hostViews = (type: string) => {
   return found;
 };
 
+/** Every text a native view holds, in drawing order. */
+const textIn = (node: HostView | string): string[] =>
+  typeof node === "string" ? [node] : (node.children ?? []).flatMap(textIn);
+
 const renderSeasonDownload = (items: BaseItemDto[]) =>
   render(
     <DownloadItems
@@ -1081,6 +1085,22 @@ const pendingUntilAborted = (signal?: AbortSignal) =>
       once: true,
     });
   });
+
+// On a phone held sideways the sheet is capped at the screen's height, so a
+// movie with subtitles or a season's opened list pushed Download below it, and
+// nothing in the sheet scrolled to bring it back.
+test.each([
+  ["a movie", [MOVIE]],
+  ["a season", [episode(1), episode(2)]],
+])("lets the sheet of %s scroll down to Download", async (_name, items) => {
+  await renderSeasonDownload(items);
+
+  const [sheet] = hostViews("RCTScrollView");
+
+  expect(sheet && textIn(sheet)).toContain(
+    "item_card.download.download_button",
+  );
+});
 
 describe("direct or transcode", () => {
   // Download is refused for this account, so there is nothing to preview.
