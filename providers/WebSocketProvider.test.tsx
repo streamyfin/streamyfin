@@ -4,6 +4,7 @@ import { AppState, type AppStateStatus, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
+import { retainInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
@@ -406,6 +407,42 @@ test("retained native PiP permits slow recovery, and releasing the lease stops i
   await act(async () => release());
   await advance(120000);
   expect(TestSocket.instances).toHaveLength(7);
+  expect(view.result.current.isConnected).toBe(false);
+});
+
+// The audio session plays outside React and takes the same lease through the
+// module, which the provider must have registered its socket into.
+test("a lease taken outside React holds the socket in the background like native PiP", async () => {
+  await renderHook(useWebSocketContext, { wrapper });
+  const release = retainInBackground();
+  await transition("background");
+  await exhaustFastRetries();
+  await advance(60000);
+  expect(TestSocket.instances).toHaveLength(7);
+  await failLatest();
+  await act(async () => release());
+  await advance(120000);
+  expect(TestSocket.instances).toHaveLength(7);
+});
+
+// The audio paused while the app was away, and the socket closed with its
+// lease. Resumed from the lock screen, it played on out of the server's reach.
+test("a lease taken again outside React in the background opens the socket again", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  await act(async () => latestSocket().open());
+  let release = retainInBackground();
+  await transition("background");
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
+
+  await act(async () => {
+    release = retainInBackground();
+  });
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => latestSocket().open());
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
   expect(view.result.current.isConnected).toBe(false);
 });
 

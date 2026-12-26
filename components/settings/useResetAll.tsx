@@ -1,5 +1,5 @@
 /** "Reset all settings", for the phone's row and the TV's. */
-import { atom, useAtomValue, useStore } from "jotai";
+import { useAtomValue, useStore } from "jotai";
 import {
   type ReactNode,
   type Ref,
@@ -13,6 +13,7 @@ import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import {
   type ResetWriters,
+  resetPendingAtom,
   useResetSettings,
   useSeerrReset,
 } from "@/hooks/useResetSettings";
@@ -50,12 +51,6 @@ const AllWriters = ({ ref }: { readonly ref: Ref<AllResetWriters> }) => {
   return null;
 };
 
-/**
- * True until the server has answered for the profile. Outside the row, which
- * the user can leave and find again meanwhile.
- */
-const resetAllPendingAtom = atom(false);
-
 export const useResetAll = (): {
   /** Called with the question. */
   readonly prepare: () => void;
@@ -69,26 +64,20 @@ export const useResetAll = (): {
   const { t } = useTranslation();
   const reset = useResetSettings();
   const store = useStore();
-  const pending = useAtomValue(resetAllPendingAtom);
+  const pending = useAtomValue(resetPendingAtom);
   const [asked, setAsked] = useState(false);
   const writers = useRef<AllResetWriters>(null);
   return {
     prepare: () => setAsked(true),
     resetAll: async () => {
-      // Read at the press: two questions can be open. A second reset would
-      // find nothing left to send, and call done a write still refused.
-      if (!writers.current || store.get(resetAllPendingAtom)) return;
-      store.set(resetAllPendingAtom, true);
-      try {
-        const left = reset("all", writers.current);
-        writers.current.askAgain();
-        if (await left) {
-          toast.error(t("home.settings.reset.profile_left"));
-        } else {
-          toast.success(t("home.settings.reset.all_done"));
-        }
-      } finally {
-        store.set(resetAllPendingAtom, false);
+      // Read at the press: two questions can be open.
+      if (!writers.current || store.get(resetPendingAtom)) return;
+      const left = reset("all", writers.current);
+      writers.current.askAgain();
+      if (await left) {
+        toast.error(t("home.settings.reset.profile_left"));
+      } else {
+        toast.success(t("home.settings.reset.all_done"));
       }
     },
     pending,

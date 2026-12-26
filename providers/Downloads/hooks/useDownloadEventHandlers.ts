@@ -16,7 +16,7 @@ import {
   applyStarted,
 } from "../door/nativeEvents";
 import { currentDoorContext } from "../door/openings";
-import { listJobs } from "../door/processes";
+import { isOver, listJobs } from "../door/processes";
 import {
   classifyDownloadError,
   type DownloadFailureReason,
@@ -81,9 +81,13 @@ export function useDownloadEventHandlers({
   const removeCardLater = useCallback(
     (itemId: string, ended: JobStatus | undefined, delayMs: number) => {
       setTimeout(() => {
-        // The item can have been started again since: that card is another download's.
+        // The item can have been started again since: that card is another download's. At launch a
+        // download can end before its card is drawn, and only its status tells then.
         const card = findCard(itemId);
-        if (card && card.timestamp !== ended?.timestamp) return;
+        const isNewStart = ended
+          ? card?.timestamp !== ended.timestamp
+          : card && !isOver(card);
+        if (card && isNewStart) return;
         removeProcess(itemId);
       }, delayMs);
     },
