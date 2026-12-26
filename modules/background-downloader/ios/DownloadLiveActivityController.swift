@@ -63,6 +63,8 @@
       label: "com.fredrikburmester.streamyfin.downloadliveactivity"
     )
     private var tracker: Tracker?
+    /// The activities asked to end. ActivityKit takes a moment to do it.
+    private var endingIds: Set<String> = []
     private var isEnabled = true
     /// Pushed in by the module whenever its queue changes, instead of being read out of the
     /// module's collections on every progress callback — that read was an unsynchronized
@@ -110,11 +112,14 @@
 
         // Rebind a live activity if there is one — ours, or any orphan of our type. This is the
         // only path that works from the background, which is where queued downloads start.
-        let candidateId = self.tracker?.activityId
-          ?? Activity<DownloadActivityAttributes>.activities.first?.id
-        if let activityId = candidateId,
-          Activity<DownloadActivityAttributes>.activities.contains(where: { $0.id == activityId })
-        {
+        let activities = Activity<DownloadActivityAttributes>.activities
+        self.endingIds.formIntersection(activities.map(\.id))
+        let reusableId = DownloadActivityReuse.pick(
+          from: activities.map { .init(id: $0.id, isLive: Self.isLive($0)) },
+          current: self.tracker?.activityId,
+          ending: self.endingIds
+        )
+        if let activityId = reusableId {
           self.tracker = Tracker(
             activityId: activityId,
             taskId: taskId,
@@ -357,6 +362,7 @@
         for activity in Activity<DownloadActivityAttributes>.activities {
           if self.tracker == nil,
             self.isEnabled,
+            Self.isLive(activity),
             let match = persistedTasks.first(where: {
               $0.value.itemId == activity.content.state.itemId
             })
@@ -377,6 +383,7 @@
             liveActivityLog.notice("Adopted surviving activity for restored task")
           } else if self.tracker?.activityId != activity.id {
             liveActivityLog.notice("Ending orphaned activity from a previous process")
+            self.endingIds.insert(activity.id)
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
           }
         }
@@ -384,6 +391,13 @@
     }
 
     // MARK: - ActivityKit plumbing
+
+    private static func isLive(_ activity: Activity<DownloadActivityAttributes>) -> Bool {
+      switch activity.activityState {
+      case .ended, .dismissed: return false
+      default: return true
+      }
+    }
 
     private func contentState(
       for metadata: DownloadActivityMetadata,
@@ -415,6 +429,7 @@
       tracker = nil
       // Ends every live activity of our type, orphans included.
       for activity in Activity<DownloadActivityAttributes>.activities {
+        endingIds.insert(activity.id)
         Task {
           await activity.end(
             nil,
@@ -451,6 +466,7 @@
         })
       else { return }
 
+      endingIds.insert(activityId)
       let content = state.map { ActivityContent(state: $0, staleDate: nil) }
       Task {
         await activity.end(content, dismissalPolicy: dismissalPolicy)
