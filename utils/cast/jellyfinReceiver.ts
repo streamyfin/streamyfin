@@ -786,6 +786,8 @@ export const castToJellyfinReceiver = async (
   timeoutMs: number,
   /** True once the caller moved on, an account switch say: nothing is sent. */
   isStale?: () => boolean,
+  /** The PlayNow goes out now: what the receiver reported until then is no word on this load. */
+  onSending?: () => void,
 ): Promise<ReceiverLoadOutcome> => {
   // Refused before it counts as a cast: nothing reaches the TV, so the cast
   // still loading there is not replaced.
@@ -910,6 +912,7 @@ export const castToJellyfinReceiver = async (
       if (sentOut) stopLateLoad();
     }, timeoutMs);
 
+    onSending?.();
     // Opening the channel can outlast the load: timed out by then, or followed
     // by a newer cast even once settled, it sends nothing.
     playOnJellyfinReceiver(

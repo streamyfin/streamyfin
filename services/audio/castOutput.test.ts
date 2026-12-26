@@ -3,6 +3,8 @@ import { join } from "node:path";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
+  RECEIVER_EARLIER_PLAY_WAIT_MS,
+  RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
 } from "@/constants/Cast";
@@ -112,7 +114,8 @@ const makeOutput = (maxItems?: number) => {
   const output = createCastOutput({
     session: () => castAccount,
     maxItems,
-    load: async (_client, _session, request) => {
+    load: async (_client, _session, request, _timeoutMs, _stale, onSending) => {
+      onSending?.();
       sentAtLoad.push(mockCast.sent.length);
       loads.push({
         items: request.items.map((item) => item.Id),
@@ -1618,7 +1621,15 @@ describe("the queue on a TV that edits it", () => {
     };
     const output = createCastOutput({
       session: () => castAccount,
-      load: async (_client, _session, request) => {
+      load: async (
+        _client,
+        _session,
+        request,
+        _timeoutMs,
+        _stale,
+        onSending,
+      ) => {
+        onSending?.();
         tv.entries = request.items.map((item) => ({ id: item.Id ?? "" }));
         tv.index = request.startIndex ?? 0;
         tv.version += 1;
@@ -3100,5 +3111,233 @@ describe("a command the TV did not get", () => {
     emitRemoteTarget(mockCast, { ...target, reconnecting: false });
     await flush();
     expect(sentCommands().map((sent) => sent.command)).toEqual(["PlayLast"]);
+  });
+});
+
+// Seen on a TV (#2751): the receiver names a load it was sent only once it
+// takes it, after the user picked something else. The real sender runs here:
+// it holds the second queue back until the TV took the first one.
+describe("a queue sent while the TV still loads the one before", () => {
+  const ALBUM = ["a", "b", "c", "d"];
+  const onTv = () => {
+    const output = createCastOutput({ session: () => castAccount });
+    made.push(output);
+    const events = recordEvents(output);
+    const session = createAudioSession({ output, send: async () => {} });
+    session.configure({ api: apiA, userId: "user-a" });
+    const pick = async (
+      list: string[],
+      index: number,
+      kind: "music" | "book" = "music",
+      rate?: number,
+    ) => {
+      void session.playEntries(
+        kind,
+        list.map((id) => track(id)),
+        { index, rate },
+      );
+      await flush();
+    };
+    const playing = () => {
+      const { entries: held, index, state } = session.getSnapshot();
+      return [held[index]?.item.Id, state];
+    };
+    return { output, events, session, pick, playing };
+  };
+  /** The item each PlayNow asked the TV to start with. */
+  const asked = () =>
+    sentCommands()
+      .filter((sent) => sent.command === "PlayNow")
+      .map(({ options }) => {
+        const { items, startIndex } = options as {
+          items: { Id: string }[];
+          startIndex?: number;
+        };
+        return items[startIndex ?? 0].Id;
+      });
+  /** The states of a load the next one replaces, as the TV sent them at 17:43:49. */
+  const replacedLoad = async (itemId: string, playSessionId: string) => {
+    await receiverStatus(itemId, playSessionId, "loading");
+    await receiverStatus(itemId, playSessionId, "buffering");
+    await receiverStatus(itemId, playSessionId, "playing");
+    await receiverStatus(itemId, playSessionId, "idle", 0, "cancelled");
+  };
+  const taken = async (itemId: string, playSessionId: string) => {
+    await receiverStatus(itemId, playSessionId, "loading", 0, "cancelled");
+    await receiverStatus(itemId, playSessionId, "buffering", 0, "cancelled");
+    await receiverStatus(itemId, playSessionId, "playing", 0, "cancelled");
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  // A load left waiting would keep the shared status listener on this double.
+  afterEach(async () => {
+    jest.advanceTimersByTime(RECEIVER_LOAD_TIMEOUT_MS);
+    await flush();
+  });
+
+  test("two tracks of an album tapped in turn: the second one plays, not the third", async () => {
+    const { pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    await replacedLoad("a", "ps-1");
+    expect(playing()).toEqual(["b", "loading"]);
+    await taken("b", "ps-2");
+    expect(playing()).toEqual(["b", "playing"]);
+    expect(asked()).toEqual(["a", "b"]);
+  });
+
+  test("the same with a Stop between the two, the TV without media for a moment", async () => {
+    const { session, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await session.stop();
+    await pick(ALBUM, 1);
+    await receiverStatus("a", "ps-1", "loading");
+    await receiverStatus("a", "ps-1", "playing");
+    await rawStatus(null);
+    await rawStatus({ playerState: "idle", idleReason: "cancelled" });
+    await taken("b", "ps-2");
+    expect(playing()).toEqual(["b", "playing"]);
+    expect(asked()).toEqual(["a", "b"]);
+    expect(castNative().stop).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["a track of another album", ["x", "y"], "music", ALBUM, "music"],
+    ["a book, then a track", ["p1", "p2"], "book", ALBUM, "music"],
+    ["a track, then a book", ALBUM, "music", ["p1", "p2"], "book"],
+    ["a book, then another", ["q1", "q2"], "book", ["p1", "p2"], "book"],
+  ] as const)(
+    "%s: the app keeps the TV",
+    async (_name, first, firstKind, second, secondKind) => {
+      const { events, pick, playing } = onTv();
+      await pick([...first], 0, firstKind);
+      await pick([...second], 0, secondKind);
+      await replacedLoad(first[0], "ps-1");
+      await taken(second[0], "ps-2");
+      expect(events.filter((event) => event.type === "lost")).toEqual([]);
+      expect(playing()).toEqual([second[0], "playing"]);
+      expect(asked()).toEqual([first[0], second[0]]);
+    },
+  );
+
+  test("Next, then a jump, pressed while the first track loads", async () => {
+    const { session, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    void session.next();
+    await flush();
+    void session.jumpToIndex(3);
+    await flush();
+    await replacedLoad("a", "ps-1");
+    await taken("d", "ps-2");
+    expect(playing()).toEqual(["d", "playing"]);
+    // The one in between never went out: the TV had not taken the first yet.
+    expect(asked()).toEqual(["a", "d"]);
+  });
+
+  test("a first load the TV names only after the second went out", async () => {
+    const { pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    // A slow server: past its wait, the second goes without a word on the first.
+    jest.advanceTimersByTime(RECEIVER_EARLIER_PLAY_WAIT_MS);
+    await flush();
+    expect(asked()).toEqual(["a", "b"]);
+    await replacedLoad("a", "ps-1");
+    await taken("b", "ps-2");
+    expect(playing()).toEqual(["b", "playing"]);
+    expect(asked()).toEqual(["a", "b"]);
+  });
+
+  test("the TV going on to its next track as another one is picked", async () => {
+    const { session, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    void session.jumpToIndex(3);
+    await flush();
+    await taken("b", "ps-2");
+    await taken("d", "ps-3");
+    expect(playing()).toEqual(["d", "playing"]);
+    expect(asked()).toEqual(["a", "d"]);
+  });
+
+  test("the same book tapped twice keeps its speed", async () => {
+    const asking = requestReceiverCapabilities({ api: apiA, userId: "user-a" });
+    await flush();
+    receiveOnChannel(mockCast, lastCastChannel(mockCast), {
+      data: {
+        features: { playbackRate: { max: 2, min: 0.5 } },
+        protocol: 1,
+        version: "1a2b3c4",
+      },
+      type: "capabilities",
+    });
+    await asking;
+    const { session, pick, playing } = onTv();
+    await pick(["p1", "p2"], 0, "book", 1.5);
+    await pick(["p1", "p2"], 0, "book", 1.5);
+    await replacedLoad("p1", "ps-1");
+    expect(playing()).toEqual(["p1", "loading"]);
+    await taken("p1", "ps-2");
+    expect(playing()).toEqual(["p1", "playing"]);
+    expect(session.getSnapshot().rate).toBe(1.5);
+    // The TV starts each queue at 1: the speed goes after the last one.
+    const sent = sentCommands().map((command) => command.command);
+    expect(sent.lastIndexOf("SetPlaybackRate")).toBeGreaterThan(
+      sent.lastIndexOf("PlayNow"),
+    );
+  });
+
+  test("a track that fails on the TV, which goes on to the next: the app follows", async () => {
+    const { pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    await replacedLoad("a", "ps-1");
+    await receiverStatus("b", "ps-2", "loading");
+    await receiverStatus("b", "ps-2", "idle", 0, "finished");
+    await taken("c", "ps-3");
+    expect(playing()).toEqual(["c", "playing"]);
+    expect(asked()).toEqual(["a", "b"]);
+  });
+
+  test.each([
+    ["before our load is on the TV", false],
+    ["while the TV has not taken the load before", true],
+  ])("another phone that takes the TV %s gets it", async (_name, twoLoads) => {
+    const { events, pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    if (twoLoads) await pick(ALBUM, 1);
+    await receiverStatus("film", "ps-film", "loading");
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+    expect(playing()).toEqual([twoLoads ? "b" : "a", "idle"]);
+    jest.advanceTimersByTime(RECEIVER_EARLIER_PLAY_WAIT_MS);
+    await flush();
+    expect(asked()).toEqual(["a"]);
+  });
+
+  test("another phone that plays a track of a queue long gone gets the TV", async () => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    await taken("a", "ps-1");
+    await pick(["x", "y"], 0);
+    await taken("x", "ps-2");
+    await pick(["z"], 0);
+    await receiverStatus("b", "ps-other", "loading");
+    expect(events.filter((event) => event.type === "lost")).toHaveLength(1);
+  });
+
+  test("an idle status without its media, as on iOS, is not about the second track", async () => {
+    const { pick, playing } = onTv();
+    await pick(ALBUM, 0);
+    await pick(ALBUM, 1);
+    await receiverStatus("a", "ps-1", "loading");
+    await rawStatus({ playerState: "idle", idleReason: "cancelled" });
+    expect(playing()).toEqual(["b", "loading"]);
+    await taken("b", "ps-2");
+    await rawStatus({ playerState: "idle", idleReason: "finished" });
+    await taken("c", "ps-3");
+    expect(playing()).toEqual(["c", "playing"]);
+    expect(asked()).toEqual(["a", "b"]);
   });
 });

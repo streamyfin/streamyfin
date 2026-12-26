@@ -219,8 +219,10 @@ const stateOf = (playerState: string): AudioPlaybackState => {
 };
 
 interface LoadState {
-  /** The play session the receiver showed when the load went out: its status is the media being replaced. */
+  /** The play session the receiver last showed of the media being replaced. */
   replacedPlaySession: string | null;
+  /** The load went out. It waits for the receiver to take the one before: no status is its own until then. */
+  sentOut: boolean;
   startIndex: number;
   startSeconds: number;
   /** The receiver has reported on this load: the controls act on it from then on. */
@@ -256,6 +258,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   // The queue the receiver holds, and what it last said of it.
   let receiverQueue: SessionEntry[] = [];
   let load: LoadState | null = null;
+  /** The items of the queues sent before the load: the receiver may still name one of them, in a play session never seen. */
+  let replacedItems = new Set<string | undefined>();
   let at = -1;
   let atPlaySession: string | null = null;
   let lastMedia: ReceiverCustomData | null = null;
@@ -1096,6 +1100,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       }
       return;
     }
+    // Nor does one of a load replaced before the receiver named it. A load's
+    // own first status names the entry it starts with.
+    if (
+      !load.reported &&
+      replacedItems.has(media.itemId ?? undefined) &&
+      (!load.sentOut ||
+        media.itemId !== receiverQueue[load.startIndex]?.item.Id)
+    ) {
+      load.replacedPlaySession = media.playSessionId;
+      return;
+    }
 
     const newLoad = media.playSessionId !== atPlaySession;
     const near = newLoad
@@ -1123,6 +1138,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     at = index;
     lastMedia = media;
     load.reported = true;
+    if (firstReport) replacedItems = new Set();
     if (newLoad) {
       atPlaySession = media.playSessionId;
       finished = null;
@@ -1350,11 +1366,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const sent: LoadState = {
       replacedPlaySession: parseReceiverCustomData(shown?.mediaInfo?.customData)
         .playSessionId,
+      sentOut: false,
       startIndex: window.startIndex,
       startSeconds,
       reported: false,
       released: false,
     };
+    for (const entry of receiverQueue) replacedItems.add(entry.item.Id);
     receiverQueue = window.items;
     // The receiver publishes the queue it loads: what it said before is not it.
     forgetPublished();
@@ -1387,6 +1405,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         RECEIVER_LOAD_TIMEOUT_MS,
         () =>
           gen !== generation || !active || ownerOf(deps.session()) !== owner,
+        () => {
+          sent.sentOut = true;
+        },
       );
     } catch (error) {
       logAndCaptureError("Casting music failed", error);
