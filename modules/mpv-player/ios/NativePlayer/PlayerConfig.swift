@@ -23,6 +23,8 @@ struct StreamConfigRecord: Record {
 	@Field var initialAudioMpvId: Int?
 	@Field var playMethod: String?     // "DirectPlay" | "DirectStream" | "Transcode"
 	@Field var transcodeReasons: [String] = []
+	/// What Auto asked the server for, as the technical info says it; none for a picked quality.
+	@Field var autoQuality: String?
 	@Field var cacheConfig: CacheConfigRecord?
 	/// Source video dimensions (for zoom-to-fill subtitle compensation).
 	@Field var videoWidth: Int?

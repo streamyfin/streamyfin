@@ -24,6 +24,8 @@ export type NativePlayerStreamConfig = {
   initialAudioMpvId?: number;
   playMethod?: NativePlayerPlayMethod;
   transcodeReasons?: string[];
+  /** What Auto asked the server for, as the technical info says it; none for a picked quality. */
+  autoQuality?: string;
   cacheConfig?: {
     enabled?: "auto" | "yes" | "no";
     cacheSeconds?: number;
