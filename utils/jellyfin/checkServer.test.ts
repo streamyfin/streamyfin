@@ -779,3 +779,51 @@ describe("checkJellyfinServer — the typed address stays out of what Sentry is 
     );
   });
 });
+
+// The log on the device also goes to the system log, which a bug report or a
+// sysdiagnose takes along, so an address loses its credentials even where no
+// URL pattern would find them: a password holding a character that ends the
+// authority, or a token alone in front of an address typed without a scheme.
+describe("checkJellyfinServer: an address is logged without its credentials", () => {
+  const TYPED = [
+    "user:pa#SECRET@jf.example.org:8096",
+    "user:pa/SECRET@jf.example.org:8096",
+    "user:pa?SECRET@jf.example.org:8096",
+    "user:pa SECRET@jf.example.org:8096",
+    'user:pa"SECRET@jf.example.org:8096',
+    "https://user:pa/SECRET@jf.example.org:8096",
+    "SECRET@jf.example.org:8096",
+    "user:SECRET@jf.example.org:8096/emby",
+  ];
+
+  test.each(TYPED)("typed as %j, and nothing answers", async (input) => {
+    routes({});
+
+    await checkJellyfinServer(input);
+
+    const logged = JSON.stringify(loggedMessages);
+    expect(logged).not.toContain("SECRET");
+    expect(logged).toContain("[redacted]@jf.example.org:8096");
+  });
+
+  // Android parses the address with java.net.URL, which takes what follows the
+  // first colon for the port and quotes it when it is not a number.
+  test("a platform error that quotes a piece of the password", async () => {
+    const refused = () =>
+      Promise.reject(new Error('For input string: "SECRET"'));
+    routes({ https: refused, http: refused });
+
+    await checkJellyfinServer("user:SECRET#word@jf.example.org");
+
+    expect(JSON.stringify(loggedMessages)).not.toContain("SECRET");
+  });
+
+  test("the probe still carries the credentials", async () => {
+    routes({ https: async () => okResponse() });
+
+    const found = await checkJellyfinServer("user:SECRET@jf.example.org");
+
+    expect(found?.url).toBe("https://user:SECRET@jf.example.org");
+    expect(JSON.stringify(loggedMessages)).not.toContain("SECRET");
+  });
+});

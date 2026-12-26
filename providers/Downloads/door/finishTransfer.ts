@@ -2,7 +2,7 @@ import type { File } from "expo-file-system";
 import BackgroundDownloader from "@/modules/background-downloader";
 import { isDownloadIncomplete } from "@/utils/downloadedMedia";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
-import { addFinishedRecord } from "../database";
+import { addFinishedRecord, ensureCarriedOver } from "../database";
 import { nextRecord } from "../engine/transitions";
 import { deleteRecordVideo, deleteReplacedDownload } from "../fileOperations";
 import type { DownloadRecord } from "../store/types";
@@ -76,6 +76,8 @@ export function finishTransfer(
     const replaced = addFinishedRecord(done);
     deleteTransfer(record.id);
     for (const download of replaced) deleteReplacedDownload(download);
+    // Their room can be what an unfinished carry-over was waiting for.
+    if (replaced.length > 0) ensureCarriedOver();
     return done;
   } catch (error) {
     logAndCaptureError("Could not finish a download", error, {
