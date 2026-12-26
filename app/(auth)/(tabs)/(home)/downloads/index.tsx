@@ -376,7 +376,7 @@ export default function DownloadsPage() {
           )}
 
           {downloadedFiles?.length === 0 && downloadedBooks.length === 0 && (
-            <View className='flex px-4'>
+            <View className='mb-4 flex px-4'>
               <Text className='opacity-50'>
                 {t("home.downloads.no_downloaded_items")}
               </Text>
