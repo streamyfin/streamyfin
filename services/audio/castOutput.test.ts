@@ -10,7 +10,12 @@ import {
   RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
 import {
+  castClientFor,
+  currentCastSession,
+} from "@/modules/mpv-player/src/cast";
+import {
   CAST_DOUBLE_DEVICE_ID,
+  CAST_DOUBLE_MEDIA_NAMESPACE,
   type CastDoubleState,
   castDoubleTarget,
   createCastDoubleState,
@@ -22,6 +27,7 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
+import { stubReactNative } from "@/test-utils/reactNative";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import {
   type ReceiverLoadOutcome,
@@ -182,14 +188,16 @@ const rawStatus = async (status: unknown) => {
 };
 
 const allSent = () =>
-  mockCast.sent.map(
-    (entry) =>
-      JSON.parse(entry.message) as {
-        command: string;
-        options: Record<string, unknown>;
-        accessToken: string;
-      },
-  );
+  mockCast.sent
+    .filter((entry) => entry.namespace !== CAST_DOUBLE_MEDIA_NAMESPACE)
+    .map(
+      (entry) =>
+        JSON.parse(entry.message) as {
+          command: string;
+          options: Record<string, unknown>;
+          accessToken: string;
+        },
+    );
 
 // What drives the TV: GetCapabilities goes out once per Cast session and moves nothing.
 const sentCommands = () =>
@@ -4595,6 +4603,96 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
     await publish(6, 1, ["a", "b"]);
     expect(titles(session)).toEqual(["a", "b"]);
     expect(session.getSnapshot().index).toBe(1);
+  });
+
+  // Seen on a TV from Android (#2751): the app stayed on the track before for as long as the TV played the next one,
+  // Pause did nothing, and that track's end had the app send the TV back to its start.
+  describe("the TV on its next track since a network cut", () => {
+    beforeEach(() => stubReactNative({ OS: "android" }));
+    afterEach(() => stubReactNative());
+
+    /** The network is back, the TV on `itemId`: the status is asked for again as the reporter does on a resume. */
+    const back = async (itemId: string, playSessionId: string) => {
+      mockCast.missedMediaStatus = {
+        ...mockCast.mediaStatus!,
+        streamPosition: 9,
+        mediaInfo: {
+          contentId: null,
+          customData: { itemId, playSessionId },
+          metadata: null,
+        },
+      };
+      emitCastSessionEvent(mockCast, "suspended");
+      emitCastSessionEvent(mockCast, "resumed");
+      await castClientFor(currentCastSession()!).requestMediaStatus(
+        RECEIVER_STATUS_TIMEOUT_MS,
+      );
+      await flush();
+    };
+
+    test("the app shows that track where it is, and Pause and Next act on it", async () => {
+      const session = await musicOnTv();
+      await back("b", "ps-2");
+
+      const { index, state } = session.getSnapshot();
+      expect([index, state]).toEqual([1, "playing"]);
+      expect(session.getPosition()).toBeCloseTo(9, 0);
+      expect(sentCommands()).toEqual([]);
+      await session.pause();
+      expect(castNative().pause).toHaveBeenCalledTimes(1);
+      await session.next();
+      await flush();
+      expect(sentCommands().map((sent) => sent.command)).toEqual(["NextTrack"]);
+      expect(loads).toHaveLength(1);
+    });
+
+    test("the end of that track goes on to the one after, with nothing sent", async () => {
+      const session = await musicOnTv();
+      await back("b", "ps-2");
+      await receiverStatus("c", "ps-3", "playing", 1);
+
+      expect(session.getSnapshot().index).toBe(2);
+      expect(sentCommands()).toEqual([]);
+    });
+
+    test("a queue another phone started meanwhile is left to it", async () => {
+      const session = await musicOnTv();
+      await back("x", "ps-x");
+
+      expect(session.getSnapshot().state).not.toBe("playing");
+      expect(sentCommands()).toEqual([]);
+      expect(castNative().pause).not.toHaveBeenCalled();
+      expect(castNative().stop).not.toHaveBeenCalled();
+      expect(loads).toHaveLength(1);
+    });
+
+    test("an edit lost in the cut goes again", async () => {
+      const session = await musicOnTv({ queueEdit: {} });
+      await publish(5, 0, ["a", "b", "c"]);
+      session.removeAt(2);
+      await flush();
+      jest.useFakeTimers({ now: Date.now() + RECEIVER_STATUS_TIMEOUT_MS });
+      await back("b", "ps-2");
+      await publish(5, 1, ["a", "b", "c"]);
+
+      expect(commands("QueueRemove")).toHaveLength(2);
+      expect(session.getSnapshot().index).toBe(1);
+    });
+
+    test("a timer lost in the cut goes again", async () => {
+      jest.useFakeTimers();
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer({ durationMs: 600_000, fadeMs: 0 });
+      jest.advanceTimersByTime(10_000);
+      await back("b", "ps-2");
+      // The TV's two answers, with no timer.
+      for (let answer = 0; answer < 2; answer++) announce({ sleepTimer: {} });
+      await flush();
+
+      expect(
+        commands("SetSleepTimer").map((sent) => sent.options.seconds),
+      ).toEqual([600, 590]);
+    });
   });
 
   test("a queue published before the edit reached the TV leaves the edit alone", async () => {
