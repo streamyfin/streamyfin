@@ -29,7 +29,9 @@ export const useIssueScope = ({
   const { t } = useTranslation();
   const initialSeason =
     seasonNumber ?? (seasons.length === 1 ? seasons[0].seasonNumber : ALL);
-  const initialEpisode = episodeNumber ?? ALL;
+  // An episode only means something with the season it belongs to.
+  const initialEpisode =
+    seasonNumber === undefined ? ALL : (episodeNumber ?? ALL);
   const [season, setSeason] = useState(initialSeason);
   const [episode, setEpisode] = useState(initialEpisode);
 
@@ -80,7 +82,7 @@ export const useIssueScope = ({
       label:
         value === ALL
           ? t("seerr.all_episodes")
-          : t("seerr.episode_number", { episode_number: value }),
+          : t("item_card.episode_number", { episode_number: value }),
       selected: episode === value,
       select: () => setEpisode(value),
     }));
@@ -94,7 +96,7 @@ export const useIssueScope = ({
         : t("seerr.all_seasons");
   const episodeLabel =
     episode !== ALL
-      ? t("seerr.episode_number", { episode_number: episode })
+      ? t("item_card.episode_number", { episode_number: episode })
       : season !== ALL
         ? t("seerr.all_episodes")
         : undefined;

@@ -77,10 +77,26 @@ describe("useIssueScope", () => {
     expect(result.current.season).toBe(0);
     expect(result.current.episode).toBe(5);
     expect(result.current.seasonLabel).toBe("seerr.specials");
-    expect(result.current.episodeLabel).toBe("seerr.episode_number");
+    expect(result.current.episodeLabel).toBe("item_card.episode_number");
     expect(result.current.seasonChoices).toEqual([]);
     expect(result.current.episodeChoices).toEqual([]);
   });
+
+  // Seerr would file it as "All seasons", or under the only season it holds.
+  test.each([
+    ["several seasons", SEASONS, 0],
+    ["a single season", [SEASONS[0]], 1],
+  ])(
+    "leaves out an episode without a season, with %s",
+    async (_name, seasons, season) => {
+      const { result } = await renderHook(() =>
+        useIssueScope({ seasons, episodeNumber: 5 }),
+      );
+
+      expect(result.current.season).toBe(season);
+      expect(result.current.episode).toBe(0);
+    },
+  );
 
   test("goes back to where it started", async () => {
     const { result } = await renderHook(() =>
