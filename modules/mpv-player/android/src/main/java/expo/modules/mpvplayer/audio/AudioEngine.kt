@@ -420,6 +420,7 @@ class AudioEngine internal constructor(
         lib.setOptionString("gapless-audio", "weak")
         lib.setOptionString("prefetch-playlist", "yes")
         lib.setOptionString("audio-pitch-correction", "yes")
+        AudioMpv.cacheOptions.forEach { (name, value) -> lib.setOptionString(name, value) }
         MpvTrustAnchors.exportThen({
             MpvTrustAnchors.write(context.noBackupFilesDir, MpvTrustAnchors::androidCertificates) { Log.w(TAG, it) }
         }, { Log.w(TAG, it) }) { caFile ->

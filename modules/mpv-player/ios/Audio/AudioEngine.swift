@@ -297,7 +297,7 @@ final class AudioEngine: AudioPlayerPort {
 			("idle", "yes"), ("keep-open", "no"),
 			// The next track plays without a gap and opens ahead of time.
 			("gapless-audio", "weak"), ("prefetch-playlist", "yes"), ("audio-pitch-correction", "yes"),
-		]
+		] + AudioMpv.cacheOptions
 		for (name, value) in options {
 			if mpv_set_option_string(handle, name, value) < 0 {
 				Logger.shared.log("Audio: mpv refused \(name)=\(value)", type: "Warn")
