@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Configuración",
       "disabled_by_admin": "Deshabilitado por el administrador",
+      "disabled_reasons": {
+        "autoplay_off": "Activa «Reproducir automáticamente el siguiente episodio» para cambiar este ajuste.",
+        "hold_to_speed_off": "Activa «Mantener pulsado para cambiar la velocidad» para cambiar este ajuste.",
+        "subtitles_on_mute_off": "Activa «Activar los subtítulos al silenciar» para cambiar este ajuste.",
+        "subtitle_background_off": "Activa «Fondo de los subtítulos» para cambiar este ajuste.",
+        "lookahead_off": "Activa «Activar la precarga en caché» para cambiar este ajuste.",
+        "no_streamystats_url": "Introduce la URL de tu servidor Streamystats para cambiar este ajuste.",
+        "hero_carousel_off": "Activa «Carrusel destacado» para cambiar este ajuste.",
+        "needs_tvos_26": "Requiere tvOS 26. Actualiza tu Apple TV para usarlo."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Cerrar sesión",
       "switch_user": {
         "title": "Cambiar de usuario",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Categorías"
-      },
-      "playback_controls": {
-        "title": "Reproducción y controles"
       },
       "remote_quality": {
         "title": "Calidad de reproducción remota",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Oculta el botón de sesiones remotas de la cabecera de inicio.",
         "show_home_backdrop": "Fondo dinámico en el inicio",
         "show_hero_carousel": "Carrusel destacado",
-        "show_hero_carousel_hint": "Muestra el carrusel grande deslizable en la parte superior de la pantalla de inicio.",
+        "show_hero_carousel_hint": "Una fila grande y deslizable en la parte superior de la pantalla de inicio, con contenido de «Seguir viendo», «A continuación» y «Recientemente añadido».",
         "show_series_poster_on_episode": "Mostrar el póster de la serie en los episodios",
         "theme_music": "Música del tema",
         "display_size": "Tamaño de visualización",
         "display_size_small": "Pequeño",
         "display_size_default": "Predeterminado",
         "display_size_large": "Grande",
-        "display_size_extra_large": "Muy grande"
+        "display_size_extra_large": "Muy grande",
+        "hero_sections": "Ocultar secciones del carrusel destacado",
+        "hero_media_types": "Ocultar contenido del carrusel destacado"
       },
       "network": {
         "title": "Red",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Controles de reproducción",
         "forward_skip_length": "Longitud de avance",
-        "rewind_length": "Longitud de retroceso",
-        "seconds_unit": "s"
+        "rewind_length": "Longitud de retroceso"
       },
       "video_player": {
         "title": "Reproductor de vídeo",
@@ -275,7 +292,8 @@
         "native_tv_note": "Usa el nuevo reproductor de Apple TV totalmente nativo. Desactívalo para volver al reproductor anterior si tienes problemas de reproducción.",
         "native_android_tv_note": "Usa el nuevo reproductor de Android TV totalmente nativo con el mismo motor MPV o ExoPlayer que has seleccionado arriba. Desactívalo para volver al reproductor anterior si tienes problemas de reproducción.",
         "match_refresh_rate": "Adaptar la frecuencia de la pantalla",
-        "match_refresh_rate_note": "Cambia la TV a una frecuencia de actualización acorde con la del vídeo, por ejemplo 50 Hz para 25 fps, para que el movimiento sea fluido y sin tirones. La pantalla parpadea brevemente al cambiar la frecuencia. Solo en Android TV."
+        "match_refresh_rate_note": "Cambia la TV a una frecuencia de actualización acorde con la del vídeo, por ejemplo 50 Hz para 25 fps, para que el movimiento sea fluido y sin tirones. La pantalla parpadea brevemente al cambiar la frecuencia. Solo en Android TV.",
+        "engine": "Motor de reproducción"
       },
       "buffer": {
         "title": "Ajustes del búfer",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtítulos",
-        "language_behavior_title": "Idioma y comportamiento",
-        "language_behavior_hint": "Elige las pistas de audio y subtítulos preferidas y cómo se recuerdan las selecciones.",
         "subtitle_appearance_title": "Apariencia de los subtítulos",
         "subtitle_appearance_hint": "Personaliza la fuente, el color, el tamaño, la posición y el fondo de los subtítulos.",
         "subtitle_language": "Idioma de subtítulos",
@@ -354,8 +370,8 @@
         "subtitle_font": "Fuente de los subtítulos",
         "subtitle_color": "Color de los subtítulos",
         "unknown_language": "Desconocido",
+        "preview_title": "Vista previa de los subtítulos",
         "preview_load_error": "No se pudo cargar la vista previa",
-        "color_accessibility_label": "Color de los subtítulos: {{color}}",
         "fonts": {
           "system": "Sistema",
           "sans_serif": "Sin serifa",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Habilitar búsqueda de Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://dominio.org:puerto",
           "marlin_search_hint": "Introduce la URL del servidor de Marlin. La URL debe incluir http o https y opcionalmente el puerto.",
-          "read_more_about_marlin": "Leer más sobre Marlin.",
-          "save_button": "Guardar",
-          "toasts": {
-            "saved": "Guardado"
-          }
+          "read_more_about_marlin": "Leer más sobre Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Deshabilitar Streamystats",
-          "enable_search": "Usar para la búsqueda",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.ejemplo.com",
           "streamystats_search_hint": "Introduce la URL de tu servidor Streamystats. La URL debe incluir http o https y opcionalmente el puerto.",
           "read_more_about_streamystats": "Leer más sobre Streamystats.",
-          "save": "Guardar",
-          "features_title": "Características",
           "enable_movie_recommendations": "Recomendaciones de películas",
           "enable_series_recommendations": "Recomendaciones de series",
           "enable_promoted_watchlists": "Listas promocionadas",
@@ -529,7 +537,6 @@
           "recommended_movies": "Películas recomendadas",
           "recommended_series": "Series recomendadas",
           "toasts": {
-            "saved": "Guardado",
             "refreshed": "Ajustes actualizados desde el servidor",
             "refresh_failed": "No se pudieron actualizar los ajustes desde el servidor",
             "disabled": "Streamystats deshabilitado"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Habilitar la integración de la lista de seguimiento"
-        }
+        },
+        "search_engine": "Motor de búsqueda"
       },
       "storage": {
         "storage_title": "Almacenamiento",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Eliminar todas las canciones descargadas",
         "downloaded_songs_size": "{{size}} descargados",
         "downloaded_songs_deleted": "Canciones descargadas eliminadas",
+        "clear_cache": "Borrar caché",
+        "clear_cache_description": "Los pósteres, los fondos y los colores que se extraen de ellos se vuelven a cargar desde el servidor. Las descargas, las cuentas, los ajustes y el historial se conservan.",
+        "cache_cleared": "Caché borrada",
         "clear_all_cache": "Borrar toda la caché",
         "clear_all_cache_confirm": "¿Borrar toda la caché?",
         "clear_all_cache_confirm_desc": "¿Seguro que quieres borrar todos los datos en caché? Se borrarán todas las imágenes, archivos de música, subtítulos y consultas en caché. Se conservarán tus ajustes y tu sesión.",
@@ -691,6 +702,24 @@
           "help": "Para cada tipo de notificación, en los ajustes de Android"
         },
         "account_footer": "Estas preferencias siguen a tu cuenta en todos tus dispositivos."
+      },
+      "sections": {
+        "video_audio": "Vídeo y audio",
+        "personalization": "Personalización",
+        "connections": "Conexiones",
+        "advanced": "Avanzado"
+      },
+      "pages": {
+        "playback": "Reproducción",
+        "gestures": "Gestos y controles",
+        "segment_skip": "Salto de segmentos",
+        "home": "Inicio",
+        "interface": "Interfaz",
+        "downloads": "Descargas",
+        "integrations": "Integraciones",
+        "storage": "Almacenamiento y caché",
+        "logs": "Registros y diagnóstico",
+        "about": "Acerca de"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Los botones de salto también definen el salto desde la pantalla de bloqueo y los auriculares.",
       "skip_back": "Salto hacia atrás",
       "skip_forward": "Salto hacia delante",
-      "seconds": "{{count}} segundos",
-      "seconds_one": "{{count}} segundo",
-      "seconds_other": "{{count}} segundos",
       "auto_rewind": "Retroceder al reanudar",
       "auto_rewind_hint": "Retrocede unos segundos tras una pausa, más cuanto más larga haya sido.",
       "storage_title": "Descargas y caché",

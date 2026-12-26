@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Instellingen",
       "disabled_by_admin": "Uitgeschakeld door beheerder",
+      "disabled_reasons": {
+        "autoplay_off": "Schakel \"Volgende aflevering automatisch afspelen\" in om dit te wijzigen.",
+        "hold_to_speed_off": "Schakel \"Ingedrukt houden om de snelheid te wijzigen\" in om dit te wijzigen.",
+        "subtitles_on_mute_off": "Schakel \"Ondertitels inschakelen bij gedempt geluid\" in om dit te wijzigen.",
+        "subtitle_background_off": "Schakel \"Ondertitelachtergrond\" in om dit te wijzigen.",
+        "lookahead_off": "Schakel \"Vooraf cachen inschakelen\" in om dit te wijzigen.",
+        "no_streamystats_url": "Vul de URL van je Streamystats-server in om dit te wijzigen.",
+        "hero_carousel_off": "Schakel \"Uitgelichte carrousel\" in om dit te wijzigen.",
+        "needs_tvos_26": "Vereist tvOS 26. Werk je Apple TV bij om dit te gebruiken."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Afmelden",
       "switch_user": {
         "title": "Wissel van gebruiker",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Categorieën"
-      },
-      "playback_controls": {
-        "title": "Afspelen & Bediening"
       },
       "remote_quality": {
         "title": "Kwaliteit voor afspelen op afstand",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Verbergt de knop voor externe sessies in de kop van het startscherm.",
         "show_home_backdrop": "Dynamische achtergrond op het startscherm",
         "show_hero_carousel": "Uitgelichte carrousel",
-        "show_hero_carousel_hint": "Toont de grote carrousel bovenaan het startscherm, waar je doorheen kunt vegen.",
+        "show_hero_carousel_hint": "Een grote rij bovenaan het startscherm waar je doorheen kunt vegen, gevuld vanuit \"Verder Kijken\", \"Volgende\" en \"Recent toegevoegd\".",
         "show_series_poster_on_episode": "Serieposter tonen bij afleveringen",
         "theme_music": "Themamuziek",
         "display_size": "Weergavegrootte",
         "display_size_small": "Klein",
         "display_size_default": "Standaard",
         "display_size_large": "Groot",
-        "display_size_extra_large": "Extra groot"
+        "display_size_extra_large": "Extra groot",
+        "hero_sections": "Secties verbergen in de uitgelichte carrousel",
+        "hero_media_types": "Media verbergen in de uitgelichte carrousel"
       },
       "network": {
         "title": "Netwerk",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Media Bedieningen",
         "forward_skip_length": "Duur voorwaarts overslaan",
-        "rewind_length": "Duur terugspoelen",
-        "seconds_unit": "s"
+        "rewind_length": "Duur terugspoelen"
       },
       "video_player": {
         "title": "Videospeler",
@@ -275,7 +292,8 @@
         "native_tv_note": "Gebruik de nieuwe volledig native Apple TV-speler. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
         "native_android_tv_note": "Gebruik de nieuwe volledig native Android TV-speler met dezelfde MPV- of ExoPlayer-engine die je hierboven hebt gekozen. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
         "match_refresh_rate": "Schermfrequentie aanpassen",
-        "match_refresh_rate_note": "Zet de tv op een verversingssnelheid die past bij de beeldsnelheid van de video, bijvoorbeeld 50 Hz voor 25 fps, zodat bewegingen vloeiend zijn en niet haperen. Het scherm knippert kort wanneer de frequentie verandert. Alleen Android TV."
+        "match_refresh_rate_note": "Zet de tv op een verversingssnelheid die past bij de beeldsnelheid van de video, bijvoorbeeld 50 Hz voor 25 fps, zodat bewegingen vloeiend zijn en niet haperen. Het scherm knippert kort wanneer de frequentie verandert. Alleen Android TV.",
+        "engine": "Afspeelengine"
       },
       "buffer": {
         "title": "Bufferinstellingen",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Ondertitels",
-        "language_behavior_title": "Taal en gedrag",
-        "language_behavior_hint": "Kies de gewenste audio- en ondertitelsporen en hoe je keuzes worden onthouden.",
         "subtitle_appearance_title": "Ondertitelweergave",
         "subtitle_appearance_hint": "Pas lettertype, kleur, grootte, positie en achtergrond van ondertitels aan.",
         "subtitle_language": "Ondertitel taal",
@@ -354,8 +370,8 @@
         "subtitle_font": "Ondertitellettertype",
         "subtitle_color": "Ondertitelkleur",
         "unknown_language": "Onbekend",
+        "preview_title": "Voorbeeld van ondertitels",
         "preview_load_error": "Voorbeeld laden mislukt",
-        "color_accessibility_label": "Ondertitelkleur: {{color}}",
         "fonts": {
           "system": "Systeem",
           "sans_serif": "Sans-serif",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Search inschakelen ",
           "url": "URL",
           "server_url_placeholder": "http(s)://domein.org:poort",
           "marlin_search_hint": "Vul de URL van de Marlin Search server in. De URL moet http of https bevatten en eventueel de poort.",
-          "read_more_about_marlin": "Lees meer over Marlin.",
-          "save_button": "Opslaan",
-          "toasts": {
-            "saved": "Opgeslagen"
-          }
+          "read_more_about_marlin": "Lees meer over Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Streamystats Uitschakelen",
-          "enable_search": "Gebruik voor Zoeken",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Vul de URL van de Streamystats server in. De URL moet http of https bevatten en optioneel de poort.",
           "read_more_about_streamystats": "Lees Meer over Streamystats.",
-          "save": "Opslaan",
-          "features_title": "Functies",
           "enable_movie_recommendations": "Film Aanbevelingen",
           "enable_series_recommendations": "Series Aanbevelingen",
           "enable_promoted_watchlists": "Gepromote Kijklijst",
@@ -529,7 +537,6 @@
           "recommended_movies": "Aanbevolen films",
           "recommended_series": "Aanbevolen series",
           "toasts": {
-            "saved": "Opgeslagen",
             "refreshed": "Instellingen vernieuwd vanaf de server",
             "refresh_failed": "Instellingen konden niet worden vernieuwd vanaf de server",
             "disabled": "Streamystats uitgeschakeld"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Kijklijst-integratie inschakelen"
-        }
+        },
+        "search_engine": "Zoekmachine"
       },
       "storage": {
         "storage_title": "Opslag",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Verwijder alle gedownloade liedjes",
         "downloaded_songs_size": "{{size}} gedownload",
         "downloaded_songs_deleted": "Gedownloade nummers verwijderd",
+        "clear_cache": "Cache wissen",
+        "clear_cache_description": "Posters, achtergronden en de kleuren die daaruit komen, worden opnieuw van de server geladen. Downloads, accounts, instellingen en geschiedenis blijven behouden.",
+        "cache_cleared": "Cache gewist",
         "clear_all_cache": "Alle cache wissen",
         "clear_all_cache_confirm": "Alle cache wissen?",
         "clear_all_cache_confirm_desc": "Weet je zeker dat je alle gegevens in de cache wilt wissen? Hiermee worden alle afbeeldingen, muziekbestanden, ondertitels en zoekopdrachten in de cache gewist. Je instellingen en aanmelding blijven behouden.",
@@ -691,6 +702,24 @@
           "help": "Per soort melding, in de instellingen van Android"
         },
         "account_footer": "Deze keuzes gelden voor je account op al je apparaten."
+      },
+      "sections": {
+        "video_audio": "Video en audio",
+        "personalization": "Personalisatie",
+        "connections": "Verbindingen",
+        "advanced": "Geavanceerd"
+      },
+      "pages": {
+        "playback": "Afspelen",
+        "gestures": "Gebaren en bediening",
+        "segment_skip": "Segmenten overslaan",
+        "home": "Thuis",
+        "interface": "Interface",
+        "downloads": "Downloads",
+        "integrations": "Integraties",
+        "storage": "Opslag en cache",
+        "logs": "Logboek en diagnose",
+        "about": "Over"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "De sprongknoppen bepalen ook hoe ver het vergrendelscherm en de koptelefoon springen.",
       "skip_back": "Terugspringen",
       "skip_forward": "Vooruitspringen",
-      "seconds": "{{count}} seconden",
-      "seconds_one": "{{count}} seconde",
-      "seconds_other": "{{count}} seconden",
       "auto_rewind": "Terugspoelen bij hervatten",
       "auto_rewind_hint": "Gaat na een pauze een paar seconden terug, en verder naarmate de pauze langer was.",
       "storage_title": "Downloads en cache",

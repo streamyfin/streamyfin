@@ -30,6 +30,7 @@ const castNative = () =>
   jest.requireMock("@/modules/mpv-player/src/cast/CastModule").CastNative as {
     pause: jest.Mock;
     play: jest.Mock;
+    stop: jest.Mock;
   };
 
 const track = (id: string): BaseItemDto => ({
@@ -277,6 +278,45 @@ test("a cast that does not start puts back the queue the receiver plays", async 
 
   expect(result.current.view?.queue.map((item) => item.Id)).toEqual(["x", "y"]);
   expect(result.current.view?.currentTrack.Id).toBe("x");
+});
+
+// CodeRabbit on #2265: the stopped queue came back to the Cast controls when
+// the cast sent before the receiver answered the stop did not start.
+test("a cast that does not start leaves out the queue stopped before it", async () => {
+  const { result, rerender } = await mountRemote();
+  await settle();
+  await act(async () => {
+    result.current.begin([track("x"), track("y")], 0);
+  });
+  await receiverStatus("x", "ps-1");
+
+  let answer = () => {};
+  castNative().stop.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  // Not awaited: the stop ends only with that answer.
+  await act(async () => {
+    result.current.stop();
+  });
+  let failed = 0;
+  await act(async () => {
+    failed = result.current.begin(ALBUM, 0);
+  });
+  await act(async () => answer());
+  expect(result.current.view?.currentTrack.Id).toBe("a");
+  await act(async () => {
+    result.current.end(failed);
+  });
+  expect(result.current.view).toBeNull();
+
+  // Nor does the end of the session bring it back to the phone.
+  await act(async () => {
+    rerender({ ...props, connected: false });
+  });
+  expect(props.onHandBack).not.toHaveBeenCalled();
 });
 
 test("an account switch drops the queue and hands nothing back", async () => {

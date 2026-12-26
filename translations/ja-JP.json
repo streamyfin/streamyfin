@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "設定",
       "disabled_by_admin": "管理者により無効",
+      "disabled_reasons": {
+        "autoplay_off": "「次のエピソードを自動再生」をオンにすると変更できます。",
+        "hold_to_speed_off": "「長押しで速度を変更」をオンにすると変更できます。",
+        "subtitles_on_mute_off": "「ミュート時に字幕を表示」をオンにすると変更できます。",
+        "subtitle_background_off": "「字幕の背景」をオンにすると変更できます。",
+        "lookahead_off": "「先読みキャッシュを有効にする」をオンにすると変更できます。",
+        "no_streamystats_url": "StreamystatsサーバーのURLを入力すると変更できます。",
+        "hero_carousel_off": "「ヒーローカルーセル」をオンにすると変更できます。",
+        "needs_tvos_26": "tvOS 26が必要です。使用するにはApple TVをアップデートしてください。"
+      },
+      "units": {
+        "seconds": "{{value}}秒",
+        "minutes": "{{value}}分",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}}%",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "ログアウト",
       "switch_user": {
         "title": "ユーザーを切り替え",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "カテゴリ"
-      },
-      "playback_controls": {
-        "title": "再生と操作"
       },
       "remote_quality": {
         "title": "リモート再生の画質",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "ホームのヘッダーからリモートセッションボタンを隠します。",
         "show_home_backdrop": "ホームの動的背景",
         "show_hero_carousel": "ヒーローカルーセル",
-        "show_hero_carousel_hint": "ホーム画面の上部に、スワイプできる大きなカルーセルを表示します。",
+        "show_hero_carousel_hint": "ホーム画面の上部に表示される、スワイプできる大きな列です。「続きを見る」「次はこちら」「最近の追加」の内容が並びます。",
         "show_series_poster_on_episode": "エピソードにシリーズのポスターを表示",
         "theme_music": "テーマ音楽",
         "display_size": "表示サイズ",
         "display_size_small": "小",
         "display_size_default": "標準",
         "display_size_large": "大",
-        "display_size_extra_large": "特大"
+        "display_size_extra_large": "特大",
+        "hero_sections": "ヒーローカルーセルで非表示にするセクション",
+        "hero_media_types": "ヒーローカルーセルで非表示にするメディア"
       },
       "network": {
         "title": "ネットワーク",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "メディアコントロール",
         "forward_skip_length": "早送りの長さ",
-        "rewind_length": "巻き戻しの長さ",
-        "seconds_unit": "秒"
+        "rewind_length": "巻き戻しの長さ"
       },
       "video_player": {
         "title": "ビデオプレーヤー",
@@ -275,7 +292,8 @@
         "native_tv_note": "完全ネイティブの新しいApple TVプレーヤーを使用します。再生に問題がある場合はオフにすると以前のプレーヤーに戻ります。",
         "native_android_tv_note": "完全ネイティブの新しいAndroid TVプレーヤーを、上で選択したMPVまたはExoPlayerエンジンのまま使用します。再生に問題がある場合はオフにすると以前のプレーヤーに戻ります。",
         "match_refresh_rate": "画面のリフレッシュレートを合わせる",
-        "match_refresh_rate_note": "テレビを動画のフレームレートに合ったリフレッシュレートに切り替えます（例：25 fpsなら50 Hz）。動きがカクつかず、なめらかに再生されます。切り替え時に画面が一瞬点滅します。Android TVのみ。"
+        "match_refresh_rate_note": "テレビを動画のフレームレートに合ったリフレッシュレートに切り替えます（例：25 fpsなら50 Hz）。動きがカクつかず、なめらかに再生されます。切り替え時に画面が一瞬点滅します。Android TVのみ。",
+        "engine": "再生エンジン"
       },
       "buffer": {
         "title": "バッファ設定",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "字幕",
-        "language_behavior_title": "言語と動作",
-        "language_behavior_hint": "優先する音声・字幕トラックと、選択内容を記憶する方法を設定します。",
         "subtitle_appearance_title": "字幕の外観",
         "subtitle_appearance_hint": "字幕のフォント、色、サイズ、位置、背景をカスタマイズします。",
         "subtitle_language": "字幕の言語",
@@ -354,8 +370,8 @@
         "subtitle_font": "字幕のフォント",
         "subtitle_color": "字幕の色",
         "unknown_language": "不明",
+        "preview_title": "字幕のプレビュー",
         "preview_load_error": "プレビューを読み込めませんでした",
-        "color_accessibility_label": "字幕の色: {{color}}",
         "fonts": {
           "system": "システム",
           "sans_serif": "サンセリフ",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin検索を有効にする",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:ポート",
           "marlin_search_hint": "MarlinサーバーのURLを入力します。URLにはhttpまたはhttpsを含め、オプションでポートを指定します。",
-          "read_more_about_marlin": "Marlinについて詳しく読む。",
-          "save_button": "保存",
-          "toasts": {
-            "saved": "保存しました"
-          }
+          "read_more_about_marlin": "Marlinについて詳しく読む。"
         },
         "streamystats": {
           "disable_streamystats": "Streamystatsを無効にする",
-          "enable_search": "検索に使用する",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "StreamystatsサーバーのURLを入力してください。URLにはhttpまたはhttpsを含め、必要に応じてポートも指定します。",
           "read_more_about_streamystats": "Streamystatsについて詳しく。",
-          "save": "保存",
-          "features_title": "機能",
           "enable_movie_recommendations": "映画のおすすめ",
           "enable_series_recommendations": "シリーズのおすすめ",
           "enable_promoted_watchlists": "ピックアップされたウォッチリスト",
@@ -529,7 +537,6 @@
           "recommended_movies": "おすすめの映画",
           "recommended_series": "おすすめのシリーズ",
           "toasts": {
-            "saved": "保存しました",
             "refreshed": "サーバーから設定を再取得しました",
             "refresh_failed": "サーバーから設定を更新できませんでした",
             "disabled": "Streamystatsを無効にしました"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "ウォッチリスト連携を有効にする"
-        }
+        },
+        "search_engine": "検索エンジン"
       },
       "storage": {
         "storage_title": "ストレージ",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "ダウンロードした曲をすべて削除",
         "downloaded_songs_size": "{{size}} をダウンロード済み",
         "downloaded_songs_deleted": "ダウンロードした曲を削除しました",
+        "clear_cache": "キャッシュを消去",
+        "clear_cache_description": "ポスター、背景、そこから抽出した色はサーバーから再度読み込まれます。ダウンロード、アカウント、設定、履歴は残ります。",
+        "cache_cleared": "キャッシュを消去しました",
         "clear_all_cache": "すべてのキャッシュを消去",
         "clear_all_cache_confirm": "すべてのキャッシュを消去しますか？",
         "clear_all_cache_confirm_desc": "キャッシュデータをすべて消去しますか？キャッシュされた画像、音楽ファイル、字幕、クエリキャッシュがすべて消去されます。設定とログイン状態は保持されます。",
@@ -691,6 +702,24 @@
           "help": "通知の種類ごとに Android の設定で変更できます"
         },
         "account_footer": "これらの設定は、すべてのデバイスでアカウントに引き継がれます。"
+      },
+      "sections": {
+        "video_audio": "映像と音声",
+        "personalization": "カスタマイズ",
+        "connections": "接続",
+        "advanced": "詳細設定"
+      },
+      "pages": {
+        "playback": "再生",
+        "gestures": "ジェスチャーと操作",
+        "segment_skip": "セグメントスキップ",
+        "home": "ホーム",
+        "interface": "インターフェース",
+        "downloads": "ダウンロード",
+        "integrations": "外部サービス連携",
+        "storage": "ストレージとキャッシュ",
+        "logs": "ログと診断",
+        "about": "このアプリについて"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "スキップボタンの設定は、ロック画面とヘッドホンでのスキップ秒数にも適用されます。",
       "skip_back": "戻る秒数",
       "skip_forward": "進む秒数",
-      "seconds": "{{count}}秒",
-      "seconds_one": "{{count}}秒",
-      "seconds_other": "{{count}}秒",
       "auto_rewind": "再開時に巻き戻す",
       "auto_rewind_hint": "一時停止のあと数秒戻ります。停止時間が長いほど、多く戻ります。",
       "storage_title": "ダウンロードとキャッシュ",

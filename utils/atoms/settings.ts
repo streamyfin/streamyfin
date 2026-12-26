@@ -59,6 +59,7 @@ import {
 import { storage } from "../mmkv";
 import {
   type AppliedPluginDefaults,
+  appliedAfterReset,
   dropSeededSecrets,
   hasMeaningfulSettingValue,
   pluginRefreshOverlay,
@@ -538,6 +539,8 @@ export type Settings = {
   // MPV video output driver (Android only)
   mpvVoDriver?: MpvVoDriver;
   // Gesture controls
+  /** Master switch: false turns off every player gesture below; a tap still toggles the controls. */
+  enablePlayerGestures: boolean;
   enableHorizontalSwipeSkip: boolean;
   enableLeftSideBrightnessSwipe: boolean;
   enableRightSideVolumeSwipe: boolean;
@@ -754,6 +757,7 @@ export const defaultValues: Settings = {
   // MPV video output driver defaults (Android only)
   mpvVoDriver: "gpu-next",
   // Gesture controls
+  enablePlayerGestures: true,
   enableHorizontalSwipeSkip: true,
   enableLeftSideBrightnessSwipe: true,
   enableRightSideVolumeSwipe: true,
@@ -1126,6 +1130,13 @@ export const effectiveSettingsAtom = atom<Settings>((get) =>
 );
 
 /**
+ * How the app reads a value the plugin sends, for the settings rows: a free
+ * default is the value a row resets to. An alias, because the plugin's
+ * generator reads the function under its own name, where it stands.
+ */
+export const readPluginValue = normalizePluginValue;
+
+/**
  * The plugin's settings under the app's names, logged with their secrets
  * redacted. Undefined when the server has said there is nothing to apply,
  * which readPluginSettings (utils/pluginSettingsSource) decides.
@@ -1158,6 +1169,21 @@ const loadAppliedPluginDefaults = (): AppliedPluginDefaults => {
     return {};
   }
 };
+
+/** Records what a reset of these settings did to the server's defaults applied so far. */
+export const recordDefaultsReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+): void =>
+  storage.setAny(
+    PLUGIN_APPLIED_DEFAULTS_KEY,
+    appliedAfterReset(
+      keys,
+      plugin,
+      loadAppliedPluginDefaults(),
+      normalizePluginValue,
+    ),
+  );
 
 export const useSettings = () => {
   const jotaiStore = useStore();

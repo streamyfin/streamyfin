@@ -145,6 +145,25 @@
     "settings": {
       "settings_title": "Asetukset",
       "disabled_by_admin": "Ylläpitäjä on poistanut käytöstä",
+      "disabled_reasons": {
+        "autoplay_off": "Ota ”Toista seuraava jakso automaattisesti” käyttöön, niin voit muuttaa tätä.",
+        "hold_to_speed_off": "Ota ”Pidä painettuna vaihtaaksesi nopeutta” käyttöön, niin voit muuttaa tätä.",
+        "subtitles_on_mute_off": "Ota ”Näytä tekstitys, kun ääni on mykistetty” käyttöön, niin voit muuttaa tätä.",
+        "subtitle_background_off": "Ota ”Tekstityksen tausta” käyttöön, niin voit muuttaa tätä.",
+        "lookahead_off": "Ota ”Ota ennakkolataus käyttöön” käyttöön, niin voit muuttaa tätä.",
+        "no_streamystats_url": "Anna Streamystats-palvelimesi URL-osoite, niin voit muuttaa tätä.",
+        "hero_carousel_off": "Ota ”Nostokaruselli” käyttöön, niin voit muuttaa tätä.",
+        "needs_tvos_26": "Vaatii tvOS 26:n. Päivitä Apple TV, jotta voit käyttää tätä."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} Mt",
+        "gigabytes": "{{value}} Gt",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mbit/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Kirjaudu ulos",
       "switch_user": {
         "title": "Vaihda käyttäjää",
@@ -154,9 +173,6 @@
       },
       "categories": {
         "title": "Kategoriat"
-      },
-      "playback_controls": {
-        "title": "Toisto ja ohjaimet"
       },
       "remote_quality": {
         "title": "Etätoiston laatu",
@@ -192,14 +208,16 @@
         "hide_remote_session_button_hint": "Piilottaa etäistuntopainikkeen etusivun yläpalkista.",
         "show_home_backdrop": "Dynaaminen tausta etusivulla",
         "show_hero_carousel": "Nostokaruselli",
-        "show_hero_carousel_hint": "Näytä suuri pyyhkäistävä karuselli etusivun yläreunassa.",
+        "show_hero_carousel_hint": "Suuri pyyhkäistävä rivi etusivun yläreunassa. Sisältö tulee riveiltä ”Jatka katselua”, ”Seuraavaksi” ja ”Äskettäin lisätty”.",
         "show_series_poster_on_episode": "Näytä sarjan juliste jaksoissa",
         "theme_music": "Tunnusmusiikki",
         "display_size": "Näyttökoko",
         "display_size_small": "Pieni",
         "display_size_default": "Oletus",
         "display_size_large": "Suuri",
-        "display_size_extra_large": "Erittäin suuri"
+        "display_size_extra_large": "Erittäin suuri",
+        "hero_sections": "Piilota nostokarusellin osioita",
+        "hero_media_types": "Piilota nostokarusellin sisältöä"
       },
       "network": {
         "title": "Verkko",
@@ -259,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Mediaohjaimet",
         "forward_skip_length": "Eteenpäin hyppäämisen pituus",
-        "rewind_length": "Taaksepäin hyppäämisen pituus",
-        "seconds_unit": "s"
+        "rewind_length": "Taaksepäin hyppäämisen pituus"
       },
       "video_player": {
         "title": "Videosoitin",
@@ -275,7 +292,8 @@
         "native_tv_note": "Käytä uutta täysin natiivia Apple TV -soitinta. Poista se käytöstä palataksesi edelliseen soittimeen, jos toistossa on ongelmia.",
         "native_android_tv_note": "Käytä uutta täysin natiivia Android TV -soitinta samalla MPV- tai ExoPlayer-moottorilla, jonka valitsit yllä. Poista se käytöstä palataksesi edelliseen soittimeen, jos toistossa on ongelmia.",
         "match_refresh_rate": "Sovita näytön virkistystaajuus",
-        "match_refresh_rate_note": "Vaihtaa television virkistystaajuuteen, joka vastaa videon kuvataajuutta, esimerkiksi 50 Hz, kun video on 25 kuvaa/s, jotta liike on sulavaa eikä nyi. Näyttö välähtää hetken taajuuden vaihtuessa. Vain Android TV."
+        "match_refresh_rate_note": "Vaihtaa television virkistystaajuuteen, joka vastaa videon kuvataajuutta, esimerkiksi 50 Hz, kun video on 25 kuvaa/s, jotta liike on sulavaa eikä nyi. Näyttö välähtää hetken taajuuden vaihtuessa. Vain Android TV.",
+        "engine": "Toistomoottori"
       },
       "buffer": {
         "title": "Puskuriasetukset",
@@ -332,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Tekstitykset",
-        "language_behavior_title": "Kieli ja toiminta",
-        "language_behavior_hint": "Valitse ensisijaiset ääni- ja tekstitysraidat sekä se, miten valinnat muistetaan.",
         "subtitle_appearance_title": "Tekstityksen ulkoasu",
         "subtitle_appearance_hint": "Mukauta tekstityksen fonttia, väriä, kokoa, sijaintia ja taustaa.",
         "subtitle_language": "Tekstityksen kieli",
@@ -354,8 +370,8 @@
         "subtitle_font": "Tekstityksen fontti",
         "subtitle_color": "Tekstityksen väri",
         "unknown_language": "Tuntematon",
+        "preview_title": "Tekstityksen esikatselu",
         "preview_load_error": "Esikatselun lataaminen epäonnistui",
-        "color_accessibility_label": "Tekstityksen väri: {{color}}",
         "fonts": {
           "system": "Järjestelmä",
           "sans_serif": "Päätteetön",
@@ -502,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Ota Marlin-haku käyttöön",
           "url": "URL-osoite",
           "server_url_placeholder": "http(s)://verkkotunnus.org:portti",
           "marlin_search_hint": "Syötä Marlin-palvelimen URL-osoite. URL-osoitteen tulee sisältää http tai https ja valinnaisesti portti.",
-          "read_more_about_marlin": "Lue lisää Marlinista.",
-          "save_button": "Tallenna",
-          "toasts": {
-            "saved": "Tallennettu"
-          }
+          "read_more_about_marlin": "Lue lisää Marlinista."
         },
         "streamystats": {
           "disable_streamystats": "Poista Streamystats käytöstä",
-          "enable_search": "Käytä hakuun",
           "url": "URL-osoite",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Anna Streamystats-palvelimesi URL-osoite. Osoitteessa tulee olla http tai https ja tarvittaessa portti.",
           "read_more_about_streamystats": "Lue lisää Streamystatsista.",
-          "save": "Tallenna",
-          "features_title": "Ominaisuudet",
           "enable_movie_recommendations": "Elokuvasuositukset",
           "enable_series_recommendations": "Sarjasuositukset",
           "enable_promoted_watchlists": "Nostetut katselulistat",
@@ -529,7 +537,6 @@
           "recommended_movies": "Suositellut elokuvat",
           "recommended_series": "Suositellut sarjat",
           "toasts": {
-            "saved": "Tallennettu",
             "refreshed": "Asetukset päivitetty palvelimelta",
             "refresh_failed": "Asetusten päivittäminen palvelimelta epäonnistui",
             "disabled": "Streamystats poistettu käytöstä"
@@ -538,7 +545,8 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Ota katselulistojen integraatio käyttöön"
-        }
+        },
+        "search_engine": "Hakukone"
       },
       "storage": {
         "storage_title": "Tallennustila",
@@ -556,6 +564,9 @@
         "delete_all_downloaded_songs": "Poista kaikki ladatut kappaleet",
         "downloaded_songs_size": "{{size}} ladattu",
         "downloaded_songs_deleted": "Ladatut kappaleet poistettu",
+        "clear_cache": "Tyhjennä välimuisti",
+        "clear_cache_description": "Julisteet, taustakuvat ja niistä poimitut värit ladataan uudelleen palvelimelta. Lataukset, tilit, asetukset ja historia säilyvät.",
+        "cache_cleared": "Välimuisti tyhjennetty",
         "clear_all_cache": "Tyhjennä koko välimuisti",
         "clear_all_cache_confirm": "Tyhjennetäänkö koko välimuisti?",
         "clear_all_cache_confirm_desc": "Haluatko varmasti tyhjentää kaikki välimuistitiedot? Tämä tyhjentää välimuistiin tallennetut kuvat, musiikkitiedostot, tekstitykset ja hakutulokset. Asetuksesi ja kirjautumisesi säilyvät.",
@@ -691,6 +702,24 @@
           "help": "Jokaiselle ilmoitustyypille Androidin asetuksissa"
         },
         "account_footer": "Nämä valinnat seuraavat tiliäsi kaikilla laitteilla."
+      },
+      "sections": {
+        "video_audio": "Video ja ääni",
+        "personalization": "Mukauttaminen",
+        "connections": "Yhteydet",
+        "advanced": "Lisäasetukset"
+      },
+      "pages": {
+        "playback": "Toisto",
+        "gestures": "Eleet ja ohjaimet",
+        "segment_skip": "Segmenttien ohitus",
+        "home": "Etusivu",
+        "interface": "Käyttöliittymä",
+        "downloads": "Lataukset",
+        "integrations": "Integraatiot",
+        "storage": "Tallennustila ja välimuisti",
+        "logs": "Lokit ja diagnostiikka",
+        "about": "Tietoja"
       }
     },
     "sessions": {
@@ -1515,9 +1544,6 @@
       "playback_description": "Hyppypainikkeet määrittävät myös, kuinka paljon lukitusnäyttö ja kuulokkeet hyppäävät.",
       "skip_back": "Hyppy taaksepäin",
       "skip_forward": "Hyppy eteenpäin",
-      "seconds": "{{count}} sekuntia",
-      "seconds_one": "{{count}} sekunti",
-      "seconds_other": "{{count}} sekuntia",
       "auto_rewind": "Kelaa taaksepäin jatkettaessa",
       "auto_rewind_hint": "Palaa tauon jälkeen muutaman sekunnin taaksepäin, pidemmän tauon jälkeen enemmän.",
       "storage_title": "Lataukset ja välimuisti",
