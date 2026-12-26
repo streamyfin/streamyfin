@@ -962,6 +962,18 @@ describe("the integrations page", () => {
       ).toBeOnTheScreen();
     });
 
+    // The key signs each request by itself: nothing has to be opened again.
+    it("leave a session that an API key keeps open", async () => {
+      lock({ seerrServerUrl: MOVED, seerrApiKey: "key" });
+      storage.remove(SEERR_USER_STORAGE_KEY);
+      await sendThem();
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+      expect(storage.get(SEERR_USER_STORAGE_KEY)).toEqual({ id: 7 });
+    });
+
     // A gateway's 403 erased it from the device: only a new sign-in helps.
     it("bring the sign-in back when the session was refused without them", async () => {
       storage.remove(SEERR_USER_STORAGE_KEY);

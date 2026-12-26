@@ -42,8 +42,10 @@ export const SeerrAutoLogin: React.FC = () => {
   const attempt = useRef<{
     userId: string;
     state: "running" | "spent" | "cut";
-    /** Its headers were held back from the address, or from its session since. */
+    /** Its headers were held back from the address. */
     withoutHeaders: boolean;
+    /** They are held back from a session opened since. */
+    sessionWithoutHeaders?: boolean;
   } | null>(null);
 
   // Counts the attempts that ended without the headers: they can have been
@@ -71,13 +73,15 @@ export const SeerrAutoLogin: React.FC = () => {
     const last = attempt.current;
     // Seen here as well as when it ends: its account can be back before that.
     if (last?.state === "running" && last.userId !== userId) last.state = "cut";
-    // The plugin moved Seerr: the session is refused there without them.
-    if (last?.state === "spent" && heldBack && seerrUser)
-      last.withoutHeaders = true;
+    // The plugin moved Seerr: the session is refused there without them. One
+    // that ends before they go was signed out of by the user.
+    if (last && heldBack) last.sessionWithoutHeaders = !!seerrUser;
     // Refused without its headers, for all this knows: once they go, it is
     // worth another try.
     const headersGoNow =
-      last?.state === "spent" && last.withoutHeaders && !heldBack;
+      last?.state === "spent" &&
+      (last.withoutHeaders || last.sessionWithoutHeaders) &&
+      !heldBack;
     if (last && last.userId !== userId) return;
     if (last && last.state !== "cut" && !headersGoNow) return;
     if (!settingsLoaded) return;
@@ -95,7 +99,10 @@ export const SeerrAutoLogin: React.FC = () => {
     // Already signed in (session restored from storage) — nothing to do.
     if (seerrUser) {
       // It outlived them: its end later is the user's own sign-out.
-      if (last) last.withoutHeaders = false;
+      if (last) {
+        last.withoutHeaders = false;
+        last.sessionWithoutHeaders = false;
+      }
       return;
     }
 

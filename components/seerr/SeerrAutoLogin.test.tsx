@@ -281,6 +281,16 @@ describe("signing in to Seerr at launch", () => {
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
   });
 
+  test("leaves signed out who signs out while its headers are held back", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await act(async () => store.set(mockSeerrUserAtom, undefined));
+
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
   test("leaves signed out who signs out after a session outlived its headers", async () => {
     mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
     await renderAutoLogin();

@@ -15,7 +15,11 @@ import { t } from "i18next";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner-native";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
-import { useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  pluginSettingsAtom,
+  useSettings,
+} from "@/utils/atoms/settings";
 import {
   customHeadersVersionAtom,
   getIntegrationHeaders,
@@ -732,9 +736,16 @@ const seerrUserAtom = atom(storage.get<SeerrUser>(SEERR_USER_STORAGE_KEY));
 /**
  * Signs out on screen a session a refused read already erased from the device
  * (`endsSeerrSession`), so that the sign-in, automatic or not, can open another.
+ * With an API key nothing has to be opened: the session goes back on the device.
  */
-export const endErasedSeerrSessionAtom = atom(null, (_get, set) => {
-  if (!storage.get(SEERR_USER_STORAGE_KEY)) set(seerrUserAtom, undefined);
+export const endErasedSeerrSessionAtom = atom(null, (get, set) => {
+  const user = get(seerrUserAtom);
+  if (!user || storage.get(SEERR_USER_STORAGE_KEY)) return;
+  const { seerrServerUrl, seerrApiKey } = get(effectiveSettingsAtom);
+  const plugin = get(pluginSettingsAtom);
+  if (seerrKeyFor(seerrServerUrl, seerrApiKey, plugin))
+    storage.setAny(SEERR_USER_STORAGE_KEY, user);
+  else set(seerrUserAtom, undefined);
 });
 
 /** The server's public settings, one query for every reader. */
