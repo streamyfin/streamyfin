@@ -694,12 +694,12 @@ describe("startBackgroundDownload", () => {
       ).toBeUndefined();
     });
 
-    it("without writing the header in the pending record", async () => {
+    it("without writing the header to the disk", async () => {
       await headersSentFor(converted);
 
-      expect(JSON.stringify(findOnItsWay("item-1"))).not.toContain(
-        "Authorization",
-      );
+      const saved = storage.getAllKeys().map((key) => storage.getString(key));
+      expect(saved.join()).toContain(converted);
+      expect(saved.join()).not.toContain("Authorization");
     });
   });
 
