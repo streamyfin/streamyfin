@@ -19,6 +19,7 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useAtom } from "jotai";
 import React, {
+  type RefObject,
   useCallback,
   useEffect,
   useMemo,
@@ -26,7 +27,12 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, View } from "react-native";
+import {
+  FlatList,
+  type FlatListProps,
+  Platform,
+  View,
+} from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -129,6 +135,28 @@ const OUTGOING_LIST_OPACITY = 0.4;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
+
+/**
+ * The phone's row of filter chips. It sits in the header of a list that a pick
+ * starts over, so the page holds its scroll offset and each new row opens
+ * there. Read once per mount: a later value would scroll the row by itself.
+ */
+const FilterChips = <T,>({
+  offsetRef,
+  ...props
+}: FlatListProps<T> & { offsetRef: RefObject<number> }) => {
+  const [contentOffset] = useState(() => ({ x: offsetRef.current, y: 0 }));
+  return (
+    <FlatList
+      horizontal
+      contentOffset={contentOffset}
+      onScroll={({ nativeEvent }) => {
+        offsetRef.current = nativeEvent.contentOffset.x;
+      }}
+      {...props}
+    />
+  );
+};
 
 const LibraryPage = () => {
   const searchParams = useLocalSearchParams() as {
@@ -781,10 +809,13 @@ const LibraryPage = () => {
       t,
     ],
   );
-  const FilterBar = useCallback(
+  const filterBarOffset = useRef(0);
+  // Called, never used as a component: its identity changes with every
+  // selection, which would remount the row.
+  const renderFilterBar = useCallback(
     () => (
-      <FlatList
-        horizontal
+      <FilterChips
+        offsetRef={filterBarOffset}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{
           display: "flex",
@@ -1117,7 +1148,7 @@ const LibraryPage = () => {
               />
             )}
             {hasFilterBar ? (
-              <FilterBar />
+              renderFilterBar()
             ) : (
               <View style={{ height: LIST_HEADER_GAP }} />
             )}

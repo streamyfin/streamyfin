@@ -60,7 +60,7 @@ const DetailFacts: React.FC<
       (details as MovieDetails)?.releases?.results?.find(
         (r) => r.iso_3166_1 === region,
       )?.release_dates,
-    [details],
+    [details, region],
   );
 
   // Release date types:
@@ -115,7 +115,7 @@ const DetailFacts: React.FC<
       details?.watchProviders?.find(
         (provider) => provider.iso_3166_1 === region,
       )?.flatrate,
-    [details],
+    [details, region],
   );
 
   const networks = useMemo(() => (details as TvDetails)?.networks, [details]);

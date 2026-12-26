@@ -470,6 +470,57 @@ test("renders the phone filter header without mounting TV sheets", async () => {
   expect(useTVItemActionModal).not.toHaveBeenCalled();
 });
 
+const chipStrip = () => {
+  const strips = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView" && !!node.props.horizontal,
+  );
+  expect(strips).toHaveLength(1);
+  return strips[0];
+};
+
+// The options land after the bar is up, and change nothing in the list.
+test("keeps the phone filter bar mounted when its options arrive", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  let answer!: (filters: object) => void;
+  filterAnswer = new Promise<never>((resolve) => {
+    answer = resolve as (filters: object) => void;
+  });
+  await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("library.filters.genres");
+  const strip = chipStrip();
+
+  mockShowModal.mockClear();
+  await act(async () => answer(ALL_FILTERS));
+  // A chip without options opens nothing, so this is when they are there.
+  await waitFor(async () => {
+    await fireEvent.press(screen.getByText("library.filters.genres"));
+    expect(mockShowModal).toHaveBeenCalled();
+  });
+
+  expect(chipStrip()).toBe(strip);
+});
+
+// A pick starts the list over through its key, header included, and shows a
+// loader while the new results are on their way.
+test("keeps the phone filter bar where it was scrolled to after a pick", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, shows(1));
+  await fireEvent.press(await screen.findByText("library.filters.genres"));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await fireEvent.scroll(chipStrip(), {
+    nativeEvent: {
+      layoutMeasurement: { width: 400, height: 60 },
+      contentOffset: { x: 240, y: 0 },
+      contentSize: { width: 900, height: 60 },
+    },
+  });
+
+  await act(async () => list.set(["Drama"]));
+  await screen.findByText("library.filters.genres");
+
+  expect(chipStrip().props.contentOffset).toEqual({ x: 240, y: 0 });
+});
+
 // Back from G to C, the new list holds the first G title as well.
 test("opens the phone list at the letter after a jump back", async () => {
   stubReactNative({ OS: "ios", isTV: false });

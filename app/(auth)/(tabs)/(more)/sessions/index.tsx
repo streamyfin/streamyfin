@@ -478,14 +478,20 @@ const TranscodingView = ({ session }: SessionCardProps) => {
     return index !== null && index !== undefined
       ? session.NowPlayingItem?.MediaStreams?.[index]
       : undefined;
-  }, [session.PlayState?.AudioStreamIndex]);
+  }, [
+    session.PlayState?.AudioStreamIndex,
+    session.NowPlayingItem?.MediaStreams,
+  ]);
 
   const subtitleStream = useMemo(() => {
     const index = session.PlayState?.SubtitleStreamIndex;
     return index !== null && index !== undefined
       ? session.NowPlayingItem?.MediaStreams?.[index]
       : undefined;
-  }, [session.PlayState?.SubtitleStreamIndex]);
+  }, [
+    session.PlayState?.SubtitleStreamIndex,
+    session.NowPlayingItem?.MediaStreams,
+  ]);
 
   const isTranscoding = useMemo(() => {
     return (
