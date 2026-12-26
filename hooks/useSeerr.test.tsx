@@ -10,6 +10,7 @@ import {
   CanceledError,
   type InternalAxiosRequestConfig,
 } from "axios";
+import { Provider } from "jotai";
 import type React from "react";
 import { toast } from "sonner-native";
 import {
@@ -17,9 +18,13 @@ import {
   SEERR_USER_STORAGE_KEY,
 } from "@/constants/Seerr";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { pluginSettingsAtom } from "@/utils/atoms/settings";
+import { updateIntegrationHeaderConfig } from "@/utils/customHeaders";
 import { writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { DiscoverSliderType } from "@/utils/seerr/types";
+import { store } from "@/utils/store";
+import { useHeldBackHeaders } from "./useHeldBackHeaders";
 import {
   Endpoints,
   SeerrApi,
@@ -477,6 +482,179 @@ describe("a Seerr session refused", () => {
       "connect.sid=next",
     ]);
   });
+});
+
+// Several reads leave together. Those still on their way when the client is
+// replaced come back to a session that is no longer theirs to touch.
+describe("a Seerr client replaced by another", () => {
+  const HOME = "https://seerr.example";
+  const MOVED = "https://moved.example.com";
+  const FIRST = ["connect.sid=first"];
+  let queryClient: QueryClient;
+  let signedOut: () => Promise<void>;
+
+  const provide = (seerrServerUrl: string, seerrApiKey?: string) =>
+    store.set(pluginSettingsAtom, {
+      seerrServerUrl: { locked: false, value: seerrServerUrl },
+      ...(seerrApiKey && {
+        seerrApiKey: { locked: false, value: seerrApiKey },
+      }),
+    } as never);
+  const setGate = (value: string) =>
+    updateIntegrationHeaderConfig(
+      "seerr",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-Gate", value, enabled: true }],
+      },
+      HOME,
+    );
+
+  /** Signed in, with one read on its way, which `answer` ends. */
+  const reading = async ({ cacheImages = false } = {}) => {
+    jest
+      .spyOn(SeerrApi.prototype, "publicSettings")
+      .mockResolvedValue({ cacheImages } as never);
+    const { result, unmount } = await renderHook(
+      () => ({ seerr: useSeerr(), headers: useHeldBackHeaders("seerr") }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <Provider store={store}>
+            <QueryClientProvider client={queryClient}>
+              {children}
+            </QueryClientProvider>
+          </Provider>
+        ),
+      },
+    );
+    signedOut = async () => {
+      await act(async () => result.current.seerr.setSeerrUser(undefined));
+      await unmount();
+    };
+    await act(async () =>
+      result.current.seerr.setSeerrUser({ id: 7 } as never),
+    );
+    await waitFor(() =>
+      expect(result.current.seerr.seerrApi?.cacheImages).toBe(cacheImages),
+    );
+
+    const api = result.current.seerr.seerrApi as SeerrApi;
+    const { promise, resolve } = Promise.withResolvers<200 | 403>();
+    api.axios.defaults.adapter = async (config) => {
+      const status = await promise;
+      const response = {
+        data: [],
+        status,
+        statusText: "",
+        headers: { "set-cookie": ["connect.sid=late"] },
+        config,
+      };
+      if (status === 200) return response;
+      throw new AxiosError("no", "ERR", config, undefined, response);
+    };
+    const read = api.service("radarr").catch(() => {});
+    const answer = async (status: 200 | 403) => {
+      resolve(status);
+      await act(async () => read);
+    };
+    return { result, api, answer };
+  };
+  const stored = () => ({
+    user: storage.get(SEERR_USER_STORAGE_KEY),
+    cookies: storage.get(SEERR_COOKIES_STORAGE_KEY),
+  });
+
+  beforeEach(() => {
+    clearMmkv();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+    });
+    provide(HOME);
+    storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, FIRST);
+  });
+  afterEach(async () => {
+    await signedOut();
+    queryClient.clear();
+    store.set(pluginSettingsAtom, undefined);
+    jest.restoreAllMocks();
+  });
+
+  // The first refusal erased the session, and "Send them" brought it back.
+  test("leaves the session its headers brought back, with an API key", async () => {
+    setGate("s3cret");
+    provide(MOVED, "key");
+    const { result, answer } = await reading();
+    storage.remove(SEERR_USER_STORAGE_KEY);
+    await act(async () => result.current.headers.send());
+    expect(stored().user).toEqual({ id: 7 });
+
+    await answer(403);
+    expect(stored().user).toEqual({ id: 7 });
+  });
+
+  test("leaves the session opened again once its headers go", async () => {
+    setGate("s3cret");
+    provide(MOVED);
+    const { result, answer } = await reading();
+    storage.remove(SEERR_USER_STORAGE_KEY);
+    storage.remove(SEERR_COOKIES_STORAGE_KEY);
+    await act(async () => result.current.headers.send());
+    expect(result.current.seerr.seerrUser).toBeUndefined();
+
+    storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
+    storage.setAny(SEERR_COOKIES_STORAGE_KEY, ["connect.sid=next"]);
+    await act(async () =>
+      result.current.seerr.setSeerrUser({ id: 7 } as never),
+    );
+
+    await answer(403);
+    expect(stored()).toEqual({
+      user: { id: 7 },
+      cookies: ["connect.sid=next"],
+    });
+  });
+
+  test.each([
+    ["the plugin moves Seerr", () => provide(MOVED)],
+    ["its headers change", () => setGate("another")],
+    ["its API key changes", () => provide(HOME, "key")],
+  ])("touches nothing when %s", async (_, replace) => {
+    for (const [status, cacheImages] of [
+      [403, false],
+      [200, false],
+      // The client that loads its images through the server's cache.
+      [403, true],
+      [200, true],
+    ] as const) {
+      provide(HOME);
+      const { result, api, answer } = await reading({ cacheImages });
+      await act(async () => replace());
+      expect(result.current.seerr.seerrApi).not.toBe(api);
+
+      await answer(status);
+      expect(stored()).toEqual({ user: { id: 7 }, cookies: FIRST });
+      await signedOut();
+      queryClient.clear();
+    }
+  });
+
+  // What the client does not depend on leaves it the session's.
+  test.each([false, true])(
+    "is not one that another setting changed around, image cache %s",
+    async (cacheImages) => {
+      const { answer } = await reading({ cacheImages });
+      await act(async () =>
+        store.set(pluginSettingsAtom, {
+          ...store.get(pluginSettingsAtom),
+          marlinServerUrl: { locked: false, value: "https://m.example" },
+        } as never),
+      );
+
+      await answer(403);
+      expect(stored()).toEqual({ user: undefined, cookies: undefined });
+    },
+  );
 });
 
 describe("SeerrApi.imageProxy", () => {
