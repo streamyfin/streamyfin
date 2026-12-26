@@ -94,3 +94,11 @@ export const sortsSeriesDatePlayedQuickly = (version?: string | null) => {
  */
 export const supportsPerVersionUserData = (version?: string | null) =>
   isServerMajorAtLeast(version, 12);
+
+/**
+ * Jellyfin 12 compares genres and tags without their punctuation (its
+ * `GetCleanValue`): "Sci-Fi" and "Sci Fi" are one genre there and two on
+ * 10.11, which only sets case and diacritics aside.
+ */
+export const ignoresNamePunctuation = (version?: string | null) =>
+  isServerMajorAtLeast(version, 12);

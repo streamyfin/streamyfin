@@ -238,7 +238,9 @@ describe("which query families are persisted", () => {
   test.each([
     ["search results", ["search", "movies", "alien"]],
     ["an item's detail page", ["item", "item-1", ["Overview"]]],
+    // Their cursors hold a promise and a function, which disk cannot.
     ["a library's pages", ["library-items", "lib-1", "items"]],
+    ["a collection's pages", ["collection-items", "collection-1"]],
     ["the episodes of a season", ["episodes", "season-1", false]],
     ["the segments of a stream", ["segments", "item-1", false]],
     ["the sessions of the server", ["sessions"]],

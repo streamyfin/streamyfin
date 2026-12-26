@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { FlashList, type FlashListProps } from "@shopify/flash-list";
 import {
   act,
@@ -7,28 +8,31 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import type { ComponentProps, ReactElement } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
+import type { GridRetry } from "@/components/library/GridRetry";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { SPEC_LANGUAGE } from "@/test-utils/i18next";
+import { makeItemsServer } from "@/test-utils/itemsServer";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
-import { createPerfWrapper } from "@/test-utils/queryWrapper";
+import { createPerfWrapper, type PerfStore } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
   filterOwnerAtom,
   genreFilterAtom,
+  matchAllAtom,
   SortOrderOption,
   sortOrderAtom,
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import { ALL_OPTION } from "@/utils/library/librarySheet";
 import { scaleSize } from "@/utils/scaleSize";
 
 // The app's language, which a spec can switch.
@@ -73,6 +77,7 @@ jest.mock("@/components/common/ItemActionSheetHost", () => ({
   ItemActionSheetHost: () => null,
 }));
 let mockWindowWidth = 1552;
+let mockVersion: string | undefined;
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
   default: () => ({
@@ -114,7 +119,7 @@ jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: jest.fn(() => ({ showOptions: mockShowOptions })),
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
-  useServerVersion: () => undefined,
+  useServerVersion: () => mockVersion,
 }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
@@ -122,26 +127,24 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockWindowWidth = 1552;
+  mockVersion = undefined;
   mockLanguage = SPEC_LANGUAGE;
 });
 
-/** The page over a server that answers its lists of items already. */
-const renderPage = async (api: ReturnType<typeof makeApi>) => {
-  const { Wrapper, getStore } = createPerfWrapper((store) => {
-    store.set(apiAtom, api);
-    store.set(userAtom, { Id: "viewer" });
-  });
-  await render(
-    <UnderNativeTabs>
-      <CollectionsPage />
-    </UnderNativeTabs>,
-    { wrapper: Wrapper },
+/** Presses a card of the TV sheet that was opened last, as the sheet does. */
+const pressCard = (label: string) => {
+  const { options, onSelect } = mockShowOptions.mock.lastCall![0];
+  const card = options.find(
+    (option: { label: string }) => option.label === label,
   );
-  return getStore();
+  return act(async () => onSelect(card.value));
 };
 
-const collectionServer = (total: number, pageSize?: number) => {
-  const api = makeApi();
+/** The page over a server that answers its lists of items already. */
+const renderPage = async (
+  api: ReturnType<typeof makeApi>,
+  seedStore?: (store: PerfStore) => void,
+) => {
   api.mock.onGet(/\/Items\/collection-1/).reply(200, {
     Id: "collection-1",
     Name: "The Collection",
@@ -152,10 +155,26 @@ const collectionServer = (total: number, pageSize?: number) => {
     Years: [2021],
     Tags: ["Family"],
   });
+  const { Wrapper, getStore } = createPerfWrapper((store) => {
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "viewer" });
+    seedStore?.(store);
+  });
+  await render(
+    <UnderNativeTabs>
+      <CollectionsPage />
+    </UnderNativeTabs>,
+    { wrapper: Wrapper },
+  );
+  return getStore();
+};
+
+const renderCollection = async (total: number) => {
+  const api = makeApi();
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const offset = Number(params.get("startIndex"));
-    const limit = pageSize ?? Number(params.get("limit"));
+    const limit = Number(params.get("limit"));
     const items = Array.from(
       { length: Math.min(limit, total - offset) },
       (_, index) => ({
@@ -166,14 +185,21 @@ const collectionServer = (total: number, pageSize?: number) => {
     );
     return [200, { Items: items, TotalRecordCount: total }];
   });
-  return api;
-};
-
-const renderCollection = async (total: number, pageSize?: number) => {
-  const api = collectionServer(total, pageSize);
   await renderPage(api);
   return api;
 };
+
+/** `count` movies, each described by its place in the collection. */
+const movies = (
+  count: number,
+  describe: (index: number) => Partial<BaseItemDto>,
+): BaseItemDto[] =>
+  Array.from({ length: count }, (_, index) => ({
+    Id: `item-${index}`,
+    Name: `Movie ${index}`,
+    Type: "Movie",
+    ...describe(index),
+  }));
 
 const collectionList = () => {
   const lists = screen.container.queryAll(
@@ -302,7 +328,7 @@ test("keeps the TV filter bar mounted while a new filter loads", async () => {
   );
 
   await fireEvent.press(genreFilter);
-  await act(async () => mockShowOptions.mock.lastCall?.[0].onSelect("Drama"));
+  await pressCard("Drama");
 
   expect(screen.queryByText("Movie 1")).toBeNull();
   expect(screen.queryByText("library.filters.genres")).toBe(genreFilter);
@@ -332,22 +358,174 @@ test("sorts an opened box set by what its movies have", async () => {
   );
 });
 
+// Where all the genres picked must match, a page can add as little as one item.
 test("keeps paging when three pages fit the same unscrollable row", async () => {
   stubReactNative({ OS: "ios", isTV: true });
-  const api = await renderCollection(7, 3);
-  await screen.findByText("Movie 3");
-  api.mock.resetHistory();
+  const server = makeItemsServer(
+    movies(900, (index) => ({
+      Genres: [10, 410, 810].includes(index)
+        ? ["Drama", "Crime"]
+        : [index % 2 ? "Drama" : "Crime"],
+    })),
+  );
+  const store = await renderPage(server.api);
+  await screen.findByText("Movie 0");
+  await act(async () => {
+    store.set(genreFilterAtom, ["Drama", "Crime"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+  const first = await screen.findByText("Movie 10");
+  expect(screen.queryByText("Movie 0")).toBeNull();
+
   await measureList(800);
-  await screen.findByText("Movie 6");
-  expect(api.mock.history.get).toHaveLength(1);
+  await screen.findByText("Movie 410");
   // Jest has no native layout or measure response for the page that just arrived.
   await fireEvent(collectionList(), "contentSizeChange", mockWindowWidth, 800);
-  expect(await screen.findByText("Movie 7")).toBeTruthy();
-  expect(
-    api.mock.history.get.map(({ url }) =>
-      new URL(url!).searchParams.get("startIndex"),
-    ),
-  ).toEqual(["3", "6"]);
+  const last = await screen.findByText("Movie 810");
+  expect(screen.getByText("Movie 10")).toBe(first);
+  expect(last.parent?.parent).toBe(first.parent?.parent);
+});
+
+test.each([
+  ["10.11.11", false],
+  ["12.4.0", true],
+])(
+  "on Jellyfin %s, Sci-Fi finds what says Sci Fi: %s",
+  async (version, found) => {
+    stubReactNative({ OS: "ios", isTV: true });
+    mockVersion = version;
+    const spellings = ["Sci-Fi", "Sci Fi"];
+    const server = makeItemsServer(
+      movies(2, (index) => ({ Genres: ["Drama", spellings[index]] })),
+    );
+    const store = await renderPage(server.api);
+    await screen.findByText("Movie 1");
+    await act(async () => {
+      store.set(genreFilterAtom, ["Drama", "Sci-Fi"]);
+      store.set(matchAllAtom, ["genres"]);
+    });
+
+    await waitFor(() =>
+      expect(server.lists().at(-1)?.params.getAll("fields")).toContain(
+        "Genres",
+      ),
+    );
+    expect(await screen.findByText("Movie 0")).toBeTruthy();
+    expect(!!screen.queryByText("Movie 1")).toBe(found);
+  },
+);
+
+test("matches all the tags of a phone list that says so", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  const server = makeItemsServer(
+    movies(12, (index) => ({
+      Tags: [
+        ...(index % 2 === 0 ? ["Family"] : []),
+        ...(index % 3 === 0 ? ["Space"] : []),
+      ],
+    })),
+  );
+  // What a library left behind: a collection opens on "match any" all the same.
+  await renderPage(server.api, (store) => store.set(matchAllAtom, ["tags"]));
+  await fireEvent.press(await screen.findByText("library.filters.tags"));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  expect(list.matchAll()).toBe(false);
+
+  await act(async () => list.onMatchAllDraft(["Family", "Space"]));
+  await waitFor(() => expect(server.counts()).toHaveLength(2));
+  await act(async () => list.set(["Family", "Space"], true));
+
+  await waitFor(() =>
+    expect(
+      jest
+        .mocked(FlashList<CardData>)
+        .mock.lastCall?.[0].data?.map((card) => card.id),
+    ).toEqual(["item-0", "item-6"]),
+  );
+  expect(server.counts()).toHaveLength(2);
+});
+
+// Looking for the first match can take seconds, and changing the picks is the
+// way out.
+test("keeps the filters of a phone collection while it looks for a match", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  const server = makeItemsServer(
+    movies(4, (index) => ({ Genres: index ? ["Drama"] : ["Drama", "Crime"] })),
+  );
+  const store = await renderPage(server.api);
+  await screen.findByText("Movie 0");
+  const release = server.hold();
+  await act(async () => {
+    store.set(genreFilterAtom, ["Drama", "Crime"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+
+  expect(screen.queryByText("Movie 0")).toBeNull();
+  expect(screen.getByText("library.filters.genres")).toBeTruthy();
+
+  await act(async () => release());
+  expect(await screen.findByText("Movie 0")).toBeTruthy();
+});
+
+// One match does not fill the screen, so no scroll can ask again.
+test("offers a phone grid's next page again when it failed", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  const library = movies(19, () => ({}));
+  const api = makeApi();
+  let isDown = true;
+  const held: (() => void)[] = [];
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
+    const start = Number(new URL(url!).searchParams.get("startIndex"));
+    if (!isDown) await new Promise<void>((resolve) => held.push(resolve));
+    return start > 0 && isDown
+      ? [502]
+      : [
+          200,
+          {
+            Items: library.slice(start, start + 18),
+            TotalRecordCount: library.length,
+          },
+        ];
+  });
+  await renderPage(api);
+  await screen.findByText("Movie 0");
+  const list = () => jest.mocked(FlashList<CardData>).mock.lastCall?.[0];
+  expect(list()?.ListFooterComponent).toBeUndefined();
+
+  await act(async () => list()?.onEndReached?.());
+  await waitFor(() => expect(list()?.ListFooterComponent).toBeTruthy());
+
+  isDown = false;
+  const footer = () =>
+    list()?.ListFooterComponent as ReactElement<
+      ComponentProps<typeof GridRetry>
+    >;
+  expect(footer().props.isRetrying).toBe(false);
+  await act(async () => footer().props.onRetry());
+  // Shown at work, and not started over by another tap.
+  await waitFor(() => expect(footer().props.isRetrying).toBe(true));
+  await act(async () => footer().props.onRetry());
+  await act(async () => held[0]());
+  await waitFor(() => expect(list()?.data?.at(-1)?.id).toBe("item-18"));
+  expect(held).toHaveLength(1);
+  expect(list()?.ListFooterComponent).toBeUndefined();
+});
+
+test("offers to match all in the TV genres and tags", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const store = await renderPage(makeItemsServer(movies(3, () => ({}))).api);
+  await screen.findByText("Movie 0");
+  for (const [filter, expected] of [
+    ["genres", ["genres"]],
+    ["tags", ["genres", "tags"]],
+  ] as const) {
+    await fireEvent.press(screen.getByText(`library.filters.${filter}`));
+    await pressCard("library.filters.match_all");
+    expect(store.get(matchAllAtom)).toEqual(expected);
+  }
 });
 
 test.each([
@@ -396,19 +574,15 @@ test.each([
   ).toHaveLength(1);
 });
 
-test("opens each TV filter on its picks, after all", async () => {
+const renderTVContent = async (
+  genres: string[],
+  seedStore?: (store: PerfStore) => void,
+) => {
   stubReactNative({ OS: "ios", isTV: true });
-  const { Wrapper } = createPerfWrapper((store) => {
-    store.set(genreFilterAtom, ["Drama"]);
-    store.set(sortOrderAtom, [SortOrderOption.Descending]);
-  });
+  const { Wrapper, getStore } = createPerfWrapper(seedStore);
   await render(
     <TVCollectionContent
-      filterOptions={{
-        genres: ["Action", "Comedy", "Drama"],
-        years: ["2021"],
-        tags: [],
-      }}
+      filterOptions={{ genres, years: ["2021"], tags: [] }}
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
@@ -423,25 +597,56 @@ test("opens each TV filter on its picks, after all", async () => {
     />,
     { wrapper: Wrapper },
   );
+  return getStore();
+};
+
+test("opens each TV filter on its picks, after all", async () => {
+  await renderTVContent(["Action", "Comedy", "Drama"], (store) => {
+    store.set(genreFilterAtom, ["Drama"]);
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+  });
   const offered = async (filter: string) => {
     await fireEvent.press(screen.getByText(filter));
     return mockShowOptions.mock.lastCall?.[0].options.map(
-      (option: { value: string }) => option.value,
+      (option: { label: string }) => option.label,
     );
   };
 
   expect(await offered("library.filters.genres")).toEqual([
-    ALL_OPTION,
+    "library.filters.all",
+    "library.filters.match_all",
     "Drama",
     "Action",
     "Comedy",
   ]);
-  expect(await offered("library.filters.years")).toEqual([ALL_OPTION, "2021"]);
+  expect(await offered("library.filters.years")).toEqual([
+    "library.filters.all",
+    "2021",
+  ]);
   expect(await offered("library.filters.sort_order")).toEqual([
-    SortOrderOption.Descending,
-    SortOrderOption.Ascending,
+    "Descending",
+    "Ascending",
   ]);
 });
+
+// The server can name a genre anything, the app's own names for the cards in
+// front of the genres included.
+test.each(["__all__", "__match_all__", "matchAll"])(
+  "picks a TV genre named %s like any other",
+  async (name) => {
+    const store = await renderTVContent(["Drama", name]);
+    await fireEvent.press(screen.getByText("library.filters.genres"));
+    await pressCard(name);
+
+    expect(store.get(genreFilterAtom)).toEqual([name]);
+    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(screen.getByText("1 selected")).toBeTruthy();
+
+    await fireEvent.press(screen.getByText("library.filters.genres"));
+    await pressCard("library.filters.all");
+    expect(store.get(genreFilterAtom)).toEqual([]);
+  },
+);
 
 test.each([
   ["genres", ["Drama", "Comedy"]],
@@ -474,19 +679,46 @@ test.each([
   "leaves the %s of another screen alone when a list closes over it",
   async (filter, filterAtom, picks) => {
     stubReactNative({ OS: "ios", isTV: false });
-    const store = await renderPage(collectionServer(4));
+    const store = await renderPage(makeItemsServer(movies(4, () => ({}))).api);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
+    // On the other list, so that the one that closes would show if it came on.
+    const theirMode = filter === "tags" ? "genres" : "tags";
 
     await act(async () => {
       store.set(filterOwnerAtom, "other");
       store.set(filterAtom, ["Theirs"]);
+      store.set(matchAllAtom, [theirMode]);
     });
-    await act(async () => list.set([...picks]));
+    await act(async () => list.set([...picks], true));
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
+    expect(store.get(matchAllAtom)).toEqual([theirMode]);
   },
 );
+
+// The stack and the tabs keep a collection mounted under the library in front
+// of it, which writes its own selection into the shared atoms.
+test("asks for nothing while another screen holds the filters", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const server = makeItemsServer(
+    movies(3, () => ({ Genres: ["Drama", "Crime"] })),
+  );
+  const store = await renderPage(server.api);
+  await screen.findByText("Movie 0");
+  const asked = server.seen.length;
+
+  await act(async () => {
+    store.set(filterOwnerAtom, "library-1");
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    store.set(genreFilterAtom, ["Drama", "Crime"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+
+  expect(server.seen).toHaveLength(asked);
+  expect(screen.getByText("Movie 0")).toBeTruthy();
+});
 
 test("keeps the phone list and skips TV modal hooks on a phone", async () => {
   mockWindowWidth = 430;
@@ -540,14 +772,15 @@ test("sorts the cached TV genres again in a new app language", async () => {
   // A new element each time: React skips one it has already rendered.
   const content = () => <Content />;
   const view = await render(content(), { wrapper: Wrapper });
-  // What the genre sheet lists once its button is pressed, after "All".
+  // What the genre sheet lists once its button is pressed, after "All" and
+  // "Match all".
   const offeredGenres = () => {
     fireEvent.press(screen.getByText("library.filters.genres"));
     const { showOptions } = jest.mocked(useTVOptionModal).mock.results.at(-1)!
       .value as ReturnType<typeof useTVOptionModal>;
     return jest
       .mocked(showOptions)
-      .mock.lastCall?.[0].options.slice(1)
+      .mock.lastCall?.[0].options.slice(2)
       .map(({ label }) => label);
   };
   const filterRequests = () =>

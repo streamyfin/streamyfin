@@ -1,13 +1,11 @@
 import type {
   BaseItemDto,
-  BaseItemDtoQueryResult,
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import {
   keepPreviousData,
-  useInfiniteQuery,
   useIsFetching,
   useQuery,
 } from "@tanstack/react-query";
@@ -40,6 +38,7 @@ import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRating
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
+import { GridRetry } from "@/components/library/GridRetry";
 import { LibraryPlayButtons } from "@/components/library/LibraryPlayButtons";
 import { LibraryTabs } from "@/components/library/LibraryTabs";
 import {
@@ -49,6 +48,11 @@ import {
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
+import {
+  type GridRequest,
+  useItemsPages,
+  usePrefetchPickCounts,
+} from "@/hooks/useItemsPages";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
@@ -73,6 +77,8 @@ import {
   getMultiFilterPreference,
   getSortByPreference,
   getSortOrderPreference,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -96,7 +102,6 @@ import {
   getLanguageFilterLabel,
   withSelectedLanguages,
 } from "@/utils/jellyfin/languageFilters";
-import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
@@ -104,6 +109,8 @@ import {
   keepsPlaylistOrder,
   type LibraryItemsFilter,
   libraryLanguageOptions,
+  type MatchList,
+  withMatchAll,
 } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
@@ -160,6 +167,7 @@ const LibraryPage = () => {
     tagsFilterAtom,
     libraryId,
   );
+  const [matchAll, setMatchAll] = useScreenFilter(matchAllAtom, libraryId);
   const [selectedAudioLanguages, setSelectedAudioLanguages] = useScreenFilter(
     audioLanguageFilterAtom,
     libraryId,
@@ -199,6 +207,9 @@ const LibraryPage = () => {
   );
   const [yearPreference, setYearPreference] = useAtom(yearPreferenceAtom);
   const [tagPreference, setTagPreference] = useAtom(tagPreferenceAtom);
+  const [matchAllPreference, setMatchAllPreference] = useAtom(
+    matchAllPreferenceAtom,
+  );
   const [audioLanguagePreference, setAudioLanguagePreference] = useAtom(
     audioLanguagePreferenceAtom,
   );
@@ -285,6 +296,7 @@ const LibraryPage = () => {
       );
       setSelectedYears(getMultiFilterPreference(libraryId, yearPreference));
       setSelectedTags(getMultiFilterPreference(libraryId, tagPreference));
+      setMatchAll(getMultiFilterPreference(libraryId, matchAllPreference));
       setSelectedAudioLanguages(
         getMultiFilterPreference(libraryId, audioLanguagePreference),
       );
@@ -303,12 +315,14 @@ const LibraryPage = () => {
       officialRatingPreference,
       yearPreference,
       tagPreference,
+      matchAllPreference,
       audioLanguagePreference,
       subtitleLanguagePreference,
       setSelectedGenres,
       setSelectedOfficialRatings,
       setSelectedYears,
       setSelectedTags,
+      setMatchAll,
       setSelectedAudioLanguages,
       setSelectedSubtitleLanguages,
       setFilterOwner,
@@ -343,18 +357,37 @@ const LibraryPage = () => {
     [libraryId, filterByPreference, setFilterByPreference, _setFilterBy],
   );
 
-  // Genres / years / tags: save the per-library memory then update the active
-  // atom (mirrors saveSortBy, and avoids a save-effect that would write the
-  // outgoing library's selection onto the incoming one). A functional update,
-  // unlike saveSortBy: a multiple choice applies as its list closes, with the
-  // setter of the render that opened it, so nothing here or in the setters
-  // below may be read from that render.
+  // Genres / years / tags, and how the picks of a list combine: save the
+  // per-library memory then update the active atom (mirrors saveSortBy, and
+  // avoids a save-effect that would write the outgoing library's selection
+  // onto the incoming one). A functional update, unlike saveSortBy: a multiple
+  // choice applies as its list closes, with the setter of the render that
+  // opened it, so nothing here or in the setters below may be read from that
+  // render.
+  const setListMatchAll = useCallback(
+    (list: MatchList, all: boolean) => {
+      setMatchAllPreference((saved) => ({
+        ...saved,
+        [libraryId]: withMatchAll(
+          getMultiFilterPreference(libraryId, saved),
+          list,
+          all,
+        ),
+      }));
+      setMatchAll((current) => withMatchAll(current, list, all));
+    },
+    [libraryId, setMatchAllPreference, setMatchAll],
+  );
+
+  // The phone's list hands back how its picks combine together with them, so
+  // that closing it asks the server once.
   const setGenres = useCallback(
-    (genres: string[]) => {
+    (genres: string[], all?: boolean) => {
       setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
       setSelectedGenres(genres);
+      if (all !== undefined) setListMatchAll("genres", all);
     },
-    [libraryId, setGenrePreference, setSelectedGenres],
+    [libraryId, setGenrePreference, setSelectedGenres, setListMatchAll],
   );
 
   const setYears = useCallback(
@@ -366,11 +399,12 @@ const LibraryPage = () => {
   );
 
   const setTags = useCallback(
-    (tags: string[]) => {
+    (tags: string[], all?: boolean) => {
       setTagPreference((saved) => ({ ...saved, [libraryId]: tags }));
       setSelectedTags(tags);
+      if (all !== undefined) setListMatchAll("tags", all);
     },
-    [libraryId, setTagPreference, setSelectedTags],
+    [libraryId, setTagPreference, setSelectedTags, setListMatchAll],
   );
 
   const setAudioLanguages = useCallback(
@@ -539,6 +573,7 @@ const LibraryPage = () => {
           ownFilters.officialRatings,
           ownFilters.years,
           ownFilters.tags,
+          ownFilters.matchAll,
           ownFilters.audioLanguages,
           ownFilters.subtitleLanguages,
           ownFilters.sortBy,
@@ -613,6 +648,7 @@ const LibraryPage = () => {
         officialRatings: ownFilters.officialRatings,
         years: ownFilters.years,
         tags: ownFilters.tags,
+        matchAll: ownFilters.matchAll,
         audioLanguages: ownFilters.audioLanguages,
         subtitleLanguages: ownFilters.subtitleLanguages,
         serverVersion,
@@ -627,42 +663,35 @@ const LibraryPage = () => {
     ],
   );
 
-  const fetchItems = useCallback(
-    async ({
-      pageParam,
-    }: {
-      pageParam: number;
-    }): Promise<BaseItemDtoQueryResult | null> => {
-      if (!api || !library || !libraryFilter) return null;
-
-      // The filter bar's part comes from the filter Play All queues from, so
-      // the two cannot drift apart. A collections or playlists tab swaps it,
-      // and the item type, for its own.
-      const itemsQuery = buildLibraryItemsQuery(libraryFilter);
-      const response = await getLibraryApi(api).getItems(
-        {
+  // The filter bar's part comes from the filter Play All queues from, so the
+  // two cannot drift apart. A collections or playlists tab swaps it, and the
+  // item type, for its own.
+  const itemsQuery = libraryFilter && buildLibraryItemsQuery(libraryFilter);
+  const listRequest: GridRequest | null =
+    user?.Id && library && itemsQuery
+      ? {
           userId: itemsQuery.userId,
           parentId: itemsQuery.parentId,
           recursive: itemsQuery.recursive,
           collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
           ...getLibraryTabFilters(activeTab, itemsQuery),
           ...getLibraryTabQuery(activeTab, library, Platform.isTV),
-          ...jumpParams,
           limit: PAGE_SIZE,
-          startIndex: pageParam,
           enableImageTypes: ["Primary", "Backdrop", "Banner", "Thumb"],
           imageTypeLimit: 1,
           fields: ["PrimaryImageAspectRatio", "SortName"],
-        },
-        // The language filters are part of the filter bar: off the items tab
-        // they apply as little as its genres do.
-        hasFilterBar ? libraryLanguageOptions(libraryFilter) : undefined,
-      );
-
-      return response.data || null;
-    },
-    [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
-  );
+        }
+      : null;
+  // The language filters are part of the filter bar: off the items tab they
+  // apply as little as its genres do.
+  const listOptions =
+    hasFilterBar && libraryFilter
+      ? libraryLanguageOptions(libraryFilter)
+      : undefined;
+  const prefetchPickCounts = usePrefetchPickCounts({
+    request: listRequest,
+    options: listOptions,
+  });
 
   const itemsQueryKey = [
     "library-items",
@@ -670,22 +699,27 @@ const LibraryPage = () => {
     activeTab,
     ...filterKey,
     jumpParams,
-    // Which sort key goes to the server can depend on its version.
+    // The sort key sent and how "match all" compares names depend on it.
     serverVersion,
   ];
-  const pagination = useInfiniteQuery({
+  const pagination = useItemsPages({
     queryKey: itemsQueryKey,
-    queryFn: fetchItems,
+    request: listRequest && { ...listRequest, ...jumpParams },
+    options: listOptions,
     // A jump moves within the list already on screen, so that list stays up
     // until the new page lands. Falling back to the loader would unmount the
     // page, and on TV take the focus off the letter that was just pressed.
     placeholderData: jumpLetter ? keepPreviousData : undefined,
-    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
-    initialPageParam: 0,
-    enabled: !!api && !!user?.Id && !!library && !!libraryFilter,
   });
-  const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
-    pagination;
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    isLoading,
+    isPlaceholderData,
+  } = pagination;
 
   // The jump whose titles the phone list holds: the one being left, until the
   // new ones land. A list that started over any sooner would do so on the old
@@ -814,6 +848,8 @@ const LibraryPage = () => {
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
                 multiple
+                matchAll={matchAll.includes("genres")}
+                onMatchAllDraft={(picks) => prefetchPickCounts("genres", picks)}
               />
             ),
           },
@@ -844,6 +880,8 @@ const LibraryPage = () => {
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
                 multiple
+                matchAll={matchAll.includes("tags")}
+                onMatchAllDraft={(picks) => prefetchPickCounts("tags", picks)}
               />
             ),
           },
@@ -944,6 +982,8 @@ const LibraryPage = () => {
       setYears,
       selectedTags,
       setTags,
+      matchAll,
+      prefetchPickCounts,
       library,
       selectedOfficialRatings,
       setOfficialRatings,
@@ -1049,6 +1089,7 @@ const LibraryPage = () => {
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
           tags: [selectedTags, setTags],
+          matchAll: [matchAll, setListMatchAll],
           officialRatings: [selectedOfficialRatings, setOfficialRatings],
           languages: languageFilterEntries,
           sortBy: [activeSort.sortBy, setSortBy],
@@ -1065,9 +1106,10 @@ const LibraryPage = () => {
     );
   }
 
-  // Keep tabs mounted while their new list loads. Without its own filters
-  // the query has not started, which is not an empty library.
-  if (isLibraryLoading || !ownFilters || (isLoading && !hasTabs))
+  // Keep tabs and filters mounted while their new list loads: with "match all"
+  // that can take seconds, and the picks are what to change. Without its own
+  // filters the query has not started, which is not an empty library.
+  if (isLibraryLoading || !ownFilters)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -1097,11 +1139,20 @@ const LibraryPage = () => {
         keyExtractor={grid.keyExtractor}
         numColumns={nrOfCols}
         onEndReached={() => {
-          if (hasNextPage) {
+          // Asked twice, it would start over what it is still looking for.
+          if (hasNextPage && !isFetchingNextPage) {
             fetchNextPage();
           }
         }}
         onEndReachedThreshold={1}
+        ListFooterComponent={
+          isFetchNextPageError ? (
+            <GridRetry
+              isRetrying={isFetchingNextPage}
+              onRetry={() => void fetchNextPage({ cancelRefetch: false })}
+            />
+          ) : undefined
+        }
         ListHeaderComponent={
           <View
             onLayout={(event) =>

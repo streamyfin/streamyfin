@@ -65,8 +65,11 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
-import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
-import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
+import {
+  keepsPlaylistOrder,
+  type MatchList,
+} from "@/utils/library/libraryItemsQuery";
+import { filterSummary, toggled } from "@/utils/library/librarySheet";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
 import { defaultSortFor } from "@/utils/library/sortOption";
@@ -78,14 +81,6 @@ const TV_HORIZONTAL_PADDING = 60;
 const TV_PLAYLIST_SQUARE_SIZE = 180;
 const TV_BOTTOM_PADDING = 60;
 type TVSheetKind = "filters" | "sort" | "letters";
-
-/** A filter's picks after one more press: "all" clears, a pick toggles. */
-const toggled = (selected: string[], value: string): string[] =>
-  value === ALL_OPTION
-    ? []
-    : selected.includes(value)
-      ? selected.filter((picked) => picked !== value)
-      : [...selected, value];
 
 interface LanguageFilterEntry {
   key: string;
@@ -112,6 +107,8 @@ interface Props {
     genres: FilterControl;
     years: FilterControl;
     tags: FilterControl;
+    /** Which of genres and tags must all match, and how to set one of them. */
+    matchAll: [MatchList[], (list: MatchList, all: boolean) => void];
     officialRatings: FilterControl;
     languages: LanguageFilterEntry[];
     sortBy: FilterControl<SortByOption>;
@@ -157,6 +154,7 @@ export function TVLibraryContent({
     genres: [selectedGenres, setGenres],
     years: [selectedYears, setYears],
     tags: [selectedTags, setTags],
+    matchAll: [matchAll, setMatchAll],
     officialRatings: [selectedOfficialRatings, setOfficialRatings],
     languages: languageFilterEntries,
     sortBy: [sortBy, setSortBy],
@@ -315,69 +313,45 @@ export function TVLibraryContent({
     defaultSortFor(library?.Type === "Playlist"),
   );
 
-  // TV Filter options - with "All" option for clearable filters
+  // TV Filter options
   const tvGenreFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedGenres.length === 0,
-      },
-      ...genres.map((genre) => ({
+    (): TVOptionItem<string>[] =>
+      genres.map((genre) => ({
         label: genre,
         value: genre,
         selected: selectedGenres.includes(genre),
       })),
-    ],
-    [genres, selectedGenres, t],
+    [genres, selectedGenres],
   );
 
   const tvYearFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedYears.length === 0,
-      },
-      ...years.map((year) => ({
+    (): TVOptionItem<string>[] =>
+      years.map((year) => ({
         label: year,
         value: year,
         selected: selectedYears.includes(year),
       })),
-    ],
-    [years, selectedYears, t],
+    [years, selectedYears],
   );
 
   const tvTagFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: selectedTags.length === 0,
-      },
-      ...tags.map((tag) => ({
+    (): TVOptionItem<string>[] =>
+      tags.map((tag) => ({
         label: tag,
         value: tag,
         selected: selectedTags.includes(tag),
       })),
-    ],
-    [tags, selectedTags, t],
+    [tags, selectedTags],
   );
 
   const tvOfficialRatingFilterOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: ALL_OPTION,
-        selected: selectedOfficialRatings.length === 0,
-      },
-      ...officialRatings.map((rating) => ({
+    (): TVOptionItem<string>[] =>
+      officialRatings.map((rating) => ({
         label: rating,
         value: rating,
         selected: selectedOfficialRatings.includes(rating),
       })),
-    ],
-    [officialRatings, selectedOfficialRatings, t],
+    [officialRatings, selectedOfficialRatings],
   );
 
   const tvSortByOptions = useMemo(
@@ -401,19 +375,13 @@ export function TVLibraryContent({
   );
 
   const tvFilterByOptions = useMemo(
-    (): TVOptionItem<string>[] => [
-      {
-        label: t("library.filters.all"),
-        value: "__all__",
-        selected: filterBy.length === 0,
-      },
-      ...generalFilters.map((option) => ({
+    (): TVOptionItem<string>[] =>
+      generalFilters.map((option) => ({
         label: option.value,
         value: option.key,
         selected: filterBy.includes(option.key),
       })),
-    ],
-    [filterBy, generalFilters, t],
+    [filterBy, generalFilters],
   );
 
   // TV: the filters, the sort and the letter jump each live in a sheet, so
@@ -431,64 +399,88 @@ export function TVLibraryContent({
       all,
       count: (count: number) => t("library.filters.selected_count", { count }),
     };
-    const group = (
+    const group = <T extends string>(
       key: string,
       label: string,
       options: TVLibrarySheetGroup["options"],
-      onSelect: (value: string) => void,
-      multi = true,
+      [picks, setPicks]: FilterControl<T>,
+      /** Given where the viewer can set how the picks combine. */
+      list?: MatchList,
     ): TVLibrarySheetGroup => ({
       key,
       label,
+      settings: [
+        {
+          key: "all",
+          label: all,
+          selected: picks.length === 0,
+          onSelect: () => setPicks([]),
+        },
+        ...(list
+          ? [
+              {
+                key: "matchAll",
+                label: t("library.filters.match_all"),
+                selected: matchAll.includes(list),
+                onSelect: () => setMatchAll(list, !matchAll.includes(list)),
+              },
+            ]
+          : []),
+      ],
       options,
-      onSelect,
-      multi,
+      onSelect: (value) => setPicks(toggled(picks, value as T)),
+      multi: true,
       summary: filterSummary(options, labels),
     });
     return [
-      group("genres", t("library.filters.genres"), tvGenreFilterOptions, (v) =>
-        setGenres(toggled(selectedGenres, v)),
+      group(
+        "genres",
+        t("library.filters.genres"),
+        tvGenreFilterOptions,
+        [selectedGenres, setGenres],
+        "genres",
       ),
-      group("years", t("library.filters.years"), tvYearFilterOptions, (v) =>
-        setYears(toggled(selectedYears, v)),
-      ),
-      group("tags", t("library.filters.tags"), tvTagFilterOptions, (v) =>
-        setTags(toggled(selectedTags, v)),
+      group("years", t("library.filters.years"), tvYearFilterOptions, [
+        selectedYears,
+        setYears,
+      ]),
+      group(
+        "tags",
+        t("library.filters.tags"),
+        tvTagFilterOptions,
+        [selectedTags, setTags],
+        "tags",
       ),
       group(
         "officialRatings",
         t("library.filters.official_ratings"),
         tvOfficialRatingFilterOptions,
-        (v) => setOfficialRatings(toggled(selectedOfficialRatings, v)),
+        [selectedOfficialRatings, setOfficialRatings],
       ),
       ...languageFilterEntries.map((filter) =>
         group(
           filter.key,
           filter.title,
-          [
-            {
-              label: all,
-              value: ALL_OPTION,
-              selected: filter.selected.length === 0,
-            },
-            ...filter.options.map((option) => ({
-              ...option,
-              selected: filter.selected.includes(option.value),
-            })),
-          ],
-          (v) => filter.set(toggled(filter.selected, v)),
+          filter.options.map((option) => ({
+            ...option,
+            selected: filter.selected.includes(option.value),
+          })),
+          [filter.selected, filter.set],
         ),
       ),
-      group(
-        "filterBy",
-        t("library.filters.filter_by"),
-        tvFilterByOptions,
+      {
         // Through setFilter for "All" as well: it also clears what is saved
         // for this library, which the page puts back each time it regains
         // the focus, the moment this sheet closes included.
-        (v) => setFilter(v === ALL_OPTION ? [] : [v as FilterByOption]),
-        false,
-      ),
+        ...group(
+          "filterBy",
+          t("library.filters.filter_by"),
+          tvFilterByOptions,
+          [filterBy, setFilter],
+        ),
+        onSelect: (v) => setFilter([v as FilterByOption]),
+        multi: false,
+      },
     ];
   }, [
     t,
@@ -501,10 +493,13 @@ export function TVLibraryContent({
     selectedGenres,
     selectedYears,
     selectedTags,
+    matchAll,
     selectedOfficialRatings,
+    filterBy,
     setGenres,
     setYears,
     setTags,
+    setMatchAll,
     setOfficialRatings,
     setFilter,
   ]);
@@ -601,9 +596,7 @@ export function TVLibraryContent({
 
   const isEmpty = flatData.length === 0;
   const tvActiveFilters = tvFilterGroups.filter((group) =>
-    group.options.some(
-      (option) => option.selected && option.value !== ALL_OPTION,
-    ),
+    group.options.some(({ selected }) => selected),
   );
   // A show library gets Upcoming and is never queueable, so the row stays
   // five buttons wide at most.

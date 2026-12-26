@@ -18,9 +18,17 @@ interface Props<T> {
    * the same list, still closing by then, applies its choice in between.
    */
   initialValues: T[] | (() => T[]);
-  set: (value: T[]) => void;
+  /** `matchAll` comes along where the list offers it. */
+  set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
+  /**
+   * Whether an entry of the grid must match every value picked, not just one.
+   * Undefined for a list that has no such choice. A function as above.
+   */
+  matchAll?: boolean | (() => boolean | undefined);
+  /** The values as they are picked while they must all match, to prepare for. */
+  onMatchAllDraft?: (value: T[]) => void;
   onClose: () => void;
 }
 
@@ -83,6 +91,66 @@ const HeaderAction = ({
     </TouchableOpacity>
   </View>
 );
+
+/** The two ways several picks can be combined, as one switch. */
+const MatchControl = ({
+  matchAll,
+  onChange,
+}: {
+  matchAll: boolean;
+  onChange: (matchAll: boolean) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <View
+      accessibilityRole='radiogroup'
+      style={{
+        flexDirection: "row",
+        marginBottom: 12,
+        padding: 3,
+        borderRadius: 10,
+        backgroundColor: SheetColors.field,
+      }}
+    >
+      {[false, true].map((all) => {
+        const selected = all === matchAll;
+        return (
+          <TouchableOpacity
+            key={String(all)}
+            accessibilityRole='radio'
+            accessibilityState={{ checked: selected }}
+            onPress={() => onChange(all)}
+            style={{
+              flex: 1,
+              alignItems: "center",
+              padding: 6,
+              borderRadius: 8,
+              backgroundColor: selected
+                ? SheetColors.fieldSelected
+                : "transparent",
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              // A translation can be twice as long, and the two share a row.
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              style={{
+                fontSize: 14,
+                fontWeight: "600",
+                color: selected ? "white" : SheetColors.secondaryText,
+              }}
+            >
+              {all
+                ? t("library.filters.match_all")
+                : t("library.filters.match_any")}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+};
 
 const SearchField = ({
   value,
@@ -172,13 +240,16 @@ export const FilterSheetContent = <T,>({
   set,
   renderItemLabel,
   multiple = false,
+  matchAll: initialMatchAll,
+  onMatchAllDraft,
   onClose,
 }: Props<T>) => {
   const { t } = useTranslation();
   const padding = useSheetContentPadding();
 
   const [values, setValues] = useState<T[]>(initialValues);
-  const [openedWith] = useState(values);
+  const [matchAll, setMatchAll] = useState(initialMatchAll);
+  const [openedWith] = useState({ values, matchAll });
   const [search, setSearch] = useState("");
   const isSelected = useMemo(() => entryIn(values), [values]);
   // The first render's order and groups, kept while the list is open: what was
@@ -189,15 +260,19 @@ export const FilterSheetContent = <T,>({
   // Every way out (Done, a swipe, the backdrop, Android's back) ends with the
   // modal dropping its content, so the unmount is the one place that applies.
   // Null until something is picked, and again once applied.
-  const pending = useRef<T[] | null>(null);
+  const pending = useRef<{ values: T[]; matchAll?: boolean } | null>(null);
   useEffect(
     () => () => {
       const next = pending.current;
       pending.current = null;
       if (!next) return;
       const unchanged =
-        next.length === openedWith.length && next.every(entryIn(openedWith));
-      if (!unchanged) set(next);
+        next.matchAll === openedWith.matchAll &&
+        next.values.length === openedWith.values.length &&
+        next.values.every(entryIn(openedWith.values));
+      if (unchanged) return;
+      if (next.matchAll === undefined) set(next.values);
+      else set(next.values, next.matchAll);
     },
     [],
   );
@@ -214,9 +289,11 @@ export const FilterSheetContent = <T,>({
   // What a search finds is one group.
   const topGroupSize = search ? 0 : selectedAtOpening;
 
-  const change = (next: T[]) => {
-    pending.current = next;
+  const change = (next: T[], nextMatchAll = matchAll) => {
+    pending.current = { values: next, matchAll: nextMatchAll };
     setValues(next);
+    setMatchAll(nextMatchAll);
+    if (nextMatchAll) onMatchAllDraft?.(next);
   };
 
   const select = (item: T) => {
@@ -294,10 +371,16 @@ export const FilterSheetContent = <T,>({
             />
           )}
         </View>
+        {matchAll !== undefined && (
+          <MatchControl
+            matchAll={matchAll}
+            onChange={(all) => change(values, all)}
+          />
+        )}
         {showSearch && <SearchField value={search} onChangeText={setSearch} />}
       </View>
     ),
-    [title, data.length, showSearch, search, multiple, values.length, t],
+    [title, data.length, showSearch, search, multiple, values, matchAll, t],
   );
 
   return (

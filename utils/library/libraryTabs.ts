@@ -1,11 +1,13 @@
-import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import type {
   BaseItemDto,
   BaseItemKind,
   MediaType,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { supportsLibraryCollectionsAndPlaylists } from "@/utils/jellyfin/serverVersion";
-import { ITEM_TYPE_BY_COLLECTION } from "@/utils/library/libraryItemsQuery";
+import {
+  ITEM_TYPE_BY_COLLECTION,
+  type ItemsRequest,
+} from "@/utils/library/libraryItemsQuery";
 
 export type LibraryTab = "items" | "collections" | "playlists";
 
@@ -99,7 +101,8 @@ export const getLibraryTabQuery = (
   };
 };
 
-// The part of an items request the filter bar decides.
+// The part of an items request the filter bar decides, with the version that
+// says how the names of `matchAll` compare.
 const FILTER_BAR_KEYS = [
   "sortBy",
   "sortOrder",
@@ -107,13 +110,12 @@ const FILTER_BAR_KEYS = [
   "genres",
   "officialRatings",
   "tags",
+  "matchAll",
+  "serverVersion",
   "years",
-] as const satisfies readonly (keyof LibraryApiGetItemsRequest)[];
+] as const satisfies readonly (keyof ItemsRequest)[];
 
-type FilterBarQuery = Pick<
-  LibraryApiGetItemsRequest,
-  (typeof FILTER_BAR_KEYS)[number]
->;
+type FilterBarQuery = Pick<ItemsRequest, (typeof FILTER_BAR_KEYS)[number]>;
 
 /** The filter bar belongs to the items tab, see `getLibraryTabFilters`. */
 export const libraryTabUsesFilterBar = (tab: LibraryTab) => tab === "items";

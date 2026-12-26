@@ -104,6 +104,7 @@ export const SheetColors = {
   group: "#212121",
   separator: "#303030",
   field: "#262626",
+  fieldSelected: "#4a4a4d",
   text: "#dcdde0",
   secondaryText: "#9ba1a6",
   idle: "#5a5a5a",

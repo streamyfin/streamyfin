@@ -13,6 +13,45 @@ import { sortsSeriesDatePlayedQuickly } from "@/utils/jellyfin/serverVersion";
 
 type CollectionType = BaseItemDto["CollectionType"];
 
+/** The lists of picks that can be asked to match all at once, in key order. */
+const MATCH_LISTS = ["genres", "tags"] as const;
+export type MatchList = (typeof MATCH_LISTS)[number];
+
+/**
+ * An items request, and which of its lists must match with every pick. The
+ * server reads each list as "any of these" and knows no other way, so this
+ * part never reaches it: `fetchItemsPage` does the rest in the app, and every
+ * request that can carry it goes through there.
+ */
+export interface ItemsRequest extends LibraryApiGetItemsRequest {
+  matchAll?: MatchList[];
+  /** Decides how the app compares names for `matchAll`. Not sent either. */
+  serverVersion?: string | null;
+}
+
+/**
+ * The lists set to "match all" that have something to intersect. With fewer
+ * than two picks both modes describe the same items, so they give the same
+ * request and the same query key.
+ */
+export const matchAllLists = (
+  matchAll: readonly MatchList[],
+  picks: Record<MatchList, string[]>,
+): MatchList[] =>
+  MATCH_LISTS.filter(
+    (list) => matchAll.includes(list) && picks[list].length > 1,
+  );
+
+/** The lists set to "match all", with one of them set or taken back. */
+export const withMatchAll = (
+  matchAll: readonly MatchList[],
+  list: MatchList,
+  all: boolean,
+): MatchList[] => {
+  const others = matchAll.filter((other) => other !== list);
+  return all ? [...others, list] : others;
+};
+
 /** What the filter bar of a library page currently selects. */
 export interface LibraryItemsFilter {
   userId?: string;
@@ -27,6 +66,8 @@ export interface LibraryItemsFilter {
   officialRatings: string[];
   years: string[];
   tags: string[];
+  /** Which of genres and tags must all match, from `matchAllLists`. */
+  matchAll?: MatchList[];
   audioLanguages?: string[];
   subtitleLanguages?: string[];
   /** The Jellyfin server's version, for the keys only some versions handle well. */
@@ -105,9 +146,10 @@ export const buildLibraryItemsQuery = ({
   officialRatings,
   years,
   tags,
+  matchAll,
   serverVersion,
   isPlaylist,
-}: LibraryItemsFilter): LibraryApiGetItemsRequest => {
+}: LibraryItemsFilter): ItemsRequest => {
   // The server answers in the order the user arranged a playlist only to a
   // request that is not recursive and names no sort key: any key, a name
   // tie-breaker included, or recursion gives name order. The Default sort of a
@@ -134,6 +176,8 @@ export const buildLibraryItemsQuery = ({
     genres,
     officialRatings,
     tags,
+    matchAll,
+    serverVersion,
     years: years.map((year) => Number.parseInt(year, 10)),
     includeItemTypes: getLibraryItemTypes(collectionType),
   };
@@ -172,7 +216,7 @@ export const isQueueableLibrary = (collectionType: CollectionType): boolean =>
 export const buildLibraryQueueQuery = (
   filter: LibraryItemsFilter,
   { shuffle }: { shuffle: boolean },
-): LibraryApiGetItemsRequest => {
+): ItemsRequest => {
   const query = buildLibraryItemsQuery(filter);
 
   return {

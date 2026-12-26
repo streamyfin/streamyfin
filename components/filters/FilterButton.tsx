@@ -10,9 +10,12 @@ interface FilterButtonProps<T> extends ViewProps {
   id: string;
   values: T[];
   title: string;
-  set: (value: T[]) => void;
+  set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
+  /** See FilterSheetContent: undefined offers no choice between the two. */
+  matchAll?: boolean;
+  onMatchAllDraft?: (value: T[]) => void;
   icon?: "filter" | "sort";
 }
 
@@ -36,6 +39,8 @@ export const FilterButton = <T,>({
   title,
   renderItemLabel,
   multiple = false,
+  matchAll,
+  onMatchAllDraft,
   icon = "filter",
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
@@ -56,11 +61,11 @@ export const FilterButton = <T,>({
 
   // Written by the list too, not only by a render: applying a choice makes the
   // library page build its chips again, and this one then never renders.
-  const latestValues = useRef(values);
-  latestValues.current = values;
-  const apply = (next: T[]) => {
-    latestValues.current = next;
-    set(next);
+  const latest = useRef({ values, matchAll });
+  latest.current = { values, matchAll };
+  const apply: typeof set = (...choice) => {
+    latest.current = { values: choice[0], matchAll: choice[1] };
+    set(...choice);
   };
 
   const openSheet = () => {
@@ -73,10 +78,12 @@ export const FilterButton = <T,>({
         key={chipId}
         title={title}
         data={filters}
-        initialValues={() => latestValues.current}
+        initialValues={() => latest.current.values}
         set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
+        matchAll={() => latest.current.matchAll}
+        onMatchAllDraft={onMatchAllDraft}
         onClose={hideModal}
       />,
       // No snap points: the sheet grows with its options and stops at the
