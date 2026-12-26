@@ -285,6 +285,50 @@ describe("the device's copy", () => {
     expect(getLocalProgress(ACCOUNT, "p1")?.pendingSyncItemId).toBeNull();
   });
 
+  it("cut offline in its last part, it keeps its place, for the server too, and is not finished", async () => {
+    let offline = false;
+    const context = started(
+      setup(
+        () => null,
+        () => offline,
+      ),
+    );
+    await context.content.resumeBook(bookWith(), { position: 1300 });
+    await flush();
+    playing(context, "k1", 304);
+    offline = true;
+    const cut = (state: "loading" | "error") =>
+      context.output.emit({
+        type: "state",
+        key: "k1",
+        state,
+        playWhenReady: state === "loading",
+        positionSeconds: 303,
+        durationSeconds: 1000,
+        cause: "app",
+      });
+    cut("loading");
+    cut("error");
+    context.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "loading failed",
+    });
+    await flush();
+
+    expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+      partIndex: 1,
+      partPosition: 303,
+      finished: false,
+      pendingSyncItemId: "p2",
+    });
+    expect(context.content.getState()).toMatchObject({
+      isFinished: false,
+      error: "loading failed",
+    });
+  });
+
   it("a finished book started over is no longer finished", async () => {
     setLocalProgress(ACCOUNT, {
       bookId: "p1",

@@ -119,6 +119,8 @@ class AudioEngine internal constructor(
     private var deferredNext: AudioTrack? = null
     private var awaitingDeferred = false
 
+    private val queuedSkip = QueuedFileSkip()
+
     private var seekTarget: Double? = null
     private val seekTimeout = Runnable {
         if (seekTarget == null) return@Runnable
@@ -349,6 +351,7 @@ class AudioEngine internal constructor(
         nextEntryId = null
         deferredNext = null
         awaitingDeferred = false
+        queuedSkip.reset()
         seekTarget = null
         handler.removeCallbacks(seekTimeout)
         openInMpv(lib, track, startSeconds, paused)
@@ -471,13 +474,14 @@ class AudioEngine internal constructor(
         if (property == "time-pos") {
             handler.post {
                 debugPositions?.invoke(value)
-                core.onPosition(value)
+                if (!queuedSkip.active) core.onPosition(value)
             }
         }
     }
 
     override fun event(eventId: Int) {
         handler.post {
+            if (queuedSkip.active) return@post
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> onStartFile()
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
@@ -493,6 +497,7 @@ class AudioEngine internal constructor(
 
     override fun eventEndFile(reason: Int, error: Int) {
         handler.post {
+            if (queuedSkip.endsHere()) return@post
             when (reason) {
                 MPVLib.MPV_END_FILE_REASON_EOF -> onEof()
                 MPVLib.MPV_END_FILE_REASON_ERROR -> core.onEndFile(false, errorMessage(error))
@@ -510,7 +515,12 @@ class AudioEngine internal constructor(
 
     private fun onEof() {
         val deferred = deferredNext
+        val nextQueued = nextEntryId != null
+        // Loading already, this end is the one of a file a load replaced: the core drops it.
+        val wasLoading = core.state == AudioState.LOADING
         core.onEndFile(true)
+        // Cut: the core opened the same file again.
+        if (!wasLoading && core.state == AudioState.LOADING) queuedSkip.fileCut(nextQueued)
         // The queued next track is now the one opening: a setNext from here on queues the one after it.
         if (core.advancingTrackId != null) nextEntryId = null
         if (deferred == null || core.advancingTrackId != deferred.id) return

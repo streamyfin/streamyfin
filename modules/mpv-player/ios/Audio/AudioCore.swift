@@ -69,6 +69,14 @@ protocol AudioPlayerPort: AnyObject {
 final class AudioCore {
 	static let nextDidNotStart = "the next track did not start"
 
+	// mpv ends a file the network cut as if it were over. An end further than this from the duration is a cut.
+	private static let endMarginSeconds = 5.0
+
+	// A cut file opens again this long before its cut, so an end at the same place comes after some sound: that
+	// one is the file's own, its announced duration was wrong.
+	private static let cutRewindSeconds = 1.0
+	private static let sameCutSeconds = 1.0
+
 	// Not owned: the port is the engine, which owns the core and outlives every call it makes into it.
 	private unowned let port: AudioPlayerPort
 	private let emit: (AudioEvent) -> Void
@@ -88,6 +96,9 @@ final class AudioCore {
 	// when its file starts. A next track set meanwhile comes after it.
 	private var advancingTo: AudioTrack?
 	private var advancing: Bool { advancingTo != nil }
+
+	// Where the track was last cut, and opened again.
+	private var cutAt: Double?
 
 	// A seek in flight until the player says it is done, and one asked before the file loaded.
 	private var seeking = false
@@ -151,6 +162,7 @@ final class AudioCore {
 		}
 		self.track = track
 		next = nil
+		cutAt = nil
 		resumeAfterInterruption = false
 		baseVolume = Self.clampVolume(track.volume)
 		sendVolume()
@@ -356,6 +368,12 @@ final class AudioCore {
 			if let message { fail(message) }
 			return
 		}
+		if wasCut {
+			cutAt = positionSeconds
+			open(max(0, positionSeconds - Self.cutRewindSeconds), play: playWhenReady)
+			publishState(.app)
+			return
+		}
 		if let next {
 			advancingTo = next
 			self.next = nil
@@ -412,6 +430,12 @@ final class AudioCore {
 		if let next { port.setNext(track: next) }
 	}
 
+	/// An end far from the duration, and not where the file already ended once.
+	private var wasCut: Bool {
+		guard durationSeconds - positionSeconds > Self.endMarginSeconds else { return false }
+		return cutAt.map { abs(positionSeconds - $0) > Self.sameCutSeconds } ?? true
+	}
+
 	private func clearFile() {
 		started = false
 		loaded = false
@@ -427,6 +451,7 @@ final class AudioCore {
 		guard let from = track, let to = advancingTo else { return }
 		let fromPosition = positionSeconds
 		advancingTo = nil
+		cutAt = nil
 		track = to
 		started = false
 		loaded = false
