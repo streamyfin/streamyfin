@@ -49,10 +49,10 @@ import kotlinx.coroutines.delay
 
 /**
  * The panel where the local touch player draws it: centered, clear of the bars. The remote screen draws its compact
- * card over the artwork instead (RemotePlayerScreen).
+ * card over the artwork instead (RemotePlayerScreen), and here when the artwork is too small (TechnicalInfoPlace).
  */
 @Composable
-fun TechnicalInfoLayer(viewModel: PlayerViewModel) {
+fun TechnicalInfoLayer(viewModel: PlayerViewModel, compact: Boolean = false, reportsShown: Boolean = true) {
     if (!viewModel.showTechnicalInfo || !viewModel.capabilities.technicalInfo) return
     Box(
         modifier = Modifier
@@ -68,6 +68,8 @@ fun TechnicalInfoLayer(viewModel: PlayerViewModel) {
             viewModel = viewModel,
             onDismiss = { viewModel.showTechnicalInfo = false },
             modifier = Modifier.pointerInput(Unit) {},
+            compact = compact,
+            reportsShown = reportsShown,
         )
     }
 }

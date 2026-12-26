@@ -11,7 +11,6 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -29,6 +28,7 @@ import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useOrientation } from "@/hooks/useOrientation";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import {
@@ -54,7 +54,7 @@ export default function WatchlistDetailScreen() {
   const insets = useSafeAreaInsets();
   const { watchlistId } = useLocalSearchParams<{ watchlistId: string }>();
   const user = useAtomValue(userAtom);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const { orientation } = useOrientation();
 
   const watchlistIdNum = watchlistId
