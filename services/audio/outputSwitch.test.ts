@@ -6,6 +6,7 @@ import {
   castDoubleDevice,
   castDoubleTarget,
   createCastDoubleState,
+  emitCastEvent,
   emitRemoteTarget,
 } from "@/test-utils/cast";
 import {
@@ -442,11 +443,10 @@ describe("a Change the next TV never takes", () => {
     return context;
   };
   let stopWatching = () => {};
+  const connect = jest.fn(async () => true);
   beforeEach(() => {
-    stopWatching = watchSwitchBack({
-      tell: () => {},
-      connect: async () => true,
-    });
+    connect.mockClear();
+    stopWatching = watchSwitchBack({ tell: () => {}, connect });
   });
   afterEach(() => stopWatching());
 
@@ -459,6 +459,48 @@ describe("a Change the next TV never takes", () => {
     expect(startsOf(cast)).toEqual([
       expect.objectContaining({ startSeconds: 31, play: true }),
     ]);
+  });
+
+  // The next TV connected, then went before it played (its plug pulled).
+  const lostNextTv = async (played: boolean) => {
+    const { cast } = await playingOnTv(30);
+    const lose = (positionSeconds: number) =>
+      cast.emit({ type: "lost", key: "k0", positionSeconds, playing: true });
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+    lose(31);
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+    await flush();
+    if (played) {
+      emitCastEvent(mockCast, "onMediaStatusChanged", {
+        status: {
+          playerState: "playing",
+          mediaInfo: { customData: { itemId: "a", playSessionId: "ps-2" } },
+        } as never,
+      });
+    }
+    cast.calls.length = 0;
+    emitRemoteTarget(mockCast, failed);
+    lose(31);
+    await flush();
+    return cast;
+  };
+
+  test("lost while it loads the music, it gives it back to the TV left", async () => {
+    const cast = await lostNextTv(false);
+    expect(connect).toHaveBeenCalledTimes(1);
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    await flush();
+    expect(startsOf(cast)).toEqual([
+      expect.objectContaining({ startSeconds: 31, play: true }),
+    ]);
+  });
+
+  test("lost once it played, it is a TV lost: nothing goes back", async () => {
+    await lostNextTv(true);
+    expect(connect).not.toHaveBeenCalled();
   });
 
   test("waits for a play once the way back failed too", async () => {
