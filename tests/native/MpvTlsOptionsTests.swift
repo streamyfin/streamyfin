@@ -159,6 +159,8 @@ enum MpvTlsOptionsTests {
         print("MpvTlsOptionsTests passed")
         try testTrustAnchors()
         for refreshing in [false, true] { testRefusalDuringProbe(refreshing: refreshing) }
+        testRefusalAfterAnotherAnswer()
+        try testRefreshesCrossing()
         testRefreshLeavesThePlayersQueueFree()
         print("MpvTrustAnchors tests passed")
     }
@@ -340,6 +342,56 @@ enum MpvTlsOptionsTests {
         expect(cache.caFile(for: otherURL).path != nil, true, "another server is trusted")
         expect(cache.refreshIfChanged(for: otherURL, previousAnchors: []) != nil, true, "and stays so when this one is refused")
         expect(probes, [otherURL, otherURL, videoURL], "without being asked again")
+    }
+
+    /// iOS refuses the server in a first load's handshake, after another check of it was answered and cached.
+    static func testRefusalAfterAnotherAnswer() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mpv-trust-late-refusal-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let videoURL = URL(string: "https://media.example/stream")!
+        var probes = 0
+        weak var liveCache: MpvTrustAnchors?
+        let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { _ in
+            probes += 1
+            if probes == 1 {
+                expect(liveCache!.refreshIfChanged(for: videoURL, previousAnchors: []) != nil, true,
+                       "the other check is answered meanwhile")
+                return []
+            }
+            return probes == 2 ? [Data([1]), Data([2])] : []
+        }, log: { _, _ in })
+        liveCache = cache
+
+        expect(cache.caFile(for: videoURL).path, nil, "a refused load does not open with the CAs cached meanwhile")
+        expect(probes, 2, "a refusal is final: the server is not asked again for this load")
+        expect(cache.caFile(for: videoURL).path, nil, "nor does the next load")
+        expect(probes, 3, "which asks the server itself")
+    }
+
+    /// Two refreshes of one server cross while its certificate changes: the first to ask is the last to be answered.
+    static func testRefreshesCrossing() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mpv-trust-crossing-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let videoURL = URL(string: "https://media.example/stream")!
+        let leaf = Data([1]), oldCA = Data([2]), newCA = Data([3])
+        var probes = 0
+        weak var liveCache: MpvTrustAnchors?
+        let cache = MpvTrustAnchors(cacheDirectory: directory, probe: { _ in
+            probes += 1
+            guard probes == 1 else { return [leaf, newCA] }
+            expect(liveCache!.refreshIfChanged(for: videoURL, previousAnchors: [oldCA]) != nil, true,
+                   "the second refresh gets the new CA")
+            return [leaf, oldCA]
+        }, log: { _, _ in })
+        liveCache = cache
+
+        let path = cache.refreshIfChanged(for: videoURL, previousAnchors: [oldCA])?.path
+        try expectPEM(path, [newCA], "the older answer does not replace the newer one")
+        expect(probes, 3, "the server is asked once more instead")
+        try expectPEM(cache.caFile(for: videoURL).path, [newCA], "the next load keeps the newer CA")
+        expect(probes, 3, "without asking again")
     }
 
     /// A server that does not answer takes ten seconds to give up on. A player's queue carries its pause, its stop and

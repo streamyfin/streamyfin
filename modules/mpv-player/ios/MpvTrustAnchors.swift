@@ -33,8 +33,9 @@ final class MpvTrustAnchors {
     private let lock = NSLock()
     private var anchorsByKey: [String: [Data]] = [:]
     private var globalRevision: UInt64 = 0
-    /// How many times iOS refused each server, so that an older handshake cannot bring its CAs back.
-    private var refusalsByKey: [String: UInt64] = [:]
+    /// How many times an answer changed what is known of each server, a refusal included, so that an older
+    /// handshake cannot bring back CAs iOS has refused or replaced since.
+    private var revisionsByKey: [String: UInt64] = [:]
 
     init(
         cacheDirectory: URL? = nil,
@@ -61,31 +62,36 @@ final class MpvTrustAnchors {
         // If trust changes during a handshake, discard its result and try once more.
         for _ in 0..<2 {
             // What is cached is read and used under one lock: a refusal cannot come in between.
-            let (cached, startGlobal, startRefusals) = lock.withLock {
+            let (cached, startGlobal, startRevision) = lock.withLock {
                 (askingAgain ? nil : anchorsByKey[key].map {
                     resolveFile(for: key, anchors: $0, fromCache: true, started: started)
-                }, globalRevision, refusalsByKey[key, default: 0])
+                }, globalRevision, revisionsByKey[key, default: 0])
             }
             if let cached { return cached }
             let anchors = self.probe(url).map(MpvTlsOptions.anchors(ofChain:))
             let resolution: MpvTlsOptions.CaFileResolution? = lock.withLock {
                 guard globalRevision == startGlobal else { return nil }
 
-                if !askingAgain, let current = anchorsByKey[key] {
+                // It answered, and iOS refuses its certificate: what iOS trusted before no longer stands, not even
+                // what another check cached during this handshake.
+                if let anchors, anchors.isEmpty {
+                    anchorsByKey.removeValue(forKey: key)
+                    revisionsByKey[key, default: 0] &+= 1
+                }
+                let current = anchorsByKey[key]
+                if !askingAgain, let current {
                     return resolveFile(for: key, anchors: current, fromCache: true, started: started)
                 }
                 guard let anchors, !anchors.isEmpty else {
-                    // It answered, and iOS refuses its certificate: what iOS trusted before no longer stands.
-                    if anchors != nil {
-                        anchorsByKey.removeValue(forKey: key)
-                        refusalsByKey[key, default: 0] &+= 1
-                    }
-                    log(anchorsByKey[key] != nil
+                    log(current != nil
                         ? "The stream's server did not answer: keeping the CAs it had"
                         : "iOS does not trust the stream's server, or could not reach it: mpv will not open it", "Warn")
                     return .unavailable
                 }
-                guard refusalsByKey[key, default: 0] == startRefusals else { return nil }
+                if anchors != current {
+                    guard revisionsByKey[key, default: 0] == startRevision else { return nil }
+                    revisionsByKey[key, default: 0] &+= 1
+                }
                 return resolveFile(for: key, anchors: anchors, fromCache: false, started: started)
             }
             if let resolution { return resolution }
