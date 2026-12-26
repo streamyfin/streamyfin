@@ -5,7 +5,7 @@ import {
 } from "@/utils/secureCredentials";
 import { getServerUrlCandidates } from "@/utils/serverUrl/candidates";
 import { store } from "@/utils/store";
-import { isOriginAccepted } from "./acceptedOrigins";
+import { isOriginAccepted, recordOrigin } from "./acceptedOrigins";
 import {
   getIntegrationHeaderConfig,
   resolveIntegrationHeaders,
@@ -13,8 +13,11 @@ import {
 import { normalizeCustomHeaders } from "./normalize";
 import { hasHeaders } from "./optionalHeaders";
 import { originOf } from "./origins";
-import { customHeadersVersionAtom } from "./secureValues";
-import type { IntegrationKey } from "./types";
+import {
+  bumpCustomHeadersVersion,
+  customHeadersVersionAtom,
+} from "./secureValues";
+import type { HeaderSource, IntegrationKey } from "./types";
 import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
 
 /**
@@ -24,8 +27,13 @@ import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
  * exactly what `customHeadersVersionAtom` counts.
  */
 const serverHeaderCache = new Map<string, Record<string, string>>();
-const integrationHeaderCache = new Map<string, Record<string, string>>();
-const acceptedCache = new Map<string, boolean>();
+interface ConfiguredHeaders {
+  readonly source: HeaderSource;
+  readonly headers: Record<string, string>;
+  /** Whether they may go to an address, by the address. */
+  readonly accepted: Map<string, boolean>;
+}
+const integrationHeaderCache = new Map<string, ConfiguredHeaders>();
 let cachedServerAddresses: string[] | null = null;
 let cachedVersion: number | null = null;
 
@@ -34,7 +42,6 @@ function withFreshCaches<T>(read: () => T): T {
   if (version !== cachedVersion) {
     serverHeaderCache.clear();
     integrationHeaderCache.clear();
-    acceptedCache.clear();
     cachedServerAddresses = null;
     cachedVersion = version;
   }
@@ -66,7 +73,7 @@ const NO_HEADERS: Record<string, string> = {};
  */
 function getConfiguredHeaders(
   integrationKey: IntegrationKey,
-): Record<string, string> {
+): ConfiguredHeaders {
   return withFreshCaches(() => {
     // Keyed on the connected server too: a "use the Jellyfin headers"
     // integration resolves against it, and switching servers doesn't touch the
@@ -76,12 +83,16 @@ function getConfiguredHeaders(
     const cached = integrationHeaderCache.get(cacheKey);
     if (cached) return cached;
 
-    const headers = resolveIntegrationHeaders(
-      getIntegrationHeaderConfig(integrationKey),
-      () => getJellyfinHeaders(serverUrl),
-    );
-    integrationHeaderCache.set(cacheKey, headers);
-    return headers;
+    const config = getIntegrationHeaderConfig(integrationKey);
+    const configured: ConfiguredHeaders = {
+      source: config.source,
+      headers: resolveIntegrationHeaders(config, () =>
+        getJellyfinHeaders(serverUrl),
+      ),
+      accepted: new Map(),
+    };
+    integrationHeaderCache.set(cacheKey, configured);
+    return configured;
   });
 }
 
@@ -94,17 +105,23 @@ export function getIntegrationHeaders(
   integrationKey: IntegrationKey,
   url: string,
 ): Record<string, string> {
-  const headers = getConfiguredHeaders(integrationKey);
+  const { source, headers, accepted } = getConfiguredHeaders(integrationKey);
   if (!hasHeaders(headers)) return headers;
 
   // Asked for every image Seerr serves, always with the same address.
-  const cacheKey = `${integrationKey}\u0000${url}`;
-  let accepted = acceptedCache.get(cacheKey);
-  if (accepted === undefined) {
-    accepted = isOriginAccepted(integrationKey, originOf(url));
-    acceptedCache.set(cacheKey, accepted);
+  let mayGo = accepted.get(url);
+  if (mayGo === undefined) {
+    mayGo = isOriginAccepted(integrationKey, source, originOf(url));
+    accepted.set(url, mayGo);
   }
-  return accepted ? headers : NO_HEADERS;
+  return mayGo ? headers : NO_HEADERS;
+}
+
+/** The user agreed to send this integration's headers to this address too. */
+export function acceptOrigin(integrationKey: IntegrationKey, url: string) {
+  const { source } = getConfiguredHeaders(integrationKey);
+  recordOrigin(integrationKey, source, originOf(url), { alone: false });
+  bumpCustomHeadersVersion();
 }
 
 /** The origin of the address in force, when the headers do not go there. */
@@ -113,10 +130,9 @@ export function heldBackOrigin(
   address: string | null | undefined,
 ): string | null {
   const origin = originOf(address);
+  const { source, headers } = getConfiguredHeaders(integrationKey);
   const heldBack =
-    origin !== null &&
-    hasHeaders(getConfiguredHeaders(integrationKey)) &&
-    !isOriginAccepted(integrationKey, origin);
+    hasHeaders(headers) && !isOriginAccepted(integrationKey, source, origin);
   return heldBack ? origin : null;
 }
 

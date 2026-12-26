@@ -1,43 +1,41 @@
 import { storage } from "@/utils/mmkv";
-import { acceptedOriginsKey, originOf } from "./origins";
-import { bumpCustomHeadersVersion } from "./secureValues";
-import type { IntegrationKey } from "./types";
+import { acceptedOriginsKey, agreement, originOf } from "./origins";
+import type { HeaderSource, IntegrationKey } from "./types";
 
-const readOrigins = (integration: IntegrationKey): string[] => {
+const readAgreements = (integration: IntegrationKey): string[] => {
   try {
-    const origins = JSON.parse(
+    const agreements = JSON.parse(
       storage.getString(acceptedOriginsKey(integration)) ?? "[]",
     );
-    return Array.isArray(origins) ? origins : [];
+    return Array.isArray(agreements) ? agreements : [];
   } catch {
     return [];
   }
 };
 
-const writeOrigins = (
-  integration: IntegrationKey,
-  origins: readonly (string | null)[],
-) =>
-  storage.set(
-    acceptedOriginsKey(integration),
-    JSON.stringify(origins.filter(Boolean)),
+const agreementFor = (source: HeaderSource, origin: string) =>
+  agreement(
+    origin,
+    source === "jellyfin" ? originOf(storage.getString("serverUrl")) : null,
   );
 
+/** Whether the user agreed to send the headers of this source to this origin. */
 export const isOriginAccepted = (
   integration: IntegrationKey,
+  source: HeaderSource,
   origin: string | null,
-): boolean => origin !== null && readOrigins(integration).includes(origin);
+): boolean =>
+  origin !== null &&
+  readAgreements(integration).includes(agreementFor(source, origin));
 
-/** The user agreed to send this integration's headers to this address too. */
-export const acceptOrigin = (integration: IntegrationKey, url: string) => {
-  const origin = originOf(url);
-  if (isOriginAccepted(integration, origin)) return;
-  writeOrigins(integration, [...readOrigins(integration), origin]);
-  bumpCustomHeadersVersion();
-};
-
-/** New headers were set over this address: no other one was agreed to. */
-export const acceptOnlyOrigin = (
+/** Agrees to this origin, on top of the others or in their place. */
+export const recordOrigin = (
   integration: IntegrationKey,
-  url: string | null | undefined,
-) => writeOrigins(integration, [originOf(url)]);
+  source: HeaderSource,
+  origin: string | null,
+  { alone }: { readonly alone: boolean },
+) => {
+  const agreements = new Set(alone ? [] : readAgreements(integration));
+  if (origin) agreements.add(agreementFor(source, origin));
+  storage.set(acceptedOriginsKey(integration), JSON.stringify([...agreements]));
+};

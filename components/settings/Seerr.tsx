@@ -210,10 +210,8 @@ export const SeerrSettings = () => {
 
   const signIn = () => {
     const proceed = () => loginToSeerrMutation.mutate();
-    // Only an address the sign-in still has to try: one settled already, or
-    // pinned, is sent the headers it may have, without a question.
-    const settled = urlLocked || resolvedUrl === seerrServerUrl;
-    if (settled) proceed();
+    // An address the plugin pins is not one the user typed.
+    if (urlLocked) proceed();
     else askBeforeTrial({ typed: seerrServerUrl, proceed });
   };
 

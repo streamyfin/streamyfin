@@ -138,6 +138,39 @@ describe("the Seerr address typed while Seerr has custom headers", () => {
     ]);
   });
 
+  // Set after the address was found, they agree to none: Seerr has no address
+  // in force before the first sign-in.
+  test("is asked about at the sign-in when the headers came after it", async () => {
+    const headers = (value: string) =>
+      updateIntegrationHeaderConfig(
+        "seerr",
+        {
+          source: value ? "custom" : "none",
+          customHeaders: [{ key: "X-Gate", value, enabled: true }],
+        },
+        undefined,
+      );
+    headers("");
+    await renderForm();
+    await typeAddress(SEERR);
+    expect(alert).not.toHaveBeenCalled();
+
+    headers("s3cret");
+    await fireEvent.press(screen.getByText(LOGIN));
+    await answer("custom_headers.send");
+    await waitFor(() => expect(SeerrApi).toHaveBeenCalled());
+    expect(jest.mocked(SeerrApi).mock.calls[0][1]).toEqual(HEADERS);
+  });
+
+  // Android closes the question on screen when another alert is raised.
+  test("is asked about again when the question went without an answer", async () => {
+    await renderForm();
+    await typeAddress(SEERR);
+    await act(async () => alert.mock.calls[0][3]?.onDismiss?.());
+    await fireEvent.press(screen.getByText(LOGIN));
+    expect(alert).toHaveBeenCalledTimes(2);
+  });
+
   test("is sent nothing on a yes given once another account is in", async () => {
     await renderForm();
     await typeAddress(SEERR);

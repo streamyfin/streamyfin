@@ -35,6 +35,10 @@ jest.mock("@/hooks/useSeerr", () => ({
 jest.mock("@/utils/customHeaders", () => ({
   getIntegrationHeaders: () => ({}),
 }));
+const mockHeldBackAtom = atom<string | null>(null);
+jest.mock("@/hooks/useHeldBackHeaders", () => ({
+  useHeldBackOrigin: () => require("jotai").useAtomValue(mockHeldBackAtom),
+}));
 jest.mock("@/utils/seerrPassword", () => ({
   deleteSeerrPassword: jest.fn(async () => {}),
   getSeerrPassword: (...args: unknown[]) => mockGetSeerrPassword(...args),
@@ -226,6 +230,19 @@ describe("signing in to Seerr at launch", () => {
     await switchTo("user");
 
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
+  test("tries once more when the headers held back from Seerr go at last", async () => {
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    store.set(mockHeldBackAtom, "https://seerr.test");
+    await renderAutoLogin();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+    await act(async () => store.set(mockHeldBackAtom, "https://seerr.test"));
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
   });
 
   // A sign-out or an account switch clears the Seerr data, and a sign-in still

@@ -34,7 +34,8 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
-  tabSettingsAtom: jest.requireActual("jotai").atom({}),
+  effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,

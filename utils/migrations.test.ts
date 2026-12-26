@@ -289,6 +289,8 @@ describe("the addresses of Streamystats and Marlin", () => {
     expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
       skipIntro: "auto",
     });
+    // What the plugin gives is held back from the accounts of another server.
+    expect(data.get("STREAMYFIN_PLUGIN_SETTINGS_SERVER")).toBe("home");
   });
 
   // Nobody can say whose they are: kept for whoever signs in next, that
@@ -348,6 +350,41 @@ describe("the addresses of Streamystats and Marlin", () => {
     ]);
     expect(read("custom_headers_origins_seerr")).toEqual([
       "https://seerr.example",
+    ]);
+  });
+
+  test.each([
+    [
+      "the user's",
+      { settings: { jellyseerrServerUrl: "https://seerr.example" } },
+    ],
+    [
+      "the plugin's",
+      {
+        STREAMYFIN_PLUGIN_SETTINGS: {
+          seerr: {
+            serverUrl: { locked: true, value: "https://seerr.example" },
+          },
+        },
+      },
+    ],
+  ])("are found under Seerr's earlier names, %s", (_, stored) => {
+    for (const [key, value] of Object.entries(stored)) {
+      data.set(key, JSON.stringify(value));
+    }
+    runStorageMigrations(store);
+    expect(read("custom_headers_origins_seerr")).toContain(
+      "https://seerr.example",
+    );
+  });
+
+  // "Use the Jellyfin headers" agrees to those of that server, and no other's.
+  test("are agreed to for the Jellyfin server connected too", () => {
+    data.set("serverUrl", "https://jellyfin.example/base");
+    runStorageMigrations(store);
+    expect(read("custom_headers_origins_streamystats")).toEqual([
+      STATS,
+      `https://jellyfin.example ${STATS}`,
     ]);
   });
 

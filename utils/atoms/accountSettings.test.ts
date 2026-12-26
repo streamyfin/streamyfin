@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { useWatchlistsShown } from "@/hooks/useWatchlistsShown";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { storage } from "@/utils/mmkv";
@@ -11,7 +12,6 @@ import {
   recordDefaultsReset,
   type Settings,
   settingsAtom,
-  tabSettingsAtom,
   useSettings,
 } from "./settings";
 
@@ -45,16 +45,16 @@ const restart = async () => {
   await renderHook(() => useSettings());
 };
 const pluginGives = (locked: boolean, value: string) =>
-  act(async () =>
+  act(async () => {
     store.set(pluginSettingsAtom, {
       streamyStatsServerUrl: { locked, value },
-    } as never),
-  );
-const refreshWith = async (value: string) => {
+    } as never);
+    store.set(pluginSettingsServerAtom, ALICE.ServerId);
+  });
+const refreshWith = async (value: string | undefined) => {
   store.set(apiAtom, {
-    getStreamyfinPluginSettings: async () => ({
-      streamyStatsServerUrl: { locked: false, value },
-    }),
+    getStreamyfinPluginSettings: async () =>
+      value ? { streamyStatsServerUrl: { locked: false, value } } : undefined,
   } as never);
   const { result } = await renderHook(() => useSettings());
   await act(async () => {
@@ -203,15 +203,13 @@ describe("the address given by the server of the previous account", () => {
   const CARL = { ServerId: "work", Id: "carl" };
   const WORK_STATS = "https://stats.work.example";
 
-  test("waits for the answer of the next account's, its tab left in place", async () => {
+  test("waits for the answer of the next account's, held back until then", async () => {
     await refreshWith(PLUGIN_STATS);
     await signIn(CARL);
     expect(inForce().streamyStatsServerUrl).toBe("");
-    expect(store.get(tabSettingsAtom).streamyStatsServerUrl).toBe(PLUGIN_STATS);
 
     await refreshWith(WORK_STATS);
     expect(inForce().streamyStatsServerUrl).toBe(WORK_STATS);
-    expect(store.get(tabSettingsAtom).streamyStatsServerUrl).toBe(WORK_STATS);
   });
 
   test("even when both servers give the same settings", async () => {
@@ -236,9 +234,40 @@ describe("the address given by the server of the previous account", () => {
     expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
   });
 
-  // Settings an earlier build stored do not say where they come from.
-  test("applies when nothing says which server gave it", async () => {
+  // Migration 6 says it for the settings an earlier build stored with a session.
+  test("waits when nothing says which server gave it", async () => {
     await pluginGives(true, PLUGIN_STATS);
-    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
+    await act(async () => store.set(pluginSettingsServerAtom, undefined));
+    expect(inForce().streamyStatsServerUrl).toBe("");
+  });
+
+  // The Watchlists tab going and coming back takes the app down on Apple TV.
+  test.each([
+    ["the plugin gave it", async () => refreshWith(PLUGIN_STATS)],
+    [
+      "the previous account typed it",
+      async () => {
+        await refreshWith(undefined);
+        await update({ streamyStatsServerUrl: STATS });
+      },
+    ],
+  ])("keeps its tab in place until that answer when %s", async (_, give) => {
+    await give();
+    const seen: boolean[] = [];
+    const { result } = await renderHook(() => {
+      const shown = useWatchlistsShown();
+      seen.push(shown);
+      return shown;
+    });
+    await signIn(CARL);
+    expect(result.current).toBe(true);
+    await refreshWith(WORK_STATS);
+    expect(result.current).toBe(true);
+    expect(seen).not.toContain(false);
+
+    await signIn(ALICE);
+    await update({ streamyStatsServerUrl: "" });
+    await refreshWith(undefined);
+    expect(result.current).toBe(false);
   });
 });

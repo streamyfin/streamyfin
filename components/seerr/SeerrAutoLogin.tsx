@@ -1,5 +1,6 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useRef } from "react";
+import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
@@ -41,6 +42,8 @@ export const SeerrAutoLogin: React.FC = () => {
   const attempt = useRef<{
     userId: string;
     state: "running" | "spent" | "cut";
+    /** Its headers were held back from the address. */
+    withoutHeaders: boolean;
   } | null>(null);
 
   const serverUrl = settings?.seerrServerUrl;
@@ -56,6 +59,7 @@ export const SeerrAutoLogin: React.FC = () => {
   const apiKey = settings?.seerrApiKey;
   const username = user?.Name;
   const userId = user?.Id;
+  const heldBack = useHeldBackOrigin("seerr");
   // A password sign-in in progress signs this user in to Seerr itself.
   const signingIn = useAtomValue(seerrSignInsAtLoginAtom);
 
@@ -63,7 +67,12 @@ export const SeerrAutoLogin: React.FC = () => {
     const last = attempt.current;
     // Seen here as well as when it ends: its account can be back before that.
     if (last?.state === "running" && last.userId !== userId) last.state = "cut";
-    if (last && (last.state !== "cut" || last.userId !== userId)) return;
+    // Refused without its headers, for all this knows: once they go, it is
+    // worth another try.
+    const headersGoNow =
+      last?.state === "spent" && last.withoutHeaders && !heldBack;
+    if (last && last.userId !== userId) return;
+    if (last && last.state !== "cut" && !headersGoNow) return;
     if (!settingsLoaded) return;
     // Plugin-provided URL only — see the note above.
     if (!enabled || apiKey || !onPluginSeerr) return;
@@ -85,6 +94,7 @@ export const SeerrAutoLogin: React.FC = () => {
     const current: NonNullable<typeof attempt.current> = {
       userId,
       state: "running",
+      withoutHeaders: heldBack !== null,
     };
     attempt.current = current;
     const stillCurrent = () => store.get(userAtom)?.Id === userId;
@@ -167,6 +177,7 @@ export const SeerrAutoLogin: React.FC = () => {
     seerrUser,
     setSeerrUser,
     signingIn,
+    heldBack,
   ]);
 
   return null;

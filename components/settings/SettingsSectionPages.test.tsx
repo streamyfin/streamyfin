@@ -141,7 +141,12 @@ jest.mock("@/components/settings/LocalNetworkSettings", () => ({
 }));
 
 stubReactNative({ OS: "ios", isTV: false });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const {
+  defaultValues,
+  pluginSettingsAtom,
+  pluginSettingsServerAtom,
+  settingsAtom,
+} =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { apiAtom, userAtom } =
   require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
@@ -188,6 +193,11 @@ beforeEach(() => {
   jest.clearAllMocks();
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
+  // What a test locks comes from the server of the account signed in.
+  store.set(
+    pluginSettingsServerAtom,
+    store.get(userAtom)?.ServerId ?? undefined,
+  );
   api().reset();
   api()
     .onGet(/\/UserViews/)
@@ -793,18 +803,21 @@ describe("the integrations page", () => {
       expect(store.get(settingsAtom)?.searchEngine).toBe(engine);
     });
 
+    // The pick is the device's: another account can have its own address.
     it.each([
-      [engine, "goes back to Jellyfin", "Jellyfin"],
+      [engine, "is answered by Jellyfin", "Jellyfin"],
       [other, "stays", other],
     ])(
-      "with the address emptied, %s %s",
-      async (chosen, _outcome, expected) => {
+      "with the address emptied, %s %s, and the pick is kept",
+      async (chosen, _outcome, answers) => {
         storeSettings({ searchEngine: chosen, ...BOTH });
         await renderPage("integrations");
 
         await typeInto(url, "");
 
-        expect(stored()).toMatchObject({ [url]: "", searchEngine: expected });
+        expect(stored()[url]).toBe("");
+        expect(store.get(settingsAtom)?.searchEngine).toBe(chosen);
+        expect(engineShown()).toEqual([answers]);
       },
     );
 
@@ -1034,10 +1047,51 @@ describe("the integrations page", () => {
       }));
     });
 
+    it("lets an address agreed to before land under a no for the next", async () => {
+      const answers = new Map<string, () => void>();
+      mockProbe.mockImplementation(
+        (url) =>
+          new Promise((resolve) =>
+            answers.set(url, () => resolve({ status: "ok" })),
+          ),
+      );
+      await renderPage("integrations");
+      await typeInto(KEY, STATS);
+      await press(TEXTS.send);
+      await typeInto(KEY, "https://later.example.com");
+      await act(async () => answers.get(STATS)?.());
+      expect(stored()[KEY]).toBe(STATS);
+
+      // And a yes given after it landed still counts.
+      await press(TEXTS.send);
+      await act(async () => answers.get("https://later.example.com")?.());
+      expect(stored()[KEY]).toBe("https://later.example.com");
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
     // An address nobody typed here: another account's, or the plugin's.
     it("says which address they are held back from, and sends them once asked to", async () => {
       storeSettings({ [KEY]: `${STATS}/base` });
-      await renderPage("integrations");
+      // The home rows, mounted under the settings, had been refused.
+      const Rows = () => {
+        const { data } = useQuery({
+          queryKey: ["streamystats", "rows"],
+          queryFn: async () =>
+            Object.keys(getIntegrationHeaders("streamystats", STATS)).length,
+        });
+        return <Text>{`rows with ${data}`}</Text>;
+      };
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <Rows />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      await screen.findByText("rows with 0");
       const address = { address: STATS };
       expect(
         screen.getByText(i18n.t("custom_headers.held_back", address)),
@@ -1048,6 +1102,7 @@ describe("the integrations page", () => {
       await fireEvent.press(screen.getByText(send));
       expect(getIntegrationHeaders("streamystats", STATS)).toEqual(HEADERS);
       expect(screen.queryByText(send)).toBeNull();
+      await screen.findByText("rows with 1");
     });
 
     it.each([

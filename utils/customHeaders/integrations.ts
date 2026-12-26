@@ -1,8 +1,9 @@
 import { LEGACY_SEERR_HEADERS_NAME } from "@/constants/Seerr";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { acceptOnlyOrigin } from "./acceptedOrigins";
+import { recordOrigin } from "./acceptedOrigins";
 import { normalizeCustomHeaders } from "./normalize";
+import { originOf } from "./origins";
 import {
   bumpCustomHeadersVersion,
   deleteSecureCustomHeaderValues,
@@ -103,7 +104,9 @@ export function updateIntegrationHeaderConfig(
     configStorageKey(integrationKey),
     JSON.stringify({ source: config.source, customHeaders }),
   );
-  acceptOnlyOrigin(integrationKey, address);
+  recordOrigin(integrationKey, config.source, originOf(address), {
+    alone: true,
+  });
   bumpCustomHeadersVersion();
 }
 

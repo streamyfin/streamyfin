@@ -8,9 +8,15 @@ import {
 } from "@/constants/Seerr";
 import { accountKeyFor } from "@/utils/accountKey";
 import { SETTINGS_BY_ACCOUNT_KEY, splitByOwner } from "@/utils/accountSettings";
+import type { PluginLockableSettings } from "@/utils/atoms/settings";
+import {
+  readIntegrationBlocks,
+  renameLegacySeerrSettings,
+} from "@/utils/atoms/settingsOverrides";
 import { AUTO_BITRATE } from "@/utils/bitrate";
 import {
   acceptedOriginsKey,
+  agreement,
   INTEGRATION_ADDRESS_KEYS,
   originOf,
 } from "@/utils/customHeaders/origins";
@@ -22,6 +28,7 @@ import { storage } from "@/utils/mmkv";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
   PLUGIN_SETTINGS_KEY,
+  PLUGIN_SETTINGS_SERVER_KEY,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
 
@@ -88,12 +95,18 @@ const readStoredObject = (
  */
 const acceptAddressesInForce = (
   store: MigrationStorage,
-  settings: Record<string, unknown>,
+  stored: Record<string, unknown>,
 ) => {
-  const plugin = (readStoredObject(store, PLUGIN_SETTINGS_KEY) ?? {}) as Record<
-    string,
-    { locked?: boolean; value?: unknown } | undefined
-  >;
+  // Seerr's address can still be under its earlier names: the settings are
+  // renamed as they load, after this.
+  const settings = { ...stored };
+  renameLegacySeerrSettings(settings);
+  const plugin = (readIntegrationBlocks(
+    readStoredObject(store, PLUGIN_SETTINGS_KEY) as
+      | PluginLockableSettings
+      | undefined,
+  ) ?? {}) as Record<string, { locked?: boolean; value?: unknown } | undefined>;
+  const jellyfin = originOf(store.getString("serverUrl"));
   for (const [integration, key] of Object.entries(INTEGRATION_ADDRESS_KEYS)) {
     const given = plugin[key];
     const address = given?.locked ? given.value : settings[key] || given?.value;
@@ -101,7 +114,9 @@ const acceptAddressesInForce = (
     const accepted = acceptedOriginsKey(integration as IntegrationKey);
     // Settled by an earlier run that failed after this point.
     if (!origin || store.getString(accepted) !== undefined) continue;
-    store.set(accepted, JSON.stringify([origin]));
+    // For either source: saving the headers again settles which.
+    const agreements = new Set([origin, agreement(origin, jellyfin)]);
+    store.set(accepted, JSON.stringify([...agreements]));
   }
 };
 
@@ -177,9 +192,14 @@ const MIGRATIONS: Migration[] = [
         readStoredObject(store, PLUGIN_APPLIED_DEFAULTS_KEY) ?? {},
       );
       // A user can stay stored without a session: only one with a token is in.
-      const account = store.getString("token")
-        ? accountKeyFor(readStoredObject(store, "user"))
-        : null;
+      const user = store.getString("token")
+        ? readStoredObject(store, "user")
+        : undefined;
+      const account = accountKeyFor(user);
+      // The plugin settings stored are the ones its server gave.
+      if (typeof user?.ServerId === "string") {
+        store.set(PLUGIN_SETTINGS_SERVER_KEY, user.ServerId);
+      }
       // With nobody signed in nothing says whose they are, and the next
       // account's token would go there: they are dropped, to be typed again.
       if (account && Object.values(settings.own).some(Boolean)) {

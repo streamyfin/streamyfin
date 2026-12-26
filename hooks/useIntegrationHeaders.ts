@@ -92,16 +92,24 @@ export function useIntegrationHeaders(integration: IntegrationKey): {
       const close = () => {
         if (open.current === asked) open.current = null;
       };
-      Alert.alert(title, question, [
-        { text: t("common.cancel"), style: "cancel", onPress: close },
-        {
-          text: confirmLabel,
-          onPress: () => {
-            close();
-            accept(asked.trial);
+      Alert.alert(
+        title,
+        question,
+        [
+          { text: t("common.cancel"), style: "cancel", onPress: close },
+          {
+            text: confirmLabel,
+            onPress: () => {
+              // A later question took its place.
+              if (open.current !== asked) return;
+              close();
+              accept(asked.trial);
+            },
           },
-        },
-      ]);
+        ],
+        // Android closes it when another alert is raised.
+        { onDismiss: close },
+      );
     },
     [integration, store, t, confirmOnTV],
   );

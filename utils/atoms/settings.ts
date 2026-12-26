@@ -1168,30 +1168,15 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
   loadPluginSettings(),
 );
 
-/** The Jellyfin server whose plugin gave them. Unknown for those an earlier build stored. */
+/** The Jellyfin server whose plugin gave them. Unknown before the first answer. */
 export const pluginSettingsServerAtom = atom<string | undefined>(
   storage.getString(PLUGIN_SETTINGS_SERVER_KEY),
 );
 
-const resolveWith = (
-  stored: Partial<Settings> | null,
-  plugin: PluginLockableSettings | undefined,
-) =>
-  resolveEffectiveSettings(stored, plugin, defaultValues, normalizePluginValue);
-
-/**
- * The settings that say which tabs show: `effectiveSettingsAtom`, with the
- * addresses it holds back. No request goes to an address read from here.
- */
-export const tabSettingsAtom = atom<Settings>((get) =>
-  resolveWith(get(settingsAtom), get(pluginSettingsAtom)),
-);
-
 /** True from an account's sign-in on another server to the answer of its plugin. */
-const pluginOfAnotherServerAtom = atom((get) => {
-  const from = get(pluginSettingsServerAtom);
+export const pluginSettlingAtom = atom((get) => {
   const signedInTo = get(userAtom)?.ServerId;
-  return !!from && !!signedInTo && from !== signedInTo;
+  return !!signedInTo && get(pluginSettingsServerAtom) !== signedInTo;
 });
 
 /**
@@ -1208,9 +1193,12 @@ const pluginOfAnotherServerAtom = atom((get) => {
  */
 export const effectiveSettingsAtom = atom<Settings>((get) => {
   const plugin = get(pluginSettingsAtom);
-  return plugin && get(pluginOfAnotherServerAtom)
-    ? resolveWith(get(settingsAtom), splitByOwner(plugin).device)
-    : get(tabSettingsAtom);
+  return resolveEffectiveSettings(
+    get(settingsAtom),
+    plugin && get(pluginSettlingAtom) ? splitByOwner(plugin).device : plugin,
+    defaultValues,
+    normalizePluginValue,
+  );
 });
 
 /**
@@ -1337,6 +1325,13 @@ export const useSettings = () => {
         const current = jotaiStore.get(apiAtom);
         return !!current && current.accessToken === api.accessToken;
       };
+      // What applies now is this server's, nothing included.
+      const recordServer = () => {
+        const server = jotaiStore.get(userAtom)?.ServerId ?? undefined;
+        if (server) storage.set(PLUGIN_SETTINGS_SERVER_KEY, server);
+        else storage.remove(PLUGIN_SETTINGS_SERVER_KEY);
+        jotaiStore.set(pluginSettingsServerAtom, server);
+      };
       let newPluginSettings: PluginLockableSettings | undefined;
       try {
         newPluginSettings = await fetchPluginSettings(api);
@@ -1359,15 +1354,13 @@ export const useSettings = () => {
         // kept only until this answer.
         if (atSignIn && stillCurrent()) {
           setPluginSettings(undefined);
+          recordServer();
         }
         return undefined;
       }
       if (!stillCurrent()) {
         return undefined;
       }
-      const server = jotaiStore.get(userAtom)?.ServerId ?? undefined;
-      if (server) storage.set(PLUGIN_SETTINGS_SERVER_KEY, server);
-      else storage.remove(PLUGIN_SETTINGS_SERVER_KEY);
 
       // This runs at launch and on every return to the foreground: an answer
       // equal to what is applied would render every useSettings() consumer
@@ -1375,7 +1368,7 @@ export const useSettings = () => {
       if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
         setPluginSettings(newPluginSettings);
       }
-      jotaiStore.set(pluginSettingsServerAtom, server);
+      recordServer();
 
       // Write against the atom's value at apply time, not the hook's render
       // snapshot: this runs while the user can be changing settings (the intro

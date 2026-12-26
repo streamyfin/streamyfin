@@ -1,5 +1,6 @@
 import { atom, useAtomValue } from "jotai";
 import { useMemo } from "react";
+import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   acceptOrigin,
@@ -8,29 +9,41 @@ import {
   INTEGRATION_ADDRESS_KEYS,
   type IntegrationKey,
 } from "@/utils/customHeaders";
+import { askReadersAgain } from "@/utils/integrationReaders";
 
-/** The address an integration's headers are set for, and whether they go there. */
-export const useHeldBackHeaders = (integration: IntegrationKey) => {
-  const key = INTEGRATION_ADDRESS_KEYS[integration];
-  const address = useAtomValue(effectiveSettingsAtom)[key];
-  const heldBackAtom = useMemo(
-    () =>
-      atom((get) => {
-        get(customHeadersVersionAtom);
-        return heldBackOrigin(integration, get(effectiveSettingsAtom)[key]);
-      }),
-    [integration, key],
+/**
+ * The origin of an integration's address in force when its headers do not go
+ * there: the address came from the plugin or with another account, and nobody
+ * agreed to it here.
+ */
+export const useHeldBackOrigin = (integration: IntegrationKey) =>
+  useAtomValue(
+    useMemo(
+      () =>
+        atom((get) => {
+          get(customHeadersVersionAtom);
+          const settings = get(effectiveSettingsAtom);
+          const address = settings[INTEGRATION_ADDRESS_KEYS[integration]];
+          return heldBackOrigin(integration, address);
+        }),
+      [integration],
+    ),
   );
-  const heldBack = useAtomValue(heldBackAtom);
+
+/** For the page of an integration's headers. */
+export const useHeldBackHeaders = (integration: IntegrationKey) => {
+  const queryClient = useNetworkAwareQueryClient();
+  const settings = useAtomValue(effectiveSettingsAtom);
+  const heldBack = useHeldBackOrigin(integration);
   return {
-    address,
-    /**
-     * The origin the headers do not go to: the address came from the plugin or
-     * with another account, and nobody agreed to it here.
-     */
+    /** The address in force, which saving the headers agrees to. */
+    address: settings[INTEGRATION_ADDRESS_KEYS[integration]],
     heldBack,
     send: () => {
-      if (heldBack) acceptOrigin(integration, heldBack);
+      if (!heldBack) return;
+      acceptOrigin(integration, heldBack);
+      // What was refused without them stays refused on the screens mounted.
+      askReadersAgain(queryClient, integration);
     },
   };
 };
