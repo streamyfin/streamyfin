@@ -430,9 +430,12 @@ final class AudioCore {
 		if let next { port.setNext(track: next) }
 	}
 
-	/// An end far from the duration, and not where the file already ended once.
+	/// An end far from the duration, and not where the file already ended once. mpv only guesses the duration of some
+	/// files, so the end has to be far from the server's too. A file on the device has no network to lose.
 	private var wasCut: Bool {
-		guard durationSeconds - positionSeconds > Self.endMarginSeconds else { return false }
+		guard let track, !track.url.hasPrefix("file://") else { return false }
+		let duration = min(durationSeconds, track.durationSeconds ?? durationSeconds)
+		guard duration - positionSeconds > Self.endMarginSeconds else { return false }
 		return cutAt.map { abs(positionSeconds - $0) > Self.sameCutSeconds } ?? true
 	}
 

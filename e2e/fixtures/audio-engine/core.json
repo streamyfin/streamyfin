@@ -16,6 +16,11 @@
     },
     {
       "id": "d"
+    },
+    {
+      "id": "e",
+      "durationSeconds": 90,
+      "local": true
     }
   ],
   "cases": [
@@ -1139,6 +1144,129 @@
           "next b",
           "load b 39 playing"
         ]
+      }
+    },
+    {
+      "name": "an end where the server says the track ends is the end, the file only guessed longer",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 89.9
+          }
+        ],
+        "port": ["load a 0 playing"],
+        "final": {
+          "state": "ended",
+          "trackId": "a"
+        }
+      }
+    },
+    {
+      "name": "a file on the device is never cut, whatever its duration says",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "e"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "e"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "e",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [
+          {
+            "type": "ended",
+            "trackId": "e",
+            "position": 40
+          }
+        ],
+        "port": ["load e 0 playing"],
+        "final": {
+          "state": "ended",
+          "trackId": "e"
+        }
+      }
+    },
+    {
+      "name": "a cut is told by the file's duration alone when the server gave none",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "d"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "d"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "d",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [],
+        "port": ["load d 0 playing", "load d 39 playing"],
+        "final": {
+          "state": "loading",
+          "position": 39
+        }
       }
     },
     {

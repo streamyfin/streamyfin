@@ -426,10 +426,18 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         next?.let(port::setNext)
     }
 
-    /** An end far from the duration, and not where the file already ended once. */
+    /**
+     * An end far from the duration, and not where the file already ended once. mpv only guesses the duration of some
+     * files, so the end has to be far from the server's too. A file on the device has no network to lose.
+     */
     private val wasCut: Boolean
-        get() = durationSeconds - positionSeconds > END_MARGIN_SECONDS &&
-            cutAt.let { it == null || abs(positionSeconds - it) > SAME_CUT_SECONDS }
+        get() {
+            val current = track ?: return false
+            if (current.url.startsWith("file://")) return false
+            val duration = minOf(durationSeconds, current.durationSeconds ?: durationSeconds)
+            return duration - positionSeconds > END_MARGIN_SECONDS &&
+                cutAt.let { it == null || abs(positionSeconds - it) > SAME_CUT_SECONDS }
+        }
 
     private fun clearFile() {
         started = false

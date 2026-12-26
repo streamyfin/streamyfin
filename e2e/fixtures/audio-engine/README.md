@@ -16,8 +16,9 @@ the platforms.
 1. Playing means play was asked and the track is neither over nor failed. Loading or
    waiting for the network is never a pause: `playWhenReady` stays true.
 2. The end is its own event, sent once. mpv also reports an end when the network cuts the
-   file: an end more than five seconds before the duration opens the file again one second
-   before that place. A second end at the same place is the file's own, the announced
+   file: an end more than five seconds before both the duration the file reports and the one
+   the server gave (when it gave one) opens the file again one second before that place. A
+   file on the device is never cut. A second end at the same place is the file's own, the announced
    duration was wrong. A file that cannot be opened again is an error at its place, never an
    end. After the end, play starts the track again from 0, or from where a seek after the
    end put it.
@@ -56,8 +57,8 @@ the platforms.
 { "version": 1, "tracks": [], "cases": [{ "name": "...", "input": {}, "expected": {} }] }
 ```
 
-`tracks` lists the tracks the cases use, by `id`, with an optional `durationSeconds` and
-`volume` (1 by default). `input.steps` runs in order. A step is either a command, `{ "call": ... }`,
+`tracks` lists the tracks the cases use, by `id`, with an optional `durationSeconds` (what the
+server says), `volume` (1 by default) and `local` (a file on the device, false by default). `input.steps` runs in order. A step is either a command, `{ "call": ... }`,
 or a signal from the player, `{ "signal": ... }`:
 
 | Step | Fields |
