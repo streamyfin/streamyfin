@@ -10,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { Provider } from "jotai";
+import { Alert } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
@@ -19,6 +20,7 @@ import type { DownloadedItem } from "@/providers/Downloads/types";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { JotaiQueryWrapper, QueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
+import { pressTVBack } from "@/test-utils/tvBackPress";
 import {
   defaultValues,
   type Settings,
@@ -690,6 +692,7 @@ describe("at the end of an episode", () => {
   const start = async (
     Player: typeof Controls | typeof TVControls,
     settings: Partial<Settings> = {},
+    showControls = true,
   ) => {
     store.set(settingsAtom, { ...defaultValues, ...settings });
     const progress = makeSharedValue(0);
@@ -700,7 +703,7 @@ describe("at the end of an episode", () => {
       previousItem: episode("ep0"),
       isPlaying: true,
       isBuffering: false,
-      showControls: true,
+      showControls,
       setShowControls: () => {},
       togglePlay: () => {},
       play: () => {},
@@ -880,6 +883,37 @@ describe("at the end of an episode", () => {
       expect(mockPush).toHaveBeenCalledTimes(1);
       expect(mockBack).not.toHaveBeenCalled();
     });
+
+    // The alert is no route: the player keeps the focus under it.
+    test.each([
+      ["asks once it is cancelled", "cancel", 1, 0],
+      ["leaves without asking once it is confirmed", "destructive", 0, 1],
+    ])(
+      "lets Stop playback go first, and %s",
+      async (_name, style, asked, left) => {
+        const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+        watchLong();
+        const { to } = await start(
+          TVControls,
+          { confirmBeforeStoppingPlayback: true },
+          false,
+        );
+        await act(async () => void pressTVBack());
+        expect(alert).toHaveBeenCalledTimes(1);
+        await to(RUNTIME_MS - 1_000);
+        expect(pause).toHaveBeenCalledTimes(1);
+        expect(mockPush).not.toHaveBeenCalled();
+        await act(async () =>
+          alert.mock.calls[0][2]
+            ?.find((button) => button.style === style)
+            ?.onPress?.(),
+        );
+        alert.mockRestore();
+
+        expect(mockPush).toHaveBeenCalledTimes(asked);
+        expect(mockBack).toHaveBeenCalledTimes(left);
+      },
+    );
   });
 
   describe("the TV's session", () => {
