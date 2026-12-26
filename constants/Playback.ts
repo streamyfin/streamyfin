@@ -54,6 +54,12 @@ export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
 export const PLAYBACK_REPORT_TIMEOUT_MS = 15_000;
 
 /**
+ * Longest wait, in ms, for the transcode asked for a remote source over the picked quality; the
+ * source then plays as it is. The server probes the remote file again on that request.
+ */
+export const REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS = 30_000;
+
+/**
  * How many times a Live TV stream's close goes out, and the wait before the
  * first retry, in ms, doubled before each later one. Jellyfin shares a
  * channel's stream between sessions and counts one reference per negotiation;
