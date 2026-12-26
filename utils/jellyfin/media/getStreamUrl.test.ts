@@ -1050,14 +1050,4 @@ describe("a remote source and the picked quality", () => {
 
     expect(new URL(result!.url!).pathname).toBe("/Items/media-1/Download");
   });
-
-  test.each([401, 403])("passes on a %i for the transcode", async (status) => {
-    const api = serverWith((mock) =>
-      mock.onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY)).reply(status),
-    );
-
-    await expect(play(api, 8_000_000)).rejects.toMatchObject({
-      response: { status },
-    });
-  });
 });

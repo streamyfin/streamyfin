@@ -8,7 +8,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
-import { isAxiosError, type RawAxiosRequestConfig } from "axios";
+import type { RawAxiosRequestConfig } from "axios";
 import { REMOTE_SOURCE_TRANSCODE_TIMEOUT_MS } from "@/constants/Playback";
 import { writeToLog } from "@/utils/log";
 import { redactCredentials } from "@/utils/redactCredentials";
@@ -51,14 +51,11 @@ const REMOTE_SOURCE_TRANSCODE = {
   EnableDirectStream: false,
 } satisfies PlaybackInfoDto;
 
-const isAccountRefusal = (error: unknown): boolean =>
-  isAxiosError(error) &&
-  (error.response?.status === 401 || error.response?.status === 403);
-
 /**
  * PlaybackInfo, asked again for a transcode when a remote source comes back past the cap. The
- * first answer stands when the second brings no transcode or fails, unless the server refuses
- * the account. A source the first request opened as a live stream is left alone, as a second
+ * first answer stands when the second brings no transcode or fails, unless the caller aborted:
+ * it wants no answer then. A 401 ends the session in the provider's interceptor whatever this
+ * returns. A source the first request opened as a live stream is left alone, as a second
  * request would open another.
  */
 const negotiatePlaybackInfo = async (
@@ -103,7 +100,7 @@ const negotiatePlaybackInfo = async (
       ? transcode
       : playbackInfo;
   } catch (error) {
-    if (isAccountRefusal(error)) throw error;
+    if (signal?.aborted) throw error;
     writeToLog("WARN", "Transcode of a remote source not available", {
       error: error instanceof Error ? error.message : String(error),
     });

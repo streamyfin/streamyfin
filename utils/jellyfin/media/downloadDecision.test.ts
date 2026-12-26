@@ -1,4 +1,4 @@
-import { makeApi } from "@/test-utils/jellyfinApi";
+import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { getDownloadDecision } from "./downloadDecision";
 import {
   type DownloadRequestParams,
@@ -73,5 +73,62 @@ describe("getDownloadDecision", () => {
     api.mock.onPost(PLAYBACK_INFO).reply(200, { MediaSources: [] });
 
     await expect(getDownloadDecision(paramsFor(api))).rejects.toThrow();
+  });
+
+  describe("a remote source over the picked quality", () => {
+    const NO_DIRECT_PLAY = {
+      EnableDirectPlay: false,
+      EnableDirectStream: false,
+    };
+    const remoteSource = {
+      MediaSources: [
+        {
+          Id: "media-1",
+          IsRemote: true,
+          Protocol: "Http",
+          Bitrate: 67_000_000,
+        },
+      ],
+    };
+
+    // Jellyfin offers it for direct play at any cap; the download asks again.
+    it("is the transcode the download will get", async () => {
+      const api = makeApi();
+      api.mock
+        .onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY))
+        .reply(200, {
+          MediaSources: [
+            {
+              Id: "media-1",
+              TranscodingUrl:
+                "/videos/item-1/master.m3u8?TranscodeReasons=ContainerBitrateExceedsLimit",
+            },
+          ],
+        });
+      api.mock.onPost(PLAYBACK_INFO).reply(200, remoteSource);
+
+      await expect(getDownloadDecision(paramsFor(api))).resolves.toEqual({
+        kind: "transcode",
+        reasons: ["ContainerBitrateExceedsLimit"],
+      });
+    });
+
+    // A closed sheet wants no answer, least of all the first one's "direct".
+    it("rejects when the check is aborted during the second request", async () => {
+      const controller = new AbortController();
+      const api = makeApi();
+      api.mock
+        .onPost(PLAYBACK_INFO, bodyContaining(NO_DIRECT_PLAY))
+        .reply(() => {
+          controller.abort();
+          return [500];
+        });
+      api.mock.onPost(PLAYBACK_INFO).reply(200, remoteSource);
+
+      await expect(
+        getDownloadDecision(paramsFor(api), controller.signal),
+      ).rejects.toThrow();
+      expect(api.mock.history.post).toHaveLength(2);
+    });
   });
 });
