@@ -180,7 +180,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return response.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible && !isOffline ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: !isOffline ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline || (visible && !!api && !!user?.Id && !!item.Id),
   });
   const { data: seasons = [] } = seasonsQuery;
@@ -261,7 +261,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return res.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible && !isOffline ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: !isOffline ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline
       ? !!item.Id && selectedSeasonNumber !== null
       : visible && !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,

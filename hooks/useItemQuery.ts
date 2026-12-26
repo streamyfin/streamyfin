@@ -95,10 +95,11 @@ export const useItemQuery = (
 ) => {
   const visible = useVisibleScreen();
   const options = useItemQueryOptions(...args);
+  const [, isOffline] = args;
   return useQuery({
     ...options,
-    enabled: options.enabled && (!Platform.isTV || visible || !!args[1]),
+    enabled: options.enabled && (!Platform.isTV || visible || !!isOffline),
     refetchInterval:
-      Platform.isTV && visible && !args[1] ? TV_CONTENT_REFRESH_MS : false,
+      Platform.isTV && !isOffline ? TV_CONTENT_REFRESH_MS : false,
   });
 };

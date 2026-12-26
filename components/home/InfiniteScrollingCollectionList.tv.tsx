@@ -167,7 +167,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
       },
       initialPageParam: 0,
       staleTime: TV_CONTENT_REFRESH_MS,
-      refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+      refetchInterval: TV_CONTENT_REFRESH_MS,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       enabled: enabled && visible,

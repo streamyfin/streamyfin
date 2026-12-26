@@ -267,16 +267,15 @@ describe("TV shelf polling visibility", () => {
         }),
         dehydrateOptions: queryDehydrateOptions,
       });
-      const tree = () => (
+      const view = await render(
         <QueryClientProvider client={client}>
           <InfiniteScrollingCollectionList
             title='Shelf'
             queryKey={queryKey}
             queryFn={request}
           />
-        </QueryClientProvider>
+        </QueryClientProvider>,
       );
-      const view = await render(tree());
       const tick = async () => {
         await act(async () => {
           jest.advanceTimersByTime(60_000);
@@ -296,7 +295,6 @@ describe("TV shelf polling visibility", () => {
         } else if (reason === "video") closeVideo = enterVideoSession();
         else emitAppState(reason);
       });
-      await view.rerender(tree());
       const hiddenRequests = request.mock.calls.length;
       const hiddenWrites = persistClient.mock.calls.length;
       for (let i = 0; i < 3; i++) await tick();
@@ -314,7 +312,6 @@ describe("TV shelf polling visibility", () => {
         emitAppState("active");
         closeVideo();
       });
-      await view.rerender(tree());
       expect(request).toHaveBeenCalledTimes(hiddenRequests + 1);
       await view.unmount();
       unsubscribe();

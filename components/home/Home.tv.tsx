@@ -220,7 +220,7 @@ export const Home = () => {
     },
     enabled: visible && !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: TV_CONTENT_REFRESH_MS,
   });
   useRemapHiddenLibraries(data, user?.Id);
 
@@ -290,7 +290,7 @@ export const Home = () => {
     select: normalizeHeroData,
     enabled: visible && !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: TV_CONTENT_REFRESH_MS,
   });
   const heroItems = heroData?.items;
 

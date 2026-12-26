@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { useIsVideoSessionOpen } from "@/utils/videoSession";
 
-/** Native playback can cover a route without changing its navigation focus. */
+/**
+ * Native playback can cover a route without changing its navigation focus.
+ * Use this in a query's enabled flag, which also stops its polling interval.
+ */
 export function useVisibleScreen() {
   const focused = useIsFocused();
   const videoOpen = useIsVideoSessionOpen();

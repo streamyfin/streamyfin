@@ -53,7 +53,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     refetchOnMount: refetchUnlessItem,
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchInterval:
-      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+      !isOffline && Platform.isTV ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
   });
 
@@ -88,7 +88,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
       ),
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchInterval:
-      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+      !isOffline && Platform.isTV ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
   });
 
