@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { renderHook } from "@testing-library/react-native";
+import { AxiosError, type AxiosResponse } from "axios";
 import { toast } from "sonner-native";
 import type {
   DownloadCompleteEvent,
@@ -71,6 +72,10 @@ jest.mock("@/utils/download", () => ({
   __esModule: true,
   default: () => ({ saveSeriesPrimaryImage: jest.fn() }),
 }));
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: () => mockStreamUrl(),
+}));
 const mockGetNotificationContent = jest.fn(() => ({ title: "", body: "" }));
 const mockSendDownloadNotification = jest.fn(async () => true);
 jest.mock("../notifications", () => ({
@@ -88,7 +93,7 @@ import {
 import { clearAllDownloadedItems, getDownloadedItemById } from "../database";
 import * as nativeEvents from "../door/nativeEvents";
 import { getTransfer } from "../door/transferStore";
-import { resetStoreCache } from "../store/store";
+import { listRecords, putRecord, resetStoreCache } from "../store/store";
 import type { JobStatus } from "../types";
 import { getDownloadToastId } from "../utils";
 import { useDownloadEventHandlers } from "./useDownloadEventHandlers";
@@ -928,6 +933,45 @@ describe("a download that fails", () => {
     );
   });
 
+  // The first refusal is not what ended it: the new address it was given another try with is.
+  it("tells the user why the second try failed after a first refusal", async () => {
+    mockStreamUrl.mockRejectedValueOnce(
+      new AxiosError("", "", undefined, undefined, {
+        status: 404,
+      } as AxiosResponse),
+    );
+    putOnItsWay(record);
+    const error = await listenerFor("error");
+
+    await error({
+      ...failed("HTTP error: 403"),
+      failure: { kind: "http", status: 403 },
+    });
+
+    expect(mockGetNotificationContent).toHaveBeenCalledWith(
+      item,
+      expect.any(Function),
+      { kind: "refused", status: 404 },
+    );
+  });
+
+  // "other" is all native can say of it, where its sentence tells more.
+  it("goes by native's sentence when that is what ended it", async () => {
+    putOnItsWay(record);
+    const error = await listenerFor("error");
+
+    await error({
+      ...failed("The certificate is not trusted"),
+      failure: { kind: "other" },
+    });
+
+    expect(mockGetNotificationContent).toHaveBeenCalledWith(
+      item,
+      expect.any(Function),
+      { kind: "connection" },
+    );
+  });
+
   it("leaves telling the user to the notification when it is shown", async () => {
     putOnItsWay(record);
     const error = await listenerFor("error");
@@ -1015,6 +1059,26 @@ describe("a completed download that is not all there", () => {
       expect(mockToastDismiss).toHaveBeenCalledWith(
         getDownloadToastId("item-1"),
       );
+    });
+
+    // It has no video any more, and starts over once resumed.
+    it("says nothing when the user paused it as its last bytes came in", async () => {
+      mockSendDownloadNotification.mockClear();
+      putOnItsWay({ ...record, mediaSource: { Size: 100_000_000 } });
+      const [paused] = listRecords();
+      putRecord({ ...paused!, state: "paused" });
+      fakeFiles.add(VIDEO);
+      jest.useFakeTimers();
+      const removeProcess = jest.fn();
+
+      await (await listenerFor("complete", removeProcess))(completed);
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+
+      expect(listRecords().map(({ state }) => state)).toEqual(["paused"]);
+      expect(fakeFiles.remaining()).toEqual([]);
+      expect(mockSendDownloadNotification).not.toHaveBeenCalled();
+      expect(removeProcess).not.toHaveBeenCalled();
     });
 
     // The source was replaced by a small file since the last library scan: the HTTP stack

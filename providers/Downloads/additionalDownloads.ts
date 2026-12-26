@@ -32,6 +32,8 @@ async function downloadWhole(
       optionsWithOptionalHeaders({}, headers),
     );
   } catch (error) {
+    // Another start of the title, cancelled or not, got the same file first: it is not cut short.
+    if (String(error).includes("Destination already exists")) return;
     if (destination.exists) destination.delete();
     throw error;
   }
