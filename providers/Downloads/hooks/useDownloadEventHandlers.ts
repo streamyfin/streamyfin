@@ -108,11 +108,13 @@ export function useDownloadEventHandlers({
 
       // Remove process after short delay
       setTimeout(() => {
-        // The item can have been started again since: that card is another download's.
+        // The item can have been started again since: that card is another download's. At launch
+        // a refusal can come before the card is drawn, and only its status tells then.
         const card = findCard();
-        if (card && card.timestamp !== failedCard?.timestamp) {
-          return;
-        }
+        const isNewStart = failedCard
+          ? card?.timestamp !== failedCard.timestamp
+          : card?.status !== "error";
+        if (card && isNewStart) return;
         removeProcess(itemId);
       }, FAILED_DOWNLOAD_CARD_REMOVAL_DELAY_MS);
     },

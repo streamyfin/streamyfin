@@ -592,6 +592,40 @@ describe("a download that was running when the app was killed", () => {
     expect(app.cards).toContainEqual(["waiting", "downloading"]);
   });
 
+  // Native leaves a transfer that runs alone, and its progress says only once whether the response
+  // has a length: forgotten here, a cut file would pass for a whole one.
+  it("keeps what native says of a queued one behind a proxy that starts during the run", async () => {
+    const inputUrl = "https://proxied.example/waiting";
+    mockGetActiveDownloads.mockResolvedValue([
+      {
+        ...running(-1, "waiting", "/documents/waiting.source-1.mp4"),
+        url: inputUrl,
+        state: "queued",
+      },
+    ]);
+
+    const app = await relaunch([lost("movie"), lost("waiting", { inputUrl })], {
+      os: "android",
+      enqueue: (destination, store) => {
+        if (destination.includes("waiting")) return 5;
+        store.updatePendingDownload("waiting", {
+          status: "downloading",
+          taskId: 5,
+          hasContentLength: false,
+        });
+        return -1;
+      },
+    });
+
+    expect(app.record("waiting")).toMatchObject({
+      status: "downloading",
+      taskId: 5,
+      hasContentLength: false,
+    });
+    expect(app.enqueued).toHaveLength(1);
+    expect(app.cards).toContainEqual(["waiting", "downloading"]);
+  });
+
   // It says how a cut file is recognised, and the next response can be another kind.
   it("forgets whether the dead transfer's response had a length", async () => {
     const app = await relaunch([lost("movie", { hasContentLength: false })]);

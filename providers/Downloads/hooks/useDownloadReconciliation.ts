@@ -390,6 +390,17 @@ export function useDownloadReconciliation({
         // Again, for what happened while an earlier step waited.
         if (!isCurrent(record)) continue;
 
+        // Started since native was asked: it is left alone, with what its response said.
+        if (
+          nativeTask?.state === "queued" &&
+          !isTakenOut &&
+          getPendingDownload(record.itemId)?.status === "downloading"
+        ) {
+          console.log(`[RECONCILE] Started meanwhile: ${record.item.Name}`);
+          restored.push(record.itemId);
+          continue;
+        }
+
         // Without an address, Android could not read back the one it kept, and waits for it.
         if (
           nativeTask?.state === "queued" &&
