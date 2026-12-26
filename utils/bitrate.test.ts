@@ -3,6 +3,7 @@ import { BITRATES } from "@/constants/Playback";
 import {
   AUTO_BITRATE,
   bitrateLabel,
+  forcesOriginalFile,
   fromNativeQualityIndex,
   liveTvBitrateRequest,
   MAX_BITRATE,
@@ -132,6 +133,32 @@ describe("a download", () => {
   test("keeps any other quality", () => {
     expect(toDownloadBitrate(EIGHT_MBPS)).toBe(EIGHT_MBPS);
     expect(toDownloadBitrate(MAX_BITRATE)).toBe(MAX_BITRATE);
+  });
+});
+
+describe("never transcoding at Max", () => {
+  const ON = { neverTranscodeAtMax: true };
+  const film = { Type: "Movie" };
+
+  test("forces the original file at Max once the setting is on", () => {
+    expect(forcesOriginalFile("max", ON, film)).toBe(true);
+    expect(forcesOriginalFile("max", ON, null)).toBe(true);
+  });
+
+  test("changes nothing while the setting is off, or not read yet", () => {
+    expect(
+      forcesOriginalFile("max", { neverTranscodeAtMax: false }, film),
+    ).toBe(false);
+    expect(forcesOriginalFile("max", undefined, film)).toBe(false);
+  });
+
+  test.each(["auto", 8_000_000] as const)("leaves %s alone", (request) => {
+    expect(forcesOriginalFile(request, ON, film)).toBe(false);
+  });
+
+  // Live TV goes to Max by itself, and a channel may need a transcode.
+  test.each(["TvChannel", "Program"])("leaves a %s alone", (Type) => {
+    expect(forcesOriginalFile("max", ON, { Type })).toBe(false);
   });
 });
 

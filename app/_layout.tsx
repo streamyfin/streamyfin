@@ -3,6 +3,7 @@ import "@/utils/bootstrap";
 import "@/augmentations";
 import { ActionSheetProvider } from "@expo/react-native-action-sheet";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
+import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import NetInfo from "@react-native-community/netinfo";
 import { createSyncStoragePersister } from "@tanstack/query-sync-storage-persister";
 import {
@@ -12,17 +13,34 @@ import {
   QueryClient,
 } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import * as BackgroundTask from "expo-background-task";
+import { BackgroundTaskResult } from "expo-background-task";
 import { Image } from "expo-image";
-import { Platform } from "react-native";
+import { DarkTheme, Stack, ThemeProvider } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { defineTask } from "expo-task-manager";
+import { Provider as JotaiProvider, useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
+import { type FC, type ReactNode, useEffect } from "react";
+import { I18nextProvider } from "react-i18next";
+import { Appearance, LogBox, Platform } from "react-native";
+import { SystemBars } from "react-native-edge-to-edge";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { GlobalModal } from "@/components/GlobalModal";
 import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
+import { ServerMessageNotice } from "@/components/ServerMessageNotice";
 import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
+import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
+import useRouter from "@/hooks/useAppRouter";
+import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
+import { useNotificationActions } from "@/hooks/useNotificationActions";
+import { useNotificationRegistration } from "@/hooks/useNotificationRegistration";
+import { useNotificationSettingsLink } from "@/hooks/useNotificationSettingsLink";
+import { usePushRegistration } from "@/hooks/usePushRegistration";
 import { enableTVMenuKeyInterception } from "@/hooks/useTVBackHandler";
 import i18n from "@/i18n";
 import { AudiobookPlayerProvider } from "@/providers/AudiobookPlayerProvider";
@@ -39,16 +57,16 @@ import { ServerUrlProvider } from "@/providers/ServerUrlProvider";
 import { SyncPlayProvider } from "@/providers/SyncPlayProvider";
 import { WebSocketProvider } from "@/providers/WebSocketProvider";
 import { WifiSsidProvider } from "@/providers/WifiSsidProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   BACKGROUND_FETCH_TASK,
   BACKGROUND_FETCH_TASK_SESSIONS,
 } from "@/utils/background-tasks";
-import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { playerRouteOptions } from "@/utils/directPlayer/playerRouteOptions";
 import { LogProvider } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { responseRoute } from "@/utils/notificationRoute";
+import { Notifications } from "@/utils/notifications";
 import {
   queryDehydrateOptions,
   withoutPersistedMutations,
@@ -56,55 +74,6 @@ import {
 } from "@/utils/queryPersistence";
 import { shouldRetryQuery } from "@/utils/queryRetry";
 import { reportDataError } from "@/utils/reportDataError";
-
-const Notifications = !Platform.isTV ? require("expo-notifications") : null;
-const JellyfinCastStopReporter = Platform.isTV
-  ? null
-  : require("@/components/JellyfinCastStopReporter").JellyfinCastStopReporter;
-const CastReceiverChannelSync = Platform.isTV
-  ? null
-  : require("@/components/CastReceiverChannelSync").CastReceiverChannelSync;
-const JellyfinCastSwitchCarry = Platform.isTV
-  ? null
-  : require("@/components/JellyfinCastSwitchCarry").JellyfinCastSwitchCarry;
-const RemoteTargetMemory = Platform.isTV
-  ? null
-  : require("@/components/cast/RemoteTargetMemory").RemoteTargetMemory;
-const RemotePlayerController = Platform.isTV
-  ? null
-  : require("@/components/cast/RemotePlayerController").RemotePlayerController;
-const OutputPickerActions = Platform.isTV
-  ? null
-  : require("@/components/cast/OutputPickerActions").OutputPickerActions;
-const isAndroidTV = Platform.isTV && Platform.OS === "android";
-const TVLaunchCover = isAndroidTV
-  ? require("@/components/tv/TVLaunchCover").TVLaunchCover
-  : null;
-
-import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
-import { DarkTheme, Stack, ThemeProvider, useSegments } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
-import * as TaskManager from "expo-task-manager";
-import { Provider as JotaiProvider, useAtomValue } from "jotai";
-import { useEffect } from "react";
-import { I18nextProvider } from "react-i18next";
-import { Appearance, LogBox } from "react-native";
-import { SystemBars } from "react-native-edge-to-edge";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-
-// Suppress harmless tvOS warning from react-native-gesture-handler
-if (Platform.isTV) {
-  LogBox.ignoreLogs(["HoverGestureHandler is not supported on tvOS"]);
-}
-
-import { useAppLanguage } from "@/hooks/useAppLanguage";
-import useRouter from "@/hooks/useAppRouter";
-import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
-import { useNotificationActions } from "@/hooks/useNotificationActions";
-import { useNotificationRegistration } from "@/hooks/useNotificationRegistration";
-import { useNotificationSettingsLink } from "@/hooks/useNotificationSettingsLink";
-import { usePushRegistration } from "@/hooks/usePushRegistration";
-import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   applySentryConsent,
   initializeSentryIfConsented,
@@ -117,6 +86,25 @@ import {
   ReanimatedLogLevel,
 } from "react-native-reanimated";
 import { Toaster } from "sonner-native";
+
+// Suppress harmless tvOS warning from react-native-gesture-handler
+if (Platform.isTV) {
+  LogBox.ignoreLogs(["HoverGestureHandler is not supported on tvOS"]);
+}
+const MobileEffects = Platform.isTV
+  ? null
+  : require("@/components/MobileEffects").MobileEffects;
+const isAndroidTV = Platform.isTV && Platform.OS === "android";
+const TVLaunchCover = isAndroidTV
+  ? require("@/components/tv/TVLaunchCover").TVLaunchCover
+  : null;
+
+// @expo/react-native-action-sheet supplies a no-op context on TV.
+// Keep BottomSheetModalProvider on every platform. Shared music routes
+// mount closed sheets even though TV never presents them.
+const MaybeActionSheetProvider: FC<{ children: ReactNode }> = Platform.isTV
+  ? ({ children }) => <>{children}</>
+  : ActionSheetProvider;
 
 // Back from a deep link lands on the tabs. Expo Router 58 dropped the
 // navigator's initialRouteName prop in favour of the layout's anchor.
@@ -142,7 +130,7 @@ jotaiStore.sub(effectiveSettingsAtom, () => {
   );
 });
 
-if (!Platform.isTV) {
+if (Notifications) {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -186,7 +174,8 @@ function useNotificationObserver() {
   const router = useRouter();
 
   useEffect(() => {
-    if (Platform.isTV) return;
+    if (Platform.isTV || !Notifications) return;
+    const notifications = Notifications;
 
     let isMounted = true;
 
@@ -195,19 +184,21 @@ function useNotificationObserver() {
     // started it has been and gone. It read only a route sent ready made, which the
     // plugin does not send, so opening a notification from a closed app landed on the
     // home screen.
-    Notifications.getLastNotificationResponseAsync().then(
-      (response: { notification: any; actionIdentifier: string } | null) => {
-        if (!isMounted) return;
-        // A button is carried out by useNotificationActions, and opens nothing.
-        const route = responseRoute(
-          response,
-          Notifications.DEFAULT_ACTION_IDENTIFIER,
-        );
-        if (route) {
-          router.push(route as never);
-        }
-      },
-    );
+    notifications
+      .getLastNotificationResponseAsync()
+      .then(
+        (response: { notification: any; actionIdentifier: string } | null) => {
+          if (!isMounted) return;
+          // A button is carried out by useNotificationActions, and opens nothing.
+          const route = responseRoute(
+            response,
+            notifications.DEFAULT_ACTION_IDENTIFIER,
+          );
+          if (route) {
+            router.push(route as never);
+          }
+        },
+      );
 
     return () => {
       isMounted = false;
@@ -216,7 +207,8 @@ function useNotificationObserver() {
 }
 
 if (!Platform.isTV) {
-  TaskManager.defineTask(BACKGROUND_FETCH_TASK_SESSIONS, async () => {
+  // Named imports, which Metro loads on first use: a TV never loads these two.
+  defineTask(BACKGROUND_FETCH_TASK_SESSIONS, async () => {
     console.log("TaskManager ~ sessions trigger");
 
     const api = store.get(apiAtom);
@@ -227,15 +219,15 @@ if (!Platform.isTV) {
     });
 
     const result = response.data.filter((s) => s.NowPlayingItem);
-    Notifications.setBadgeCountAsync(result.length);
+    Notifications?.setBadgeCountAsync(result.length);
 
-    return BackgroundTask.BackgroundTaskResult.Success;
+    return BackgroundTaskResult.Success;
   });
 
-  TaskManager.defineTask(BACKGROUND_FETCH_TASK, async () => {
+  defineTask(BACKGROUND_FETCH_TASK, async () => {
     console.log("TaskManager ~ trigger");
     // Background fetch task placeholder - currently unused
-    return BackgroundTask.BackgroundTaskResult.Success;
+    return BackgroundTaskResult.Success;
   });
 }
 
@@ -252,13 +244,13 @@ function RootLayout() {
       }}
     >
       <JotaiProvider store={jotaiStore}>
-        <ActionSheetProvider>
+        <MaybeActionSheetProvider>
           <I18nextProvider i18n={i18n}>
             {/* Here and not beside it: ActionSheetProvider takes one child. */}
-            <ActionSheetInsets />
+            {!Platform.isTV && <ActionSheetInsets />}
             <Layout />
           </I18nextProvider>
-        </ActionSheetProvider>
+        </MaybeActionSheetProvider>
         {TVLaunchCover && <TVLaunchCover />}
       </JotaiProvider>
     </GestureHandlerRootView>
@@ -321,10 +313,43 @@ const mmkvPersister = withoutPersistedMutations(
   ),
 );
 
+// Static objects at module scope: an inline literal in JSX would hand
+// PersistQueryClientProvider and the Toaster a fresh reference on every Layout
+// render, re-rendering their hosts for no reason.
+const persistOptions = {
+  persister: mmkvPersister,
+  maxAge: 1000 * 60 * 60 * 24, // 24 hours max cache age
+  dehydrateOptions: queryDehydrateOptions,
+};
+
+const toastOptions = {
+  style: {
+    backgroundColor: "#262626",
+    borderColor: "#363639",
+    borderWidth: 1,
+  },
+  titleStyle: {
+    color: "white",
+  },
+};
+
+// Any settings change would re-render the root through a bare settingsAtom
+// subscription, but it only needs to know the settings have loaded.
+const settingsLoadedAtom = selectAtom(settingsAtom, (s) => s !== null);
+
+// Notification hooks are mobile-only. Hooks cannot be called conditionally,
+// so they live in a component that TV never mounts.
+function MobileNotificationEffects({ language }: { language: string }) {
+  useNotificationObserver();
+  useNotificationActions(queryClient);
+  useNotificationSettingsLink();
+  const expoPushToken = useNotificationRegistration();
+  usePushRegistration(expoPushToken?.data, language);
+  return null;
+}
+
 function Layout() {
-  const { settings } = useSettings();
-  const settingsLoaded = useAtomValue(settingsAtom) !== null;
-  const _segments = useSegments();
+  const settingsLoaded = useAtomValue(settingsLoadedAtom);
 
   // Enable TV menu key interception so React Native handles it instead of tvOS
   useEffect(() => {
@@ -333,28 +358,17 @@ function Layout() {
 
   // What the app is shown in, and what the plugin writes this device's
   // notifications in.
-  const language = settings?.preferedLanguage ?? deviceAppLanguage();
+  const language = useShownLanguage();
 
   useAppLanguage(language, settingsLoaded, queryClient, Notifications);
-
-  useNotificationObserver();
-  useNotificationActions(queryClient);
-  useNotificationSettingsLink();
   useNativePlayerLogBridge();
-
-  const expoPushToken = useNotificationRegistration();
-
-  usePushRegistration(expoPushToken?.data, language);
 
   return (
     <PersistQueryClientProvider
       client={queryClient}
-      persistOptions={{
-        persister: mmkvPersister,
-        maxAge: 1000 * 60 * 60 * 24, // 24 hours max cache age
-        dehydrateOptions: queryDehydrateOptions,
-      }}
+      persistOptions={persistOptions}
     >
+      {!Platform.isTV && <MobileNotificationEffects language={language} />}
       <JellyfinProvider>
         <InactivityProvider>
           <WifiSsidProvider>
@@ -377,24 +391,8 @@ function Layout() {
                                           style='light'
                                           hidden={false}
                                         />
-                                        {JellyfinCastStopReporter && (
-                                          <JellyfinCastStopReporter />
-                                        )}
-                                        {CastReceiverChannelSync && (
-                                          <CastReceiverChannelSync />
-                                        )}
-                                        {JellyfinCastSwitchCarry && (
-                                          <JellyfinCastSwitchCarry />
-                                        )}
-                                        {RemoteTargetMemory && (
-                                          <RemoteTargetMemory />
-                                        )}
-                                        {RemotePlayerController && (
-                                          <RemotePlayerController />
-                                        )}
-                                        {OutputPickerActions && (
-                                          <OutputPickerActions />
-                                        )}
+                                        {MobileEffects && <MobileEffects />}
+                                        <ServerMessageNotice />
                                         <Stack>
                                           <Stack.Screen
                                             name='(auth)/(tabs)'
@@ -452,6 +450,14 @@ function Layout() {
                                             }}
                                           />
                                           <Stack.Screen
+                                            name='(auth)/tv-library-list-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
                                             name='(auth)/tv-subtitle-modal'
                                             options={{
                                               headerShown: false,
@@ -461,6 +467,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-request-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-overview-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",
@@ -515,19 +529,18 @@ function Layout() {
                                               animation: "fade",
                                             }}
                                           />
+                                          <Stack.Screen
+                                            name='(auth)/tv-user-switch-entry-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
                                         </Stack>
                                         <Toaster
                                           duration={4000}
-                                          toastOptions={{
-                                            style: {
-                                              backgroundColor: "#262626",
-                                              borderColor: "#363639",
-                                              borderWidth: 1,
-                                            },
-                                            titleStyle: {
-                                              color: "white",
-                                            },
-                                          }}
+                                          toastOptions={toastOptions}
                                           closeButton
                                         />
                                         {!Platform.isTV && <GlobalModal />}
@@ -535,7 +548,9 @@ function Layout() {
                                           <PendingAccountSaveModal />
                                         )}
                                         <SeerrAutoLogin />
-                                        <OfflineProgressSync />
+                                        {!Platform.isTV && (
+                                          <OfflineProgressSync />
+                                        )}
                                       </ThemeProvider>
                                     </IntroSheetProvider>
                                   </BottomSheetModalProvider>

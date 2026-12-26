@@ -77,6 +77,10 @@ animation scales roughly 1.05x and clips against a tight parent. Use
 
 ## Modals
 
+Before skipping a provider on TV, check what shared routes mount. `open={false}`
+still mounts a closed sheet, so even a TV that never presents the sheet needs
+`BottomSheetModalProvider` in the root stack.
+
 Never use React Native's `Modal` component, nor an overlay or absolutely positioned view,
 for a full screen modal on TV. Use the navigation based pattern: a Jotai atom plus
 `router.push()`. See [tv-modal-guide.md](../tv-modal-guide.md) for the full pattern,
@@ -91,6 +95,34 @@ JS batch (react-native-tvos#110 and #138), and a second `router.back()` pops the
 under the modal as well. Every handler that closes a modal, or starts an action while it
 stays open, goes through `createSubmission` from `utils/submission.ts`: `dismiss()` lets
 the first close through, `start()` and `finish()` hold one action at a time.
+
+## Restoring the focus after a TV modal route
+
+A control that opens a TV modal route must give itself the focus back when the route
+closes. Pass the `ref`, `hasTVPreferredFocus` and `onPress` from `useTVModalOpener` to
+the same `Pressable` across dismissals. On Android TV a remounted opener can show
+focus yet ignore Select. Use `useTVModalFocusRestore` when the control pushes the
+route itself (`TVOverviewText`).
+
+A press arms its control only if, during that same synchronous call, it pushes a route
+through a modal hook that calls `armPressedOpener()`: `useTVOptionModal` and
+`useTVSubtitleModal` do. A press that pushes no modal must never arm, or the control
+grabs the focus the next time its screen refocuses. A new TV modal hook calls
+`armPressedOpener()` right before `router.push`. A push made after an `await` runs outside
+the press and calls `armFocusRestore` directly.
+
+- On Android TV the hook clears `hasTVPreferredFocus` on each push and sets it after
+  the screen refocuses and the modal has had time to fade. Only the change to true
+  requests focus. A restored opener counts as a second preferred element on its screen.
+  Keep `requestTVFocus` on tvOS, where the prop can ask again on every layout.
+- Don't make a `useTVModalOpener` control a focus guide destination.
+- The `ref` passed to `useTVModalOpener` must be stable, and the `useFocusEffect`
+  dependencies in the hook must stay empty.
+- The tab layout must never fall back to Home while a non-tab route is on top, see
+  `.claude/learned-facts/tv-nav-bar-falls-back-to-home-under-modal.md`.
+- These call sites keep their own variant, so don't add a second mechanism to them:
+  `TVSeriesPage` (all but Shuffle), `TVSeerrPage`, `TVLibraryToolbar`,
+  `Controls.tv.tsx` and the Switch user row in `TVAccountPage`.
 
 ## Lists and focus flicker between zones
 
@@ -136,11 +168,11 @@ Home is the one exception, once a session: `useHomeInitialFocus` lets the first 
 the initial focus, at launch, before the user touches the bar. Later Homes, on Android
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
-their preferred focus, because the user has already left the bar. When the user-switch
-route closes, `settings.tv.tsx` waits for navigation focus before calling
-`requestTVFocus` on the Switch user row. The learned fact
+their preferred focus, because the user has already left the bar. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
-behaves this way.
+behaves this way. An opener restored after its own modal closes may take
+`hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
+the tab's mount.
 
 ## Completion gated actions stay focusable
 
@@ -168,6 +200,29 @@ Gate it to iOS, where it is annotation only, or drop it. The learned facts
 `.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md`
 explain both failures.
 
+## Settings rows
+
+A row of a settings page (`components/tv/settings/rows/TVRow.tsx`) never takes
+`disabled`. Locked or waiting on another setting, it stays reachable and dimmed, its press
+does nothing, and the panel on the left says why.
+
+A row that asks before it acts does so on a page of its own, never through `Alert.alert`:
+`useTVConfirm` opens it with the question, what the yes does and what it runs. "Cancel" has
+the focus, and closing the page gives it back to the row. `Alert.alert` stays for a
+failure, which asks nothing.
+
+A number changes in place with left and right, through `useTVStepKeys`. It listens to the
+`left` and `right` presses only: the Apple TV remote names a swipe `swipeLeft` and
+`swipeRight`, and a thumb moving down a list is never quite vertical. Both platforms send a
+press once, on its release (`eventKeyAction` 1), and a held key as `longLeft` or
+`longRight`; `test-utils/tvRemote.ts` sends the same. The page's focus
+guide traps both directions, or Android TV's tab bar catches the press. Give a row one
+focus stop: a text field is mounted while it is typed in, and no longer.
+
+A list of rows takes its scroll props from `useTVRowsList`. Android TV scrolls a focused row
+just into view, flush with the bottom of the screen, whatever `paddingBottom` says: only the
+last row gets that room. `fadingEdgeLength` is the distance it keeps for every row.
+
 ## Focus guides for non adjacent sections
 
 When focus has to travel between sections that are not geometrically aligned (left
@@ -193,6 +248,10 @@ const MyCard = React.forwardRef<View, Props>((props, ref) => (
   <MyCard ref={index === 0 ? setFirstCardRef : undefined} />
 ))}
 ```
+
+When a `TVFocusGuideView` toggles `focusable` at runtime, keep
+[`autoFocus` on tvOS](../../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md)
+and [verify focus on both TV platforms](testing.md#tv-modal-focus-checklist).
 
 Bidirectional navigation and the rest of the API live in
 [tv-focus-guide.md](../tv-focus-guide.md). Reference implementation:

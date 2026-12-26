@@ -29,7 +29,7 @@ import type { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
-import type { Home as HomeLayout } from "@/utils/atoms/settings";
+import type { Home as HomeLayout, HomeSection } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
@@ -84,6 +84,9 @@ jest.mock("@/components/tv/TVPosterCard", () => {
 
 jest.mock("@/utils/atoms/settings", () => ({
   TVTypographyScale: { Default: "default" },
+  // selectAtom needs a real atom (used internally as a WeakMap key); the
+  // scale falls back to Default when the key is missing.
+  effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   useSettings: () => ({
     settings: mockSettings,
     updateSettings: () => {},
@@ -762,6 +765,79 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("Custom Resumable Unfiltered")).toBeNull();
   });
 
+  // The hero takes from every library, and may hold none of this one's.
+  test("keeps the Next Up section of one library visible when the hero is shown", async () => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "One Library's Next Up",
+            nextUp: { parentId: "f137a2dd21bbc1b99aa5c0f6bf02a805" },
+          },
+          { title: "Every Library's Next Up", nextUp: {} },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull(),
+    );
+    expect(await screen.findByText("One Library's Next Up")).toBeTruthy();
+    expect(screen.queryByText("Every Library's Next Up")).toBeNull();
+  });
+
+  // One case per home: under the hero the list draws only its first few rows.
+  const LIBRARY = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+  test.each<[string, boolean, HomeSection]>([
+    [
+      "Continue Watching section of one library",
+      true,
+      { items: { filters: [ItemFilter.IsResumable], parentId: LIBRARY } },
+    ],
+    [
+      "Next Up endpoint with a library in its address",
+      true,
+      { custom: { endpoint: `/Shows/NextUp?ParentId=${LIBRARY}` } },
+    ],
+    [
+      "Next Up endpoint with a library in its query",
+      true,
+      { custom: { endpoint: "/Shows/NextUp", query: { parentId: LIBRARY } } },
+    ],
+    [
+      "resume endpoint with a library in its query",
+      true,
+      {
+        custom: { endpoint: "/UserItems/Resume", query: { parentId: LIBRARY } },
+      },
+    ],
+    [
+      "Next Up endpoint with a blank library",
+      false,
+      { custom: { endpoint: "/Shows/NextUp", query: { parentId: "" } } },
+    ],
+  ])("a %s is drawn beside the hero: %p", async (_kind, drawn, section) => {
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          { title: "The Section", ...section },
+          { title: "Another Section", items: { limit: 10 } },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    // Drawn by the hero, and again by the section that resumes.
+    await screen.findAllByText("Resume 0");
+    expect(await screen.findByText("Another Section")).toBeTruthy();
+    expect(screen.queryAllByText("The Section")).toHaveLength(drawn ? 1 : 0);
+  });
+
   test("keeps custom rewatching or resumable Next Up sections visible when the hero is shown", async () => {
     withSettings({
       showHeroCarousel: true,
@@ -953,6 +1029,58 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("Custom Section Title")).toBeTruthy();
     expect(await screen.findByText("CustomItem 0")).toBeTruthy();
   });
+
+  // The hero covers the custom resume and next up rows, never this one, a custom
+  // endpoint left beside it included: the first kind it names is the one drawn.
+  test("an upcoming section of the server's layout stays beside the hero", async () => {
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: items("Airing", "Episode") });
+    withSettings({
+      showHeroCarousel: true,
+      home: {
+        sections: [
+          {
+            title: "Airing soon",
+            upcoming: {},
+            custom: { endpoint: "/Shows/NextUp" },
+          },
+        ],
+      },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+  });
+
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  test.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items(?!\/(Latest|Suggestions))/, { items: { limit: 5 } }],
+  ])(
+    "%s section whose page is shorter than the home's asks for the next one",
+    async (_kind, route, resolver) => {
+      const airing = items("Airing", "Episode").slice(0, 8);
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      withSettings({
+        showHeroCarousel: false,
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
+
+      await render(<Home />, { wrapper: Wrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+    },
+  );
 
   test("Streamystats rows keep their position after recently added sections", async () => {
     withSettings({

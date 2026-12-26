@@ -1,14 +1,9 @@
-import type * as NotificationsType from "expo-notifications";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AppState, Platform, TouchableOpacity, View } from "react-native";
+import { AppState, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Notifications } from "@/utils/notifications";
 import { openNotificationSettings } from "@/utils/openNotificationSettings";
-
-// Left out of TV builds (react-native.config.js), where loading it fails as the app starts.
-const Notifications = Platform.isTV
-  ? null
-  : (require("expo-notifications") as typeof NotificationsType);
 
 /** Says when the phone itself blocks the app's notifications, whatever is chosen below. */
 export const NotificationPermissionBanner: React.FC = () => {

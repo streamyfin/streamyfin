@@ -37,6 +37,7 @@ const run = (over: {
   wasMuted: boolean;
   currentSubtitleIndex: number;
   currentTrack?: AutoSubtitleTrackIdentity | null;
+  pickedSubtitleIndex?: number;
   pick?: () => AutoSubtitlePick;
 }) =>
   resolveAutoSubtitleAction({
@@ -45,6 +46,7 @@ const run = (over: {
     wasMuted: over.wasMuted,
     currentSubtitleIndex: over.currentSubtitleIndex,
     currentTrack: over.currentTrack ?? null,
+    pickedSubtitleIndex: over.pickedSubtitleIndex,
     pick: over.pick ?? pickTrack(2),
   });
 
@@ -60,6 +62,7 @@ describe("resolveAutoSubtitleAction — muting", () => {
       appliedIndex: 2,
       appliedTrack: FRA,
       released: false,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
   });
@@ -123,8 +126,27 @@ describe("resolveAutoSubtitleAction — unmuting", () => {
       currentSubtitleIndex: 2,
       currentTrack: FRA,
     });
-    expect(result.action).toEqual({ kind: "revert" });
+    expect(result.action).toEqual({ kind: "revert", index: SUBTITLES_OFF });
     expect(result.state).toEqual(INITIAL_AUTO_SUBTITLE_STATE);
+  });
+
+  // A forced original leaves out what it cannot draw, so that pick shows as off:
+  // the revert to off dropped it, at every quality asked for after.
+  test("gives back the pick the applied track replaced", () => {
+    const applied = run({
+      isMuted: true,
+      wasMuted: false,
+      currentSubtitleIndex: SUBTITLES_OFF,
+      pickedSubtitleIndex: 5,
+    });
+    const reverted = run({
+      state: applied.state,
+      isMuted: false,
+      wasMuted: true,
+      currentSubtitleIndex: 2,
+      currentTrack: FRA,
+    });
+    expect(reverted.action).toEqual({ kind: "revert", index: 5 });
   });
 
   test("leaves the selection alone when the user changed it", () => {
@@ -171,6 +193,7 @@ describe("resolveAutoSubtitleAction — user override", () => {
       appliedIndex: null,
       appliedTrack: null,
       released: true,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
   });
@@ -190,6 +213,7 @@ describe("resolveAutoSubtitleAction — user override", () => {
       appliedIndex: null,
       appliedTrack: null,
       released: true,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
   });
@@ -206,6 +230,7 @@ describe("resolveAutoSubtitleAction — user override", () => {
       appliedIndex: null,
       appliedTrack: null,
       released: true,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
   });
@@ -239,6 +264,7 @@ describe("resolveAutoSubtitleAction — no transition", () => {
       appliedIndex: 2,
       appliedTrack: FRA,
       released: false,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
   });
@@ -257,6 +283,7 @@ describe("carryAutoSubtitleState — subtitle carried to the next item", () => {
       appliedIndex: null,
       appliedTrack: null,
       released: false,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: FRA,
     });
   });
@@ -274,6 +301,7 @@ describe("carryAutoSubtitleState — subtitle carried to the next item", () => {
           appliedIndex: null,
           appliedTrack: null,
           released: true,
+          replacedIndex: SUBTITLES_OFF,
           carriedTrack: null,
         },
         muted,
@@ -304,6 +332,7 @@ describe("carryAutoSubtitleState — subtitle carried to the next item", () => {
       appliedIndex: 8,
       appliedTrack: FRA,
       released: false,
+      replacedIndex: SUBTITLES_OFF,
       carriedTrack: null,
     });
 
@@ -315,7 +344,7 @@ describe("carryAutoSubtitleState — subtitle carried to the next item", () => {
       currentSubtitleIndex: 8,
       currentTrack: FRA,
     });
-    expect(reverted.action).toEqual({ kind: "revert" });
+    expect(reverted.action).toEqual({ kind: "revert", index: SUBTITLES_OFF });
     expect(reverted.state).toEqual(INITIAL_AUTO_SUBTITLE_STATE);
   });
 
@@ -367,7 +396,7 @@ describe("carryAutoSubtitleState — subtitle carried to the next item", () => {
       currentSubtitleIndex: 5,
       currentTrack: FRA,
     });
-    expect(result.action).toEqual({ kind: "revert" });
+    expect(result.action).toEqual({ kind: "revert", index: SUBTITLES_OFF });
     expect(result.state).toEqual(INITIAL_AUTO_SUBTITLE_STATE);
   });
 

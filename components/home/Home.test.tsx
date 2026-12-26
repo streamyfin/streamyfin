@@ -1,6 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactNode, Ref } from "react";
 import { Platform } from "react-native";
@@ -249,6 +255,64 @@ describe("Home (mobile)", () => {
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
     await flushQueryUpdates();
   });
+
+  // As in the app's own Upcoming row: the show first, then the episode.
+  it("names the show of each episode in an upcoming section of the server's layout", async () => {
+    stubServer();
+    api.mock.onGet(/\/Shows\/Upcoming/).reply(200, {
+      Items: [
+        {
+          Id: "episode",
+          Type: "Episode",
+          Name: "Cold Harbor",
+          SeriesName: "Severance",
+          ParentIndexNumber: 2,
+          IndexNumber: 10,
+        },
+      ],
+    });
+    setMockSettings({
+      home: { sections: [{ title: "Airing soon", upcoming: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    const labels = await screen.findAllByText(/Severance|Cold Harbor/);
+    expect(labels.map((label) => label.props.children)).toEqual([
+      "Severance",
+      "S2:E10 - Cold Harbor",
+    ]);
+    await flushQueryUpdates();
+  });
+
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  it.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items\?/, { items: { limit: 5 } }],
+  ])(
+    "asks for the next page of %s section whose page is shorter than the home's",
+    async (_kind, route, resolver) => {
+      stubServer();
+      const airing = makeItems(8, "Airing", "Movie");
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      setMockSettings({
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
+
+      await render(<Home />, { wrapper: QueryWrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+      await flushQueryUpdates();
+    },
+  );
 
   // Regression: pull-to-refresh clears loadedSections before invalidating
   // queries. Without resetting hasCalledOnLoaded while isFetching is true,

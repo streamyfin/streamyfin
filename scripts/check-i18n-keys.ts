@@ -33,6 +33,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { extname, join, relative } from "node:path";
+import { settingsTextKeys } from "../utils/settings/layout";
 
 type LocaleTree = { [key: string]: LocaleTree | string };
 
@@ -181,6 +182,11 @@ for (const file of files) {
   }
 }
 
+// The settings registry and layout name their texts as keys a screen resolves with
+// t(variable): they count as used, and one absent from the source locale is missing.
+const registryKeys = new Set(settingsTextKeys());
+for (const key of registryKeys) usedStatic.add(key);
+
 const prefixList = [...dynamicPrefixes];
 // A key counts as used if its EXACT delimited literal ("k" / 'k' / `k`) appears anywhere in
 // the code (covers t("k"), <Trans i18nKey>, and keys stored as bare string constants in
@@ -191,6 +197,7 @@ const literalUsed = (key: string): boolean =>
   codeBlob.includes(`'${key}'`) ||
   codeBlob.includes(`\`${key}\``);
 const isUsed = (key: string): boolean =>
+  registryKeys.has(key) ||
   literalUsed(key) ||
   prefixList.some((p) => key.startsWith(p)) ||
   config.ignoreUnused.some((g) => globMatch(key, g));

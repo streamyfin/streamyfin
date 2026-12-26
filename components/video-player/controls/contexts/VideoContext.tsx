@@ -88,6 +88,8 @@ interface VideoContextProps {
   subtitleTracks: Track[] | null;
   audioTracks: Track[] | null;
   getSubtitleDelay?: () => number;
+  /** Where playback is, in ticks: what a reload of the stream resumes at. */
+  getSessionPositionTicks: () => number;
 }
 
 const VideoContext = createContext<VideoContextProps | undefined>(undefined);
@@ -95,8 +97,14 @@ const VideoContext = createContext<VideoContextProps | undefined>(undefined);
 export const VideoProvider: React.FC<{
   children: ReactNode;
   getSubtitleDelay?: () => number;
+  getSessionPositionTicks: () => number;
   onTvSubtitleSelect?: (index: number, localPath?: string) => void;
-}> = ({ children, getSubtitleDelay, onTvSubtitleSelect }) => {
+}> = ({
+  children,
+  getSubtitleDelay,
+  getSessionPositionTicks,
+  onTvSubtitleSelect,
+}) => {
   const [subtitleTracks, setSubtitleTracks] = useState<Track[] | null>(null);
   const [audioTracks, setAudioTracks] = useState<Track[] | null>(null);
 
@@ -126,14 +134,13 @@ export const VideoProvider: React.FC<{
   rememberRef.current = (kind, row) =>
     rememberSeriesTrackFromRow({ item, kind, row, settings });
 
-  const { itemId, audioIndex, bitrateValue, subtitleIndex, playbackPosition } =
+  const { itemId, audioIndex, bitrateValue, subtitleIndex } =
     useLocalSearchParams<{
       itemId: string;
       audioIndex: string;
       subtitleIndex: string;
       mediaSourceId: string;
       bitrateValue: string;
-      playbackPosition: string;
     }>();
 
   const allSubs =
@@ -194,7 +201,8 @@ export const VideoProvider: React.FC<{
       subtitleIndex: params.subtitleIndex ?? fallbackSubtitleIndex,
       mediaSourceId: mediaSource?.Id ?? "",
       bitrateValue: bitrateValue,
-      playbackPosition: playbackPosition,
+      // Not the route's own: the player writes it every 30 s only.
+      playbackPosition: getSessionPositionTicks().toString(),
       ...subtitleDelayQuery(getSubtitleDelay?.() ?? 0),
     }).toString();
     router.replace(`player/direct-player?${queryParams}` as any);
@@ -291,6 +299,7 @@ export const VideoProvider: React.FC<{
               jellyfinSubtitleIndex: row.index,
               getExpectedExternalUrl: (s) =>
                 getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+              isTranscoding,
             });
           },
         }));
@@ -353,6 +362,7 @@ export const VideoProvider: React.FC<{
             // external-filename lines up.
             getExpectedExternalUrl: (s) =>
               getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+            isTranscoding,
           }).then((result) => {
             // Safety net: a menu-listed sub the player can't select (server-
             // burned Encode, sidecar never sub-added) only shows up after the
@@ -420,12 +430,18 @@ export const VideoProvider: React.FC<{
     currentAudioIndex,
     originalAudioLabel,
     getSubtitleDelay,
+    getSessionPositionTicks,
     onTvSubtitleSelect,
   ]);
 
   const value = useMemo<VideoContextProps>(
-    () => ({ subtitleTracks, audioTracks, getSubtitleDelay }),
-    [subtitleTracks, audioTracks, getSubtitleDelay],
+    () => ({
+      subtitleTracks,
+      audioTracks,
+      getSubtitleDelay,
+      getSessionPositionTicks,
+    }),
+    [subtitleTracks, audioTracks, getSubtitleDelay, getSessionPositionTicks],
   );
 
   return (

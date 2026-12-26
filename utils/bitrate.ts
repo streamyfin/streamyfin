@@ -59,6 +59,20 @@ export const liveTvBitrateRequest = <T extends BitrateRequest | undefined>(
     ? MAX_BITRATE_VALUE
     : request;
 
+/**
+ * Whether a stream is asked for as its original file, with no transcode: Max,
+ * once the setting that never transcodes there is on. Live TV is left alone: it
+ * goes to Max by itself, and a channel may need a transcode.
+ */
+export const forcesOriginalFile = (
+  request: BitrateRequest,
+  settings: { neverTranscodeAtMax?: boolean } | null | undefined,
+  item: { Type?: string | null } | null | undefined,
+): boolean =>
+  settings?.neverTranscodeAtMax === true &&
+  request === MAX_BITRATE_VALUE &&
+  !isLiveTvItem(item);
+
 /** Told by its key: Auto has no bitrate of its own, and neither has Max. */
 export const isAutoBitrate = (bitrate?: Pick<Bitrate, "key"> | null) =>
   bitrate?.key === AUTO_BITRATE_KEY;

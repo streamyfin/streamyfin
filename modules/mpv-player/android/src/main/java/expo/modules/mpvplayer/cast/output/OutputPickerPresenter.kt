@@ -273,6 +273,17 @@ object OutputPickerPresenter {
     // member) offers none, and this device only stops the receiver.
     private fun goesOnHere() = onPlayHere != null && receiverGoesOnHere()
 
+    /**
+     * The remote screen changed under the sheet it opened: "Continue here" calls [onPlayHere] from now on, and is not
+     * offered without it.
+     */
+    @MainThread
+    fun replacePlayHere(onPlayHere: (() -> Unit)?) {
+        if (controller == null) return
+        this.onPlayHere = onPlayHere
+        refresh()
+    }
+
     /** The receiver started or changed what it plays: the panel's remote row follows. */
     @MainThread
     fun refresh() {

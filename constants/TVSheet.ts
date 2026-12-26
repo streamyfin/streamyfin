@@ -12,6 +12,12 @@ export const TVSheetTiming = {
   contentDelayMs: 100,
   /** Delay before focus moves to the current card, so the cards exist. */
   focusDelayMs: 50,
+  /**
+   * Delay before a page takes the focus back from a sheet's route that closed.
+   * Android TV blocks the page under the route until it has left, and drops a
+   * focus request made before that.
+   */
+  focusReturnDelayMs: 300,
   /** Delay before a tab's content mounts, on opening and after a tab switch. */
   tabContentDelayMs: 50,
 } as const;

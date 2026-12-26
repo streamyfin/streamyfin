@@ -1,6 +1,9 @@
 /** What a Jellyfin server calls itself in its public system info. */
 export const JELLYFIN_PRODUCT_NAME = "Jellyfin Server";
 
+/** The header a Jellyfin server gives a message sent without one, as every message from its dashboard is. */
+export const DEFAULT_MESSAGE_HEADER = "Message from Server";
+
 /** Jellyfin positions and durations are in ticks of 100 ns. */
 export const JELLYFIN_TICKS_PER_SECOND = 10_000_000;
 export const JELLYFIN_TICKS_PER_MS = 10_000;
@@ -42,3 +45,10 @@ export const SERVER_INFO_STALE_TIME_MS = 12 * 60 * 60 * 1000;
  * went away would otherwise leave open.
  */
 export const SIGN_OUT_SESSION_END_TIMEOUT_MS = 15_000;
+
+/**
+ * How long a change of the user's profile waits for a read of that profile
+ * before it goes out over the one already known. Past it, a server that never
+ * answers would hold the change back for good.
+ */
+export const PROFILE_READ_WAIT_MS = 5_000;

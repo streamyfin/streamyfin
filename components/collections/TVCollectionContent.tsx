@@ -33,21 +33,23 @@ import {
   SortByOption,
   SortOrderOption,
   sortByAtom,
-  sortOptionsFor,
   sortOrderAtom,
   sortOrderOptions,
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
+import { leadsFilterList } from "@/utils/library/librarySheet";
+import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
+import { selectedFirst } from "@/utils/selectedFirst";
 
 const TV_ITEM_GAP = 16;
 
 const RowSeparator = () => <View style={{ height: 10 }} />;
 
 type TVCollectionContentProps = {
-  filterOptions: ReturnType<typeof useQueryFilterOptions>;
+  filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
   resultKey: string;
@@ -71,7 +73,20 @@ export function TVCollectionContent({
   const { poster: posterWidth } = useScaledTVPosterSizes();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const router = useRouter();
-  const { showOptions } = useTVOptionModal();
+  const { showOptions: openOptions } = useTVOptionModal();
+  // The modal keeps the options it is handed, so the order is the opening one.
+  const showOptions = useCallback(
+    <T extends string>(params: {
+      title: string;
+      options: TVOptionItem<T>[];
+      onSelect: (value: T) => void;
+    }) =>
+      openOptions({
+        ...params,
+        options: selectedFirst(params.options, leadsFilterList),
+      }),
+    [openOptions],
+  );
   const { showItemActions } = useTVItemActionModal();
   const [selectedGenres, setSelectedGenres] = useAtom(genreFilterAtom);
   const [selectedYears, setSelectedYears] = useAtom(yearFilterAtom);
@@ -277,8 +292,7 @@ export function TVCollectionContent({
     setSelectedTags([]);
   }, [setSelectedGenres, setSelectedYears, setSelectedTags]);
 
-  if (isLoading) return loader;
-  if (!collection) return null;
+  if (!collection) return isLoading ? loader : null;
 
   const filters = (
     <View
@@ -364,14 +378,20 @@ export function TVCollectionContent({
         )}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={filters}
+        // The loader takes the grid's place only: the option sheet closes while
+        // a new filter loads, and the focus needs a filter button to land on.
         ListEmptyComponent={
           <View className='flex-1 items-center justify-center'>
-            <Text
-              className='font-bold text-neutral-500'
-              style={{ fontSize: typography.body }}
-            >
-              {t("search.no_results")}
-            </Text>
+            {isLoading ? (
+              loader
+            ) : (
+              <Text
+                className='font-bold text-neutral-500'
+                style={{ fontSize: typography.body }}
+              >
+                {t("search.no_results")}
+              </Text>
+            )}
           </View>
         }
         ListFooterComponent={

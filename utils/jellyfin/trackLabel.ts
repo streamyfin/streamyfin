@@ -37,7 +37,7 @@ const mentions = (label: string, word: string | null | undefined): boolean =>
   !!word && label.toLowerCase().includes(word.toLowerCase());
 
 /** ISO 639 codes the server leaves out of `DisplayTitle`: uncoded, multiple, undetermined, none. */
-const UNSHOWN_LANGUAGE_CODES = new Set(["mis", "mul", "und", "zxx"]);
+export const UNSHOWN_LANGUAGE_CODES = new Set(["mis", "mul", "und", "zxx"]);
 
 /** The server's `AudioCodec.GetFriendlyName`, the same from Jellyfin 10.11 to 12.4. */
 const FRIENDLY_CODEC_NAMES: Record<string, string> = {
@@ -96,6 +96,22 @@ const attributesAfterLanguage = (
   ]
     .filter((tag): tag is string => !!tag && !mentions(title, tag))
     .join(TAG_SEPARATOR);
+};
+
+/**
+ * The `DisplayTitle` the server would write for an audio track it did not
+ * list, by its rules: the title, the language, then the attributes.
+ */
+export const fullAudioTitle = (
+  stream: Jellyfin12MediaStream,
+): string | undefined => {
+  const title = stream.Title ?? "";
+  const language = mentions(title, stream.Language) ? "" : stream.Language;
+  return (
+    [title, language, attributesAfterLanguage(stream, title)]
+      .filter(Boolean)
+      .join(TAG_SEPARATOR) || undefined
+  );
 };
 
 /**

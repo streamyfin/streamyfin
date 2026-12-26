@@ -10,6 +10,11 @@ object PlayerConstants {
     const val AUTO_HIDE_DELAY_MS = 4000L
     /** A group Unpause closer to the decoder than this plays without seeking. Same value as iOS. */
     const val SYNC_PLAY_UNPAUSE_SEEK_TOLERANCE_SEC = 0.1
+    /**
+     * How long a resumed film may show nothing while mpv decodes to its exact position, before it
+     * starts on the keyframe before it instead.
+     */
+    const val EXACT_START_FALLBACK_MS = 3000L
     const val MENU_AUTO_HIDE_DELAY_MS = 15000L
     const val CHAPTER_RESTART_THRESHOLD_SEC = 3.0
     const val VERTICAL_DRAG_RANGE_DP = 280f

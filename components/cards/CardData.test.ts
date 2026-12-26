@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { PixelRatio } from "react-native";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { buildItemCards } from "./CardData";
+import { buildItemCards, cardSubtitle } from "./CardData";
 
 stubReactNative();
 
@@ -274,5 +274,28 @@ describe("buildItemCards live badge", () => {
   test("leaves anything that is not a program alone", () => {
     expect(liveOf({ Type: "Recording", IsLive: true })).toBe(false);
     expect(liveOf({ Type: "Movie", IsLive: true })).toBe(false);
+  });
+});
+
+// An episode of a "Season Unknown" has no season number: its card read
+// "Sundefined:E1100", or left the episode number out.
+describe("cardSubtitle for an episode missing a number", () => {
+  const episode: BaseItemDto = {
+    Type: "Episode",
+    Name: "The Episode",
+    SeriesName: "Example Show",
+  };
+
+  test.each([
+    ["no season", undefined, 1100, "E1100 - "],
+    ["a null season", null, 1100, "E1100 - "],
+    ["a special", 0, 3, "S0:E3 - "],
+    ["no episode", 2, undefined, ""],
+    ["neither", undefined, undefined, ""],
+  ])("%s", (_name, ParentIndexNumber, IndexNumber, start) => {
+    const item = { ...episode, ParentIndexNumber, IndexNumber };
+
+    expect(cardSubtitle(item)).toBe(`${start}Example Show`);
+    expect(cardSubtitle(item, "The Episode")).toBe(`${start}The Episode`);
   });
 });

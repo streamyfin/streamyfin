@@ -6,6 +6,7 @@ import type {
   SavedServerAccount,
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+import { armPressedOpener } from "@/utils/tvModalOpener";
 
 interface ShowAccountActionModalParams {
   server: SavedServer;
@@ -25,6 +26,7 @@ export const useTVAccountActionModal = () => {
         onLogin: params.onLogin,
         onDelete: params.onDelete,
       });
+      armPressedOpener();
       router.push("/tv-account-action-modal");
     },
     [router],

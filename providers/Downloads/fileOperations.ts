@@ -11,44 +11,50 @@ import {
 } from "./utils";
 
 /** What owns files in Documents: a finished download, or the record of one in flight. */
-type FileOwner = Pick<DownloadedItem, "item" | "mediaSource"> & {
+type FileOwner = Pick<DownloadedItem, "mediaSource"> & {
   videoFileName?: string;
   videoFilePath?: string;
 };
 
-type OwnedNames = { video?: string; subtitles: string[]; trickplay: string };
+type OwnedNames = { video?: string; subtitles: string[]; trickplay?: string };
 
 /**
  * Names in Documents of everything `owner` wrote, or was about to write.
  *
- * The subtitle and trickplay names come from the item, through the builders the writer uses,
+ * The subtitle and trickplay names come from the video's, through the builders the writer uses,
  * never from a stored DeliveryUrl: a subtitle whose download failed still carries the server's
- * URL, while on Android its partial file sits at the name the writer picked. The builders only
- * give plain file names. The video name is read back as it was stored, so it is checked here.
+ * URL, while on Android its partial file sits at the name the writer picked. The video name is
+ * read back as it was stored, so it is checked here: from a plain one the builders only give
+ * plain file names.
  * Every subtitle stream's name counts, whatever its label: the database relabels the text
  * subtitles of an original file Embed after a download made before then fetched them as files.
  */
 function ownedNames(owner: FileOwner): OwnedNames {
   // A download saved before videoFileName existed only carries the path.
   const video = owner.videoFileName ?? owner.videoFilePath?.split("/").pop();
+  if (!isPlainFileName(video)) return { subtitles: [] };
   return {
-    video: isPlainFileName(video) ? video : undefined,
+    video,
     subtitles: (owner.mediaSource?.MediaStreams ?? [])
       .filter((stream) => stream?.Type === "Subtitle")
-      .map((stream) => subtitleFileName(owner.item, stream)),
-    trickplay: trickplayDirName(owner.item),
+      .map((stream) => subtitleFileName(video, stream)),
+    trickplay: trickplayDirName(video),
   };
 }
 
 /**
- * Names in use by every download other than the one being cleaned up, which is left out by its
- * item id: `pending` when it is a pending record, `finished` when it is a finished download.
- * generateFilename maps different items to the same name (movies of one title and year, episodes
- * of series that normalise alike), so two downloads can share files.
+ * Names in use by every download other than the one being cleaned up: `pending` is the item id of
+ * a pending record, `finished` the finished downloads that go together, left out by their version
+ * too, as the storage can have kept another version of the title.
+ * Two downloads made by an older version can share files: it named them after the title, which is
+ * the same for movies of one title and year or for episodes without a number.
  */
-function namesUsedByOthers(self: {
+function namesUsedByOthers({
+  pending: pendingId,
+  finished = [],
+}: {
   pending?: string;
-  finished?: string | null;
+  finished?: DownloadedItem[];
 }): Set<string> {
   const used = new Set<string>();
   const add = (owner: FileOwner) => {
@@ -58,11 +64,15 @@ function namesUsedByOthers(self: {
     }
   };
   for (const download of getAllDownloadedItems()) {
-    if (self.finished && download.item.Id === self.finished) continue;
-    add(download);
+    const isGoing = finished.some(
+      ({ item, mediaSource }) =>
+        download.item.Id === item.Id &&
+        download.mediaSource?.Id === mediaSource?.Id,
+    );
+    if (!isGoing) add(download);
   }
   for (const pending of getPendingDownloads()) {
-    if (pending.itemId !== self.pending) add(pending);
+    if (pending.itemId !== pendingId) add(pending);
   }
   return used;
 }
@@ -91,7 +101,7 @@ function deleteSidecars(
   for (const name of subtitles) {
     if (!usedElsewhere.has(name)) removeFromDocuments(File, name, "Subtitle");
   }
-  if (!usedElsewhere.has(trickplay)) {
+  if (trickplay && !usedElsewhere.has(trickplay)) {
     removeFromDocuments(Directory, trickplay, "Trickplay directory");
   }
 }
@@ -117,34 +127,63 @@ export function deleteVideoFile(filePath: string): void {
  * Includes: video, subtitles, trickplay images
  *
  * Files another download uses are left alone. The item itself may still be in the database, so
- * it is left out of that check by its id.
+ * it is left out of that check.
  */
 export function deleteAllAssociatedFiles(item: DownloadedItem): void {
-  try {
-    const names = ownedNames(item);
-    const usedElsewhere = namesUsedByOthers({ finished: item.item.Id });
-
-    if (
-      item.videoFilePath &&
-      !(names.video && usedElsewhere.has(names.video))
-    ) {
-      deleteVideoFile(item.videoFilePath);
-    }
-    deleteSidecars(names, usedElsewhere);
-  } catch (error) {
-    console.error("[DELETE] Error deleting associated files:", error);
-    throw error;
-  }
+  deleteFilesOfVersions([item]);
 }
 
 /**
- * A pending record, or as much of one as exists: a start that fails before the record is saved
- * has no video file name yet.
+ * The same for every version of a title at once: a file they share goes too, which each of them
+ * alone would leave to the other. A video that cannot be deleted does not stop the rest, and
+ * throws at the end. A subtitle or a trickplay folder is only logged: thrown, it would keep a
+ * title in the list without its video.
  */
+export function deleteFilesOfVersions(versions: DownloadedItem[]): void {
+  const usedElsewhere = namesUsedByOthers({ finished: versions });
+  const failures: unknown[] = [];
+  for (const version of versions) {
+    try {
+      const names = ownedNames(version);
+      if (
+        version.videoFilePath &&
+        !(names.video && usedElsewhere.has(names.video))
+      ) {
+        deleteVideoFile(version.videoFilePath);
+      }
+      deleteSidecars(names, usedElsewhere);
+    } catch (error) {
+      console.error("[DELETE] Error deleting associated files:", error);
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
+}
+
+/**
+ * Delete the files of a finished download that has lost its place in the database to another.
+ *
+ * What the database still lists is left alone, the download that took its place included: older
+ * ones can be on the same files. Never throws, that download is finished either way.
+ */
+export function deleteReplacedDownload(replaced: DownloadedItem): void {
+  try {
+    const names = ownedNames(replaced);
+    const usedElsewhere = namesUsedByOthers({});
+    if (names.video && !usedElsewhere.has(names.video)) {
+      removeFromDocuments(File, names.video, "Replaced video file");
+    }
+    deleteSidecars(names, usedElsewhere);
+  } catch (error) {
+    console.error("[DELETE] Failed to remove a replaced download:", error);
+  }
+}
+
+/** What the cleanup needs of a pending record. A start knows it before it saves one. */
 type AbandonedDownload = Pick<
   PendingDownload,
-  "itemId" | "item" | "mediaSource"
-> & { videoFileName?: string };
+  "itemId" | "mediaSource" | "videoFileName"
+>;
 
 /**
  * Delete what an abandoned download left on disk.

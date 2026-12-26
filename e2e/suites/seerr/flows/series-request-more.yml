@@ -52,10 +52,10 @@ appId: com.fredrikburmester.streamyfin
 - tapOn: ".*Settings.*"
 - scrollUntilVisible:
     element:
-      text: ".*Plugins.*"
+      text: ".*Integrations.*"
     direction: DOWN
-- tapOn: ".*Plugins.*"
-- tapOn: ".*Seerr.*"
+- tapOn: ".*Integrations.*"
+# Seerr is the page's first group.
 - tapOn: Seerr URL
 - inputText: ${SEERR_URL}
 - hideKeyboard:

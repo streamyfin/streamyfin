@@ -1,0 +1,311 @@
+// Spec for the PIN and password steps of the TV user switch sheet on real
+// routes, app/(auth)/tv-user-switch-modal and tv-user-switch-entry-modal. It
+// lives here rather than next to them because Expo Router turns every file
+// under app/ into a route. The sheet itself: hooks/useTVUserSwitchModal.test.tsx.
+import { Stack } from "expo-router";
+import {
+  act,
+  fireEvent,
+  renderRouter,
+  screen,
+} from "expo-router/testing-library";
+import { Provider } from "jotai";
+import { StyleSheet, Text } from "react-native";
+import TVUserSwitchEntryModal from "@/app/(auth)/tv-user-switch-entry-modal";
+import TVUserSwitchModalPage from "@/app/(auth)/tv-user-switch-modal";
+import { TV_PANEL_BACKING } from "@/constants/Colors";
+import { useTVUserSwitchModal } from "@/hooks/useTVUserSwitchModal";
+import { userAtom } from "@/providers/JellyfinProvider";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { pressTVBack } from "@/test-utils/tvBackPress";
+import {
+  backdropCount,
+  openRoutes,
+  preferredCards,
+  pressMenu,
+  SignInRedirect,
+} from "@/test-utils/tvModalRoutes";
+import {
+  tvUserSwitchEntryAtom,
+  tvUserSwitchModalAtom,
+} from "@/utils/atoms/tvUserSwitchModal";
+import { verifyAccountPIN } from "@/utils/secureCredentials";
+import { store } from "@/utils/store";
+
+// The unit config maps expo-router to a stub with no navigators, and this
+// spec renders real routes: it takes the package itself, which loads in Jest.
+jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+jest.mock("@/utils/secureCredentials", () => ({ verifyAccountPIN: jest.fn() }));
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+}));
+jest.mock("@/components/tv", () => ({
+  useTVFocusAnimation: () => ({ focused: false, animatedStyle: {} }),
+}));
+
+const SHEET = "(auth)/tv-user-switch-modal";
+const ENTRY = "(auth)/tv-user-switch-entry-modal";
+
+const PIN_TITLE = "pin.enter_pin";
+const PASSWORD_TITLE = "password.enter_password";
+const PASSWORD_FIELD = "login.password_placeholder";
+
+const onAccountSelect = jest.fn();
+const onPasswordSubmit = jest.fn<Promise<void>, [string, string]>();
+
+function SettingsPage() {
+  const { showUserSwitchModal } = useTVUserSwitchModal();
+  return (
+    <Text
+      onPress={() =>
+        showUserSwitchModal(
+          {
+            address: "http://jellyfin.test",
+            name: "Home",
+            accounts: (
+              [
+                ["user-1", "Ada", "none"],
+                ["user-2", "Bea", "pin"],
+                ["user-3", "Cyd", "password"],
+              ] as const
+            ).map(([userId, username, securityType]) => ({
+              userId,
+              username,
+              securityType,
+              savedAt: 0,
+            })),
+          },
+          "user-1",
+          { onAccountSelect, onPasswordSubmit },
+        )
+      }
+    >
+      Switch user
+    </Text>
+  );
+}
+
+const renderApp = () =>
+  renderRouter({
+    _layout: () => (
+      <Provider store={store}>
+        <SignInRedirect />
+        <Stack>
+          <Stack.Screen
+            name={SHEET}
+            options={{ presentation: "transparentModal" }}
+          />
+          <Stack.Screen
+            name={ENTRY}
+            options={{ presentation: "transparentModal" }}
+          />
+        </Stack>
+      </Provider>
+    ),
+    index: SettingsPage,
+    login: () => <Text>Sign in</Text>,
+    [SHEET]: TVUserSwitchModalPage,
+    [ENTRY]: TVUserSwitchEntryModal,
+  });
+
+/** Presses a label, then waits for what it brings up. */
+const press = async (label: string, brings?: string) => {
+  await fireEvent.press(screen.getByText(label));
+  if (brings) await screen.findByText(brings);
+};
+
+const openSheetOn = async (OS: "ios" | "android") => {
+  stubReactNative({ OS, isTV: true });
+  store.set(userAtom, { Id: "user-1" });
+  const app = await renderApp();
+  await press("Switch user", "Bea");
+  expect(openRoutes(app)).toEqual(["index", SHEET]);
+  return app;
+};
+
+/** Not a password anyone has, only something to look for afterwards. */
+const TYPED = "typed-text";
+
+/** Sends the password step of Cyd; what it returns settles the sign-in. */
+const submitPassword = async () => {
+  const login = Promise.withResolvers<void>();
+  onPasswordSubmit.mockReturnValueOnce(login.promise);
+  await press("Cyd", PASSWORD_TITLE);
+  const input = screen.getByPlaceholderText(PASSWORD_FIELD);
+  await fireEvent.changeText(input, TYPED);
+  await act(async () => {
+    void input.props.onSubmitEditing();
+  });
+  expect(onPasswordSubmit).toHaveBeenCalledWith("Cyd", TYPED);
+  return login;
+};
+
+/** Four digits, which is when the pad checks them. */
+const enterPIN = async () => {
+  for (let digit = 0; digit < 4; digit++) await press("1");
+};
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.clearAllMocks();
+  store.set(tvUserSwitchModalAtom, null);
+});
+
+// tvOS hands Menu to the top screen, never to JavaScript: a step drawn inside
+// the sheet's own route closed the whole sheet with it.
+describe("the user switch sheet on Apple TV", () => {
+  test.each([
+    ["Bea", PIN_TITLE],
+    ["Cyd", PASSWORD_TITLE],
+  ])(
+    "Menu leaves %s's step first, back on the card, then the sheet",
+    async (name, title) => {
+      const app = await openSheetOn("ios");
+      await press(name, title);
+      expect(openRoutes(app)).toEqual(["index", SHEET, ENTRY]);
+
+      await pressMenu();
+      expect(openRoutes(app)).toEqual(["index", SHEET]);
+      expect(screen.queryByText(title)).toBeNull();
+      expect(preferredCards()).toEqual([name]);
+      expect(store.get(tvUserSwitchModalAtom)).not.toBeNull();
+
+      await pressMenu();
+      expect(openRoutes(app)).toEqual(["index"]);
+      expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+    },
+  );
+
+  // Two routes, one backdrop: a second one darkened the page again. The cards
+  // stay drawn under the password, at the same edge, so its panel hides them.
+  // The PIN pad sits in the middle and keeps its own darker backdrop for that.
+  test("the password step dims nothing more and hides the cards behind its panel", async () => {
+    await openSheetOn("ios");
+    expect(backdropCount()).toBe(1);
+
+    await press("Cyd", PASSWORD_TITLE);
+    expect(backdropCount()).toBe(1);
+    expect(
+      StyleSheet.flatten(screen.getByTestId("tv-password-panel").props.style)
+        .backgroundColor,
+    ).toBe(TV_PANEL_BACKING);
+  });
+
+  test("the right PIN switches to the account and closes both routes", async () => {
+    jest.mocked(verifyAccountPIN).mockResolvedValueOnce(true);
+    const app = await openSheetOn("ios");
+    await press("Bea", PIN_TITLE);
+    await enterPIN();
+
+    expect(
+      onAccountSelect.mock.calls.map(([{ username }]) => username),
+    ).toEqual(["Bea"]);
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  test("a PIN still being checked is dropped once Menu leaves its step", async () => {
+    const check = Promise.withResolvers<boolean>();
+    jest.mocked(verifyAccountPIN).mockReturnValueOnce(check.promise);
+    const app = await openSheetOn("ios");
+    await press("Bea", PIN_TITLE);
+    await enterPIN();
+    await pressMenu();
+
+    await act(async () => check.resolve(true));
+    expect(onAccountSelect).not.toHaveBeenCalled();
+    expect(openRoutes(app)).toEqual(["index", SHEET]);
+  });
+
+  test("the right password closes both routes once", async () => {
+    const app = await openSheetOn("ios");
+    const login = await submitPassword();
+    // The account goes live before the sign-in has finished its last steps.
+    await act(async () => store.set(userAtom, { Id: "user-3" }));
+    expect(openRoutes(app)).toEqual(["index"]);
+
+    await act(async () => login.resolve());
+    expect(openRoutes(app)).toEqual(["index"]);
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  // Signing in again to the account already in use changes no user id.
+  test("a password that leaves the user as is closes both routes too", async () => {
+    const app = await openSheetOn("ios");
+    const login = await submitPassword();
+    await act(async () => login.resolve());
+    expect(openRoutes(app)).toEqual(["index"]);
+  });
+
+  test("a wrong password stays on its step", async () => {
+    const app = await openSheetOn("ios");
+    const login = await submitPassword();
+    await act(async () => login.reject(new Error("refused")));
+    expect(screen.getByText("password.invalid_password")).toBeTruthy();
+    expect(openRoutes(app)).toEqual(["index", SHEET, ENTRY]);
+  });
+
+  // A password that was sent goes through even once its step is left.
+  test.each([
+    ["on the cards", undefined],
+    ["on another account's step", "Bea"],
+  ])(
+    "a sign-in that lands after Menu, %s, closes everything",
+    async (_where, reopened) => {
+      const app = await openSheetOn("ios");
+      const login = await submitPassword();
+      await pressMenu();
+      expect(openRoutes(app)).toEqual(["index", SHEET]);
+      if (reopened) await press(reopened, PIN_TITLE);
+
+      await act(async () => store.set(userAtom, { Id: "user-3" }));
+      expect(openRoutes(app)).toEqual(["index"]);
+      await act(async () => login.resolve());
+      expect(openRoutes(app)).toEqual(["index"]);
+    },
+  );
+
+  // The redirect replaces the top route only: the sheet stayed in the stack
+  // under the sign-in page.
+  test("the session ending over a step takes the sheet away too", async () => {
+    const app = await openSheetOn("ios");
+    await press("Bea", PIN_TITLE);
+    await act(async () => store.set(userAtom, null));
+
+    expect(openRoutes(app)).toEqual(["index", "login"]);
+    expect(store.get(tvUserSwitchModalAtom)).toBeNull();
+  });
+
+  test("what is typed stays out of the routes and the atoms", async () => {
+    const app = await openSheetOn("ios");
+    await submitPassword();
+    expect(openRoutes(app)).toEqual(["index", SHEET, ENTRY]);
+
+    for (const kept of [
+      app.getRouterState(),
+      store.get(tvUserSwitchEntryAtom),
+      store.get(tvUserSwitchModalAtom),
+    ]) {
+      expect(JSON.stringify(kept)).not.toContain(TYPED);
+    }
+  });
+});
+
+// Back reaches JavaScript there, and a closed modal route leaves nothing
+// focused: the steps stay inside the sheet.
+test("on Android TV a step opens inside the sheet and Back returns to the first card", async () => {
+  const app = await openSheetOn("android");
+  await press("Cyd", PASSWORD_TITLE);
+  expect(openRoutes(app)).toEqual(["index", SHEET]);
+
+  await act(async () => {
+    pressTVBack();
+  });
+  expect(openRoutes(app)).toEqual(["index", SHEET]);
+  await screen.findByText("Cyd");
+  expect(preferredCards()).toEqual(["Ada"]);
+});

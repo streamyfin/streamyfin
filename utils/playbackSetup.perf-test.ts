@@ -148,6 +148,7 @@ test("playback setup on a track-heavy episode", async () => {
           subtitleStreams: streams,
           jellyfinSubtitleIndex: ENG_INDEX,
           playerTracks,
+          isTranscoding: false,
         });
       }
     },

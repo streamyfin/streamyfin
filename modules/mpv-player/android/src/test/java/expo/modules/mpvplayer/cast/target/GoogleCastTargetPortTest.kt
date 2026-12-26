@@ -20,6 +20,11 @@ class GoogleCastTargetPortTest {
         val deviceLists = mutableListOf<List<TargetDevice>>()
         val volumes = mutableListOf<Pair<Double, Boolean>>()
         val codes = mutableListOf<Int?>()
+        val stopping = mutableListOf<TargetDevice>()
+
+        override fun receiverStopping(device: TargetDevice) {
+            stopping += device
+        }
 
         override fun sessionEvent(event: String, device: TargetDevice?, error: String?) {
             sessions += Triple(event, device, error)
@@ -63,11 +68,21 @@ class GoogleCastTargetPortTest {
         val volumesSet = mutableListOf<Double>()
         val mutesSet = mutableListOf<Boolean>()
         val volumeWatches = mutableListOf<((Double, Boolean) -> Unit)?>()
+        // The receiver plays media a Stop has to stop first, and what the port asked of the SDK, in order.
+        var playing = false
+        val asked = mutableListOf<String>()
 
         fun port() = GoogleCastTargetPort(
             routes = { routes.map { device -> CastRoute(device, enabled = device.id !in disabled) { selected += device } } },
             runningSession = { running },
-            endSession = { stopPlayback -> ended += stopPlayback },
+            endSession = { stopPlayback ->
+                ended += stopPlayback
+                asked += "end $stopPlayback"
+            },
+            stopMedia = {
+                if (playing) asked += "stop media"
+                playing
+            },
             unselectRoute = { unselects += 1 },
             watchSessions = { relay -> sessionWatches += relay },
             watchRoutes = { onChange -> routeWatches += onChange },
@@ -376,6 +391,282 @@ class GoogleCastTargetPortTest {
         assertEquals(listOf(true), sdk.ended)
         assertEquals(0, sdk.unselects)
         assertEquals(listOf(Triple("resumed", livingRoom, null)), events.sessions)
+    }
+
+    // A session up whose receiver plays something.
+    private fun playing(sdk: Sdk, events: Events): GoogleCastTargetPort {
+        sdk.routes = listOf(livingRoom, bedroom)
+        sdk.running = RunningSession(livingRoom, connected = true)
+        sdk.playing = true
+        val port = sdk.port()
+        port.start(events)
+        return port
+    }
+
+    // On the Google TV Streamer the receiver's page goes 10 to 20 ms after its app is closed, before the stop it
+    // reports can leave (bench, 15/12): the Stop stops the media first, and closes the app once the server has the
+    // receiver's stop, which JS reads there.
+    @Test
+    fun aStopStopsTheMediaBeforeItClosesTheReceiverApp() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        val beforeTheReport = sdk.asked.toList()
+        port.receiverStopReported(livingRoom.id)
+
+        assertEquals(listOf("stop media"), beforeTheReport)
+        assertEquals(listOf("stop media", "end true"), sdk.asked)
+    }
+
+    // The receiver app closes from the Stop on: the hub reads the session as ending, not as one a play could go to,
+    // and hears which receiver's stop to look for.
+    @Test
+    fun aStopTellsTheHubTheSessionIsEnding() {
+        val events = Events()
+        val port = playing(Sdk(), events)
+
+        port.disconnect(stopPlayback = true)
+
+        assertEquals(listOf("resumed" to livingRoom, "ending" to livingRoom), events.sessions.map { it.first to it.second })
+        assertEquals(listOf(livingRoom), events.stopping)
+    }
+
+    @Test
+    fun aStopReportedForAnotherReceiverLeavesTheWaitAlone() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        port.receiverStopReported(bedroom.id)
+
+        assertEquals(listOf("stop media"), sdk.asked)
+    }
+
+    // A stop reported with no Stop waiting (one the SDK ended at once, a late report) ends nothing.
+    @Test
+    fun aStopReportedWithoutAWaitEndsNothing() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.receiverStopReported(livingRoom.id)
+
+        assertTrue(sdk.asked.isEmpty())
+    }
+
+    // A receiver that says nothing (another receiver app, a slow network) still has its app closed.
+    @Test
+    fun aStopClosesTheReceiverAppOnceItsWaitIsOver() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS - 1)
+        val beforeTheEnd = sdk.ended.toList()
+        sdk.scheduler.advance(1)
+
+        assertEquals(emptyList<Boolean>(), beforeTheEnd)
+        assertEquals(listOf(true), sdk.ended)
+    }
+
+    @Test
+    fun aStopEndsTheSessionOnceWhateverComesLate() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        port.disconnect(stopPlayback = true)
+        port.receiverStopReported(livingRoom.id)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+        port.receiverStopReported(livingRoom.id)
+
+        assertEquals(listOf("stop media", "end true"), sdk.asked)
+    }
+
+    @Test
+    fun aDisconnectWithoutStopLeavesTheMediaPlaying() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = false)
+
+        assertEquals(listOf("end false"), sdk.asked)
+    }
+
+    // The TV closed the app itself meanwhile (its own remote, another phone): there is nothing left to end.
+    @Test
+    fun aSessionThatEndsDuringTheWaitIsLeftAlone() {
+        val sdk = Sdk()
+        val events = Events()
+        val port = playing(sdk, events)
+
+        port.disconnect(stopPlayback = true)
+        sdk.running = null
+        sdk.report("ended", livingRoom)
+        port.receiverStopReported(livingRoom.id)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertTrue(sdk.ended.isEmpty())
+        assertEquals(0, sdk.unselects)
+        assertEquals(listOf("resumed", "ending", "ended"), events.sessions.map { it.first })
+    }
+
+    // Lost during the wait, the session gets its stop once it is back, as a Stop asked while it is lost.
+    @Test
+    fun aSessionLostDuringTheWaitIsStoppedOnceItIsBack() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        sdk.running = RunningSession(livingRoom, connected = false)
+        sdk.report("suspended", livingRoom)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+        val whileLost = sdk.ended.toList()
+        sdk.running = RunningSession(livingRoom, connected = true)
+        sdk.report("resumed", livingRoom)
+
+        assertEquals(emptyList<Boolean>(), whileLost)
+        assertEquals(listOf(true), sdk.ended)
+    }
+
+    // Lost and back within the wait, the session is still the one the Stop ends: told it was connected again, the hub
+    // took a play for a receiver about to close.
+    @Test
+    fun aSessionLostAndBackDuringTheWaitStaysEnding() {
+        val sdk = Sdk()
+        val hub = RemoteTargetHub()
+        val port = playing(sdk, Events())
+        hub.install(port)
+        hub.disconnect(stopPlayback = true)
+        val phases = mutableListOf(hub.snapshot.phase)
+        sdk.running = RunningSession(livingRoom, connected = false)
+        for (event in listOf("suspended", "resuming")) {
+            sdk.report(event, livingRoom)
+            phases += hub.snapshot.phase
+        }
+        sdk.running = RunningSession(livingRoom, connected = true)
+        sdk.report("resumed", livingRoom)
+        phases += hub.snapshot.phase
+        hub.receiverStopReported(livingRoom.id)
+        sdk.running = null
+        sdk.report("ended", livingRoom)
+
+        assertEquals(List(4) { TargetPhase.ENDING }, phases)
+        assertEquals(listOf("stop media", "end true"), sdk.asked)
+        assertEquals(TargetPhase.NONE, hub.snapshot.phase)
+    }
+
+    // Still lost at the end of the wait, it ends for the hub as a Stop asked while it is lost does.
+    @Test
+    fun aSessionStillLostAtTheEndOfTheWaitEndsForTheHub() {
+        val sdk = Sdk()
+        val events = Events()
+        val port = playing(sdk, events)
+
+        port.disconnect(stopPlayback = true)
+        sdk.running = RunningSession(livingRoom, connected = false)
+        sdk.report("suspended", livingRoom)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(listOf("resumed", "ending", "ended"), events.sessions.map { it.first })
+    }
+
+    // Asked again while its session is lost, the receiver is the SDK's to bring back: told that session ended, the hub
+    // showed no receiver, then one connected out of nowhere.
+    @Test
+    fun aReceiverAskedAgainWhileItsSessionIsLostReadsReconnecting() {
+        for (lost in listOf(listOf("suspended"), listOf("suspended", "resuming"))) {
+            val sdk = Sdk()
+            val hub = RemoteTargetHub()
+            hub.install(playing(sdk, Events()))
+            hub.disconnect(stopPlayback = true)
+            sdk.running = RunningSession(livingRoom, connected = false)
+            lost.forEach { sdk.report(it, livingRoom) }
+            hub.connect(livingRoom.id)
+            val asked = hub.snapshot
+            sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+            sdk.running = RunningSession(livingRoom, connected = true)
+            sdk.report("resumed", livingRoom)
+
+            assertEquals(TargetPhase.CONNECTING, asked.phase)
+            assertTrue(asked.reconnecting)
+            assertEquals(TargetPhase.CONNECTED, hub.snapshot.phase)
+            assertEquals(listOf("stop media"), sdk.asked)
+        }
+    }
+
+    // Another receiver asked during the wait is selected at once: its route ends this session, with the stop.
+    @Test
+    fun anotherReceiverAskedDuringTheWaitIsSelectedAtOnce() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        port.connect(bedroom)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(listOf(bedroom), sdk.selected)
+        assertTrue(sdk.ended.isEmpty())
+    }
+
+    // A receiver MediaRouter refuses, busy or gone, ends no session: the Stop asked before still closes the receiver app,
+    // at the receiver's own stop or once the wait is over. Without it that session stayed Ending for good.
+    @Test
+    fun aReceiverRefusedDuringTheWaitLeavesTheStopDue() {
+        for (refuse in listOf<Sdk.() -> Unit>({ disabled = setOf(bedroom.id) }, { routes = listOf(livingRoom) })) {
+            val reported = Sdk()
+            val port = playing(reported, Events())
+            port.disconnect(stopPlayback = true)
+            reported.refuse()
+            port.connect(bedroom)
+            assertEquals(listOf("stop media"), reported.asked)
+            port.receiverStopReported(livingRoom.id)
+            assertEquals(listOf("stop media", "end true"), reported.asked)
+
+            val silent = Sdk()
+            val other = playing(silent, Events())
+            other.disconnect(stopPlayback = true)
+            silent.refuse()
+            other.connect(bedroom)
+            silent.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+            assertEquals(listOf("stop media", "end true"), silent.asked)
+            assertTrue(silent.selected.isEmpty())
+        }
+    }
+
+    // The same receiver asked again during the wait: its session ends now, and its route is selected again once that
+    // end has come, as for a switch back.
+    @Test
+    fun theSameReceiverAskedDuringTheWaitComesBackOnceItsSessionEnded() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        port.connect(livingRoom)
+        val endedAtTheConnect = sdk.ended.toList()
+        val selectedAtTheConnect = sdk.selected.toList()
+        sdk.running = null
+        sdk.report("ended", livingRoom)
+        sdk.scheduler.advance(0)
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(listOf(true), endedAtTheConnect)
+        assertEquals(emptyList<TargetDevice>(), selectedAtTheConnect)
+        assertEquals(listOf(true), sdk.ended)
+        assertEquals(listOf(livingRoom), sdk.selected)
+    }
+
+    // A port let go during the wait (another one installed) still closes the receiver app it was asked to close.
+    @Test
+    fun aPortStoppedDuringTheWaitClosesTheReceiverAppAtOnce() {
+        val sdk = Sdk()
+        val port = playing(sdk, Events())
+
+        port.disconnect(stopPlayback = true)
+        port.stop()
+        sdk.scheduler.advance(RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(listOf("stop media", "end true"), sdk.asked)
     }
 
     @Test

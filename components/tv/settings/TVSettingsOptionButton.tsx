@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "../hooks/useTVFocusAnimation";
 
@@ -42,14 +43,19 @@ export const TVSettingsOptionButton = React.forwardRef<
   ) => {
     const { t } = useTranslation();
     const isDisabled = disabled || disabledByAdmin;
+    const opener = useTVModalOpener({
+      onPress: focusableWhenDisabled && isDisabled ? () => {} : onPress,
+      ref,
+    });
     const typography = useScaledTVTypography();
     const { focused, handleFocus, handleBlur, animatedStyle } =
       useTVFocusAnimation({ scaleAmount: 1.02 });
 
     return (
       <Pressable
-        ref={ref}
-        onPress={focusableWhenDisabled && isDisabled ? () => {} : onPress}
+        ref={opener.ref}
+        hasTVPreferredFocus={opener.hasTVPreferredFocus}
+        onPress={opener.onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
         disabled={focusableWhenDisabled ? undefined : isDisabled}

@@ -14,9 +14,8 @@ export {
   clearAllDownloadedItems,
   getAllDownloadedItems,
   getDownloadedItemById,
-  getDownloadsDatabase,
   removeDownloadedItem,
-  saveDownloadsDatabase,
+  updateDownloadedItem,
 } from "./database";
 // File operations
 export {
@@ -57,4 +56,4 @@ export type {
   TrickPlayData,
 } from "./types";
 // Utility functions
-export { generateFilename, uriToFilePath } from "./utils";
+export { uriToFilePath } from "./utils";

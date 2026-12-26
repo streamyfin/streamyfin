@@ -9,7 +9,7 @@ import { useSettings } from "@/utils/atoms/settings";
 interface UseRemoteControlProps {
   showControls: boolean;
   toggleControls: () => void;
-  /** When true, disables handling D-pad events (e.g., when settings modal is open) */
+  /** When true, the D-pad leaves playback alone (a sheet is open over the player) */
   disableSeeking?: boolean;
   /** Callback for back/menu button press (tvOS: menu, Android TV: back) */
   onBack?: () => void;
@@ -65,6 +65,7 @@ interface UseRemoteControlProps {
 export function useRemoteControl({
   showControls,
   togglePlay,
+  disableSeeking = false,
   onBack,
   onHideControls,
   videoTitle,
@@ -100,6 +101,8 @@ export function useRemoteControl({
   const videoTitleRef = useRef(videoTitle);
   const onWillExitRef = useRef(onWillExit);
   const onCancelExitRef = useRef(onCancelExit);
+  const onLongSeekStopRef = useRef(onLongSeekStop);
+  const heldArrowRef = useRef<"left" | "right" | null>(null);
 
   useEffect(() => {
     showControlsRef.current = showControls;
@@ -108,6 +111,7 @@ export function useRemoteControl({
     videoTitleRef.current = videoTitle;
     onWillExitRef.current = onWillExit;
     onCancelExitRef.current = onCancelExit;
+    onLongSeekStopRef.current = onLongSeekStop;
     confirmBeforeStoppingRef.current = settings.confirmBeforeStoppingPlayback;
   }, [
     showControls,
@@ -116,8 +120,16 @@ export function useRemoteControl({
     videoTitle,
     onWillExit,
     onCancelExit,
+    onLongSeekStop,
     settings.confirmBeforeStoppingPlayback,
   ]);
+
+  // A hold that began before the sheet opened would keep seeking under it.
+  useEffect(() => {
+    if (!disableSeeking) return;
+    heldArrowRef.current = null;
+    onLongSeekStopRef.current?.();
+  }, [disableSeeking]);
 
   // BackHandler owns player exit: Android TV sends hardware back here, and
   // react-native-tvos maps the Apple TV menu button to the same API.
@@ -179,14 +191,24 @@ export function useRemoteControl({
       return;
     }
 
+    // The remote's events reach the player under an open sheet too. There the
+    // D-pad belongs to the sheet, and only keeps visible controls from timing
+    // out while the viewer browses it.
+    if (disableSeeking) {
+      if (showControls) onInteraction?.();
+      return;
+    }
+
     // Handle long press D-pad for continuous seeking (works in both modes)
     // Must be checked BEFORE the showControls check to work when controls are hidden
     if (evt.eventType === "longLeft") {
       if (evt.eventKeyAction === 0 && onLongSeekLeftStart) {
         // Key pressed - start continuous seeking backward
+        heldArrowRef.current = "left";
         onLongSeekLeftStart();
       } else if (evt.eventKeyAction === 1 && onLongSeekStop) {
         // Key released - stop seeking
+        heldArrowRef.current = null;
         onLongSeekStop();
       }
       return;
@@ -195,11 +217,21 @@ export function useRemoteControl({
     if (evt.eventType === "longRight") {
       if (evt.eventKeyAction === 0 && onLongSeekRightStart) {
         // Key pressed - start continuous seeking forward
+        heldArrowRef.current = "right";
         onLongSeekRightStart();
       } else if (evt.eventKeyAction === 1 && onLongSeekStop) {
         // Key released - stop seeking
+        heldArrowRef.current = null;
         onLongSeekStop();
       }
+      return;
+    }
+
+    // Android keeps one long press state for every arrow: releasing a second one
+    // resets it, and the held arrow is then released as a short press.
+    if (evt.eventKeyAction === 1 && evt.eventType === heldArrowRef.current) {
+      heldArrowRef.current = null;
+      onLongSeekStop?.();
       return;
     }
 

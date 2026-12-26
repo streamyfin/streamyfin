@@ -158,6 +158,8 @@ export const BottomControls: FC<BottomControlsProps> = ({
         <View
           className='flex flex-col items-start shrink'
           pointerEvents={showControls ? "box-none" : "none"}
+          // Same crash as the header, see HeaderControls.
+          collapsable={false}
         >
           {item?.Type === "Episode" && (
             <Text className='opacity-50'>{episodeSubtitle(t, item)}</Text>
@@ -193,6 +195,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
       <View
         className={"flex flex-col-reverse rounded-lg items-center my-2"}
         pointerEvents={showControls ? "box-none" : "none"}
+        collapsable={false}
       >
         <View className={"flex flex-col w-full shrink"}>
           <View
