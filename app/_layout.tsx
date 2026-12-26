@@ -37,6 +37,7 @@ import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
+import { useNativeQueryFocus } from "@/hooks/useNativeQueryFocus";
 import { useNotificationActions } from "@/hooks/useNotificationActions";
 import { useNotificationRegistration } from "@/hooks/useNotificationRegistration";
 import { useNotificationSettingsLink } from "@/hooks/useNotificationSettingsLink";
@@ -232,6 +233,7 @@ if (!Platform.isTV) {
 }
 
 function RootLayout() {
+  useNativeQueryFocus();
   Appearance.setColorScheme("dark");
 
   return (
@@ -290,7 +292,8 @@ const queryClient = new QueryClient({
       networkMode: "offlineFirst", // Return cache first, refetch if online
       refetchOnMount: true, // Refetch when component mounts
       refetchOnReconnect: true, // Refetch when network reconnects
-      refetchOnWindowFocus: false, // Not needed for mobile
+      // App foreground refresh is opt-in: item and Seerr details request it.
+      refetchOnWindowFocus: false,
       retry: shouldRetryQuery, // Never offline, nor for a stale id
     },
     mutations: {
