@@ -273,6 +273,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
             // hear onProgress/onError again.
             renderer?.delegate = this
             renderer?.onPreempted = giveMpvUp.takeIf { preview }
+            renderer?.startPaused = pendingConfig?.autoplay == false
             renderer?.start(PlayerEngine.Owner.EMBEDDED_VIEW) {
                 rendererStarted = true
 
@@ -402,8 +403,12 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
         renderer?.load(config)
 
-        if (config.autoplay) {
+        // Or a play the viewer asked for before the surface was there.
+        if (config.autoplay || intendedPlayState) {
             play()
+        } else {
+            // A running mpv keeps playing until told.
+            renderer?.pause()
         }
 
         onLoad(mapOf("url" to config.url))
