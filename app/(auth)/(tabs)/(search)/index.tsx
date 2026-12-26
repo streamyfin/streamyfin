@@ -331,6 +331,7 @@ export default function SearchPage() {
 
   const searchBarRef = useRef<HeaderSearchBarRef>(null);
   const navigation = useNavigation();
+  // Covered by components/search/SearchPage.test.tsx.
   useLayoutEffect(() => {
     navigation.setOptions({
       headerSearchBarOptions: {
@@ -349,7 +350,7 @@ export default function SearchPage() {
         headerIconColor: "#fff",
       },
     });
-  }, [navigation]);
+  }, [navigation, t]);
 
   useEffect(() => {
     const unsubscribe = eventBus.on("searchTabPressed", () => {
