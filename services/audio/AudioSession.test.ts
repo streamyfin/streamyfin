@@ -1774,7 +1774,9 @@ describe("the phone's own copy of a track", () => {
     [false, null],
   ])("with preferLocalAudio %s plays from %s", (preferLocalAudio, expected) => {
     store.set(settingsAtom, { preferLocalAudio });
-    expect(localCopyOf("a")).toBe(expected);
+    expect(localCopyOf("a", "music")).toBe(expected);
+    // The setting is about songs: a book plays from its download.
+    expect(localCopyOf("a", "book")).toBe("file:///cache/a");
   });
 });
 

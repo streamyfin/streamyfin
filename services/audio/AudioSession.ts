@@ -1462,12 +1462,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 const audioStorage = () =>
   require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
 
-const prefersLocalCopies = () =>
-  store.get(settingsAtom)?.preferLocalAudio !== false;
+/** The setting is about songs: a book always plays from its copy. */
+const prefersLocalCopies = (kind: AudioKind | null) =>
+  kind === "book" || store.get(settingsAtom)?.preferLocalAudio !== false;
 
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
-export const localCopyOf = (itemId: string | undefined): string | null =>
-  prefersLocalCopies() ? audioStorage().getLocalPath(itemId) : null;
+export const localCopyOf = (
+  itemId: string | undefined,
+  kind: AudioKind | null,
+): string | null =>
+  prefersLocalCopies(kind) ? audioStorage().getLocalPath(itemId) : null;
 
 let appAccount: AudioAccount | null = null;
 let appSession: AudioSession | null = null;
@@ -1483,7 +1487,8 @@ const appOutput = createPhoneOutput({
   resolve: async (entry, { skipLocalCopy, slot }) => {
     // The next track streamed beside its look-ahead copy is fetched twice. The
     // one to play now does not wait.
-    if (slot === "next" && entry.item.Id && prefersLocalCopies())
+    const kind = appSession?.getSnapshot().kind ?? null;
+    if (slot === "next" && entry.item.Id && prefersLocalCopies(kind))
       await audioStorage().whenDownloaded(entry.item.Id);
     const account = appAccount;
     if (!account) throw new Error("No account to play from");
@@ -1491,10 +1496,9 @@ const appOutput = createPhoneOutput({
       api: account.api,
       userId: account.userId,
       profile: generateAudioProfile(),
-      localPath: skipLocalCopy ? () => null : localCopyOf,
+      localPath: (itemId) => (skipLocalCopy ? null : localCopyOf(itemId, kind)),
       // Normalization is for music; a book plays at its own level.
-      volumeFor: (item) =>
-        appSession?.getSnapshot().kind === "music" ? musicVolume(item) : 1,
+      volumeFor: (item) => (kind === "music" ? musicVolume(item) : 1),
     });
   },
 });

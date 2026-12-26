@@ -4,7 +4,9 @@ import {
   type AudioDoubleState,
   emitAudioEvent,
 } from "@/test-utils/audioEngine";
+import { settingsAtom } from "@/utils/atoms/settings";
 import type { resolveTrackSource } from "@/utils/audio/trackSource";
+import { store } from "@/utils/store";
 import { audioSession } from "./AudioSession";
 
 // The app's session subscribes to the engine as it is imported, so the double is made with the module.
@@ -120,4 +122,24 @@ test("a next track being copied waits for its copy, and plays from it", async ()
   mockArrivals["copying-b"]();
   await flush();
   expect(urlsOf("setNext")).toEqual(["file:///cache/copying-b"]);
+});
+
+// "Prefer downloaded songs" is about songs: a downloaded book did not play offline with it off.
+test("with downloaded songs not preferred, a book still plays from its download", async () => {
+  store.set(settingsAtom, { preferLocalAudio: false });
+  engine.calls.length = 0;
+  await audioSession.playEntries("music", [{ Id: "kept-a" }], { index: 0 });
+  await audioSession.playEntries(
+    "book",
+    [{ Id: "kept-p1" }, { Id: "kept-p2" }],
+    { index: 0 },
+  );
+  await flush();
+  store.set(settingsAtom, null);
+
+  expect(urlsOf("load")).toEqual([
+    "https://away.example/kept-a",
+    "file:///cache/kept-p1",
+  ]);
+  expect(urlsOf("setNext").at(-1)).toBe("file:///cache/kept-p2");
 });
