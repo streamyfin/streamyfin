@@ -1,6 +1,9 @@
 import type { Api } from "@jellyfin/sdk";
 import type { AudioEngineTrack } from "@/modules/mpv-player/src/audio/Audio.types";
-import type { AudioDoubleState } from "@/test-utils/audioEngine";
+import {
+  type AudioDoubleState,
+  emitAudioEvent,
+} from "@/test-utils/audioEngine";
 import type { resolveTrackSource } from "@/utils/audio/trackSource";
 import { audioSession } from "./AudioSession";
 
@@ -16,17 +19,21 @@ jest.mock("@/modules/mpv-player/src/audio/AudioModule", () => {
 });
 jest.mock("@/utils/audio/trackSource", () => ({
   resolveTrackSource: async (
-    ...[entry, { api }]: Parameters<typeof resolveTrackSource>
+    ...[entry, { api, localPath }]: Parameters<typeof resolveTrackSource>
   ) => ({
     track: {
       id: entry.key,
-      url: `${api.basePath}/${entry.item.Id}`,
+      url: localPath(entry.item.Id ?? "") ?? `${api.basePath}/${entry.item.Id}`,
       title: "",
     },
     playSessionId: null,
     mediaSource: null,
     isTranscoding: false,
   }),
+}));
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: (itemId: string) =>
+    itemId.startsWith("kept") ? `file:///cache/${itemId}` : null,
 }));
 
 const { state: engine } = jest.requireMock<{ state: AudioDoubleState }>(
@@ -61,4 +68,31 @@ test("away from home the engine keeps its track and gets the next one from the n
     "https://away.example/b",
   ]);
   expect(engine.calls.map((call) => call.name)).not.toContain("stop");
+});
+
+test("a copy on the phone that cannot be opened gives way to the server's stream", async () => {
+  engine.calls.length = 0;
+  audioSession.configure(at("https://away.example"));
+  await audioSession.playEntries(
+    "music",
+    [{ Id: "kept-a" }, { Id: "kept-b" }],
+    {
+      index: 0,
+    },
+  );
+  await flush();
+  const [load] = engine.calls.filter((call) => call.name === "load");
+  emitAudioEvent(engine, "onAudioError", {
+    trackId: (load.args[0] as AudioEngineTrack).id,
+    message: "loading failed",
+    positionSeconds: 0,
+  });
+  await flush();
+
+  expect(urlsOf("load")).toEqual([
+    "file:///cache/kept-a",
+    "https://away.example/kept-a",
+  ]);
+  // The next track still plays from its own copy.
+  expect(urlsOf("setNext").at(-1)).toBe("file:///cache/kept-b");
 });

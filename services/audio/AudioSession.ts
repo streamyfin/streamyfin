@@ -69,6 +69,7 @@ import type {
   NowPlayingInfo,
   OutputEvent,
   OutputFeatures,
+  OutputStart,
   SessionEntry,
   SleepMode,
   SleepTimerState,
@@ -303,8 +304,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let armedUpcoming = "";
   const failedKeys = new Set<string>();
   // The entry that failed from the phone's own copy and was started again,
-  // once: a cache copy can go between its arming and its opening (cleared,
-  // evicted past the cache's limit, purged by the system).
+  // once, from the server: the copy can be damaged, or go between its arming
+  // and its opening (cleared, evicted past the cache's limit, purged by the
+  // system).
   let localRetryKey: string | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
@@ -600,7 +602,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const startCurrent = async (
     startSeconds: number,
     play: boolean,
-    reveal = false,
+    {
+      reveal,
+      skipLocalCopy,
+    }: Pick<OutputStart, "reveal" | "skipLocalCopy"> = {},
   ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
@@ -637,6 +642,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         play,
         rate,
         ...(reveal ? { reveal } : {}),
+        ...(skipLocalCopy ? { skipLocalCopy } : {}),
       });
     } catch (error) {
       if (generation === startGeneration) {
@@ -820,14 +826,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       // A late error of an entry no longer current is not this one's.
       if (key !== null && key !== current) return;
       reportStop(position);
-      // Resolved again, the entry plays from the stream once its copy is gone.
       if (
         current &&
         current !== localRetryKey &&
         media[current]?.url.startsWith("file://")
       ) {
         localRetryKey = current;
-        void startCurrent(position, playWhenReady);
+        void startCurrent(position, playWhenReady, { skipLocalCopy: true });
         return;
       }
       if (kind === "music" && current) {
@@ -1165,11 +1170,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       ownRate = options.rate ?? 1;
       rate = ownRate;
       persistQueue();
-      await startCurrent(
-        options.startSeconds ?? 0,
-        options.play ?? true,
-        options.reveal,
-      );
+      await startCurrent(options.startSeconds ?? 0, options.play ?? true, {
+        reveal: options.reveal,
+      });
     },
 
     claimPlay,
@@ -1381,7 +1384,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       notify();
       await previous.stop().catch(ignore);
       // A paused queue waits on the new output for a play: a TV would start what it loads.
-      if (wasStarted && play) await startCurrent(from, true, options?.reveal);
+      if (wasStarted && play)
+        await startCurrent(from, true, { reveal: options?.reveal });
       else if (wasStarted) {
         playWhenReady = false;
         updateLease();
@@ -1427,14 +1431,14 @@ const musicVolume = (item: BaseItemDto) =>
   );
 
 const appOutput = createPhoneOutput({
-  resolve: (entry) => {
+  resolve: (entry, { skipLocalCopy }) => {
     const account = appAccount;
     if (!account) return Promise.reject(new Error("No account to play from"));
     return resolveTrackSource(entry, {
       api: account.api,
       userId: account.userId,
       profile: generateAudioProfile(),
-      localPath: localCopyOf,
+      localPath: skipLocalCopy ? () => null : localCopyOf,
       // Normalization is for music; a book plays at its own level.
       volumeFor: (item) =>
         appSession?.getSnapshot().kind === "music" ? musicVolume(item) : 1,

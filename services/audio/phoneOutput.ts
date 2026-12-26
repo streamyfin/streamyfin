@@ -41,7 +41,10 @@ const messageOf = (error: unknown) =>
  * knows is a late event of a track already replaced, and is dropped.
  */
 export const createPhoneOutput = (deps: {
-  resolve: (entry: SessionEntry) => Promise<ResolvedTrack>;
+  resolve: (
+    entry: SessionEntry,
+    options: { skipLocalCopy: boolean },
+  ) => Promise<ResolvedTrack>;
 }): AudioOutput => {
   const listeners = new Set<(event: OutputEvent) => void>();
   const keyOfTrack = new Map<string, string>();
@@ -73,10 +76,11 @@ export const createPhoneOutput = (deps: {
     entry: SessionEntry,
     slot: "current" | "next",
     isCurrent: () => boolean,
+    skipLocalCopy = false,
   ): Promise<AudioEngineTrack | null> => {
     let resolved: ResolvedTrack;
     try {
-      resolved = await deps.resolve(entry);
+      resolved = await deps.resolve(entry, { skipLocalCopy });
     } catch (error) {
       if (isCurrent()) {
         emit({
@@ -222,7 +226,12 @@ export const createPhoneOutput = (deps: {
       seekOnLoad = null;
       const isCurrent = () => generation === startGeneration;
       try {
-        const track = await resolveFor(request.current, "current", isCurrent);
+        const track = await resolveFor(
+          request.current,
+          "current",
+          isCurrent,
+          request.skipLocalCopy,
+        );
         if (!track || !isCurrent()) return;
         resolvingCurrent = false;
         // A load clears the engine's next slot: the next is armed after it.

@@ -578,6 +578,8 @@ describe("the audio session", () => {
     await flush();
     expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
     expect(startsOf(output)[0].play).toBe(true);
+    // The copy may still be there, damaged: the second try is the server's.
+    expect(startsOf(output)[0].skipLocalCopy).toBe(true);
     expect(session.getSnapshot().index).toBe(1);
 
     // Once only: the same entry failing again is skipped, wherever it came from.
@@ -588,6 +590,7 @@ describe("the audio session", () => {
       "k1",
       "k2",
     ]);
+    expect(startsOf(output)[1].skipLocalCopy).toBeFalsy();
   });
 
   const failCurrent = (output: FakeAudioOutput, key: string) =>
