@@ -6,20 +6,28 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
+/** What the device decodes in hardware. */
+export type VideoDecoders = {
+  /** The highest HEVC level (level_idc), missing when none is reported. */
+  hevcLevel?: number | null;
+  /** The highest frame rate at 8K, by codec: 0 when it stops short of 8K. */
+  max8kFrameRate: { hevc: number; av1: number; vp9: number };
+};
+
 /**
  * Subset of the MpvPlayer native module used for capability probing.
  * `supportsAv1HardwareDecode` asks VideoToolbox on iOS/tvOS and MediaCodec on
- * Android.
+ * Android; `videoDecoders` asks AVFoundation, VideoToolbox and MediaCodec.
  */
 type MpvPlayerCapabilities = {
   supportsAv1HardwareDecode?: () => boolean;
+  videoDecoders?: () => VideoDecoders | null;
 };
 
 /**
  * Result of the native probe. Only set once the native module has actually
  * answered — a fallback answer is never cached, so an early call made before
- * the module is reachable (e.g. the import-time profile in `./download`) cannot
- * poison the value for the rest of the process.
+ * the module is reachable cannot poison the value for the rest of the process.
  */
 let cachedAv1Support: boolean | undefined;
 
@@ -95,6 +103,28 @@ export const supportsAv1Transcode = (): boolean => {
     }
   }
   return cachedAv1Transcode;
+};
+
+/** Only an answer is cached, as in `cachedAv1Support`: a null one is asked again. */
+let cachedVideoDecoders: VideoDecoders | null = null;
+
+/**
+ * What the device decodes in hardware, or null when it cannot say: a JS-only
+ * update running on an older binary, a codec list that does not load, a decoder
+ * that is busy. The first call opens a decoder on Apple platforms, so it is left
+ * to the first playback.
+ */
+export const videoDecoders = (): VideoDecoders | null => {
+  if (!cachedVideoDecoders) {
+    const mpv = requireOptionalNativeModule<MpvPlayerCapabilities>("MpvPlayer");
+    if (typeof mpv?.videoDecoders !== "function") return null;
+    try {
+      cachedVideoDecoders = mpv.videoDecoders();
+    } catch {
+      return null;
+    }
+  }
+  return cachedVideoDecoders;
 };
 
 /**

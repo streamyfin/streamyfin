@@ -29,6 +29,8 @@ data class VideoLoadConfig(
     val contentFrameRate: Double? = null,
     /** A Live TV channel: the stream starts where it is, no seek to its start. */
     val isLive: Boolean = false,
+    /** How a phone hands frames to the screen, "copy" or "direct" (mpv only). See resolveMpvHwdec. */
+    val hwdec: String? = null,
 )
 
 /**

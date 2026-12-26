@@ -72,10 +72,17 @@ export type Bitrate = {
 /**
  * The streaming caps, highest first: what a download is made at, what the
  * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
- * remote playback quality a receiver plays at. Max caps nothing.
+ * remote playback quality a receiver plays at. Max caps nothing. Each step is
+ * about half the one above, so a stream Auto brings down loses one step. At
+ * 40 Mb/s Jellyfin still converts a 4K or 8K file to H.264 in 4K (measured on
+ * 10.11, 12.4 and 13); at 20 Mb/s it answers in 1440p.
  */
 export const BITRATES: Bitrate[] = [
   { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "120 Mb/s", value: 120_000_000 },
+  { key: "80 Mb/s", value: 80_000_000 },
+  { key: "40 Mb/s", value: 40_000_000 },
+  { key: "20 Mb/s", value: 20_000_000 },
   { key: "8 Mb/s", value: 8_000_000 },
   { key: "4 Mb/s", value: 4_000_000 },
   { key: "2 Mb/s", value: 2_000_000 },
@@ -187,3 +194,58 @@ export const PLAY_STARTING_OPACITY = 0.6;
 
 /** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
 export const PLAY_STARTING_SWEEP_DURATION = 1400;
+
+/**
+ * HEVC level 5.1 as Jellyfin counts it (level_idc). The mpv profile never
+ * claims less: it is what every device was promised before the device was asked.
+ */
+export const MIN_HEVC_LEVEL = 153;
+
+/** HEVC level 5.2, the last one whose pictures all fit a 4K decoder. */
+export const MAX_4K_HEVC_LEVEL = 156;
+
+/**
+ * The widest a 4K picture gets (DCI), and the tallest at that width in the levels
+ * under 6. Past the width, a device is asked if it decodes 8K.
+ */
+export const MAX_4K_WIDTH = 4096;
+export const MAX_4K_HEIGHT = 2304;
+
+/** The side of a square with as many pixels as the largest 4K picture. */
+export const MAX_4K_SQUARE = 3072;
+
+/**
+ * From how far past the rate a decoder takes a file counts as too fast, in fps:
+ * Jellyfin reads a file's average rate, a hair over 30 for a phone's recording at 30.
+ */
+export const FRAME_RATE_MARGIN = 0.5;
+
+/** The box an 8K picture is converted into. */
+export const CONVERTED_8K_SIZE = 3840;
+
+/** The highest level number of an AV1 file: in 8K, HEVC is at 180 or more. */
+export const MAX_AV1_LEVEL = 31;
+
+/**
+ * How an Android phone hands decoded frames to the screen until the user picks:
+ * by copying them, as it always did. Direct decoding has not been measured on a
+ * real phone yet, and it brings HDR down to 8 bits.
+ */
+export const DEFAULT_MPV_HWDEC_MODE = "copy";
+
+/**
+ * The PCM sound mpv plays as it is in a video, by the names Jellyfin gives it.
+ * It names PCM by its sample format: a bare "pcm" matches no file. The first
+ * seven are what cameras, recorders and Blu-ray rips write, the last one is the
+ * sound of an M2TS file.
+ */
+export const MPV_PCM_AUDIO_CODECS: readonly string[] = [
+  "pcm_s16le",
+  "pcm_s16be",
+  "pcm_s24le",
+  "pcm_s24be",
+  "pcm_s32le",
+  "pcm_s32be",
+  "pcm_f32le",
+  "pcm_bluray",
+];

@@ -142,6 +142,7 @@ import {
   withPlayerAudioTracks,
 } from "@/utils/jellyfin/subtitleUtils";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { mpvHwdecFor } from "@/utils/mpvHwdec";
 import { NativePlaybackReportQueue } from "@/utils/nativePlayer/playbackReportQueue";
 import { onAppForeground } from "@/utils/onAppForeground";
 import {
@@ -1327,6 +1328,10 @@ export default function DirectPlayerPage() {
     };
   }, [item, api]);
 
+  // Its media source still says the size the file had on the server.
+  const downloadIsConverted =
+    offline && downloadedItem?.userData?.isTranscoded === true;
+
   /** Build video source config for MPV */
   const videoSource = useMemo<MpvVideoSource | undefined>(() => {
     if (!stream?.url) return undefined;
@@ -1373,6 +1378,14 @@ export default function DirectPlayerPage() {
       },
       // Pass VO driver setting (Android only)
       voDriver: settings.mpvVoDriver,
+      hwdec:
+        Platform.OS === "android" && !Platform.isTV
+          ? mpvHwdecFor(
+              settings.mpvHwdecMode,
+              mediaSource,
+              isTranscoding || downloadIsConverted,
+            )
+          : undefined,
     };
 
     // Add external subtitles only for online playback
@@ -1436,6 +1449,8 @@ export default function DirectPlayerPage() {
     settings.mpvDemuxerMaxBytes,
     settings.mpvDemuxerMaxBackBytes,
     settings.mpvVoDriver,
+    settings.mpvHwdecMode,
+    downloadIsConverted,
   ]);
 
   // Commands a server sends back to back each make a step: covered by

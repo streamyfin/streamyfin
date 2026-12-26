@@ -526,6 +526,14 @@
           "settings": [
             "mpvVoDriver"
           ]
+        },
+        {
+          "id": "decoding",
+          "title": "Video decoding",
+          "description": null,
+          "settings": [
+            "mpvHwdecMode"
+          ]
         }
       ]
     },
@@ -3014,6 +3022,68 @@
       },
       "step": 25,
       "unit": "megabytes",
+      "dependsOn": {
+        "enabledWhen": null,
+        "visibleWhen": {
+          "kind": "engine",
+          "is": "mpv"
+        }
+      },
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "mpvHwdecMode",
+      "type": "MpvHwdecMode",
+      "default": "copy",
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "MpvHwdecMode",
+        "members": [
+          "auto",
+          "copy",
+          "direct"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Frame transfer",
+      "description": "Direct hands each frame to the screen without copying it. Automatic uses it above 4K only. With Direct, HDR is processed in 8 bits.",
+      "page": "video-player",
+      "group": "decoding",
+      "platforms": {
+        "ios": "Only the Android build of mpv can copy its frames or not",
+        "android": true,
+        "tvos": "Only the Android build of mpv can copy its frames or not",
+        "androidtv": "A TV never copies its frames"
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "auto",
+            "label": "Automatic"
+          },
+          {
+            "value": "copy",
+            "label": "Copy"
+          },
+          {
+            "value": "direct",
+            "label": "Direct"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
       "dependsOn": {
         "enabledWhen": null,
         "visibleWhen": {

@@ -3,13 +3,30 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
-import type { DeviceProfile } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  CodecProfile,
+  DeviceProfile,
+  ProfileCondition,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { Platform } from "react-native";
+import {
+  CONVERTED_8K_SIZE,
+  FRAME_RATE_MARGIN,
+  MAX_4K_HEIGHT,
+  MAX_4K_HEVC_LEVEL,
+  MAX_4K_SQUARE,
+  MAX_4K_WIDTH,
+  MAX_AV1_LEVEL,
+  MIN_HEVC_LEVEL,
+  MPV_PCM_AUDIO_CODECS,
+} from "@/constants/Playback";
 import MediaTypes from "../../constants/MediaTypes";
 import {
   supportsAv1HardwareDecode,
   supportsAv1Transcode,
   supportsDolbyVisionHardwareDecode,
+  type VideoDecoders,
+  videoDecoders,
 } from "./codecSupport";
 import { getSubtitleProfiles } from "./subtitles";
 
@@ -42,6 +59,11 @@ export interface ProfileOptions {
    * explicitly only for tests.
    */
   supportsDolbyVision?: boolean;
+  /**
+   * What the device decodes in hardware, null when it cannot say. Defaults to
+   * probing the device (see `./codecSupport`); pass explicitly only for tests.
+   */
+  decoders?: VideoDecoders | null;
 }
 
 /**
@@ -118,7 +140,10 @@ const getVideoAudioCodecs = (
   audioMode: AudioTranscodeModeType,
 ): { directPlayCodec: string; maxAudioChannels: string } => {
   // Base codecs
-  const baseCodecs = "aac,mp3,flac,opus,vorbis";
+  const baseCodecs = [
+    "aac,mp3,flac,opus,vorbis",
+    ...MPV_PCM_AUDIO_CODECS,
+  ].join();
 
   // Surround codecs
   const surroundCodecs = "ac3,eac3,dts";
@@ -240,6 +265,117 @@ const getMpvVideoCodecs = (supportsAv1: boolean) => {
   };
 };
 
+const atMost = (
+  Property: ProfileCondition["Property"],
+  value: number,
+): ProfileCondition => ({
+  Condition: "LessThanEqual",
+  Property,
+  Value: String(value),
+  IsRequired: false,
+});
+
+const atLeast = (
+  Property: ProfileCondition["Property"],
+  value: number,
+  IsRequired = true,
+): ProfileCondition => ({
+  Condition: "GreaterThanEqual",
+  Property,
+  Value: String(value),
+  IsRequired,
+});
+
+/** For whole numbers, as Jellyfin has no strict comparison. */
+const moreThan = (
+  Property: ProfileCondition["Property"],
+  value: number,
+  IsRequired = true,
+): ProfileCondition => atLeast(Property, value + 1, IsRequired);
+
+/**
+ * The size an 8K picture is converted to. On a conversion, Jellyfin applies it
+ * when the picture or the bitrate is the reason, and leaves out a file whose
+ * sound alone is converted: its picture is copied, which a size would prevent.
+ * Without it, a server with no GPU converts to 8K, a frame or two a second.
+ */
+const HELD_TO_4K = [
+  atMost("Width", CONVERTED_8K_SIZE),
+  atMost("Height", CONVERTED_8K_SIZE),
+];
+
+/**
+ * Has the 8K files of a codec converted, past the frame rate the device decodes
+ * them at, or all of them at 0. The rule is on the size, not the level: a
+ * decoder can report a level that covers 8K and still stop at 4K. That one also
+ * stops at a picture taller than 4K is wide, and at a square with more pixels.
+ */
+const limit8k = (
+  codec: string,
+  maxFrameRate: number,
+  ...levels: ProfileCondition[]
+): CodecProfile[] => {
+  const convert = (
+    sizes: ProfileCondition[],
+    Conditions = HELD_TO_4K,
+  ): CodecProfile => ({
+    Type: MediaTypes.Video,
+    Codec: codec,
+    ApplyConditions: [...sizes, ...levels],
+    Conditions,
+  });
+  const wide = moreThan("Width", MAX_4K_WIDTH);
+  if (maxFrameRate > 0)
+    return [
+      convert([
+        wide,
+        atLeast("VideoFramerate", maxFrameRate + FRAME_RATE_MARGIN),
+      ]),
+    ];
+  return [
+    convert([wide]),
+    convert([moreThan("Height", MAX_4K_WIDTH)]),
+    convert(
+      [moreThan("Width", MAX_4K_SQUARE), moreThan("Height", MAX_4K_SQUARE)],
+      [atMost("Height", MAX_4K_HEIGHT)],
+    ),
+  ];
+};
+
+/**
+ * Which 8K files the device cannot play as they are. Jellyfin also reads the
+ * rules of HEVC and AV1 for any file it may convert to them: the level keeps each
+ * to its own files, so that another's picture can still be copied.
+ *
+ * H.264 has no rule: hardware rarely decodes it in 8K, a server's GPU included,
+ * and there the conversion fails, where the player's software decodes the file.
+ */
+const get8kLimits = (decoders: VideoDecoders | null): CodecProfile[] => {
+  if (!decoders) return [];
+  const { hevc, av1, vp9 } = decoders.max8kFrameRate;
+  const past4kLevel = moreThan("VideoLevel", MAX_4K_HEVC_LEVEL, false);
+  return [
+    ...limit8k("hevc,h265", hevc, past4kLevel),
+    ...limit8k("av1", av1, atMost("VideoLevel", MAX_AV1_LEVEL)),
+    ...limit8k("vp9", vp9),
+    // A known level tells the pictures just past 4K, which their size does not.
+    // The level the device reports lets them through, where 5.1 used to stop them.
+    ...(hevc > 0
+      ? []
+      : [
+          {
+            Type: MediaTypes.Video,
+            Codec: "hevc,h265",
+            ApplyConditions: [
+              moreThan("Width", MAX_4K_HEIGHT),
+              moreThan("VideoLevel", MAX_4K_HEVC_LEVEL),
+            ],
+            Conditions: [atMost("Height", MAX_4K_HEIGHT)],
+          },
+        ]),
+  ];
+};
+
 /**
  * Generates a device profile for Jellyfin playback.
  */
@@ -251,6 +387,8 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
   const av1Transcode = options.supportsAv1Transcode ?? supportsAv1Transcode();
   const supportsDolbyVision =
     options.supportsDolbyVision ?? supportsDolbyVisionHardwareDecode();
+  const decoders =
+    options.decoders === undefined ? videoDecoders() : options.decoders;
 
   // ExoPlayer branch — Media3 capabilities on Android TV.
   if (player === "exoplayer" && platform === "android") {
@@ -289,6 +427,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
                 ],
               },
             ] as NonNullable<DeviceProfile["CodecProfiles"]>)),
+        ...get8kLimits(decoders),
         {
           Type: MediaTypes.Audio,
           Codec: "vorbis,opus,flac,alac,pcm,mp3,aac,ac3,eac3,dts,dtshd,truehd",
@@ -304,6 +443,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
           VideoCodec: "h264,hevc",
           AudioCodec: "aac,mp3,ac3",
           MaxAudioChannels: maxChannelsForMode(audioMode),
+          Conditions: HELD_TO_4K,
         },
         // Audio fallback for standalone audio items that can't direct play.
         // Mirrors the MPV profile. MP3 over HTTP is well within Media3's
@@ -330,6 +470,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
     audioMode,
   );
   const videoCodecs = getMpvVideoCodecs(supportsAv1);
+  const hevcLevel = Math.max(MIN_HEVC_LEVEL, decoders?.hevcLevel ?? 0);
 
   /**
    * Device profile for MPV player
@@ -350,7 +491,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
           {
             Condition: "LessThanEqual",
             Property: "VideoLevel",
-            Value: "153",
+            Value: String(hevcLevel),
             IsRequired: false,
           },
           {
@@ -361,6 +502,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
           },
         ],
       },
+      ...get8kLimits(decoders),
       getAudioCodecProfile(platform),
     ],
     DirectPlayProfiles: [
@@ -386,6 +528,7 @@ export const generateDeviceProfile = (options: ProfileOptions = {}) => {
         VideoCodec: av1Transcode ? "av1,h264,hevc" : "h264,hevc",
         AudioCodec: "aac,mp3,ac3,dts",
         MaxAudioChannels: maxAudioChannels,
+        Conditions: HELD_TO_4K,
       },
       {
         Type: MediaTypes.Audio,

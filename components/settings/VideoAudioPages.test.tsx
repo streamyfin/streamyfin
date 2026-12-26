@@ -359,6 +359,10 @@ describe("the quality page", () => {
     expect(choicesIn("defaultBitrate")).toEqual([
       en.item_card.quality_auto,
       "Max",
+      "120 Mb/s",
+      "80 Mb/s",
+      "40 Mb/s",
+      "20 Mb/s",
       "8 Mb/s",
       "4 Mb/s",
       "2 Mb/s",
@@ -722,6 +726,55 @@ describe("the video player page", () => {
         en.home.settings.buffer.cache_mode,
       ),
     ).toBeTruthy();
+  });
+
+  describe("the frame transfer of an Android phone", () => {
+    const { auto, copy, direct, hint } = en.home.settings.video_decoding;
+    /** Opens its sheet, which holds the choices on Android. */
+    const openChoices = async () => {
+      await fireEvent.press(screen.getByLabelText(titleOf("mpvHwdecMode")));
+      const sheet = mockSheets.at(-1);
+      if (!sheet) throw new Error("the menu did not open");
+      await render(sheet);
+    };
+    beforeEach(() => {
+      jest.replaceProperty(Platform, "OS", "android");
+    });
+
+    it("starts on Copy and says what the choices do", async () => {
+      await renderPage("video-player");
+
+      expect(rowOf("mpvHwdecMode").getByText(copy)).toBeTruthy();
+      expect(rowOf("mpvHwdecMode").getByText(hint)).toBeTruthy();
+    });
+
+    it("offers three choices and stores the one picked", async () => {
+      await renderPage("video-player");
+      await openChoices();
+
+      for (const label of [auto, copy, direct]) {
+        expect(screen.getByText(label)).toBeTruthy();
+      }
+      await fireEvent.press(screen.getByText(direct));
+
+      expect(stored().mpvHwdecMode).toBe("direct");
+    });
+
+    it("does not open when the admin locked it", async () => {
+      lockAll(["mpvHwdecMode"]);
+      await renderPage("video-player");
+
+      expect(await selectsThatOpen(["mpvHwdecMode", "mpvVoDriver"])).toEqual([
+        "mpvVoDriver",
+      ]);
+      expect(notices()).toHaveLength(1);
+    });
+  });
+
+  it("has no frame transfer on an iPhone", async () => {
+    await renderPage("video-player");
+
+    expect(screen.queryByTestId("setting-row-mpvHwdecMode")).toBeNull();
   });
 });
 

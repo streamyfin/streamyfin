@@ -28,7 +28,7 @@ import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   type MusicNormalizationMode,
 } from "@/constants/Music";
-import type { Bitrate } from "@/constants/Playback";
+import { type Bitrate, DEFAULT_MPV_HWDEC_MODE } from "@/constants/Playback";
 import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
 import {
   DEFAULT_STILL_WATCHING_PRESET,
@@ -436,6 +436,8 @@ export enum InactivityTimeout {
 // MPV cache mode - controls how caching is enabled
 export type MpvCacheMode = "auto" | "yes" | "no";
 export type MpvVoDriver = "gpu-next" | "gpu";
+/** How an Android phone hands decoded frames to the screen, see utils/mpvHwdec.ts. */
+export type MpvHwdecMode = "auto" | "copy" | "direct";
 
 /** Content groups that can appear in the home hero carousel. */
 export type HomeHeroSection = "continueWatching" | "nextUp" | "recentlyAdded";
@@ -538,6 +540,8 @@ export type Settings = {
   mpvDemuxerMaxBackBytes?: number; // MB
   // MPV video output driver (Android only)
   mpvVoDriver?: MpvVoDriver;
+  // How decoded frames reach the screen (Android phones only)
+  mpvHwdecMode?: MpvHwdecMode;
   // Gesture controls
   /** Master switch: false turns off every player gesture below; a tap still toggles the controls. */
   enablePlayerGestures: boolean;
@@ -756,6 +760,7 @@ export const defaultValues: Settings = {
   mpvDemuxerMaxBackBytes: Platform.isTV && Platform.OS === "android" ? 30 : 50, // MB
   // MPV video output driver defaults (Android only)
   mpvVoDriver: "gpu-next",
+  mpvHwdecMode: DEFAULT_MPV_HWDEC_MODE,
   // Gesture controls
   enablePlayerGestures: true,
   enableHorizontalSwipeSkip: true,

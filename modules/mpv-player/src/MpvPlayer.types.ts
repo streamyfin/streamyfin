@@ -85,6 +85,8 @@ export type VideoSource = {
   };
   /** MPV video output driver (Android only) */
   voDriver?: "gpu-next" | "gpu";
+  /** How decoded frames reach the screen (Android phones only) */
+  hwdec?: "copy" | "direct";
 };
 
 export type MpvPlayerViewProps = {

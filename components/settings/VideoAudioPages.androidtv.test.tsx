@@ -82,5 +82,7 @@ it.each<[string, number, boolean]>([
       );
     }
     expect(screen.getByTestId("setting-row-videoPlayer")).toBeTruthy();
+    // A phone's setting: a TV always decodes directly.
+    expect(screen.queryByTestId("setting-row-mpvHwdecMode")).toBeNull();
   },
 );

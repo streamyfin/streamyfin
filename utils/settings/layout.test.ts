@@ -116,7 +116,7 @@ describe("the settings layout", () => {
     ["downloads", 1, 0],
     ["network", 0, 0],
     ["integrations", 11, 8],
-    ["video-player", 6, 9],
+    ["video-player", 7, 9],
     ["storage", 0, 0],
     ["logs", 1, 1],
     ["about", 0, 0],
@@ -126,10 +126,10 @@ describe("the settings layout", () => {
     expect(keysOn(page, TV).size).toBe(tv);
   });
 
-  it("shows 93 settings on a phone and 66 on a TV", () => {
+  it("shows 94 settings on a phone and 66 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
-    expect(count(PHONE)).toBe(93);
+    expect(count(PHONE)).toBe(94);
     expect(count(TV)).toBe(66);
   });
 

@@ -631,6 +631,11 @@ export const SETTINGS_LAYOUT: {
               titleKey: "home.settings.vo_driver.title",
               rows: ["mpvVoDriver"],
             },
+            {
+              id: "decoding",
+              titleKey: "home.settings.video_decoding.title",
+              rows: ["mpvHwdecMode"],
+            },
           ],
         },
         {

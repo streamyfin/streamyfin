@@ -28,6 +28,7 @@ import {
   DEFAULT_MUSIC_NORMALIZATION_MODE,
   MUSIC_LOOKAHEAD_COUNTS,
 } from "@/constants/Music";
+import { DEFAULT_MPV_HWDEC_MODE } from "@/constants/Playback";
 import { DEFAULT_STILL_WATCHING_PRESET } from "@/constants/StillWatching";
 import type {
   AudioTranscodeMode,
@@ -35,6 +36,7 @@ import type {
   HomeHeroSection,
   InactivityTimeout,
   MpvCacheMode,
+  MpvHwdecMode,
   MpvVoDriver,
   SegmentSkipMode,
   Settings,
@@ -1415,6 +1417,27 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       android: true,
       tvos: "Only the Android build of mpv offers a choice of video output",
       androidtv: true,
+    },
+    visibleWhen: MPV_ONLY,
+    scope: "device",
+    lockable: true,
+  },
+  mpvHwdecMode: {
+    kind: "enum",
+    tsType: "MpvHwdecMode",
+    default: DEFAULT_MPV_HWDEC_MODE,
+    control: selectOf<MpvHwdecMode>()([
+      { value: "auto", labelKey: "home.settings.video_decoding.auto" },
+      { value: "copy", labelKey: "home.settings.video_decoding.copy" },
+      { value: "direct", labelKey: "home.settings.video_decoding.direct" },
+    ]),
+    titleKey: "home.settings.video_decoding.mode",
+    descriptionKey: "home.settings.video_decoding.hint",
+    platforms: {
+      ios: "Only the Android build of mpv can copy its frames or not",
+      android: true,
+      tvos: "Only the Android build of mpv can copy its frames or not",
+      androidtv: "A TV never copies its frames",
     },
     visibleWhen: MPV_ONLY,
     scope: "device",

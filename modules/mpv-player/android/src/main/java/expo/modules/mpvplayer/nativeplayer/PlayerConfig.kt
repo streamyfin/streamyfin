@@ -27,6 +27,8 @@ class StreamConfigRecord : Record {
     @Field var contentFrameRate: Double? = null
     /** A Live TV channel: no seek is offered and the chrome shows LIVE. */
     @Field var isLive: Boolean = false
+    /** "copy" or "direct", sent to a phone playing with mpv. See resolveMpvHwdec. */
+    @Field var hwdec: String? = null
 
     fun toVideoLoadConfig(): VideoLoadConfig? {
         if (url.isBlank()) return null
@@ -43,7 +45,8 @@ class StreamConfigRecord : Record {
             demuxerMaxBytes = cacheConfig?.maxBytes,
             demuxerMaxBackBytes = cacheConfig?.maxBackBytes,
             contentFrameRate = contentFrameRate,
-            isLive = isLive
+            isLive = isLive,
+            hwdec = hwdec
         )
     }
 }
