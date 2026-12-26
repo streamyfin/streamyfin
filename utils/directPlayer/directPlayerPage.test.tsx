@@ -1995,9 +1995,12 @@ describe("direct player stop report", () => {
         await followRestart();
       });
 
-      // mpv starts unpaused, and says so before the pause it opens with.
+      // On iOS mpv starts unpaused, and says so before the pause it opens with.
+      const announceStart = () =>
+        announceState({ isPaused: false, isPlaying: true, isRequested: false });
+
       const openFile = async () => {
-        await announcePlaying();
+        await announceStart();
         await announcePaused();
         await announceState({ isReadyToSeek: true });
         await announceState({ isLoading: false });
@@ -2021,7 +2024,7 @@ describe("direct player stop report", () => {
 
       // Only a "playing" lifted the loader, and none comes here.
       test("shows the picture once the file is open", async () => {
-        await announcePlaying();
+        await announceStart();
         await announcePaused();
         expect(loaderShown()).toBe(true);
         await announceState({ isReadyToSeek: true });
@@ -2032,7 +2035,7 @@ describe("direct player stop report", () => {
       // It goes to the player without the page. mpv tells nothing of a play
       // that caught up with the pause the stream opens with.
       test.each([
-        ["told", [announcePlaying, announcePaused, announcePlaying]],
+        ["told", [announceStart, announcePaused, announcePlaying]],
         ["not told", [announcePlaying]],
       ])(
         "hears a play from a headset while the file still opens, %s by mpv",
@@ -2094,6 +2097,66 @@ describe("direct player stop report", () => {
         },
       );
 
+      // A headset's play or pause goes to the player without the page.
+      test.each([
+        ["played", [announcePlaying], null],
+        ["played then paused", [announcePlaying, announcePaused], "true"],
+        ["left alone", [], "true"],
+      ])(
+        "takes a film %s while the file still opens through a second change",
+        async (_what, events, paused) => {
+          await announceStart();
+          await announcePaused();
+          for (const announce of events) await announce();
+          await pickInMenu("quality", "8000000");
+
+          expect(restartParam("paused")).toBe(paused);
+        },
+      );
+
+      test("takes no play from what mpv says as it starts", async () => {
+        await announceStart();
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBe("true");
+      });
+
+      test("keeps a play on screen that mpv has not caught up with", async () => {
+        await act(async () => mockSocketCommands.togglePlay?.());
+        await announceState({
+          isPaused: true,
+          isPlaying: false,
+          isRequested: false,
+        });
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBeNull();
+      });
+
+      // The pause the stream opens with was on its way to the page already.
+      test("keeps a play on screen that crosses the opening pause", async () => {
+        await announceStart();
+        await act(async () => mockSocketCommands.togglePlay?.());
+        await announceState({
+          isPaused: true,
+          isPlaying: false,
+          isRequested: true,
+        });
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBeNull();
+      });
+
+      // mpv hands out the open file before a change of its pause, so the
+      // "playing" can still be on its way.
+      test("keeps a play on screen when the open file is told first", async () => {
+        await act(async () => mockSocketCommands.togglePlay?.());
+        await announceState({ isReadyToSeek: true, isPaused: false });
+        await pickInMenu("quality", "8000000");
+
+        expect(restartParam("paused")).toBeNull();
+      });
+
       test("keeps the pause through a second change", async () => {
         await openFile();
         await pickInMenu("quality", "8000000");
@@ -2106,7 +2169,7 @@ describe("direct player stop report", () => {
         [
           "while the file still opens",
           async () => {
-            await announcePlaying();
+            await announceStart();
             await announcePaused();
           },
         ],

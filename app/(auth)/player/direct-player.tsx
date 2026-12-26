@@ -1553,13 +1553,26 @@ export default function DirectPlayerPage() {
         pausedRef.current = false;
         return handled;
       }
-      const { isPaused, isPlaying: playing, isReadyToSeek } = e.nativeEvent;
+      const {
+        isPaused,
+        isPlaying: playing,
+        isReadyToSeek,
+        isRequested,
+      } = e.nativeEvent;
       const opening = openingRef.current;
       if (!opening) return onPlaybackStateChanged(e);
 
-      // mpv can play until the pause this stream opens with reaches it: kept
-      // for later, or the server would be told that the film resumed.
-      if (isPaused !== undefined) opening.paused = isPaused;
+      // A headset or the lock screen can play the film while it opens. Left out:
+      // mpv playing until the pause it opens with reaches it, and that pause,
+      // which would undo a play just asked for on screen.
+      if (
+        isPaused !== undefined &&
+        isRequested !== false &&
+        isPaused !== opening.paused
+      ) {
+        opening.paused = isPaused;
+        setPlaying(!isPaused);
+      }
       if (!isReadyToSeek) {
         if (playing === undefined && isPaused === undefined)
           await onPlaybackStateChanged(e);
@@ -1574,7 +1587,7 @@ export default function DirectPlayerPage() {
         nativeEvent: { isPaused: opening.paused, isPlaying: !opening.paused },
       });
     },
-    [item?.Id, onPlaybackStateChanged],
+    [item?.Id, onPlaybackStateChanged, setPlaying],
   );
 
   const _onPictureInPictureChange = useCallback(

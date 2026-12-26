@@ -718,7 +718,9 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
         onPlaybackStateChange(mapOf(
             "isPaused" to isPaused,
-            "isPlaying" to !isPaused
+            "isPlaying" to !isPaused,
+            // mpv reports it late: a newer play or pause can already be on its way.
+            "isRequested" to (isPaused != intendedPlayState)
         ))
     }
 
@@ -732,7 +734,9 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     override fun onReadyToSeek() {
         onPlaybackStateChange(mapOf(
-            "isReadyToSeek" to true
+            "isReadyToSeek" to true,
+            // mpv reports a play or pause asked for just before only after this.
+            "isPaused" to !intendedPlayState
         ))
     }
 

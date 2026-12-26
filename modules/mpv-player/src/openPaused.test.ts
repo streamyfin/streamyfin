@@ -71,4 +71,44 @@ describe("a source with autoplay off", () => {
       /renderer\?\.load\([\s\S]*if config\.autoplay \{\s*resumePlayback\(\)\s*\} else \{[^}]*pause\(\)\s*\}/,
     );
   });
+
+  // mpv hands out the open file before a change of its pause: a play asked for
+  // just before is only known to the view then, not yet to mpv's events.
+  test("says what was asked of it once the file is open", () => {
+    const android = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MpvPlayerView.kt"),
+      "override fun onReadyToSeek() {",
+      "\n    }\n",
+    );
+    const ios = section(
+      read("ios/MpvPlayerView.swift"),
+      "didBecomeReadyToSeek ready: Bool) {",
+      "\n\t}\n",
+    );
+
+    expect(android).toContain('"isPaused" to !intendedPlayState');
+    expect(ios).toContain('"isPaused": !engine.intendedPlayState');
+  });
+
+  // mpv reports a pause late, and on iOS says that it plays as it starts: the
+  // page must not take either for a play or a pause from the viewer.
+  test("tells apart what mpv says before it caught up", () => {
+    const android = section(
+      read("android/src/main/java/expo/modules/mpvplayer/MpvPlayerView.kt"),
+      "override fun onPauseChanged(isPaused: Boolean) {",
+      "\n    }\n",
+    );
+    const ios = section(
+      read("ios/MpvPlayerView.swift"),
+      "didChangePause isPaused: Bool) {",
+      "\n\t}\n",
+    );
+
+    expect(android).toContain(
+      '"isRequested" to (isPaused != intendedPlayState)',
+    );
+    expect(ios).toContain(
+      '"isRequested": isPaused != engine.intendedPlayState',
+    );
+  });
 });
