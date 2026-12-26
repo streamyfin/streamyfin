@@ -26,8 +26,9 @@ interface SessionToEnd {
   headers?: Record<string, string>;
 }
 
-// The session ends still on their way, by address: a sign-in waits for those
-// of its own server, the only sessions that server can end with them.
+// The session ends still on their way, and the account removals that lead to
+// one, by address: a sign-in waits for those of its own server, the only
+// sessions that server can end with them.
 const ending = new Map<string, Promise<void>>();
 
 /**
@@ -155,14 +156,22 @@ export function endSessionOnServerAfter(
   after: Promise<unknown>,
   session: SessionToEnd,
 ): void {
-  const addresses = addressesOf(session.serverUrl);
   // Read as it is filed: the server can be removed before the end goes, its
   // proxy headers with it, and a gateway in front of it refuses the end then.
   const headers = session.headers ?? proxyHeadersNow(session.serverUrl);
   const end = () => endSessionOnServer({ ...session, headers });
+  holdSignInsUntil(after.then(end, end), session.serverUrl);
+}
+
+/**
+ * Makes the sign-ins to this server wait for `work`, which must not reject: a
+ * session end, or the removal of an account that files one.
+ */
+export function holdSignInsUntil(work: Promise<void>, serverUrl: string): void {
+  const addresses = addressesOf(serverUrl);
   const settled = Promise.all([
     ...addresses.map((address) => ending.get(address)),
-    after.then(end, end),
+    work,
   ]).then(() => undefined);
   for (const address of addresses) ending.set(address, settled);
   void settled.then(() => {

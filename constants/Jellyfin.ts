@@ -45,3 +45,10 @@ export const SERVER_INFO_STALE_TIME_MS = 12 * 60 * 60 * 1000;
  * went away would otherwise leave open.
  */
 export const SIGN_OUT_SESSION_END_TIMEOUT_MS = 15_000;
+
+/**
+ * How long a sign-in, or the move of a saved server to another address, waits
+ * for the removal of a saved account. The keychain answers well within it; one
+ * that never does must not keep anyone out.
+ */
+export const ACCOUNT_REMOVAL_WAIT_MS = 10_000;

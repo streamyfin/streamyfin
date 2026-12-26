@@ -21,6 +21,10 @@ import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { toast } from "sonner-native";
 import {
+  ACCOUNT_REMOVAL_WAIT_MS,
+  SIGN_OUT_SESSION_END_TIMEOUT_MS,
+} from "@/constants/Jellyfin";
+import {
   PUSH_DEVICE_PATH,
   PUSH_REGISTRATION_TIMEOUT_MS,
 } from "@/constants/Notifications";
@@ -47,6 +51,7 @@ import { markExpectedError } from "@/utils/errors";
 import { createApiWithCustomHeaders } from "@/utils/jellyfin/createApi";
 import {
   endSessionOnServerAfter,
+  holdSignInsUntil,
   proxyHeadersNow,
   sessionEndsSettled,
 } from "@/utils/jellyfin/endSession";
@@ -75,6 +80,7 @@ import {
   hashPIN,
   makeServerHeadersReadableWhileLocked,
   migrateToMultiAccount,
+  removeSavedAccount,
   removeServerFromList,
   type ServerCredential,
   saveAccountCredential,
@@ -88,6 +94,7 @@ import {
   signInToSeerrAtLogin,
   signInToSeerrWithApiKey,
 } from "@/utils/seerrSignInAtLogin";
+import { settledWithin } from "@/utils/settledWithin";
 import { store } from "@/utils/store";
 import { clearTVDiscoverySafely } from "@/utils/tvDiscovery/sync";
 import { APP_VERSION } from "@/utils/version";
@@ -167,13 +174,6 @@ interface JellyfinContextValue {
 const JellyfinContext = createContext<JellyfinContextValue | undefined>(
   undefined,
 );
-
-/**
- * The credential of a saved account the user removes. A keychain that will not
- * hand it over leaves its session running, but must not keep the account.
- */
-const savedCredentialOrNone = (serverUrl: string, userId: string) =>
-  getAccountCredential(serverUrl, userId).catch(() => null);
 
 export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   children,
@@ -1095,10 +1095,32 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       serverUrl: string;
       userId: string;
     }) => {
-      const credential = await savedCredentialOrNone(serverUrl, userId);
-      const removed = deleteAccountCredential(serverUrl, userId);
-      endRemovedSessionAfter(removed, serverUrl, credential);
-      await removed;
+      const removal = removeSavedAccount(serverUrl, userId).then(
+        (credential) => {
+          // With no token to end it by, its session goes on.
+          if (!credential) return;
+          const savedOn = credential.serverUrl;
+          endRemovedSessionAfter(Promise.resolve(), savedOn, credential);
+          // The server moved since the page was opened: a sign-in from there
+          // asks for the old address, which that end is not filed under.
+          if (savedOn !== serverUrl) {
+            holdSignInsUntil(
+              settledWithin(
+                sessionEndsSettled(savedOn),
+                SIGN_OUT_SESSION_END_TIMEOUT_MS,
+              ),
+              serverUrl,
+            );
+          }
+        },
+      );
+      // From the start: a sign-in let through while the keychain is at it would
+      // have its new login removed with the old one, and its session ended.
+      holdSignInsUntil(
+        settledWithin(removal, ACCOUNT_REMOVAL_WAIT_MS),
+        serverUrl,
+      );
+      await removal;
     },
     onError: (error) => {
       console.error("Failed to remove saved credential:", error);

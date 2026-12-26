@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { ACCOUNT_REMOVAL_WAIT_MS } from "@/constants/Jellyfin";
 import {
   bumpCustomHeadersVersion,
   deleteSecureCustomHeaderValues,
@@ -15,6 +16,8 @@ import {
   getSeerrPassword,
   saveSeerrPassword,
 } from "./seerrPassword";
+import { stripLegacyRoutePrefix } from "./serverUrl/legacyRoutePrefix";
+import { settledWithin } from "./settledWithin";
 
 const CREDENTIAL_KEY_PREFIX = "credential_";
 const MULTI_ACCOUNT_MIGRATED_KEY = "multiAccountMigrated";
@@ -210,6 +213,49 @@ export async function deleteAccountCredential(
   // Remove account from previousServers
   removeAccountFromServer(serverUrl, userId);
 }
+
+// The last removal or move asked for, which the next one waits for.
+let lastChange: Promise<void> = Promise.resolve();
+
+/**
+ * Runs the removal of an account and the move of a server one after the other.
+ * A move copies the accounts it found when it started, and would bring back
+ * one removed meanwhile.
+ */
+const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+  const run = lastChange.then(change);
+  // Its time starts once it runs, not while it waits for the one before.
+  lastChange = lastChange.then(() =>
+    settledWithin(run, ACCOUNT_REMOVAL_WAIT_MS),
+  );
+  return run;
+};
+
+/**
+ * Removes a saved account the user forgets, and resolves to the credential it
+ * had. A keychain that will not hand that over must not keep the account: it
+ * goes all the same, and this resolves to null.
+ */
+export const removeSavedAccount = (
+  serverUrl: string,
+  userId: string,
+): Promise<ServerCredential | null> =>
+  inTurn(async () => {
+    // A page opened before the server moved still asks for its old address.
+    const isSavedThere = getPreviousServers().some(
+      (server) =>
+        server.address === serverUrl &&
+        server.accounts.some((account) => account.userId === userId),
+    );
+    const address = isSavedThere
+      ? serverUrl
+      : stripLegacyRoutePrefix(serverUrl);
+    const credential = await getAccountCredential(address, userId).catch(
+      () => null,
+    );
+    await deleteAccountCredential(address, userId);
+    return credential;
+  });
 
 /**
  * Get all credentials for a server (by iterating through accounts).
@@ -578,10 +624,10 @@ function mergeAccounts(
  * list is written leaves the old entry listed with all it had, so a saved
  * login still works under it and the next run does the move again.
  */
-export async function renameSavedServer(
-  from: string,
-  to: string,
-): Promise<void> {
+export const renameSavedServer = (from: string, to: string): Promise<void> =>
+  inTurn(() => moveSavedServer(from, to));
+
+async function moveSavedServer(from: string, to: string): Promise<void> {
   if (from === to) return;
   const source = getPreviousServers().find((s) => s.address === from);
   if (!source) return;
