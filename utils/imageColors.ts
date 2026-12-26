@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import type * as ImageColorsType from "react-native-image-colors";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
 
-// TV builds leave react-native-image-colors out (react-native.config.js).
+// TV builds exclude this module via plugins/withTVAutolinking.ts.
 const ImageColors = Platform.isTV
   ? null
   : (require("react-native-image-colors") as typeof ImageColorsType);
