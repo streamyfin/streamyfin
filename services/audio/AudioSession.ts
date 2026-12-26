@@ -6,6 +6,7 @@ import type {
 import i18next from "i18next";
 import { Alert, AppState } from "react-native";
 import {
+  AUDIO_ENGINE_BUSY,
   AUDIO_REPORT_INTERVAL_SECONDS,
   AUDIO_RESTART_NEAR_END_SECONDS,
   AUDIO_SESSION_STORAGE_KEY,
@@ -823,15 +824,22 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     notifyPosition();
   };
 
-  const handleError = (key: string | null, slot: "current" | "next") => {
+  const handleError = ({
+    key,
+    slot,
+    message,
+  }: Extract<OutputEvent, { type: "error" }>) => {
     if (!started) return;
     const current = currentKey();
     if (slot === "current") {
       // A late error of an entry no longer current is not this one's.
       if (key !== null && key !== current) return;
       reportStop(position);
+      // A video holds the engine: every track would be refused, from any source.
+      const refused = message === AUDIO_ENGINE_BUSY;
       if (
         current &&
+        !refused &&
         current !== localRetryKey &&
         media[current]?.url.startsWith("file://")
       ) {
@@ -842,7 +850,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       // Cut while it played, the engine could not open it again: the server is
       // gone, and the tracks after it would fail too. The queue waits there.
       const wasCut = current === heardKey && !output.reportsItself;
-      if (kind === "music" && current && !wasCut) {
+      if (kind === "music" && current && !wasCut && !refused) {
         failedKeys.add(current);
         const next = nextIndex();
         if (next !== null) {
@@ -978,7 +986,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         notify();
         break;
       case "error":
-        handleError(event.key, event.slot);
+        handleError(event);
         break;
       case "lost":
         if (!started) break;

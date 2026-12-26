@@ -1,6 +1,7 @@
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
+  AUDIO_ENGINE_BUSY,
   AUDIO_REPORT_INTERVAL_SECONDS,
   AUDIO_SESSION_STORAGE_KEY,
 } from "@/constants/Audio";
@@ -683,6 +684,34 @@ describe("the audio session", () => {
     reset();
     await session.play();
     expect(startsOf(output)[0].current.key).toBe("k1");
+  });
+
+  // Android: a video holds the player, and every load is refused.
+  it("a track refused while a video holds the player waits, and the queue with it", async () => {
+    const { session, output } = setup({ autoResolve: false });
+    await session.playEntries("music", items("a", "b", "c"), {
+      index: 0,
+      startSeconds: 40,
+    });
+    output.emit({
+      type: "resolved",
+      key: "k0",
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url: "file:///cache/a",
+    });
+    output.emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: AUDIO_ENGINE_BUSY,
+    });
+    await flush();
+
+    expect(startsOf(output)).toHaveLength(1);
+    expect(session.getSnapshot()).toMatchObject({ index: 0, state: "error" });
+    expect(session.getPosition()).toBe(40);
   });
 
   it("a track cut while it plays keeps its place, and the queue waits there", async () => {
