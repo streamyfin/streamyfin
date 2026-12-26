@@ -6,9 +6,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import type { ViewProps } from "react-native";
+import { Platform, type ViewProps } from "react-native";
 import { TV_CHANNEL_GRID_PAGE_SIZE } from "@/constants/TVSizes";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -244,6 +245,83 @@ test("keeps the paging row when the lineup shrinks to one page", async () => {
   expect(screen.getByText("live_tv.next")).toBe(next);
   await fireEvent.press(next);
   expect(screen.getByText("Only channel")).toBeOnTheScreen();
+});
+
+// The controls that ask the native side for the focus.
+const focusSeekers = () =>
+  screen.container.queryAll((view) => view.props.hasTVPreferredFocus === true);
+
+// Android TV cannot give the focus back once the whole grid is gone.
+describe("when the grid goes", () => {
+  beforeEach(() => jest.replaceProperty(Platform, "OS", "android"));
+
+  const openLastPage = async (nextTotal: number) => {
+    const api = makeApi();
+    const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+    channels.replyOnce(200, firstPage);
+    channels.replyOnce(200, {
+      Items: [{ Id: "channel-25", Name: "Last page", Type: "TvChannel" }],
+      TotalRecordCount: TV_CHANNEL_GRID_PAGE_SIZE + 1,
+    });
+    channels.reply(({ url }) => {
+      const isFirstPage = url!.includes("startIndex=0");
+      const Items = isFirstPage && nextTotal > 0 ? firstPage.Items : [];
+      return [200, { Items, TotalRecordCount: nextTotal }];
+    });
+    const { client } = await renderChannelsGrid(api);
+    await screen.findByText("Cached channel");
+    await fireEvent.press(screen.getByText("live_tv.next"));
+    const card = await screen.findByText("Last page");
+    const refresh = () =>
+      act(async () => {
+        await client.invalidateQueries({
+          queryKey: ["livetv", "channels-grid"],
+        });
+      });
+    return { card, refresh };
+  };
+
+  test("the paging row takes the focus of a card on a page that is gone", async () => {
+    const { card, refresh } = await openLastPage(1);
+    await fireEvent(card, "focusCapture");
+    expect(focusSeekers()).toEqual([]);
+
+    await refresh();
+
+    await waitFor(() => expect(screen.queryByText("Last page")).toBeNull());
+    const [taker, ...others] = focusSeekers();
+    expect(others).toEqual([]);
+    const previous = within(taker).getByText("live_tv.previous");
+    await fireEvent(previous, "focusCapture");
+    expect(focusSeekers()).toEqual([]);
+  });
+
+  test("Retry takes the focus of a card when the lineup empties", async () => {
+    const api = makeApi();
+    const channels = api.mock.onGet(/\/LiveTv\/Channels\?/);
+    channels.replyOnce(200, { ...firstPage, TotalRecordCount: 1 });
+    channels.reply(200, { Items: [], TotalRecordCount: 0 });
+    const { client } = await renderChannelsGrid(api);
+    await fireEvent(await screen.findByText("Cached channel"), "focusCapture");
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["livetv", "channels-grid"] });
+    });
+
+    await screen.findByText("home.retry");
+    const [taker, ...others] = focusSeekers();
+    expect(others).toEqual([]);
+    expect(within(taker).getByText("home.retry")).toBeOnTheScreen();
+  });
+
+  test("nothing takes the focus when no card had it", async () => {
+    const { refresh } = await openLastPage(0);
+
+    await refresh();
+
+    await screen.findByText("home.retry");
+    expect(focusSeekers()).toEqual([]);
+  });
 });
 
 test("shows no paging row for a lineup of one page", async () => {

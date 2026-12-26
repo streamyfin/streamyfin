@@ -30,6 +30,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { TVGuideChannelRow } from "./TVGuideChannelRow";
 import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
 import { TVGuideTimeHeader } from "./TVGuideTimeHeader";
+import { useLostGridFocus } from "./useLostGridFocus";
 
 // Design constants
 const CHANNEL_COLUMN_WIDTH = 240;
@@ -158,6 +159,10 @@ export const TVLiveTVGuide: React.FC = () => {
     return allChannels.slice(startIndex, startIndex + CHANNELS_PER_PAGE);
   }, [allChannels, currentPage]);
 
+  const { focusLost, gridFocusProps, clearLostFocus } = useLostGridFocus(
+    paginatedChannels.length > 0 ? currentPage : null,
+  );
+
   const channelIds = useMemo(
     () => paginatedChannels.map((c) => c.Id).filter(Boolean) as string[],
     [paginatedChannels],
@@ -244,12 +249,16 @@ export const TVLiveTVGuide: React.FC = () => {
   }
 
   const pageNavigation = (
-    <View style={{ paddingHorizontal: insets.left + HORIZONTAL_PADDING }}>
+    <View
+      onFocusCapture={clearLostFocus}
+      style={{ paddingHorizontal: insets.left + HORIZONTAL_PADDING }}
+    >
       <TVGuidePageNavigation
         currentPage={currentPage}
         totalPages={lastPage}
         onPrevious={handlePreviousPage}
         onNext={handleNextPage}
+        takesFocus={focusLost}
         prevButtonRefSetter={setPrevButtonRef}
       />
     </View>
@@ -291,7 +300,7 @@ export const TVLiveTVGuide: React.FC = () => {
       )}
 
       {/* Main grid container */}
-      <View style={styles.gridWrapper}>
+      <TVFocusGuideView {...gridFocusProps} style={styles.gridWrapper}>
         {/* Fixed channel column */}
         <View
           style={[
@@ -385,7 +394,7 @@ export const TVLiveTVGuide: React.FC = () => {
             )}
           </View>
         </ScrollView>
-      </View>
+      </TVFocusGuideView>
     </TVFocusGuideView>
   );
 };

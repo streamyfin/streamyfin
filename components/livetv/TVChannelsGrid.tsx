@@ -26,6 +26,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { TVChannelCard } from "./TVChannelCard";
 import { TVGuidePageNavigation } from "./TVGuidePageNavigation";
+import { useLostGridFocus } from "./useLostGridFocus";
 
 const HORIZONTAL_PADDING = 60;
 const GRID_GAP = 16;
@@ -107,6 +108,10 @@ export const TVChannelsGrid: React.FC = () => {
     setPagination({ page: lastPage, lastKnownTotalPages: totalPages });
   }
 
+  const { focusLost, gridFocusProps, clearLostFocus } = useLostGridFocus(
+    hasChannels && !isPlaceholderData ? page : null,
+  );
+
   const changePage = (nextPage: number) => {
     setRetryStarted(false);
     setRetryFocused(false);
@@ -148,6 +153,7 @@ export const TVChannelsGrid: React.FC = () => {
       style={styles.container}
     >
       <View
+        onFocusCapture={clearLostFocus}
         style={{
           marginLeft: insets.left + HORIZONTAL_PADDING,
           marginRight: insets.right + HORIZONTAL_PADDING,
@@ -157,6 +163,7 @@ export const TVChannelsGrid: React.FC = () => {
           currentPage={page}
           totalPages={Math.max(page, totalPages)}
           extendFocusArea
+          takesFocus={focusLost && !showRetry}
           onPrevious={() => changePage(page - 1)}
           onNext={() => changePage(page + 1)}
         />
@@ -179,31 +186,33 @@ export const TVChannelsGrid: React.FC = () => {
             </Text>
           </View>
         ) : (
-          <ScrollView
-            key={page}
-            style={styles.container}
-            contentContainerStyle={[
-              styles.contentContainer,
-              {
-                paddingLeft: insets.left + HORIZONTAL_PADDING,
-                paddingRight: insets.right + HORIZONTAL_PADDING,
-                paddingBottom: insets.bottom + 60,
-              },
-            ]}
-            showsVerticalScrollIndicator={false}
-          >
-            <View style={styles.grid}>
-              {channels.map((channel, index) => (
-                <TVChannelCard
-                  key={channel.Id ?? index}
-                  channel={channel}
-                  api={api}
-                  refSetter={index === 0 ? setRetryDestination : undefined}
-                  onPress={() => handleChannelPress(channel)}
-                />
-              ))}
-            </View>
-          </ScrollView>
+          <TVFocusGuideView {...gridFocusProps} style={styles.container}>
+            <ScrollView
+              key={page}
+              style={styles.container}
+              contentContainerStyle={[
+                styles.contentContainer,
+                {
+                  paddingLeft: insets.left + HORIZONTAL_PADDING,
+                  paddingRight: insets.right + HORIZONTAL_PADDING,
+                  paddingBottom: insets.bottom + 60,
+                },
+              ]}
+              showsVerticalScrollIndicator={false}
+            >
+              <View style={styles.grid}>
+                {channels.map((channel, index) => (
+                  <TVChannelCard
+                    key={channel.Id ?? index}
+                    channel={channel}
+                    api={api}
+                    refSetter={index === 0 ? setRetryDestination : undefined}
+                    onPress={() => handleChannelPress(channel)}
+                  />
+                ))}
+              </View>
+            </ScrollView>
+          </TVFocusGuideView>
         )}
         {showRetry && (
           <View
@@ -218,10 +227,15 @@ export const TVChannelsGrid: React.FC = () => {
             ]}
           >
             {/* The centered button is under neither the tabs nor the paging row. */}
-            <TVFocusGuideView autoFocus style={styles.retryFocusArea}>
+            <TVFocusGuideView
+              autoFocus
+              onFocusCapture={clearLostFocus}
+              style={styles.retryFocusArea}
+            >
               <TVButton
                 variant='secondary'
                 onPress={retryPage}
+                hasTVPreferredFocus={focusLost}
                 onFocus={() => setRetryFocused(true)}
                 onBlur={() => setRetryFocused(false)}
               >

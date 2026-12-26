@@ -20,6 +20,7 @@ interface TVGuidePageNavigationProps {
   onNext: () => void;
   disabled?: boolean;
   extendFocusArea?: boolean;
+  takesFocus?: boolean;
   prevButtonRefSetter?: (ref: ViewInstance | null) => void;
 }
 
@@ -29,6 +30,7 @@ interface NavButtonProps {
   label: string;
   isDisabled: boolean;
   disabled?: boolean;
+  hasTVPreferredFocus?: boolean;
   refSetter?: (ref: ViewInstance | null) => void;
 }
 
@@ -38,6 +40,7 @@ const NavButton: React.FC<NavButtonProps> = ({
   label,
   isDisabled,
   disabled = false,
+  hasTVPreferredFocus = false,
   refSetter,
 }) => {
   const typography = useScaledTVTypography();
@@ -61,6 +64,7 @@ const NavButton: React.FC<NavButtonProps> = ({
       onPress={handlePress}
       onFocus={handleFocus}
       onBlur={handleBlur}
+      hasTVPreferredFocus={hasTVPreferredFocus}
       focusable={!disabled}
     >
       <Animated.View
@@ -101,6 +105,7 @@ export const TVGuidePageNavigation: React.FC<TVGuidePageNavigationProps> = ({
   onNext,
   disabled = false,
   extendFocusArea = false,
+  takesFocus = false,
   prevButtonRefSetter,
 }) => {
   const { t } = useTranslation();
@@ -127,6 +132,7 @@ export const TVGuidePageNavigation: React.FC<TVGuidePageNavigationProps> = ({
           label={t("live_tv.previous")}
           isDisabled={currentPage <= 1}
           disabled={disabled}
+          hasTVPreferredFocus={takesFocus}
           refSetter={prevButtonRefSetter}
         />
 

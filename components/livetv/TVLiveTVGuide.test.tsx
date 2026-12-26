@@ -6,8 +6,10 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { TVLiveTVGuide } from "./TVLiveTVGuide";
@@ -135,6 +137,34 @@ test("keeps the programs on screen while those of a shorter lineup load", async 
   await shrinkLineup(2, false);
 
   expect(screen.getByText("Program channel-0")).toBeOnTheScreen();
+});
+
+// The controls that ask the native side for the focus.
+const focusSeekers = () =>
+  screen.container.queryAll((view) => view.props.hasTVPreferredFocus === true);
+
+// Android TV cannot give the focus back once the whole grid is gone.
+test("the paging row takes the focus of a program when the lineup empties", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  const { shrinkLineup } = await renderGuide(CHANNELS_PER_PAGE * 2);
+  await fireEvent(screen.getByText("Program channel-0"), "focusCapture");
+
+  await shrinkLineup(0);
+
+  await screen.findByText("live_tv.no_programs");
+  const [taker, ...others] = focusSeekers();
+  expect(others).toEqual([]);
+  expect(within(taker).getByText("live_tv.previous")).toBeOnTheScreen();
+});
+
+test("the paging row leaves the focus alone when no program had it", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  const { shrinkLineup } = await renderGuide(CHANNELS_PER_PAGE * 2);
+
+  await shrinkLineup(0);
+
+  await screen.findByText("live_tv.no_programs");
+  expect(focusSeekers()).toEqual([]);
 });
 
 test("shows no paging row for a lineup of one page", async () => {
