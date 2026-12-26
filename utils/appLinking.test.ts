@@ -206,6 +206,7 @@ describe("a link to the settings", () => {
     "streamyfin://settings/logs/viewer",
     // A page only the phone has.
     "streamyfin:///settings/gestures",
+    "streamyfin:///(auth)/(tabs)/(more)/settings",
   ];
   // The first is what sends a signed-out user to the login page
   // (redirectForAuth in JellyfinProvider).
@@ -242,8 +243,13 @@ describe("a link to the settings", () => {
       },
     );
 
-    test("leaves a link that only starts like it alone", async () => {
-      const link = "streamyfin://settingsfoo";
+    test.each([
+      "streamyfin://settingsfoo",
+      // Already the TV's own.
+      "streamyfin:///(auth)/(tabs)/(tv-settings)",
+      "streamyfin:///(auth)/(tabs)/(tv-settings)/account",
+      "streamyfin:///(auth)/(tabs)/(tv-settings)/settings-search",
+    ])("leaves %s alone", async (link) => {
       expect(await openWhileRunning(link)).toHaveBeenCalledWith(link);
     });
   });

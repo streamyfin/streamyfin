@@ -10,8 +10,9 @@ import { TV_SETTINGS_HOME_ROUTE } from "@/utils/settings/routes";
  */
 const MUSIC_PLAYER_LINK = /^trackplayer:/i;
 
-/** `/settings` and the pages under it, with or without the app's scheme. */
-const SETTINGS_LINK = /^(?:streamyfin:)?\/*settings(?:[/?#]|$)/;
+/** `/settings` and the pages under it, with or without the app's scheme and the route groups. */
+const SETTINGS_LINK =
+  /^(?:streamyfin:)?\/*(?:\([^/)]+\)\/)*settings(?:[/?#]|$)/;
 
 /**
  * What Expo Router does with a link the system opens the app with
