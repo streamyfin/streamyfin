@@ -309,54 +309,71 @@ describe("the address given to the previous account", () => {
     expect(searchEngineInUse(inForce())).toBe("Streamystats");
   });
 
-  // A sign-in's refresh can still be on its way when the return to the
-  // foreground asks again, and gets its answer first.
-  test("is not dropped by a failure that comes after the answer", async () => {
-    const { promise, reject } = Promise.withResolvers<undefined>();
+  /** Asks the plugin as `account`, and returns how that request ends. */
+  const ask = async (account: string) => {
+    const { promise, resolve, reject } = Promise.withResolvers<unknown>();
+    store.set(apiAtom, {
+      accessToken: account,
+      getStreamyfinPluginSettings: () => promise,
+    } as never);
     const { result } = await renderHook(() => useSettings());
-    await signIn(CARL);
-    store.set(apiAtom, { getStreamyfinPluginSettings: () => promise } as never);
-    const late = result.current.refreshStreamyfinPluginSettings();
-    await refreshWith(WORK_STATS);
-
-    await act(async () => {
-      reject(new AxiosError("Network Error", "ERR_NETWORK"));
-      await late;
-    });
-    expect(store.get(pluginSettingsAtom)).toEqual({
-      streamyStatsServerUrl: { locked: false, value: WORK_STATS },
-    });
-  });
-
-  // The other way round: the foreground's fails while the sign-in's is still
-  // on its way. Only the last one to fail says there is no answer.
-  test("is not dropped by a failure while another answer is on its way", async () => {
-    await refreshWith(PLUGIN_STATS);
-    const { result: tab } = await renderHook(() => useWatchlistsShown());
-    const { result } = await renderHook(() => useSettings());
-    await signIn(CARL);
-    const ask = () => {
-      const { promise, reject } = Promise.withResolvers<undefined>();
-      store.set(apiAtom, {
-        getStreamyfinPluginSettings: () => promise,
-      } as never);
-      const asked = result.current.refreshStreamyfinPluginSettings();
-      return () =>
-        act(async () => {
+    const asked = result.current.refreshStreamyfinPluginSettings();
+    return (value: string | null) =>
+      act(async () => {
+        if (value === null)
           reject(new AxiosError("Network Error", "ERR_NETWORK"));
-          await asked;
-        });
-    };
-    const failSignIn = ask();
-    const failForeground = ask();
+        else resolve({ streamyStatsServerUrl: { locked: false, value } });
+        await asked;
+      });
+  };
 
-    await failForeground();
-    expect(store.get(pluginSettlingAtom)).toBe(true);
-    expect(tab.current).toBe(true);
+  // A sign-in's request can still be on its way when the return to the
+  // foreground asks again. The last one asked that answers wins, in whatever
+  // order they come back, and only when none answers is there no answer.
+  const OLDER = "https://older.example";
+  const NEWER = "https://newer.example";
+  test.each([
+    { first: ["older", OLDER], second: NEWER, left: NEWER },
+    { first: ["newer", NEWER], second: OLDER, left: NEWER },
+    { first: ["older", null], second: NEWER, left: NEWER },
+    { first: ["newer", NEWER], second: null, left: NEWER },
+    { first: ["older", OLDER], second: null, left: OLDER },
+    { first: ["newer", null], second: OLDER, left: OLDER },
+    { first: ["older", null], second: null, left: "" },
+    { first: ["newer", null], second: null, left: "" },
+  ] as const)(
+    "is replaced by the last request that answers: $first, then $second",
+    async ({ first: [which, value], second, left }) => {
+      await refreshWith(PLUGIN_STATS);
+      const { result: tab } = await renderHook(() => useWatchlistsShown());
+      await signIn(CARL);
+      const older = await ask("carl");
+      const newer = await ask("carl");
+      const [endFirst, endSecond] =
+        which === "older" ? [older, newer] : [newer, older];
 
-    await failSignIn();
+      await endFirst(value);
+      expect(store.get(pluginSettlingAtom)).toBe(value === null);
+      expect(inForce().streamyStatsServerUrl).toBe(value ?? "");
+      expect(tab.current).toBe(true);
+
+      await endSecond(second);
+      expect(store.get(pluginSettlingAtom)).toBe(false);
+      expect(inForce().streamyStatsServerUrl).toBe(left);
+      expect(tab.current).toBe(left !== "");
+    },
+  );
+
+  test("is replaced by an answer older than the one of an account left since", async () => {
+    const alice = await ask("alice");
+    await signIn(CARL);
+    await (await ask("carl"))(WORK_STATS);
+    await signIn(ALICE);
+    await (await ask("alice"))(null);
+
+    await alice(PLUGIN_STATS);
     expect(store.get(pluginSettlingAtom)).toBe(false);
-    expect(tab.current).toBe(false);
+    expect(inForce().streamyStatsServerUrl).toBe(PLUGIN_STATS);
   });
 
   // The Watchlists tab going and coming back takes the app down on Apple TV.

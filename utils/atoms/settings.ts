@@ -1278,8 +1278,21 @@ export const recordDefaultsReset = (
     account,
   );
 
-/** The requests for the plugin's settings still on their way, whoever asked. */
-const pluginRequests = new Set<{ readonly token: string }>();
+/** A request for the plugin's settings: whose session, and its turn among them. */
+interface PluginRequest {
+  readonly token: string;
+  readonly turn: number;
+}
+/**
+ * A sign-in, a launch and a return to the foreground each ask, without waiting
+ * for one another: their answers come back in any order.
+ */
+const pluginRequests = {
+  asked: 0,
+  onTheirWay: new Set<PluginRequest>(),
+  /** The one whose answer applies. */
+  applied: undefined as PluginRequest | undefined,
+};
 
 export const useSettings = () => {
   const jotaiStore = useStore();
@@ -1337,8 +1350,8 @@ export const useSettings = () => {
       else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
       jotaiStore.set(pluginSettingsAccountAtom, account);
     };
-    const request = { token: api.accessToken };
-    pluginRequests.add(request);
+    const request = { token: api.accessToken, turn: ++pluginRequests.asked };
+    pluginRequests.onTheirWay.add(request);
     let newPluginSettings: PluginLockableSettings | undefined;
     try {
       newPluginSettings = await fetchPluginSettings(api);
@@ -1359,7 +1372,7 @@ export const useSettings = () => {
       }
       // Except when it was given to another account, and kept only until this
       // answer. Another request of the same session can still bring it.
-      const stillAsked = [...pluginRequests].some(
+      const stillAsked = [...pluginRequests.onTheirWay].some(
         (other) => other !== request && other.token === request.token,
       );
       if (!stillAsked && jotaiStore.get(pluginSettlingAtom) && stillCurrent()) {
@@ -1368,11 +1381,17 @@ export const useSettings = () => {
       }
       return undefined;
     } finally {
-      pluginRequests.delete(request);
+      pluginRequests.onTheirWay.delete(request);
     }
     if (!stillCurrent()) {
       return undefined;
     }
+    // A later request of this session has been answered already.
+    const { applied: last } = pluginRequests;
+    if (last && last.token === request.token && last.turn > request.turn) {
+      return jotaiStore.get(pluginSettingsAtom);
+    }
+    pluginRequests.applied = request;
 
     // This runs at launch and on every return to the foreground: an answer
     // equal to what is applied would render every useSettings() consumer
