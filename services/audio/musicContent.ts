@@ -75,6 +75,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   // A start waits on the buttons before it plays: a newer start, or a stop,
   // made meanwhile wins over it.
   let startGeneration = 0;
+  // The songs queued while a start waits so: they go behind it, once its queue is there.
+  let queuedBehindStart: (() => void)[] | null = null;
   // What the duration timer has counted since it was set, or since the TV last
   // said what is left. Kept here: the screens can go while the music plays on.
   let sleepElapsedMs = 0;
@@ -170,14 +172,20 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const owner = accountKeyFor(store.get(userAtom));
     session.claimPlay();
     const bookBefore = bookEntries();
-    await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    const behind: (() => void)[] = [];
+    queuedBehindStart = behind;
+    try {
+      await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    } finally {
+      if (queuedBehindStart === behind) queuedBehindStart = null;
+    }
     if (generation !== startGeneration) return;
     // A book started meanwhile is the later press.
     const book = bookEntries();
     if (book && book !== bookBefore) return;
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
-    await session.playEntries("music", items, {
+    const starting = session.playEntries("music", items, {
       index: options.index,
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
@@ -185,12 +193,16 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       // A Play on a list: on the TV, the music player opens once it plays.
       reveal: true,
     });
+    for (const add of behind) add();
+    await starting;
     triggerLookahead();
   };
 
   /** A book's queue holds its parts: songs queued there start a queue of their own instead. */
   const queueSongs = (items: BaseItemDto[], add: () => void) => {
-    if (session.getSnapshot().kind === "book") void start(items, { index: 0 });
+    if (queuedBehindStart) queuedBehindStart.push(add);
+    else if (session.getSnapshot().kind === "book")
+      void start(items, { index: 0 });
     else add();
   };
   const addToQueue = (items: BaseItemDto[]) =>
@@ -206,6 +218,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   /** Stops the music, a start still on its way included. */
   const stop = async () => {
     startGeneration += 1;
+    queuedBehindStart = null;
     await session.stop();
   };
 

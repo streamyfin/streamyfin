@@ -715,16 +715,17 @@ export const createBookContent = ({
   };
 
   // The book queue: the old player's rules, moved.
+  // With nothing loaded there is nothing to wait for; a book still being read for its start counts as loaded.
+  const bookAhead = () => state.book?.id ?? loadingBookId;
   const addToQueue = (book: Audiobook) => {
-    // With nothing loaded there is nothing to wait for.
-    if (!state.book) return void resumeBook(book);
-    if (state.book.id === book.id) return;
+    if (!bookAhead()) return void resumeBook(book);
+    if (bookAhead() === book.id) return;
     if (state.queue.some((queued) => queued.id === book.id)) return;
     setState({ queue: [...state.queue, book] });
   };
   const playNext = (book: Audiobook) => {
-    if (!state.book) return void resumeBook(book);
-    if (state.book.id === book.id) return;
+    if (!bookAhead()) return void resumeBook(book);
+    if (bookAhead() === book.id) return;
     setState({
       queue: [book, ...state.queue.filter((queued) => queued.id !== book.id)],
     });

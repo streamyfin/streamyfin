@@ -166,6 +166,47 @@ describe("music on the audio session", () => {
     },
   );
 
+  it.each([
+    ["a book", "book"],
+    ["other music", "music"],
+  ] as const)(
+    "songs queued while a start over %s waits on the buttons follow it",
+    async (_label, before) => {
+      const { content, session } = started(setup());
+      await session.playEntries(before, items("p1", "p2"), { index: 0 });
+      await flush();
+
+      if (before === "book") content.addToQueue(items("song"));
+      else void content.start(items("song"), { index: 0 });
+      content.addToQueue(items("second"));
+      content.playNext(items("third"));
+      await flush();
+      const { kind, entries, index } = session.getSnapshot();
+      expect(kind).toBe("music");
+      expect(entries.map((entry) => entry.item.Id)).toEqual([
+        "song",
+        "third",
+        "second",
+      ]);
+      expect(index).toBe(0);
+    },
+  );
+
+  it("songs queued behind a start that is stopped are dropped with it", async () => {
+    const { content, session } = started(setup());
+    await session.playEntries("book", items("p1"), { index: 0 });
+    content.addToQueue(items("song"));
+    content.addToQueue(items("second"));
+    await content.stop();
+    await flush();
+    expect(session.getSnapshot().entries).toEqual([]);
+    content.addToQueue(items("later"));
+    await flush();
+    expect(session.getSnapshot().entries.map((entry) => entry.item.Id)).toEqual(
+      ["later"],
+    );
+  });
+
   it("a shuffle asked by the screen wins over the saved one", async () => {
     const { content, session } = started(setup());
     content.setShuffled(true);

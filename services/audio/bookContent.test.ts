@@ -2736,6 +2736,26 @@ describe("a book asked for while something else happens", () => {
     ]);
   });
 
+  it.each([
+    ["addToQueue", ["second", "third"]],
+    ["playNext", ["third", "second"]],
+  ] as const)(
+    "books queued (%s) in a row on nothing: the first plays, the others wait",
+    async (queued, waiting) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      for (const id of ["first", "second", "first", "third"]) {
+        context.content[queued](listed(id));
+      }
+      await answer("first");
+
+      const { book, queue } = context.content.getState();
+      expect(book?.id).toBe("first");
+      expect(queue.map((one) => one.id)).toEqual(waiting);
+      expect(context.starts().map((start) => start.play)).toEqual([true]);
+    },
+  );
+
   it("another account signed in meanwhile: the book does not load", async () => {
     let owner = ACCOUNT;
     const { withDetail, answer } = slowDetail();
