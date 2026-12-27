@@ -507,6 +507,10 @@ describe("homeSectionSkeletonRatio", () => {
     ["no kinds", { items: { includeItemTypes: [] } }],
     ["next up", { nextUp: {} }],
     [
+      "next up, which is asked for before latest",
+      { nextUp: {}, latest: { includeItemTypes: ["MusicAlbum"] } },
+    ],
+    [
       "a landscape row",
       {
         orientation: "horizontal",

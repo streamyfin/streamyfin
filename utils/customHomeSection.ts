@@ -129,10 +129,13 @@ export const homeSectionPageSize = (section: HomeSection): number => {
 export const homeSectionSkeletonRatio = ({
   orientation,
   items,
+  nextUp,
   latest,
 }: HomeSection): number | undefined => {
   if (orientation === "horizontal") return undefined;
-  const kinds = (items ?? latest)?.includeItemTypes;
+  // In the order fetchCustomHomeSection picks its request: next up, which is
+  // always episodes, goes before latest.
+  const kinds = (items ?? (nextUp ? undefined : latest))?.includeItemTypes;
   return kinds?.length && !kinds.some(hasPortraitArtwork)
     ? SQUARE_ARTWORK_RATIO
     : undefined;
