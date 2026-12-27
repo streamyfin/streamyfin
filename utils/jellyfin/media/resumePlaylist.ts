@@ -12,6 +12,7 @@ import {
   RESUME_PLAYLIST_STALL_MS,
   RESUME_SEGMENT_TIMEOUT_MS,
 } from "@/constants/Playback";
+import { isUrlForBaseUrl } from "@/utils/customHeaders/urlMatching";
 
 const SEGMENT_LENGTH_TAG = "#EXTINF:";
 const COMPLETE_PLAYLIST_TAG = "#EXT-X-PLAYLIST-TYPE:VOD";
@@ -128,9 +129,11 @@ export const localResumePlaylist = async (
   signal?: AbortSignal,
 ): Promise<string | null> => {
   try {
+    // The app asks for these addresses itself: only the server's own are followed.
+    const isServers = (url: string) => isUrlForBaseUrl(url, api.basePath);
     const master = await readPlaylist(api, masterUrl, signal);
     const [mediaUrl, ...others] = new Set(master.filter(isAddress));
-    if (!mediaUrl || others.length > 0) return null;
+    if (!mediaUrl || others.length > 0 || !isServers(mediaUrl)) return null;
     const media = await readPlaylist(api, mediaUrl, signal);
     const lengths = segmentLengths(media);
     const segmentSeconds = convertedSegmentSeconds(lengths);
@@ -143,7 +146,7 @@ export const localResumePlaylist = async (
     }
     const segment =
       media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
-    if (!segment) return null;
+    if (!segment || !isServers(segment)) return null;
     // Left while the playlists were read: no file is written, no segment asked for.
     if (signal?.aborted) return null;
 

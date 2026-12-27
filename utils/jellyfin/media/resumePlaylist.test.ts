@@ -204,6 +204,56 @@ describe("localResumePlaylist", () => {
     expect(fakeFiles.remaining()).toEqual([]);
   });
 
+  // The app itself asks for these addresses: a playlist must not choose the server.
+  describe("a playlist that leads to another server", () => {
+    const ELSEWHERE = "https://elsewhere.example.com";
+
+    test("is not followed from the master", async () => {
+      const api = serve(
+        media(),
+        master().replace("main.m3u8", `${ELSEWHERE}/main.m3u8`),
+      );
+      api.mock.onGet(/elsewhere/).reply(200, media());
+
+      expect(await open(api)).toBeNull();
+      expect(api.mock.history.get.map(({ url }) => url)).toEqual([MASTER]);
+    });
+
+    test("is not asked for its segment", async () => {
+      const api = serve(
+        media(3, MP4_HEADER).replaceAll("\nhls1/", `\n${ELSEWHERE}/hls1/`),
+      );
+
+      expect(await open(api)).toBeNull();
+      expect(api.mock.history.get.map(({ url }) => url)).toEqual([
+        MASTER,
+        MEDIA,
+      ]);
+    });
+  });
+
+  // Jellyfin can sit under a path of its proxy, and a proxy can spell addresses out.
+  test.each([
+    ["relative", "main.m3u8"],
+    ["from the root", "/jellyfin/videos/item-1/main.m3u8"],
+    [
+      "complete",
+      "https://proxy.example.com:443/jellyfin/videos/item-1/main.m3u8",
+    ],
+  ])("prepares a film behind a proxy, its addresses %s", async (_, address) => {
+    const video = "https://proxy.example.com/jellyfin/videos/item-1";
+    const api = makeApi();
+    api.update({ basePath: "https://proxy.example.com/jellyfin" });
+    api.mock
+      .onGet(`${video}/master.m3u8`)
+      .reply(200, `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n${address}\n`);
+    api.mock.onGet(`${video}/main.m3u8`).reply(200, media());
+
+    expect(
+      await localResumePlaylist(api, `${video}/master.m3u8`, "session-1", 7.5),
+    ).toBe(`${LOCAL}/master.m3u8`);
+  });
+
   // Each quality of a master is opened, so a second one would still ask for the start.
   test("leaves a master that lists several streams on the server", async () => {
     const second = "#EXT-X-STREAM-INF:BANDWIDTH=1\nother.m3u8\n";
