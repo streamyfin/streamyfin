@@ -1,0 +1,35 @@
+name: Cache, saved on develop
+description: >-
+  Restore a cache, and save it only on develop. GitHub keeps 10 GB for the whole
+  repository, and no other branch can restore what a pull request or a merge
+  queue entry saves: their copies only push out the ones develop shares with
+  all of them. For a workflow that also runs on develop; one that never does
+  sets `cache-mode: read`, which takes no expression.
+
+inputs:
+  path:
+    description: What to cache, one path per line.
+    required: true
+  key:
+    description: The key to restore, and to save under on develop.
+    required: true
+  restore-keys:
+    description: Prefixes to fall back on, one per line.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - if: github.ref == 'refs/heads/develop'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}
+
+    - if: github.ref != 'refs/heads/develop'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+        restore-keys: ${{ inputs.restore-keys }}
