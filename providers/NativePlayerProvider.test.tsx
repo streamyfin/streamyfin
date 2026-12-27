@@ -32,6 +32,8 @@ import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { choosePlay } from "@/utils/cast/playTarget";
 import * as playerPage from "@/utils/directPlayer/playerPage";
@@ -50,7 +52,9 @@ jest.mock(
 );
 
 type MockListener = (payload: unknown) => void;
-type MockConfig = { stream: { url: string; autoplay?: boolean } };
+type MockConfig = {
+  stream: { url: string; autoplay?: boolean; autoQuality?: string };
+};
 
 /**
  * The NativePlayer module, with the lifecycle of its iOS implementation
@@ -70,6 +74,8 @@ const mockNative = {
   loaded: [] as string[],
   /** Whether each load call asks the player to play. */
   loadedAutoplay: [] as Array<boolean | undefined>,
+  /** What the technical info says of Auto for the stream last handed over. */
+  autoQuality: undefined as string | undefined,
   /** Keeps presentPlayer pending, as the presentation animation does. */
   holdPresentation: false,
   pendingPresentations: [] as Array<() => void>,
@@ -136,6 +142,7 @@ jest.mock("@/modules/mpv-player", () => {
     },
     presentNativePlayer: async (config: MockConfig) => {
       mockNative.presented.push(config.stream.url);
+      mockNative.autoQuality = config.stream.autoQuality;
       if (mockNative.session) {
         throw new Error(
           "PlayerAlreadyPresentedException: A native player is already presented; call load() to swap the stream instead",
@@ -158,6 +165,7 @@ jest.mock("@/modules/mpv-player", () => {
     loadNativePlayerStream: async (config: MockConfig) => {
       mockNative.loaded.push(config.stream.url);
       mockNative.loadedAutoplay.push(config.stream.autoplay);
+      mockNative.autoQuality = config.stream.autoQuality;
       if (mockNative.refuseLoad) throw new Error("load failed");
       if (!mockNative.session) {
         throw new Error(
@@ -228,6 +236,22 @@ jest.mock("@/modules/mpv-player", () => {
     }),
   };
 });
+
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
+  isNativePlayerPresented: () => mockNative.session !== null,
+  // The remote's panel, which holds the same one place.
+  dismissNativePlayer: jest.fn(async () => {
+    mockNative.session = null;
+  }),
+}));
+
+// The audio screen holds the same one place: its dismissal frees it.
+jest.mock("@/modules/mpv-player/src/AudioPlayerPresentation", () => ({
+  dismissAudioPlayer: jest.fn(async () => {
+    mockNative.session = null;
+  }),
+}));
 
 // The hand-off opens the remote player, whose tint reads the artwork natively.
 jest.mock("@/utils/imageColors", () => ({
@@ -523,7 +547,8 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   keepPlaybackRate: (...args: unknown[]) => mockKeepPlaybackRate(...args),
 }));
 const mockUpdateSettings = () => undefined;
-const mockT = (key: string) => key;
+const mockT = (key: string, values?: { bitrate?: string }) =>
+  values?.bitrate ? `${key} ${values.bitrate}` : key;
 const mockNoop = () => undefined;
 const socketReceipt = () => ({
   receivedInBackground: AppState.currentState !== "active",
@@ -608,7 +633,7 @@ const mockOrientation = {
 };
 
 jest.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: mockT }),
+  useTranslation: () => ({ t: mockT, i18n: { language: "en" } }),
 }));
 jest.mock("react-native-edge-to-edge", () => ({ SystemBars: () => null }));
 jest.mock("@/packages/expo-screen-orientation", () => ({
@@ -2877,6 +2902,92 @@ test("a remote play the player cannot start goes to the JS player once the closi
   );
 });
 
+// The audio screen is a native player too: with it up, a film nobody chose on this phone was refused.
+describe("a play from elsewhere over the audio screen", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const store = getDefaultStore();
+
+  beforeEach(() => {
+    (router.navigate as jest.Mock).mockClear();
+    mockNative.session = { closing: false };
+    store.set(audioPlayerOpenAtom, true);
+  });
+  afterEach(() => store.set(audioPlayerOpenAtom, false));
+
+  test.each<[string, () => Promise<unknown>]>([
+    [
+      "another client's",
+      async () => mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    ],
+    ["a group's", () => play("item-2")],
+  ])("%s opens the film, and the audio screen goes", async (_name, request) => {
+    await mount();
+    await start(request);
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+    // Still wanted, it would come back over the film.
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+
+  test("one the native player cannot start opens the JS player", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await waitForClosedPlayer();
+    await settle();
+
+    expect(router.navigate).toHaveBeenCalledWith(
+      expect.stringContaining("direct-player?"),
+    );
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+});
+
+describe("a play from elsewhere beside the remote's panel", () => {
+  const { router } =
+    jest.requireActual<typeof import("expo-router")>("expo-router");
+  const store = getDefaultStore();
+  const fromElsewhere = async () => {
+    await act(async () =>
+      mockSocketHandlers.get("Play")?.({ ItemIds: ["item-2"] }),
+    );
+    await waitForClosedPlayer();
+    await settle();
+  };
+
+  beforeEach(() => {
+    (router.navigate as jest.Mock).mockClear();
+    mockNative.session = { closing: false };
+    store.set(remotePanelUpAtom, true);
+  });
+  afterEach(() => store.set(remotePanelUpAtom, false));
+
+  test("the panel makes way for the film", async () => {
+    await mount();
+    await fromElsewhere();
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(log.logAndCaptureError).not.toHaveBeenCalled();
+  });
+
+  test("and for the JS player", async () => {
+    await mount();
+    mockNegotiation.failing.add("item-2");
+    await fromElsewhere();
+
+    expect(router.navigate).toHaveBeenCalledWith(
+      expect.stringContaining("direct-player?"),
+    );
+  });
+});
+
 describe("a remote play the native player declines", () => {
   const remotePlay = (itemId: string) =>
     act(async () => socketMessage("Play", { ItemIds: [itemId] }));
@@ -3160,6 +3271,28 @@ describe("Auto during playback", () => {
       "Auto quality stepped down",
       expect.objectContaining({ from: 12_000_000, to: 8_000_000 }),
     );
+  });
+
+  test("has the technical info follow the limit of each stream it asks for", async () => {
+    await mount();
+    await playAt("auto");
+    expect(mockNative.autoQuality).toBe(
+      "player.technical_info.auto_up_to 12\u00A0Mb/\u2060s",
+    );
+
+    await stall();
+
+    expect(mockNative.autoQuality).toBe(
+      "player.technical_info.auto_up_to 8\u00A0Mb/\u2060s",
+    );
+  });
+
+  test("leaves the technical info of a picked quality without it", async () => {
+    await mount();
+    await playAt(8_000_000);
+
+    expect(mockNative.presented).toHaveLength(1);
+    expect(mockNative.autoQuality).toBeUndefined();
   });
 
   // Its stall can end while the server is told it stops: taken for the new

@@ -21,6 +21,7 @@ import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { FlatList } from "react-native";
 import { toast } from "sonner-native";
+import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -28,6 +29,7 @@ import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
+import { PageFrame } from "@/test-utils/pageFrame";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
   filterOwnerAtom,
@@ -44,17 +46,25 @@ import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
 
 let mockTopInset = 0;
+let mockWindowWidth = 1920;
+let mockListColumns: number | undefined;
 let mockFocused = true;
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
-  default: () => ({ width: 1920, height: 1080, scale: 1, fontScale: 1 }),
+  default: () => ({
+    width: mockWindowWidth,
+    height: 1080,
+    scale: 1,
+    fontScale: 1,
+  }),
 }));
 jest.mock("@/constants/TVPosterSizes", () => ({
   useScaledTVPosterSizes: () => ({ poster: 224 }),
 }));
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({
     top: mockTopInset,
     right: 0,
@@ -65,6 +75,8 @@ jest.mock("react-native-safe-area-context", () => ({
 
 afterEach(() => {
   mockTopInset = 0;
+  mockWindowWidth = 1920;
+  mockListColumns = undefined;
   mockFocused = true;
   mockVersion = undefined;
   filterAnswer = ALL_FILTERS;
@@ -132,11 +144,14 @@ jest.mock("@shopify/flash-list", () => {
       data,
       ListHeaderComponent,
       ListEmptyComponent,
+      numColumns,
     }: {
       data: { Id: string; Name: string }[];
       ListHeaderComponent?: ReactNode;
       ListEmptyComponent?: ReactNode;
+      numColumns?: number;
     }) => {
+      mockListColumns = numColumns;
       const topId = useRef(undefined);
       const top = data.find(({ Id }) => Id === topId.current) ?? data[0];
       topId.current = top?.Id;
@@ -312,6 +327,7 @@ const renderLibrary = async (
   items: { Id: string; Name: string }[] = [],
   pageSize?: number,
   library?: LibraryKind,
+  pageWidth?: number,
   queries?: NonNullable<QueryClientConfig["defaultOptions"]>["queries"],
 ) => {
   mockParams.current = { libraryId };
@@ -337,7 +353,13 @@ const renderLibrary = async (
   await render(
     <QueryClientProvider client={client}>
       <JotaiProvider store={store}>
-        <LibraryPage />
+        {pageWidth ? (
+          <PageFrame width={pageWidth} height={1080}>
+            <LibraryPage />
+          </PageFrame>
+        ) : (
+          <LibraryPage />
+        )}
       </JotaiProvider>
     </QueryClientProvider>,
     { wrapper: UnderNativeTabs },
@@ -452,6 +474,7 @@ describe.each([
       shows(1),
       undefined,
       undefined,
+      undefined,
       { networkMode: "offlineFirst", retry: 1, retryDelay: 0 },
     );
 
@@ -516,6 +539,14 @@ const shows = (total: number) =>
     Id: `show-${index + 1}`,
     Name: `Show ${index + 1}`,
   }));
+
+test("counts its columns on the page when the window is wider", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockWindowWidth = 1210;
+  await renderLibrary(LIBRARY_ID, shows(1), undefined, undefined, 800);
+
+  await waitFor(() => expect(mockListColumns).toBe(posterGridColumns(800)));
+});
 
 test("renders the phone filter header without mounting TV sheets", async () => {
   stubReactNative({ OS: "ios", isTV: false });

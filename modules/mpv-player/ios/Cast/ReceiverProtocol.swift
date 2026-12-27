@@ -61,7 +61,7 @@ enum ReceiverLoadError: String {
   case playbackInfoFailed = "playback_info_failed"
   /// playbackerror: PlaybackInfo answered NotAllowed, NoCompatibleStream or RateLimitExceeded.
   case playbackFailed = "playback_failed"
-  /// error: the message lacked a required field, or named a command the receiver does not know.
+  /// error: the message lacked a required field. An answer to a command it does not know is none of them.
   case rejected
 }
 
@@ -93,6 +93,9 @@ enum ReceiverProtocol {
   /// Same value as RECEIVER_UNCAPPED_BITRATE in constants/Cast.ts.
   static let uncappedBitrate: Int64 = 120_000_000
   static let ticksPerSecond = 10_000_000.0
+  /// How the receiver begins its answer to a command it does not know, the command's name after it.
+  /// Same text as RECEIVER_UNKNOWN_COMMAND in constants/Cast.ts.
+  static let unknownCommand = "Unknown command: "
 
   /// A whole count JS sent as a number (a cap, ticks): none for no number, an infinity or one below zero, which a
   /// cap of zero would not say. Int64(Double) traps on those and past Int64, which gives the largest Int64 here.
@@ -212,9 +215,18 @@ enum ReceiverProtocol {
     switch message.type {
     case "connectionerror": return .playbackInfoFailed
     case "playbackerror": return .playbackFailed
-    case "error": return .rejected
+    // A receiver older than a command answers it so, maybe while a load is on its way: that load still plays.
+    case "error": return isUnknownCommandAnswer(message) ? nil : .rejected
     default: return nil
     }
+  }
+
+  /// The receiver's answer to a command it does not know: never about a load, as every receiver knows PlayNow.
+  static func isUnknownCommandAnswer(_ message: ReceiverMessage) -> Bool {
+    guard case .parsed(let json) = message, message.type == "error", let text = json["message"] as? String else {
+      return false
+    }
+    return text.hasPrefix(unknownCommand)
   }
 
   private static func isBoolean(_ value: Any) -> Bool {

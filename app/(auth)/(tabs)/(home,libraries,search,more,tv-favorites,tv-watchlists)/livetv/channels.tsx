@@ -2,7 +2,7 @@ import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -11,7 +11,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 export default function LiveTvChannelsPage() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const _insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets();
 
   const { data: channels } = useQuery({
     queryKey: ["livetv", "channels"],
@@ -33,6 +33,10 @@ export default function LiveTvChannelsPage() {
     <View className='flex flex-1'>
       <FlashList
         data={channels?.Items}
+        // Android's tabs already stop the page above them.
+        contentContainerStyle={{
+          paddingBottom: Platform.OS === "ios" ? insets.bottom : 0,
+        }}
         renderItem={({ item }) => (
           <View className='flex flex-row items-center px-4 mb-2'>
             <View className='w-22 mr-4 rounded-lg overflow-hidden'>
