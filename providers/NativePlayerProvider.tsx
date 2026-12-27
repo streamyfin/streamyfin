@@ -439,17 +439,6 @@ const nativePlayerSubtitleFacade: SubtitleSelectablePlayer = {
   disableSubtitles: nativePlayerDisableSubtitles,
 };
 
-/** Which styles of its own a subtitle keeps depends on the one that is shown. */
-const applySubtitleOverride = async (
-  settings: Settings | null | undefined,
-  subtitle?: Parameters<typeof subtitleAssOverride>[1],
-) => {
-  if (!settings) return;
-  await nativePlayerSetSubtitleAssOverride(
-    subtitleAssOverride(settings, subtitle),
-  ).catch(() => {});
-};
-
 /**
  * True for the subtitle a transcoded download burned in: it is the picture
  * itself, its row is the menu's only one, and picking it changes nothing.
@@ -1280,6 +1269,21 @@ const NativePlayerProviderInner: React.FC<{
 
   // MARK: - Track selection
 
+  /** Which styles of its own a subtitle keeps depends on the one that is shown. */
+  const applySubtitleOverride = useCallback(
+    async (
+      session: NativeSession,
+      subtitle?: Parameters<typeof subtitleAssOverride>[1],
+    ) => {
+      // A stream loaded while the track was being set brought its own.
+      if (sessionRef.current !== session || !settingsRef.current) return;
+      await nativePlayerSetSubtitleAssOverride(
+        subtitleAssOverride(settingsRef.current, subtitle),
+      ).catch(() => {});
+    },
+    [],
+  );
+
   const applySubtitleSelection = useCallback(
     async (session: NativeSession, jellyfinIndex: number) => {
       const subtitleStreams = session.stream.mediaSource.MediaStreams?.filter(
@@ -1298,16 +1302,15 @@ const NativePlayerProviderInner: React.FC<{
           isTranscoding: Boolean(session.stream.mediaSource.TranscodingUrl),
         },
       );
-      // A stream loaded meanwhile brought its own.
-      if (result.kind === "select" && sessionRef.current === session) {
+      if (result.kind === "select") {
         await applySubtitleOverride(
-          settingsRef.current,
+          session,
           subtitleStreams?.find((s) => s.Index === jellyfinIndex),
         );
       }
       return result;
     },
-    [],
+    [applySubtitleOverride],
   );
 
   const pushTrackMenus = useCallback(
@@ -2215,7 +2218,7 @@ const NativePlayerProviderInner: React.FC<{
       if (track) {
         session.localSubtitleMisses = 0;
         await nativePlayerSetSubtitleTrack(track.id);
-        await applySubtitleOverride(settingsRef.current);
+        await applySubtitleOverride(session);
       } else if (sessionRef.current === session && session.localSubtitle) {
         // Tolerate one miss — after a swap, the embedded tracks' onTracksReady
         // can fire before the re-added sidecar lands. Two consecutive misses
@@ -2229,7 +2232,7 @@ const NativePlayerProviderInner: React.FC<{
         }
       }
     },
-    [pushTrackMenus],
+    [applySubtitleOverride, pushTrackMenus],
   );
 
   /**
@@ -2774,7 +2777,7 @@ const NativePlayerProviderInner: React.FC<{
           target.localSubtitleMisses = 0;
           target.currentSubtitleIndex = -1;
           await nativePlayerSetSubtitleTrack(added.id);
-          await applySubtitleOverride(settingsRef.current);
+          await applySubtitleOverride(target);
           pushTrackMenus(target);
           void updateNativePlayerSubtitleSearch({
             status: "applied",
@@ -2790,6 +2793,7 @@ const NativePlayerProviderInner: React.FC<{
       }
     },
     [
+      applySubtitleOverride,
       replaceStream,
       waitForNewServerSubtitle,
       pushTrackMenus,

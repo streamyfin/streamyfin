@@ -1655,6 +1655,52 @@ describe("direct player stop report", () => {
     beforeEach(() => stubReactNative({ isTV: true }));
     afterEach(() => stubReactNative());
 
+    // The server hands an MP4's own subtitle over with a size in every line
+    // that is several times too big; an SRT next to it keeps its italics.
+    test("leaves out the styles only of an MP4's own subtitle", async () => {
+      const files = { 2: "/2/Stream.srt", 3: "/3/Stream.srt" };
+      mockMediaStreams = ([2, 3] as const).map((Index) => ({
+        Type: "Subtitle",
+        Index,
+        Codec: Index === 2 ? "mov_text" : "subrip",
+        IsTextSubtitleStream: true,
+        DeliveryMethod: "External",
+        DeliveryUrl: files[Index],
+      }));
+      const embedded = mockPlayer.getSubtitleTracks.getMockImplementation();
+      mockPlayer.getSubtitleTracks.mockResolvedValue(
+        ([2, 3] as const).map((id) => ({
+          id,
+          external: true,
+          externalFilename: `https://jellyfin.example.com${files[id]}`,
+        })),
+      );
+      try {
+        await openPlayer();
+        await act(async () => {
+          mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+            NonNullable<MpvPlayerViewProps["onTracksReady"]>
+          >[0]);
+        });
+
+        for (const [picked, mode] of [
+          [2, "strip"],
+          [3, "no"],
+        ] as const) {
+          await act(async () =>
+            mockControlsProps?.onSubtitleIndexChange?.(picked),
+          );
+          await waitFor(() =>
+            expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith(mode),
+          );
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenLastCalledWith(picked);
+        }
+      } finally {
+        mockPlayer.getSubtitleTracks.mockImplementation(embedded);
+        mockMediaStreams = [];
+      }
+    });
+
     // The remote's keys go to JS on TV. An active session took Play/Pause
     // again and undid the toggle.
     test("leaves background playback off", async () => {
@@ -2754,33 +2800,6 @@ describe("direct player subtitles", () => {
       >[0]);
     });
   };
-
-  // A transcoded download of an MP4 has its subtitles as files next to it.
-  test("leaves out the size each line carries only for an MP4's own subtitle", async () => {
-    const { mediaSource } = mockDownloads["item-1"] as {
-      mediaSource: { MediaStreams: Record<string, unknown>[] };
-    };
-    mediaSource.MediaStreams = mediaSource.MediaStreams.map((stream) =>
-      stream.Index === 2
-        ? { ...stream, Codec: "mov_text", DeliveryMethod: "External" }
-        : stream,
-    );
-    await openWithTracks();
-    await waitFor(() =>
-      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("no"),
-    );
-
-    for (const [picked, mode] of [
-      ["2", "strip"],
-      ["3", "no"],
-    ]) {
-      mockParams.subtitleIndex = picked;
-      await screen.rerender(<DirectPlayerPage />);
-      await waitFor(() =>
-        expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith(mode),
-      );
-    }
-  });
 
   // French is the second embedded subtitle of the file, so MPV's track 2.
   test("starts a download on the subtitle it was downloaded with", async () => {

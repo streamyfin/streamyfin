@@ -2429,6 +2429,30 @@ describe("the styles inside a subtitle", () => {
     expect(lastMode()).toBe("strip");
     await pick(localSubtitleIndex(0));
     expect(lastMode()).toBe("no");
+
+    // The next episode starts while the player is still changing the track: it
+    // brought its own mode, and the old episode's must not come after it.
+    let trackSet!: () => void;
+    jest
+      .spyOn(nativePlayerMock, "nativePlayerSetSubtitleTrack")
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (trackSet = resolve)),
+      );
+    await pick(localSubtitleIndex(0));
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+    expect(mockNative.loaded).toHaveLength(1);
+    nativePlayerMock.nativePlayerSetSubtitleAssOverride.mockClear();
+    await act(async () => trackSet());
+    await settle();
+    expect(
+      nativePlayerMock.nativePlayerSetSubtitleAssOverride,
+    ).not.toHaveBeenCalled();
   });
 });
 

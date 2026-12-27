@@ -81,7 +81,8 @@ export declare class NativePlayerModuleType extends NativeModule<NativePlayerEve
   getSubtitleTracks(): Promise<SubtitleTrack[]>;
   setSubtitleTrack(mpvId: number): Promise<void>;
   disableSubtitles(): Promise<void>;
-  setSubtitleAssOverride(mode: "no" | "force" | "strip"): Promise<void>;
+  /** Not in a build older than this JavaScript. */
+  setSubtitleAssOverride?(mode: "no" | "force" | "strip"): Promise<void>;
   getAudioTracks(): Promise<AudioTrack[]>;
   setAudioTrack(mpvId: number): Promise<void>;
   getTechnicalInfo(): Promise<TechnicalInfo>;

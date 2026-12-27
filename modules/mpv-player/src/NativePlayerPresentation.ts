@@ -198,7 +198,7 @@ export const nativePlayerDisableSubtitles = (): Promise<void> =>
 export const nativePlayerSetSubtitleAssOverride = (
   mode: "no" | "force" | "strip",
 ): Promise<void> =>
-  NativePlayerNativeModule?.setSubtitleAssOverride(mode) ?? Promise.resolve();
+  NativePlayerNativeModule?.setSubtitleAssOverride?.(mode) ?? Promise.resolve();
 
 export const nativePlayerGetAudioTracks = (): Promise<AudioTrack[]> =>
   NativePlayerNativeModule?.getAudioTracks() ?? Promise.resolve([]);
