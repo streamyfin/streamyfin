@@ -84,6 +84,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     ]);
   } else {
+    config.plugins?.push("./plugins/withTVAutolinking.ts");
+
     // Android 14+ TV omits OS starting windows, so expo-splash-screen's
     // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
     // windowBackground immediately and hand off to TVLaunchCover in JS.
@@ -103,9 +105,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   }
 
   // Only override googleServicesFile if env var is set
-  const androidConfig: { googleServicesFile?: string } = {};
   if (process.env.GOOGLE_SERVICES_JSON) {
-    androidConfig.googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
+    config.android = {
+      ...config.android,
+      googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+    };
   }
 
   config.extra = { ...config.extra, build: buildMeta };
@@ -120,8 +124,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     };
   }
 
-  return {
-    ...(Object.keys(androidConfig).length > 0 && { android: androidConfig }),
-    ...config,
-  } as ExpoConfig;
+  return config as ExpoConfig;
 };
