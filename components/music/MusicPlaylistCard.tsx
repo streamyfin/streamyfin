@@ -18,6 +18,8 @@ interface Props {
   playlist: BaseItemDto;
   /** Draws the playlist as a cover this wide, in place of a row. */
   width?: number;
+  /** Says when it was last played. A narrow cover has no room for it. */
+  showsPlayed?: boolean;
   onOptionsPress?: (playlist: BaseItemDto) => void;
 }
 
@@ -31,6 +33,7 @@ const OPTIONS_HIT_SLOP = 12;
 export const MusicPlaylistCard: React.FC<Props> = ({
   playlist,
   width,
+  showsPlayed = true,
   onOptionsPress,
 }) => {
   const [api] = useAtom(apiAtom);
@@ -87,7 +90,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({
     typeof playlist.ChildCount === "number"
       ? t("music.song_count", { count: playlist.ChildCount })
       : null,
-    playedDayLabel(playlist.UserData?.LastPlayedDate),
+    showsPlayed ? playedDayLabel(playlist.UserData?.LastPlayedDate) : null,
   ]
     .filter(Boolean)
     .join(" · ");

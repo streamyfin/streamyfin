@@ -265,6 +265,8 @@ describe("which query families are persisted", () => {
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/artists.tsx",
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/albums.tsx",
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/playlists.tsx",
+    // The start tab's shortcuts and its row of playlists.
+    "hooks/useRecentPlaylists.ts",
     // The download badge of each playlist card.
     "components/music/MusicPlaylistCard.tsx",
     // Settings > Audio & Subtitles, mobile and TV.
