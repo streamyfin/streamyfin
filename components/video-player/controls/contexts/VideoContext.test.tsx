@@ -60,7 +60,6 @@ jest.mock("expo-router", () => ({
     subtitleIndex: "-1",
     mediaSourceId: "source-1",
     bitrateValue: "",
-    playbackPosition: "0",
   }),
 }));
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -96,7 +95,10 @@ beforeEach(async () => {
   audioTracks = null;
   subtitleDelay = 0;
   await render(
-    <VideoProvider getSubtitleDelay={() => subtitleDelay}>
+    <VideoProvider
+      getSubtitleDelay={() => subtitleDelay}
+      getSessionPositionTicks={() => 0}
+    >
       <Menu />
     </VideoProvider>,
   );
@@ -181,7 +183,7 @@ describe("a subtitle saved on the TV", () => {
     fakeFiles.add(MOVED);
 
     await render(
-      <VideoProvider>
+      <VideoProvider getSessionPositionTicks={() => 0}>
         <Probe />
       </VideoProvider>,
     );
@@ -207,7 +209,10 @@ describe("a subtitle saved on the TV", () => {
     try {
       const select = jest.fn();
       await render(
-        <VideoProvider onTvSubtitleSelect={select}>
+        <VideoProvider
+          getSessionPositionTicks={() => 0}
+          onTvSubtitleSelect={select}
+        >
           <Probe />
         </VideoProvider>,
       );

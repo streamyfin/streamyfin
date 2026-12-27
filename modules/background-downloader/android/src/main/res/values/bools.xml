@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- See values-v34: a job takes the place of the service there. -->
+  <bool name="downloads_run_in_service">true</bool>
+</resources>

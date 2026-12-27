@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useMemo } from "react";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { useOfficialRatingOptions } from "@/hooks/useOfficialRatingOptions";
-import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { withSelected } from "@/utils/selectedFirst";
 
 interface Props {
   libraryId: string;
@@ -31,7 +31,7 @@ export const OfficialRatingsFilterButton = ({
   // A saved pick the server no longer lists still filters the grid, so it
   // stays among the choices, where it can be taken back.
   const options = useMemo(
-    () => withSelectedRatings(ratings ?? [], values),
+    () => withSelected(ratings ?? [], values),
     [ratings, values],
   );
 

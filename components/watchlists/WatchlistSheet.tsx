@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -20,6 +19,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
 import useRouter from "@/hooks/useAppRouter";
@@ -62,6 +62,8 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
     <TouchableOpacity
       onPress={onToggle}
       disabled={disabled || isLoading}
+      accessibilityRole='button'
+      accessibilityState={{ selected: isInWatchlist }}
       className={`bg-neutral-800 px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
       activeOpacity={0.7}
     >

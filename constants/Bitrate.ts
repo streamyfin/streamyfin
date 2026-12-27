@@ -113,6 +113,12 @@ export const ADAPTIVE_STALL_WINDOW_MS = 60_000;
 export const ADAPTIVE_LOW_CACHE_SECONDS = 2;
 export const ADAPTIVE_LOW_CACHE_MS = 3_000;
 export const ADAPTIVE_GRACE_MS = 5_000;
+/**
+ * How long a start may load without an image before Auto asks for a lower
+ * stream. Above the 11 seconds the slowest exact start measured on a TV took.
+ * Not for a transcode, whose first image can take the server longer than this.
+ */
+export const ADAPTIVE_START_BUDGET_MS = 15_000;
 /** How often a stall is looked at while it lasts: the player sends nothing meanwhile. */
 export const ADAPTIVE_STALL_CHECK_MS = 1_000;
 export const ADAPTIVE_END_MARGIN_SECONDS = 15;

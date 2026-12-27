@@ -57,6 +57,8 @@ const routes = [
   "music/album/[albumId]",
   "music/artist/[artistId]",
   "music/playlist/[playlistId]",
+  "music/folder/[folderId]",
+  "playlist/[libraryId]",
   "audiobooks/book/[bookId]",
   "audiobooks/author/[author]",
   // The Seerr page opens from library series pages too, not only from search —

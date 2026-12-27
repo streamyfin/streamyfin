@@ -14,4 +14,10 @@ enum CastEngineConstants {
   static let stopHoldMs: Double = 5_000
   /// Same value as RECEIVER_MAX_QUEUE_ITEMS: a Cast message is capped at 64 KB, so PlayLast pages a long queue.
   static let maxQueueItems = 100
+  /// iOS only: a status without media while our item buffers is a stop from the TV (the bench, 25/11) or a stream the
+  /// receiver starts again (a transcode restarting). The stop is said once this long passes with no media back.
+  static let stopConfirmMs: Double = 4_000
+  /// How long, while the TV plays, a subtitle asked for outlasts its reports that name another: one sent before the TV
+  /// took it is past by then, the receiver reporting at least every 1.5 s while it plays. Twin: SUBTITLE_REPORT_WAIT_MS.
+  static let subtitleReportWaitMs: Double = 5_000
 }

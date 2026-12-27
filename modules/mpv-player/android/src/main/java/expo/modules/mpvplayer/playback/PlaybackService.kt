@@ -35,6 +35,8 @@ class PlaybackService : Service() {
         const val ACTION_PAUSE = "expo.modules.mpvplayer.playback.PAUSE"
         const val ACTION_REWIND = "expo.modules.mpvplayer.playback.REWIND"
         const val ACTION_FORWARD = "expo.modules.mpvplayer.playback.FORWARD"
+        const val ACTION_PREVIOUS = "expo.modules.mpvplayer.playback.PREVIOUS"
+        const val ACTION_NEXT = "expo.modules.mpvplayer.playback.NEXT"
 
         @Volatile private var owner: MediaPlaybackController? = null
         @Volatile private var running = false

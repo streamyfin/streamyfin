@@ -168,6 +168,28 @@ export const pluginRefreshOverlay = (
 };
 
 /**
+ * The applied-defaults record once these settings are back to their reference:
+ * the defaults the server gives now count as applied, and any other is
+ * forgotten, so one the admin sets later applies as on a new install. Without
+ * the first half, the next refresh would seed over what the user picks since.
+ */
+export const appliedAfterReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+  recorded: AppliedPluginDefaults,
+  normalize: NormalizePluginValue,
+): AppliedPluginDefaults => {
+  const applied = { ...recorded } as Record<string, unknown>;
+  renameLegacySeerrSettings(applied);
+  const inForce = pendingPluginDefaults(plugin, {}, normalize);
+  for (const key of keys) {
+    if (key in inForce) applied[key] = inForce[key];
+    else delete applied[key];
+  }
+  return applied as AppliedPluginDefaults;
+};
+
+/**
  * The three Seerr settings under the names they had when Seerr was called
  * Jellyseerr, and their names now. Earlier builds stored them under the old
  * names, and the plugin still sends them so for the apps already in the field.

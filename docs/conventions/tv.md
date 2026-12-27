@@ -45,6 +45,20 @@ suffix is a label, not a resolution mechanism: whichever you pick, the import st
 explicit. TV components use the `TV`-prefixed building blocks (`TVInput`, `TVServerCard`
 and friends) which carry the focus handling.
 
+## Native module exclusions
+
+`EXPO_TV=1` registers `plugins/withTVAutolinking.ts`, which passes the phone-only
+Expo module exclusions to `expoAutolinking.exclude` in Android's `settings.gradle`
+and `use_expo_modules!(:exclude => ...)` in the Apple Podfile. Expo's resolver does
+not read React Native dependency exclusions, including for `react-native-image-colors`
+(which is an Expo module). `react-native.config.js` excludes only the React Native
+module pager view.
+
+Use the matching clean prebuild when switching variants (`bun run prebuild` or
+`bun run prebuild:tv`). The plugin's regression test runs the installed Expo resolver
+for Android and Apple, checking that mobile retains every phone-only module and TV
+removes exactly that set while keeping shared modules.
+
 ## Design
 
 - No purple accent on TV. Focused states are white, backgrounds and overlays use
@@ -122,7 +136,7 @@ the press and calls `armFocusRestore` directly.
   `.claude/learned-facts/tv-nav-bar-falls-back-to-home-under-modal.md`.
 - These call sites keep their own variant, so don't add a second mechanism to them:
   `TVSeriesPage` (all but Shuffle), `TVSeerrPage`, `TVLibraryToolbar`,
-  `Controls.tv.tsx` and the Switch user row in `settings.tv.tsx`.
+  `Controls.tv.tsx` and the Switch user row in `TVAccountPage`.
 
 ## Lists and focus flicker between zones
 
@@ -168,9 +182,7 @@ Home is the one exception, once a session: `useHomeInitialFocus` lets the first 
 the initial focus, at launch, before the user touches the bar. Later Homes, on Android
 TV's presses or after a cache clear remounts it, ask for nothing. Content a page shows
 after the user acted inside it (Search's Discover cards), pushed screens and modals keep
-their preferred focus, because the user has already left the bar. When the user-switch
-route closes, `settings.tv.tsx` waits for navigation focus before calling
-`requestTVFocus` on the Switch user row. The learned fact
+their preferred focus, because the user has already left the bar. The learned fact
 `.claude/learned-facts/tv-preferred-focus-grabs-on-mount.md` explains why the prop
 behaves this way. An opener restored after its own modal closes may take
 `hasTVPreferredFocus` in a tab root. It asks only on return from the modal, never on
@@ -201,6 +213,29 @@ Gate it to iOS, where it is annotation only, or drop it. The learned facts
 `.claude/learned-facts/tv-disabled-flip-swallows-the-focus-request.md` and
 `.claude/learned-facts/accessibility-state-disabled-disables-the-view-on-android.md`
 explain both failures.
+
+## Settings rows
+
+A row of a settings page (`components/tv/settings/rows/TVRow.tsx`) never takes
+`disabled`. Locked or waiting on another setting, it stays reachable and dimmed, its press
+does nothing, and the panel on the left says why.
+
+A row that asks before it acts does so on a page of its own, never through `Alert.alert`:
+`useTVConfirm` opens it with the question, what the yes does and what it runs. "Cancel" has
+the focus, and closing the page gives it back to the row. `Alert.alert` stays for a
+failure, which asks nothing.
+
+A number changes in place with left and right, through `useTVStepKeys`. It listens to the
+`left` and `right` presses only: the Apple TV remote names a swipe `swipeLeft` and
+`swipeRight`, and a thumb moving down a list is never quite vertical. Both platforms send a
+press once, on its release (`eventKeyAction` 1), and a held key as `longLeft` or
+`longRight`; `test-utils/tvRemote.ts` sends the same. The page's focus
+guide traps both directions, or Android TV's tab bar catches the press. Give a row one
+focus stop: a text field is mounted while it is typed in, and no longer.
+
+A list of rows takes its scroll props from `useTVRowsList`. Android TV scrolls a focused row
+just into view, flush with the bottom of the screen, whatever `paddingBottom` says: only the
+last row gets that room. `fadingEdgeLength` is the distance it keeps for every row.
 
 ## Focus guides for non adjacent sections
 

@@ -105,7 +105,7 @@ class AudioEngine internal constructor(
     private var mpv: MPVLib? = null
     private var mpvVersion: String? = null
     private var ownershipToken: Any? = null
-    private val tracks = mutableMapOf<String, AudioTrack>()
+    internal val tracks = mutableMapOf<String, AudioTrack>()
     private val entryTracks = mutableMapOf<Long, String>()
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -124,7 +124,7 @@ class AudioEngine internal constructor(
         if (seekTarget == null) return@Runnable
         Log.i(TAG, "No restart near the seek target in ${SEEK_DONE_TIMEOUT_MS / 1000} s, taking the seek as done")
         seekTarget = null
-        core.onSeekDone()
+        core.onSeekDone(arrived = false)
     }
 
     private var clockRunning = false
@@ -263,6 +263,8 @@ class AudioEngine internal constructor(
     }
 
     private fun portSetNext(track: AudioTrack?) {
+        // The one playing and the one opening: a long queue would leave every track it armed here.
+        tracks.keys.retainAll(setOfNotNull(core.trackId, core.advancingTrackId))
         track?.let { tracks[it.id] = it }
         if (player != null) return player.setNext(track)
         val lib = mpv ?: return
@@ -520,13 +522,14 @@ class AudioEngine internal constructor(
 
     private fun onRestart() {
         val target = seekTarget
+        var landed: Double? = null
         if (target != null) {
-            val position = mpv?.getPropertyDouble("time-pos")
-            if (position != null && abs(position - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
+            landed = mpv?.getPropertyDouble("time-pos")
+            if (landed != null && abs(landed - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
             seekTarget = null
             handler.removeCallbacks(seekTimeout)
         }
-        core.onSeekDone()
+        core.onSeekDone(at = landed)
     }
 
     // MARK: - Events, the clock and what the session reads
@@ -635,6 +638,7 @@ class AudioEngine internal constructor(
     override val canSkipToPrevious get() = true
     override val keepsServiceAfterTaskRemoved get() = true
     override val jumpControls get() = kind == "book"
+    override val trackControls get() = kind != "book"
     override val focusContentType
         get() = if (kind == "book") AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC
     override val pauseInFlight get() = snapshot.interruptionPauses < interruptionPausesAsked

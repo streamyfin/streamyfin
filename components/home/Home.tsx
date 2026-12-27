@@ -37,7 +37,6 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { fetchUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useIntroSheet } from "@/providers/IntroSheetProvider";
 import {
@@ -46,10 +45,15 @@ import {
   userAtom,
 } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { fetchCustomHomeSection } from "@/utils/customHomeSection";
+import {
+  fetchCustomHomeSection,
+  homeSectionPageSize,
+  servedHomeSections,
+} from "@/utils/customHomeSection";
 import { eventBus } from "@/utils/eventBus";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
 import { storage } from "@/utils/mmkv";
+import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
 
 // Conditionally load TV version
 const HomeTV = Platform.isTV ? require("./Home.tv").Home : null;
@@ -441,9 +445,12 @@ const HomeMobile = () => {
   const customSections = useMemo(() => {
     if (!api || !user?.Id || !settings?.home?.sections) return [];
     const ss: Section[] = [];
-    settings.home.sections.forEach((section, index) => {
+    servedHomeSections(
+      settings.home.sections,
+      settings.showUpcomingOnHome,
+    ).forEach((section, index) => {
       const id = section.title || `section-${index}`;
-      const pageSize = 10;
+      const pageSize = homeSectionPageSize(section);
       ss.push({
         title: t(`${id}`),
         queryKey: ["home", "custom", String(index), section.title ?? null],
@@ -460,10 +467,11 @@ const HomeMobile = () => {
         pageSize,
         // First 2 custom sections are high priority
         priority: index < 2 ? 1 : 2,
+        showParentTitle: Boolean(section.upcoming),
       });
     });
     return ss;
-  }, [api, user?.Id, settings?.home?.sections, t]);
+  }, [api, user?.Id, settings?.home?.sections, settings.showUpcomingOnHome, t]);
 
   const sections = settings?.home?.sections ? customSections : defaultSections;
 

@@ -34,11 +34,11 @@ const WATCHLIST = {
   itemCount: 2,
 } as StreamystatsWatchlist;
 
-const renderRow = () =>
+const renderRow = (isInWatchlist = false) =>
   render(
     <WatchlistRow
       watchlist={WATCHLIST}
-      isInWatchlist={false}
+      isInWatchlist={isInWatchlist}
       isCompatible
       onToggle={jest.fn()}
       isLoading={false}
@@ -46,6 +46,16 @@ const renderRow = () =>
   );
 
 describe("WatchlistRow", () => {
+  test.each([true, false])(
+    "says whether the item is in the watchlist (%s)",
+    async (isInWatchlist) => {
+      await renderRow(isInWatchlist);
+      expect(
+        screen.getByRole("button", { selected: isInWatchlist }),
+      ).toBeTruthy();
+    },
+  );
+
   // The count was "{n} items" in English, whatever the app's language.
   test("counts the items in the app's language", async () => {
     await renderRow();

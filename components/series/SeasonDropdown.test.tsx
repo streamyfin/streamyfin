@@ -15,7 +15,7 @@ jest.mock("../PlatformDropdown", () => ({
     groups,
     trigger,
   }: {
-    groups: { options: { label: string }[] }[];
+    groups: { options: { label: string; selected: boolean }[] }[];
     trigger: React.ReactNode;
   }) => {
     const { Text, View } = jest.requireActual("react-native");
@@ -23,7 +23,12 @@ jest.mock("../PlatformDropdown", () => ({
       <>
         <View testID='dropdown-trigger'>{trigger}</View>
         {groups[0].options.map((option) => (
-          <Text key={option.label}>{option.label}</Text>
+          <Text
+            key={option.label}
+            accessibilityState={{ selected: option.selected }}
+          >
+            {option.label}
+          </Text>
         ))}
       </>
     );
@@ -94,5 +99,27 @@ describe("SeasonDropdown", () => {
       />,
     );
     expect(trigger().getByText("Saison 2")).toBeTruthy();
+  });
+
+  // A season without a number is remembered by its name, which no number
+  // comparison matches: the list ticked nothing (#2704).
+  test("ticks the season on screen when it has no number", async () => {
+    await render(
+      <SeasonDropdown
+        item={SERIES}
+        seasons={[
+          { Id: "season-0", IndexNumber: 0, Name: "Specials" },
+          { Id: "unknown", Name: "Season Unknown" },
+        ]}
+        state={{ [SERIES.Id!]: "Season Unknown" }}
+        onSelect={jest.fn()}
+      />,
+    );
+    const ticked = (label: string) =>
+      screen
+        .getAllByText(label)
+        .some((node) => node.props.accessibilityState?.selected);
+    expect(ticked("Season Unknown")).toBe(true);
+    expect(ticked("Specials")).toBe(false);
   });
 });

@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -37,6 +38,10 @@ import expo.modules.mpvplayer.nativeplayer.PresentedPlayer
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerConfigRecord
 import expo.modules.mpvplayer.nativeplayer.RemotePlayerFailureRecord
 import expo.modules.mpvplayer.nativeplayer.RemoteTintRecord
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenContent
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListAction
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPanelModel
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
 import expo.modules.mpvplayer.nativeplayer.ui.remote.RemotePlayerScreen
 import java.util.concurrent.atomic.AtomicBoolean
@@ -79,8 +84,14 @@ class RemotePlayerSession(
     var screenState: RemoteScreenState? = null
         private set
 
+    private val failureMarks = RemoteFailureMarks()
+
     init {
-        viewModel.emit = { name, body -> emit(name, markRemote(body)) }
+        viewModel.emit = { name, body ->
+            // JS's failure for this error carries the mark back: a late one stays away.
+            val marked = if (name == "onError") body + ("failureMark" to failureMarks.current) else body
+            emit(name, markRemote(marked))
+        }
         viewModel.onDismissRequested = { reason -> dismiss(reason) }
     }
 
@@ -99,7 +110,7 @@ class RemotePlayerSession(
         viewModel.onOutputSheetRequested = { anchor ->
             openedSheet = true
             OutputPickerPresenter.strings = OutputPickerStrings(config.ui.outputPickerStrings)
-            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = ::playHere) {}
+            OutputPickerPresenter.present(activity, anchor, playingHere = null, onPlayHere = playsHere()) {}
         }
 
         val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere, ::continueNextUp, config.reduced)
@@ -204,6 +215,7 @@ class RemotePlayerSession(
             viewModel.showEpisodeList = false
         }
         state.replace(config.targetName, config.imageHeaders, config.tint, config.reduced)
+        if (openedSheet) OutputPickerPresenter.replacePlayHere(playsHere())
         // Another item: an end the TV reports before it holds it is the item before's. The item the TV plays
         // already (JS followed it through its list) ends this screen.
         state.sawPlayback = RemoteScreenModel.sawPlaybackOnUpdate(config.metadata?.itemId, state.snapshot, config.reduced)
@@ -216,8 +228,14 @@ class RemotePlayerSession(
     /** What JS says of a send that failed, shown with Play here when it offers it; null takes it away. */
     fun showFailure(failure: RemotePlayerFailureRecord?) = onMain {
         val state = screenState ?: return@onMain
-        if (failure == null) clearFailure() else state.failure = RemoteFailure(failure.message, failure.canPlayHere)
+        when {
+            failure == null -> clearFailure()
+            failureMarks.accepts(failure.mark) -> state.failure = RemoteFailure(failure.message, failure.canPlayHere)
+        }
     }
+
+    // The reduced player holds no play to go on with: no Continue here in its sheet, as no Play here.
+    private fun playsHere(): (() -> Unit)? = if (screenState?.reduced == true) null else ::playHere
 
     // Play here: JS plays on the phone from the TV's position, and closes this screen first.
     private fun playHere() {
@@ -234,8 +252,9 @@ class RemotePlayerSession(
         )))
     }
 
-    // Both failures go: the one JS said, and the engine's own error.
+    // Both failures go: the one JS said, and the engine's own error. JS's word of an error from before is late now.
     private fun clearFailure() {
+        failureMarks.cleared()
         screenState?.failure = null
         viewModel.errorMessage = null
     }
@@ -300,7 +319,7 @@ class RemotePlayerSession(
  * JS, before any dispatcher callback, and JS pops its own page under the screen when it has one. Holding the
  * focus puts this frame on the key's path first: it takes the key and closes the screen.
  */
-private class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
+internal class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -325,7 +344,57 @@ class RemoteScreenState(
     private val onPlayHere: () -> Unit = {},
     private val onContinueNextUp: () -> Unit = {},
     reduced: Boolean = false,
+    /** A press on one of the audio screen's own buttons, as JS's AudioPlayerAction. */
+    val sendAudio: (Map<String, Any?>) -> Unit = {},
 ) {
+    /** What the audio session shows, when the screen is its own (AudioPlayerSession); null over a TV's video. */
+    var audio by mutableStateOf<AudioScreenContent?>(null)
+        internal set
+
+    /** The time left under the audio screen's moon, null when no timer runs: apart, it changes each second. */
+    var audioTimerLabel by mutableStateOf<String?>(null)
+        internal set
+
+    /** What TalkBack says of it, in minutes: it reads each new text out. */
+    var audioTimerSpoken by mutableStateOf<String?>(null)
+        internal set
+
+    /** The audio screen's list panel; empty over a TV's video. */
+    var audioList by mutableStateOf(PlayerListPanelModel())
+        private set
+
+    /** The moves asked so far: the panel puts the row back when nobody answers the last one. */
+    var listMoves by mutableIntStateOf(0)
+        private set
+
+    /** What JS published of the list. The same one again, as each second of the timer sends it, is no answer to a drag. */
+    internal fun publishList(list: PlayerList?) {
+        if (audioList.list != list) audioList = audioList.apply(list)
+    }
+
+    /** A gesture in the list panel: shown and sent only when it asks something, as most rows coming on screen do not. */
+    internal fun askList(gesture: PlayerListPanelModel.() -> Pair<PlayerListPanelModel, PlayerListAction?>) {
+        val (next, action) = audioList.gesture()
+        if (action == null) return
+        audioList = next
+        sendAudio(action.body())
+    }
+
+    internal fun moveListRow(from: Int, to: Int) {
+        askList { move(from, to) }
+        listMoves++
+    }
+
+    internal fun dropDraggedOrder() {
+        audioList = audioList.dropDraggedOrder()
+    }
+
+    /** A line chosen in one of the audio screen's menus. */
+    fun pickMenuLine(id: String) = sendAudio(mapOf("type" to "menu", "id" to id))
+
+    /** A TV plays: always, for a video; the audio session can play on this device. */
+    val playsOnTarget: Boolean get() = audio.let { it == null || it.outputName != null }
+
     var targetName by mutableStateOf(targetName)
         private set
 
@@ -357,10 +426,10 @@ class RemoteScreenState(
 
     /**
      * What the screen shows of the TV. Read in composition, it follows the snapshot, the next episode, the engine's
-     * error and the config's [reduced].
+     * error and the config's [reduced]. The audio screen has its own.
      */
     val model: RemoteScreenModel
-        get() = RemoteScreenModel.of(
+        get() = audio?.screenModel ?: RemoteScreenModel.of(
             snapshot,
             targetName,
             hasNext = viewModel.nextEpisode != null,

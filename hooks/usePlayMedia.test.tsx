@@ -1,7 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import type { BitrateRequest } from "@/utils/bitrate";
 import {
   choosePlay,
@@ -20,7 +23,9 @@ const mockSyncPlayItems = jest.fn();
 const mockSyncPlaylistItem = jest.fn();
 let mockSyncPlaylist: { ItemId: string; PlaylistItemId: string }[] = [];
 let mockNativePlayerPresented = false;
-const mockReturnToPlayer = jest.fn(() => true);
+const mockReturnToPlayer = jest.fn(
+  (_itemId: string, _options?: { whenLoaded?: boolean }) => true,
+);
 const mockClosePictureInPicture = jest.fn(async () => {});
 
 jest.mock("@/providers/SyncPlayProvider", () => ({
@@ -38,6 +43,17 @@ jest.mock("@/hooks/useAppRouter", () => ({
 }));
 jest.mock("@/modules/mpv-player", () => ({
   isNativePlayerPresented: () => mockNativePlayerPresented,
+}));
+jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
+  ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
+  dismissNativePlayer: async () => {
+    mockNativePlayerPresented = false;
+  },
+}));
+jest.mock("@/modules/mpv-player/src/AudioPlayerPresentation", () => ({
+  dismissAudioPlayer: async () => {
+    mockNativePlayerPresented = false;
+  },
 }));
 jest.mock("@/providers/NativePlayerProvider", () => ({
   useNativePlayer: () => ({
@@ -138,6 +154,27 @@ describe("usePlayMedia", () => {
     expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(plays);
   });
 
+  // A group starting a film with the JS player chosen: the audio screen is a native player still presented.
+  test("the audio screen gives way to the JS route", async () => {
+    const store = getDefaultStore();
+    store.set(audioPlayerOpenAtom, true);
+    mockNativePlayerPresented = true;
+
+    expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(true);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+  });
+
+  test("so does the remote's panel", async () => {
+    const store = getDefaultStore();
+    store.set(remotePanelUpAtom, true);
+    mockNativePlayerPresented = true;
+
+    expect(await play({ Id: "movie-1", Type: "Movie" })).toBe(true);
+    store.set(remotePanelUpAtom, false);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
   test("a play of an item with nothing to play says it does not play", async () => {
     expect(await play({ Id: "book-1", Type: "Book" })).toBe(false);
   });
@@ -173,7 +210,11 @@ describe("usePlayMedia", () => {
   test("brings the player back from its window for a play in a group", async () => {
     mockSyncPlayEnabled = true;
     await play({ Id: "movie-1", Type: "Movie" });
-    expect(mockReturnToPlayer.mock.calls).toEqual([[]]);
+    // Named: the group may not have started it yet, and the window still
+    // plays another one.
+    expect(mockReturnToPlayer.mock.calls).toEqual([
+      ["movie-1", { whenLoaded: true }],
+    ]);
 
     mockSyncPlayItems.mockRejectedValue(new Error("offline"));
     await play({ Id: "movie-1", Type: "Movie" });

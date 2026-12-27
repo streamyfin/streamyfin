@@ -8,8 +8,12 @@ import {
 } from "@/constants/Cast";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { CastDevice, RemoteTarget } from "@/modules/mpv-player/src/cast";
-import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
+import {
+  CAST_OTHER_SESSION_ERROR_CODE,
+  type RemoteLoadResult,
+} from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
+import { NativePlayerNativeModule } from "@/modules/mpv-player/src/NativePlayerModule";
 import {
   type CastDoubleState,
   castDoubleTarget,
@@ -19,11 +23,19 @@ import {
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv } from "@/test-utils/mmkv";
 import {
   createNativePlayerDoubleState,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
+import {
+  playerPanelExpandedAtom,
+  playerPanelFitsAtom,
+  playerPanelPinnedAtom,
+  remotePanelUpAtom,
+} from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { settingsAtom } from "@/utils/atoms/settings";
 import { castToJellyfinReceiver } from "@/utils/cast/jellyfinReceiver";
@@ -118,6 +130,7 @@ const fresh = () => false;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 beforeEach(() => {
+  clearMmkv();
   mockCast = createCastDoubleState();
   setCastSession(mockCast, "session-1");
   mockPlayer = createNativePlayerDoubleState();
@@ -294,6 +307,8 @@ test("a superseded load says nothing and keeps the player open", async () => {
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
 
+// A TV that cannot reach the server and a Cast connection gone deaf (a joined session after a short drop, the bench of
+// 09/12) both end in a timeout the phone cannot tell apart: the sentence names both, connecting again first.
 test("a timed out load shows the failure with Play here", async () => {
   mockCast.loadAnswer = { outcome: "timedOut" };
 
@@ -301,10 +316,10 @@ test("a timed out load shows the failure with Play here", async () => {
 
   expect(result).toEqual({
     status: "notStarted",
-    message: "player.chromecast_did_not_start",
+    message: "player.remote_did_not_start",
   });
   expect(mockPlayer.remoteFailures).toEqual([
-    { message: "player.chromecast_did_not_start", canPlayHere: true },
+    { message: "player.remote_did_not_start", canPlayHere: true },
   ]);
   expect(store.get(remotePlayAtom)).toEqual({ play, loaded: false });
 });
@@ -317,7 +332,7 @@ test("a load that fails in a SyncPlay group shows the failure without Play here"
   await playOnRemote(deps(), play, livingRoom, fresh);
 
   expect(mockPlayer.remoteFailures).toEqual([
-    { message: "player.chromecast_did_not_start", canPlayHere: false },
+    { message: "player.remote_did_not_start", canPlayHere: false },
   ]);
 });
 
@@ -457,6 +472,117 @@ test("a stale send presents nothing", async () => {
   expect(mockCast.loadCalls).toEqual([]);
 });
 
+// Review M10: a play chosen meanwhile that sends nothing to the TV (a Play from another client, a Next whose item could
+// not be read) overtook the send after its screen opened. The screen showed an item the TV never got, with no error
+// and no Play here; it goes with the play.
+test("a send overtaken after its screen opened closes it and holds nothing", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let stale = false;
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    stale = true;
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, () => stale);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  expect(mockPlayer.dismissals).toBe(1);
+  expect(store.get(remotePlayAtom)).toBeNull();
+  expect(mockCast.loadCalls).toEqual([]);
+});
+
+// A newer send owns the screen: the one it overtook leaves it alone.
+test("a send overtaken by a newer send leaves the screen to it", async () => {
+  const { resolveMaxStreamingBitrate } = jest.requireMock(
+    "@/utils/jellyfin/maxStreamingBitrate",
+  );
+  let newer: Promise<unknown> = Promise.resolve();
+  jest.mocked(resolveMaxStreamingBitrate).mockImplementationOnce(async () => {
+    mockPlayer.remoteUpdateAnswer = true;
+    newer = playOnRemote(deps(), seriesPlay, livingRoom, fresh);
+    await flush();
+    return 30_000_000;
+  });
+
+  const result = await playOnRemote(deps(), play, livingRoom, fresh);
+  await newer;
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.dismissals).toBe(0);
+  expect(store.get(remotePlayAtom)?.play.item.Id).toBe("s1e1");
+});
+
+// Native answers each update as it finds the screen when called, the answers reaching JS once `answer` runs, and
+// refuses a present over the open screen: one player at a time. `restore` puts the doubles back.
+const holdScreenAnswers = () => {
+  const { NativePlayerNativeModule } = jest.requireMock(
+    "@/modules/mpv-player/src/NativePlayerModule",
+  );
+  const update = jest.mocked(NativePlayerNativeModule.updateRemotePlayer);
+  const present = jest.mocked(NativePlayerNativeModule.presentRemotePlayer);
+  const doubles = [
+    update.getMockImplementation(),
+    present.getMockImplementation(),
+  ] as const;
+  let answer: () => void = () => {};
+  const asked = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  update.mockImplementation(async (config: unknown) => {
+    const up = mockPlayer.remotePresented.length > 0;
+    mockPlayer.remoteUpdates.push(config);
+    await asked;
+    return up;
+  });
+  present.mockImplementation(async (config: unknown) => {
+    if (mockPlayer.remotePresented.length > 0)
+      throw new Error("A player is already presented");
+    mockPlayer.remotePresented.push(config);
+  });
+  return {
+    answer: () => answer(),
+    restore: () => {
+      update.mockImplementation(doubles[0]);
+      present.mockImplementation(doubles[1]);
+    },
+  };
+};
+
+// Review 33: two plays pressed before the screen was up both heard "none up" from native, the second present was
+// refused and its catch dropped the play: the TV got nothing, the screen showed the first play. The screen is taken
+// one send at a time, and a send a newer one overtook before it presents leaves the screen to it.
+test("two plays pressed before the screen is up open it once, for the newer", async () => {
+  const screen = holdScreenAnswers();
+  const newer = { ...play, item: { ...episode, Id: "episode-2" } };
+  try {
+    const first = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    const second = playOnRemote(deps(), newer, livingRoom, fresh);
+    await flush();
+    screen.answer();
+
+    await expect(second).resolves.toEqual({ status: "loaded" });
+    await expect(first).resolves.toEqual({ status: "superseded" });
+  } finally {
+    screen.restore();
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "episode-2" }),
+    }),
+  ]);
+  expect(store.get(remotePlayAtom)).toMatchObject({
+    play: { item: { Id: "episode-2" } },
+    loaded: true,
+  });
+  expect(mockCast.loadCalls.map(({ request }) => request.items[0]?.id)).toEqual(
+    ["episode-2"],
+  );
+});
+
 // A switch to another TV records no play choice: only the session read at the press may get the send.
 test("a TV switched while Auto measures gets nothing", async () => {
   const { resolveMaxStreamingBitrate } = jest.requireMock(
@@ -507,6 +633,31 @@ test.each([
   expect(mockCast.loadCalls).toEqual([]);
 });
 
+// Review 34: a session that replaced the one checked between that check and the native load got the play. The load
+// names the session it was checked against, and native refuses it for another one.
+test("the load names the Cast session the send was checked against", async () => {
+  await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(mockCast.loadCalls.map(({ sessionId }) => sessionId)).toEqual([
+    "session-1",
+  ]);
+});
+
+// The refusal reads as the JS check would have: the screen shows an item the new session's TV never got, so it goes.
+test("a load native refused for another session closes the screen and says nothing", async () => {
+  mockCast.loadAnswer = {
+    outcome: "notSent",
+    error: CAST_OTHER_SESSION_ERROR_CODE,
+  };
+
+  const result = await playOnRemote(deps(), play, livingRoom, fresh);
+
+  expect(result).toEqual({ status: "superseded" });
+  expect(mockPlayer.remoteFailures).toEqual([]);
+  expect(mockPlayer.dismissals).toBe(1);
+  expect(store.get(remotePlayAtom)).toBeNull();
+});
+
 test("a send while the player is up updates it in place", async () => {
   mockPlayer.remoteUpdateAnswer = true;
 
@@ -529,6 +680,11 @@ test("the tint follows once the artwork's color is known", async () => {
   await flush();
 
   expect(mockPlayer.remoteTints).toEqual([remoteTint("#1F6F8B")]);
+  expect(extractImageColor).toHaveBeenLastCalledWith(
+    expect.stringContaining("primary-tag"),
+    undefined,
+    { vivid: true },
+  );
 });
 
 // The TV went on in its list: the screen keeps the tint it shows until the new episode's is read, rather than going
@@ -788,6 +944,65 @@ test("foreign media opens the reduced player and drops the play shown", async ()
   expect(store.get(remoteForeignAtom)).toEqual(foreignFilm);
 });
 
+// Review 33's race where the screen opens on what the TV plays: the item, or foreign media, opening it while a newer
+// send takes it presented a second time, refused. Each takes the screen in turn, and the older leaves it to the newer.
+const tvPlays = (itemId: string) => ({
+  ...mockCast.remotePlayback,
+  connected: true,
+  phase: "playing" as const,
+  itemId,
+});
+
+test("a play pressed while the TV's item opens the screen opens it once, for the play", async () => {
+  const screen = holdScreenAnswers();
+  const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
+  try {
+    const shown = showRemoteItem(deps(), film, livingRoom, tvPlays("film-1"));
+    await flush();
+    const sent = playOnRemote(deps(), play, livingRoom, fresh);
+    await flush();
+    screen.answer();
+
+    await expect(sent).resolves.toEqual({ status: "loaded" });
+    await expect(shown).resolves.toBeUndefined();
+  } finally {
+    screen.restore();
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "episode-1" }),
+    }),
+  ]);
+  expect(store.get(remotePlayAtom)).toMatchObject({
+    play: { item: { Id: "episode-1" } },
+    loaded: true,
+  });
+});
+
+test("the TV's item shown while foreign media opens the screen opens it once, for the item", async () => {
+  const screen = holdScreenAnswers();
+  const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
+  try {
+    const foreign = showForeignOnRemote(deps(), foreignFilm, livingRoom);
+    await flush();
+    const shown = showRemoteItem(deps(), film, livingRoom, tvPlays("film-1"));
+    await flush();
+    screen.answer();
+
+    await expect(shown).resolves.toBeUndefined();
+    await expect(foreign).resolves.toBeUndefined();
+  } finally {
+    screen.restore();
+  }
+  expect(mockPlayer.remotePresented).toEqual([
+    expect.objectContaining({
+      metadata: expect.objectContaining({ itemId: "film-1" }),
+    }),
+  ]);
+  expect(store.get(remoteForeignAtom)).toBeNull();
+  expect(store.get(remotePlayAtom)?.play.item.Id).toBe("film-1");
+});
+
 test("the item the TV plays comes with its intro to skip", async () => {
   anIntro();
   const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
@@ -1031,4 +1246,255 @@ test("the segments follow the user's skip modes", async () => {
   expect((mockPlayer.remoteUpdates.at(-1) as Shown).segments).toEqual([
     { type: "Outro", startSec: 5000, endSec: 5200, skipMode: "ask" },
   ]);
+});
+
+describe("a send where the panel fits", () => {
+  const closedPanel = () => {
+    store.set(playerPanelFitsAtom, true);
+    store.set(playerPanelPinnedAtom, false);
+  };
+
+  test("the panel kept open: the remote opens", async () => {
+    store.set(playerPanelFitsAtom, true);
+
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+    expect(store.get(remotePlayAtom)?.noScreen).toBeUndefined();
+  });
+
+  test("the panel closed: the TV plays, and no screen opens", async () => {
+    closedPanel();
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, fresh),
+    ).resolves.toEqual({ status: "loaded" });
+
+    expect(mockPlayer.remotePresented).toHaveLength(0);
+    expect(store.get(remotePlayAtom)).toMatchObject({
+      loaded: true,
+      noScreen: true,
+    });
+  });
+
+  test("the panel closed, a remote up all the same: it takes the play", async () => {
+    closedPanel();
+    mockPlayer.remoteUpdateAnswer = true;
+
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(store.get(remotePlayAtom)?.noScreen).toBeUndefined();
+  });
+
+  // Held as on its way, it would keep the mini player and Remote from opening what the TV plays next.
+  test.each([
+    ["for a play made here", "play"],
+    ["as the TV took another", "tv"],
+  ] as const)(
+    "the panel closed, a send given up %s is let go",
+    async (_label, by) => {
+      closedPanel();
+      let stale = false;
+      if (by === "tv")
+        jest
+          .mocked(CastNative!.loadOnReceiver)
+          .mockResolvedValueOnce({ outcome: "superseded" } as RemoteLoadResult);
+
+      const { resolveMaxStreamingBitrate } = jest.requireMock(
+        "@/utils/jellyfin/maxStreamingBitrate",
+      );
+      // Auto measures: the send is on its way.
+      jest
+        .mocked(resolveMaxStreamingBitrate)
+        .mockImplementationOnce(async () => {
+          stale = by === "play";
+          return 30_000_000;
+        });
+
+      await expect(
+        playOnRemote(deps(), play, livingRoom, () => stale),
+      ).resolves.toEqual({ status: "superseded" });
+
+      expect(store.get(remotePlayAtom)).toBeNull();
+      // Whatever player is up is not this send's to close.
+      expect(mockPlayer.dismissals).toBe(0);
+    },
+  );
+
+  // The press finds a send on its way and leaves the screen to it.
+  test.each([
+    ["the remote opens once the TV took the film", false, 1],
+    ["not over a player opened meanwhile", true, 0],
+  ] as const)(
+    "the panel asked back by a press during the send: %s",
+    async (_label, playerUp, screens) => {
+      closedPanel();
+      const { resolveMaxStreamingBitrate } = jest.requireMock(
+        "@/utils/jellyfin/maxStreamingBitrate",
+      );
+      jest
+        .mocked(resolveMaxStreamingBitrate)
+        .mockImplementationOnce(async () => {
+          store.set(playerPanelPinnedAtom, true);
+          mockPlayer.presentedAnswer = playerUp;
+          return 30_000_000;
+        });
+
+      await expect(
+        playOnRemote(deps(), play, livingRoom, fresh),
+      ).resolves.toEqual({ status: "loaded" });
+
+      expect(mockPlayer.remotePresented).toHaveLength(screens);
+      expect(store.get(remotePlayAtom)).toMatchObject({ loaded: true });
+      expect(store.get(remotePlayAtom)?.noScreen).toBe(
+        playerUp ? true : undefined,
+      );
+    },
+  );
+
+  // No screen to say it on: the caller does, as for a screen that did not open.
+  test("the panel closed, a load the TV does not start is the caller's to say", async () => {
+    closedPanel();
+    jest
+      .mocked(CastNative!.loadOnReceiver)
+      .mockResolvedValueOnce({ outcome: "timedOut" } as RemoteLoadResult);
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, fresh),
+    ).resolves.toEqual({
+      status: "failed",
+      message: "player.remote_did_not_start",
+      noScreen: true,
+    });
+
+    expect(mockPlayer.remoteFailures).toHaveLength(0);
+    expect(store.get(remotePlayAtom)).toBeNull();
+  });
+});
+
+describe("where the remote stands", () => {
+  const PANEL = { place: "panel", closesToPanel: false };
+  const film: BaseItemDto = { Id: "film-1", Name: "Film", Type: "Movie" };
+  const stands = (config: unknown) => {
+    const { place, closesToPanel } = config as Record<string, unknown>;
+    return { place, closesToPanel };
+  };
+  const up = () => store.get(remotePanelUpAtom);
+
+  beforeEach(() => {
+    stubReactNative({ OS: "ios" });
+    store.set(playerPanelFitsAtom, true);
+  });
+
+  test("a send opens it in the panel where one fits", async () => {
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(stands(mockPlayer.remotePresented[0])).toEqual(PANEL);
+    expect(up()).toBe(true);
+  });
+
+  test("full screen elsewhere", async () => {
+    store.set(playerPanelFitsAtom, false);
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(stands(mockPlayer.remotePresented[0])).toEqual({
+      place: "fullScreen",
+      closesToPanel: false,
+    });
+    expect(up()).toBe(false);
+  });
+
+  test("what the TV plays opens there too, this server's or another's", async () => {
+    await showRemoteItem(deps(), film, livingRoom, {
+      ...mockCast.remotePlayback,
+      connected: true,
+      phase: "playing",
+      itemId: "film-1",
+    });
+    await showForeignOnRemote(
+      deps(),
+      { itemId: null, title: "Clip", imageUrl: null },
+      livingRoom,
+    );
+
+    expect(mockPlayer.remotePresented.map(stands)).toEqual([PANEL, PANEL]);
+  });
+
+  // Any update sent without its place would put the panel full screen.
+  test("every update keeps it where it stands", async () => {
+    anIntro();
+    await playOnRemote(deps(), play, livingRoom, fresh);
+    mockPlayer.remoteUpdateAnswer = true;
+    await flush();
+    store.set(remotePanelUpAtom, false);
+    store.set(playerPanelExpandedAtom, true);
+    const before = mockPlayer.remoteUpdates.length;
+    await showRemoteItem(deps(), film, livingRoom, {
+      ...mockCast.remotePlayback,
+      connected: true,
+      phase: "playing",
+      itemId: "film-1",
+    });
+    for (let i = 0; i < 3; i++) await flush();
+
+    // The first asked whether a screen was up.
+    const inPanel = mockPlayer.remoteUpdates.slice(1, before);
+    expect(inPanel.length).toBeGreaterThan(0);
+    for (const config of inPanel) expect(stands(config)).toEqual(PANEL);
+    const expanded = mockPlayer.remoteUpdates.slice(before);
+    expect(expanded.length).toBeGreaterThan(1);
+    for (const config of expanded)
+      expect(stands(config)).toEqual({
+        place: "fullScreen",
+        closesToPanel: true,
+      });
+  });
+
+  test("a refusal leaves no panel", async () => {
+    mockPlayer.remoteRefusal = new Error("refused");
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(up()).toBe(false);
+  });
+
+  test("Android is told nothing of a place", async () => {
+    stubReactNative({ OS: "android" });
+    store.set(playerPanelFitsAtom, false);
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(mockPlayer.remotePresented[0]).not.toHaveProperty("place");
+    expect(mockPlayer.remotePresented[0]).not.toHaveProperty("closesToPanel");
+  });
+
+  // Native shows one player's screen at a time, and the page beside the panel stays in reach.
+  test("a film sent over the music's panel takes its place", async () => {
+    store.set(audioPlayerOpenAtom, true);
+    let presentedAtDismissal = -1;
+    jest
+      .mocked(NativePlayerNativeModule!.dismissAudioPlayer)
+      .mockImplementationOnce(async () => {
+        presentedAtDismissal = mockPlayer.remotePresented.length;
+      });
+    await playOnRemote(deps(), play, livingRoom, fresh);
+
+    expect(presentedAtDismissal).toBe(0);
+    expect(store.get(audioPlayerOpenAtom)).toBe(false);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
+  });
+
+  test("gone stale while the music's panel closes, nothing opens", async () => {
+    store.set(audioPlayerOpenAtom, true);
+    let stale = false;
+    jest
+      .mocked(NativePlayerNativeModule!.dismissAudioPlayer)
+      .mockImplementationOnce(async () => {
+        stale = true;
+      });
+
+    await expect(
+      playOnRemote(deps(), play, livingRoom, () => stale),
+    ).resolves.toEqual({ status: "superseded" });
+    expect(mockPlayer.remotePresented).toHaveLength(0);
+    expect(store.get(remotePlayAtom)).toBeNull();
+  });
 });

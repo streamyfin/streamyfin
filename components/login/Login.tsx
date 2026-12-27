@@ -361,8 +361,7 @@ export const Login: React.FC = () => {
     connect: ({ server, username, password }) => {
       removeServer();
       setServerURL(server);
-      // Typed for the address the link replaces. A sheet that is not up must
-      // not be hidden: it would not open again.
+      // Typed for the address the link replaces.
       headerDraftRef.current++;
       setPendingHeaders([]);
       if (sheetVisible) hideModal();

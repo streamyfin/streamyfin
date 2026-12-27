@@ -84,13 +84,14 @@ describe("tab routes", () => {
     expect(landing("/series/1", IN("(more)", "favorites")).tab).toBe("(more)");
   });
 
-  // Now Playing's Go to artist and Go to album push such a page from outside
-  // the tabs, as does a link the app is opened with. The router then takes the
-  // first group in file order: that was Favorites, which the phone's bar no
-  // longer shows, and native tabs send a route without a tab back to Home with
-  // the page dropped.
+  // The player and a link the app is opened with push such a page from outside
+  // the tabs. The router then takes the first group in file order: that was
+  // Favorites, which the phone's bar no longer shows, and native tabs send a
+  // route without a tab back to Home with the page dropped.
   test("opened from outside the tabs, it opens on Home", () => {
-    expect(landing("/music/artist/1", ["(auth)", "now-playing"])).toEqual({
+    expect(
+      landing("/music/artist/1", ["(auth)", "player", "direct-player"]),
+    ).toEqual({
       tab: "(home)",
       screen: "music/artist/[artistId]",
     });
@@ -104,12 +105,23 @@ describe("tab routes", () => {
       ["/watchlists", "watchlists/index"],
       ["/sessions", "sessions/index"],
       ["/settings", "settings"],
-      ["/settings/logs/page", "settings/logs/page"],
+      ["/settings/logs", "settings/logs/index"],
       ["/companion-login", "companion-login"],
     ]) {
       expect(landing(pathname, IN("(home)"))).toEqual({
         tab: "(more)",
         screen,
+      });
+    }
+  });
+
+  // The library page exists in the Library tab only: a video playlist opened
+  // there from Search switched tabs, and back landed on the library list.
+  test("a video playlist opens in the tab it was opened from", () => {
+    for (const tab of ["(home)", "(libraries)", "(search)", "(more)"]) {
+      expect(landing("/playlist/1", IN(tab))).toEqual({
+        tab,
+        screen: "playlist/[libraryId]",
       });
     }
   });

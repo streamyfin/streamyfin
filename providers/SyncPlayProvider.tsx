@@ -85,6 +85,7 @@ interface SyncPlayContextValue extends SyncPlaySnapshot {
   registerLauncher(launcher: SyncPlayLauncher): () => void;
   registerPlayer(player: SyncPlayPlayerAdapter): () => void;
   notifyReady(): void;
+  notifyOpened(): void;
   notifyBuffering(buffering: boolean): void;
   notifyProgress(): void;
   notifyEnded(playlistItemId?: string): void;
@@ -127,6 +128,7 @@ const defaultContext: SyncPlayContextValue = {
   registerLauncher: () => noNotification,
   registerPlayer: () => noNotification,
   notifyReady: noNotification,
+  notifyOpened: noNotification,
   notifyBuffering: noNotification,
   notifyProgress: noNotification,
   notifyEnded: noNotification,
@@ -257,6 +259,7 @@ export function SyncPlayProvider({ children }: { children: ReactNode }) {
             registerLauncher: controller.registerLauncher,
             registerPlayer: controller.registerPlayer,
             notifyReady: controller.notifyReady,
+            notifyOpened: controller.notifyOpened,
             notifyBuffering: controller.notifyBuffering,
             notifyProgress: controller.notifyProgress,
             notifyEnded: controller.notifyEnded,

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetTextInput,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
@@ -20,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View } from "react-native";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
@@ -47,6 +47,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
+import { isAbortLikeError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
@@ -160,6 +161,8 @@ const MobilePage: React.FC = () => {
       refetch();
       refreshAfterRequest();
     } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_approve_request"));
       console.error("Failed to approve request:", error);
     }
@@ -174,6 +177,8 @@ const MobilePage: React.FC = () => {
       refetch();
       refreshAfterRequest();
     } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_decline_request"));
       console.error("Failed to decline request:", error);
     }
