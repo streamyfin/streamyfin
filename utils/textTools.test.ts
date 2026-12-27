@@ -23,6 +23,15 @@ describe("plainText", () => {
     );
   });
 
+  it.each([
+    "One<br><br>Two",
+    "One<br> <br>Two",
+    "One <br />\n <br /> Two",
+    "One<br>\t<br>\nTwo",
+  ])("keeps the empty line of %j", (text) => {
+    expect(plainText(text)).toBe("One\n\nTwo");
+  });
+
   it("starts a line for each item of a list that closes none", () => {
     expect(plainText("Roles:<ul><li>Jin<li>Garu</ul>Awards")).toBe(
       "Roles:\n• Jin\n• Garu\nAwards",

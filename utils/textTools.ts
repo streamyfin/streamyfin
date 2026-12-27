@@ -18,8 +18,8 @@ const FLAGS = "compact|hidden|ismap|itemscope|noshade|nowrap|reversed";
 const REST = `(?:\\s+(?:${FLAGS}))*(?:\\s+[\\w:-]+\\s*=(?:"[^"]*"|'[^']*'|[^<>"'])*|\\s*/?)>`;
 // The spaces before a tag are only looked at from the first one on: from each of
 // them, a long run took seconds.
-const LINE_BREAK = new RegExp(
-  `(?<![ \\t])[ \\t]*<br${REST}[ \\t]*(?:\\r?\\n)?`,
+const LINE_BREAKS = new RegExp(
+  `(?<![ \\t])(?:[ \\t]*<br${REST}[ \\t]*(?:\\r?\\n)?)+`,
   "gi",
 );
 // One or more blocks that begin or end at the same place are one new line.
@@ -80,7 +80,7 @@ const character = (code: number, entity: string) =>
  */
 export const plainText = (text: string): string =>
   text
-    .replace(LINE_BREAK, "\n")
+    .replace(LINE_BREAKS, (tags) => "\n".repeat(tags.match(/<br/gi)!.length))
     .replace(BLOCK, "\n")
     .replace(LIST_ITEM, "\n• ")
     .replace(ANY_TAG, "")
