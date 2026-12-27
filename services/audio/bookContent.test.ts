@@ -27,6 +27,7 @@ import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createBookContent } from "./bookContent";
+import { createMusicContent } from "./musicContent";
 import type { OutputEvent, OutputStart } from "./output";
 
 jest.mock("@/utils/customHeaders", () =>
@@ -2817,6 +2818,93 @@ describe("a book asked for while something else happens", () => {
       expect(context.starts().at(-1)?.current.item.Id).toBe("slow");
     },
   );
+
+  describe("the book playing ends, and the next of its queue starts by itself", () => {
+    const next = (): Audiobook => ({
+      ...bookWith(),
+      id: "next",
+      parts: [part("next", [["N", 0]])],
+    });
+    /** The book playing, a book behind it, up to its last second. */
+    const nearTheEnd = async () => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      await context.content.resumeBook(bookWith(), { position: 1990 });
+      await flush();
+      context.content.addToQueue(next());
+      playing(context, "k1", 990);
+      const end = () =>
+        context.output.emit({
+          type: "ended",
+          key: "k1",
+          positionSeconds: 1000,
+        });
+      const last = () => context.starts().at(-1)?.current.item.Id;
+      return { ...context, answer, end, last };
+    };
+
+    it("a book asked for before, still read, plays over it", async () => {
+      const { content, answer, end, last } = await nearTheEnd();
+      void content.resumeBook(listed("slow"));
+      end();
+      await flush();
+      expect(last()).toBe("next");
+      await answer("slow");
+
+      expect(last()).toBe("slow");
+      expect(content.getState().book?.id).toBe("slow");
+    });
+
+    it("music asked for before plays over it, with its own controls", async () => {
+      const { session, output, end, last } = await nearTheEnd();
+      const music = createMusicContent({ session });
+      const starting = music.start([{ Id: "song" }], { index: 0 });
+      const [controls] = output.argsOf("setRemoteControls").slice(-1);
+      end();
+      expect(last()).toBe("next");
+      await starting;
+      await flush();
+
+      expect(last()).toBe("song");
+      expect(session.getSnapshot().kind).toBe("music");
+      expect(output.argsOf("setRemoteControls").at(-1)).toEqual(controls);
+    });
+
+    it("music whose controls take longer than that book's start keeps its own", async () => {
+      const { session, output, end, last } = await nearTheEnd();
+      const music = createMusicContent({ session });
+      const { setRemoteControls } = output;
+      let controlsSet = () => {};
+      output.setRemoteControls = async (controls) => {
+        output.setRemoteControls = setRemoteControls;
+        void setRemoteControls(controls);
+        await new Promise<void>((resolve) => {
+          controlsSet = resolve;
+        });
+      };
+      const starting = music.start([{ Id: "song" }], { index: 0 });
+      const [controls] = output.argsOf("setRemoteControls").slice(-1);
+      end();
+      await flush();
+      expect(last()).toBe("next");
+      controlsSet();
+      await starting;
+      await flush();
+
+      expect(last()).toBe("song");
+      expect(output.argsOf("setRemoteControls").at(-1)).toEqual(controls);
+    });
+
+    it("a Play on an album still read by the server is not dropped", async () => {
+      const { session, end, last } = await nearTheEnd();
+      const isLatestPlay = session.claimPlay();
+      end();
+      await flush();
+
+      expect(last()).toBe("next");
+      expect(isLatestPlay()).toBe(true);
+    });
+  });
 
   it("another account signed in meanwhile: the book does not load", async () => {
     let owner = ACCOUNT;

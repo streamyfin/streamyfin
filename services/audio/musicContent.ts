@@ -174,7 +174,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     startGeneration += 1;
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
-    session.claimPlay();
+    const isLatestPlay = session.claimPlay();
     const bookBefore = bookEntries();
     const behind: (() => void)[] = [];
     queuedBehindStart = behind;
@@ -184,9 +184,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       if (queuedBehindStart === behind) queuedBehindStart = null;
     }
     if (generation !== startGeneration) return;
-    // A book started meanwhile is the later press.
+    // A book asked for meanwhile is the later press; one its queue started by itself is not.
     const book = bookEntries();
-    if (book && book !== bookBefore) return;
+    const bookCame = book !== null && book !== bookBefore;
+    if (bookCame && !isLatestPlay()) return;
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
     const starting = session.playEntries("music", items, {
@@ -198,6 +199,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       reveal: true,
     });
     for (const add of behind) add();
+    // That book set its controls over these.
+    if (bookCame) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     await starting;
     triggerLookahead();
   };

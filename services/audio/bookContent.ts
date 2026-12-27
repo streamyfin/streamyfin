@@ -446,6 +446,7 @@ export const createBookContent = ({
     partIndex: number,
     partPosition: number,
     play: boolean,
+    unasked = false,
   ) => {
     // The book playing until now keeps where it was, as when music comes.
     if (state.book && state.book.id !== book.id && isBook()) {
@@ -466,7 +467,10 @@ export const createBookContent = ({
       startSeconds: partPosition,
       play,
       rate: settings()?.audiobookPlaybackRate,
+      unasked,
     });
+    // Music, or another book, took the session while this one started: the controls are its own.
+    if (!isBook() || state.book?.id !== book.id) return;
     await session.setRemoteControls(remoteControls());
     showChapter(true);
     armChapterStop(toBookPosition(book, partIndex, partPosition));
@@ -725,8 +729,9 @@ export const createBookContent = ({
       if (state.book?.id !== nextFrom) return;
       const point = resolveResumePoint(book, getLocalProgress(owner, book.id));
       const playing = !timerEnds && pauses === pausesBefore;
-      if (point.finished) await load(book, 0, 0, playing);
-      else await load(book, point.partIndex, point.partPosition, playing);
+      const { partIndex, partPosition } = point;
+      if (point.finished) await load(book, 0, 0, playing, true);
+      else await load(book, partIndex, partPosition, playing, true);
     })();
   };
 

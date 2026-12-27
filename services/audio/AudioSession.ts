@@ -157,6 +157,8 @@ export interface AudioSession {
       shuffled?: boolean;
       /** A press sent it: see `OutputStart.reveal`. */
       reveal?: boolean;
+      /** The next book of the queue, started by itself: a press still waiting stays the latest. */
+      unasked?: boolean;
     },
   ): Promise<void>;
   /**
@@ -1229,7 +1231,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
     async playEntries(nextKind, items, options) {
       // Music claimed at its press: here, it would drop a press made since.
-      if (nextKind === "book") claimPlay();
+      if (nextKind === "book" && !options.unasked) claimPlay();
       if (started) reportStop(position);
       const keepRepeat = nextKind === "music" && kind === "music";
       // A timer set for a book is not for the music after it, nor the reverse.
