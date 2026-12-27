@@ -1,4 +1,5 @@
 import type { Api } from "@jellyfin/sdk";
+import type { UserDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   ACTION_PAUSE_HOURS,
   ITEM_ID,
@@ -52,6 +53,27 @@ export const registerNotificationCategories = async (
 type ActionResponse = {
   actionIdentifier: string;
   notification: { request: { content: { data?: Record<string, unknown> } } };
+};
+
+const sameId = (theirs: unknown, ours: string | null | undefined): boolean => {
+  // Not said by an older plugin, or not known here: nothing to tell them apart by.
+  if (typeof theirs !== "string" || !ours) return true;
+  const bare = (id: string) => id.replaceAll("-", "").toLowerCase();
+  return bare(theirs) === bare(ours);
+};
+
+/**
+ * Whether a notification came from another server or account than the one signed in. Its
+ * buttons change the choices of whoever it was sent to, so they are not carried out here.
+ */
+export const isForAnotherAccount = (
+  { notification }: ActionResponse,
+  user: Pick<UserDto, "Id" | "ServerId"> | null,
+): boolean => {
+  const { data } = notification.request.content;
+  return (
+    !sameId(data?.serverId, user?.ServerId) || !sameId(data?.userId, user?.Id)
+  );
 };
 
 /**

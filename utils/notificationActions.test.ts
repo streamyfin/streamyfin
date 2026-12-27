@@ -1,5 +1,6 @@
 import {
   handleNotificationAction,
+  isForAnotherAccount,
   registerNotificationCategories,
 } from "./notificationActions";
 
@@ -20,6 +21,34 @@ const response = (
     actionIdentifier,
     notification: { request: { content: { data } } },
   }) as never;
+
+// An id as the plugin writes it and as Jellyfin may, and the account signed in.
+const HOME = "0f8fad5bd9cb469fa16570867728950e";
+const DASHED = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+const ALICE = "9bd5926326d651153928e0d11c6ee7cb";
+const BOB = "7a1c0e0e5d4b4f0c8a3b2c1d0e9f8a7b";
+const alice = { Id: ALICE, ServerId: HOME };
+
+describe("whose account a notification is for", () => {
+  test.each([
+    ["the same server and account", { serverId: HOME, userId: ALICE }, false],
+    ["the same, written with dashes", { serverId: DASHED }, false],
+    ["another server", { serverId: BOB, userId: ALICE }, true],
+    ["another account", { serverId: HOME, userId: BOB }, true],
+    ["an older plugin, which does not say", {}, false],
+    ["ids that are no text", { serverId: 1, userId: null }, false],
+  ])("%s", (_, data, another) => {
+    expect(isForAnotherAccount(response("pause", data), alice)).toBe(another);
+  });
+
+  test("a session that does not know its server goes by the account", () => {
+    const user = { Id: ALICE };
+    const from = (userId: string) =>
+      response("pause", { serverId: HOME, userId });
+    expect(isForAnotherAccount(from(ALICE), user)).toBe(false);
+    expect(isForAnotherAccount(from(BOB), user)).toBe(true);
+  });
+});
 
 describe("a notification's buttons", () => {
   test("pause everything for eight hours", async () => {

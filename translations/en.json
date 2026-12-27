@@ -649,7 +649,8 @@
           "pause": "Pause for 8 hours",
           "mute_show": "Turn off for this show",
           "paused": "Notifications paused for 8 hours",
-          "muted": "Notifications for this show turned off"
+          "muted": "Notifications for this show turned off",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "Your server's Streamyfin plugin does not offer notification choices yet.",
         "load_failed": "Couldn't load your notification choices.",
