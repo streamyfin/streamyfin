@@ -1120,6 +1120,19 @@ describe("at the end of an episode", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
+  // A replace under a sheet is swallowed, and the episode has only one advance.
+  test("waits for an open sheet to close before going on", async () => {
+    mockAnimationsFinish = true;
+    const player = await start(TVControls);
+    await player.focus(false);
+    await player.to(RUNTIME_MS - 9_000);
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.focus(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
   // ExoPlayer, and mpv on Android, report a pause at the end, and at 2x it can
   // come before the first position of the last second.
   test("goes on when the engine pauses at the end by itself", async () => {

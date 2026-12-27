@@ -1372,10 +1372,12 @@ export const Controls: FC<Props> = ({
   // Once per episode: the card's countdown and the end can both ask for it.
   const autoPlayedFromRef = useRef<string | null>(null);
   const handleAutoPlayFinish = useCallback(() => {
+    // A replace is swallowed under a sheet: the end asks again once it closes.
+    if (!isPlayerFocused) return;
     if (exitingRef.current || autoPlayedFromRef.current === item.Id) return;
     autoPlayedFromRef.current = item.Id ?? null;
     goToNextItem({ isAutoPlay: true });
-  }, [goToNextItem, item.Id]);
+  }, [goToNextItem, item.Id, isPlayerFocused]);
 
   // The card counts eight seconds of its own. One that came later than that, a
   // key having called the prompt off, would leave the episode on its last frame.
