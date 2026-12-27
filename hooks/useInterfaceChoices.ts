@@ -8,13 +8,17 @@ import type { OptionSources } from "@/components/settings/rows/options";
 import {
   appLanguageChoices,
   libraryChoices,
+  tabBarLibraryChoices,
 } from "@/components/settings/sources";
 import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { APP_LANGUAGES } from "@/i18n";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import type { SettingKey } from "@/utils/settings/types";
 
-const LIBRARIES_ROW: ReadonlySet<SettingKey> = new Set(["hiddenLibraries"]);
+const LIBRARIES_ROW: ReadonlySet<SettingKey> = new Set([
+  "hiddenLibraries",
+  "tabBarLibrary",
+]);
 
 /**
  * What the interface page picks from, on the phone and on TV: the app's
@@ -50,6 +54,7 @@ export const useInterfaceChoices = (): {
     () => ({
       appLanguages: appLanguageChoices(APP_LANGUAGES, t),
       libraries: libraryChoices(views ?? []),
+      tabBarLibraries: tabBarLibraryChoices(views ?? [], t),
     }),
     [t, views],
   );
