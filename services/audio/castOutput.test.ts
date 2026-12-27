@@ -4519,6 +4519,40 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
         expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 582 });
       });
 
+      test.each([
+        ["it reloads the stream", "interrupted", 582],
+        ["it finished the track", "finished", 582],
+      ])(
+        "the wait before the TV plays on is not counted, %s",
+        async (_name, reason, seconds) => {
+          const session = await musicOnTv({ sleepTimer: {} });
+          await set(session, 600);
+          wait(8);
+          await status();
+          wait(10);
+          await receiverStatus("a", "ps-1", "idle", 0, reason);
+          wait(4);
+          await answer();
+          await answer();
+
+          expect(timers().at(-1)).toEqual({ mode: "duration", seconds });
+        },
+      );
+
+      test("nor once the TV plays the next track", async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        await receiverStatus("a", "ps-1", "idle", 0, "finished");
+        wait(4);
+        await receiverStatus("b", "ps-2", "playing", 0);
+        wait(10);
+        await answer();
+        await answer();
+
+        expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 582 });
+      });
+
       test("the answer to half a question does not count for the next one", async () => {
         const session = await musicOnTv({ sleepTimer: {} });
         await set(session, 600);
@@ -4585,6 +4619,18 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       wait(3_000);
       await back(undefined, ["a", "ps-1", "playing", 20]);
       expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 600 });
+    });
+
+    test("the time another queue takes to load is not counted", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await set(session, 600);
+      wait(8);
+      await session.playEntries("music", [track("d")], { index: 0 });
+      await flush();
+      wait(4);
+      await receiverStatus("d", "ps-9", "playing", 0);
+      await back(undefined, ["d", "ps-9", "playing", 2]);
+      expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 590 });
     });
 
     test("the time played over several statuses is counted once", async () => {

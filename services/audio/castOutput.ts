@@ -718,6 +718,12 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     unheard.at = now;
   };
 
+  /** What played stops for a next track or a load: neither its time nor its place counts the wait. */
+  const holdReport = (position: number) => {
+    if (unheardSleep) countPlayed(unheardSleep);
+    if (report) report = { ...report, position, at: Date.now(), rate: 0 };
+  };
+
   /**
    * On a status of the TV: asked what it can do, it also says the timer it
    * runs, right after, if any. Asked twice, its second answer says it runs
@@ -1576,6 +1582,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           reason === CastIdleReason.FINISHED
             ? (report?.position ?? 0)
             : positionAt(now);
+        holdReport(position);
         goingOn = {
           index,
           position,
@@ -1733,6 +1740,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     forgetPublished();
     confirmed = window.items;
     load = sent;
+    holdReport(positionAt(Date.now()));
     // The TV may have stopped at its end: it is not to stop this one.
     if (unheardSleep && stopped) unheardSleep.settled = true;
     stopped = null;
