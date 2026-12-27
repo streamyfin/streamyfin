@@ -19,6 +19,8 @@ class CombinedTargetPort(
     private val castSessions = mutableSetOf<String>()
     // The device asked for while a Cast session is being ended for the other kind; the last one asked wins.
     private var pending: TargetDevice? = null
+    // Calls off the bound on that session's end.
+    private var cancelWait: (() -> Unit)? = null
 
     fun attachCast(port: TargetPort) {
         if (port === cast) return
@@ -39,6 +41,7 @@ class CombinedTargetPort(
     }
 
     override fun stop() {
+        finishLeaving()
         pending = null
         discovering = false
         castSessions.clear()
@@ -72,6 +75,9 @@ class CombinedTargetPort(
                 return
             }
             pending = device
+            cancelWait = schedule(RemoteTargetConstants.SESSION_END_WAIT_MS + RemoteTargetConstants.RECEIVER_STOP_WAIT_MS) {
+                giveUpLeaving()
+            }
             cast?.disconnect(stopPlayback = true)
             return
         }
@@ -82,6 +88,7 @@ class CombinedTargetPort(
     }
 
     override fun disconnect(stopPlayback: Boolean) {
+        finishLeaving()
         pending = null
         val cast = cast
         if (cast == null || playOn.current != null) playOn.disconnect(stopPlayback) else cast.disconnect(stopPlayback)
@@ -99,8 +106,22 @@ class CombinedTargetPort(
         cast?.receiverStopReported(deviceId)
     }
 
+    private fun finishLeaving() {
+        cancelWait?.invoke()
+        cancelWait = null
+    }
+
+    // The session stays: the device asked for cannot start.
+    private fun giveUpLeaving() {
+        cancelWait = null
+        val asked = pending ?: return
+        pending = null
+        events?.sessionEvent("startFailed", asked, END_NEVER_CAME)
+    }
+
     private fun connectPending() {
         val next = pending ?: return
+        finishLeaving()
         if (next.kind == TargetDevice.KIND_PLAYON) {
             pending = null
             playOn.connect(next)
@@ -142,7 +163,6 @@ class CombinedTargetPort(
             if (cast !== port) return
             when (event) {
                 "ended", "startFailed" -> if (device == null) castSessions.clear() else castSessions.remove(device.id)
-                "endRefused" -> pending = null
                 else -> device?.let { castSessions += it.id }
             }
             // A session the SDK starts or resumes on its own takes the target over.
@@ -168,8 +188,10 @@ class CombinedTargetPort(
         }
     }
 
-    private companion object {
-        val STARTING = setOf("starting", "started", "resuming", "resumed")
-        val ENDED = setOf("ended", "startFailed")
+    companion object {
+        const val END_NEVER_CAME = "The Cast SDK never ended the session it was asked to end"
+
+        private val STARTING = setOf("starting", "started", "resuming", "resumed")
+        private val ENDED = setOf("ended", "startFailed")
     }
 }

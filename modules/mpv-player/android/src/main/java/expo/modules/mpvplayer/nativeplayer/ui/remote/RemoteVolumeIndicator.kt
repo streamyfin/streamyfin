@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -31,12 +32,12 @@ import expo.modules.mpvplayer.nativeplayer.remote.VolumeIndicator
 private val Pill = RoundedCornerShape(50)
 
 /**
- * The TV's level for a moment after it changes (VolumeIndicatorModel): the Cast icon, then a bar, dimmed and
+ * The TV's level for a moment after it changes (VolumeIndicatorModel): the target's icon, then a bar, dimmed and
  * crossed by a muted icon when the TV is muted. Decorative for TalkBack, which already hears the system's own panel
  * when the keys move the level.
  */
 @Composable
-internal fun RemoteVolumeIndicator(indicator: VolumeIndicator?, modifier: Modifier = Modifier) {
+internal fun RemoteVolumeIndicator(indicator: VolumeIndicator?, playOn: Boolean, modifier: Modifier = Modifier) {
     // The last one shown stays drawn while it fades out; a plain holder, written without a recomposition.
     val last = remember { arrayOfNulls<VolumeIndicator>(1) }
     if (indicator != null) last[0] = indicator
@@ -55,7 +56,7 @@ internal fun RemoteVolumeIndicator(indicator: VolumeIndicator?, modifier: Modifi
                 .clearAndSetSemantics {},
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(if (playOn) Icons.Filled.Devices else Icons.Default.Cast, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
             Box(
                 modifier = Modifier
                     .padding(horizontal = 10.dp)

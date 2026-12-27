@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.cast.output
 
+import expo.modules.mpvplayer.cast.target.CombinedTargetPort
 import expo.modules.mpvplayer.cast.target.FakeCastDevices
 import expo.modules.mpvplayer.cast.target.GoogleCastTargetPort
 import expo.modules.mpvplayer.cast.target.PlayOnTargetPort
@@ -140,7 +141,7 @@ sealed interface OutputSheetState {
         val canChange: Boolean,
         /** A Jellyfin device: drawn as one, and it can be left playing, with "Disconnect" besides "Stop playback". */
         val playOn: Boolean = false,
-        /** An idle Play On device that can still be steered: its pad stands where the remote does while it plays. */
+        /** A Play On device that can be steered, playing or not: its pad has a row of its own, beside the remote. */
         val showsPad: Boolean = false,
     ) : OutputSheetState
 }
@@ -188,7 +189,7 @@ fun failureCause(error: String?, code: Int?, lost: Boolean = false): FailureCaus
         error == GoogleCastTargetPort.RECEIVER_GONE || error == FakeCastDevices.NOT_ON_THE_BENCH ||
             error == PlayOnTargetPort.DEVICE_GONE -> FailureCause.DeviceGone
         error == GoogleCastTargetPort.RECEIVER_BUSY -> FailureCause.ReceiverUnavailable
-        lost || code in NETWORK_CODES -> FailureCause.Network
+        lost || code in NETWORK_CODES || error == CombinedTargetPort.END_NEVER_CAME -> FailureCause.Network
         code in RECEIVER_CODES -> FailureCause.ReceiverUnavailable
         else -> FailureCause.Other(error.orEmpty())
     }
@@ -218,7 +219,7 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
             canHandOff = input.handOff && snapshot.phase == TargetPhase.CONNECTED,
             canChange = !snapshot.reconnecting,
             playOn = playOn,
-            showsPad = playOn && !input.receiverPlaying && input.receiverControls.any,
+            showsPad = playOn && input.receiverControls.any,
         )
     }
     // In the player the phone already has its video, and music playing here would be covered by it: there this row

@@ -169,6 +169,22 @@ class CombinedTargetPortTest {
         assertNull(playOn.current)
     }
 
+    // Nothing promises the SDK reports the end: the switch is given up, and the session stays.
+    @Test
+    fun aCastSessionThatNeverEndsGivesTheSwitchUp() {
+        setUp()
+        castUp()
+        hub.connect(web.id)
+
+        scheduler.advance(RemoteTargetConstants.SESSION_END_WAIT_MS + RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(tv.id, hub.snapshot.target?.id)
+        assertEquals(CombinedTargetPort.END_NEVER_CAME, hub.snapshot.error)
+        assertEquals(web.id, hub.snapshot.failedTarget?.id)
+        cast.emit("ended", tv)
+        assertNull(playOn.current)
+    }
+
     @Test
     fun aDeviceGoneDuringTheSwitchFails() {
         setUp()

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +33,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,14 +50,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.LayoutDirection
@@ -68,12 +67,13 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 
 private val KeyShape = RoundedCornerShape(10.dp)
 private val KeyFill = Color.White.copy(alpha = PlayerConstants.LIST_FILL_ALPHA)
+private val Secondary = Color.White.copy(alpha = PlayerConstants.LIST_SECONDARY_ALPHA)
 private val Target = PlayerConstants.REMOTE_BUTTON_SMALL_DP.dp
 
 /**
  * What a Play On device takes beside what it plays, each part only when the device has it: the navigation pad, a text
  * typed where its cursor is, a message shown on it. A sheet like the audio screen's list, opened from the remote screen
- * or, while the device plays nothing, from the output sheet; [text] is that opener's words. Twin: RemoteControlsPanel.swift.
+ * or from the output sheet; [text] is that opener's words. Twin: RemoteControlsPanel.swift.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +110,7 @@ internal fun RemoteControlsPanel(
             verticalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_HEADER_GAP_DP.dp * 2),
         ) {
             Text(
-                text("remotePad", "Remote control"),
+                text("remotePad", "Navigate and type"),
                 fontSize = PlayerConstants.LIST_HEADING_SP.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() },
@@ -177,23 +177,31 @@ private fun SendField(label: String, send: String, enabled: Boolean, action: (St
         text = ""
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.weight(1f).heightIn(min = Target).clip(KeyShape).background(KeyFill).padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (text.isEmpty()) Text(label, color = Color.White.copy(alpha = PlayerConstants.LIST_SECONDARY_ALPHA), fontSize = 15.sp)
-            BasicTextField(
-                value = text,
-                onValueChange = { text = it },
-                enabled = enabled,
-                singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
-                cursorBrush = SolidColor(Color.White),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { submit() }),
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            )
-        }
+        // Named by its label, which TalkBack reads with what is typed: a content description would replace that.
+        TextField(
+            value = text,
+            onValueChange = { text = it },
+            label = { Text(label) },
+            enabled = enabled,
+            singleLine = true,
+            shape = KeyShape,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = KeyFill,
+                unfocusedContainerColor = KeyFill,
+                disabledContainerColor = KeyFill,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = Color.White,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                focusedLabelColor = Secondary,
+                unfocusedLabelColor = Secondary,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { submit() }),
+            modifier = Modifier.weight(1f),
+        )
         Box(Modifier.width(8.dp))
         TextButton(
             onClick = { submit() },

@@ -17,6 +17,9 @@ object RemoteTargetConstants {
     // How long a Stop waits for the receiver to report the stop of its media before it closes the receiver app anyway.
     // The server had that stop 2.2 to 3.4 s after the media stop on both TVs (bench, 15/12), plus a slow server's margin.
     const val RECEIVER_STOP_WAIT_MS = 6_000L
+    // How long a switch to a Play On device waits for the Cast session to end before it is given up, the stop's own
+    // wait on top: nothing promises the SDK reports that end. The iOS port's.
+    const val SESSION_END_WAIT_MS = 10_000L
     // The sheet says no receiver was found after this long without one.
     const val OUTPUT_SEARCH_TIMEOUT_MS = 10_000L
     // A released slider keeps the level it sent this long at most, waiting for the receiver's echo.

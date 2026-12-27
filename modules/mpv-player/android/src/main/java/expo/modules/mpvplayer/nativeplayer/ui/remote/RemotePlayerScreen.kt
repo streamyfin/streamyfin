@@ -221,7 +221,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             if (infoPlace == TechnicalInfoPlace.SCREEN) TechnicalInfoLayer(viewModel, compact = true, reportsShown = false)
 
             // Over the top bar, not in the column: showing it moves nothing.
-            RemoteVolumeIndicator(screen.volumeIndicator, Modifier.align(Alignment.TopCenter))
+            RemoteVolumeIndicator(screen.volumeIndicator, viewModel.playOnTarget, Modifier.align(Alignment.TopCenter))
 
             if (viewModel.showEpisodeList) {
                 EpisodeListSheet(viewModel = viewModel, onDismiss = { viewModel.showEpisodeList = false })

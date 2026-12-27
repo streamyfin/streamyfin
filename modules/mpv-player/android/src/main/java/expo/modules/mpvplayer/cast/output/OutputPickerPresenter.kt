@@ -323,7 +323,7 @@ object OutputPickerPresenter {
 
     private fun controls() = playOn()?.capabilities?.let(RemoteControls::of) ?: RemoteControls()
 
-    // The idle device's pad, over the activity once the sheet is gone: no JS screen is behind it. It follows what the
+    // The device's pad, over the activity once the sheet is gone: no JS screen is behind it. It follows what the
     // device takes and goes with its session.
     private fun presentPad(activity: Activity) {
         dismissPad()

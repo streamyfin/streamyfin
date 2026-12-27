@@ -1057,7 +1057,7 @@
     "play_on": "Play on {{name}}",
     "play_on_did_not_start": "{{name}} did not start playing. Make sure it is on and signed in to your Jellyfin server.",
     "play_on_not_reached": "{{name}} could not be reached.",
-    "remote_pad": "Remote control",
+    "remote_pad": "Navigate and type",
     "remote_up": "Up",
     "remote_down": "Down",
     "remote_left": "Left",

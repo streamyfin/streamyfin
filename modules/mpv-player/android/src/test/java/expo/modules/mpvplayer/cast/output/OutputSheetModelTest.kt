@@ -431,14 +431,14 @@ class OutputSheetModelTest {
     }
 
     @Test
-    fun anIdlePlayOnDeviceThatCanBeSteeredOffersItsPad() {
+    fun aPlayOnDeviceThatCanBeSteeredOffersItsPadPlayingOrNot() {
         fun panel(device: TargetDevice, playing: Boolean, controls: RemoteControls) = outputSheetState(
             input(snapshot = connectedTo(device), devices = listOf(device), receiverPlaying = playing)
                 .copy(receiverControls = controls),
         ) as OutputSheetState.Connected
 
         assertEquals(true, panel(web, playing = false, RemoteControls(text = true)).showsPad)
-        assertEquals(false, panel(web, playing = true, RemoteControls(navigate = true)).showsPad)
+        assertEquals(true, panel(web, playing = true, RemoteControls(navigate = true)).showsPad)
         assertEquals(false, panel(web, playing = false, RemoteControls()).showsPad)
         assertEquals(false, panel(livingRoom, playing = false, RemoteControls(navigate = true)).showsPad)
     }

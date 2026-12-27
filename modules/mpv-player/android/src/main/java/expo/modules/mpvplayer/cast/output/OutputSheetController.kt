@@ -11,7 +11,7 @@ import kotlin.math.abs
 
 /**
  * What the sheet hands back to the platform: AirPlay's picker, Play Services' dialog, the remote, closing, the
- * player's video handed off to the receiver, the receiver's video taken over on this device, and an idle Play On
+ * player's video handed off to the receiver, the receiver's video taken over on this device, and a Play On
  * device's pad.
  */
 enum class OutputSheetOutput { OPEN_AIRPLAY, RESOLVE_PLAY_SERVICES, REMOTE, DISMISS, HAND_OFF, PLAY_HERE, PAD }
@@ -218,7 +218,7 @@ class OutputSheetController(
 
     fun remote() = onOutput?.invoke(OutputSheetOutput.REMOTE)
 
-    /** The panel's pad row, drawn only over an idle Play On device. */
+    /** The panel's pad row, drawn over a Play On device that can be steered. */
     fun pad() = onOutput?.invoke(OutputSheetOutput.PAD)
 
     /** The panel's "Play on", drawn only while it can hand off. */

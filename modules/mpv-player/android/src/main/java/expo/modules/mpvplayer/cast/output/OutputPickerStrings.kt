@@ -37,8 +37,8 @@ class OutputPickerStrings(private val strings: Map<String, String> = emptyMap())
                 "cancel" to "Cancel",
                 "connected" to "Chromecast, connected",
                 "connectedPlayOn" to "Jellyfin, connected",
-                // The pad of an idle Play On device, the remote screen's texts under the same keys.
-                "remotePad" to "Remote control",
+                // The pad of a Play On device, the remote screen's texts under the same keys.
+                "remotePad" to "Navigate and type",
                 "remoteUp" to "Up",
                 "remoteDown" to "Down",
                 "remoteLeft" to "Left",

@@ -728,7 +728,7 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, screen: RemoteScreenS
     if (shown.controls) {
         val enabled = model.transportEnabled
         Box(Modifier.inert(!enabled)) {
-            ActiveIconButton(Icons.Default.Gamepad, viewModel.strings.get("remotePad", "Remote control"), active = false, enabled = enabled) {
+            ActiveIconButton(Icons.Default.Gamepad, viewModel.strings.get("remotePad", "Navigate and type"), active = false, enabled = enabled) {
                 screen.showsControls = true
             }
         }
