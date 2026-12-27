@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getItemProgressPercentage } from "@/components/common/ProgressBar";
 import { MAX_CARD_IMAGE_WIDTH_PX } from "@/constants/Images";
+import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
@@ -75,6 +76,11 @@ export const CARD_LAYOUTS: Record<
     contentInset: number;
     frostFraction: number;
     verticalPadding: number;
+    /**
+     * Height in a row of artwork that isn't the kind's own shape, like an album
+     * cover among posters. The kind's own height when left out.
+     */
+    otherArtworkHeight?: number;
   }
 > = {
   // Landscape stills.
@@ -97,6 +103,8 @@ export const CARD_LAYOUTS: Record<
     contentInset: 16,
     frostFraction: 0.33,
     verticalPadding: CARD_VERTICAL_PADDING,
+    // Lower than a poster's 177: a square that tall leaves room for only two.
+    otherArtworkHeight: 150,
   },
   // The thumbnail on a list row, where the text sits beside the artwork
   // rather than on it — so no frost band.
@@ -111,10 +119,38 @@ export const CARD_LAYOUTS: Record<
   },
 };
 
-/** Height a row of this kind occupies, shadow padding included. */
-export const cardRowHeight = (kind: CardKind) => {
-  const { cardWidth, aspectRatio, verticalPadding } = CARD_LAYOUTS[kind];
-  return cardWidth / aspectRatio + verticalPadding * 2;
+/** Height a card gets in a row, by the shape of its artwork. */
+export const rowCardHeight = (kind: CardKind, artworkRatio?: number) => {
+  const { cardWidth, aspectRatio, otherArtworkHeight } = CARD_LAYOUTS[kind];
+  const ownHeight = cardWidth / aspectRatio;
+  return artworkRatio === undefined
+    ? ownHeight
+    : (otherArtworkHeight ?? ownHeight);
+};
+
+/**
+ * Width a card gets in a row, which is what its height leaves it. A grid does
+ * the opposite: its columns fix the width.
+ */
+export const rowCardWidth = (kind: CardKind, artworkRatio?: number) =>
+  artworkRatio === undefined
+    ? CARD_LAYOUTS[kind].cardWidth
+    : rowCardHeight(kind, artworkRatio) * artworkRatio;
+
+/** Height a row of these cards occupies, shadow padding included. */
+export const cardRowHeight = (kind: CardKind, cards: CardData[]) =>
+  Math.max(...cards.map((card) => rowCardHeight(kind, card.aspectRatio))) +
+  CARD_LAYOUTS[kind].verticalPadding * 2;
+
+/** Where each card starts in a row, measured from the first one. */
+export const rowCardOffsets = (kind: CardKind, cards: CardData[]) => {
+  const { spacing } = CARD_LAYOUTS[kind];
+  let next = 0;
+  return cards.map((card) => {
+    const offset = next;
+    next += rowCardWidth(kind, card.aspectRatio) + spacing;
+    return offset;
+  });
 };
 
 /**
@@ -176,13 +212,13 @@ export const itemProgressFraction = (item: BaseItemDto): number =>
  * playlists, folders — has square artwork, and stretching it to 10:15 would
  * crop the cover.
  */
-const hasPortraitArtwork = (item: BaseItemDto) =>
-  item.Type === "Movie" ||
-  item.Type === "Series" ||
-  item.Type === "Season" ||
-  item.Type === "BoxSet" ||
-  item.Type === "Episode" ||
-  item.Type === "Person";
+export const hasPortraitArtwork = (type: BaseItemDto["Type"]) =>
+  type === "Movie" ||
+  type === "Series" ||
+  type === "Season" ||
+  type === "BoxSet" ||
+  type === "Episode" ||
+  type === "Person";
 
 /** Returns parent-first labels for latest season and episode cards. */
 const latestCardText = (item: BaseItemDto) => {
@@ -203,7 +239,8 @@ type BuildOptions = {
   kind: CardKind;
   /**
    * Width the cards are drawn at, in layout points, which sizes the artwork
-   * request. Defaults to the kind's own width; a grid passes its column width.
+   * request. Defaults to the width each card gets in a row; a grid passes its
+   * column width.
    */
   cardWidth?: number;
   /** Prefer the episode's own still over the series thumbnail. */
@@ -233,6 +270,9 @@ export function buildItemCards(
 
   const layout = CARD_LAYOUTS[kind];
   const imageWidth = cardImageWidth(cardWidth ?? layout.cardWidth);
+  const squareImageWidth = cardImageWidth(
+    cardWidth ?? rowCardWidth(kind, SQUARE_ARTWORK_RATIO),
+  );
   const imageHeight = imageWidth / layout.aspectRatio;
 
   return items.flatMap((item) => {
@@ -244,11 +284,14 @@ export function buildItemCards(
       ? parentFirstText.subtitle
       : cardSubtitle(item);
 
+    // Only portrait rows and grids mix in items without a poster.
+    const isSquare = kind === "portrait" && !hasPortraitArtwork(item.Type);
+
     const unplayed = item.UserData?.UnplayedItemCount ?? 0;
     const imageUrl =
       kind === "portrait"
         ? getItemImageUrl(api, item, "poster", {
-            width: imageWidth,
+            width: isSquare ? squareImageWidth : imageWidth,
             pixels: true,
           })
         : getItemImageUrl(api, item, "wide", {
@@ -264,9 +307,7 @@ export function buildItemCards(
     const unplayedCount =
       isAggregate(item) && !item.UserData?.Played ? unplayed : 0;
     const dimmed = selectedId != null && item.Id !== selectedId;
-    // Only portrait rows and grids mix in items without a poster.
-    const aspectRatio =
-      kind === "portrait" && !hasPortraitArtwork(item) ? 1 : undefined;
+    const aspectRatio = isSquare ? SQUARE_ARTWORK_RATIO : undefined;
 
     return [
       {
