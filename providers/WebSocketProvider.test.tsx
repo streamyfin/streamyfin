@@ -502,3 +502,25 @@ test("LibraryChanged invalidates shared filter queries alongside library items",
     queryKey: ["library-items"],
   });
 });
+
+// Jellyfin sends it when a song starts. Without this the album just played was
+// missing from the start tab's shortcuts until a pull to refresh.
+test("UserDataChanged refreshes what a music library last played", async () => {
+  await render(<View />, { wrapper });
+  await act(async () => {
+    latestSocket().open();
+    latestSocket().receive("UserDataChanged", {
+      UserDataList: [{ ItemId: "song-1" }],
+    });
+  });
+  await advance(800);
+
+  for (const queryKey of [
+    ["music-recently-played"],
+    ["music-frequently-played"],
+  ]) {
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey,
+    });
+  }
+});

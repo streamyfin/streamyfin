@@ -63,6 +63,9 @@ const USER_DATA_CHANGE_QUERY_KEYS = [
   ["resumeItems"],
   ["nextUp-all"],
   ["nextUp"],
+  // The start tab of a music library: its shortcuts follow what was played.
+  ["music-recently-played"],
+  ["music-frequently-played"],
 ] as const;
 
 interface WebSocketMessage {
@@ -418,8 +421,8 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
   const handleUserDataChanged = useCallback(
     (data: any) => {
       // Jellyfin sends UserDataChanged when playback position, played status
-      // or favorites change (e.g. finishing an episode). Only the
-      // progression-based home sections care about it.
+      // or favorites change (e.g. finishing an episode, starting a song). Only
+      // the lists that go by what was played care about it.
       if (!((data?.UserDataList?.length ?? 0) > 0)) {
         return;
       }

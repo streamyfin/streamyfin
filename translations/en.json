@@ -1519,6 +1519,7 @@
     "pause": "Pause",
     "shuffle": "Shuffle",
     "play_top_tracks": "Play top songs",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "No suggestions available",
     "no_albums": "No albums found",
     "no_artists": "No artists found",

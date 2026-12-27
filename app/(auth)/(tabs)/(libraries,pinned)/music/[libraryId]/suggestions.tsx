@@ -272,6 +272,12 @@ export default function SuggestionsScreen() {
   }
 
   const isEmpty = sections.length === 0 && shortcuts.length === 0;
+  // The playlists are the user's, not the library's: they can fill the page
+  // while nothing of the library itself could be loaded.
+  const isPartMissing =
+    (isLatestError && !latestAlbums) ||
+    (isRecentlyPlayedError && !recentlyPlayed) ||
+    (isFrequentError && !frequentlyPlayed);
 
   // Only show loading if we have no cached data to display
   if (isLoading && isEmpty) {
@@ -324,6 +330,13 @@ export default function SuggestionsScreen() {
         ListHeaderComponent={
           shortcuts.length > 0 ? (
             <MusicShortcutGrid shortcuts={shortcuts} />
+          ) : null
+        }
+        ListFooterComponent={
+          isPartMissing ? (
+            <Text className='text-neutral-400 text-sm px-4'>
+              {t("music.part_not_loaded")}
+            </Text>
           ) : null
         }
         contentContainerStyle={{
