@@ -43,7 +43,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
     ServiceKeeper(
       isJob = true,
       cancel = { DownloadJobService.cancel(context) },
-      isBarred = { DownloadJobService.isBarred(context) }
+      isBarred = { DownloadJobService.isBarred(context) },
+      isPending = { DownloadJobService.isPending(context) }
     ) { DownloadJobService.schedule(context, it) }
   } else {
     ServiceKeeper { startService() }
@@ -117,8 +118,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
   fun onServiceDestroyed(service: ServiceKeeper.Service) = keeper.onDestroyed(service)
 
   /** From onStopJob(), see [ServiceKeeper.onStopped]. */
-  fun onJobStopped(job: ServiceKeeper.Service, lostNetwork: Boolean): Boolean {
-    val isNeeded = keeper.onStopped(job, lostNetwork)
+  fun onJobStopped(job: ServiceKeeper.Service, cause: StopCause): Boolean {
+    val isNeeded = keeper.onStopped(job, cause)
     // Not here: the main thread would wait for a queue that is being written to disk.
     threads.execute { queue.interruptRevoked() }
     return isNeeded

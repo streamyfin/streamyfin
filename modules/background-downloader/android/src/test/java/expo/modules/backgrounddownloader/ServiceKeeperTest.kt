@@ -154,8 +154,9 @@ class ServiceKeeperTest {
   private val jobs = mutableListOf<Boolean>()
   private var cancels = 0
   private var isBarred = false
+  private var isPending = true
   private val jobKeeper = ServiceKeeper(
-    isJob = true, cancel = { cancels++ }, isBarred = { isBarred }
+    isJob = true, cancel = { cancels++ }, isBarred = { isBarred }, isPending = { isPending }
   ) { allowsMetered ->
     jobs += allowsMetered
     accepts
@@ -233,7 +234,7 @@ class ServiceKeeperTest {
     assertEquals(listOf(true), jobs)
     assertFalse(permission.interrupted)
 
-    assertFalse(jobKeeper.onStopped(job))
+    assertFalse(jobKeeper.onStopped(job, StopCause.REPLACED))
     assertFalse(permission.interrupted)
     assertEquals(0, job.stops)
     assertNull(jobKeeper.onQueue(BUSY))
@@ -241,6 +242,22 @@ class ServiceKeeperTest {
     startedJob(BUSY)
     assertFalse(checkNotNull(jobKeeper.onQueue(BUSY)).interrupted)
     assertEquals(listOf(true), jobs)
+  }
+
+  @Test
+  fun `a stop for another reason interrupts the transfer while a replacement is on its way`() {
+    for (cause in listOf(StopCause.LOST_NETWORK, StopCause.OTHER)) {
+      val job = startedJob(BUSY_ON_WIFI, allowsMetered = false)
+      val permission = checkNotNull(jobKeeper.onQueue(BUSY_ON_WIFI))
+      jobKeeper.onQueue(BUSY)
+
+      assertFalse(jobKeeper.onStopped(job, cause))
+      assertTrue("$cause", permission.interrupted)
+      assertNull(jobKeeper.onQueue(BUSY))
+
+      startedJob(BUSY)
+      assertFalse("$cause", checkNotNull(jobKeeper.onQueue(BUSY)).interrupted)
+    }
   }
 
   @Test
@@ -305,6 +322,25 @@ class ServiceKeeperTest {
     assertNull(jobKeeper.onQueue(BUSY))
     assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(listOf(false, true), jobs)
+  }
+
+  @Test
+  fun `opening the app asks again for a job that the system dropped`() {
+    jobKeeper.onQueue(BUSY)
+    isPending = false
+    jobKeeper.onAppOpened()
+
+    assertNull(jobKeeper.onQueue(BUSY))
+    assertEquals(listOf(true, true), jobs)
+  }
+
+  @Test
+  fun `opening the app leaves a job that the system still has`() {
+    jobKeeper.onQueue(BUSY)
+    jobKeeper.onAppOpened()
+
+    assertNull(jobKeeper.onQueue(BUSY))
+    assertEquals(listOf(true), jobs)
   }
 
   // A job that waits for its network, or for the system to start it again, outlives the app.
@@ -481,7 +517,7 @@ class ServiceKeeperTest {
     jobKeeper.onAppOpened()
     val job = startedJob(BUSY)
     jobKeeper.onNetworkGained()
-    jobKeeper.onStopped(job, lostNetwork = true)
+    jobKeeper.onStopped(job, StopCause.LOST_NETWORK)
 
     assertNull(jobKeeper.onQueue(BUSY))
     assertEquals(1, jobs.size)
@@ -492,7 +528,7 @@ class ServiceKeeperTest {
     jobKeeper.onAppOpened()
     val job = startedJob(BUSY)
     jobKeeper.onNetworkGained()
-    jobKeeper.onStopped(job, lostNetwork = false)
+    jobKeeper.onStopped(job, StopCause.OTHER)
 
     assertNull(jobKeeper.onQueue(BUSY))
   }
@@ -501,7 +537,7 @@ class ServiceKeeperTest {
   fun `with the app open a stop waits for a network newer than its job`() {
     jobKeeper.onAppOpened()
     jobKeeper.onNetworkGained()
-    jobKeeper.onStopped(startedJob(BUSY), lostNetwork = true)
+    jobKeeper.onStopped(startedJob(BUSY), StopCause.LOST_NETWORK)
 
     assertNull(jobKeeper.onQueue(BUSY))
   }

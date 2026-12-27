@@ -6,6 +6,14 @@ internal data class ServiceNeed(
   val shown: QueueStatus.Shown?
 )
 
+/** Why the system stopped a job. */
+internal enum class StopCause {
+  /** The app asked for another job in its place. */
+  REPLACED,
+  LOST_NETWORK,
+  OTHER
+}
+
 internal class QueuePermission {
   @Volatile
   var interrupted = false
@@ -29,6 +37,8 @@ internal class ServiceKeeper(
   private val cancel: () -> Unit = {},
   /** Whether the user lets the app have no job at all. Asked after a refusal. */
   private val isBarred: () -> Boolean = { false },
+  /** Whether the system still has the job that was asked for, waiting or running. */
+  private val isPending: () -> Boolean = { true },
   /** Context.startForegroundService() or JobScheduler.schedule(). False when the system refused. */
   private val start: (allowsMetered: Boolean) -> Boolean
 ) {
@@ -99,6 +109,9 @@ internal class ServiceKeeper(
   fun onAppOpened() {
     isAppOpen = true
     isRefused = false
+    // Android 14 drops a job that it cannot bind in time, and says nothing. Only a job that is
+    // gone is forgotten: replacing one that is starting would stop its transfer.
+    if (starting != null && !isPending()) starting = null
   }
 
   /** @return whether what runs has to stop: nothing keeps the process alive any more. */
@@ -151,21 +164,22 @@ internal class ServiceKeeper(
    * From onStopJob(). The system starts the job again when it sees fit: until then nothing may
    * run, unless the app comes to the front first.
    *
-   * @param lostNetwork whether that is why. The network can be back before the stop is heard of:
-   * with the app open, [onNetworkGained] then came too early to help.
+   * @param cause why. Only a replaced job leaves its transfer running, for the next one to keep.
+   * A lost network can be back before the stop is heard of: with the app open, [onNetworkGained]
+   * then came too early to help.
    * @return whether Android should reschedule this job.
    */
   @Synchronized
-  fun onStopped(stopped: Service, lostNetwork: Boolean = false): Boolean {
+  fun onStopped(stopped: Service, cause: StopCause = StopCause.OTHER): Boolean {
     // This stop was on its way before [Service.handBack], so only this answer counts.
     if (givenBack === stopped) return true
     if (service !== stopped) return false
     service = null
     isScheduled = true
-    if (starting != null && !lostNetwork) return false
+    if (starting != null && cause == StopCause.REPLACED) return false
     interruptPermission()
     if (starting != null) return false
-    isRefused = !(lostNetwork && hasNewNetwork && isAppOpen)
+    isRefused = !(cause == StopCause.LOST_NETWORK && hasNewNetwork && isAppOpen)
     return true
   }
 
