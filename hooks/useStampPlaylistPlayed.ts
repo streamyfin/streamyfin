@@ -26,7 +26,11 @@ export const useStampPlaylistPlayed = () => {
           userId: user.Id,
           updateUserItemDataDto: { LastPlayedDate: new Date().toISOString() },
         });
-        await queryClient.invalidateQueries({ queryKey: ["music-playlists"] });
+        await queryClient.invalidateQueries({
+          queryKey: ["music-playlists"],
+          // A random order would be drawn anew under the user's finger.
+          predicate: ({ queryKey }) => !queryKey.includes("Random"),
+        });
       } catch (error) {
         // The music plays on. The playlist keeps its place in the list.
         logAndCaptureError("Dating a played playlist failed", error);

@@ -171,6 +171,8 @@ export default function SuggestionsScreen() {
   const {
     data: playlists,
     isLoading: loadingPlaylists,
+    isError: isPlaylistsError,
+    error: playlistsError,
     refetch: refetchPlaylists,
   } = useRecentPlaylists();
 
@@ -282,11 +284,18 @@ export default function SuggestionsScreen() {
 
   // Only show error if we have no cached data to display
   // This allows offline access to previously cached suggestions
-  if ((isLatestError || isRecentlyPlayedError || isFrequentError) && isEmpty) {
+  if (
+    (isLatestError ||
+      isRecentlyPlayedError ||
+      isFrequentError ||
+      isPlaylistsError) &&
+    isEmpty
+  ) {
     const msg =
       (latestError as Error | undefined)?.message ||
       (recentlyPlayedError as Error | undefined)?.message ||
       (frequentError as Error | undefined)?.message ||
+      playlistsError?.message ||
       "Unknown error";
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>

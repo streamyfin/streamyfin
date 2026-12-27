@@ -5,6 +5,9 @@ import {
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { useQuery } from "@tanstack/react-query";
+import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
@@ -15,6 +18,7 @@ import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDeletePlaylist } from "@/hooks/usePlaylistMutations";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 
 interface Props {
   open: boolean;
@@ -34,8 +38,25 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  const api = useAtomValue(apiAtom);
+  const user = useAtomValue(userAtom);
   const deletePlaylist = useDeletePlaylist();
   const confirmDelete = useConfirmDelete();
+
+  // Asked of the playlist itself: a list of playlists says CanDelete to anyone.
+  // Jellyfin refuses with a 401, which would sign the user out.
+  const { data: details } = useQuery({
+    queryKey: ["music-playlist-can-delete", playlist?.Id, user?.Id],
+    queryFn: async () => {
+      const response = await getLibraryApi(api!).getItem({
+        userId: user?.Id,
+        itemId: playlist!.Id!,
+      });
+      return { canDelete: response.data.CanDelete === true };
+    },
+    enabled: Boolean(open && api && user?.Id && playlist?.Id),
+  });
+  const canDelete = details?.canDelete === true;
 
   const snapPoints = useMemo(() => ["25%"], []);
 
@@ -109,8 +130,10 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
       >
         <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
           <TouchableOpacity
+            accessibilityRole='button'
             onPress={handleDeletePlaylist}
-            className='flex-row items-center px-4 py-3.5'
+            disabled={!canDelete}
+            className={`flex-row items-center px-4 py-3.5 ${canDelete ? "" : "opacity-40"}`}
           >
             <Ionicons name='trash-outline' size={22} color='#ef4444' />
             <Text className='text-red-500 ml-4 text-base'>
@@ -118,6 +141,11 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
             </Text>
           </TouchableOpacity>
         </View>
+        {details && !canDelete && (
+          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+            {t("music.playlists.cannot_delete")}
+          </Text>
+        )}
       </BottomSheetView>
     </BottomSheetModal>
   );

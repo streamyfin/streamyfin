@@ -2,7 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
@@ -79,6 +83,7 @@ export default function PlaylistsScreen() {
     });
   }, [navigation]);
 
+  const queryClient = useQueryClient();
   const {
     data,
     isLoading,
@@ -86,7 +91,6 @@ export default function PlaylistsScreen() {
     error,
     fetchNextPage,
     hasNextPage,
-    isFetching,
     isFetchingNextPage,
     refetch,
   } = useInfiniteQuery({
@@ -120,17 +124,34 @@ export default function PlaylistsScreen() {
     placeholderData: keepPreviousData,
   });
 
-  const playlists = useMemo(() => {
-    return data?.pages.flatMap((page) => page.items) || [];
-  }, [data]);
+  // Offline, a sort that was never loaded has nothing to show. Any other sort
+  // stands in: without a list there is no button either to pick that one again.
+  const shown =
+    data ??
+    queryClient
+      .getQueriesData<NonNullable<typeof data>>({
+        queryKey: ["music-playlists", libraryId, user?.Id],
+      })
+      .find(([, other]) => other)?.[1];
+  const playlists = useMemo(
+    () => shown?.pages.flatMap((page) => page.items) || [],
+    [shown],
+  );
 
-  const handleEndReached = useCallback(() => {
-    // Nor while the pages are read again, as after a playlist was played: the
-    // next page would cancel that, and leave these in their old order.
-    if (hasNextPage && !isFetching) {
-      fetchNextPage();
-    }
-  }, [hasNextPage, isFetching, fetchNextPage]);
+  const handleEndReached = () => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    const loadNext = () => fetchNextPage({ cancelRefetch: false });
+    // While the pages are read again, as after a playlist was played, the next
+    // one would cancel that and leave these in their old order. The first call
+    // then only waits for them, and the next page is asked for after: the list
+    // says that its end was reached only once.
+    const isRefreshing =
+      queryClient.isFetching({
+        queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
+      }) > 0;
+    const loading = loadNext();
+    if (isRefreshing) loading.then(loadNext);
+  };
 
   if (!api || !user?.Id) {
     return (

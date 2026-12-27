@@ -1565,6 +1565,7 @@
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
       "playlist_options": "Playlist options",
+      "cannot_delete": "You don't have permission to delete this playlist.",
       "show_as_list": "Show as list",
       "show_as_covers": "Show as covers",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",

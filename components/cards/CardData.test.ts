@@ -358,3 +358,40 @@ describe("a square cover in a poster row", () => {
     ).toEqual([0, 128, 288, 448]);
   });
 });
+
+// A home videos library holds photos too, and its row is 16:9.
+describe("a photo in a landscape row", () => {
+  const ratioOf = (photo: BaseItemDto) =>
+    buildItemCards([{ Id: "photo-1", Type: "Photo", ...photo }], {
+      api,
+      kind: "wide",
+    })[0].aspectRatio;
+
+  test.each(["Photo", "PhotoAlbum"] as const)(
+    "is a square when a %s is taller than wide",
+    (Type) => {
+      expect(ratioOf({ Type, PrimaryImageAspectRatio: 3 / 4 })).toBe(1);
+    },
+  );
+
+  test("keeps its own shape when it is wider", () => {
+    expect(ratioOf({ PrimaryImageAspectRatio: 4 / 3 })).toBeCloseTo(4 / 3);
+  });
+
+  test("gets no wider than the row's other cards", () => {
+    expect(ratioOf({ PrimaryImageAspectRatio: 3 })).toBeCloseTo(16 / 9);
+  });
+
+  // Jellyfin measures the file as stored, and turns it upright to serve it.
+  test("goes by how it is shown when a phone stored it sideways", () => {
+    expect(
+      ratioOf({ PrimaryImageAspectRatio: 4 / 3, ImageOrientation: "RightTop" }),
+    ).toBe(1);
+  });
+
+  test("a video beside it keeps the row's shape", () => {
+    expect(ratioOf({ Type: "Video", PrimaryImageAspectRatio: 1 })).toBe(
+      undefined,
+    );
+  });
+});
