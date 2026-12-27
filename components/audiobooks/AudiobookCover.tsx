@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { apiAtom } from "@/utils/atoms/api";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import { audiobookCoverUrl } from "@/utils/audiobooks/images";
@@ -72,7 +73,7 @@ export const AudiobookCover: React.FC<Props> = ({
           <Ionicons
             name='book'
             size={Math.max(16, size * 0.22)}
-            color='#a78bfa'
+            color={Colors.icon}
           />
           {size >= 90 && (
             <Text
@@ -116,7 +117,7 @@ export const AudiobookCover: React.FC<Props> = ({
 const styles = StyleSheet.create({
   cover: {
     overflow: "hidden",
-    backgroundColor: "#1f1b2e",
+    backgroundColor: "#262626",
   },
   placeholder: {
     flex: 1,
@@ -124,7 +125,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 10,
     gap: 6,
-    backgroundColor: "#1f1b2e",
+    backgroundColor: "#262626",
   },
   placeholderTitle: {
     color: "#e5e5e5",

@@ -1,8 +1,11 @@
 import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
 
 export const Colors = {
+  // Purple says something: a state (on, selected, playing, progress) or a thing
+  // to press. An icon or a label that only decorates is white or grey.
   primary: "#9334E9",
   primaryRGB: "rgb(147 51 234)",
+  // The same, for text and thin icons, which the darker one leaves hard to read.
   primaryLightRGB: "rgb(192 132 252)",
   text: "#ECEDEE",
   background: "#151718",

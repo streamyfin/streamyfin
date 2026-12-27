@@ -179,7 +179,7 @@ export const Favorites = () => {
         <View className='flex-1 items-center justify-center py-12'>
           <Image
             className={"w-10 h-10 mb-4"}
-            style={{ tintColor: Colors.primary }}
+            style={{ tintColor: Colors.icon }}
             contentFit='contain'
             source={heart}
           />

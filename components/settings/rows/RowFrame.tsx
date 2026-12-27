@@ -12,6 +12,7 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   SETTINGS_LOCK_MAX_FONT_SCALE,
   SETTINGS_ROW_STACKS_FROM_FONT_SCALE,
@@ -306,12 +307,12 @@ const styles = StyleSheet.create({
     width: DOT_SIZE,
     height: DOT_SIZE,
     borderRadius: DOT_SIZE / 2,
-    backgroundColor: "#C9A3FF",
+    backgroundColor: Colors.primaryLightRGB,
   },
   // In the row's own margin, of 16.
   rowDot: { left: -11 },
   description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
-  place: { fontSize: 12, marginTop: 2, color: "#C9A3FF" },
+  place: { fontSize: 12, marginTop: 2, color: Colors.primaryLightRGB },
   notice: {
     flexDirection: "row",
     alignItems: "center",

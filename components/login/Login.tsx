@@ -487,7 +487,7 @@ export const Login: React.FC = () => {
                   {serverName ? (
                     <>
                       {`${t("login.login_to_title")} `}
-                      <Text className='text-purple-600'>{serverName}</Text>
+                      {serverName}
                     </>
                   ) : (
                     t("login.login_title")
