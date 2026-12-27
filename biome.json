@@ -134,6 +134,7 @@
       "includes": [
         "**/*.test.ts",
         "**/*.test.tsx",
+        "**/*.perf-test.ts",
         "**/*.perf-test.tsx",
         "test-utils/**"
       ],
