@@ -106,8 +106,9 @@ describe("a source with autoplay off", () => {
       "\n\t}\n",
     );
 
+    // The pause held until the first load is asked for too, see the test above.
     expect(android).toContain(
-      '"isRequested" to (isPaused != intendedPlayState)',
+      '"isRequested" to (isPaused != playsOnAfterRecovery)',
     );
     expect(ios).toContain(
       '"isRequested": isPaused != engine.intendedPlayState',
