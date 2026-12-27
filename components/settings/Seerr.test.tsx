@@ -99,23 +99,23 @@ const FAILED = "seerr.failed_to_login";
 const COLD_START_TIMEOUT_MS = 60_000;
 
 // No cache timers: a pending one keeps Jest from exiting.
-const renderForm = () =>
-  render(
-    <JotaiProvider store={store}>
-      <QueryClientProvider
-        client={
-          new QueryClient({
-            defaultOptions: {
-              queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-              mutations: { gcTime: Number.POSITIVE_INFINITY, retry: false },
-            },
-          })
-        }
-      >
-        <SeerrSettings />
-      </QueryClientProvider>
-    </JotaiProvider>,
-  );
+let client: QueryClient;
+const formTree = () => (
+  <JotaiProvider store={store}>
+    <QueryClientProvider client={client}>
+      <SeerrSettings />
+    </QueryClientProvider>
+  </JotaiProvider>
+);
+const renderForm = () => {
+  client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      mutations: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  return render(formTree());
+};
 
 describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
   // The first render of a spec loads and transforms what the component tree
@@ -182,6 +182,28 @@ describe("SeerrSettings — the password sign-in behind Quick Connect", () => {
     expect(mockSetSeerrUser).not.toHaveBeenCalled();
     // Nor is the next account told of a sign-in it did not ask for.
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("does not hand the session over when the plugin pins another Seerr meanwhile", async () => {
+    const { promise, resolve } = Promise.withResolvers<{ id: number }>();
+    mockLogin.mockReturnValue(promise);
+    const view = await renderForm();
+    await fireEvent.changeText(
+      await screen.findByPlaceholderText(PASSWORD),
+      "secret",
+    );
+    await fireEvent.press(screen.getByText(LOGIN));
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+
+    mockStored = { seerrServerUrl: "https://moved.example.com" };
+    mockPlugin = {
+      seerrServerUrl: { locked: true, value: "https://moved.example.com" },
+    };
+    await view.rerender(formTree());
+    await act(async () => resolve({ id: 7 }));
+
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(FAILED));
+    expect(mockSetSeerrUser).not.toHaveBeenCalled();
   });
 
   // With Quick Connect on, the form says no password is needed and shows no

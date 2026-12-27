@@ -19,6 +19,7 @@ import {
 } from "@/utils/seerrQuickConnect";
 import { seerrProbe } from "@/utils/serverUrl/probes/seerr";
 import { resolveServerUrl } from "@/utils/serverUrl/resolve";
+import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { store } from "@/utils/store";
 import { Button } from "../Button";
 import { Input } from "../common/Input";
@@ -68,13 +69,15 @@ export const SeerrSettings = () => {
   // left behind. What the user typed since stays.
   const inForce = settings?.seerrServerUrl ?? "";
   const shownInForce = useRef(inForce);
+  const pinnedAt = useRef<string | undefined>(undefined);
   useEffect(() => {
+    pinnedAt.current = urlLocked ? inForce : undefined;
     const before = shownInForce.current;
     shownInForce.current = inForce;
     if (before === inForce || seerrServerUrl !== before) return;
     setSeerrServerUrl(inForce);
     setResolvedUrl(inForce || undefined);
-  }, [inForce, seerrServerUrl]);
+  }, [inForce, seerrServerUrl, urlLocked]);
   // Kept through the next attempt, unlike the mutation's own error, so the
   // password field does not vanish while that attempt runs.
   const [signInFailed, setSignInFailed] = useState(false);
@@ -134,7 +137,11 @@ export const SeerrSettings = () => {
       );
 
       const startedFor = user.Id;
-      const stillCurrent = () => store.get(userAtom)?.Id === startedFor;
+      // Nor for a Seerr the plugin has replaced since: the number it knows the
+      // user by is somebody else's on the one it pins now.
+      const stillCurrent = () =>
+        store.get(userAtom)?.Id === startedFor &&
+        (!pinnedAt.current || sameServerAddress(pinnedAt.current, finalUrl));
       const seerrTempApi = new SeerrApi(
         finalUrl,
         resolveOptions.headers?.(finalUrl),

@@ -222,6 +222,59 @@ describe("signing in to Seerr at launch", () => {
     },
   );
 
+  test("asks the Seerr the plugin moved to during the sign-in, and keeps nothing of the first", async () => {
+    const { promise, resolve } = Promise.withResolvers<{ id: number }>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    await renderAutoLogin();
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value: "https://moved.test" },
+      } as never),
+    );
+
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 12 });
+    await act(async () => resolve({ id: 7 }));
+
+    expect(store.get(mockSeerrUserAtom)).toEqual({ id: 12 });
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("asks a Seerr that took over once, even when it refuses", async () => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    await renderAutoLogin();
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value: "https://moved.test" },
+      } as never),
+    );
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    await act(async () => resolve(undefined));
+    await act(async () => {});
+
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ["the next account", undefined, 1],
+    ["its account, back since", "user", 2],
+  ])(
+    "leaves %s no extra try once a cut sign-in ends",
+    async (_who, back, tries) => {
+      const { promise, reject } = Promise.withResolvers<undefined>();
+      mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+      mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+      await renderAutoLogin();
+      await switchTo("next");
+      if (back) await switchTo(back);
+
+      await act(async () => reject(new Error("canceled")));
+      await act(async () => {});
+
+      expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(tries);
+    },
+  );
+
   test("does not try again for an account whose sign-in failed", async () => {
     mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
     await renderAutoLogin();

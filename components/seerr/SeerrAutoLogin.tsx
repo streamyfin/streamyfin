@@ -3,7 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { settingsAtom, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  settingsAtom,
+  useSettings,
+} from "@/utils/atoms/settings";
 import { getIntegrationHeaders } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -115,7 +119,14 @@ export const SeerrAutoLogin: React.FC = () => {
       withoutHeaders: heldBack !== null,
     };
     attempt.current = current;
-    const stillCurrent = () => store.get(userAtom)?.Id === userId;
+    // Nor for a Seerr the plugin has replaced since: the number it knows the
+    // user by is somebody else's on the next one.
+    const stillCurrent = () =>
+      store.get(userAtom)?.Id === userId &&
+      sameServerAddress(
+        store.get(effectiveSettingsAtom).seerrServerUrl,
+        serverUrl,
+      );
 
     (async () => {
       try {
@@ -181,7 +192,8 @@ export const SeerrAutoLogin: React.FC = () => {
         if (current.state === "running") {
           current.state = stillCurrent() ? "spent" : "cut";
         }
-        if (current.withoutHeaders) {
+        // Cut by a move of Seerr, the new one is still to be asked.
+        if (current.withoutHeaders || current.state === "cut") {
           setEndedWithoutHeaders((count) => count + 1);
         }
       }

@@ -177,6 +177,13 @@ const JellyfinContext = createContext<JellyfinContextValue | undefined>(
 const savedCredentialOrNone = (serverUrl: string, userId: string) =>
   getAccountCredential(serverUrl, userId).catch(() => null);
 
+/**
+ * Whether Seerr is still at the address a sign-in went to. The user it brings
+ * back is known by a number of that Seerr, somebody else's on another.
+ */
+const seerrIsAt = (url: string) =>
+  sameServerAddress(store.get(effectiveSettingsAtom).seerrServerUrl, url);
+
 export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
@@ -295,6 +302,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     // follows takes the place of this one: they would open two sessions.
     const stillCurrent = () =>
       store.get(userAtom)?.Id === userId &&
+      seerrIsAt(serverUrl) &&
       seerrAutoConnectAttempt.current === attemptKey;
     const seerr = new SeerrApi(
       serverUrl,
@@ -654,14 +662,13 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             ) {
               const jellyfinServerUrl = api.basePath;
               const jellyfinUserId = auth.data.User.Id;
+              const seerrUrl = recentPluginSettings.seerrServerUrl.value;
               const stillCurrent = () =>
-                store.get(userAtom)?.Id === jellyfinUserId;
+                store.get(userAtom)?.Id === jellyfinUserId &&
+                seerrIsAt(seerrUrl);
               const seerrApi = new SeerrApi(
-                recentPluginSettings.seerrServerUrl.value,
-                getIntegrationHeaders(
-                  "seerr",
-                  recentPluginSettings.seerrServerUrl.value,
-                ),
+                seerrUrl,
+                getIntegrationHeaders("seerr", seerrUrl),
                 undefined,
                 stillCurrent,
               );
