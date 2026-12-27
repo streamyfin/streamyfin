@@ -4,7 +4,7 @@ import { CanceledError } from "axios";
 import type React from "react";
 import { toast } from "sonner-native";
 import "@/augmentations";
-import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page";
+import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/seerr/page";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
 import { Permission } from "@/utils/seerr/permissions";
