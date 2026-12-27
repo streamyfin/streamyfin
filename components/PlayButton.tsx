@@ -27,6 +27,7 @@ import { useActionSheet } from "@/hooks/useActionSheet";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import { useStartPosition } from "@/hooks/useStartPosition";
 import {
   CastMediaPlayerState,
   type RemoteTarget,
@@ -40,7 +41,6 @@ import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
-import { useSettings } from "@/utils/atoms/settings";
 import { toBitrateRequest } from "@/utils/bitrate";
 import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
@@ -56,7 +56,7 @@ import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
-import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
+import { runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
 import type { SelectedOptions } from "./ItemContent";
@@ -150,9 +150,9 @@ export const PlayButton: React.FC<Props> = ({
   const startColor = useSharedValue(effectiveColors);
   const widthProgress = useSharedValue(0);
   const colorChangeProgress = useSharedValue(0);
-  const { settings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
+  const resolveStartPosition = useStartPosition();
   const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
   // Read when a failure comes back, which can be after a group was joined.
@@ -542,40 +542,10 @@ export const PlayButton: React.FC<Props> = ({
         return;
       }
 
-      // Same prompt the TV item page shows: an in-progress item asks whether
-      // to resume or restart instead of silently resuming. Users can turn the
-      // prompt off in settings, in which case playback resumes right away.
-      const progressTicks = item.UserData?.PlaybackPositionTicks ?? 0;
-      if (progressTicks > 0 && !settings.showResumeDialog) {
-        void startPlayback(progressTicks, longPress);
-        return;
-      }
-      if (progressTicks > 0) {
-        Alert.alert(
-          t("item_card.resume_playback"),
-          t("item_card.resume_playback_description"),
-          [
-            {
-              text: t("common.cancel"),
-              style: "cancel",
-            },
-            {
-              text: t("item_card.play_from_start"),
-              onPress: () => void startPlayback(0, longPress),
-            },
-            {
-              text: t("item_card.continue_from", {
-                time: formatDuration(progressTicks),
-              }),
-              onPress: () => void startPlayback(progressTicks, longPress),
-              isPreferred: true,
-            },
-          ],
-        );
-        return;
-      }
-
-      void startPlayback(0, longPress);
+      resolveStartPosition(
+        item.UserData?.PlaybackPositionTicks,
+        (positionTicks) => void startPlayback(positionTicks, longPress),
+      );
     },
     [
       item,
@@ -588,7 +558,7 @@ export const PlayButton: React.FC<Props> = ({
       dropReceiverPress,
       startPlayback,
       t,
-      settings.showResumeDialog,
+      resolveStartPosition,
       api,
       user,
       store,

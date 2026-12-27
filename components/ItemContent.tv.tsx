@@ -16,7 +16,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Alert,
   ScrollView,
   useWindowDimensions,
   View,
@@ -65,6 +64,7 @@ import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useStartPosition } from "@/hooks/useStartPosition";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSubtitleModal } from "@/hooks/useTVSubtitleModal";
@@ -96,7 +96,7 @@ import {
   buildSubtitleMenu,
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
-import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
+import { runtimeTicksToMinutes } from "@/utils/time";
 
 // One array for "no collections", so the memoized section is not handed a new
 // one on every render.
@@ -239,6 +239,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     ]);
 
     const playMedia = usePlayMedia();
+    const resolveStartPosition = useStartPosition();
     // Play hands the player the page's complete item, waiting for it when it has not arrived.
     const { handoffItem, loadCompleteItem } = useCompleteItemHandoff(
       item,
@@ -324,45 +325,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
       if (!item || !selectedOptions || isVersionPending || playWaiting.current)
         return;
 
-      const hasPlaybackProgress = (userData?.PlaybackPositionTicks ?? 0) > 0;
-
-      // With the resume dialog turned off in settings, an in-progress item
-      // resumes right away instead of asking resume-or-restart.
-      if (hasPlaybackProgress && !settings.showResumeDialog) {
-        void navigateToPlayer(
-          userData?.PlaybackPositionTicks?.toString() ?? "0",
-        );
-        return;
-      }
-
-      if (hasPlaybackProgress) {
-        Alert.alert(
-          t("item_card.resume_playback"),
-          t("item_card.resume_playback_description"),
-          [
-            {
-              text: t("common.cancel"),
-              style: "cancel",
-            },
-            {
-              text: t("item_card.play_from_start"),
-              onPress: () => void navigateToPlayer("0"),
-            },
-            {
-              text: t("item_card.continue_from", {
-                time: formatDuration(userData?.PlaybackPositionTicks),
-              }),
-              onPress: () =>
-                void navigateToPlayer(
-                  userData?.PlaybackPositionTicks?.toString() ?? "0",
-                ),
-              isPreferred: true,
-            },
-          ],
-        );
-      } else {
-        void navigateToPlayer("0");
-      }
+      resolveStartPosition(userData?.PlaybackPositionTicks, (positionTicks) => {
+        void navigateToPlayer(String(positionTicks));
+      });
     };
 
     // TV Option Modal hook for quality, audio, media source selectors
