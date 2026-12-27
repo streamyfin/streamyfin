@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from "@testing-library/react-native";
 import { createStore } from "jotai";
 import { measureRenders } from "reassure";
-import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
+import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import { GlobalModal } from "@/components/GlobalModal";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { apiAtom } from "@/providers/JellyfinProvider";

@@ -4,7 +4,6 @@ import type {
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -34,6 +33,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
@@ -216,10 +216,15 @@ const LibraryPage = () => {
   const { t } = useTranslation();
   const router = useRouter();
 
-  // The "See All" params describe how to open the screen, not a state to hold:
-  // once applied, a reset (or any later run of this effect) has to be free to
-  // move away from them, so they only win on the run that first sees them.
+  // The "See All" params describe how to open the screen. They are applied on
+  // the run that first sees them; a later run keeps what the screen shows for
+  // the fields they set, which follows a pick or a reset made since.
   const appliedUrlParamsRef = useRef<string | null>(null);
+  // In a ref: the focus effect writes these, so it must not depend on them.
+  const keptFiltersRef = useRef(heldFilters);
+  useEffect(() => {
+    keptFiltersRef.current = heldFilters;
+  }, [heldFilters]);
   // What a library with no saved sort opens on. A playlist keeps the order its
   // owner arranged, see buildLibraryItemsQuery; it is only known once the
   // library has loaded, so the focus effect reads it from a ref.
@@ -241,15 +246,12 @@ const LibraryPage = () => {
       const urlParamsAreNew = appliedUrlParamsRef.current !== urlParamsKey;
       appliedUrlParamsRef.current = urlParamsKey;
 
-      const urlSortBy = urlParamsAreNew
-        ? (searchParams.sortBy as SortByOption | undefined)
-        : undefined;
-      const urlSortOrder = urlParamsAreNew
-        ? (searchParams.sortOrder as SortOrderOption | undefined)
-        : undefined;
-      const urlFilterBy = urlParamsAreNew
-        ? (searchParams.filterBy as FilterByOption | undefined)
-        : undefined;
+      const kept = urlParamsAreNew ? null : keptFiltersRef.current;
+      const fromUrl = <T,>(param: unknown, shown: T | undefined) =>
+        (urlParamsAreNew ? param : param && shown) as T | undefined;
+      const urlSortBy = fromUrl(searchParams.sortBy, kept?.sortBy[0]);
+      const urlSortOrder = fromUrl(searchParams.sortOrder, kept?.sortOrder[0]);
+      const urlFilterBy = fromUrl(searchParams.filterBy, kept?.filterBy[0]);
 
       // Apply sortOrder: URL param > saved preference > default
       if (
@@ -467,7 +469,7 @@ const LibraryPage = () => {
   const showUpcoming = library?.CollectionType === "tvshows";
   const openUpcoming = useCallback(() => {
     router.push({
-      pathname: "/(auth)/(tabs)/(libraries)/upcoming",
+      pathname: "/upcoming",
       params: { parentId: libraryId },
     } as any);
   }, [router, libraryId]);
@@ -550,12 +552,7 @@ const LibraryPage = () => {
 
   // Identifies the result set on screen. A change of tab, filters or sort,
   // reset included, has to show its results from the top instead of staying
-  // deep in the previous set, so the list is keyed by it and starts over.
-  //
-  // Scrolling the existing list to the top does not work on iOS: the header is
-  // transparent and the system insets the list under it, React Native clamps
-  // a scroll to offset 0, which is behind the header, and a list that has just
-  // mounted has no inset yet to aim at.
+  // deep in the previous set: ResultsFlashList scrolls there when it changes.
   const filterSignature = [
     activeTab,
     ...filterKey.map((values) => values.join(",")),
@@ -571,8 +568,8 @@ const LibraryPage = () => {
     activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
   // `serial` tells one jump from the next, the same letter again included:
-  // that is the way back to the first of its titles, so every jump starts the
-  // list over the way a filter change does, through its key.
+  // that is the way back to the first of its titles, so every jump shows the
+  // list from its top the way a filter change does.
   const [jump, setJump] = useState<{
     letter: string;
     scope: string;
@@ -688,13 +685,6 @@ const LibraryPage = () => {
   const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
     pagination;
 
-  // The jump whose titles the phone list holds: the one being left, until the
-  // new ones land. A list that started over any sooner would do so on the old
-  // titles, and then keep the first of them in place as they are replaced:
-  // back from G to C it opened at the G titles.
-  const shownJump = useRef(0);
-  if (!isPlaceholderData) shownJump.current = jump?.serial ?? 0;
-
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
   // being left is dimmed until then. A tab loading for the first time is not:
@@ -722,7 +712,7 @@ const LibraryPage = () => {
   const openPlaylistAsGrid = useCallback(
     (item: BaseItemDto) => {
       router.push({
-        pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
+        pathname: "/[libraryId]",
         params: { libraryId: item.Id! },
       });
     },
@@ -781,7 +771,9 @@ const LibraryPage = () => {
       t,
     ],
   );
-  const FilterBar = useCallback(
+  // An element, never a component, which would remount the row on every
+  // render. Kept, so that the chips are not drawn again each time the page is.
+  const filterBar = useMemo(
     () => (
       <FlatList
         horizontal
@@ -950,14 +942,15 @@ const LibraryPage = () => {
       setOfficialRatings,
       languageFilterEntries,
       activeSort,
+      defaultSortBy,
       setSortBy,
       setSortOrder,
       filterBy,
       setFilter,
       generalFilters,
       sortOptions,
-      library?.CollectionType,
       playlistKeepsOrder,
+      t,
     ],
   );
 
@@ -1066,9 +1059,10 @@ const LibraryPage = () => {
     );
   }
 
-  // Keep tabs mounted while their new list loads. Without its own filters
-  // the query has not started, which is not an empty library.
-  if (isLibraryLoading || !ownFilters || (isLoading && !hasTabs))
+  // Not while a list loads: the filter bar and the tabs stay mounted above the
+  // list's own loader. Without its own filters the query has not started,
+  // which is not an empty library.
+  if (isLibraryLoading || !ownFilters)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -1077,8 +1071,11 @@ const LibraryPage = () => {
 
   return (
     <>
-      <FlashList
-        key={`${orientation}|${filterSignature}|${shownJump.current}`}
+      <ResultsFlashList
+        // A jump keeps the titles being left up until the new ones land.
+        resultKey={
+          isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
+        }
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={
           <View className='flex flex-col items-center justify-center h-full'>
@@ -1117,7 +1114,7 @@ const LibraryPage = () => {
               />
             )}
             {hasFilterBar ? (
-              <FilterBar />
+              filterBar
             ) : (
               <View style={{ height: LIST_HEADER_GAP }} />
             )}

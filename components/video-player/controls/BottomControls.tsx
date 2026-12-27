@@ -248,6 +248,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
           <TimeDisplay
             currentTime={currentTime}
             remainingTime={remainingTime}
+            enabled={showControls}
           />
         </View>
       </View>

@@ -382,7 +382,6 @@ export default function WatchlistDetailScreen() {
   return (
     <>
       <FlashList
-        key={orientation}
         data={grid.data}
         numColumns={nrOfCols}
         contentInsetAdjustmentBehavior='automatic'
