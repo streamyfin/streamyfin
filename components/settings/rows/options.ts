@@ -123,11 +123,13 @@ type Named = {
   readonly ThreeLetterISOLanguageName?: unknown;
   readonly DisplayName?: unknown;
   readonly key?: unknown;
+  readonly Id?: unknown;
+  readonly Name?: unknown;
 };
 
 /**
  * What a choice that is an object is known by, as the old screens matched it:
- * a culture by its language code, a quality by its key. The profile seed and
+ * a culture by its language code, a quality by its key, a library by its id. The profile seed and
  * the plugin send them with other fields than the server's list.
  */
 const identityOf = (value: object): string => {
@@ -136,6 +138,7 @@ const identityOf = (value: object): string => {
     return `language:${named.ThreeLetterISOLanguageName}`;
   }
   if (typeof named.key === "string") return `key:${named.key}`;
+  if (typeof named.Id === "string") return `id:${named.Id}`;
   return JSON.stringify(value);
 };
 
@@ -164,6 +167,7 @@ const ownNameOf = (value: object): string | undefined => {
     named.DisplayName,
     named.key,
     named.ThreeLetterISOLanguageName,
+    named.Name,
   ]) {
     if (typeof name === "string" && name !== "") return name;
   }
