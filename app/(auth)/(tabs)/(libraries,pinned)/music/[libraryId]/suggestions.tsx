@@ -168,10 +168,12 @@ export default function SuggestionsScreen() {
     enabled: isReady,
   });
 
-  // Not an error to stop at: the rest of the page stands without them.
+  // Not an error to stop at while there is anything else on the page.
   const {
     data: playlists,
     isLoading: loadingPlaylists,
+    isError: isPlaylistsError,
+    error: playlistsError,
     refetch: refetchPlaylists,
   } = useRecentPlaylists();
 
@@ -271,6 +273,12 @@ export default function SuggestionsScreen() {
   }
 
   const isEmpty = sections.length === 0 && shortcuts.length === 0;
+  // The playlists are the user's, not the library's: they can fill the page
+  // while nothing of the library itself could be loaded.
+  const isPartMissing =
+    (isLatestError && !latestAlbums) ||
+    (isRecentlyPlayedError && !recentlyPlayed) ||
+    (isFrequentError && !frequentlyPlayed);
 
   // Only show loading if we have no cached data to display
   if (isLoading && isEmpty) {
@@ -283,11 +291,18 @@ export default function SuggestionsScreen() {
 
   // Only show error if we have no cached data to display
   // This allows offline access to previously cached suggestions
-  if ((isLatestError || isRecentlyPlayedError || isFrequentError) && isEmpty) {
+  if (
+    (isLatestError ||
+      isRecentlyPlayedError ||
+      isFrequentError ||
+      isPlaylistsError) &&
+    isEmpty
+  ) {
     const msg =
       (latestError as Error | undefined)?.message ||
       (recentlyPlayedError as Error | undefined)?.message ||
       (frequentError as Error | undefined)?.message ||
+      playlistsError?.message ||
       "Unknown error";
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
@@ -316,6 +331,13 @@ export default function SuggestionsScreen() {
         ListHeaderComponent={
           shortcuts.length > 0 ? (
             <MusicShortcutGrid shortcuts={shortcuts} />
+          ) : null
+        }
+        ListFooterComponent={
+          isPartMissing ? (
+            <Text className='text-neutral-400 text-sm px-4'>
+              {t("music.part_not_loaded")}
+            </Text>
           ) : null
         }
         contentContainerStyle={{
