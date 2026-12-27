@@ -72,6 +72,7 @@ import {
   nativePlayerSeekTo,
   nativePlayerSetAudioTrack,
   nativePlayerSetSpeed,
+  nativePlayerSetSubtitleAssOverride,
   nativePlayerSetSubtitleTrack,
   nativePlayerShowNotice,
   nativePlayerToggleMute,
@@ -226,6 +227,7 @@ import {
   SUBTITLES_OFF,
 } from "@/utils/subtitles/subtitleIndex";
 import { mapSearchResults } from "@/utils/subtitles/subtitleSearchResults";
+import { subtitleAssOverride } from "@/utils/subtitles/subtitleStyle";
 import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import {
   syncPlayQueuePosterUrl,
@@ -435,6 +437,17 @@ const nativePlayerSubtitleFacade: SubtitleSelectablePlayer = {
   getSubtitleTracks: nativePlayerGetSubtitleTracks,
   setSubtitleTrack: nativePlayerSetSubtitleTrack,
   disableSubtitles: nativePlayerDisableSubtitles,
+};
+
+/** Which styles of its own a subtitle keeps depends on the one that is shown. */
+const applySubtitleOverride = async (
+  settings: Settings | null | undefined,
+  subtitle?: Parameters<typeof subtitleAssOverride>[1],
+) => {
+  if (!settings) return;
+  await nativePlayerSetSubtitleAssOverride(
+    subtitleAssOverride(settings, subtitle),
+  ).catch(() => {});
 };
 
 /**
@@ -1272,16 +1285,27 @@ const NativePlayerProviderInner: React.FC<{
       const subtitleStreams = session.stream.mediaSource.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
       );
-      return applyMpvSubtitleSelection(nativePlayerSubtitleFacade, {
-        subtitleStreams,
-        jellyfinSubtitleIndex: jellyfinIndex,
-        getExpectedExternalUrl: (s) =>
-          getExternalSubtitleUrl(s, {
-            offline: session.offline,
-            basePath: apiRef.current?.basePath,
-          }),
-        isTranscoding: Boolean(session.stream.mediaSource.TranscodingUrl),
-      });
+      const result = await applyMpvSubtitleSelection(
+        nativePlayerSubtitleFacade,
+        {
+          subtitleStreams,
+          jellyfinSubtitleIndex: jellyfinIndex,
+          getExpectedExternalUrl: (s) =>
+            getExternalSubtitleUrl(s, {
+              offline: session.offline,
+              basePath: apiRef.current?.basePath,
+            }),
+          isTranscoding: Boolean(session.stream.mediaSource.TranscodingUrl),
+        },
+      );
+      // A stream loaded meanwhile brought its own.
+      if (result.kind === "select" && sessionRef.current === session) {
+        await applySubtitleOverride(
+          settingsRef.current,
+          subtitleStreams?.find((s) => s.Index === jellyfinIndex),
+        );
+      }
+      return result;
     },
     [],
   );
@@ -2191,6 +2215,7 @@ const NativePlayerProviderInner: React.FC<{
       if (track) {
         session.localSubtitleMisses = 0;
         await nativePlayerSetSubtitleTrack(track.id);
+        await applySubtitleOverride(settingsRef.current);
       } else if (sessionRef.current === session && session.localSubtitle) {
         // Tolerate one miss — after a swap, the embedded tracks' onTracksReady
         // can fire before the re-added sidecar lands. Two consecutive misses
@@ -2749,6 +2774,7 @@ const NativePlayerProviderInner: React.FC<{
           target.localSubtitleMisses = 0;
           target.currentSubtitleIndex = -1;
           await nativePlayerSetSubtitleTrack(added.id);
+          await applySubtitleOverride(settingsRef.current);
           pushTrackMenus(target);
           void updateNativePlayerSubtitleSearch({
             status: "applied",

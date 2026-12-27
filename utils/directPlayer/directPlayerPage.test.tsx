@@ -2756,25 +2756,30 @@ describe("direct player subtitles", () => {
   };
 
   // A transcoded download of an MP4 has its subtitles as files next to it.
-  test("shows an MP4's own subtitles without the size each line carries", async () => {
-    await openWithTracks();
-    await waitFor(() =>
-      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("no"),
-    );
-    await screen.unmount();
-
+  test("leaves out the size each line carries only for an MP4's own subtitle", async () => {
     const { mediaSource } = mockDownloads["item-1"] as {
       mediaSource: { MediaStreams: Record<string, unknown>[] };
     };
     mediaSource.MediaStreams = mediaSource.MediaStreams.map((stream) =>
-      stream.Type === "Subtitle"
+      stream.Index === 2
         ? { ...stream, Codec: "mov_text", DeliveryMethod: "External" }
         : stream,
     );
     await openWithTracks();
     await waitFor(() =>
-      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("strip"),
+      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("no"),
     );
+
+    for (const [picked, mode] of [
+      ["2", "strip"],
+      ["3", "no"],
+    ]) {
+      mockParams.subtitleIndex = picked;
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() =>
+        expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith(mode),
+      );
+    }
   });
 
   // French is the second embedded subtitle of the file, so MPV's track 2.

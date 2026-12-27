@@ -64,26 +64,28 @@ describe("buildSubtitleStyle", () => {
     ).toBe("no");
   });
 
-  describe("with the subtitles of an MP4 as files", () => {
-    const sidecar = (Codec: string, DeliveryMethod = "External") =>
-      ({ Type: "Subtitle", Codec, DeliveryMethod }) as MediaStream;
-    const modeFor = (MediaStreams: MediaStream[], settings = baseSettings) =>
-      buildSubtitleStyle(settings, { mediaSource: { MediaStreams } })
-        .assOverride;
+  describe("with an MP4's own subtitle as a file", () => {
+    const modeFor = (
+      Codec: string,
+      DeliveryMethod: MediaStream["DeliveryMethod"] = "External",
+      settings = baseSettings,
+    ) =>
+      buildSubtitleStyle(settings, {
+        subtitle: { Type: "Subtitle", Codec, DeliveryMethod },
+      }).assOverride;
 
-    // Theirs is in lines of the video: 41 of 1080 came out as 41 of 288.
+    // Its size is in lines of the video: 41 of 1080 came out as 41 of 288.
     it("leaves the size out that each line carries", () => {
-      expect(modeFor([sidecar("mov_text")])).toBe("strip");
-      expect(modeFor([sidecar("mov_text"), sidecar("subrip")])).toBe("strip");
+      expect(modeFor("mov_text")).toBe("strip");
       expect(
-        modeFor([sidecar("mov_text")], { ...baseSettings, subtitleSize: 1.2 }),
+        modeFor("mov_text", "External", { ...baseSettings, subtitleSize: 1.2 }),
       ).toBe("strip");
     });
 
     it("keeps the styles of every other subtitle", () => {
-      expect(modeFor([sidecar("subrip")])).toBe("no");
-      expect(modeFor([sidecar("mov_text", "Embed")])).toBe("no");
-      expect(modeFor([sidecar("mov_text"), sidecar("ass")])).toBe("no");
+      expect(modeFor("subrip")).toBe("no");
+      expect(modeFor("ass")).toBe("no");
+      expect(modeFor("mov_text", "Embed")).toBe("no");
     });
   });
 });

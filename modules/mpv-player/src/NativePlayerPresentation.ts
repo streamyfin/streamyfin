@@ -194,6 +194,12 @@ export const nativePlayerSetSubtitleTrack = (mpvId: number): Promise<void> =>
 export const nativePlayerDisableSubtitles = (): Promise<void> =>
   NativePlayerNativeModule?.disableSubtitles() ?? Promise.resolve();
 
+/** What mpv does with the styles inside the subtitle; nothing on ExoPlayer. */
+export const nativePlayerSetSubtitleAssOverride = (
+  mode: "no" | "force" | "strip",
+): Promise<void> =>
+  NativePlayerNativeModule?.setSubtitleAssOverride(mode) ?? Promise.resolve();
+
 export const nativePlayerGetAudioTracks = (): Promise<AudioTrack[]> =>
   NativePlayerNativeModule?.getAudioTracks() ?? Promise.resolve([]);
 

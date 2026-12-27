@@ -698,7 +698,7 @@ describe("external sidecar subtitles", () => {
     SERVER,
   )}`;
 
-  const buildWithSidecar = async (stream = sidecar()) => {
+  const buildWithSidecar = async (stream = sidecar(), subtitleIndex = -1) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/item-1/stream?static=true`,
       sessionId: "session-1",
@@ -715,7 +715,7 @@ describe("external sidecar subtitles", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
       } as Settings,
-      req: { itemId: "item-1", offline: false },
+      req: { itemId: "item-1", offline: false, subtitleIndex },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
@@ -737,13 +737,14 @@ describe("external sidecar subtitles", () => {
     getActivePlayerType.mockReturnValue("mpv");
   });
 
-  test("shows an MP4's own subtitles without the size each line carries", async () => {
+  test("starts an MP4's own subtitle without the size each line carries", async () => {
     getActivePlayerType.mockReturnValue("mpv");
-    const modeFor = async (Codec: string) =>
-      (await buildWithSidecar({ ...sidecar(), Codec }))?.config.subtitleStyle
-        ?.assOverride;
+    const modeFor = async (Codec: string, picked = 5) =>
+      (await buildWithSidecar({ ...sidecar(), Codec }, picked))?.config
+        .subtitleStyle?.assOverride;
 
     expect(await modeFor("mov_text")).toBe("strip");
+    expect(await modeFor("mov_text", -1)).toBe("no");
     expect(await modeFor("subrip")).toBe("no");
   });
 
