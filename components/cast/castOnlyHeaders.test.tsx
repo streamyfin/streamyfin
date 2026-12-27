@@ -53,6 +53,9 @@ jest.mock("@/hooks/useDefaultPlaySettings", () => ({
 jest.mock("@/hooks/useImageColorsReturn", () => ({
   useImageColorsReturn: () => ({}),
 }));
+jest.mock("@/hooks/useMiniPlayerTint", () => ({
+  useArtworkColor: () => undefined,
+}));
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({}),
 }));
