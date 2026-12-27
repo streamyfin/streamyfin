@@ -2756,6 +2756,68 @@ describe("a book asked for while something else happens", () => {
     },
   );
 
+  it.each(["addToQueue", "playNext", "resumeBook"] as const)(
+    "music asked for while a book is read (%s): the music plays on, the books behind it go",
+    async (asked) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      void context.content[asked](listed("slow"));
+      context.content.addToQueue(listed("behind"));
+      context.session.claimPlay();
+      await context.session.playEntries("music", [{ Id: "song" }], {
+        index: 0,
+      });
+      await answer("slow");
+
+      expect(context.starts().map((start) => start.current.item.Id)).toEqual([
+        "song",
+      ]);
+      expect(context.content.getState()).toMatchObject({
+        book: null,
+        queue: [],
+      });
+    },
+  );
+
+  // A Play on an album claims its turn, then asks the server for the songs.
+  it("a Play on an album still read by the server is not dropped by a book asked for before", async () => {
+    const { withDetail, answer } = slowDetail();
+    const context = started(setup(undefined, undefined, withDetail));
+    context.content.addToQueue(listed("slow"));
+    const isLatestPlay = context.session.claimPlay();
+    await answer("slow");
+
+    expect(isLatestPlay()).toBe(true);
+    expect(context.starts()).toEqual([]);
+  });
+
+  it.each([
+    ["fails", "error"],
+    ["is marked finished", "finished"],
+  ] as const)(
+    "the book playing %s while another is read: the other one still loads",
+    async (_name, how) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      await context.content.resumeBook(bookWith(), { position: 100 });
+      await flush();
+      playing(context, "k0", 100);
+      void context.content.resumeBook(listed("slow"));
+      if (how === "error") {
+        context.output.emit({
+          type: "error",
+          key: "k0",
+          slot: "current",
+          message: "gone",
+        });
+      } else await context.content.markFinishedHere(bookWith());
+      await flush();
+      await answer("slow");
+
+      expect(context.starts().at(-1)?.current.item.Id).toBe("slow");
+    },
+  );
+
   it("another account signed in meanwhile: the book does not load", async () => {
     let owner = ACCOUNT;
     const { withDetail, answer } = slowDetail();

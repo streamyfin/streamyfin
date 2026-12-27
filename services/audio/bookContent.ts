@@ -157,6 +157,8 @@ export const createBookContent = ({
   let intent = 0;
   // Bumped by every book asked for or let go: an older one still being read does not load over it.
   let opening = 0;
+  // Whether that book is still the latest thing asked for: a Play on music since then, or a stop of it, comes first.
+  let isLatestPlay = () => true;
   let pauses = 0;
 
   // With the admin's locks and the defaults, as the in-app controls read them.
@@ -221,6 +223,14 @@ export const createBookContent = ({
     const partId = book.parts[partIndex]?.Id ?? null;
     if (isOffline()) return partId;
     return pending && pending === partId ? pending : null;
+  };
+
+  /** The session's stop for the book it plays: one still being read keeps its turn. */
+  const stopSession = () => {
+    const keepsTurn = isLatestPlay();
+    const stopping = session.stop();
+    if (keepsTurn) isLatestPlay = session.claimPlay();
+    return stopping;
   };
 
   const persist = (
@@ -603,6 +613,7 @@ export const createBookContent = ({
     const request = ++opening;
     const owner = account();
     loadingBookId = listed.id;
+    isLatestPlay = session.claimPlay();
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
         ? await detailed(listed)
@@ -611,6 +622,11 @@ export const createBookContent = ({
     if (request !== opening) return;
     loadingBookId = null;
     if (owner !== account()) return;
+    if (!isLatestPlay()) {
+      // The books queued behind it go with it, as when music takes over a book loaded.
+      if (!state.book) setState({ queue: [] });
+      return;
+    }
     // A Pause while the detail was read: the book loads, and stays paused.
     const playing = asked === intent;
     // Marked finished meanwhile: it does not load, it stays finished.
@@ -761,7 +777,7 @@ export const createBookContent = ({
       intent++;
       ended = true;
       setState({ isFinished: true, sleepTimer: SLEEP_TIMER_OFF });
-      if (isBook()) await session.stop();
+      if (isBook()) await stopSession();
     }
     setLocalProgress(owner, {
       bookId: book.id,
@@ -798,7 +814,7 @@ export const createBookContent = ({
         });
       }
       lastPlace = null;
-      if (isBook()) await session.stop();
+      if (isBook()) await stopSession();
     }
     tellProgress();
   };
@@ -882,7 +898,7 @@ export const createBookContent = ({
             break;
           }
           setState({ error: event.message });
-          void session.stop();
+          void stopSession();
           break;
       }
     });
