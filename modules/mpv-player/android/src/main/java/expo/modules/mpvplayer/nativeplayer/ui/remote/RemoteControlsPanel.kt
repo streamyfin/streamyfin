@@ -68,6 +68,7 @@ import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 private val KeyShape = RoundedCornerShape(10.dp)
 private val KeyFill = Color.White.copy(alpha = PlayerConstants.LIST_FILL_ALPHA)
 private val Secondary = Color.White.copy(alpha = PlayerConstants.LIST_SECONDARY_ALPHA)
+private val PadGap = 12.dp
 private val Target = PlayerConstants.REMOTE_BUTTON_SMALL_DP.dp
 
 /**
@@ -107,7 +108,7 @@ internal fun RemoteControlsPanel(
                 .padding(horizontal = PlayerConstants.LIST_SIDE_MARGIN_DP.dp)
                 .padding(bottom = PlayerConstants.LIST_HEADER_BOTTOM_DP.dp)
                 .inert(!enabled),
-            verticalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_HEADER_GAP_DP.dp * 2),
+            verticalArrangement = Arrangement.spacedBy(PadGap),
         ) {
             Text(
                 text("remotePad", "Navigate and type"),
@@ -143,22 +144,21 @@ private fun Pad(engine: PlayOnEngine, enabled: Boolean, text: (String, String) -
             Icon(icon, contentDescription = text(name, fallback), tint = Color.White)
         }
     }
-    val gap = 12.dp
     // A direction is a place on that screen: left stays on the left in every language.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(
             Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(PadGap),
         ) {
             Key(Icons.Default.KeyboardArrowUp, "remoteUp", "Up", "MoveUp")
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PadGap)) {
                 Key(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "remoteLeft", "Left", "MoveLeft")
                 Key(Icons.Default.Circle, "remoteSelect", "Select", "Select")
                 Key(Icons.AutoMirrored.Filled.KeyboardArrowRight, "remoteRight", "Right", "MoveRight")
             }
             Key(Icons.Default.KeyboardArrowDown, "remoteDown", "Down", "MoveDown")
-            Row(Modifier.padding(top = gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.padding(top = PadGap), horizontalArrangement = Arrangement.spacedBy(PadGap)) {
                 Key(Icons.AutoMirrored.Filled.ArrowBack, "remoteBack", "Back", "Back")
                 Key(Icons.Default.Home, "remoteHome", "Home", "GoHome")
                 Key(Icons.Default.Menu, "remoteMenu", "Menu", "ToggleContextMenu")

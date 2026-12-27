@@ -286,7 +286,8 @@ fun SubtitleMenu(
                 )
             }
 
-            HorizontalDivider()
+            // Nothing follows on a remote screen without the search: no line to close the list with.
+            if (viewModel.capabilities.decoderSettings) HorizontalDivider()
 
             if (!viewModel.subtitleScaleLocked && viewModel.capabilities.decoderSettings) {
                 Text(
