@@ -49,10 +49,10 @@ import kotlinx.coroutines.delay
 
 /**
  * The panel where the local touch player draws it: centered, clear of the bars. The remote screen draws its compact
- * card over the artwork instead (RemotePlayerScreen).
+ * card over the artwork instead (RemotePlayerScreen), and here when the artwork is too small (TechnicalInfoPlace).
  */
 @Composable
-fun TechnicalInfoLayer(viewModel: PlayerViewModel) {
+fun TechnicalInfoLayer(viewModel: PlayerViewModel, compact: Boolean = false, reportsShown: Boolean = true) {
     if (!viewModel.showTechnicalInfo || !viewModel.capabilities.technicalInfo) return
     Box(
         modifier = Modifier
@@ -68,6 +68,8 @@ fun TechnicalInfoLayer(viewModel: PlayerViewModel) {
             viewModel = viewModel,
             onDismiss = { viewModel.showTechnicalInfo = false },
             modifier = Modifier.pointerInput(Unit) {},
+            compact = compact,
+            reportsShown = reportsShown,
         )
     }
 }
@@ -133,6 +135,7 @@ fun TechnicalInfoOverlay(
                     viewModel.technicalLines.forEach { (label, value) -> TechInfoRow(label, value, compact) }
                 }
             } else {
+                viewModel.autoQuality?.let { TechInfoRow(viewModel.strings.get("quality", "Quality"), it) }
                 TechInfoRow("Video Codec", techInfo["videoCodec"]?.toString() ?: "N/A")
                 val w = techInfo["videoWidth"]
                 val h = techInfo["videoHeight"]
@@ -175,7 +178,7 @@ private fun TechInfoRow(label: String, value: String, compact: Boolean = false) 
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = if (compact) 1.dp else 3.dp),
-        // Short, the value stands against the right edge; compact and long, it wraps kept apart from its label.
+        // The value stands against the right edge; long, it wraps there, kept apart from its label.
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         // Compact, the line height follows the text: the theme's is 24 sp whatever the size.
@@ -195,8 +198,9 @@ private fun TechInfoRow(label: String, value: String, compact: Boolean = false) 
             lineHeight = lineHeight,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
-            textAlign = if (weights != null) TextAlign.End else null,
-            modifier = weights?.let { Modifier.weight(it.second).padding(start = 8.dp) } ?: Modifier,
+            textAlign = TextAlign.End,
+            // The gap shows only on a value long enough to wrap: Auto's line, in some languages.
+            modifier = (weights?.let { Modifier.weight(it.second) } ?: Modifier).padding(start = 8.dp),
         )
     }
 }

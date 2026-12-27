@@ -52,7 +52,7 @@ Expo module exclusions to `expoAutolinking.exclude` in Android's `settings.gradl
 and `use_expo_modules!(:exclude => ...)` in the Apple Podfile. Expo's resolver does
 not read React Native dependency exclusions, including for `react-native-image-colors`
 (which is an Expo module). `react-native.config.js` excludes only the React Native
-modules, pager view and track player.
+module pager view.
 
 Use the matching clean prebuild when switching variants (`bun run prebuild` or
 `bun run prebuild:tv`). The plugin's regression test runs the installed Expo resolver

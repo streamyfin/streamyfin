@@ -10,9 +10,6 @@ module.exports = {
         "react-native-pager-view": {
           platforms: { ios: null, android: null },
         },
-        "react-native-track-player": {
-          platforms: { ios: null, android: null },
-        },
       }
     : {},
   project: {

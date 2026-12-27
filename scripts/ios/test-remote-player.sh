@@ -21,6 +21,13 @@ swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
 "$test_dir/fake-remote-engine"
 
 swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
+  modules/mpv-player/ios/NativePlayer/ChromeCapabilities.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/RelayEngine.swift \
+  tests/native/RelayEngineTests.swift \
+  -o "$test_dir/relay-engine"
+"$test_dir/relay-engine"
+
+swiftc -module-cache-path "$test_dir/modules" "${shared[@]}" \
   modules/mpv-player/ios/NativePlayer/Remote/FakeRemoteEngine.swift \
   modules/mpv-player/ios/Cast/RemoteTarget.swift \
   modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
@@ -38,6 +45,30 @@ swiftc -module-cache-path "$test_dir/modules" \
   tests/native/RemoteScreenModelTests.swift \
   -o "$test_dir/remote-screen-model"
 "$test_dir/remote-screen-model"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/PlayerEngineProtocols.swift \
+  modules/mpv-player/ios/Cast/ReceiverProtocol.swift \
+  modules/mpv-player/ios/Cast/RemotePlaybackSnapshot.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/RemoteScreenModel.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/AudioScreenContent.swift \
+  tests/native/AudioScreenContentTests.swift \
+  -o "$test_dir/audio-screen-content"
+"$test_dir/audio-screen-content"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/LoadingDelay.swift \
+  tests/native/LoadingDelayTests.swift \
+  -o "$test_dir/loading-delay"
+"$test_dir/loading-delay"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Audio/PlayerListPanelModel.swift \
+  tests/native/PlayerListPanelModelTests.swift \
+  -o "$test_dir/player-list-panel-model"
+"$test_dir/player-list-panel-model"
 
 swiftc -module-cache-path "$test_dir/modules" \
   modules/mpv-player/ios/NativePlayer/NativeEngineKind.swift \
@@ -88,3 +119,10 @@ swiftc -module-cache-path "$test_dir/modules" \
   tests/native/RemoteNavigationTests.swift \
   -o "$test_dir/remote-navigation"
 "$test_dir/remote-navigation"
+
+swiftc -module-cache-path "$test_dir/modules" \
+  modules/mpv-player/ios/NativePlayer/PlayerConstants.swift \
+  modules/mpv-player/ios/NativePlayer/Remote/PlayerPanelFrame.swift \
+  tests/native/PlayerPanelFrameTests.swift \
+  -o "$test_dir/player-panel-frame"
+"$test_dir/player-panel-frame"

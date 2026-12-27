@@ -56,4 +56,51 @@ describe("extractImageColor", () => {
       cache: false,
     });
   });
+
+  // Palettes the iOS library read, at the sizes the app asks, from the test library's covers: background, primary,
+  // secondary, detail.
+  describe("vivid, on iOS", () => {
+    test.each([
+      [
+        "a violet cover, at the bar's size",
+        ["#9B4EDC", "#EBB2FB", "#E3FDD7", "#CCB6AD"],
+        "#9B4EDC",
+      ],
+      [
+        "the same at the screen's size",
+        ["#9A4DDB", "#EBCEFF", "#D7D7B6", "#FFFFFF"],
+        "#9A4DDB",
+      ],
+      [
+        "a cover whose background is dark",
+        ["#302B28", "#F7B044", "#E46B34", "#968250"],
+        "#E46B34",
+      ],
+      // Its text colors are greys the library tinted: they are not in the picture.
+      [
+        "a grey cover, at the bar's size,",
+        ["#666561", "#F9F9D3", "#C8AFAA", "#FFFFFF"],
+        "#666561",
+      ],
+      [
+        "the grey cover at the screen's size",
+        ["#656460", "#C8BEAA", "#D2D2F8", "#FFFFFF"],
+        "#656460",
+      ],
+    ])("%s gives its most vivid color", async (_, palette, expected) => {
+      const [background, primary, secondary, detail] = palette;
+      getColors.mockResolvedValue({
+        platform: "ios",
+        background,
+        primary,
+        secondary,
+        detail,
+        quality: "low",
+      });
+
+      await expect(
+        extractImageColor(POSTER, {}, { vivid: true }),
+      ).resolves.toBe(expected);
+    });
+  });
 });
