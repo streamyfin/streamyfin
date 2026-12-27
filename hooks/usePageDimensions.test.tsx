@@ -59,6 +59,8 @@ const WINDOW_READERS = [
   "components/seerr/RequestModal.tsx",
   // Compares the window with the tab it measures.
   "components/music/MiniPlayerTabContent.tsx",
+  // A sheet's height.
+  "components/music/PlaylistSortSheet.tsx",
   // Draws the subtitles at the player's size, which is the whole screen.
   "components/settings/SubtitlePreview.tsx",
   // Reads the text size alone.
