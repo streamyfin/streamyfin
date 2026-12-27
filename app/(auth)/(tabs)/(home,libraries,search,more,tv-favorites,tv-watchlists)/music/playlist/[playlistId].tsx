@@ -180,15 +180,13 @@ export default function PlaylistDetailScreen() {
 
   const handlePlayAll = useCallback(() => {
     if (tracks && tracks.length > 0) {
-      playQueue(tracks, 0);
-      stampPlayed(playlistId);
+      if (playQueue(tracks, 0)) stampPlayed(playlistId);
     }
   }, [playQueue, tracks, stampPlayed, playlistId]);
 
   const handlePlayTrack = useCallback(
     (track: BaseItemDto) => {
-      playTrack(track, tracks);
-      stampPlayed(playlistId);
+      if (playTrack(track, tracks)) stampPlayed(playlistId);
     },
     [playTrack, tracks, stampPlayed, playlistId],
   );
@@ -196,8 +194,7 @@ export default function PlaylistDetailScreen() {
   const handleShuffle = useCallback(() => {
     if (tracks && tracks.length > 0) {
       const shuffled = [...tracks].sort(() => Math.random() - 0.5);
-      playQueue(shuffled, 0);
-      stampPlayed(playlistId);
+      if (playQueue(shuffled, 0)) stampPlayed(playlistId);
     }
   }, [playQueue, tracks, stampPlayed, playlistId]);
 
