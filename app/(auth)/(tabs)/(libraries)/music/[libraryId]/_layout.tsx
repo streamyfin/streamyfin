@@ -1,10 +1,8 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
+import { ChipTabBar } from "@/components/common/ChipTabBar";
 import { MusicLibraryIdContext } from "@/components/music/MusicLibraryContext";
-
-const TAB_LABEL_FONT_SIZE = 13;
-const TAB_ITEM_HORIZONTAL_PADDING = 12;
 
 // Opens on Suggestions. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name, Albums.
@@ -26,25 +24,11 @@ const Layout = () => {
       <MusicLibraryIdContext value={libraryId}>
         <TopTabs
           keyboardDismissMode='none'
+          tabBar={(props) => <ChipTabBar {...props} />}
           screenOptions={{
-            tabBarBounces: true,
-            tabBarActiveTintColor: "#FFFFFF",
-            tabBarInactiveTintColor: "#9CA3AF",
-            tabBarLabelStyle: {
-              fontSize: TAB_LABEL_FONT_SIZE,
-              fontWeight: "600",
-              flexWrap: "nowrap",
-            },
-            tabBarItemStyle: {
-              width: "auto",
-              paddingHorizontal: TAB_ITEM_HORIZONTAL_PADDING,
-            },
-            tabBarStyle: { backgroundColor: "black" },
             animationEnabled: true,
             lazy: true,
             swipeEnabled: true,
-            tabBarIndicatorStyle: { backgroundColor: "#9334E9" },
-            tabBarScrollEnabled: true,
           }}
         >
           <TopTabs.Screen
