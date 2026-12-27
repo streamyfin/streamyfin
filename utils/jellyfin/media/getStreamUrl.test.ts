@@ -105,6 +105,67 @@ describe("getStreamUrl", () => {
     });
   });
 
+  // The server labels an MP4's text track with a file in its own format, and
+  // answers 400 to it.
+  describe("a transcode's MOV_TEXT subtitles", () => {
+    const transcoded = {
+      Id: "media-1",
+      TranscodingUrl: "/videos/item-1/master.m3u8?ApiKey=SECRET_TOKEN",
+      MediaStreams: [
+        { Type: "Video", Index: 0, Codec: "hevc" },
+        ...["mov_text", "subrip", "ass"].map((Codec, i) => ({
+          Type: "Subtitle",
+          Index: i + 1,
+          Codec,
+          DeliveryMethod: "External",
+          DeliveryUrl: `/Videos/item-1/media-1/Subtitles/${i + 1}/0/Stream.${Codec}?ApiKey=SECRET_TOKEN`,
+        })),
+      ],
+    };
+    const negotiate = {
+      play: (api: ReturnType<typeof makeApi>) =>
+        getStreamUrl({
+          api,
+          item: { Id: "item-1", Type: "Movie" },
+          userId: "user-1",
+          startTimeTicks: 0,
+          deviceProfile: {
+            SubtitleProfiles: getSubtitleProfiles({ target: "mpv" }),
+          },
+          player: "mpv",
+        }),
+      download: (api: ReturnType<typeof makeApi>) =>
+        getDownloadStreamUrl({
+          api,
+          item: { Id: "item-1", Type: "Movie" },
+          userId: "user-1",
+        }),
+    };
+
+    test.each(["play", "download"] as const)(
+      "are asked for as SubRip to %s, the others as they are",
+      async (use) => {
+        const api = makeApi();
+        api.mock
+          .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+          .reply(200, { MediaSources: [transcoded] });
+
+        const result = await negotiate[use](api);
+
+        const file = (index: number, format: string) =>
+          `/Videos/item-1/media-1/Subtitles/${index}/0/Stream.${format}?ApiKey=SECRET_TOKEN`;
+        expect(
+          result!.mediaSource!.MediaStreams!.map((s) => s.DeliveryUrl),
+        ).toEqual([
+          undefined,
+          file(1, "srt"),
+          file(2, "subrip"),
+          file(3, "ass"),
+        ]);
+      },
+    );
+  });
+
   // A release build's console goes to logcat, where a user copying their logs
   // into an issue would hand out the session's token with the stream URL.
   test("logs the stream URL without its ApiKey", async () => {
