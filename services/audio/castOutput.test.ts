@@ -60,6 +60,7 @@ const castNative = () =>
     seek: jest.Mock;
     stop: jest.Mock;
     sendMessage: jest.Mock;
+    requestMediaStatus: jest.Mock;
     showPlayServicesErrorDialog: jest.Mock;
   };
 
@@ -4504,6 +4505,18 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
           { mode: "duration", seconds: 600 },
           { mode: "duration", seconds: 592 },
         ]);
+      });
+
+      test("the time played until its answers is taken off too", async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        await status();
+        wait(10);
+        await answer();
+        await answer();
+
+        expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 582 });
       });
 
       test("the answer to half a question does not count for the next one", async () => {

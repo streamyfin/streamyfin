@@ -711,6 +711,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     await command("GetCapabilities", {}, owner);
   };
 
+  /** Counts the time played since the last count, by the last report: before a new one replaces it. */
+  const countPlayed = (unheard: UnheardSleep) => {
+    const now = Date.now();
+    if (report && report.rate > 0) unheard.playedMs += now - unheard.at;
+    unheard.at = now;
+  };
+
   /**
    * On a status of the TV: asked what it can do, it also says the timer it
    * runs, right after, if any. Asked twice, its second answer says it runs
@@ -748,6 +755,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     unheard.settled = true;
+    countPlayed(unheard);
     await sendSleepTimer(
       request.mode === "duration"
         ? receiverSleepDuration(request.seconds * 1000 - unheard.playedMs)
@@ -1516,13 +1524,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const now = Date.now();
     if (status && status.playerState !== CastMediaPlayerState.IDLE) {
       const playing = status.playerState === CastMediaPlayerState.PLAYING;
-      if (unheardSleep) {
-        // Before this report replaces the last one, which says if it played since.
-        if (report && report.rate > 0) {
-          unheardSleep.playedMs += now - unheardSleep.at;
-        }
-        unheardSleep.at = now;
-      }
+      if (unheardSleep) countPlayed(unheardSleep);
       report = {
         key,
         position: receiverPositionInItem(status.streamPosition, media),
