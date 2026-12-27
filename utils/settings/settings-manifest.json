@@ -352,8 +352,7 @@
           "title": null,
           "description": null,
           "settings": [
-            "showCustomMenuLinks",
-            "hideRemoteSessionButton"
+            "showCustomMenuLinks"
           ]
         },
         {
@@ -2386,43 +2385,6 @@
         "android": true,
         "tvos": "A TV has no touch screen",
         "androidtv": "A TV has no touch screen"
-      },
-      "control": {
-        "kind": "switch"
-      },
-      "bounds": null,
-      "step": null,
-      "unit": null,
-      "dependsOn": null,
-      "internal": null,
-      "scope": "deviceType"
-    },
-    {
-      "key": "hideRemoteSessionButton",
-      "type": "boolean",
-      "default": false,
-      "hasDefault": true,
-      "noDefaultReason": null,
-      "wireDefault": null,
-      "wireNote": null,
-      "value": {
-        "kind": "boolean",
-        "name": null,
-        "members": null
-      },
-      "declared": true,
-      "notDeclaredReason": null,
-      "secret": false,
-      "onlyLocked": null,
-      "title": "Hide remote session button",
-      "description": "Hide the remote-sessions button from the home header.",
-      "page": "interface",
-      "group": "menus",
-      "platforms": {
-        "ios": true,
-        "android": true,
-        "tvos": "The TV home has no remote session button",
-        "androidtv": "The TV home has no remote session button"
       },
       "control": {
         "kind": "switch"
@@ -5663,6 +5625,11 @@
       "key": "enableH265ForChromecast",
       "default": false,
       "reason": "0.56 casts through Jellyfin's own receiver; 0.55 still builds its Chromecast profile from it"
+    },
+    {
+      "key": "hideRemoteSessionButton",
+      "default": false,
+      "reason": "0.56 lists the other Jellyfin clients in the output sheet; 0.55 still has the button it hides"
     },
     {
       "key": "maxAutoPlayEpisodeCount",

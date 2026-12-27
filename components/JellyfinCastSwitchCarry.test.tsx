@@ -16,6 +16,7 @@ import {
   emitCastEvent,
   emitCastSessionEvent,
   emitRemoteTarget,
+  playOnDoubleTarget,
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -191,6 +192,18 @@ test("a film playing on the TV left goes on on the TV a Change connects", async 
     subtitleIndex: 5,
   });
   expect(remote).toMatchObject({ id: "next-tv" });
+});
+
+test("a film playing on the TV left goes on on a Play On device chosen after it", async () => {
+  await start();
+  await change({
+    answer: () => emitRemoteTarget(mockCast, playOnDoubleTarget()),
+  });
+
+  expect(mockSend).toHaveBeenCalledTimes(1);
+  const [, play, remote] = mockSend.mock.calls[0];
+  expect(play).toMatchObject({ item: { Id: "film-1" } });
+  expect(remote).toMatchObject({ kind: "playon", id: "playon:tablet" });
 });
 
 // The remote player says a load the next TV refuses, unless the iPad's panel was closed by hand: no screen opens then.

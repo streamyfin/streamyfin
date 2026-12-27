@@ -33,7 +33,7 @@ const openWhatTheTvPlays = async (
 ): Promise<OpenedPlayerScreen> => {
   const { output, live } = audioSession.getSnapshot();
   // The session's own: no need to ask the server what it is.
-  if (output === "cast" && live) return openAudio(deps);
+  if (output !== "phone" && live) return openAudio(deps);
   await closeAudioScreen(deps.store);
   return openRemotePlayer(
     { ...deps, openMusicPlayer: () => void openAudio(deps) },
@@ -55,5 +55,5 @@ export const openPlayerScreen = async (
   if ("tv" in request) return openWhatTheTvPlays(deps, request.tv);
   if (request.shown !== "remoteVideo") return openAudio(deps);
   const { target } = remoteTarget();
-  return target?.kind === "cast" ? openWhatTheTvPlays(deps, target) : "nothing";
+  return target ? openWhatTheTvPlays(deps, target) : "nothing";
 };

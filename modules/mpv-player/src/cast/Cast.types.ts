@@ -197,12 +197,12 @@ export interface CastSubscription {
 /** Where playback goes: nothing, a receiver being reached, a connected receiver, or one being left. */
 export type RemoteTargetPhase = "none" | "connecting" | "connected" | "ending";
 
-/** Only Cast targets exist so far; Play On and AirPlay come with their engines. */
+/** `playon` is another Jellyfin client, controlled through the server's sessions API; AirPlay has no engine yet. */
 export type RemoteTargetKind = "cast" | "playon" | "airplay" | "local";
 
 export interface RemoteTarget {
   kind: RemoteTargetKind;
-  /** The id discovery lists: CastDevice.deviceId for a Cast target. */
+  /** The id discovery lists: CastDevice.deviceId for a Cast target, PlayOnDevice.id for a Play On one. */
   id: string;
   name: string;
   capabilities: { volume: boolean };
@@ -288,6 +288,8 @@ export interface RemotePlaybackState {
   imageUrl: string | null;
   /** How the receiver plays the item, from its customData: "DirectPlay", "DirectStream", "Transcode"; null unknown. */
   playMethod: string | null;
+  /** What the Play On device can be asked; null for a Cast receiver, whose controls follow its own rules. */
+  capabilities: PlayOnCapabilities | null;
 }
 
 export const NO_REMOTE_PLAYBACK: RemotePlaybackState = Object.freeze({
@@ -305,12 +307,109 @@ export const NO_REMOTE_PLAYBACK: RemotePlaybackState = Object.freeze({
   title: null,
   imageUrl: null,
   playMethod: null,
+  capabilities: null,
 }) as RemotePlaybackState;
 
 /** The TV failing while no remote player is up, with the state it failed in: the closed screen can no longer say it. */
 export interface RemotePlaybackFailure {
   error: string;
   state: RemotePlaybackState;
+}
+
+/** The ids of Play On devices start with it, so that none equals a Cast device's: `playon:<Jellyfin DeviceId>`. */
+export const PLAY_ON_ID_PREFIX = "playon:";
+
+/** Another Jellyfin client this user may control, as the output sheet lists it. */
+export interface PlayOnDevice {
+  /** `playon:<Jellyfin DeviceId>`: it stays when the client reconnects under a new session id. */
+  id: string;
+  name: string;
+  /** The client's name, "Jellyfin Web" for one: the row's second line. */
+  client: string | null;
+  volume: boolean;
+}
+
+/** What the device can be asked, from its SupportedCommands and PlayState: a control it lacks is not drawn. */
+export interface PlayOnCapabilities {
+  seek: boolean;
+  /** Next and previous. */
+  skip: boolean;
+  audioTracks: boolean;
+  subtitleTracks: boolean;
+  volume: boolean;
+  mute: boolean;
+  navigate: boolean;
+  text: boolean;
+  message: boolean;
+  shuffle: boolean;
+  repeat: boolean;
+}
+
+/** What a Play On device plays, which JS reads from the server and native only shows. */
+export interface PlayOnPlaybackRecord {
+  /** The PlayOnDevice's id; native ignores a record of a device that is not the target. */
+  deviceId: string;
+  phase: RemotePlaybackPhase;
+  /** The device is out of reach or no longer answers: what the record says may be stale. */
+  reconnecting: boolean;
+  /** Stopped, by this phone or on the device, or this phone just asked for it: the remote closes on it. */
+  stopRequested: boolean;
+  itemId: string | null;
+  title: string | null;
+  imageUrl: string | null;
+  playMethod: string | null;
+  positionSec: number;
+  durationSec: number;
+  /** Jellyfin's stream indexes, -1 for none or unknown. */
+  audioIndex: number;
+  subtitleIndex: number;
+  /** The list this phone sent, while the device plays an item of it; empty for playback started elsewhere. */
+  queueItemIds: string[];
+  playingIndex: number;
+  /** 0 to 1; null while the device reports none. */
+  volume: number | null;
+  muted: boolean;
+  /** A video of this server, neither live TV nor audio: the sheet offers to continue it on this phone. */
+  goesOnHere: boolean;
+  capabilities: PlayOnCapabilities;
+}
+
+/** The remote's navigation pad and its shuffle and repeat, by the server's own command names but for the repeats. */
+export type PlayOnCommand =
+  | "MoveUp"
+  | "MoveDown"
+  | "MoveLeft"
+  | "MoveRight"
+  | "Select"
+  | "Back"
+  | "GoHome"
+  | "ToggleContextMenu"
+  | "ToggleShuffle"
+  | "RepeatOff"
+  | "RepeatOne"
+  | "RepeatAll";
+
+/** What native asks of JS: one action per press, never the server record nor a token. */
+export type PlayOnAction =
+  /** The sheet opened or closed: devices are looked for only while it is active. */
+  | { type: "discover"; active: boolean }
+  /** Answered with `answerPlayOnLoad` under the same request id. */
+  | { type: "load"; requestId: string; request: ReceiverPlayRequest }
+  | { type: "play" | "pause" | "stop" | "next" | "previous" }
+  | { type: "seek"; positionSec: number }
+  /** By Jellyfin index; -1 turns subtitles off. */
+  | { type: "audio" | "subtitle"; index: number }
+  /** 0 to 1. */
+  | { type: "volume"; level: number }
+  | { type: "mute"; muted: boolean }
+  | { type: "command"; name: PlayOnCommand }
+  | { type: "text"; text: string }
+  | { type: "message"; text: string };
+
+export interface PlayOnActionPayload {
+  /** The PlayOnDevice the action is for; null for `discover`. */
+  deviceId: string | null;
+  action: PlayOnAction;
 }
 
 /** The envelope every receiver message carries, which native needs to play from the account's server. */
@@ -363,8 +462,27 @@ export interface RemoteLoadResult {
   error?: string;
 }
 
+/**
+ * The texts of the remote's pad for a Play On device: a TV remote's keys, and what it types and shows there. The remote
+ * screen opens the pad, and so does the output sheet for a device that plays nothing: both get them.
+ */
+export type RemotePadStringKey =
+  | "remotePad"
+  | "remoteUp"
+  | "remoteDown"
+  | "remoteLeft"
+  | "remoteRight"
+  | "remoteSelect"
+  | "remoteBack"
+  | "remoteHome"
+  | "remoteMenu"
+  | "remoteText"
+  | "remoteMessage"
+  | "remoteSend";
+
 /** The keys of the output sheet's texts, those of OutputPickerStrings.kt and OutputPickerStrings.swift. */
 export type OutputPickerStringKey =
+  | RemotePadStringKey
   | "title"
   | "thisPhone"
   | "thisTablet"
@@ -379,6 +497,7 @@ export type OutputPickerStringKey =
   | "connecting"
   | "cancel"
   | "connected"
+  | "connectedPlayOn"
   | "reconnecting"
   | "change"
   | "mute"
@@ -453,4 +572,6 @@ export type CastNativeEvents = {
    * have the receiver's stop before it closes the receiver app: reportReceiverStopped tells it the server has it.
    */
   onReceiverStopping: (payload: { deviceId: string }) => void;
+  /** A press on a control of a Play On device, or the sheet looking for such devices. */
+  onPlayOnAction: (payload: PlayOnActionPayload) => void;
 };

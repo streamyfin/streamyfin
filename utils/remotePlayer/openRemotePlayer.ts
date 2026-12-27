@@ -3,6 +3,7 @@ import {
   remotePlayback,
 } from "@/modules/mpv-player/src/cast";
 import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
+import { audioSession } from "@/services/audio/AudioSession";
 import { userAtom } from "@/utils/atoms/api";
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
@@ -29,10 +30,17 @@ export type ShownRemoteItem =
 const sending = (deps: RemotePlayDeps) =>
   deps.store.get(remotePlayAtom)?.loaded === false;
 
+/** The TV plays the app's own music or book, which the audio screen shows. */
+const sessionPlaysThere = () => {
+  const { output, live } = audioSession.getSnapshot();
+  return output !== "phone" && live;
+};
+
 /**
  * Shows what the TV plays at `state`, whoever sent it: the full player for an item this account's server returns,
- * the reduced one for media it does not know or could not be asked about, `onMusic` for audio, nothing when nothing is loaded. Refused natively,
- * the error is the caller's.
+ * the reduced one for media it does not know or could not be asked about, `onMusic` for audio, nothing when nothing is
+ * loaded. Music a Play On device plays on its own is not in the app's music player: it shows as a video does. Refused
+ * natively, the error is the caller's.
  */
 export const showWhatTheTvPlays = async (
   deps: RemotePlayDeps & { onMusic: () => void | Promise<void> },
@@ -68,6 +76,10 @@ export const showWhatTheTvPlays = async (
       );
       break;
     case "music":
+      if (remote.kind === "playon" && !sessionPlaysThere()) {
+        await showRemoteItem(deps, resolved.item, remote, remotePlayback());
+        return "known";
+      }
       await deps.onMusic();
       break;
   }

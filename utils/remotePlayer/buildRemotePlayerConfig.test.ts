@@ -331,3 +331,35 @@ test("the reduced config without a title or image leaves them out", () => {
 
   expect(config.metadata).toEqual({ isEpisode: false });
 });
+
+// A Play On device picks its own quality: nothing it takes sets one.
+test("the quality rows are a Cast receiver's only", () => {
+  const rows = (targetKind: "cast" | "playon") =>
+    buildRemotePlayerConfig(params({ targetKind })).tracks?.quality?.length;
+
+  expect(rows("cast")).toBeGreaterThan(0);
+  expect(rows("playon")).toBe(0);
+});
+
+test("a track shows its artist and its album's cover", () => {
+  const { metadata } = buildRemotePlayerConfig(
+    params({
+      item: {
+        Id: "track-1",
+        Name: "Track",
+        Type: "Audio",
+        MediaType: "Audio",
+        Artists: ["One", "Two"],
+        AlbumId: "album-1",
+        AlbumPrimaryImageTag: "tag",
+        ProductionYear: 1999,
+      },
+    }),
+  );
+  expect(metadata).toMatchObject({
+    title: "Track",
+    subtitle: "One, Two",
+    artworkAspectRatio: 1,
+  });
+  expect(metadata?.artworkUri).toContain("/Items/album-1/Images/Primary");
+});

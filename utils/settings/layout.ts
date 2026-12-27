@@ -508,7 +508,7 @@ export const SETTINGS_LAYOUT: {
             { id: "libraries", rows: ["hiddenLibraries", "hideWatchlistsTab"] },
             {
               id: "menus",
-              rows: ["showCustomMenuLinks", "hideRemoteSessionButton"],
+              rows: ["showCustomMenuLinks"],
             },
             {
               id: "tv",

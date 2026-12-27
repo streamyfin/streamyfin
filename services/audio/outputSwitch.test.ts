@@ -7,6 +7,7 @@ import {
   castDoubleTarget,
   createCastDoubleState,
   emitRemoteTarget,
+  playOnDoubleTarget,
 } from "@/test-utils/cast";
 import {
   type FakeAudioOutput,
@@ -76,6 +77,7 @@ const setup = (rate: { min: number; max: number } | null = null) => {
     reportsItself: true,
     features: { rate, queueEdit: false, sleepTimer: false },
   });
+  const playon = fakeAudioOutput({ id: "playon", reportsItself: true });
   let keyCount = 0;
   const session = createAudioSession({
     output: phone,
@@ -86,8 +88,8 @@ const setup = (rate: { min: number; max: number } | null = null) => {
     api: { basePath: "https://a.example" } as Api,
     userId: "user-a",
   });
-  unwatch = watchAudioOutput(session, { phone, cast });
-  return { phone, cast, session };
+  unwatch = watchAudioOutput(session, { phone, cast, playon });
+  return { phone, cast, playon, session };
 };
 
 /** The session playing on the phone, at `seconds` into its first track. */
@@ -177,6 +179,52 @@ test("losing the TV brings the queue back to the phone, paused at the position",
   );
   expect(session.getPosition()).toBe(12);
   expect(startsOf(phone)).toEqual([]);
+});
+
+test("a playing queue goes to a Play On device as to a receiver, on its own output", async () => {
+  const { cast, playon, session } = await playingOnPhone(30);
+  emitRemoteTarget(mockCast, playOnDoubleTarget());
+  await flush();
+  expect(session.getSnapshot().output).toBe("playon");
+  expect(startsOf(playon)).toEqual([
+    expect.objectContaining({ startSeconds: 30, play: true }),
+  ]);
+  expect(startsOf(cast)).toEqual([]);
+});
+
+// A Play On device connects at once: nothing tells of a connection between the two.
+test.each(["before", "after"])(
+  "a queue goes on from a receiver to a Play On device, the loss said %s the move is seen",
+  async (order) => {
+    const { cast, playon, session } = await playingOnTv(30);
+    const lose = () =>
+      cast.emit({
+        type: "lost",
+        key: "k0",
+        positionSeconds: 31,
+        playing: true,
+      });
+    if (order === "before") lose();
+    emitRemoteTarget(mockCast, playOnDoubleTarget());
+    if (order === "after") lose();
+    await flush();
+    expect(session.getSnapshot().output).toBe("playon");
+    expect(startsOf(playon)).toEqual([
+      expect.objectContaining({ startSeconds: 31, play: true }),
+    ]);
+  },
+);
+
+test("a queue that waits on a receiver waits on the Play On device chosen after it", async () => {
+  const { phone, playon, session } = setup();
+  await session.playEntries("music", tracks("a", "b"), { index: 0 });
+  phone.emit(state("k0", "paused", 42));
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  emitRemoteTarget(mockCast, playOnDoubleTarget());
+  await flush();
+  expect(session.getSnapshot().output).toBe("playon");
+  expect(startsOf(playon)).toEqual([]);
 });
 
 test("a Change to another TV carries a playing queue there", async () => {

@@ -7,6 +7,8 @@ import type {
   CastSessionInfo,
   CastStateValue,
   OutputPickerOptions,
+  PlayOnDevice,
+  PlayOnPlaybackRecord,
   PlayServicesStateValue,
   ReceiverChannelState,
   ReceiverPlayRequest,
@@ -82,6 +84,14 @@ export declare class CastNativeModule extends NativeModule<CastNativeEvents> {
   presentOutputPicker(options: OutputPickerOptions): Promise<boolean>;
   /** Closes the output sheet at once, for a player about to open over it. */
   dismissOutputPicker(): Promise<void>;
+  /** The Jellyfin clients the sheet lists next to the Cast receivers. The Play On calls work without Cast too. */
+  setPlayOnDevices(devices: PlayOnDevice[]): Promise<void>;
+  /** What the connected Play On device plays; ignored for any other device. */
+  publishPlayOnPlayback(record: PlayOnPlaybackRecord): Promise<void>;
+  /** How the load of a `load` action ended. */
+  answerPlayOnLoad(requestId: string, result: RemoteLoadResult): Promise<void>;
+  /** The device is gone: its session ends natively, with this error or as if the user had ended it. */
+  endPlayOnSession(deviceId: string, error: string | null): Promise<void>;
   addChannel(
     namespace: string,
   ): Promise<{ namespace: string; connected: boolean }>;

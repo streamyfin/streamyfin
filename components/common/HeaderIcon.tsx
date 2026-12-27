@@ -42,7 +42,6 @@ const HEADER_ICONS = {
     android: "download_for_offline",
   },
   queued: { ios: "hourglass", android: "hourglass" },
-  remoteSession: { ios: "play.rectangle", android: "personal_video" },
   played: { ios: "checkmark.circle.fill", android: "check_circle" },
   unplayed: { ios: "checkmark.circle", android: "check_circle" },
   favorited: { ios: "heart.fill", android: "favorite" },

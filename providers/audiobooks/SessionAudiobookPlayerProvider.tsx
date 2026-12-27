@@ -89,7 +89,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   // On a TV the book plays at the TV's speed (the book's within its range, or
   // one set there): shown as it plays. The book's own stays in the settings,
   // for the phone.
-  const rate = isBook && snapshot.output === "cast" ? snapshot.rate : ownRate;
+  const rate = isBook && snapshot.output !== "phone" ? snapshot.rate : ownRate;
 
   const invalidateBooks = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["audiobooks"] });

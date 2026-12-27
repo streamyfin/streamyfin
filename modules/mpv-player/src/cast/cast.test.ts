@@ -5,6 +5,7 @@ import {
   createCastDoubleState,
   emitCastEvent,
   emitRemoteTarget,
+  playOnDoubleTarget,
   requestRemotePlayer,
 } from "@/test-utils/cast";
 import {
@@ -20,8 +21,8 @@ import {
   connectToCastDevice,
   consumePendingRemotePlayerRequest,
   currentCastSession,
+  currentRemoteSession,
   disconnectRemoteTarget,
-  isCastAvailable,
   onCastSessionEvent,
   onOutputPickerAction,
   onReceiverStopping,
@@ -65,7 +66,6 @@ beforeEach(() => {
 test("every call is a no-op when the module says it is unavailable", async () => {
   mockCast.available = false;
 
-  expect(isCastAvailable()).toBe(false);
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
@@ -385,19 +385,42 @@ test("the caller gets the open's error even when giving the namespace back fails
   );
 });
 
-test("the remote target answers none and no calls reach the module while Cast is unavailable", async () => {
+// Another Jellyfin client is a target through the server: Google Play services have no part in it.
+test("a Play On device is a target while Cast is unavailable", async () => {
   mockCast.available = false;
-  mockCast.remoteTarget = castDoubleTarget("connected");
+  mockCast.remoteTarget = playOnDoubleTarget("playon:tablet", "Tablet");
 
-  expect(remoteTarget()).toEqual(NO_REMOTE_TARGET);
-  await expect(connectToCastDevice("device-a")).resolves.toBe(false);
-  await expect(disconnectRemoteTarget()).resolves.toBeUndefined();
-  await expect(setRemoteTargetVolume(0.5)).resolves.toBeUndefined();
-  await expect(setRemoteTargetMuted(true)).resolves.toBeUndefined();
-  expect(mockCast.connectRequests).toEqual([]);
-  expect(mockCast.disconnectCalls).toEqual([]);
-  expect(mockCast.volumeCalls).toEqual([]);
-  expect(mockCast.muteCalls).toEqual([]);
+  expect(remoteTarget().target?.id).toBe("playon:tablet");
+  expect(currentRemoteSession()).toEqual({
+    id: "playon:tablet",
+    castSessionId: null,
+    device: {
+      deviceId: "playon:tablet",
+      friendlyName: "Tablet",
+      modelName: null,
+    },
+  });
+  await expect(connectToCastDevice("playon:tablet")).resolves.toBe(true);
+  await disconnectRemoteTarget({ stopPlayback: false });
+  await setRemoteTargetVolume(0.5);
+  await setRemoteTargetMuted(true);
+  expect(mockCast.connectRequests).toEqual(["playon:tablet"]);
+  expect(mockCast.disconnectCalls).toEqual([false]);
+  expect(mockCast.volumeCalls).toEqual([0.5]);
+  expect(mockCast.muteCalls).toEqual([true]);
+});
+
+test("the remote session of a receiver is its Cast session, and none with nothing connected", () => {
+  mockCast.remoteTarget = castDoubleTarget("connected");
+  expect(currentRemoteSession()).toMatchObject({
+    id: "session-1",
+    castSessionId: "session-1",
+    device: { friendlyName: "Living Room TV" },
+  });
+
+  mockCast.session = null;
+  mockCast.remoteTarget = NO_REMOTE_TARGET;
+  expect(currentRemoteSession()).toBeNull();
 });
 
 test("remoteTarget reads the state the module holds", () => {

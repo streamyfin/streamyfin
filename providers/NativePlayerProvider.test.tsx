@@ -768,7 +768,7 @@ let mockCastSessionWaits: Promise<{ id: string } | null>[] = [];
 jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
   playOnRemote: (...args: Parameters<typeof mockPlayOnRemote>) =>
     mockPlayOnRemote(...args),
-  castSessionFor: async () => mockCastSessionWaits.shift() ?? mockCastSession,
+  remoteSessionFor: async () => mockCastSessionWaits.shift() ?? mockCastSession,
   forgetRemotePlay: (
     ...args: Parameters<
       typeof import("@/utils/remotePlayer/playOnRemote")["forgetRemotePlay"]

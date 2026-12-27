@@ -586,7 +586,6 @@ export type Settings = {
   showSeriesPosterOnEpisode: boolean;
   tvThemeMusicEnabled: boolean;
   // Appearance
-  hideRemoteSessionButton: boolean;
   hideWatchlistsTab: boolean;
   // Audio look-ahead caching
   audioLookaheadEnabled: boolean;
@@ -782,7 +781,6 @@ export const defaultValues: Settings = {
   showSeriesPosterOnEpisode: false,
   tvThemeMusicEnabled: true,
   // Appearance
-  hideRemoteSessionButton: false,
   hideWatchlistsTab: false,
   // Audio look-ahead caching defaults
   audioLookaheadEnabled: true,

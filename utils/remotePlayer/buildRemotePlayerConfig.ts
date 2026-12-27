@@ -14,6 +14,7 @@ import {
   REMOTE_WIDE_IMAGE_RATIO,
   REMOTE_WIDE_IMAGE_WIDTH,
 } from "@/constants/RemotePlayer";
+import type { RemoteTargetKind } from "@/modules/mpv-player/src/cast/Cast.types";
 import type {
   NativePlayerEpisodeListItem,
   NativePlayerNextEpisode,
@@ -69,13 +70,15 @@ export const mediaSourceOf = (play: ReceiverPlay): MediaSourceInfo | null =>
 
 /**
  * The remote player's track and quality rows. Every one waits for the TV: native checks none on a tap, the menus follow
- * what the TV then reports, so a choice it refused never shows checked.
+ * what the TV then reports, so a choice it refused never shows checked. A Play On device chooses its quality itself: it
+ * gets no quality rows.
  */
 export const buildRemoteTrackMenus = (params: {
   mediaSource: MediaSourceInfo;
   audioIndex?: number;
   subtitleIndex?: number;
   bitrateValue?: BitrateRequest;
+  targetKind?: RemoteTargetKind;
   t: TFunction;
 }): NativePlayerTrackMenus => {
   const { t } = params;
@@ -98,7 +101,7 @@ export const buildRemoteTrackMenus = (params: {
   return {
     subtitles: awaitingTheTv(menus.subtitles),
     audio: awaitingTheTv(menus.audio),
-    quality: awaitingTheTv(menus.quality),
+    quality: params.targetKind === "playon" ? [] : awaitingTheTv(menus.quality),
   };
 };
 
@@ -124,6 +127,20 @@ const remoteMetadata = (
 ) => {
   const metadata = buildMetadata(item, api, mediaSource);
   const artworkMax = remoteArtworkMax();
+  // Music a Play On device plays on its own.
+  if (item.MediaType === "Audio") {
+    const artworkUri = getItemImageUrl(api, item, "album", {
+      width: artworkMax,
+      height: artworkMax,
+    });
+    return {
+      ...metadata,
+      subtitle: item.Artists?.join(", ") || item.AlbumArtist || undefined,
+      artworkUri: artworkUri ?? undefined,
+      artworkHeaders: getJellyfinHeadersForUrl(artworkUri, api.basePath),
+      artworkAspectRatio: 1,
+    };
+  }
   if (item.Type !== "Episode") {
     const artworkAspectRatio =
       item.PrimaryImageAspectRatio || REMOTE_POSTER_RATIO;
@@ -164,6 +181,7 @@ export const buildRemotePlayerConfig = (params: {
   item: BaseItemDto;
   mediaSource: MediaSourceInfo | null;
   targetName: string | null;
+  targetKind?: RemoteTargetKind;
   audioIndex?: number;
   subtitleIndex?: number;
   episodeList: NativePlayerEpisodeListItem[];
@@ -205,6 +223,7 @@ export const buildRemotePlayerConfig = (params: {
           audioIndex: params.audioIndex,
           subtitleIndex: params.subtitleIndex,
           bitrateValue: params.bitrateValue,
+          targetKind: params.targetKind,
           t,
         })
       : null,

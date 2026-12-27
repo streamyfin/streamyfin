@@ -29,9 +29,8 @@ import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { useStartPosition } from "@/hooks/useStartPosition";
 import {
-  CastMediaPlayerState,
   type RemoteTarget,
-  useCastMediaStatus,
+  useRemotePlayback,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { getDownloadedItemById } from "@/providers/Downloads/database";
@@ -42,7 +41,6 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
 import { toBitrateRequest } from "@/utils/bitrate";
-import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
   choosePlay,
   currentPlayChoice,
@@ -133,7 +131,7 @@ export const PlayButton: React.FC<Props> = ({
   const isOffline = useOfflineMode();
   const { showActionSheetWithOptions } = useActionSheet();
   const target = useRemoteTarget();
-  const mediaStatus = useCastMediaStatus();
+  const playback = useRemotePlayback();
   const { t } = useTranslation();
   const { showModal, hideModal } = useGlobalModal();
 
@@ -491,13 +489,13 @@ export const PlayButton: React.FC<Props> = ({
     ],
   );
 
-  // The receiver plays this very item (its custom data names it; a finished one is idle): Play there is its remote.
+  // The TV plays this very item: Play there is its remote.
   const receiverPlaysItem =
     !!item?.Id &&
-    !!mediaStatus &&
-    mediaStatus.playerState !== CastMediaPlayerState.IDLE &&
-    parseReceiverCustomData(mediaStatus.mediaInfo?.customData).itemId ===
-      item.Id;
+    playback.itemId === item.Id &&
+    (playback.phase === "loading" ||
+      playback.phase === "playing" ||
+      playback.phase === "paused");
 
   const play = useCallback(
     (longPress: boolean) => {
@@ -509,11 +507,7 @@ export const PlayButton: React.FC<Props> = ({
       lightHapticFeedback();
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
-      if (
-        receiverPlaysItem &&
-        where === "target" &&
-        target.target?.kind === "cast"
-      ) {
+      if (receiverPlaysItem && where === "target" && target.target) {
         if (!api || !user?.Id) return;
         // One remote opening at a time: a second press while it opens would be refused natively and reported.
         const run = beginStarting(currentPlayChoice(), false);

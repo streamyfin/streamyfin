@@ -123,12 +123,11 @@ export function RemotePlayerController() {
   const syncPlay = useSyncPlay();
   const { updateSettings } = useSettings();
   // Read when the screen asks: set at the commit, so an event arriving before the passive effects reads it.
-  const castTarget = target?.kind === "cast" ? target : null;
   const latest = useRef({
     playMedia,
     inGroup: syncPlay.enabled,
     t,
-    castTarget,
+    target,
     updateSettings,
   });
   useLayoutEffect(() => {
@@ -136,10 +135,10 @@ export function RemotePlayerController() {
       playMedia,
       inGroup: syncPlay.enabled,
       t,
-      castTarget,
+      target,
       updateSettings,
     };
-  }, [playMedia, syncPlay.enabled, t, castTarget, updateSettings]);
+  }, [playMedia, syncPlay.enabled, t, target, updateSettings]);
 
   // On each write of the held play (a send the TV took, a new item, the TV reporting another track) and each mute
   // change: the TV's tracks, then subtitles while it is muted. Subscribed again with the mute it reads.
@@ -157,14 +156,14 @@ export function RemotePlayerController() {
       followRemoteTracks(
         { store, t: latest.current.t },
         playback,
-        latest.current.castTarget,
+        latest.current.target,
       ).catch((error) => {
         logAndCaptureError("Following the TV's tracks failed", error);
       });
       followRemoteMute(
         { store, t: latest.current.t },
         autoSubtitle,
-        latest.current.castTarget,
+        latest.current.target,
         muted,
         playback,
       ).catch((error) => {
@@ -209,7 +208,7 @@ export function RemotePlayerController() {
   // request is taken at once, TV or not, then waits here until the TV and the account are there and the TV says what
   // it plays (the hub names the TV while the session resumes). Its wait counts from the request: one made as the
   // session dropped lapses rather than open the remote player at a connection much later.
-  const castTargetId = castTarget?.id;
+  const targetId = target?.id;
   const openingRequested = useRef(false);
   const wantedSince = useRef<number | undefined>(undefined);
   useEffect(() => {
@@ -226,9 +225,9 @@ export function RemotePlayerController() {
     return () => subscription.remove();
   }, []);
   useEffect(() => {
-    if (!castTargetId || !userId) return;
+    if (!targetId || !userId) return;
     const take = () => {
-      const remote = latest.current.castTarget;
+      const remote = latest.current.target;
       const api = store.get(apiAtom);
       const user = store.get(userAtom)?.Id;
       const since = wantedSince.current;
@@ -276,7 +275,7 @@ export function RemotePlayerController() {
     return () => {
       for (const subscription of subscriptions) subscription.remove();
     };
-  }, [store, castTargetId, userId]);
+  }, [store, targetId, userId]);
 
   useEffect(() => {
     // Lets the TV go and plays `held` on the phone, unless it went stale meanwhile.
@@ -416,7 +415,7 @@ export function RemotePlayerController() {
     // The episode next to the one the TV plays, read from the TV and not from the screen. A list that is not a series
     // moves inside the receiver's queue.
     const move = async (direction: "next" | "previous") => {
-      const remote = latest.current.castTarget;
+      const remote = latest.current.target;
       const api = store.get(apiAtom);
       const userId = store.get(userAtom)?.Id;
       const sent = store.get(remotePlayAtom)?.play.item;
@@ -442,7 +441,7 @@ export function RemotePlayerController() {
     // The list played out: the TV holds no item to move on from, the next up is what came after the list.
     const continueNextUp = () => {
       const nextUpId = store.get(remotePlayAtom)?.list?.nextUpId;
-      const remote = latest.current.castTarget;
+      const remote = latest.current.target;
       if (!nextUpId || !remote) return;
       sendEpisode(nextUpId, remote).catch((error) => {
         logAndCaptureError("Sending the next episode to the TV failed", error);
@@ -462,7 +461,7 @@ export function RemotePlayerController() {
     const follow = (state: RemotePlaybackState) => {
       const held = store.get(remotePlayAtom);
       const foreign = store.get(remoteForeignAtom);
-      const remote = latest.current.castTarget;
+      const remote = latest.current.target;
       const api = store.get(apiAtom);
       const userId = store.get(userAtom)?.Id;
       if (!remote || !api || !userId) return;
@@ -523,12 +522,12 @@ export function RemotePlayerController() {
     const technicalInfo = remoteTechnicalInfoPanel({
       store,
       t: () => latest.current.t,
-      target: () => latest.current.castTarget,
+      target: () => latest.current.target,
     });
     const subtitleSearch = remoteSubtitleSearch({
       store,
       t: () => latest.current.t,
-      target: () => latest.current.castTarget,
+      target: () => latest.current.target,
     });
     // No screen holds the play any more: the TV failing on it later is said in an alert.
     const letGo = () => {
@@ -538,7 +537,7 @@ export function RemotePlayerController() {
             held,
             choice: currentPlayChoice(),
             userId: store.get(userAtom)?.Id,
-            receiverName: latest.current.castTarget?.name ?? "",
+            receiverName: latest.current.target?.name ?? "",
           }
         : null;
       forgetRemotePlay(store);
@@ -566,7 +565,7 @@ export function RemotePlayerController() {
         moveOrLog("previous"),
       ),
       addRemotePlayerListener("onEpisodeSelected", ({ itemId }) => {
-        const remote = latest.current.castTarget;
+        const remote = latest.current.target;
         if (!remote) return;
         sendEpisode(itemId, remote).catch((error) => {
           logAndCaptureError(
@@ -588,7 +587,7 @@ export function RemotePlayerController() {
         },
       ),
       addRemotePlayerListener("onQualitySelected", ({ bitrateValue }) => {
-        const remote = latest.current.castTarget;
+        const remote = latest.current.target;
         const api = store.get(apiAtom);
         const userId = store.get(userAtom)?.Id;
         if (!remote || !api?.accessToken || !userId) return;
@@ -682,7 +681,7 @@ export function RemotePlayerController() {
         followRemoteTracks(
           { store, t: latest.current.t },
           state,
-          latest.current.castTarget,
+          latest.current.target,
         ).catch((error) => {
           logAndCaptureError("Following the TV's tracks failed", error);
         });

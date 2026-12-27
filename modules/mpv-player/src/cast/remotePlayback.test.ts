@@ -52,6 +52,7 @@ const playing: RemotePlaybackState = {
   title: "Episode 1",
   imageUrl: null,
   playMethod: "DirectPlay",
+  capabilities: null,
 };
 
 const server: ReceiverServerRecord = {

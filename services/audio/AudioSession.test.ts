@@ -414,6 +414,34 @@ describe("the audio session", () => {
     expect(session.getSnapshot().index).toBe(1);
   });
 
+  // A device that holds the queue went on with the phone asleep: answered with the next track, it would go back to it.
+  it("a jump to another entry of the queue is followed, one off it is corrected", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 0,
+    });
+    await flush();
+    reset();
+    const jumpTo = async (fromKey: string, toKey: string) => {
+      output.emit({
+        type: "advanced",
+        fromKey,
+        fromPositionSeconds: 10,
+        toKey,
+        jumped: true,
+      });
+      await flush();
+    };
+
+    await jumpTo("k0", "k2");
+    expect(session.getSnapshot().index).toBe(2);
+    expect(startsOf(output)).toEqual([]);
+
+    session.removeAt(1);
+    await jumpTo("k2", "k1");
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k3"]);
+  });
+
   // D-M9: after the end, play started nothing or the first track.
   // The engine has no next track while it opens: it ends instead of advancing.
   it("a track that ends while the next one still opens goes on with it", async () => {

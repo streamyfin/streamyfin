@@ -10,13 +10,16 @@ import {
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import {
   castClientFor,
-  currentCastSession,
+  currentRemoteSession,
   disconnectRemoteTarget,
   onOutputPickerAction,
+  type RemoteSession,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
+import { playOn } from "@/services/playOn";
+import { playRequestOfDevice } from "@/services/playOn/session";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
@@ -52,6 +55,60 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
     );
     promise.then(resolve, reject).finally(() => clearTimeout(timer));
   });
+
+/** What the TV said of where it is: null for nothing loaded, no request for media that cannot go on here. */
+type TvAnswer =
+  | "unanswered"
+  | null
+  | { request: ReturnType<typeof playRequestFromReceiver> };
+
+interface TvReader {
+  /** Asks the TV where it is now. */
+  ask(): Promise<TvAnswer>;
+  /** Where it is once its item was read; "failed" says nothing new. */
+  again(): Promise<TvAnswer | "failed">;
+}
+
+const castReader = (session: RemoteSession): TvReader => {
+  const client = castClientFor(session);
+  // Not answered (a failed request, a timeout, one outlived by a resume): the status is the one held, which falls behind.
+  const answerOf = (
+    status: Awaited<ReturnType<typeof client.requestMediaStatus>>,
+  ): TvAnswer => {
+    if (!status) return null;
+    return status.fresh === false
+      ? "unanswered"
+      : { request: playRequestFromReceiver(status) };
+  };
+  return {
+    ask: () =>
+      client
+        .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
+        .then(answerOf)
+        .catch((error) => {
+          logAndCaptureError("The receiver's status could not be read", error);
+          return "unanswered" as const;
+        }),
+    // The receiver played on during the lookup: the estimate from the answer just had says where it is now. A resume
+    // meanwhile hands the session a new client that holds no status yet: with none held, the receiver is asked again.
+    again: () =>
+      client
+        .getMediaStatus()
+        .then(
+          (held) =>
+            held ?? client.requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS),
+        )
+        .then(answerOf)
+        .catch(() => "failed" as const),
+  };
+};
+
+const askPlayOn = async (): Promise<TvAnswer> => {
+  const played = await playOn.ask();
+  if (played === "unanswered" || !played) return played;
+  return { request: playRequestOfDevice(played) };
+};
+const playOnReader: TvReader = { ask: askPlayOn, again: askPlayOn };
 
 /**
  * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
@@ -100,10 +157,10 @@ const continueReceiverHere = async (
   };
   // A member plays the group's video: the tap only stops the receiver, which needs nothing read first.
   if (inGroup()) return stopReceiver();
-  const session = currentCastSession();
+  const session = currentRemoteSession();
   if (!session) {
     // Ended between the sheet's answer and this one, or the module unavailable: nothing to read or stop.
-    writeErrorLog("Continue here dropped: no Cast session");
+    writeErrorLog("Continue here dropped: no session on a TV");
     return;
   }
   const api = store.get(apiAtom);
@@ -120,20 +177,15 @@ const continueReceiverHere = async (
     );
   };
   const outdated = () =>
-    tapGoneStale() || currentCastSession()?.id !== session.id;
-  const client = castClientFor(session);
-  // The status held is the receiver's last report, which falls behind while it plays on: it is asked where it is.
-  const status = await client
-    .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
-    .catch((error) => {
-      logAndCaptureError("The receiver's status could not be read", error);
-      return "failed" as const;
-    });
+    tapGoneStale() || currentRemoteSession()?.id !== session.id;
+  const tv =
+    session.castSessionId === null ? playOnReader : castReader(session);
+  const answer = await tv.ask();
   if (outdated()) return;
-  // Not answered (a failed request, a timeout, one outlived by a resume): where it is is unknown, so it plays on.
-  if (status === "failed" || status?.fresh === false) return staysThere();
-  if (!status) return answeredNone();
-  const request = playRequestFromReceiver(status);
+  // Where it is is unknown, so it plays on.
+  if (answer === "unanswered") return staysThere();
+  if (!answer) return answeredNone();
+  const { request } = answer;
   // Nothing of ours to go on with any more (stopped meanwhile, another sender's media): the tap only stops it.
   if (!request) return stopReceiver();
   const item = await within(
@@ -146,22 +198,15 @@ const continueReceiverHere = async (
     staysThere();
     throw error;
   });
-  // The receiver played on during the lookup: the estimate from the answer just had says where it is now. A resume
-  // meanwhile hands the session a new client that holds no status yet: with none held, the receiver is asked again.
-  const latest = await client
-    .getMediaStatus()
-    .then(
-      (held) => held ?? client.requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS),
-    )
-    .catch(() => "failed" as const);
+  const latest = await tv.again();
   if (outdated()) return;
   if (inGroup() || !item || item.MediaType === "Audio") return stopReceiver();
   // A read that failed says nothing new: it goes on from the answer. Asked again, unanswered or answered with none,
   // it is read as when it is asked first. Media gone by then (ended, stopped) only stops it, and another item is not
   // the one looked up: that one plays on there.
   if (latest === null) return answeredNone();
-  if (latest !== "failed" && latest.fresh === false) return staysThere();
-  const from = latest === "failed" ? request : playRequestFromReceiver(latest);
+  if (latest === "unanswered") return staysThere();
+  const from = latest === "failed" ? request : latest.request;
   if (!from) return stopReceiver();
   if (from.itemId !== request.itemId) return staysThere();
   const plays = await stopAndPlayHere(
@@ -206,9 +251,8 @@ export function OutputPickerActions() {
         const target = remoteTarget().target;
         const api = store.get(apiAtom);
         const userId = store.get(userAtom)?.Id;
-        // Nothing to show without a Cast receiver or an account.
-        if (target?.kind !== "cast" || !api || !userId || opening.current)
-          return;
+        // Nothing to show without a TV or an account.
+        if (!target || !api || !userId || opening.current) return;
         const { t } = latest.current;
         // A player is up (the local one in picture in picture): native refuses the remote player over it. The
         // remote one shows the TV already, and the audio one gives way.

@@ -18,6 +18,7 @@ import {
   remotePlayback,
 } from "@/modules/mpv-player/src/cast";
 import { updateNativePlayerSubtitleSearch } from "@/modules/mpv-player/src/NativePlayerPresentation";
+import { playOn } from "@/services/playOn";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { receiverNameFor } from "@/utils/cast/jellyfinReceiver";
@@ -245,19 +246,25 @@ export const remoteSubtitleSearch = (deps: SearchDeps) => {
     });
     try {
       // No cap named: the TV keeps the quality it plays at.
-      const reloaded = await reloadOnReceiver(
-        {
-          serverAddress: current.basePath,
-          accessToken: current.accessToken,
-          userId,
-          ...(receiverName ? { receiverName } : {}),
-          ...(remote.id ? { receiverId: remote.id } : {}),
-        },
-        {
-          subtitleStreamIndex: found.index,
-          ...(audioStreamIndex != null ? { audioStreamIndex } : {}),
-        },
-      );
+      const reloaded =
+        remote.kind === "playon"
+          ? await playOn.reload({
+              subtitleIndex: found.index,
+              audioIndex: audioStreamIndex,
+            })
+          : await reloadOnReceiver(
+              {
+                serverAddress: current.basePath,
+                accessToken: current.accessToken,
+                userId,
+                ...(receiverName ? { receiverName } : {}),
+                ...(remote.id ? { receiverId: remote.id } : {}),
+              },
+              {
+                subtitleStreamIndex: found.index,
+                ...(audioStreamIndex != null ? { audioStreamIndex } : {}),
+              },
+            );
       // Nothing of ours loaded (stopped from the TV), a PlayNow refused or replaced: the TV did not play it.
       if (reloaded.outcome !== "loaded") {
         writeErrorLog("The TV did not play the downloaded subtitle", reloaded);

@@ -1,9 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { render } from "@testing-library/react-native";
-import { useNavigation } from "expo-router";
-import { isValidElement, type ReactNode } from "react";
 import { ItemContent } from "@/components/ItemContent";
-import { PlayInRemoteSessionButton } from "@/components/PlayInRemoteSession";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -54,17 +51,10 @@ jest.mock("@/components/PlatformDropdown", () => {
       ),
   };
 });
-// What the device holds of the item, undefined while nothing of it is downloaded.
-let mockDownloaded: { item: { Id: string } } | undefined;
-jest.mock("@/providers/DownloadProvider", () => {
-  const { downloadModule } = jest.requireActual("@/test-utils/appProviders");
-  return {
-    useDownload: () => ({
-      ...downloadModule.useDownload(),
-      getDownloadedItemById: () => mockDownloaded,
-    }),
-  };
-});
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
 jest.mock(
   "@/providers/GlobalModalProvider",
   () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
@@ -153,20 +143,11 @@ jest.mock("@/hooks/useItemQuery", () => ({
   }),
 }));
 let mockVersionItem: BaseItemDto | null = null;
-let mockVersionPending = false;
 jest.mock("@/hooks/useVersionItem", () => ({
-  // Only another version than the item itself has a state of its own to load, as in the hook.
-  useVersionItemState: (
-    item: BaseItemDto,
-    _sources: unknown,
-    mediaSourceId?: string,
-  ) => {
-    const isOther = !!mediaSourceId && mediaSourceId !== item.Id;
-    return {
-      versionItem: (isOther && mockVersionItem) || item,
-      isPending: isOther && mockVersionPending,
-    };
-  },
+  useVersionItemState: (item: BaseItemDto) => ({
+    versionItem: mockVersionItem ?? item,
+    isPending: false,
+  }),
 }));
 
 const movie: BaseItemDto = {
@@ -180,11 +161,6 @@ const movieWithSources: BaseItemDto = {
   ...movie,
   MediaSources: [{ Id: "movie-1" }],
   Chapters: [{ Name: "One", StartPositionTicks: 0 }],
-};
-// The page selects the first source: a version other than the item itself.
-const movieWithOtherVersion: BaseItemDto = {
-  ...movieWithSources,
-  MediaSources: [{ Id: "movie-1-cut" }, { Id: "movie-1" }],
 };
 
 const renderPage = async (
@@ -204,8 +180,6 @@ const renderPage = async (
 beforeEach(() => {
   mockPlayButtonProps = null;
   mockVersionItem = null;
-  mockVersionPending = false;
-  mockDownloaded = undefined;
   mockFullItem = movieWithSources;
 });
 
@@ -241,10 +215,9 @@ test("carries the selected version's resume point and runtime onto the full item
     Id: "movie-1",
     RunTimeTicks: 150,
     UserData: { PlaybackPositionTicks: 77 },
-    MediaSources: movieWithOtherVersion.MediaSources,
+    MediaSources: movieWithSources.MediaSources,
   };
-  mockFullItem = movieWithOtherVersion;
-  const loaded = await renderPage(movieWithOtherVersion);
+  const loaded = await renderPage(movieWithSources);
   expect(loaded.itemIsComplete).toBe(true);
   expect(loaded.item).toMatchObject(expected);
   expect(await loaded.loadCompleteItem?.()).toMatchObject(expected);
@@ -263,89 +236,4 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
-});
-
-// The header is drawn by the navigator, which a spec has none of: what the page hands it is read off the elements.
-const findRemoteButton = (
-  node: ReactNode,
-): Record<string, unknown> | undefined => {
-  if (Array.isArray(node)) {
-    return node.map(findRemoteButton).find(Boolean);
-  }
-  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
-  if (node.type === PlayInRemoteSessionButton) return node.props;
-  return findRemoteButton(node.props.children as ReactNode);
-};
-
-describe("the header's button to play on another device", () => {
-  const renderHeader = async (
-    settings: Partial<Settings> = {},
-    itemWithSources: BaseItemDto = movieWithSources,
-  ) => {
-    const setOptions = jest.spyOn(useNavigation(), "setOptions");
-    await renderPage(itemWithSources, settings);
-    const options = setOptions.mock.calls.at(-1)?.[0] as {
-      headerRight?: () => ReactNode;
-    };
-    setOptions.mockRestore();
-    return findRemoteButton(options.headerRight?.());
-  };
-
-  // The user of the double has no policy: not an administrator.
-  test("is offered to a user who is not an administrator", async () => {
-    expect(await renderHeader()).toMatchObject({
-      item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 5 } },
-      mediaSourceId: "movie-1",
-      pointerEvents: "auto",
-    });
-  });
-
-  test("sends another version with its own resume point", async () => {
-    mockVersionItem = {
-      Id: "movie-1-cut",
-      UserData: { PlaybackPositionTicks: 77, Key: "y" },
-    };
-    expect(await renderHeader({}, movieWithOtherVersion)).toMatchObject({
-      item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 77 } },
-      mediaSourceId: "movie-1-cut",
-      pointerEvents: "auto",
-    });
-  });
-
-  test("takes no press while the selected version's state is on its way", async () => {
-    mockVersionPending = true;
-    expect(await renderHeader({}, movieWithOtherVersion)).toMatchObject({
-      pointerEvents: "none",
-    });
-  });
-
-  // Local Play can open the download, whose position is the item's. Another device plays the selected version from the
-  // server, so it gets that version's.
-  test("sends the selected version's resume point for a downloaded item", async () => {
-    mockDownloaded = { item: { Id: "movie-1" } };
-    mockVersionItem = {
-      Id: "movie-1-cut",
-      UserData: { PlaybackPositionTicks: 77, Key: "y" },
-    };
-    const button = await renderHeader({}, movieWithOtherVersion);
-    expect(button).toMatchObject({
-      item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 77 } },
-      mediaSourceId: "movie-1-cut",
-    });
-    expect(mockPlayButtonProps?.item.UserData?.PlaybackPositionTicks).toBe(5);
-  });
-
-  test("waits for the selected version's state for a downloaded item", async () => {
-    mockDownloaded = { item: { Id: "movie-1" } };
-    mockVersionPending = true;
-    expect(await renderHeader({}, movieWithOtherVersion)).toMatchObject({
-      pointerEvents: "none",
-    });
-  });
-
-  test("is hidden by its setting", async () => {
-    expect(
-      await renderHeader({ hideRemoteSessionButton: true }),
-    ).toBeUndefined();
-  });
 });

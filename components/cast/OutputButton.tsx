@@ -3,7 +3,6 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   View,
   type ViewInstance,
@@ -22,6 +21,7 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
+import { hasOutputSheet } from "@/utils/cast/hasOutputSheet";
 import { measureInWindow, nativeTagOf } from "@/utils/cast/measureInWindow";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import { musicPlayingHere } from "@/utils/cast/playingHere";
@@ -37,7 +37,8 @@ type Props = Omit<HeaderButtonProps, "onPress" | "children" | "variant"> & {
 };
 
 /**
- * The single Cast button: it opens the output sheet (this device, the Cast receivers, AirPlay on iOS) and shows
+ * The single Cast button: it opens the output sheet (this device, the Cast receivers, the Jellyfin clients this user may
+ * control, AirPlay on iOS) and shows
  * the connection. Discovery is the sheet's, while it is open. Spacing is owned by the surrounding
  * `HeaderButtonGroup`: this component must not carry margins of its own.
  */
@@ -57,9 +58,8 @@ export function OutputButton({
   const anchor = useRef<ViewInstance>(null);
   const panelShown = useAtomValue(playerPanelShownAtom);
 
-  // No sheet on a TV or a Mac, nothing to cast offline, and nothing to play without a server.
-  const mac = Platform.OS === "ios" && Platform.isMacCatalyst;
-  if (Platform.isTV || mac || offline || !api || !user) return null;
+  // Nothing to play elsewhere offline, nor without a server.
+  if (!hasOutputSheet() || offline || !api || !user) return null;
   // The player's panel stands beside the page with a button of its own.
   if (variant === "header" && panelShown) return null;
 

@@ -377,7 +377,7 @@ export function JellyfinCastStopReporter() {
         !last.lost &&
         !!last.deviceId &&
         (target.state === "connecting" || target.state === "connected") &&
-        target.target?.kind === "cast" &&
+        !!target.target &&
         target.target.id !== last.deviceId;
 
       void reportReceiverStop(

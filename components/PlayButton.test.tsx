@@ -55,8 +55,6 @@ const emitTarget = (state: object) => {
 };
 // The receiver's Cast session, which a switch replaces.
 let mockSession: { id: string } | null = { id: "session-1" };
-// What the receiver plays, as its last status says.
-let mockMediaStatus: object | null = null;
 // What the remote engine says the TV plays.
 let mockRemotePlayback: RemotePlaybackState = NO_REMOTE_PLAYBACK;
 let mockOffline = false;
@@ -115,7 +113,8 @@ jest.mock("@/modules/mpv-player/src/cast", () => {
     castClientFor: (session: { id: string }) => ({
       id: `client-of-${session.id}`,
     }),
-    currentCastSession: () => mockSession,
+    currentRemoteSession: () =>
+      mockSession && { ...mockSession, castSessionId: mockSession.id },
     onRemoteTargetChanged: (listener: (state: object) => void) => {
       mockTargetListeners.add(listener);
       return { remove: () => mockTargetListeners.delete(listener) };
@@ -123,10 +122,7 @@ jest.mock("@/modules/mpv-player/src/cast", () => {
     remoteTarget: () => mockTarget,
     loadOnReceiver: jest.fn(async () => ({ outcome: "loaded" })),
     remotePlayback: () => mockRemotePlayback,
-    CastMediaPlayerState: jest.requireActual(
-      "@/modules/mpv-player/src/cast/Cast.types",
-    ).CastMediaPlayerState,
-    useCastMediaStatus: () => mockMediaStatus,
+    useRemotePlayback: () => mockRemotePlayback,
     useRemoteTarget: () => mockTarget,
   };
 });
@@ -211,7 +207,6 @@ const castSession = async (call = 0) =>
 beforeEach(() => {
   mockTarget = connectedTo(mockSalon);
   mockSession = { id: "session-1" };
-  mockMediaStatus = null;
   mockRemotePlayback = NO_REMOTE_PLAYBACK;
   getDefaultStore().set(
     apiAtom as never,
@@ -729,24 +724,21 @@ test("the target's name stays on one line inside the button", async () => {
   );
 });
 
-/** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
-const receiverPlays = (itemId: string, playerState = "playing") => ({
-  playerState,
-  mediaInfo: {
-    metadata: { title: "Film" },
-    customData: { itemId, playSessionId: `ps-${itemId}` },
-  },
+/** What the TV plays, as native publishes it. */
+const receiverPlays = (
+  itemId: string,
+  phase: RemotePlaybackState["phase"] = "playing",
+): RemotePlaybackState => ({
+  ...NO_REMOTE_PLAYBACK,
+  connected: true,
+  phase,
+  itemId,
+  title: "Film",
 });
 
 /** The TV plays item-1, which the server knows: the remote player opens on it as it plays there. */
 const tvPlaysItem = () => {
-  mockMediaStatus = receiverPlays("item-1");
-  mockRemotePlayback = {
-    ...NO_REMOTE_PLAYBACK,
-    connected: true,
-    phase: "playing",
-    itemId: "item-1",
-  };
+  mockRemotePlayback = receiverPlays("item-1");
   const api = makeApi();
   api.mock
     .onGet(/\/Items\/item-1/)
@@ -806,7 +798,7 @@ test("Play on the item the receiver plays closes the picture in picture window f
 
 // The title is not the item: another one of the same name loads, and its remote opens.
 test("an item of the same title as the receiver's loads and opens the remote", async () => {
-  mockMediaStatus = receiverPlays("item-2");
+  mockRemotePlayback = receiverPlays("item-2");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
     fireEvent.press(screen.getByLabelText("accessibility.play_button")),
@@ -817,7 +809,7 @@ test("an item of the same title as the receiver's loads and opens the remote", a
 
 // Finished on the TV, the item is not playing there any more: Play loads it again.
 test("an item the receiver finished loads again and opens the remote", async () => {
-  mockMediaStatus = receiverPlays("item-1", "idle");
+  mockRemotePlayback = receiverPlays("item-1", "ended");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
     fireEvent.press(screen.getByLabelText("accessibility.play_button")),
@@ -828,7 +820,7 @@ test("an item the receiver finished loads again and opens the remote", async () 
 
 // A long press plays on this device, whatever the TV plays.
 test("a long press on the item the receiver plays plays it here", async () => {
-  mockMediaStatus = receiverPlays("item-1");
+  mockRemotePlayback = receiverPlays("item-1");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
     fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),

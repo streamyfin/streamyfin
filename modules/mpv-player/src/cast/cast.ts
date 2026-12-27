@@ -19,11 +19,12 @@ import { CastNative, type CastNativeModule } from "./CastModule";
 
 const UNAVAILABLE = "Cast is not available on this platform";
 
-/** The module when it can cast, else null: every call through it turns into a no-op. */
+/**
+ * The module when it can cast, else null: every call through it turns into a no-op. Not for the target, its volume and
+ * the remote player's requests: a Play On device is one without Cast too, so those ask the module itself.
+ */
 const native = (): CastNativeModule | null =>
   CastNative?.isAvailable() ? CastNative : null;
-
-export const isCastAvailable = (): boolean => native() !== null;
 
 export const castState = (): CastStateValue | null =>
   native()?.getCastState() ?? null;
@@ -50,28 +51,59 @@ export const currentCastSession = (): CastSessionInfo | null =>
   native()?.getCurrentSession() ?? null;
 
 export const remoteTarget = (): RemoteTargetState =>
-  native()?.getRemoteTarget() ?? NO_REMOTE_TARGET;
+  CastNative?.getRemoteTarget() ?? NO_REMOTE_TARGET;
+
+/** What holds the target connected: a Cast session, or a Play On device, which has none of its own. */
+export interface RemoteSession {
+  /** Another one once the target was let go of, or its Cast session started anew. */
+  id: string;
+  /** What a load names, so that native sends it to no other Cast session; null for a Play On device. */
+  castSessionId: string | null;
+  device: Pick<CastDevice, "deviceId" | "friendlyName" | "modelName"> | null;
+}
 
 /**
- * Asks for a connection to a device discovery lists, without the SDK's dialog.
- * False when Cast is unavailable or the device is unknown; otherwise the
- * outcome arrives through onRemoteTargetChanged.
+ * The session of the connected target, of either kind. Null with none, while a Cast session is suspended, and for the
+ * moment iOS takes to give a TV that just connected its session.
+ */
+export const currentRemoteSession = (): RemoteSession | null => {
+  const { state, target } = remoteTarget();
+  if (state === "connected" && target?.kind === "playon") {
+    return {
+      id: target.id,
+      castSessionId: null,
+      device: {
+        deviceId: target.id,
+        friendlyName: target.name,
+        modelName: null,
+      },
+    };
+  }
+  const session = currentCastSession();
+  return session && { ...session, castSessionId: session.id };
+};
+
+/**
+ * Asks for a connection to a device the output sheet lists, a Cast receiver or
+ * a Play On device, without the SDK's dialog. False when the device is
+ * unknown; otherwise the outcome arrives through onRemoteTargetChanged.
  */
 export const connectToCastDevice = (deviceId: string): Promise<boolean> =>
-  native()?.connectToDevice(deviceId) ?? Promise.resolve(false);
+  CastNative?.connectToDevice(deviceId) ?? Promise.resolve(false);
 
 /**
  * Ends the session. `stopPlayback` (true unless set) also closes the receiver
  * app. False keeps it playing only when this session joined a receiver app
  * already running: the session that launched it stops it at its end on both
  * platforms, whatever it asks. The `ended` that follows carries `withoutStop`.
+ * A Play On device plays on whenever it is not asked to stop.
  */
 export const disconnectRemoteTarget = ({
   stopPlayback = true,
 }: {
   stopPlayback?: boolean;
 } = {}): Promise<void> =>
-  native()?.disconnect(stopPlayback) ?? Promise.resolve();
+  CastNative?.disconnect(stopPlayback) ?? Promise.resolve();
 
 /**
  * Sets the connected receiver's own volume, 0 to 1, and does nothing without a
@@ -79,7 +111,7 @@ export const disconnectRemoteTarget = ({
  * Android sets it in the Cast route's steps, 20 on a Chromecast.
  */
 export const setRemoteTargetVolume = (level: number): Promise<void> =>
-  native()?.setTargetVolume(level) ?? Promise.resolve();
+  CastNative?.setTargetVolume(level) ?? Promise.resolve();
 
 /**
  * Mutes the connected receiver: the device on iOS, the playing stream on
@@ -87,7 +119,7 @@ export const setRemoteTargetVolume = (level: number): Promise<void> =>
  * the receiver. The stream's needs media loaded.
  */
 export const setRemoteTargetMuted = (muted: boolean): Promise<void> =>
-  native()?.setTargetMuted(muted) ?? Promise.resolve();
+  CastNative?.setTargetMuted(muted) ?? Promise.resolve();
 
 /**
  * Takes the remote player request native kept while JS did not listen (the app started from the Cast
@@ -95,7 +127,7 @@ export const setRemoteTargetMuted = (muted: boolean): Promise<void> =>
  * opens the player.
  */
 export const consumePendingRemotePlayerRequest = (): number | null =>
-  native()?.consumePendingRemotePlayerRequest() ?? null;
+  CastNative?.consumePendingRemotePlayerRequest() ?? null;
 
 /**
  * Opens the output sheet: this device, the Cast receivers, and AirPlay on iOS.
@@ -130,6 +162,7 @@ const listeners: { [K in EventName]: Set<Listener<K>> } = {
   onOutputPickerAction: new Set(),
   onRemotePlayerRequested: new Set(),
   onReceiverStopping: new Set(),
+  onPlayOnAction: new Set(),
 };
 const nativeSubscriptions: Partial<Record<EventName, CastSubscription>> = {};
 
@@ -281,7 +314,9 @@ export const addCastChannel = async (
 };
 
 /** The client of a session: media status and transport, nothing about discovery. */
-export const castClientFor = (session: CastSessionInfo): CastClient => {
+export const castClientFor = (
+  session: Pick<CastSessionInfo, "id">,
+): CastClient => {
   // The native transport acts on whatever session is current: a client kept
   // across an await must not drive the next TV, as the library's client, bound
   // to one remote media client, never did.

@@ -1,4 +1,5 @@
 import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
+import type { AudioOutput } from "@/services/audio/output";
 
 export type MiniPlayerKind = "music" | "book" | "remoteVideo";
 
@@ -7,7 +8,7 @@ export interface MiniPlayerSourceInput {
   hasBook: boolean;
   /** The music player holds a track. */
   hasTrack: boolean;
-  audio: { output: "phone" | "cast"; live: boolean };
+  audio: { output: AudioOutput["id"]; live: boolean };
   remote: Pick<RemotePlaybackState, "connected" | "phase">;
 }
 
@@ -54,7 +55,7 @@ export const miniPlayerSource = ({
     };
   }
   if (!hasAudio) return null;
-  const onTv = audio.output === "cast";
+  const onTv = audio.output !== "phone";
   return {
     kind: hasBook ? "book" : "music",
     secondButton: hasBook ? "skipBack" : "next",

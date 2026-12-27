@@ -24,6 +24,7 @@ import {
   remoteTarget,
   showPlayServicesErrorDialog,
 } from "@/modules/mpv-player/src/cast";
+import { placeInQueue } from "@/utils/audio/placeInQueue";
 import { canCastBook } from "@/utils/audiobooks/books";
 import {
   castToJellyfinReceiver,
@@ -74,6 +75,7 @@ import type {
   SessionEntry,
   SleepMode,
 } from "./output";
+import { type ReceiverRepeat, receiverPlan } from "./receiverPlan";
 
 /**
  * The TV as an output of the audio session: our receiver holds a window of the
@@ -116,8 +118,6 @@ const fetchItemsFromServer = async (
       ids,
     })
   ).data.Items ?? [];
-
-type ReceiverRepeat = "RepeatNone" | "RepeatOne" | "RepeatAll";
 
 /** The session's name for each mode of the receiver's timer. */
 const SESSION_SLEEP_MODES: Record<ReceiverSleepTimerMode, SleepMode> = {
@@ -162,48 +162,16 @@ const ownerOf = (session: CastAccount | null): string | null =>
 const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-/**
- * Where an item the receiver reports sits in its queue. The status names the
- * item, not its place, so a track queued twice resolves to the copy at `near`,
- * else the next one after it, else the last one before.
- */
 const placeOf = (
   queue: SessionEntry[],
   itemId: string | null,
   near: number,
-): number => {
-  if (!itemId) return -1;
-  if (queue[near]?.item.Id === itemId) return near;
-  const after = queue.findIndex(
-    (entry, index) => index > near && entry.item.Id === itemId,
+): number =>
+  placeInQueue(
+    queue.map((entry) => entry.item.Id),
+    itemId,
+    near,
   );
-  if (after >= 0) return after;
-  for (let index = Math.min(near, queue.length) - 1; index >= 0; index--) {
-    if (queue[index].item.Id === itemId) return index;
-  }
-  return -1;
-};
-
-/**
- * The receiver's repeat and what it plays in a line after the current entry,
- * read from the session's upcoming list: only the current entry is repeat one,
- * a way back to it or before it is repeat all.
- */
-const receiverPlan = (
-  currentKey: string,
-  upcoming: SessionEntry[],
-  behind: ReadonlySet<string>,
-): { repeat: ReceiverRepeat; linear: SessionEntry[] } => {
-  if (upcoming.length > 0 && upcoming.every((e) => e.key === currentKey)) {
-    return { repeat: "RepeatOne", linear: [] };
-  }
-  const wrap = upcoming.findIndex(
-    (entry) => entry.key === currentKey || behind.has(entry.key),
-  );
-  return wrap < 0
-    ? { repeat: "RepeatNone", linear: upcoming }
-    : { repeat: "RepeatAll", linear: upcoming.slice(0, wrap) };
-};
 
 const stateOf = (playerState: string): AudioPlaybackState => {
   switch (playerState) {

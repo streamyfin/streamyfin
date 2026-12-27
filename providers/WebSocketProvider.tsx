@@ -92,6 +92,8 @@ interface WebSocketContextType {
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
+  /** Sends a message to the server; false while the socket is not open, as `isConnected` says. */
+  send: (messageType: string, data: string) => boolean;
   /** Keeps a Stop for the player that opens next. */
   holdStop: (stop: WebSocketMessage) => void;
   consumePendingStop: () => WebSocketMessage | null;
@@ -195,6 +197,12 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       };
     },
     [],
+  );
+
+  const send = useCallback(
+    (messageType: string, data: string) =>
+      socketLifecycle.send({ MessageType: messageType, Data: data }),
+    [socketLifecycle],
   );
 
   const dispatchMessage = useCallback(
@@ -571,11 +579,19 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     () => ({
       isConnected,
       subscribe,
+      send,
       holdStop,
       consumePendingStop,
       retainInBackground,
     }),
-    [isConnected, subscribe, holdStop, consumePendingStop, retainInBackground],
+    [
+      isConnected,
+      subscribe,
+      send,
+      holdStop,
+      consumePendingStop,
+      retainInBackground,
+    ],
   );
   return (
     <WebSocketContext.Provider value={value}>

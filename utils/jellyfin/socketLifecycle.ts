@@ -38,14 +38,19 @@ export class SocketLifecycle {
     );
   }
 
-  sendKeepAlive(socket: LifecycleSocket) {
-    if (!this.isCurrent(socket) || socket.readyState !== 1) return false;
+  /** Sends on the socket in place; false, with nothing sent, while it is not open. */
+  send(message: { MessageType: string; Data?: string }) {
+    if (this.socket?.readyState !== 1) return false;
     try {
-      socket.send(JSON.stringify({ MessageType: "KeepAlive" }));
+      this.socket.send(JSON.stringify(message));
       return true;
     } catch {
       return false;
     }
+  }
+
+  sendKeepAlive(socket: LifecycleSocket) {
+    return this.isCurrent(socket) && this.send({ MessageType: "KeepAlive" });
   }
 
   respondToKeepAlive(socket: LifecycleSocket, messageType: unknown) {

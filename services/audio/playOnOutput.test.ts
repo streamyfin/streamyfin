@@ -1,0 +1,361 @@
+import type { SessionInfoDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { PLAY_ON_QUEUE_EDIT_WAIT_MS } from "@/constants/PlayOn";
+import type {
+  PlayOnAction,
+  PlayOnPlaybackRecord,
+  ReceiverPlayRequest,
+  RemoteLoadResult,
+} from "@/modules/mpv-player/src/cast/Cast.types";
+import type { PlayOnState } from "@/services/playOn/controller";
+import { playOnCapabilities } from "@/services/playOn/session";
+import type { OutputEvent, OutputStart, SessionEntry } from "./output";
+import { createPlayOnOutput } from "./playOnOutput";
+
+const TICKS = 10_000_000;
+const TABLET = "playon:tablet";
+
+const entry = (id: string): SessionEntry => ({
+  key: `k-${id}`,
+  item: { Id: id, Name: id, RunTimeTicks: 200 * TICKS },
+});
+const [a, b, c, d] = ["a", "b", "c", "d"].map(entry);
+
+/** The controller's part: the device takes each load once the test says so. */
+const setUp = () => {
+  let listener: (state: PlayOnState | null) => void = () => {};
+  let state: PlayOnState | null = null;
+  let target: string | null = TABLET;
+  let settle: (result: RemoteLoadResult) => void = () => {};
+  const session: SessionInfoDto = { SupportedCommands: ["SetRepeatMode"] };
+  const loads: ReceiverPlayRequest[] = [];
+  const actions: PlayOnAction[] = [];
+  const appended: string[][] = [];
+  const onNotStarted = jest.fn();
+  const onRevealed = jest.fn();
+  const output = createPlayOnOutput({
+    controller: {
+      handle: async ({ action }) => {
+        actions.push(action);
+      },
+      load: (request) => {
+        loads.push(request);
+        return new Promise((resolve) => {
+          settle = resolve;
+        });
+      },
+      playLast: async (ids) => {
+        appended.push(ids);
+      },
+      state: () => state,
+      subscribe: (next) => {
+        listener = next;
+        return () => {
+          listener = () => {};
+        };
+      },
+      target: () => target,
+    },
+    onNotStarted,
+    onRevealed,
+  });
+  const events: OutputEvent[] = [];
+  output.subscribe((event) => events.push(event));
+  /** The device says what it plays. */
+  const says = (
+    phase: PlayOnPlaybackRecord["phase"],
+    itemId: string | null,
+    positionSec = 0,
+  ) => {
+    state = {
+      session,
+      played: null,
+      record: {
+        deviceId: TABLET,
+        phase,
+        reconnecting: false,
+        stopRequested: false,
+        itemId,
+        title: itemId,
+        imageUrl: null,
+        playMethod: null,
+        positionSec,
+        durationSec: 200,
+        audioIndex: -1,
+        subtitleIndex: -1,
+        queueItemIds: [],
+        playingIndex: -1,
+        volume: null,
+        muted: false,
+        goesOnHere: false,
+        capabilities: playOnCapabilities(session),
+      },
+    };
+    listener(state);
+  };
+  return {
+    output,
+    events,
+    loads,
+    actions,
+    appended,
+    onNotStarted,
+    onRevealed,
+    session,
+    says,
+    /** The device takes the load on its way and plays its item. */
+    takes: async (positionSec = 0) => {
+      const { items, startIndex = 0 } = loads[loads.length - 1];
+      says("playing", items[startIndex].id, positionSec);
+      settle({ outcome: "loaded" });
+      await jest.advanceTimersByTimeAsync(0);
+    },
+    refuses: async (result: RemoteLoadResult) => {
+      settle(result);
+      await jest.advanceTimersByTimeAsync(0);
+    },
+    leaves: (next: string | null = null) => {
+      target = next;
+      state = null;
+      listener(null);
+    },
+  };
+};
+
+const start = (more: Partial<OutputStart> = {}): OutputStart => ({
+  kind: "music",
+  previous: [a],
+  current: b,
+  upcoming: [c],
+  startSeconds: 0,
+  play: true,
+  rate: 1,
+  ...more,
+});
+
+/** The queue a, b, c playing at b on the device. */
+const playingB = async (more: Partial<OutputStart> = {}) => {
+  const context = setUp();
+  void context.output.start(start(more));
+  await context.takes();
+  context.events.length = 0;
+  return context;
+};
+const idsOf = (request: ReceiverPlayRequest) =>
+  request.items.map(({ id }) => id);
+
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+test("sends the whole list, at the track and the position asked", async () => {
+  const { output, loads, events, takes, onRevealed } = setUp();
+  void output.start(start({ startSeconds: 12, reveal: true }));
+  expect(loads[0]).toMatchObject({
+    startIndex: 1,
+    startPositionTicks: 12 * TICKS,
+  });
+  expect(idsOf(loads[0])).toEqual(["a", "b", "c"]);
+  expect(onRevealed).not.toHaveBeenCalled();
+  await takes(12);
+  expect(onRevealed).toHaveBeenCalledTimes(1);
+  expect(events.at(-1)).toMatchObject({
+    type: "state",
+    key: "k-b",
+    state: "playing",
+    playWhenReady: true,
+    positionSeconds: 12,
+  });
+});
+
+test("a device that does not start gives the queue back, and says why", async () => {
+  const { output, events, refuses, onNotStarted } = setUp();
+  void output.start(start({ startSeconds: 12 }));
+  await refuses({ outcome: "timedOut" });
+  expect(onNotStarted).toHaveBeenCalledWith({ outcome: "timedOut" });
+  expect(events).toEqual([
+    { type: "lost", key: "k-b", positionSeconds: 12, playing: false },
+  ]);
+});
+
+test("a pause and a seek made while it loads go once it plays", async () => {
+  const { output, actions, takes } = setUp();
+  void output.start(start());
+  await output.pause();
+  await output.seekTo(40);
+  expect(actions).toEqual([]);
+  await takes();
+  expect(actions).toEqual([
+    { type: "seek", positionSec: 40 },
+    { type: "pause" },
+  ]);
+});
+
+test("follows the position, a pause, and the device moving on through the list", async () => {
+  const { says, events } = await playingB();
+  says("playing", "b", 5);
+  says("paused", "b", 6);
+  says("playing", "c", 0);
+  expect(events).toMatchObject([
+    { type: "progress", key: "k-b", positionSeconds: 5 },
+    { type: "state", key: "k-b", state: "paused", playWhenReady: false },
+    {
+      type: "advanced",
+      fromKey: "k-b",
+      fromPositionSeconds: 6,
+      toKey: "k-c",
+    },
+    { type: "state", key: "k-c", state: "playing" },
+  ]);
+});
+
+// The phone asleep hears nothing for some tracks, and someone at the device can choose any of them.
+test.each([
+  ["several tracks on", "d"],
+  ["back", "a"],
+])("a device found %s is followed there", async (_name, itemId) => {
+  const { says, events } = await playingB({ upcoming: [c, d] });
+  says("playing", itemId, 20);
+  expect(events[0]).toMatchObject({
+    type: "advanced",
+    toKey: `k-${itemId}`,
+    jumped: true,
+  });
+});
+
+test("the end of the list ends once", async () => {
+  const { says, events } = await playingB();
+  says("ended", "c", 199);
+  says("ended", "c", 199);
+  expect(events.filter(({ type }) => type === "ended")).toEqual([
+    { type: "ended", key: "k-c", positionSeconds: 200 },
+  ]);
+});
+
+test("a play after a stop on the device sends the list again from there", async () => {
+  const { output, says, loads, actions } = await playingB();
+  says("playing", "b", 30);
+  says("stopped", "b", 30);
+  void output.play();
+  expect(actions).toEqual([]);
+  expect(loads[1]).toMatchObject({ startPositionTicks: 30 * TICKS });
+  expect(idsOf(loads[1])).toEqual(["a", "b", "c"]);
+});
+
+test("something else played there gives the queue back", async () => {
+  const { says, events } = await playingB();
+  says("playing", "b", 30);
+  says("playing", "film", 0);
+  expect(events.at(-1)).toEqual({
+    type: "lost",
+    key: "k-b",
+    positionSeconds: 30,
+    playing: false,
+  });
+});
+
+test("another device chosen gives the queue back as it was playing", async () => {
+  const { says, events, leaves, actions, output } = await playingB();
+  says("playing", "b", 30);
+  leaves("playon:other");
+  expect(events.at(-1)).toMatchObject({ type: "lost", playing: true });
+  // It no longer holds the device: a stop now would be the next one's.
+  await output.stop();
+  expect(actions).toEqual([]);
+});
+
+test("without a device, the queue comes back at once", async () => {
+  const { output, events, leaves } = setUp();
+  leaves();
+  await output.start(start({ startSeconds: 3 }));
+  expect(events).toEqual([
+    { type: "lost", key: "k-b", positionSeconds: 3, playing: true },
+  ]);
+});
+
+describe("editing the queue", () => {
+  const settled = () =>
+    jest.advanceTimersByTimeAsync(PLAY_ON_QUEUE_EDIT_WAIT_MS);
+
+  test("what is added at the end goes there, and the track plays on", async () => {
+    const { output, appended, loads } = await playingB();
+    await output.setUpcoming([c, d], [a]);
+    await settled();
+    expect(appended).toEqual([["d"]]);
+    expect(loads).toHaveLength(1);
+  });
+
+  test("a new order is sent once, from where the track plays", async () => {
+    const { output, appended, loads, says } = await playingB({
+      upcoming: [c, d],
+    });
+    says("playing", "b", 30);
+    // Shuffle, then a track moved.
+    await output.setUpcoming([d, c, a], []);
+    await output.setUpcoming([d, a, c], []);
+    await settled();
+    expect(appended).toEqual([]);
+    expect(loads).toHaveLength(2);
+    expect(idsOf(loads[1])).toEqual(["b", "d", "a", "c"]);
+    expect(loads[1]).toMatchObject({
+      startIndex: 0,
+      startPositionTicks: 30 * TICKS,
+    });
+  });
+
+  // Sent at once, the queue would start playing.
+  test("one made while it is paused goes with the next play", async () => {
+    const { output, loads, says, actions } = await playingB({
+      upcoming: [c, d],
+    });
+    says("paused", "b", 30);
+    await output.setUpcoming([d, c], [a]);
+    await settled();
+    expect(loads).toHaveLength(1);
+    void output.play();
+    expect(actions).toEqual([]);
+    expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
+  });
+});
+
+describe("repeat", () => {
+  test("goes as the device's own mode, without sending the queue again", async () => {
+    const { output, actions, loads } = await playingB();
+    await output.setUpcoming([c, a, b], [a]);
+    await output.setUpcoming([b, b], [a]);
+    await output.setUpcoming([c], [a]);
+    expect(actions).toEqual([
+      { type: "command", name: "RepeatAll" },
+      { type: "command", name: "RepeatOne" },
+      { type: "command", name: "RepeatOff" },
+    ]);
+    expect(loads).toHaveLength(1);
+  });
+
+  test("one the device kept from before is turned off", async () => {
+    const { output, session, actions, takes } = setUp();
+    session.PlayState = { RepeatMode: "RepeatAll" };
+    void output.start(start());
+    await takes();
+    expect(actions).toEqual([{ type: "command", name: "RepeatOff" }]);
+  });
+
+  test("is not offered on a device that has none", async () => {
+    const { output, session, events, takes, actions } = setUp();
+    session.SupportedCommands = [];
+    void output.start(start({ upcoming: [c, a, b] }));
+    await takes();
+    expect(events).toContainEqual({ type: "features" });
+    expect(output.features().repeat).toBe(false);
+    expect(actions).toEqual([]);
+  });
+});
+
+test("a stop stops the device", async () => {
+  const { output, actions } = await playingB();
+  await output.stop();
+  expect(actions).toEqual([{ type: "stop" }]);
+});

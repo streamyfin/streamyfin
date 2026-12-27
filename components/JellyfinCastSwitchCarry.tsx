@@ -45,7 +45,8 @@ interface PlayingVideo {
 /**
  * Mounted once for the whole app, next to the stop reporter. "Change" in the output sheet ends the session on the TV
  * left before the next one starts (cast-switch-ends-the-old-session): a video that TV was playing goes on on the next,
- * from where it was, as the music player carries its queue. A paused one stays, a Play chosen meanwhile wins, and an
+ * from where it was, as the music player carries its queue. The next one can be a Play On device, which has no way back:
+ * its connection dials nothing that could fail. A paused one stays, a Play chosen meanwhile wins, and an
  * end with no Cast TV asked for carries nothing to a later connection. The video goes through the remote player, which
  * takes it in place when it is up and opens on it otherwise. Renders nothing.
  */
@@ -273,7 +274,7 @@ export function JellyfinCastSwitchCarry() {
           !settled ||
           typeof settled === "string" ||
           settled.state !== "connected" ||
-          settled.target?.kind !== "cast" ||
+          !settled.target ||
           ((settled.target.id === left || lost) && !cameBack) ||
           isStale()
         ) {

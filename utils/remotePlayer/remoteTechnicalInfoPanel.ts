@@ -6,6 +6,7 @@ import {
   remotePlayback,
 } from "@/modules/mpv-player/src/cast";
 import { updateRemoteTechnicalInfo } from "@/modules/mpv-player/src/RemotePlayerPresentation";
+import { playOn } from "@/services/playOn";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import {
@@ -24,12 +25,14 @@ interface PanelDeps {
   target: () => RemoteTarget | null;
 }
 
-/** The receiver's session on the server for what it plays; none when the server cannot say. */
+/** The TV's session on the server for what it plays; none when the server cannot say. */
 const receiverSession = async (deps: PanelDeps, itemId: string | null) => {
   const api = deps.store.get(apiAtom);
   const userId = deps.store.get(userAtom)?.Id;
   const remote = deps.target();
   if (!api || !userId || !remote || !itemId) return null;
+  // A Play On device is one: it is followed already.
+  if (remote.kind === "playon") return playOn.state()?.session ?? null;
   // The name the senders gave the receiver, with the end of its id when its name cleans to nothing: the session is
   // listed under it.
   const receiverName = receiverNameFor({

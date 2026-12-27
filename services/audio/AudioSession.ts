@@ -20,6 +20,7 @@ import type {
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
+import { playOn } from "@/services/playOn";
 import { settingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
@@ -49,6 +50,7 @@ import {
   secondsToTicksExact,
   ticksToSecondsExact,
 } from "@/utils/audiobooks/books";
+import { playOnNotStartedMessage } from "@/utils/cast/playOnNotStartedMessage";
 import {
   castBookKeptMessage,
   castNotStartedMessage,
@@ -74,6 +76,7 @@ import type {
   SleepTimerState,
 } from "./output";
 import { createPhoneOutput } from "./phoneOutput";
+import { createPlayOnOutput } from "./playOnOutput";
 import { sendPlaybackReport } from "./reports";
 
 /**
@@ -116,7 +119,7 @@ export interface AudioSessionSnapshot {
   durationSeconds: number;
   rate: number;
   sleepTimer: SleepTimerState;
-  output: "phone" | "cast";
+  output: AudioOutput["id"];
   /** The output has the queue since a start: false for a session restored at launch and left alone. */
   live: boolean;
   features: OutputFeatures;
@@ -779,7 +782,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const expected = armedNextKey;
     armedNextKey = null;
     position = 0;
-    if (event.toKey === expected) {
+    const followed =
+      event.jumped && queue.entries.some(({ key }) => key === event.toKey);
+    if (event.toKey === expected || followed) {
       queue = advanceTo(queue, event.toKey);
       const entry = currentEntry(queue);
       const armed = armedMedia[event.toKey];
@@ -1472,6 +1477,18 @@ const connectedTv = () => {
   return state === "connected" ? target?.id : undefined;
 };
 
+const alertNotStarted = (message: string) => {
+  const entry = entryNow();
+  alertInFront(i18next.t("player.client_error"), message, () => {
+    const snapshot = appSession?.getSnapshot();
+    return !snapshot?.live && entryNow() === entry;
+  });
+};
+
+const reveal = () => {
+  for (const listener of castRevealed) listener();
+};
+
 const appCastOutput = createCastOutput({
   session: () =>
     appAccount
@@ -1483,16 +1500,9 @@ const appCastOutput = createCastOutput({
       : null,
   onNotStarted: (outcome) => {
     const message = castNotStartedMessage(i18next.t, outcome);
-    if (!message) return;
-    const entry = entryNow();
-    alertInFront(i18next.t("player.client_error"), message, () => {
-      const snapshot = appSession?.getSnapshot();
-      return !snapshot?.live && entryNow() === entry;
-    });
+    if (message) alertNotStarted(message);
   },
-  onRevealed: () => {
-    for (const listener of castRevealed) listener();
-  },
+  onRevealed: reveal,
   onBookKept: () => {
     const { title, message } = castBookKeptMessage(i18next.t);
     const entry = entryNow();
@@ -1505,8 +1515,25 @@ const appCastOutput = createCastOutput({
   },
 });
 
-/** The app's outputs: the phone, and the TV a Cast session holds. */
-export const audioOutputs = { phone: appOutput, cast: appCastOutput };
+const appPlayOnOutput = createPlayOnOutput({
+  controller: playOn,
+  onNotStarted: (result) => {
+    const message = playOnNotStartedMessage(
+      i18next.t,
+      result,
+      remoteTarget().target?.name ?? "",
+    );
+    if (message) alertNotStarted(message);
+  },
+  onRevealed: reveal,
+});
+
+/** The app's outputs: the phone, the TV a Cast session holds, and the Jellyfin client controlled through the server. */
+export const audioOutputs = {
+  phone: appOutput,
+  cast: appCastOutput,
+  playon: appPlayOnOutput,
+};
 
 appSession = createAudioSession({
   output: appOutput,

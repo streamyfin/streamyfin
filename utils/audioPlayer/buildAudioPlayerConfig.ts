@@ -453,7 +453,7 @@ export const buildAudioPlayerConfig = (
   const shown = input.book ? bookShown(input.book, input) : trackShown(input);
   if (!shown) return null;
   const { skips, strings, ...content } = shown;
-  const onTv = snapshot.output === "cast";
+  const onTv = snapshot.output !== "phone";
   const imageHeaders = getJellyfinHeaders(api.basePath);
   return {
     ...content,

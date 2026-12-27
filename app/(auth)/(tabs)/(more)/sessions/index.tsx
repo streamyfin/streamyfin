@@ -18,8 +18,10 @@ import Poster from "@/components/posters/Poster";
 import { SessionModeControls } from "@/components/sessions/SessionModeControls";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { useInterval } from "@/hooks/useInterval";
+import { useOpenRemoteOnDevice } from "@/hooks/useOpenRemoteOnDevice";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
-import { apiAtom } from "@/providers/JellyfinProvider";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { mayControlSession } from "@/services/playOn/session";
 import { formatBitrate } from "@/utils/bitrate";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -70,6 +72,14 @@ const SESSION_POSTER_WIDTH = 80;
 
 const SessionCard = ({ session }: SessionCardProps) => {
   const api = useAtomValue(apiAtom);
+  const user = useAtomValue(userAtom);
+  const { t } = useTranslation();
+  const openRemoteOn = useOpenRemoteOnDevice();
+  const controllable = mayControlSession(session, user, api?.deviceInfo.id);
+  const openRemote = () => {
+    if (session.DeviceId)
+      openRemoteOn(session.DeviceId, session.DeviceName ?? "");
+  };
   const [remainingTicks, setRemainingTicks] = useState<number>(0);
 
   const tick = () => {
@@ -178,16 +188,31 @@ const SessionCard = ({ session }: SessionCardProps) => {
   return (
     <View className='flex flex-col shadow-md bg-neutral-900 rounded-2xl mb-4'>
       <View className='flex flex-row p-4'>
-        <View className='w-20 pr-4'>
+        {/* The poster and the text open the remote; the buttons under them
+            stay the card's own. */}
+        <TouchableOpacity
+          className='w-20 pr-4'
+          disabled={!controllable}
+          onPress={openRemote}
+          accessible={false}
+        >
           <Poster
             id={session.NowPlayingItem?.Id}
             url={getItemImageUrl(api, session.NowPlayingItem, "poster", {
               width: SESSION_POSTER_WIDTH,
             })}
           />
-        </View>
+        </TouchableOpacity>
         <View className='w-full flex-1'>
-          <View className='flex flex-row justify-between'>
+          <TouchableOpacity
+            className='flex flex-row justify-between'
+            disabled={!controllable}
+            onPress={openRemote}
+            accessibilityRole={controllable ? "button" : undefined}
+            accessibilityHint={
+              controllable ? t("home.sessions.open_remote_hint") : undefined
+            }
+          >
             <View className='flex-1 pr-4'>
               {session.NowPlayingItem?.Type === "Episode" ? (
                 <>
@@ -224,7 +249,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
               {"\n"}
               {session.DeviceName}
             </Text>
-          </View>
+          </TouchableOpacity>
           <View className='flex-1' />
           <View className='flex flex-col align-bottom'>
             <View className='flex flex-row justify-between align-bottom mb-1'>

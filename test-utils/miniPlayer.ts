@@ -4,6 +4,7 @@ import {
   NO_REMOTE_TARGET,
   type RemotePlaybackState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import type { AudioOutput } from "@/services/audio/output";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { type AudiobookChapter, bookFromParts } from "@/utils/audiobooks/books";
 import {
@@ -29,7 +30,7 @@ const nothingPlaying = () => ({
   chapterIndex: -1,
   isPlaying: false,
   isLoading: false,
-  output: "phone" as "phone" | "cast",
+  output: "phone" as AudioOutput["id"],
   live: true,
   position: 0,
   duration: 0,

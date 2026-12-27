@@ -16,10 +16,7 @@ import type {
   NativePlayerTrackMenus,
   NativePlayerTrickplay,
 } from "@/modules/mpv-player";
-import {
-  isCastAvailable,
-  type OutputPickerStrings,
-} from "@/modules/mpv-player/src/cast";
+import type { OutputPickerStrings } from "@/modules/mpv-player/src/cast";
 // The TV-safe wrapper, NOT expo-screen-orientation directly: the native
 // module is absent from TV binaries and a top-level value import crashes on
 // launch (the type-only import above is erased at build time).
@@ -36,6 +33,8 @@ import {
   toNativeQualityIndex,
   withDefaultBitrate,
 } from "@/utils/bitrate";
+import { hasOutputSheet } from "@/utils/cast/hasOutputSheet";
+import { remotePadStrings } from "@/utils/cast/remotePadStrings";
 import {
   getJellyfinHeaders,
   getJellyfinHeadersForUrl,
@@ -184,6 +183,7 @@ export const buildNativePlayerStrings = (
   castConnecting: t("cast.output.connecting"),
   // The remote player's TV button while the Cast session comes back.
   reconnecting: t("cast.output.reconnecting"),
+  ...remotePadStrings(t),
   // The position bar's name for a screen reader; its value is the elapsed time.
   playbackPosition: t("accessibility.playback_position"),
   // The play button's name for a screen reader, read even while it shows a loading ring.
@@ -717,10 +717,9 @@ export async function buildNativePlayerConfig(params: {
     if (Object.keys(withLanguage).length > 0) headers = withLanguage;
   }
 
-  // The Cast button hands the video off to a receiver: online, where Cast and the output sheet exist (the module
-  // answers unavailable on a TV and a Mac). Not tied to SyncPlay: the player hides it while it plays for a group, and
+  // The Cast button hands the video off to a TV: online, where the output sheet exists. Not tied to SyncPlay: the player hides it while it plays for a group, and
   // shows it once the group is left, which this config, built once, could not follow.
-  const castAllowed = !offline && isCastAvailable();
+  const castAllowed = !offline && hasOutputSheet();
 
   const gestures = resolvePlayerGestures(settings);
 

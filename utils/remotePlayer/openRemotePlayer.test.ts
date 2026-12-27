@@ -257,3 +257,29 @@ describe.each([
     expect(store.get(remoteForeignAtom)).toBeNull();
   });
 });
+
+// The audio screen shows what this phone's session holds, which someone else's music on the device is not.
+test("music a Play On device plays on its own shows on the remote", async () => {
+  api.mock.onGet(/\/Items\/track-1/).reply(200, {
+    Id: "track-1",
+    Name: "Track",
+    Type: "Audio",
+    MediaType: "Audio",
+    Artists: ["Artist"],
+  });
+  tvPlays({ itemId: "track-1" });
+
+  await expect(
+    openRemotePlayer(
+      { api, userId: "user-1", store, t, openMusicPlayer },
+      { ...livingRoom, kind: "playon", id: "playon:tablet" },
+    ),
+  ).resolves.toBe("known");
+
+  expect(openMusicPlayer).not.toHaveBeenCalled();
+  expect(presented().metadata).toMatchObject({
+    itemId: "track-1",
+    title: "Track",
+    subtitle: "Artist",
+  });
+});

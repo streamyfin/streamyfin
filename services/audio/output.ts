@@ -9,7 +9,7 @@ import type {
 } from "@/modules/mpv-player";
 
 /**
- * Where the audio session plays: the phone's own engine, or the TV. The
+ * Where the audio session plays: the phone's own engine, or a TV, which is a Cast receiver or a Play On device. The
  * session decides what plays; an output plays it and says what happened,
  * always with the position, in the entry keys of the session's queue.
  */
@@ -31,6 +31,8 @@ export interface SleepTimerState {
 export interface OutputFeatures {
   rate: { min: number; max: number } | null;
   queueEdit: boolean;
+  /** False on an output that cannot repeat; left out, it can. */
+  repeat?: false;
   sleepTimer: boolean;
 }
 
@@ -56,6 +58,12 @@ export type OutputEvent =
       fromKey: string;
       fromPositionSeconds: number;
       toKey: string;
+      /**
+       * The device went there past or back over other entries: chosen on it, or
+       * several tracks on while the phone slept. The session follows it,
+       * instead of answering with its own next.
+       */
+      jumped?: true;
     }
   | { type: "ended"; key: string; positionSeconds: number }
   | { type: "remoteRequest"; request: "next" | "previous" | "play" }
@@ -148,7 +156,7 @@ export interface NowPlayingInfo {
 }
 
 export interface AudioOutput {
-  readonly id: "phone" | "cast";
+  readonly id: "phone" | "cast" | "playon";
   /** True when the output reports to the server itself (the TV). */
   readonly reportsItself: boolean;
   /**

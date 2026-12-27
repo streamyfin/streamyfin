@@ -1,0 +1,287 @@
+import type { SessionInfoDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
+import {
+  NO_REMOTE_PLAYBACK,
+  NO_REMOTE_TARGET,
+  type PlayOnAction,
+} from "@/modules/mpv-player/src/cast/Cast.types";
+import { playOn } from "@/services/playOn";
+import {
+  type CastDoubleState,
+  castDoubleTarget,
+  createCastDoubleState,
+  emitCastEvent,
+  emitRemoteTarget,
+  nextCastDoubleState,
+  playOnDoubleTarget,
+} from "@/test-utils/cast";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import {
+  createNativePlayerDoubleState,
+  type NativePlayerDoubleState,
+} from "@/test-utils/nativePlayer";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
+import { choosePlay } from "@/utils/cast/playTarget";
+import { PlayOnController } from "./PlayOnController";
+
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
+}));
+let mockPlayer: NativePlayerDoubleState = createNativePlayerDoubleState();
+jest.mock("@/modules/mpv-player/src/NativePlayerModule", () => ({
+  __esModule: true,
+  NativePlayerNativeModule:
+    require("@/test-utils/nativePlayer").nativePlayerDoubleModule(
+      () => mockPlayer,
+    ),
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ enabled: false }),
+}));
+const mockSocket = {
+  isConnected: true,
+  send: jest.fn(() => true),
+  subscribe: jest.fn(() => () => {}),
+};
+jest.mock("@/providers/WebSocketProvider", () => ({
+  useWebSocketContext: () => mockSocket,
+}));
+jest.mock("@/utils/jellyfin/maxStreamingBitrate", () => ({
+  resolveMaxStreamingBitrate: jest.fn(async () => 30_000_000),
+}));
+jest.mock("@/utils/imageColors", () => ({
+  extractImageColor: jest.fn(async () => null),
+}));
+jest.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+const TICKS = 10_000_000;
+const TABLET = "playon:tablet";
+const LAPTOP = "playon:laptop";
+const store = getDefaultStore();
+
+let api = makeApi();
+let sessions: SessionInfoDto[] = [];
+/** The commands the server refuses. */
+let refused: RegExp | null = null;
+
+const sessionOf = (
+  device: string,
+  itemId: string | null,
+  item: object = {},
+): SessionInfoDto => ({
+  Id: `session-${device}`,
+  DeviceId: device,
+  DeviceName: device,
+  Client: "Jellyfin Web",
+  ...(itemId
+    ? {
+        NowPlayingItem: {
+          Id: itemId,
+          Name: itemId,
+          Type: "Movie",
+          MediaType: "Video",
+          RunTimeTicks: 600 * TICKS,
+          ...item,
+        },
+        PlayState: { PositionTicks: 60 * TICKS, MediaSourceId: "v1" },
+      }
+    : {}),
+});
+
+const pass = (ms = 0) => act(async () => jest.advanceTimersByTimeAsync(ms));
+const press = (deviceId: string | null, action: PlayOnAction) =>
+  act(async () =>
+    emitCastEvent(mockCast, "onPlayOnAction", { deviceId, action }),
+  );
+/** The paths of the commands the server got. */
+const commands = () =>
+  api.mock.history.post.map(({ url = "" }) => {
+    const { pathname, searchParams } = new URL(url);
+    return `${pathname}${searchParams.has("itemIds") ? `?${searchParams.getAll("itemIds")}` : ""}`;
+  });
+const choose = (state: typeof mockCast.remoteTarget) =>
+  act(async () => emitRemoteTarget(mockCast, state));
+const nextPlays = (state: Partial<RemotePlaybackState>) =>
+  act(async () => {
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      ...state,
+    };
+    emitCastEvent(mockCast, "onRemotePlaybackChanged", mockCast.remotePlayback);
+  });
+
+/** This phone's film on the tablet. */
+const filmOnTablet = async (item: object = {}) => {
+  sessions = [sessionOf("tablet", null), sessionOf("laptop", null)];
+  await render(<PlayOnController />);
+  await choose(playOnDoubleTarget(TABLET));
+  await press(TABLET, {
+    type: "load",
+    requestId: "r1",
+    request: { items: [{ id: "film", isFolder: false }] },
+  });
+  sessions = [sessionOf("tablet", "film", item), sessionOf("laptop", null)];
+  await pass(1_100);
+  api.mock.resetHistory();
+};
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  mockCast = nextCastDoubleState(mockCast);
+  mockCast.session = null;
+  mockPlayer = createNativePlayerDoubleState();
+  mockPlayer.remoteUpdateAnswer = false;
+  mockSocket.send.mockClear();
+  sessions = [];
+  api = makeApi();
+  api.mock.onGet(/\/Sessions/).reply(() => [200, sessions]);
+  api.mock.onGet(/\/Items\/film/).reply(200, {
+    Id: "film",
+    Name: "Film",
+    Type: "Movie",
+    MediaType: "Video",
+    MediaSources: [{ Id: "v1", MediaStreams: [] }],
+  });
+  api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
+  refused = null;
+  api.mock
+    .onPost(/.*/)
+    .reply(({ url }) => [refused?.test(url ?? "") ? 403 : 204]);
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-1", ServerId: "server-1", Name: "Alex" });
+  store.set(remotePlayAtom, null);
+});
+
+afterEach(() => {
+  // The app's one controller outlives the component: it lets go of the device and its timer.
+  playOn.configure(null);
+  jest.clearAllTimers();
+  jest.useRealTimers();
+});
+
+test("the sheet looking for devices gets this account's", async () => {
+  sessions = [sessionOf("device-1", null), sessionOf("tablet", null)];
+  await render(<PlayOnController />);
+  await press(null, { type: "discover", active: true });
+  expect(mockCast.playOnDeviceLists).toEqual([
+    [
+      {
+        id: TABLET,
+        name: "tablet",
+        client: "Jellyfin Web",
+        volume: false,
+      },
+    ],
+  ]);
+});
+
+test("the device chosen is followed, and signing out lets it go", async () => {
+  sessions = [sessionOf("tablet", "film")];
+  await render(<PlayOnController />);
+  await choose(playOnDoubleTarget(TABLET));
+  expect(mockSocket.send).toHaveBeenCalledWith("SessionsStart", "0,1000");
+  expect(mockCast.playOnRecords.at(-1)).toMatchObject({
+    deviceId: TABLET,
+    phase: "playing",
+    itemId: "film",
+    positionSec: 60,
+  });
+
+  await act(async () => {
+    store.set(userAtom, null);
+  });
+  expect(mockCast.playOnEnds).toEqual([{ deviceId: TABLET, error: null }]);
+  expect(mockCast.playOnDeviceLists.at(-1)).toEqual([]);
+});
+
+test("a press the server refuses is said on the remote", async () => {
+  await filmOnTablet();
+  mockCast.remoteTarget = playOnDoubleTarget(TABLET);
+  refused = /NextTrack/;
+  await press(TABLET, { type: "next" });
+  await pass();
+  expect(mockPlayer.notices).toEqual(["player.play_on_not_reached"]);
+});
+
+describe("a switch to another TV", () => {
+  test("takes this phone's film along, and stops the device left once the next plays it", async () => {
+    await filmOnTablet();
+    await choose(playOnDoubleTarget(LAPTOP));
+    await pass();
+    expect(mockCast.loadCalls).toHaveLength(1);
+    expect(mockCast.loadCalls[0]).toMatchObject({
+      sessionId: null,
+      request: { items: [{ id: "film" }], mediaSourceId: "v1" },
+    });
+    expect(
+      mockCast.loadCalls[0].request.startPositionTicks,
+    ).toBeGreaterThanOrEqual(60 * TICKS);
+
+    await nextPlays({ phase: "loading", itemId: "film" });
+    expect(commands()).toEqual([]);
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(commands()).toEqual(["/Sessions/session-tablet/Playing/Stop"]);
+  });
+
+  test("takes it to a Cast receiver too", async () => {
+    await filmOnTablet();
+    mockCast.session = { id: "session-1", device: null };
+    await choose(castDoubleTarget("connecting"));
+    expect(mockCast.loadCalls).toEqual([]);
+    await choose(castDoubleTarget("connected"));
+    await pass();
+    expect(mockCast.loadCalls).toMatchObject([{ sessionId: "session-1" }]);
+  });
+
+  // Connecting to a device to see what it plays is no claim on it.
+  test("leaves alone what someone else started there", async () => {
+    sessions = [sessionOf("tablet", "film"), sessionOf("laptop", null)];
+    await render(<PlayOnController />);
+    await choose(playOnDoubleTarget(TABLET));
+    await choose(playOnDoubleTarget(LAPTOP));
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(commands()).toEqual([]);
+  });
+
+  test("gives way to a play chosen since", async () => {
+    await filmOnTablet();
+    await choose(castDoubleTarget("connecting"));
+    choosePlay();
+    await choose(castDoubleTarget("connected"));
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+  });
+
+  test("a disconnection carries nothing to a later connection", async () => {
+    await filmOnTablet();
+    await choose(NO_REMOTE_TARGET);
+    await choose(playOnDoubleTarget(LAPTOP));
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(commands()).toEqual([]);
+  });
+
+  // The audio session takes its queue along itself.
+  test("sends no music, and stops it on the device left all the same", async () => {
+    await filmOnTablet({ Type: "Audio", MediaType: "Audio" });
+    await choose(playOnDoubleTarget(LAPTOP));
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(commands()).toEqual(["/Sessions/session-tablet/Playing/Stop"]);
+  });
+});
