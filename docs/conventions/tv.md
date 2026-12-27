@@ -45,6 +45,20 @@ suffix is a label, not a resolution mechanism: whichever you pick, the import st
 explicit. TV components use the `TV`-prefixed building blocks (`TVInput`, `TVServerCard`
 and friends) which carry the focus handling.
 
+## Native module exclusions
+
+`EXPO_TV=1` registers `plugins/withTVAutolinking.ts`, which passes the phone-only
+Expo module exclusions to `expoAutolinking.exclude` in Android's `settings.gradle`
+and `use_expo_modules!(:exclude => ...)` in the Apple Podfile. Expo's resolver does
+not read React Native dependency exclusions, including for `react-native-image-colors`
+(which is an Expo module). `react-native.config.js` excludes only the React Native
+module pager view.
+
+Use the matching clean prebuild when switching variants (`bun run prebuild` or
+`bun run prebuild:tv`). The plugin's regression test runs the installed Expo resolver
+for Android and Apple, checking that mobile retains every phone-only module and TV
+removes exactly that set while keeping shared modules.
+
 ## Design
 
 - No purple accent on TV. Focused states are white, backgrounds and overlays use

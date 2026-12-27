@@ -14,6 +14,8 @@ import { useSettings } from "@/utils/atoms/settings";
 interface Props extends ViewProps {
   title?: string | null;
   orientation?: "horizontal" | "vertical";
+  /** Shape of the placeholders while the row loads, see `CardRow`. */
+  skeletonAspectRatio?: number;
   disabled?: boolean;
   queryKey: QueryKey;
   queryFn: QueryFunction<BaseItemDto[], QueryKey, number>;
@@ -29,6 +31,7 @@ interface Props extends ViewProps {
 export const InfiniteScrollingCollectionList: React.FC<Props> = ({
   title,
   orientation = "vertical",
+  skeletonAspectRatio,
   disabled = false,
   queryFn,
   queryKey,
@@ -134,6 +137,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
       useEpisodePoster={settings?.useEpisodeImagesForNextUp}
       showParentTitle={showParentTitle}
       loading={isLoading}
+      skeletonAspectRatio={skeletonAspectRatio}
       loadingMore={isFetchingNextPage}
       onEndReached={loadMore}
       hideIfEmpty={hideIfEmpty}
