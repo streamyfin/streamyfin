@@ -639,6 +639,38 @@ describe("the review of the book provider", () => {
     ]);
   });
 
+  // The engine opens a cut part again by itself, and fails only then.
+  test.each([
+    ["the part cut", "k0", "failed_to_load"],
+    ["another part", "k1", "not_downloaded"],
+  ])(
+    "offline, a book that played, then could not open %s",
+    async (_name, key, message) => {
+      jest.mocked(toast.error).mockClear();
+      const hook = await mount();
+      await run(hook, (player) => player.playBook(book, { position: 100 }));
+      await playingAt("k0", 100);
+      mockNetwork.isConnected = false;
+      await hook.rerender({});
+      if (key !== "k0") await run(hook, (player) => player.seekTo(1500));
+
+      await emit({
+        type: "state",
+        key,
+        state: "loading",
+        positionSeconds: 99,
+        durationSeconds: 1000,
+        playWhenReady: true,
+        cause: "app",
+      });
+      await emit({ type: "error", key, slot: "current", message: "no stream" });
+
+      expect(jest.mocked(toast.error).mock.calls).toEqual([
+        [`audiobooks.${message}`],
+      ]);
+    },
+  );
+
   test("the screens reading the player do not draw again at each second of the book", async () => {
     let renders = 0;
     const hook = await renderHook(
