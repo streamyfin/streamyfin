@@ -377,16 +377,52 @@ describe("localResumePlaylist", () => {
       expect(api.mock.history.delete).toHaveLength(2);
     });
 
-    test("asks for no segment when it was left before", async () => {
+    test("asks for nothing more when it was left before", async () => {
       const { api, leaving, opening } = prepare();
       leaving.abort();
 
       expect(await opening).toBeNull();
-      expect(api.mock.history.get.map(({ url }) => url)).toEqual([
-        MASTER,
-        MEDIA,
-      ]);
+      expect(api.mock.history.get.map(({ url }) => url)).not.toContain(MEDIA);
       expect(api.mock.history.delete).toEqual([]);
+    });
+
+    // A slow server could keep the request going until it was given up on.
+    test.each([
+      { playlist: "master", silent: MASTER, asked: [MASTER] },
+      { playlist: "media", silent: MEDIA, asked: [MASTER, MEDIA] },
+    ])(
+      "stops reading the $playlist playlist at once",
+      async ({ silent, asked }) => {
+        const api = serve(media());
+        const cancelled = jest.fn();
+        api.mock.onGet(silent).reply(
+          ({ signal }) =>
+            new Promise((_, reject) => {
+              signal?.addEventListener?.("abort", () => {
+                cancelled();
+                reject(new Error());
+              });
+            }),
+        );
+        const leaving = new AbortController();
+        const opened = jest.fn();
+        open(api, 7.5, leaving.signal).then(opened);
+        await settle();
+        expect(api.mock.history.get.map(({ url }) => url)).toEqual(asked);
+
+        leaving.abort();
+        await settle();
+
+        expect(cancelled).toHaveBeenCalledTimes(1);
+        expect(opened).toHaveBeenCalledWith(null);
+      },
+    );
+
+    test("reads nothing for a film already left", async () => {
+      const api = serve(media());
+
+      expect(await open(api, 7.5, AbortSignal.abort())).toBeNull();
+      expect(api.mock.history.get).toEqual([]);
     });
 
     test.each([

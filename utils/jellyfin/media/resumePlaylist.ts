@@ -27,33 +27,45 @@ const isAddress = (line: string) => line !== "" && !line.startsWith("#");
 /**
  * What a playlist's address answers, or a throw once nothing more comes: mpv then
  * asks for it itself. A long film's playlist weighs megabytes, so a slow link gets
- * all the time it needs as long as it moves.
+ * all the time it needs as long as it moves. `left` ends it at once.
  */
-const download = async (api: Api, url: string): Promise<string> => {
-  const stalled = new AbortController();
+const download = async (
+  api: Api,
+  url: string,
+  left?: AbortSignal,
+): Promise<string> => {
+  if (left?.aborted) throw new Error("Left before the playlist was asked for");
+  const givenUp = new AbortController();
+  const giveUp = () => givenUp.abort();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waitForMore = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => stalled.abort(), RESUME_PLAYLIST_STALL_MS);
+    timer = setTimeout(giveUp, RESUME_PLAYLIST_STALL_MS);
   };
   waitForMore();
+  left?.addEventListener("abort", giveUp);
   try {
     const { data, status } = await api.axiosInstance.get<string>(url, {
       ...ANY_STATUS,
       responseType: "text",
-      signal: stalled.signal,
+      signal: givenUp.signal,
       onDownloadProgress: waitForMore,
     });
     if (status !== 200) throw new Error(`Playlist answered ${status}`);
     return data;
   } finally {
     clearTimeout(timer);
+    left?.removeEventListener("abort", giveUp);
   }
 };
 
 /** The lines of a server playlist, every address in it made absolute. */
-const readPlaylist = async (api: Api, url: string): Promise<string[]> => {
-  const data = await download(api, url);
+const readPlaylist = async (
+  api: Api,
+  url: string,
+  left?: AbortSignal,
+): Promise<string[]> => {
+  const data = await download(api, url, left);
   return data.split(/\r?\n/).map((line) =>
     isAddress(line)
       ? new URL(line, url).href
@@ -116,10 +128,10 @@ export const localResumePlaylist = async (
   signal?: AbortSignal,
 ): Promise<string | null> => {
   try {
-    const master = await readPlaylist(api, masterUrl);
+    const master = await readPlaylist(api, masterUrl, signal);
     const [mediaUrl, ...others] = new Set(master.filter(isAddress));
     if (!mediaUrl || others.length > 0) return null;
-    const media = await readPlaylist(api, mediaUrl);
+    const media = await readPlaylist(api, mediaUrl, signal);
     const lengths = segmentLengths(media);
     const segmentSeconds = convertedSegmentSeconds(lengths);
     if (!segmentSeconds || !media.includes("#EXT-X-ENDLIST")) return null;
