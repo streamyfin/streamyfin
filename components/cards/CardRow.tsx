@@ -139,6 +139,8 @@ export const CardRow: React.FC<Props> = ({
   // Where each card starts, both for snapping and for bringing one into view.
   // Not a multiple of one width: a square cover is wider than a poster.
   const offsets = useMemo(() => rowCardOffsets(kind, cards), [kind, cards]);
+  // As tall as its tallest card, so a row of covers leaves no gap under them.
+  const rowHeight = useMemo(() => cardRowHeight(kind, cards), [kind, cards]);
 
   // Scrolling before the list has measured is silently ignored, so the request
   // waits for the first content-size report rather than for a timeout.
@@ -204,7 +206,7 @@ export const CardRow: React.FC<Props> = ({
           </View>
         ) : null
       ) : (
-        <View style={{ height: cardRowHeight(kind) + footerHeight }}>
+        <View style={{ height: rowHeight + footerHeight }}>
           <FlashList
             ref={listRef}
             data={cards}

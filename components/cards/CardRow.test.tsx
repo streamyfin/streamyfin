@@ -29,15 +29,15 @@ jest.mock("@shopify/flash-list", () => ({
 const poster: CardData = { id: "poster", title: "Movie" };
 const cover: CardData = { id: "cover", title: "Album", aspectRatio: 1 };
 
-test("widens a square cover to the height of the posters beside it", async () => {
+test("draws a square cover wider than the posters beside it", async () => {
   await render(<CardRow kind='portrait' cards={[poster, cover]} />);
 
-  expect(mockCardWidths).toEqual({ poster: 118, cover: 177 });
+  expect(mockCardWidths).toEqual({ poster: 118, cover: 150 });
 });
 
 test("snaps to where each card starts in a row of mixed widths", async () => {
   const last = { ...poster, id: "last" };
   await render(<CardRow kind='portrait' cards={[poster, cover, last]} />);
 
-  expect(mockListProps.at(-1)?.snapToOffsets).toEqual([0, 128, 315]);
+  expect(mockListProps.at(-1)?.snapToOffsets).toEqual([0, 128, 288]);
 });

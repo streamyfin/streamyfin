@@ -76,6 +76,11 @@ export const CARD_LAYOUTS: Record<
     contentInset: number;
     frostFraction: number;
     verticalPadding: number;
+    /**
+     * Height in a row of artwork that isn't the kind's own shape, like an album
+     * cover among posters. The kind's own height when left out.
+     */
+    otherArtworkHeight?: number;
   }
 > = {
   // Landscape stills.
@@ -98,6 +103,8 @@ export const CARD_LAYOUTS: Record<
     contentInset: 16,
     frostFraction: 0.33,
     verticalPadding: CARD_VERTICAL_PADDING,
+    // Lower than a poster's 177: a square that tall leaves room for only two.
+    otherArtworkHeight: 150,
   },
   // The thumbnail on a list row, where the text sits beside the artwork
   // rather than on it — so no frost band.
@@ -112,23 +119,28 @@ export const CARD_LAYOUTS: Record<
   },
 };
 
-/** Height a row of this kind occupies, shadow padding included. */
-export const cardRowHeight = (kind: CardKind) => {
-  const { cardWidth, aspectRatio, verticalPadding } = CARD_LAYOUTS[kind];
-  return cardWidth / aspectRatio + verticalPadding * 2;
+/** Height a card gets in a row, by the shape of its artwork. */
+export const rowCardHeight = (kind: CardKind, artworkRatio?: number) => {
+  const { cardWidth, aspectRatio, otherArtworkHeight } = CARD_LAYOUTS[kind];
+  const ownHeight = cardWidth / aspectRatio;
+  return artworkRatio === undefined
+    ? ownHeight
+    : (otherArtworkHeight ?? ownHeight);
 };
 
 /**
- * Width a card gets in a row. A row has one height, so artwork of another
- * shape than the kind's keeps that height and takes the width it needs. A grid
- * does the opposite: its columns fix the width.
+ * Width a card gets in a row, which is what its height leaves it. A grid does
+ * the opposite: its columns fix the width.
  */
-export const rowCardWidth = (kind: CardKind, artworkRatio?: number) => {
-  const { cardWidth, aspectRatio } = CARD_LAYOUTS[kind];
-  return artworkRatio === undefined
-    ? cardWidth
-    : Math.round((cardWidth / aspectRatio) * artworkRatio);
-};
+export const rowCardWidth = (kind: CardKind, artworkRatio?: number) =>
+  artworkRatio === undefined
+    ? CARD_LAYOUTS[kind].cardWidth
+    : rowCardHeight(kind, artworkRatio) * artworkRatio;
+
+/** Height a row of these cards occupies, shadow padding included. */
+export const cardRowHeight = (kind: CardKind, cards: CardData[]) =>
+  Math.max(...cards.map((card) => rowCardHeight(kind, card.aspectRatio))) +
+  CARD_LAYOUTS[kind].verticalPadding * 2;
 
 /** Where each card starts in a row, measured from the first one. */
 export const rowCardOffsets = (kind: CardKind, cards: CardData[]) => {

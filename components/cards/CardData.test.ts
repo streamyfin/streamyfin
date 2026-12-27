@@ -5,7 +5,6 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import {
   buildItemCards,
   CARD_LAYOUTS,
-  type CardData,
   cardRowHeight,
   cardSubtitle,
   rowCardOffsets,
@@ -308,8 +307,8 @@ describe("cardSubtitle for an episode missing a number", () => {
   });
 });
 
-// Square covers kept a poster's width, so they came out a third lower than the
-// posters around them, over an empty band the height of the difference.
+// Square covers were drawn a poster's 118 points wide in a row that kept a
+// poster's height, so an empty band was left under them.
 describe("a square cover in a poster row", () => {
   const album = {
     Id: "album-1",
@@ -320,28 +319,27 @@ describe("a square cover in a poster row", () => {
   const audiobook = { ...album, Id: "book-1", Type: "AudioBook" } as const;
   const cardsOf = (items: BaseItemDto[]) =>
     buildItemCards(items, { api, kind: "portrait" });
-  const heightOf = (card: CardData) =>
-    rowCardWidth("portrait", card.aspectRatio) /
-    (card.aspectRatio ?? CARD_LAYOUTS.portrait.aspectRatio);
+  const padding = CARD_LAYOUTS.portrait.verticalPadding * 2;
 
-  test("is as tall as a poster, and fills the height the row reserves", () => {
-    const [poster, ...squares] = cardsOf([movie, album, audiobook]);
-    const { verticalPadding } = CARD_LAYOUTS.portrait;
+  test.each([album, audiobook])("fills a row of its own: $Type", (item) => {
+    const cards = cardsOf([item, item]);
 
-    for (const square of squares) {
-      expect(heightOf(square)).toBeCloseTo(heightOf(poster));
-      expect(heightOf(square) + verticalPadding * 2).toBeCloseTo(
-        cardRowHeight("portrait"),
-      );
-    }
+    expect(rowCardWidth("portrait", cards[0].aspectRatio)).toBe(150);
+    expect(cardRowHeight("portrait", cards)).toBe(150 + padding);
+  });
+
+  test("leaves the height to the posters it shares a row with", () => {
+    expect(cardRowHeight("portrait", cardsOf([movie, album]))).toBeCloseTo(
+      177 + padding,
+    );
   });
 
   test("asks for artwork of the width it is drawn at", () => {
     onScreenDensity(3);
 
-    // 177 points is 531 pixels, where a poster's 118 asks for 400.
+    // 150 points is 450 pixels, where a poster's 118 points ask for 400.
     expect(sizeOf(imageUrlOf(album, { kind: "portrait" }))).toEqual({
-      fillWidth: "600",
+      fillWidth: "500",
       fillHeight: null,
     });
   });
@@ -357,6 +355,6 @@ describe("a square cover in a poster row", () => {
   test("moves the cards after it by its own width", () => {
     expect(
       rowCardOffsets("portrait", cardsOf([movie, album, audiobook, movie])),
-    ).toEqual([0, 128, 315, 502]);
+    ).toEqual([0, 128, 288, 448]);
   });
 });

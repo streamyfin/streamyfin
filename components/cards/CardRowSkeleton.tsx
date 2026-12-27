@@ -1,5 +1,10 @@
 import { View } from "react-native";
-import { CARD_LAYOUTS, type CardKind, rowCardWidth } from "./CardData";
+import {
+  CARD_LAYOUTS,
+  type CardKind,
+  rowCardHeight,
+  rowCardWidth,
+} from "./CardData";
 
 /** Placeholder cards shown while a row loads, sized like the real ones. */
 export const CardRowSkeleton: React.FC<{
@@ -24,7 +29,7 @@ export const CardRowSkeleton: React.FC<{
           key={i}
           style={{
             width: rowCardWidth(kind, aspectRatio),
-            height: layout.cardWidth / layout.aspectRatio,
+            height: rowCardHeight(kind, aspectRatio),
             borderRadius: layout.cornerRadius,
             backgroundColor: "#171717",
           }}
