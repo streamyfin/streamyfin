@@ -2,6 +2,7 @@ import { Slot, Stack } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { Platform } from "react-native";
 import { TopTabPage } from "@/components/common/TopTabPage";
+import { Colors } from "@/constants/Colors";
 
 // Opens on Programs. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name, Channels.
@@ -36,7 +37,7 @@ const Layout = () => {
           // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
           lazy: false,
           swipeEnabled: true,
-          tabBarIndicatorStyle: { backgroundColor: "#9334E9" },
+          tabBarIndicatorStyle: { backgroundColor: Colors.primary },
           tabBarScrollEnabled: true,
         }}
       >

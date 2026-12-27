@@ -1106,7 +1106,7 @@ export default function SearchPage() {
                   key={e}
                   className='mb-2'
                 >
-                  <Text className='text-purple-600'>{e}</Text>
+                  <Text className='text-purple-400'>{e}</Text>
                 </TouchableOpacity>
               ))}
             </View>

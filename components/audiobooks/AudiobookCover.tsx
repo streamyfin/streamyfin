@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: "100%",
-    backgroundColor: "#9334E9",
+    backgroundColor: Colors.primary,
   },
   finishedBadge: {
     position: "absolute",
@@ -159,6 +159,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#9334E9",
+    backgroundColor: Colors.primary,
   },
 });

@@ -92,7 +92,7 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
       </View>
       <View className='w-8 h-8 items-center justify-center'>
         {isLoading ? (
-          <ActivityIndicator size='small' color={Colors.primaryLightRGB} />
+          <ActivityIndicator size='small' color={Colors.primary} />
         ) : isInWatchlist ? (
           <Ionicons
             name='checkmark-circle'

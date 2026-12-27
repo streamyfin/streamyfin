@@ -3,6 +3,7 @@ import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
 import { AudiobookLibraryIdContext } from "@/components/audiobooks/AudiobookLibraryContext";
 import { TopTabPage } from "@/components/common/TopTabPage";
+import { Colors } from "@/constants/Colors";
 
 const TAB_LABEL_FONT_SIZE = 13;
 const TAB_ITEM_HORIZONTAL_PADDING = 12;
@@ -46,7 +47,7 @@ const Layout = () => {
             // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
             lazy: false,
             swipeEnabled: true,
-            tabBarIndicatorStyle: { backgroundColor: "#9334E9" },
+            tabBarIndicatorStyle: { backgroundColor: Colors.primary },
             tabBarScrollEnabled: true,
           }}
         >
