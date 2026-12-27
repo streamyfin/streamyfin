@@ -67,8 +67,8 @@ export const AudiobookCard: React.FC<Props> = ({
       )}
       {started && secondsLeft !== undefined && (
         <View className='flex-row items-center mt-0.5'>
-          <Ionicons name='time-outline' size={11} color='#a78bfa' />
-          <Text numberOfLines={1} className='text-purple-300 text-xs ml-1'>
+          <Ionicons name='time-outline' size={11} color='#a3a3a3' />
+          <Text numberOfLines={1} className='text-neutral-400 text-xs ml-1'>
             {formatTimeLeft(secondsLeft, t)}
           </Text>
         </View>

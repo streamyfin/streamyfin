@@ -418,7 +418,7 @@ const MobilePage: React.FC = () => {
                   <View className='flex flex-row mt-4' style={{ gap: 8 }}>
                     {jellyfinMediaId && (
                       <Button
-                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-purple-100'
+                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-white'
                         onPress={() => {
                           router.push({
                             pathname:

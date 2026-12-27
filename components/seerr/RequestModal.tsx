@@ -438,7 +438,9 @@ const RequestModal = forwardRef<
                   <Text
                     style={{
                       fontSize: 15,
-                      color: canToggleAll ? Colors.primary : SheetColors.idle,
+                      color: canToggleAll
+                        ? Colors.primaryLightRGB
+                        : SheetColors.idle,
                     }}
                   >
                     {selecting
