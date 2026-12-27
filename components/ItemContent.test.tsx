@@ -127,6 +127,7 @@ type PlayButtonProps = {
   item: BaseItemDto;
   itemIsComplete?: boolean;
   loadCompleteItem?: () => Promise<BaseItemDto | null>;
+  disabled?: boolean;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
 jest.mock("@/components/PlayButton", () => ({
@@ -263,4 +264,18 @@ test("shows no header buttons until those of a picked episode are there", async 
   );
   expect(headerRight()).toBeInstanceOf(Function);
   setOptions.mockRestore();
+});
+
+// The row can be older than the last playback on another device: Play would
+// start at that position, for a whole SyncPlay group too.
+test("keeps Play off while a picked episode is only the row's copy", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(
+    <ItemContent item={movie} isItemProvisional />,
+    { wrapper: Wrapper },
+  );
+  expect(mockPlayButtonProps?.disabled).toBe(true);
+
+  await rerender(<ItemContent item={movie} isItemProvisional={false} />);
+  expect(mockPlayButtonProps?.disabled).toBe(false);
 });

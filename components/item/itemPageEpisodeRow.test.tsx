@@ -25,9 +25,20 @@ jest.mock(
 );
 // The page itself, down to the item it is given.
 jest.mock("@/components/ItemContent", () => ({
-  ItemContent: ({ item }: { item?: BaseItemDto | null }) => {
+  ItemContent: ({
+    item,
+    isItemProvisional,
+  }: {
+    item?: BaseItemDto | null;
+    isItemProvisional?: boolean;
+  }) => {
     const { Text } = jest.requireActual("react-native");
-    return <Text>{item ? `${item.Name}: ${item.Overview}` : "empty"}</Text>;
+    return (
+      <>
+        <Text>{item ? `${item.Name}: ${item.Overview}` : "empty"}</Text>
+        {isItemProvisional && <Text>provisional</Text>}
+      </>
+    );
   },
 }));
 
@@ -91,10 +102,12 @@ test("shows an episode picked in the row at once, then all of it", async () => {
   const { answer } = await openThenPick("second");
 
   expect(screen.getByText("second: from the row")).toBeTruthy();
+  expect(screen.getByText("provisional")).toBeTruthy();
 
   await answer();
 
   expect(await screen.findByText("second: loaded")).toBeTruthy();
+  expect(screen.queryByText("provisional")).toBeNull();
 });
 
 test("waits for an item the row does not have", async () => {

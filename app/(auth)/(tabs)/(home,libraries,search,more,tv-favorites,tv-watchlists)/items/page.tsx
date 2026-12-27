@@ -45,6 +45,7 @@ const Page: React.FC = () => {
     data: item,
     isError,
     isLoading,
+    isPlaceholderData,
   } = useItemQuery(
     id,
     isOffline,
@@ -93,6 +94,7 @@ const Page: React.FC = () => {
           item={item}
           itemWithSources={itemWithSources}
           isLoading={isLoading}
+          isItemProvisional={isPlaceholderData}
         />
 
         {/* Skeleton overlay - fades out when content loads */}

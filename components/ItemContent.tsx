@@ -72,12 +72,15 @@ interface ItemContentProps {
   item?: BaseItemDto | null;
   itemWithSources?: BaseItemDto | null;
   isLoading?: boolean;
+  /** The item is the season row's copy, shown until the page's own is loaded. */
+  isItemProvisional?: boolean;
 }
 
 // Mobile-specific implementation
 const ItemContentMobile: React.FC<ItemContentProps> = ({
   item,
   itemWithSources,
+  isItemProvisional = false,
 }) => {
   const [api] = useAtom(apiAtom);
   const isOffline = useOfflineMode();
@@ -301,8 +304,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   itemIsComplete={!!itemWithSources}
                   loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
-                  // The resume point shown is still the primary version's.
-                  disabled={isVersionPending}
+                  // The resume point shown is still the primary version's, or
+                  // the one the season row was loaded with.
+                  disabled={isVersionPending || isItemProvisional}
                 />
                 <View className='w-1' />
                 <SyncPlayQueueButton
