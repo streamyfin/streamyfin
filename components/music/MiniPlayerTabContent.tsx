@@ -14,6 +14,7 @@ import {
   SafeAreaProvider,
   useSafeAreaFrame,
 } from "react-native-safe-area-context";
+import { Colors } from "@/constants/Colors";
 import {
   MINI_PLAYER_PLACE_WAIT_MS,
   MINI_PLAYER_PROGRESS_HEIGHT,
@@ -223,7 +224,7 @@ export const MiniPlayerTabContent = phone
                     {
                       borderRadius: placement.radius,
                       borderWidth: 1,
-                      borderColor: "rgba(255, 255, 255, 0.1)",
+                      borderColor: Colors.white10,
                     },
                   ]}
                 />

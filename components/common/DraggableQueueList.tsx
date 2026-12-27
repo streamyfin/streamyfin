@@ -223,7 +223,11 @@ export const DraggableQueueList: React.FC<Props> = ({
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 className='p-2'
               >
-                <Ionicons name='close' size={20} color={Colors.foregroundDisabled} />
+                <Ionicons
+                  name='close'
+                  size={20}
+                  color={Colors.foregroundDisabled}
+                />
               </TouchableOpacity>
             </TouchableOpacity>
           </View>
@@ -250,7 +254,7 @@ export const DraggableQueueList: React.FC<Props> = ({
         <View ref={columnRef} testID={testID}>
           {rows.length === 0 ? (
             <View className='items-center justify-center py-8'>
-              <Text className='text-neutral-500'>{emptyText}</Text>
+              <Text className='text-foreground-muted'>{emptyText}</Text>
             </View>
           ) : (
             sortable.data.map((item, index) => (

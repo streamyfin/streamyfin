@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   MINI_PLAYER_PROGRESS_HEIGHT,
   MINI_PLAYER_REMOTE_POSITION_POLL_MS,
@@ -69,10 +70,10 @@ export function MiniPlayerProgress({ kind }: { kind: MiniPlayerKind }) {
 const styles = StyleSheet.create({
   track: {
     height: MINI_PLAYER_PROGRESS_HEIGHT,
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    backgroundColor: Colors.white20,
   },
   fill: {
     height: "100%",
-    backgroundColor: "white",
+    backgroundColor: Colors.white,
   },
 });
