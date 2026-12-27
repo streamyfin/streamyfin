@@ -12,6 +12,12 @@ describe("OverviewText", () => {
     expect(screen.queryByText("item_card.show_more")).toBeNull();
   });
 
+  it("shows nothing for a description that is only markup", async () => {
+    await render(<OverviewText text='<p><br /></p>' />);
+
+    expect(screen.queryByText("item_card.overview")).toBeNull();
+  });
+
   it("shows a long text in full when tapped", async () => {
     const text = "word ".repeat(40).trim();
     await render(<OverviewText text={text} />);

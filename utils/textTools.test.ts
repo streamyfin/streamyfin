@@ -23,6 +23,32 @@ describe("plainText", () => {
     );
   });
 
+  it("starts a line for each item of a list that closes none", () => {
+    expect(plainText("Roles:<ul><li>Jin<li>Garu</ul>Awards")).toBe(
+      "Roles:\n• Jin\n• Garu\nAwards",
+    );
+  });
+
+  it.each([
+    ["<ul compact><li>One</li></ul>", "• One"],
+    ['<ol reversed start="2"><li>Two</li><li>One</li></ol>', "• Two\n• One"],
+    ["One<hr noshade>Two", "One\nTwo"],
+    ["<p hidden>One</p>", "One"],
+  ])("reads %s, whose attribute has no value", (text, expected) => {
+    expect(plainText(text)).toBe(expected);
+  });
+
+  // It runs while a page renders. Each of these took seconds when the spaces
+  // were gone through again from each one of them.
+  it.each([
+    ["spaces", `a${" ".repeat(50_000)}b`],
+    ["spaces in an unfinished tag", `a<p x=${" ".repeat(50_000)}b`],
+  ])("is quick with a long run of %s", (_name, text) => {
+    const start = performance.now();
+    expect(plainText(text)).toBe(text);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("keeps what a rule separates apart and drops a picture", () => {
     expect(plainText('One<hr>Two <img src="a.jpg" />')).toBe("One\nTwo");
   });
@@ -36,9 +62,13 @@ describe("plainText", () => {
       "&ldquo;Yes&rdquo; &ndash; &lsquo;no&rsquo; &mdash; maybe",
       "“Yes” – ‘no’ — maybe",
     ],
+    ["Caf&eacute; &Uuml;ber &uuml;ber 5&euro;", "Café Über über 5€"],
+    ["&copy; 2011 &laquo;A&raquo; &AMP; &nbsp;B", "© 2011 «A» &  B"],
     ["&lt;b&gt; is a tag", "<b> is a tag"],
     ["&amp;lt;", "&lt;"],
     ["&#99999999;&#x110000;", "&#99999999;&#x110000;"],
+    ["&#xD800;&#57343;", "&#xD800;&#57343;"],
+    ["&#128512;", "😀"],
   ])("decodes %s", (text, expected) => {
     expect(plainText(text)).toBe(expected);
   });
@@ -56,6 +86,8 @@ describe("plainText", () => {
     "I <3 you",
     "The agent known as <redacted> is back.",
     "R&D; AT&T",
+    "&unknown; &toString;",
+    "a <b or c> d",
   ])("leaves %j alone", (text) => {
     expect(plainText(text)).toBe(text);
   });

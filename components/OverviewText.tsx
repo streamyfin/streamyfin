@@ -18,8 +18,8 @@ export const OverviewText: React.FC<Props> = ({
   characterLimit,
   ...props
 }) => {
-  if (!description) return null;
-  const text = plainText(description);
+  const text = description ? plainText(description) : "";
+  if (!text) return null;
 
   // Not keyed by text: a refreshed overview would replace the button that waits
   // for the focus while the dialog is open.
