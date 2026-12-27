@@ -33,6 +33,14 @@ describe("endsSession", () => {
     expect(endsSession(refusal)).toBe(false);
   });
 
+  // Media types are case-insensitive, and a proxy may rewrite them.
+  test("keeps the session on a refusal whose JSON type is written in capitals", () => {
+    const refusal = failure(401, "https://media.example.com/Items", {
+      headers: { "content-type": "Application/JSON; charset=utf-8" },
+    });
+    expect(endsSession(refusal)).toBe(false);
+  });
+
   test.each([
     ["no body, as for a token that was revoked", {}, ""],
     ["plain text", { "content-type": "text/plain" }, "Error processing"],
