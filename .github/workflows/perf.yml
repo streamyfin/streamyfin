@@ -51,9 +51,7 @@ jobs:
           bun-version: "1.4.5"
 
       - name: 💾 Cache Bun dependencies
-        # A pull request's own copy would serve no other run, and the repository's
-        # 10 GB of cache are full.
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
