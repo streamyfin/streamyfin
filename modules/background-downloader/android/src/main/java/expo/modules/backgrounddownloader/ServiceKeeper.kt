@@ -109,7 +109,7 @@ internal class ServiceKeeper(
   fun onAppOpened() {
     isAppOpen = true
     isRefused = false
-    // Android 14 drops a job that it cannot bind in time, and says nothing. Only a job that is
+    // Android can drop a job that does not start in time, and says nothing. Only a job that is
     // gone is forgotten: replacing one that is starting would stop its transfer.
     if (starting != null && !isPending()) starting = null
   }
