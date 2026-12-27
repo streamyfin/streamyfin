@@ -491,13 +491,13 @@ export const Login: React.FC = () => {
                   {serverName ? (
                     <>
                       {`${t("login.login_to_title")} `}
-                      {serverName}
+                      <Text className='text-purple-400'>{serverName}</Text>
                     </>
                   ) : (
                     t("login.login_title")
                   )}
                 </Text>
-                <Text className='text-xs text-neutral-400'>{api.basePath}</Text>
+                <Text className='text-xs text-purple-400'>{api.basePath}</Text>
                 <Input
                   testID='login-username'
                   placeholder={t("login.username_placeholder")}
