@@ -164,6 +164,40 @@ describe("getStreamUrl", () => {
         ]);
       },
     );
+
+    // Only this server is known to write SubRip for the track.
+    test.each(["play", "download"] as const)(
+      "keep the address another server gave them to %s",
+      async (use) => {
+        const DeliveryUrl = "https://subs.example.com/1/Stream.mov_text";
+        const api = makeApi();
+        api.mock
+          .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+          .reply(200, {
+            MediaSources: [
+              {
+                ...transcoded,
+                MediaStreams: [
+                  {
+                    Type: "Subtitle",
+                    Index: 1,
+                    Codec: "mov_text",
+                    DeliveryMethod: "External",
+                    IsExternalUrl: true,
+                    DeliveryUrl,
+                  },
+                ],
+              },
+            ],
+          });
+
+        const result = await negotiate[use](api);
+
+        expect(result!.mediaSource!.MediaStreams![0].DeliveryUrl).toBe(
+          DeliveryUrl,
+        );
+      },
+    );
   });
 
   // A release build's console goes to logcat, where a user copying their logs

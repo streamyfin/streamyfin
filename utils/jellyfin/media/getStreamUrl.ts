@@ -153,13 +153,14 @@ const withSidecarsForUnreadTracks = (
  * own format, but it cannot write that one and answers 400; SubRip is what it extracts the track
  * to. The profile cannot say so: without the MOV_TEXT entry the server converts to the first text
  * format mpv's profile lists, VTT, which its writer breaks (see `TEXT_EXTERNAL_FORMATS`).
+ * A subtitle another server holds keeps its address.
  */
 const withMovTextAsSubRip = (
   mediaSource: MediaSourceInfo,
 ): MediaSourceInfo => ({
   ...mediaSource,
   MediaStreams: mediaSource.MediaStreams?.map((stream) =>
-    stream.DeliveryUrl
+    stream.DeliveryUrl && !stream.IsExternalUrl
       ? {
           ...stream,
           DeliveryUrl: stream.DeliveryUrl.replace(
