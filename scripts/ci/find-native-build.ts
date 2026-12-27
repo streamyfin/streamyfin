@@ -11,6 +11,10 @@
  * build this run would trust with its own native code may be a source:
  *
  * - for every run, a run on `develop` in this repository;
+ * - for a pull request and a merge queue entry, the merge queue's run of a
+ *   commit that is now on `develop`. `develop` builds that commit again, which
+ *   takes half an hour after a native change, and until then everything based
+ *   on it would build in full as well;
  * - for a pull request from this repository, its own earlier runs;
  * - for a manual run, any run in this repository whose commit is part of the
  *   launched branch, so a stack's layer reuses the builds of the layers below.
@@ -35,6 +39,9 @@ import { appendFileSync } from "node:fs";
 
 /** The branch whose builds every pull request and merge queue entry may reuse. */
 export const TRUSTED_BRANCH = "develop";
+
+/** What GitHub starts the name of a merge queue entry's branch into it with. */
+const QUEUE_BRANCH_PREFIX = `gh-readonly-queue/${TRUSTED_BRANCH}/`;
 
 export interface Artifact {
   id: number;
@@ -62,6 +69,11 @@ export interface RunContext {
     commits: ReadonlySet<string>;
   };
   /**
+   * Set on a pull request and on a merge queue entry: the newest commits on
+   * `develop`. Left out when GitHub does not list them.
+   */
+  developCommits?: ReadonlySet<string>;
+  /**
    * Set on a manual run outside `develop`: the launched commit and those
    * before it that `develop` does not have. Left out when GitHub does not list
    * them.
@@ -81,6 +93,14 @@ const isFromTrustedBranch = (artifact: Artifact, ctx: RunContext) =>
   artifact.workflow_run.head_branch === TRUSTED_BRANCH &&
   artifact.workflow_run.head_repository_id === ctx.repositoryId;
 
+// The branch name alone proves nothing: an entry can fail or leave the queue.
+// Its commit is on `develop` only once it merged.
+const isFromMergedQueueEntry = (artifact: Artifact, ctx: RunContext) =>
+  ctx.developCommits !== undefined &&
+  artifact.workflow_run.head_branch.startsWith(QUEUE_BRANCH_PREFIX) &&
+  artifact.workflow_run.head_repository_id === ctx.repositoryId &&
+  ctx.developCommits.has(artifact.workflow_run.head_sha);
+
 const isFromHistoryOfThisManualRun = (artifact: Artifact, ctx: RunContext) =>
   ctx.manualRunCommits !== undefined &&
   artifact.workflow_run.head_repository_id === ctx.repositoryId &&
@@ -88,8 +108,9 @@ const isFromHistoryOfThisManualRun = (artifact: Artifact, ctx: RunContext) =>
 
 /**
  * Picks the artifact to repack: the newest one from this pull request, else
- * the newest one from `develop`, else the newest one this manual run may take
- * from another branch. That one comes last because it can be a repack of a
+ * the newest one from `develop`, else the newest one the merge queue built of a
+ * commit now on `develop`, else the newest one this manual run may take from
+ * another branch. That one comes last because it can be a repack of a
  * binary older than `develop`'s weekly full build. Returns undefined when none
  * exists.
  */
@@ -105,6 +126,7 @@ export const pickSource = (
   return (
     usable.find((a) => isFromThisPullRequest(a, ctx)) ??
     usable.find((a) => isFromTrustedBranch(a, ctx)) ??
+    usable.find((a) => isFromMergedQueueEntry(a, ctx)) ??
     usable.find((a) => isFromHistoryOfThisManualRun(a, ctx))
   );
 };
@@ -163,6 +185,21 @@ const fetchPullRequestCommits = async (
 };
 
 /**
+ * The newest 100 commits on `develop`. One page is enough: the queue's build is
+ * only needed until `develop` has built the same commit itself.
+ */
+const fetchDevelopCommits = async (
+  repository: string,
+  token: string,
+): Promise<Set<string>> => {
+  const commits = await github<{ sha: string }[]>(
+    `https://api.github.com/repos/${repository}/commits?sha=${TRUSTED_BRANCH}&per_page=100`,
+    token,
+  );
+  return new Set(commits.map(({ sha }) => sha));
+};
+
+/**
  * The commits reachable from `sha` and not from `develop`, `sha` included. The
  * comparison answers this without the history, which the job does not clone. It
  * lists no commit once `develop` contains `sha`, hence the set starting with it.
@@ -188,7 +225,8 @@ const fetchCommitsSinceDevelop = async (
 /**
  * Reads what this run may reuse from the workflow's environment. Rejects when a
  * pull request's commits cannot be read: the run then finds no source and builds
- * in full. A manual run whose commits cannot be read keeps `develop`'s builds.
+ * in full. A run that cannot read `develop`'s commits, or a manual run that
+ * cannot read its own, keeps `develop`'s builds.
  */
 export const readRunContext = async (
   env: Record<string, string | undefined>,
@@ -219,6 +257,18 @@ export const readRunContext = async (
     } catch (error) {
       console.warn(
         `::warning::Could not list this branch's commits, so only ${TRUSTED_BRANCH}'s builds are considered. ${error}`,
+      );
+    }
+  }
+  if (
+    env.GITHUB_EVENT_NAME === "pull_request" ||
+    env.GITHUB_EVENT_NAME === "merge_group"
+  ) {
+    try {
+      ctx.developCommits = await fetchDevelopCommits(repository, token);
+    } catch (error) {
+      console.warn(
+        `::warning::Could not list ${TRUSTED_BRANCH}'s commits, so the merge queue's builds are not considered. ${error}`,
       );
     }
   }
