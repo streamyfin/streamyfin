@@ -1,7 +1,7 @@
 // Spec for the watchlist page, app/(auth)/(tabs)/**/watchlists/[watchlistId].tsx.
 // It lives here because Expo Router turns every file under app/ into a route.
 import { render, screen } from "@testing-library/react-native";
-import WatchlistDetailScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/watchlists/[watchlistId]";
+import WatchlistDetailScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/watchlists/[watchlistId]";
 import { flashListOffset, scrollFlashList } from "@/test-utils/flashList";
 import { stubReactNative } from "@/test-utils/reactNative";
 

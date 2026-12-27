@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
+import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";

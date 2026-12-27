@@ -8,7 +8,8 @@ type WatchlistSettings = Partial<
 export const showsWatchlists = (settings?: WatchlistSettings | null) =>
   Boolean(settings?.streamyStatsServerUrl) && !settings?.hideWatchlistsTab;
 
-// The phone bar has room for four tabs and gathers the rest in More. The TV
+// The phone bar has room for four tabs, and a library the user pins, and
+// gathers the rest in More. The TV
 // bar runs along the top of the screen with room for every section, where More
 // would only add a click, so favorites, watchlists and settings stay tabs.
 // Their TV-only groups sort after `(home)`, as every tab group must: see
