@@ -48,6 +48,7 @@ import { useSettings } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
+  homeSectionSkeletonRatio,
   servedHomeSections,
 } from "@/utils/customHomeSection";
 import { eventBus } from "@/utils/eventBus";
@@ -467,6 +468,7 @@ const HomeMobile = () => {
           }),
         type: "InfiniteScrollingCollectionList",
         orientation: section?.orientation || "vertical",
+        skeletonAspectRatio: homeSectionSkeletonRatio(section),
         pageSize,
         // First 2 custom sections are high priority
         priority: index < 2 ? 1 : 2,

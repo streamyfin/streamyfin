@@ -212,13 +212,13 @@ export const itemProgressFraction = (item: BaseItemDto): number =>
  * playlists, folders — has square artwork, and stretching it to 10:15 would
  * crop the cover.
  */
-const hasPortraitArtwork = (item: BaseItemDto) =>
-  item.Type === "Movie" ||
-  item.Type === "Series" ||
-  item.Type === "Season" ||
-  item.Type === "BoxSet" ||
-  item.Type === "Episode" ||
-  item.Type === "Person";
+export const hasPortraitArtwork = (type: BaseItemDto["Type"]) =>
+  type === "Movie" ||
+  type === "Series" ||
+  type === "Season" ||
+  type === "BoxSet" ||
+  type === "Episode" ||
+  type === "Person";
 
 /** Returns parent-first labels for latest season and episode cards. */
 const latestCardText = (item: BaseItemDto) => {
@@ -285,7 +285,7 @@ export function buildItemCards(
       : cardSubtitle(item);
 
     // Only portrait rows and grids mix in items without a poster.
-    const isSquare = kind === "portrait" && !hasPortraitArtwork(item);
+    const isSquare = kind === "portrait" && !hasPortraitArtwork(item.Type);
 
     const unplayed = item.UserData?.UnplayedItemCount ?? 0;
     const imageUrl =

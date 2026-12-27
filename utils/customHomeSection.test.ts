@@ -6,6 +6,7 @@ import type { HomeSection } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
+  homeSectionSkeletonRatio,
   resetLoggedHomeSections,
   servedHomeSections,
 } from "./customHomeSection";
@@ -481,4 +482,38 @@ test("a next up section ignores the parameters of a custom endpoint it does not 
     }),
   ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
   expect(api.mock.history.get[0].url).toContain("/Shows/NextUp");
+});
+
+// Square covers load into a lower row than posters, so poster placeholders
+// moved the sections under them up once the covers came in.
+describe("homeSectionSkeletonRatio", () => {
+  test("is square for a section of albums, by either kind of request", () => {
+    expect(
+      homeSectionSkeletonRatio({ items: { includeItemTypes: ["MusicAlbum"] } }),
+    ).toBe(1);
+    expect(
+      homeSectionSkeletonRatio({
+        latest: { includeItemTypes: ["MusicAlbum", "AudioBook"] },
+      }),
+    ).toBe(1);
+  });
+
+  test.each<[string, HomeSection]>([
+    ["posters", { items: { includeItemTypes: ["Movie"] } }],
+    [
+      "a mix with posters",
+      { items: { includeItemTypes: ["MusicAlbum", "Movie"] } },
+    ],
+    ["no kinds", { items: { includeItemTypes: [] } }],
+    ["next up", { nextUp: {} }],
+    [
+      "a landscape row",
+      {
+        orientation: "horizontal",
+        items: { includeItemTypes: ["MusicAlbum"] },
+      },
+    ],
+  ])("leaves the row's own shape for %s", (_name, section) => {
+    expect(homeSectionSkeletonRatio(section)).toBeUndefined();
+  });
 });
