@@ -109,6 +109,7 @@ class AudioEngine internal constructor(
     private val entryTracks = mutableMapOf<Long, String>()
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
+    private val fastSeek = AudioFastSeek { mpv?.setPropertyString(AudioFastSeek.OPTION, it) }
 
     // What the core asked for last. The first load starts mpv after the core sent both, so they are set then.
     private var requestedSpeed = 1.0
@@ -271,6 +272,7 @@ class AudioEngine internal constructor(
         track?.let { tracks[it.id] = it }
         if (player != null) return player.setNext(track)
         val lib = mpv ?: return
+        fastSeek.queue(track?.fastSeek)
         deferredNext = null
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
@@ -362,6 +364,7 @@ class AudioEngine internal constructor(
     private fun openInMpv(lib: MPVLib, track: AudioTrack, startSeconds: Double, paused: Boolean?) {
         updateHttpHeaders(lib, track.headers)
         paused?.let { lib.setPropertyBoolean("pause", it) }
+        fastSeek.load(track.fastSeek)
         // The start is an option of this file: as a global property it would also apply to the next one.
         val options = if (startSeconds > 0) "start=$startSeconds" else null
         lib.command(loadfileCommand(track.url, "replace", options, mpvVersion))
@@ -487,6 +490,7 @@ class AudioEngine internal constructor(
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> onStartFile()
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
+                    fastSeek.loaded()
                     val trackId = playingEntryId()?.let(entryTracks::get) ?: core.trackId ?: return@post
                     core.onFileLoaded(trackId, mpv?.getPropertyDouble("duration") ?: 0.0)
                 }
@@ -512,10 +516,12 @@ class AudioEngine internal constructor(
         val entry = playingEntryId()
         if (entry != null && entry == nextEntryId) nextEntryId = null
         awaitingDeferred = false
+        fastSeek.started()
         core.onFileStarted(entry?.let(entryTracks::get) ?: core.nextTrackId ?: core.trackId ?: return)
     }
 
     private fun onEof() {
+        fastSeek.closed()
         val deferred = deferredNext
         val nextQueued = nextEntryId != null
         // Loading already, this end is the one of a file a load replaced: the core drops it.

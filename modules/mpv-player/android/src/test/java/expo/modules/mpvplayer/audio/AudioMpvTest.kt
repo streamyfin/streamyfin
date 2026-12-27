@@ -45,4 +45,53 @@ class AudioMpvTest {
         assertEquals(false, starts("""[{"id":1,"filename":"a"}]"""))
         assertEquals(true, AudioMpv.startsAppended(null))
     }
+
+    // Each list is what mpv was told, "" being its own way.
+    private fun told(steps: AudioFastSeek.(MutableList<String>) -> Unit) =
+        mutableListOf<String>().also { told -> AudioFastSeek { told += it }.steps(told) }
+
+    @Test
+    fun `a file nobody vouched for keeps the exact seek`() {
+        assertEquals(emptyList<String>(), told { load(false); started(); loaded() })
+    }
+
+    // Said again, mpv would drop what it opened ahead.
+    @Test
+    fun `a next track that seeks the same way changes nothing`() {
+        assertEquals(listOf(FAST), told { load(true); started(); loaded(); queue(true); started(); loaded() })
+    }
+
+    @Test
+    fun `the next track gets its own seek, once the one before it is open`() {
+        assertEquals(listOf(FAST, ""), told { told -> load(true); queue(false); assertEquals(listOf(FAST), told); started(); loaded() })
+        assertEquals(listOf(FAST), told { load(false); started(); loaded(); queue(true) })
+        assertEquals(listOf(FAST), told { told -> load(false); started(); loaded(); started(); queue(true); assertEquals(emptyList<String>(), told); started(); loaded() })
+    }
+
+    @Test
+    fun `a track queued as the playing one ends waits for the one between them`() {
+        assertEquals(emptyList<String>(), told { load(false); started(); loaded(); queue(false); closed(); queue(true) })
+    }
+
+    @Test
+    fun `a cut file opens again its own way, whatever the file mpv moved on to says`() {
+        assertEquals(
+            listOf(FAST, "", FAST),
+            told { told ->
+                load(false); started(); loaded(); queue(true); closed()
+                load(false); queue(true); loaded()
+                assertEquals(listOf(FAST, ""), told)
+                started(); loaded()
+            },
+        )
+    }
+
+    @Test
+    fun `a load over a queued track leaves nothing of it behind`() {
+        assertEquals(listOf(FAST, "", FAST), told { load(true); started(); loaded(); queue(false); load(true); started(); loaded() })
+    }
+
+    private companion object {
+        const val FAST = "fflags=+fastseek"
+    }
 }

@@ -32,6 +32,10 @@ final class AudioEngine: AudioPlayerPort {
 	private var entryTracks = AudioEntries()
 	private var nextEntryId: Int64?
 	private var currentHeaders: [String: String] = [:]
+	private lazy var fastSeek = AudioFastSeek { [weak self] value in
+		guard let self, let handle = self.mpv else { return }
+		self.setProperty(handle, AudioFastSeek.option, value)
+	}
 
 	// What the core asked for last. The first load starts mpv after the core sent both, so they are set then.
 	private var requestedSpeed = 1.0
@@ -195,6 +199,7 @@ final class AudioEngine: AudioPlayerPort {
 		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
 		if let track { tracks[track.id] = track }
 		guard let handle = mpv else { return }
+		fastSeek.queue(track?.fastSeek)
 		deferredNext = nil
 		if let id = nextEntryId, let index = indexOfEntry(handle, id) {
 			command(handle, ["playlist-remove", String(index)])
@@ -359,6 +364,7 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func issueLoad(_ handle: OpaquePointer, _ track: AudioTrack, startSeconds: Double) {
+		fastSeek.load(track.fastSeek)
 		// The start is an option of this file: as a global property it would also apply to the next one.
 		let options = startSeconds > 0 ? "start=\(startSeconds)" : nil
 		command(handle, Self.loadfileCommand(url: track.url, flags: "replace", options: options, mpvVersion: mpvVersion))
@@ -443,10 +449,12 @@ final class AudioEngine: AudioPlayerPort {
 				tls.queuedFileStarted()
 			}
 			awaitingDeferred = false
+			fastSeek.started()
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
 		case MPV_EVENT_FILE_LOADED:
 			tls.fileDidOpen()
+			fastSeek.loaded()
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
 		case MPV_EVENT_END_FILE:
@@ -510,6 +518,7 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func onEof() {
+		fastSeek.closed()
 		let deferred = deferredNext
 		core.onEndFile(eof: true)
 		// The queued next track is now the one opening: a setNext from here on queues the one after it.

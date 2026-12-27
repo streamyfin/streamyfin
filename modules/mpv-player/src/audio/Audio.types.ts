@@ -28,6 +28,8 @@ export interface AudioEngineTrack {
   durationSeconds?: number;
   /** 0 to 1, the track's own gain. */
   volume?: number;
+  /** A constant rate mp3: a place in it is computed, not looked for from the first byte. */
+  fastSeek?: boolean;
 }
 
 export interface AudioLoadOptions {

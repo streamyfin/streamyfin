@@ -6,6 +6,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import type { AudioEngineTrack } from "@/modules/mpv-player/src/audio/Audio.types";
 import type { SessionEntry } from "@/services/audio/output";
+import { isConstantRateMp3 } from "@/utils/audio/constantRateMp3";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
@@ -78,6 +79,7 @@ export const resolveTrackSource = async (
       ...described,
       url: stream.url,
       headers: getJellyfinHeadersForUrl(stream.url, deps.api.basePath),
+      fastSeek: !stream.isTranscoding && isConstantRateMp3(stream.mediaSource),
     },
     playSessionId: stream.sessionId,
     mediaSource: stream.mediaSource,

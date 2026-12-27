@@ -20,3 +20,53 @@ internal object AudioMpv {
      */
     fun startsAppended(playlist: List<JSONObject>?): Boolean = playlist?.any { it.optBoolean("current") } ?: true
 }
+
+/**
+ * Whether mpv computes a place in the next file it opens, or looks for it: FFmpeg reads an mp3 from its first byte to
+ * find one. mpv reads the option as it opens a file, the next track's while this one plays, and drops what it opened
+ * ahead when the option changes. So it is global, as an option of each file would change every time, and says the next
+ * track's way only once the one before it is open. The Swift twin is in ios/Audio/AudioMpv.swift.
+ */
+internal class AudioFastSeek(private val set: (String) -> Unit) {
+    private var current = false
+    private var next: Boolean? = null
+    private var phase = Phase.CLOSED
+
+    private enum class Phase { CLOSED, STARTED, OPEN }
+
+    fun load(fastSeek: Boolean) {
+        phase = Phase.CLOSED
+        next = null
+        apply(fastSeek)
+    }
+
+    fun queue(fastSeek: Boolean?) {
+        next = fastSeek
+        if (phase == Phase.OPEN) fastSeek?.let(::apply)
+    }
+
+    fun closed() {
+        phase = Phase.CLOSED
+    }
+
+    fun started() {
+        phase = Phase.STARTED
+    }
+
+    fun loaded() {
+        // Without a start: a file a load replaced, still on its way.
+        if (phase != Phase.STARTED) return
+        phase = Phase.OPEN
+        next?.let(::apply)
+    }
+
+    private fun apply(fastSeek: Boolean) {
+        if (fastSeek == current) return
+        current = fastSeek
+        set(if (fastSeek) "fflags=+fastseek" else "")
+    }
+
+    companion object {
+        const val OPTION = "demuxer-lavf-o"
+    }
+}

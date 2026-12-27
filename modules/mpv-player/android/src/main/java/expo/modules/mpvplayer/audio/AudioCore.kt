@@ -19,6 +19,7 @@ data class AudioTrack(
     val artworkHeaders: Map<String, String>? = null,
     val durationSeconds: Double? = null,
     val volume: Double = 1.0,
+    val fastSeek: Boolean = false,
 )
 
 enum class AudioState { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, ENDED, ERROR }
