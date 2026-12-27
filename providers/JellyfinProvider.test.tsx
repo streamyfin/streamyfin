@@ -972,6 +972,27 @@ describe("JellyfinProvider account switch", () => {
     expect(store.get(userAtom)?.Id).toBe(OTHER_USER.Id);
   });
 
+  // A library the user lost access to while its card was on screen, say.
+  it("stays signed in when the server refuses a single request", async () => {
+    signedInAtLaunch();
+    await renderProvider();
+    server
+      .onGet(`${SERVER}/Items`)
+      .reply(401, "ana is not permitted to access Library Films.", {
+        "content-type": "application/json; charset=utf-8",
+      });
+
+    await act(async () => {
+      await store
+        .get(apiAtom)
+        ?.axiosInstance.get(`${SERVER}/Items`)
+        .catch(() => {});
+    });
+
+    expect(storage.getString("token")).toBe(TOKEN);
+    expect(store.get(userAtom)?.Id).toBe(USER.Id);
+  });
+
   // A saved account keeps its token through the switch, so coming back to it
   // puts that very token back in use, where a 401 is an expiry again.
   it("signs out of an account switched back to when its token is refused", async () => {

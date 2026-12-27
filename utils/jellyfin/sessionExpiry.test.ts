@@ -1,19 +1,46 @@
 import { AxiosError, type AxiosResponse } from "axios";
 import { endsSession } from "@/utils/jellyfin/sessionExpiry";
 
-const failure = (status: number | undefined, url: string) =>
+const failure = (
+  status: number | undefined,
+  url: string,
+  answer: Partial<AxiosResponse> = {},
+) =>
   new AxiosError(
     "request failed",
     "ERR_BAD_REQUEST",
     { url } as never,
     undefined,
-    status ? ({ status } as AxiosResponse) : undefined,
+    status ? ({ status, ...answer } as AxiosResponse) : undefined,
   );
 
 describe("endsSession", () => {
   test("ends the session on a 401 from an ordinary request", () => {
     expect(
       endsSession(failure(401, "https://media.example.com/Users/Me")),
+    ).toBe(true);
+  });
+
+  // Measured on Jellyfin 12.4: the token goes on working after each of these.
+  test.each([
+    ["a library the user may not open", "/Items?parentId=library-1"],
+    ["an item the user may not delete", "/Items/playlist-1"],
+  ])("keeps the session when the server refuses %s", (_, path) => {
+    const refusal = failure(401, `https://media.example.com${path}`, {
+      data: "Unauthorized access",
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+    expect(endsSession(refusal)).toBe(false);
+  });
+
+  test.each([
+    ["no body, as for a token that was revoked", {}, ""],
+    ["plain text", { "content-type": "text/plain" }, "Error processing"],
+  ])("ends the session on a 401 with %s", (_, headers, data) => {
+    expect(
+      endsSession(
+        failure(401, "https://media.example.com/Items", { headers, data }),
+      ),
     ).toBe(true);
   });
 
