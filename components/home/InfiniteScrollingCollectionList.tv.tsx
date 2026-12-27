@@ -227,7 +227,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
     // recently added. The `fromSeeAll` flag tells the detail page to (a) collapse
     // the libraries stack so the native tab can't auto-pop it back to the list, and
     // (b) intercept Back to route to the library list so the user can switch
-    // libraries. See app/(auth)/(tabs)/(libraries)/[libraryId].tsx.
+    // libraries. See app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx.
     router.push({
       pathname: "/[libraryId]",
       params: {

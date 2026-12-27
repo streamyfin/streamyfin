@@ -1,9 +1,9 @@
 import { FlashList } from "@shopify/flash-list";
 import { act, render, screen } from "@testing-library/react-native";
-import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/audiobooks/author/[author]";
-import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/authors";
-import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/books";
-import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/listen";
+import AudiobookAuthorScreen from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/audiobooks/author/[author]";
+import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/authors";
+import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/books";
+import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/listen";
 import { AUDIOBOOK_DOWNLOADS_KEY } from "@/constants/Audiobooks";
 import { PageFrame } from "@/test-utils/pageFrame";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";

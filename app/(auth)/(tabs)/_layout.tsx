@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
@@ -21,11 +22,13 @@ import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { usePanelReserve } from "@/hooks/usePanelReserve";
+import { usePinnedLibraryRoot } from "@/hooks/usePinnedLibraryRoot";
 import {
   NativeTabContentContext,
   useSafeAreaInsets,
   WindowBottomInsetContext,
 } from "@/hooks/useSafeAreaInsets";
+import { useTabBarLibrary } from "@/hooks/useTabBarLibrary";
 import { useTabLabelPad } from "@/hooks/useTabLabelPad";
 import {
   isAtTabRoot,
@@ -35,6 +38,7 @@ import {
 } from "@/hooks/useTVBackHandler";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { eventBus } from "@/utils/eventBus";
+import { libraryIcon, librarySymbol } from "@/utils/library/libraryIcons";
 import {
   isTVTabGone,
   showsWatchlists,
@@ -139,6 +143,12 @@ function TVHomeBackHandler() {
   return null;
 }
 
+// A component of its own for the same reason: it follows the pinned tab's stack.
+function PinnedLibraryRoot() {
+  usePinnedLibraryRoot();
+  return null;
+}
+
 // A page's sheet opens in the nearest provider above it: on an iPad, one as wide
 // as the page, or it would go under the player's panel.
 const PageSheets =
@@ -153,7 +163,14 @@ function NativeTabsLayout() {
   const home = t("tabs.home");
   const library = t("tabs.library");
   const more = t("tabs.more");
-  const padLabel = useTabLabelPad([home, library, more]);
+  const pinned = useTabBarLibrary();
+  const pinnedLabel = pinned?.Name ?? "";
+  const padLabel = useTabLabelPad([
+    home,
+    library,
+    ...(pinned ? [pinnedLabel] : []),
+    more,
+  ]);
   /** The bare label for a screen reader, once spaces widen the one on screen. */
   const spoken = (label: string) =>
     padLabel(label) === label ? undefined : label;
@@ -246,8 +263,30 @@ function NativeTabsLayout() {
                 src={require("@/assets/icons/rectangle.stack.fill.png")}
               />
             </NativeTabs.Trigger>
+            {/* A library the user gave a tab of its own. One at most: iOS and
+                Android both stop at five tabs. */}
+            <NativeTabs.Trigger
+              name='(pinned)'
+              accessibilityLabel={spoken(pinnedLabel)}
+              hidden={!pinned}
+              disablePopToTop={Platform.isTV}
+            >
+              <NativeTabs.Trigger.Label>
+                {padLabel(pinnedLabel)}
+              </NativeTabs.Trigger.Label>
+              <NativeTabs.Trigger.Icon
+                sf={librarySymbol(pinned)}
+                src={
+                  <NativeTabs.Trigger.VectorIcon
+                    family={Ionicons}
+                    name={libraryIcon(pinned)}
+                  />
+                }
+              />
+            </NativeTabs.Trigger>
             {/* Favorites, watchlists, downloads, custom links, sessions and
-                settings: the phone bar keeps four tabs, the rest is in this menu. */}
+                settings: the phone bar keeps four tabs of its own, the rest is
+                in this menu. */}
             <NativeTabs.Trigger
               name='(more)'
               accessibilityLabel={spoken(more)}
@@ -293,6 +332,7 @@ export default function TabLayout() {
         <TVTabLayout />
       ) : (
         <NativeTabContentContext.Provider value>
+          {!Platform.isTV && <PinnedLibraryRoot />}
           <NativeTabsLayout />
         </NativeTabContentContext.Provider>
       )}

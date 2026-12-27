@@ -467,7 +467,7 @@ const LibraryPage = () => {
   const showUpcoming = library?.CollectionType === "tvshows";
   const openUpcoming = useCallback(() => {
     router.push({
-      pathname: "/(auth)/(tabs)/(libraries)/upcoming",
+      pathname: "/upcoming",
       params: { parentId: libraryId },
     } as any);
   }, [router, libraryId]);
@@ -722,7 +722,7 @@ const LibraryPage = () => {
   const openPlaylistAsGrid = useCallback(
     (item: BaseItemDto) => {
       router.push({
-        pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
+        pathname: "/[libraryId]",
         params: { libraryId: item.Id! },
       });
     },
