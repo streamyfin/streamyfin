@@ -97,6 +97,8 @@ export interface NativePlayerStreamSeed {
  * built for: session reporting, re-negotiation and next-episode carry-over.
  */
 export interface NativePlayerSessionSeed {
+  /** The account the stream was asked with: another can sign in before it plays. */
+  api: Api | null;
   item: BaseItemDto;
   offline: boolean;
   downloadedItem: DownloadedItem | null;
@@ -865,6 +867,7 @@ export async function buildNativePlayerConfig(params: {
   return {
     config,
     seed: {
+      api,
       item,
       offline,
       downloadedItem,

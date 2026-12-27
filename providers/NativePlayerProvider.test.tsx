@@ -19,6 +19,7 @@ import {
 } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { networkStatusModule } from "@/test-utils/appProviders";
 import {
@@ -29,7 +30,7 @@ import {
 } from "@/test-utils/cast";
 import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
-import type { makeApi } from "@/test-utils/jellyfinApi";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
@@ -355,6 +356,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
   },
   trackTagLabels: () => ({}),
   buildNativePlayerConfig: async (params: {
+    api: object | null;
     req: {
       itemId: string;
       offline?: boolean;
@@ -382,6 +384,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     return {
       config: { stream: { url, autoplay: true } },
       seed: {
+        api: params.api,
         item: item ?? {
           Id: req.itemId,
           Name: req.itemId,
@@ -2892,6 +2895,28 @@ describe("a conversion started ahead of the player", () => {
     await releaseStops();
 
     expect(endedConversions()).toEqual(["play-session-2"]);
+  });
+
+  // Another account can sign in meanwhile, on a server that knows nothing of it.
+  test("ends on the server it was started on", async () => {
+    const store = getDefaultStore();
+    const newAccount = makeApi({});
+    await mount();
+    mockNegotiation.prepared = true;
+    await open("item-1");
+    const releaseStops = holdStopReports();
+
+    await pickQuality(4_000_000);
+    try {
+      await act(async () => store.set(apiAtom, newAccount));
+      await startClosing();
+      await releaseStops();
+    } finally {
+      await act(async () => store.set(apiAtom, api));
+    }
+
+    expect(endedConversions()).toEqual(["play-session-2"]);
+    expect(newAccount.mock.history.delete).toEqual([]);
   });
 
   test("is left to the stop report once the player took it", async () => {

@@ -989,7 +989,7 @@ const NativePlayerProviderInner: React.FC<{
 
   const releaseLiveStream = useCallback(
     (
-      session: Pick<NativeSession, "stream" | "offline"> & {
+      session: Pick<NativeSession, "api" | "stream" | "offline"> & {
         liveStreamReleased?: boolean;
         committed?: boolean;
       },
@@ -998,8 +998,8 @@ const NativePlayerProviderInner: React.FC<{
       const currentApi = apiRef.current;
       // Never played, so no stop report ends the conversion started for it
       // ahead of the player.
-      if (currentApi && session.stream.serverUrl && !session.committed) {
-        stopConversion(currentApi, session.stream.sessionId);
+      if (session.api && session.stream.serverUrl && !session.committed) {
+        stopConversion(session.api, session.stream.sessionId);
       }
       if (!liveStreamId || !currentApi || session.offline) return;
       // Once per negotiation: a swap, its failure path and the teardown can
