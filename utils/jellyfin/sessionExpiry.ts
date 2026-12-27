@@ -15,8 +15,9 @@ const QUICK_CONNECT_ROUTE =
  */
 const isRefusal = (response: AxiosResponse): boolean =>
   String(response.headers?.["content-type"] ?? "")
-    .toLowerCase()
-    .includes("application/json");
+    .split(";")[0]
+    .trim()
+    .toLowerCase() === "application/json";
 
 /** The path of a request URL, without its query or fragment. */
 const pathOf = (url: string) => url.split(/[?#]/)[0];

@@ -44,6 +44,11 @@ describe("endsSession", () => {
   test.each([
     ["no body, as for a token that was revoked", {}, ""],
     ["plain text", { "content-type": "text/plain" }, "Error processing"],
+    [
+      "JSON named in a parameter only",
+      { "content-type": 'text/plain; profile="application/json"' },
+      "Error processing",
+    ],
   ])("ends the session on a 401 with %s", (_, headers, data) => {
     expect(
       endsSession(
