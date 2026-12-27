@@ -37,12 +37,18 @@ import {
   filterOwnerAtom,
   genreFilterAtom,
   genrePreferenceAtom,
+  SortByOption,
+  SortOrderOption,
+  sortByAtom,
+  sortByPreferenceAtom,
+  sortOrderAtom,
   tagPreferenceAtom,
   tagsFilterAtom,
   yearFilterAtom,
   yearPreferenceAtom,
 } from "@/utils/atoms/filters";
 import type { TVLibrarySheetState } from "@/utils/atoms/tvLibrarySheet";
+import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
 import { writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { scaleSize } from "@/utils/scaleSize";
@@ -51,6 +57,7 @@ let mockTopInset = 0;
 let mockWindowWidth = 1920;
 let mockListColumns: number | undefined;
 let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -96,7 +103,7 @@ const mockParams: { current: Record<string, unknown> } = { current: {} };
 const mockWriteToLog = jest.mocked(writeToLog);
 
 jest.mock("expo-router", () => {
-  const { useEffect } = jest.requireActual("react");
+  const { useEffect, useSyncExternalStore } = jest.requireActual("react");
   return {
     useLocalSearchParams: () => mockParams.current,
     useNavigation: () => ({
@@ -105,8 +112,16 @@ jest.mock("expo-router", () => {
       reset: () => {},
     }),
     // Focused on mount, and until a test puts another screen in front.
-    useFocusEffect: (effect: () => undefined | (() => void)) =>
-      useEffect(() => (mockFocused ? effect() : undefined), [effect]),
+    useFocusEffect: (effect: () => undefined | (() => void)) => {
+      const focused = useSyncExternalStore(
+        (listener: () => void) => {
+          mockFocusListeners.add(listener);
+          return () => mockFocusListeners.delete(listener);
+        },
+        () => mockFocused,
+      );
+      useEffect(() => (focused ? effect() : undefined), [effect, focused]);
+    },
   };
 });
 jest.mock("expo-router/react-navigation", () => ({
@@ -311,14 +326,25 @@ const libraryServer = (
   return api;
 };
 
+/** Opens a title over the library, and comes back to it. */
+const leaveAndReturn = async () => {
+  for (const focused of [false, true]) {
+    await act(async () => {
+      mockFocused = focused;
+      for (const listener of mockFocusListeners) listener();
+    });
+  }
+};
+
 const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
   pageSize?: number,
   library?: LibraryKind,
   pageWidth?: number,
+  params?: Record<string, string>,
 ) => {
-  mockParams.current = { libraryId };
+  mockParams.current = { libraryId, ...params };
   const api = libraryServer(items, pageSize, library);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
@@ -1232,4 +1258,55 @@ test("sorts an opened playlist by what its videos have", async () => {
     expect.arrayContaining(["Community Rating", "Date Played", "Runtime"]),
   );
   expect(labels).not.toContain("Date Playlist Updated");
+});
+
+// A Recently added row's "See all" opens the library with a sort of its own,
+// which is never saved.
+describe.each([
+  ["phone", false],
+  ["TV", true],
+])("a library opened from See all, on a %s", (_platform, isTV) => {
+  const openFromSeeAll = async () => {
+    stubReactNative({ OS: "android", isTV });
+    const view = await renderLibrary(
+      LIBRARY_ID,
+      shows(1),
+      undefined,
+      undefined,
+      undefined,
+      recentlyAddedSeeAllParams("movies"),
+    );
+    await screen.findByText(isTV ? "Show 1" : "library.filters.genres");
+    return view;
+  };
+  const sortIn = (store: ReturnType<typeof createStore>) => [
+    store.get(sortByAtom),
+    store.get(sortOrderAtom),
+  ];
+
+  test("keeps that sort after a title is opened and left", async () => {
+    const { store } = await openFromSeeAll();
+    const opened = [[SortByOption.DateCreated], [SortOrderOption.Descending]];
+    expect(sortIn(store)).toEqual(opened);
+
+    await leaveAndReturn();
+
+    expect(sortIn(store)).toEqual(opened);
+  });
+
+  test("keeps what was picked over it since", async () => {
+    const { store } = await openFromSeeAll();
+    // As a pick does: saved, and written into the shared atom.
+    await act(async () => {
+      store.set(sortByPreferenceAtom, { [LIBRARY_ID]: SortByOption.Runtime });
+      store.set(sortByAtom, [SortByOption.Runtime]);
+    });
+
+    await leaveAndReturn();
+
+    expect(sortIn(store)).toEqual([
+      [SortByOption.Runtime],
+      [SortOrderOption.Descending],
+    ]);
+  });
 });

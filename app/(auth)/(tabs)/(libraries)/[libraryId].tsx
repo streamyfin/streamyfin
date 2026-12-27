@@ -216,10 +216,15 @@ const LibraryPage = () => {
   const { t } = useTranslation();
   const router = useRouter();
 
-  // The "See All" params describe how to open the screen, not a state to hold:
-  // once applied, a reset (or any later run of this effect) has to be free to
-  // move away from them, so they only win on the run that first sees them.
+  // The "See All" params describe how to open the screen. They are applied on
+  // the run that first sees them; a later run keeps what the screen shows for
+  // the fields they set, which follows a pick or a reset made since.
   const appliedUrlParamsRef = useRef<string | null>(null);
+  // In a ref: the focus effect writes these, so it must not depend on them.
+  const keptFiltersRef = useRef(heldFilters);
+  useEffect(() => {
+    keptFiltersRef.current = heldFilters;
+  }, [heldFilters]);
   // What a library with no saved sort opens on. A playlist keeps the order its
   // owner arranged, see buildLibraryItemsQuery; it is only known once the
   // library has loaded, so the focus effect reads it from a ref.
@@ -241,15 +246,12 @@ const LibraryPage = () => {
       const urlParamsAreNew = appliedUrlParamsRef.current !== urlParamsKey;
       appliedUrlParamsRef.current = urlParamsKey;
 
-      const urlSortBy = urlParamsAreNew
-        ? (searchParams.sortBy as SortByOption | undefined)
-        : undefined;
-      const urlSortOrder = urlParamsAreNew
-        ? (searchParams.sortOrder as SortOrderOption | undefined)
-        : undefined;
-      const urlFilterBy = urlParamsAreNew
-        ? (searchParams.filterBy as FilterByOption | undefined)
-        : undefined;
+      const kept = urlParamsAreNew ? null : keptFiltersRef.current;
+      const fromUrl = <T,>(param: unknown, shown: T | undefined) =>
+        (urlParamsAreNew ? param : param && shown) as T | undefined;
+      const urlSortBy = fromUrl(searchParams.sortBy, kept?.sortBy[0]);
+      const urlSortOrder = fromUrl(searchParams.sortOrder, kept?.sortOrder[0]);
+      const urlFilterBy = fromUrl(searchParams.filterBy, kept?.filterBy[0]);
 
       // Apply sortOrder: URL param > saved preference > default
       if (
