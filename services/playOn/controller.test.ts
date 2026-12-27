@@ -562,6 +562,18 @@ describe("presses", () => {
     expect(refused).toHaveBeenCalledTimes(1);
   });
 
+  test("a play after a stop that the server refuses is said too", async () => {
+    await act({ type: "stop" });
+    listed = [idle];
+    await pass(1_000);
+    requests = [];
+    const refused = jest.fn();
+    controller.onRefused(refused);
+    refuse = new Error("404");
+    await act({ type: "play" });
+    expect(refused.mock.calls).toEqual([[TABLET]]);
+  });
+
   test("sets what the device repeats", async () => {
     await controller.setRepeat("RepeatAll");
     expect(asked()).toEqual([

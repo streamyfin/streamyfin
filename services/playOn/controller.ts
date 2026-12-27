@@ -609,13 +609,21 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     });
   };
 
-  /** What it played last goes on where it stopped, or from its start once it ended, as a Cast receiver's does. */
+  /**
+   * What it played last goes on where it stopped, or from its start once it ended, as a Cast receiver's does. One that
+   * did not start rejects, to be said like any press.
+   */
   const playAgain = (deviceId: string): Promise<unknown> | null => {
     if (deviceId !== target || load) return null;
     const { played } = followed;
     const phase = phaseNow();
     if (!played || (phase !== "stopped" && phase !== "ended")) return null;
-    return loadAgain(played, phase === "ended" ? 0 : played.positionSec);
+    return loadAgain(played, phase === "ended" ? 0 : played.positionSec).then(
+      ({ outcome, error }) => {
+        if (outcome === "failed" || outcome === "timedOut")
+          throw new Error(error ?? outcome);
+      },
+    );
   };
 
   const setPaused = (deviceId: string, value: boolean) => {
