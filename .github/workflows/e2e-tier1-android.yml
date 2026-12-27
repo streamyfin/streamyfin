@@ -49,6 +49,7 @@ jobs:
               - 'components/audio/AudioPlayerController.tsx'
               - 'components/JellyfinCastStopReporter.tsx'
               - 'components/JellyfinCastSwitchCarry.tsx'
+              - 'components/ItemContent.tsx'
               - 'components/PlayButton.tsx'
               - 'components/music/MiniPlayerProgress.tsx'
               - 'components/player/PlayerPanelController.tsx'
