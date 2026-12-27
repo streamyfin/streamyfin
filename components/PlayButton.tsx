@@ -17,6 +17,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+import { TargetIcon } from "@/components/cast/TargetIcon";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import {
   PLAY_STARTING_DELAY,
@@ -759,7 +760,9 @@ export const PlayButton: React.FC<Props> = ({
                 testID='play-button-cast'
                 style={animatedTextStyle}
               >
-                <Feather name='cast' size={22} />
+                <TargetIcon size={22}>
+                  <Feather name='cast' size={22} />
+                </TargetIcon>
               </Animated.Text>
             )}
             {/* In a group a play here is for everyone in it. Downloads stay

@@ -1,3 +1,4 @@
+import { MaterialCommunityIcons, MaterialIcons } from "@expo/vector-icons";
 import {
   act,
   fireEvent,
@@ -14,6 +15,7 @@ import {
   SPOKEN_PAUSE_DELAY_MS,
 } from "@/constants/MiniPlayer";
 import { playOnCapabilities } from "@/services/playOn/session";
+import { castDoubleTarget, playOnDoubleTarget } from "@/test-utils/cast";
 import { endPan, endSidePan, moveSidePan } from "@/test-utils/gestureHandler";
 import {
   bookControls,
@@ -30,6 +32,7 @@ import {
   playOnTv,
   playQueueAt,
   resetPlayers,
+  tv,
 } from "@/test-utils/miniPlayer";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { extractImageColor } from "@/utils/imageColors";
@@ -654,6 +657,31 @@ describe("a film on the TV", () => {
       screen.queryByRole("button", { name: "player.stop_and_close" }),
     ).toBeNull();
   });
+
+  test.each([
+    ["a receiver", castDoubleTarget("connected"), "cast"],
+    ["a Play On device", playOnDoubleTarget(), "devices"],
+  ] as const)(
+    "on %s, its icon stands before the name",
+    async (_kind, target, icon) => {
+      loadFilm();
+      tv.remoteTarget = target;
+      await bar();
+
+      const glyphs = {
+        cast: MaterialCommunityIcons.glyphMap["cast-connected"],
+        devices: MaterialIcons.glyphMap.devices,
+      };
+      const shown = Object.entries(glyphs).flatMap(([name, code]) =>
+        screen.queryByText(String.fromCodePoint(Number(code))) ? [name] : [],
+      );
+      expect(shown).toEqual([icon]);
+      // What a screen reader says stays the name alone.
+      expect(
+        screen.getByLabelText(`The film, ${target.target?.name}`),
+      ).toBeTruthy();
+    },
+  );
 
   test.each([
     ["playing", "music.pause", pause, play],

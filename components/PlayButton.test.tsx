@@ -77,7 +77,7 @@ jest.mock("@expo/vector-icons", () => {
   const Glyph = ({ name }: { name: string }) => (
     <View testID={`glyph-${name}`} />
   );
-  return { Feather: Glyph, Ionicons: Glyph };
+  return { Feather: Glyph, Ionicons: Glyph, MaterialIcons: Glyph };
 });
 jest.mock("@expo/react-native-action-sheet", () => ({
   useActionSheet: () => ({ showActionSheetWithOptions: mockShowActionSheet }),
@@ -700,6 +700,14 @@ test("a connected receiver shows the cast glyph and no native Cast button", asyn
   expect(screen.getByTestId("play-button-cast")).toBeTruthy();
   expect(screen.getByTestId("glyph-cast")).toBeTruthy();
   expect(screen.queryByTestId("native-cast-button")).toBeNull();
+});
+
+test("a Play On device shows the devices glyph in its place", async () => {
+  mockTarget = connectedTo({ kind: "playon", id: "playon:web", name: "Web" });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByTestId("play-button-cast")).toBeTruthy();
+  expect(screen.getByTestId("glyph-devices")).toBeTruthy();
+  expect(screen.queryByTestId("glyph-cast")).toBeNull();
 });
 
 test("without a receiver the pill carries the play glyph only", async () => {

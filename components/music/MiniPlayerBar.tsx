@@ -15,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { TargetIcon } from "@/components/cast/TargetIcon";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { MiniPlayerProgress } from "@/components/music/MiniPlayerProgress";
@@ -362,11 +363,13 @@ function Titles({
       {line ? (
         <View style={styles.lineRow}>
           {tv ? (
-            <MaterialCommunityIcons
-              name='cast-connected'
-              size={14}
-              color={accent}
-            />
+            <TargetIcon size={14} color={accent}>
+              <MaterialCommunityIcons
+                name='cast-connected'
+                size={14}
+                color={accent}
+              />
+            </TargetIcon>
           ) : null}
           <Text
             allowFontScaling
