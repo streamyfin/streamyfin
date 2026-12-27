@@ -156,19 +156,27 @@ export const localResumePlaylist = async (
       sessionId,
     );
     folder.create({ intermediates: true });
-    new File(folder, "main.m3u8").write(
-      media
-        .filter((line) => line !== "#EXT-X-ENDLIST")
-        .join("\n")
-        .replace(
-          COMPLETE_PLAYLIST_TAG,
-          `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
-        ),
-    );
     const file = new File(folder, "master.m3u8");
-    file.write(
-      master.map((line) => (line === mediaUrl ? "main.m3u8" : line)).join("\n"),
-    );
+    try {
+      new File(folder, "main.m3u8").write(
+        media
+          .filter((line) => line !== "#EXT-X-ENDLIST")
+          .join("\n")
+          .replace(
+            COMPLETE_PLAYLIST_TAG,
+            `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
+          ),
+      );
+      file.write(
+        master
+          .map((line) => (line === mediaUrl ? "main.m3u8" : line))
+          .join("\n"),
+      );
+    } catch (error) {
+      // A full disk can take one file and refuse the other.
+      folder.delete();
+      throw error;
+    }
 
     // MP4 segments share a header, and asking for it starts a conversion at 0
     // unless one already wrote it. TS segments have none: asking for one ahead

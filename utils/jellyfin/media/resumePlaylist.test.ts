@@ -2,7 +2,7 @@ import {
   RESUME_PLAYLIST_MIN_LEFT_SECONDS,
   RESUME_PLAYLIST_STALL_MS,
 } from "@/constants/Playback";
-import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
+import { CACHE, fakeFiles, fileSystemModule } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { localResumePlaylist, streamRequestUrl } from "./resumePlaylist";
 
@@ -275,6 +275,26 @@ describe("localResumePlaylist", () => {
     api.mock.onGet(MASTER).networkError();
 
     expect(await open(api)).toBeNull();
+  });
+
+  // Its addresses carry the token, and nothing would ever open it.
+  test("leaves no half-written playlist on a full disk", async () => {
+    const { File } = fileSystemModule;
+    const write = File.prototype.write;
+    const full = jest
+      .spyOn(File.prototype, "write")
+      .mockImplementation(function (this: InstanceType<typeof File>, content) {
+        if (this.uri.endsWith("master.m3u8")) throw new Error("ENOSPC");
+        write.call(this, content);
+      });
+
+    try {
+      expect(await open(serve(media()))).toBeNull();
+      expect(full).toHaveBeenCalledTimes(2);
+      expect(fakeFiles.remaining()).toEqual([]);
+    } finally {
+      full.mockRestore();
+    }
   });
 
   // FFmpeg waits for more segments when the film ends before it has read enough,
