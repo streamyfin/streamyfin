@@ -197,7 +197,9 @@ const styles = StyleSheet.create({
     borderBottomColor: "#333",
   },
   modalContent: {
-    flex: 1,
+    // Not `flex: 1`: the modal has a maximum height but none of its own, and
+    // a zero basis then leaves the list no height at all.
+    flexShrink: 1,
   },
   modalTitle: {
     fontSize: 18,
