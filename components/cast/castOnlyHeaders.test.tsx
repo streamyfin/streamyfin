@@ -85,7 +85,7 @@ jest.mock("@/components/music/MiniPlayerTabContent", () => ({
 }));
 
 const GROUP =
-  "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)";
+  "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)";
 const pages: Record<string, () => ReactElement> = {
   album: () => {
     const Album: ComponentType = require(

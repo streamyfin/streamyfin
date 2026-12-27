@@ -187,3 +187,9 @@ export const PLAY_STARTING_OPACITY = 0.6;
 
 /** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
 export const PLAY_STARTING_SWEEP_DURATION = 1400;
+
+/**
+ * How often, in ms, the player re-reads the clock for its "ends at" time, which
+ * moves on while playback is paused.
+ */
+export const FINISH_TIME_REFRESH_MS = 1_000;

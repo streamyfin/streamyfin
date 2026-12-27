@@ -2,7 +2,7 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { StyleSheet, Text } from "react-native";
-import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/items/page";
+import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/items/page";
 import { useItemQuery } from "@/hooks/useItemQuery";
 
 jest.mock("@/hooks/useItemQuery", () => ({ useItemQuery: jest.fn() }));

@@ -54,8 +54,8 @@ export const FilterButton = <T,>({
   });
   const filters = options ?? data;
 
-  // Written by the list too, not only by a render: applying a choice makes the
-  // library page build its chips again, and this one then never renders.
+  // Written by the list too, not only by a render: a chip that its page builds
+  // again on a choice never renders with it, and an opening list reads it here.
   const latestValues = useRef(values);
   latestValues.current = values;
   const apply = (next: T[]) => {
