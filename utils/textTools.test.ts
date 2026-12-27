@@ -32,6 +32,10 @@ describe("plainText", () => {
     expect(plainText(text)).toBe("One\n\nTwo");
   });
 
+  it("does not count a break named inside of one", () => {
+    expect(plainText('One<br title="<br>">Two')).toBe("One\nTwo");
+  });
+
   it("starts a line for each item of a list that closes none", () => {
     expect(plainText("Roles:<ul><li>Jin<li>Garu</ul>Awards")).toBe(
       "Roles:\n• Jin\n• Garu\nAwards",
