@@ -159,9 +159,16 @@ export const PlayButton: React.FC<Props> = ({
   const inGroupRef = useRef(inSyncPlayGroup);
   inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
-  // The press waiting for a connection: one at a time, dropped with the button.
+  // The press waiting for a connection: one at a time, dropped with the button and with another episode picked on
+  // the page, which keeps this button.
   const pendingWait = useRef<AbortController | null>(null);
-  useEffect(() => () => pendingWait.current?.abort(), []);
+  useEffect(
+    () => () => {
+      pendingWait.current?.abort();
+      pendingWait.current = null;
+    },
+    [item?.Id],
+  );
   // The send on its way to the receiver: nothing shows it until the receiver's first status, and a second press
   // would load the item again on the TV.
   const sending = useRef(false);

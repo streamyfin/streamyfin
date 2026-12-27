@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { render } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
+import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -236,4 +237,30 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
+});
+
+// The buttons act on the item they were made for: left over from the episode
+// before, Played would mark that one.
+test("shows no header buttons until those of a picked episode are there", async () => {
+  const setOptions = jest.spyOn(navigation, "setOptions");
+  const headerRight = () => setOptions.mock.lastCall?.[0].headerRight;
+  const { Wrapper } = createPerfWrapper();
+  const second = { ...movie, Id: "movie-2" };
+  const { rerender } = await render(
+    <ItemContent item={movie} itemWithSources={movieWithSources} />,
+    { wrapper: Wrapper },
+  );
+  expect(headerRight()).toBeInstanceOf(Function);
+
+  await rerender(<ItemContent item={second} />);
+  expect(headerRight()).toBeUndefined();
+
+  await rerender(
+    <ItemContent
+      item={second}
+      itemWithSources={{ ...movieWithSources, Id: "movie-2" }}
+    />,
+  );
+  expect(headerRight()).toBeInstanceOf(Function);
+  setOptions.mockRestore();
 });

@@ -1,4 +1,7 @@
-import { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  type BaseItemDto,
+  ItemFields,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   queryOptions as buildQueryOptions,
@@ -16,9 +19,19 @@ export const excludeFields = (fieldsToExclude: ItemFields[]) => {
   );
 };
 
+/** The episodes in the row of the item page, which stand in for one picked there. */
+export const seasonEpisodesKey = (
+  seasonId: string | null | undefined,
+  isOffline: boolean,
+) => ["episodes", seasonId, isOffline];
+
 type ExtraQueryOptions = {
   gcTime?: number;
   staleTime?: number;
+  /** What to show for a new id until it is loaded, given the item before it. */
+  placeholderData?: (
+    previousItem: BaseItemDto | null | undefined,
+  ) => BaseItemDto | undefined;
 };
 
 /**

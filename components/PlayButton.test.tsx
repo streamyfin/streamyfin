@@ -1136,6 +1136,27 @@ test("a wait dropped with its button casts nothing", async () => {
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
+// Another episode picked on the page keeps this button: the press was for the one before it.
+test("a wait dropped by picking another episode casts nothing, and the new one can be played", async () => {
+  mockTarget = connectingTo(mockSalon);
+  const view = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} />,
+  );
+  await press();
+  await view.rerender(
+    <PlayButton
+      item={{ ...(item as object), Id: "item-2" } as never}
+      selectedOptions={selectedOptions}
+    />,
+  );
+  await press();
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(loadOnReceiver).mock.calls[0][1]).toMatchObject({
+    items: [{ id: "item-2" }],
+  });
+});
+
 // Cancel from the sheet ends the connection without an error: nothing plays, and nothing to say.
 test("a connection cancelled from the sheet plays nothing and says nothing", async () => {
   mockTarget = connectingTo(mockSalon);

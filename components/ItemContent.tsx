@@ -168,9 +168,11 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!headerHasButtons) {
+    // An episode picked in the season row is on the page before its sources
+    // are. The buttons there still belong to the one before it.
+    if (!headerHasButtons || !itemWithSources) {
       navigation.setOptions({ headerRight: undefined });
-    } else if (!Platform.isTV && itemWithSources) {
+    } else if (!Platform.isTV) {
       navigation.setOptions({
         headerRight: () =>
           item && (
