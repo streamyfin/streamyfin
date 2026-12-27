@@ -615,6 +615,30 @@ describe("the review of the book provider", () => {
     expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(1);
   });
 
+  // Offline, a book cut while it played was said not to be downloaded (27/12).
+  test.each([
+    ["that never played is said not downloaded", false, "not_downloaded"],
+    ["cut while it played is said not loaded", true, "failed_to_load"],
+  ])("offline, a book %s", async (_name, played, message) => {
+    jest.mocked(toast.error).mockClear();
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    if (played) await playingAt("k0", 100);
+    mockNetwork.isConnected = false;
+    await hook.rerender({});
+
+    await emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: "no stream",
+    });
+
+    expect(jest.mocked(toast.error).mock.calls).toEqual([
+      [`audiobooks.${message}`],
+    ]);
+  });
+
   test("the screens reading the player do not draw again at each second of the book", async () => {
     let renders = 0;
     const hook = await renderHook(

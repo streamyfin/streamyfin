@@ -137,12 +137,20 @@ export const SessionAudiobookPlayerProvider: React.FC<{
     if (account) bookContent.followAccount();
   }, [account]);
 
+  // Whether the part played since its last load: one the network cuts is not a book that is not downloaded.
+  const hasPlayed = useRef(false);
+  useEffect(() => {
+    if (snapshot.loadingKey !== null) hasPlayed.current = false;
+    else if (snapshot.state === "playing") hasPlayed.current = true;
+  }, [snapshot.loadingKey, snapshot.state]);
   // A book that cannot load says so, as the old player did.
   useEffect(() => {
     if (!book.error) return;
     toast.error(
       i18next.t(
-        isOffline ? "audiobooks.not_downloaded" : "audiobooks.failed_to_load",
+        isOffline && !hasPlayed.current
+          ? "audiobooks.not_downloaded"
+          : "audiobooks.failed_to_load",
       ),
     );
   }, [book.error]);
