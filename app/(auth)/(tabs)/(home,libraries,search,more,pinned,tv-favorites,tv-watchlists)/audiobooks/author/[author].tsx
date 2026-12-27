@@ -89,7 +89,6 @@ export default function AudiobookAuthorScreen() {
     <FlashList
       data={shown}
       numColumns={columns}
-      key={columns}
       keyExtractor={(book) => book.id}
       contentInsetAdjustmentBehavior='automatic'
       contentContainerStyle={{

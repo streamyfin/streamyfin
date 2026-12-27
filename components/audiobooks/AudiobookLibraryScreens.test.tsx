@@ -5,6 +5,7 @@ import AudiobookAuthorsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audio
 import AudiobookBooksScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/books";
 import AudiobookListenNowScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/listen";
 import { AUDIOBOOK_DOWNLOADS_KEY } from "@/constants/Audiobooks";
+import { flashListOffset, scrollFlashList } from "@/test-utils/flashList";
 import { PageFrame } from "@/test-utils/pageFrame";
 import { type Audiobook, bookFromParts } from "@/utils/audiobooks/books";
 import {
@@ -31,13 +32,12 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
     fontScale: 1,
   }),
 }));
-// The list itself, with what it is given readable.
+// The shared list double, with what it is given readable.
 jest.mock("@shopify/flash-list", () => {
-  const actual = jest.requireActual("@shopify/flash-list");
-  return {
-    ...actual,
-    FlashList: jest.fn((props) => <actual.FlashList {...props} />),
-  };
+  const { FlashList } = jest.requireActual(
+    "@/test-utils/flashList",
+  ).flashListModule;
+  return { FlashList: jest.fn((props) => <FlashList {...props} />) };
 });
 jest.mock("@/hooks/useAudiobookLibrary", () => ({
   useAudiobook: (itemId?: string) => ({
@@ -79,6 +79,11 @@ jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ book: null, isFinished: false }),
 }));
 
+afterEach(() => {
+  mockWindowWidth = 800;
+  mockLibrary.books = [];
+});
+
 // Reported on #2532 by CodeRabbit: a library that failed to load read as an
 // empty one, which told the user it had no books.
 describe("a library that failed to load", () => {
@@ -114,10 +119,6 @@ describe("a library that loaded empty", () => {
 });
 
 describe("a grid of books beside the player's panel", () => {
-  afterEach(() => {
-    mockWindowWidth = 800;
-  });
-
   test.each([
     ["books", AudiobookBooksScreen],
     ["an author's books", AudiobookAuthorScreen],
@@ -235,4 +236,32 @@ describe("an author's page opened from a book with no library", () => {
     expect(mockLibrary.askedFor.at(-1)).toBe("stored-library");
     unregisterDownloadedBook("kept");
   });
+});
+
+// Keyed by its number of columns, the grid was built again on a rotation and
+// opened at the top.
+test.each([
+  ["books", AudiobookBooksScreen],
+  ["an author's books", AudiobookAuthorScreen],
+])("%s stay where they were scrolled to on a rotation", async (_, Screen) => {
+  mockLibrary.isError = false;
+  mockLibrary.books = Array.from({ length: 9 }, (_, index) =>
+    bookFromParts([
+      {
+        Id: `b${index}`,
+        Name: `Book ${index}`,
+        Type: "AudioBook",
+        ServerId: "s",
+        AlbumArtist: "Someone",
+      },
+    ]),
+  );
+  mockWindowWidth = 390;
+  const view = await render(<Screen />);
+  await scrollFlashList(500);
+
+  mockWindowWidth = 844;
+  await view.rerender(<Screen />);
+
+  expect(flashListOffset()).toBe(500);
 });
