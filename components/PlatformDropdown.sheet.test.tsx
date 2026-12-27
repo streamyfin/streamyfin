@@ -94,6 +94,20 @@ const drawnIn = (label: string) =>
     includeHiddenElements: true,
   });
 
+/**
+ * Whether a touch on the drawn switch goes to the row. On a device only a parent with
+ * pointerEvents="none" does that; the renderer's press reaches the row either way.
+ */
+const leavesTouchesToRow = (label: string) => {
+  const row = switchRow(label);
+  let node = drawnIn(label).parent;
+  while (node && node !== row) {
+    if (node.props.pointerEvents === "none") return true;
+    node = node.parent;
+  }
+  return false;
+};
+
 /** What the row says and what it draws, which have to agree. */
 const isOn = (label: string) => {
   const said = switchRow(label).props.accessibilityState.checked;
@@ -206,6 +220,7 @@ describe("a switch row in an Android sheet", () => {
     await fireEvent.press(switchRow("Stats"));
     expect(onToggle).toHaveBeenCalledTimes(1);
 
+    expect(leavesTouchesToRow("Stats")).toBe(true);
     await fireEvent.press(drawnIn("Stats"));
     expect(onToggle).toHaveBeenCalledTimes(2);
   });
