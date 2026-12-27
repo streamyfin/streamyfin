@@ -362,6 +362,11 @@ export const HomeHeroCarousel = () => {
 
       // Each source degrades independently: a failing endpoint drops its
       // slides instead of blanking the whole carousel.
+      const failures: unknown[] = [];
+      const dropSource = (error: unknown) => {
+        failures.push(error);
+        return null;
+      };
       const [resume, nextUp, latestMovies, latestTv] = await Promise.all([
         filters.showContinueWatching
           ? getLibraryApi(api)
@@ -373,7 +378,7 @@ export const HomeHeroCarousel = () => {
                 enableImageTypes: [...IMAGE_TYPES],
                 imageTypeLimit: 1,
               })
-              .catch(() => null)
+              .catch(dropSource)
           : null,
         filters.showNextUp
           ? getShowApi(api)
@@ -385,7 +390,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 enableResumable: false,
               })
-              .catch(() => null)
+              .catch(dropSource)
           : null,
         filters.showRecentlyAddedMovies
           ? getLibraryApi(api)
@@ -398,7 +403,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: false,
               })
-              .catch(() => null)
+              .catch(dropSource)
           : null,
         filters.showRecentlyAddedTv
           ? getLibraryApi(api)
@@ -412,7 +417,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: true,
               })
-              .catch(() => null)
+              .catch(dropSource)
           : null,
       ]);
 
@@ -497,6 +502,10 @@ export const HomeHeroCarousel = () => {
           if (takeFrom(index)) progressed = true;
         }
       }
+
+      // An empty list replaces the slides on screen, an error keeps them. The
+      // request's own error, which the retry rule and the reports can read.
+      if (result.length === 0 && failures.length > 0) throw failures[0];
 
       // Backfilled slides are appended wherever they were found, which can
       // strand e.g. a continue-watching card after the recently-added run.

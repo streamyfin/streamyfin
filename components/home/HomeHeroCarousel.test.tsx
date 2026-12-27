@@ -1,12 +1,18 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { onlineManager } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import type { ReactNode } from "react";
 import { Dimensions } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeItems } from "@/test-utils/baseItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { shouldRetryQuery } from "@/utils/queryRetry";
 import { HomeHeroCarousel } from "./HomeHeroCarousel";
 
 let mockHeroCarouselAvailable = true;
@@ -82,12 +88,15 @@ const stubServer = ({
   nextUp = makeItems(2, "NextUp", "Episode"),
   latestMovies = makeItems(3, "LatestMovie", "Movie"),
   latestTv = makeSeries(3),
+  failing,
   gate,
 }: {
   resume?: BaseItemDto[];
   nextUp?: BaseItemDto[];
   latestMovies?: BaseItemDto[];
   latestTv?: BaseItemDto[];
+  /** Requests the server never answers. */
+  failing?: RegExp;
   gate?: Promise<void>;
 } = {}) => {
   const replyWith =
@@ -98,6 +107,11 @@ const stubServer = ({
     };
 
   api.mock.reset();
+  // The adapter answers with the first handler that matches, but a later one
+  // with the same matcher takes its place: hence the group around this one.
+  if (failing) {
+    api.mock.onGet(new RegExp(`(?:${failing.source})`)).networkError();
+  }
   api.mock
     .onGet(/\/UserItems\/Resume/)
     .reply(replyWith({ Items: resume, TotalRecordCount: resume.length }));
@@ -261,6 +275,166 @@ describe("HomeHeroCarousel", () => {
       ).toBeGreaterThan(0),
     );
     expect(screen.getByTestId("hero-carousel").props.items).toEqual([]);
+  });
+
+  describe("when requests fail", () => {
+    const RESUME = /\/UserItems\/Resume/;
+    const NEXT_UP = /\/Shows\/NextUp/;
+    const LATEST = /\/Items\/Latest/;
+
+    const renderWithClient = async (
+      retry: typeof shouldRetryQuery | false = false,
+    ) => {
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { gcTime: Number.POSITIVE_INFINITY, retry },
+        },
+      });
+      await render(<HomeHeroCarousel />, {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      });
+      return client;
+    };
+
+    const heroQuery = (client: QueryClient) =>
+      client.getQueryCache().find({
+        queryKey: ["home", "heroCarousel"],
+        exact: false,
+      });
+
+    const cardIds = (): string[] =>
+      screen
+        .queryByTestId("hero-carousel")
+        ?.props.items.map((item: { id: string }) => item.id) ?? [];
+
+    // What pulling the home down does.
+    const refresh = (client: QueryClient) =>
+      act(async () => {
+        await client.invalidateQueries({ queryKey: ["home"] });
+        // The query tells the component on the next timer.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+    it("keeps its cards when a refresh reaches nothing, and updates once the server is back", async () => {
+      stubServer();
+      const client = await renderWithClient();
+      await waitFor(() => expect(cardIds()).toHaveLength(10));
+      const before = cardIds();
+
+      stubServer({ failing: /./ });
+      await refresh(client);
+      expect(heroQuery(client)?.state.fetchStatus).toBe("idle");
+      expect(cardIds()).toEqual(before);
+
+      stubServer({
+        resume: makeItems(1, "Back", "Movie"),
+        nextUp: [],
+        latestMovies: [],
+        latestTv: [],
+      });
+      await refresh(client);
+      await waitFor(() => expect(cardIds()).toHaveLength(1));
+      expect(before).not.toContain(cardIds()[0]);
+    });
+
+    it("keeps its cards when every section left on fails", async () => {
+      setMockSettings({ hiddenHomeHeroSections: ["recentlyAdded"] });
+      stubServer();
+      const client = await renderWithClient();
+      await waitFor(() => expect(cardIds()).toHaveLength(4));
+      const before = cardIds();
+
+      stubServer({ failing: /./ });
+      await refresh(client);
+      expect(cardIds()).toEqual(before);
+    });
+
+    it("keeps its cards when one request fails and the others are empty", async () => {
+      stubServer({ nextUp: [], latestMovies: [], latestTv: [] });
+      const client = await renderWithClient();
+      await waitFor(() => expect(cardIds()).toHaveLength(2));
+      const before = cardIds();
+
+      stubServer({
+        nextUp: [],
+        latestMovies: [],
+        latestTv: [],
+        failing: RESUME,
+      });
+      await refresh(client);
+      expect(cardIds()).toEqual(before);
+    });
+
+    it.each([
+      ["resume", RESUME, "Resume"],
+      ["next up", NEXT_UP, "NextUp"],
+      ["recently added", LATEST, "Latest"],
+    ])(
+      "drops only the cards of a failing %s request",
+      async (_name, url, title) => {
+        stubServer();
+        const client = await renderWithClient();
+        await waitFor(() => expect(cardIds()).toHaveLength(10));
+
+        stubServer({ failing: url });
+        await refresh(client);
+
+        const titles: string[] = screen
+          .getByTestId("hero-carousel")
+          .props.items.map((item: { title: string }) => item.title);
+        expect(titles.length).toBeGreaterThan(0);
+        expect(titles.some((name) => name.startsWith(title))).toBe(false);
+        expect(heroQuery(client)?.state.status).toBe("success");
+      },
+    );
+
+    it("is empty without an error when every section is off", async () => {
+      setMockSettings({
+        hiddenHomeHeroSections: ["continueWatching", "nextUp", "recentlyAdded"],
+      });
+      stubServer();
+      const client = await renderWithClient();
+
+      await waitFor(() =>
+        expect(heroQuery(client)?.state.status).toBe("success"),
+      );
+      expect(cardIds()).toEqual([]);
+      expect(api.mock.history.get).toHaveLength(0);
+    });
+
+    // The request's own error: the retry rule and the error reports both read
+    // it to tell an unreachable server from a bug.
+    it("fails with the error of the request", async () => {
+      stubServer({ failing: /./ });
+      const client = await renderWithClient();
+
+      await waitFor(() =>
+        expect(heroQuery(client)?.state.status).toBe("error"),
+      );
+      expect(heroQuery(client)?.state.error).toMatchObject({
+        isAxiosError: true,
+        message: "Network Error",
+      });
+    });
+
+    it("holds its place while a first load is retried, then leaves", async () => {
+      jest.useFakeTimers();
+      try {
+        stubServer({ failing: /./ });
+        await renderWithClient(shouldRetryQuery);
+
+        // Three retries, 1, 2 and 4 seconds apart.
+        await act(() => jest.advanceTimersByTimeAsync(6_500));
+        expect(screen.getByTestId("hero-carousel").props.items).toEqual([]);
+
+        await act(() => jest.advanceTimersByTimeAsync(1_000));
+        expect(screen.queryByTestId("hero-carousel")).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   it("returns null when showHeroCarousel is false", async () => {
