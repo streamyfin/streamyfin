@@ -11,8 +11,15 @@ const FOLDERS = ["app", "components"];
 
 const OTHER_CLASS =
   /\b(?:purple-(?!400\b|600\b)|violet-|fuchsia-)(?:50|[1-9]00|950)\b/g;
-const HEX =
-  /#(?:9333ea|9334e9|a855f7|c084fc|7c3aed|8b5cf6|a78bfa|c4b5fd|d8b4fe|c9a3ff|bb86fc|7e22ce|6b21a8)\b/gi;
+// Tailwind's own purples as hex, and three that were written by hand.
+const { purple, violet, fuchsia } = require("tailwindcss/colors");
+const HEX = new RegExp(
+  `(?:${[purple, violet, fuchsia]
+    .flatMap((shades) => Object.values(shades))
+    .concat(["#9334e9", "#c9a3ff", "#bb86fc"])
+    .join("|")})\\b`,
+  "gi",
+);
 
 const sources = FOLDERS.flatMap((folder) =>
   readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
@@ -39,6 +46,10 @@ describe("the app's two purples", () => {
   it.each(["bg-violet-400", "text-fuchsia-600", "border-purple-500"])(
     "would catch %s",
     (name) => expect(name.match(OTHER_CLASS)).not.toBeNull(),
+  );
+
+  it.each(["#c026d3", "#A78BFA", "#9334E9"])("would catch %s", (hex) =>
+    expect(hex.match(HEX)).not.toBeNull(),
   );
 
   it("takes them from Colors, not written out", () => {

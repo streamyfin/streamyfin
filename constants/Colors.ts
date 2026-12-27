@@ -3,8 +3,8 @@ import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
 export const Colors = {
   // Purple says something: a state (on, selected, playing, progress) or a thing
   // to press. An icon or a label that only decorates is white or grey.
+  // See docs/conventions/colors.md.
   primary: "#9334E9",
-  primaryRGB: "rgb(147 51 234)",
   // The same, for text and thin icons, which the darker one leaves hard to read.
   primaryLightRGB: "rgb(192 132 252)",
   text: "#ECEDEE",
@@ -12,7 +12,6 @@ export const Colors = {
   tint: "#fff",
   icon: "#9BA1A6",
   tabIconDefault: "#9BA1A6",
-  tabIconSelected: "#9333ea",
   // The LIVE badge of a Live TV program, on the cards and in the TV guide.
   live: "#EF4444",
 };
@@ -128,7 +127,7 @@ export const SeerrStatusBadgeColors: Record<SeerrStatusTone, string> = {
   pending: "#eab308",
   processing: "#6366f1",
   partial: "#22c55e",
-  available: "#a855f7",
+  available: Colors.primary,
   blocklisted: "#ef4444",
   request: "#16a34a",
 };
@@ -140,7 +139,7 @@ export const SeerrMediaBadgeColors = {
     border: "rgba(96, 165, 250, 0.4)",
   },
   tv: {
-    background: "rgba(147, 51, 234, 0.9)",
+    background: "rgba(147, 52, 233, 0.9)",
     border: "rgba(192, 132, 252, 0.4)",
   },
 } as const;
