@@ -6,6 +6,7 @@ import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useHaptic } from "@/hooks/useHaptic";
+import { getAudioStorageSize } from "@/providers/AudioStorage";
 import { useDownload } from "@/providers/DownloadProvider";
 import { clearImageCache } from "@/utils/imageCache";
 import { ActionRow } from "./rows/ActionRow";
@@ -21,7 +22,8 @@ export const StorageUsage = () => {
       const app = await appSizeUsage();
 
       return {
-        appSize: app.appSize,
+        // The downloads count the videos; the music player keeps its own.
+        appSize: app.appSize + getAudioStorageSize(),
         total: app.total,
         remaining: app.remaining,
         used: (app.total - app.remaining) / app.total,

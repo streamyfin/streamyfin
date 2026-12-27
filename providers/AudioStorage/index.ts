@@ -790,6 +790,19 @@ export async function clearPermanentDownloads(): Promise<void> {
 }
 
 /**
+ * The space every stored track takes: the songs and audiobooks downloaded for
+ * good, and the look-ahead cache.
+ */
+export function getAudioStorageSize(): number {
+  // Not the running totals: they count a track twice whose file went missing
+  // and was downloaded again.
+  return Object.values(getStorageIndex().tracks).reduce(
+    (total, track) => total + track.size,
+    0,
+  );
+}
+
+/**
  * Get storage statistics. The permanent figures are the downloaded songs, what
  * clearPermanentDownloads deletes.
  */
