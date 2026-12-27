@@ -402,42 +402,70 @@ describe("InfiniteScrollingCollectionList", () => {
     expect(screen.queryByText("Movie One")).toBeNull();
   });
 
-  it("loads the next page after the refresh on return, not instead of it", async () => {
-    let answerRefresh: (items: BaseItemDto[]) => void = () => {};
-    const queryFn = jest
-      .fn()
-      .mockResolvedValueOnce([makeItem("m1", "Movie One")])
-      .mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            answerRefresh = resolve;
-          }),
-      )
-      .mockResolvedValue([makeItem("m3", "Movie Three")]);
-    await renderWithClient(
-      createClient(),
-      <InfiniteScrollingCollectionList
-        title='Continue Watching'
-        queryKey={["home", "resumeItems"]}
-        queryFn={queryFn}
-        pageSize={1}
-      />,
-    );
-    await screen.findByText("Movie One");
+  describe("scrolled to its end during the refresh on return", () => {
+    const refresh = {
+      answer: (_items: BaseItemDto[]) => {},
+      fail: (_error: Error) => {},
+    };
+    const openAndScroll = async () => {
+      const queryFn = jest
+        .fn()
+        .mockResolvedValueOnce([makeItem("m1", "Movie One")])
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              refresh.answer = resolve;
+              refresh.fail = reject;
+            }),
+        )
+        .mockResolvedValue([makeItem("m3", "Movie Three")]);
+      const view = await renderWithClient(
+        createClient(),
+        <InfiniteScrollingCollectionList
+          title='Continue Watching'
+          queryKey={["home", "resumeItems"]}
+          queryFn={queryFn}
+          pageSize={1}
+        />,
+      );
+      await screen.findByText("Movie One");
+      await returnToApp();
+      await flushQueryUpdates();
+      await act(async () =>
+        fireEvent.press(screen.getByText("scroll to the end")),
+      );
+      const pages = () =>
+        queryFn.mock.calls.map(([{ pageParam }]) => pageParam);
+      return { ...view, pages };
+    };
 
-    await returnToApp();
-    await flushQueryUpdates();
-    await act(async () =>
-      fireEvent.press(screen.getByText("scroll to the end")),
-    );
-    await act(async () => answerRefresh([makeItem("m2", "Movie Two")]));
+    it("loads the next page after it, not instead of it", async () => {
+      const { pages } = await openAndScroll();
+      await act(async () => refresh.answer([makeItem("m2", "Movie Two")]));
 
-    await screen.findByText("Movie Three");
-    expect(screen.getByText("Movie Two")).toBeTruthy();
-    expect(screen.queryByText("Movie One")).toBeNull();
-    expect(queryFn.mock.calls.map(([{ pageParam }]) => pageParam)).toEqual([
-      0, 0, 1,
-    ]);
+      await screen.findByText("Movie Three");
+      expect(screen.getByText("Movie Two")).toBeTruthy();
+      expect(screen.queryByText("Movie One")).toBeNull();
+      expect(pages()).toEqual([0, 0, 1]);
+    });
+
+    it("loads the next page after one that failed too", async () => {
+      const { pages } = await openAndScroll();
+      await act(async () => refresh.fail(new Error("Network Error")));
+
+      await screen.findByText("Movie Three");
+      expect(screen.getByText("Movie One")).toBeTruthy();
+      expect(pages()).toEqual([0, 0, 1]);
+    });
+
+    it("loads nothing more once it is gone", async () => {
+      const { pages, unmount } = await openAndScroll();
+      await unmount();
+      await act(async () => refresh.answer([makeItem("m2", "Movie Two")]));
+      await flushQueryUpdates();
+
+      expect(pages()).toEqual([0, 0]);
+    });
   });
 
   it("asks for nothing on return while offline", async () => {

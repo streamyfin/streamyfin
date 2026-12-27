@@ -215,6 +215,16 @@ describe("HomeHeroCarousel", () => {
     await waitFor(() =>
       expect(slideIds()).toEqual([started[0].Id, started[1].Id, added.Id]),
     );
+
+    // Those slides are older than the minute the rest counts as fresh.
+    stubServer({ resume: [], nextUp: [], latestMovies: [added], latestTv: [] });
+    await act(async () => focusManager.onFocus());
+    await waitFor(() => expect(slideIds()).toEqual([added.Id]));
+
+    // All of it is fresh now.
+    api.mock.resetHistory();
+    await act(async () => focusManager.onFocus());
+    expect(api.mock.history.get).toHaveLength(0);
     client.clear();
   });
 

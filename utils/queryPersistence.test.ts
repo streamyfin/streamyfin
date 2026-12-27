@@ -207,6 +207,12 @@ describe("queryDehydrateOptions", () => {
 describe("a query whose last refresh failed", () => {
   const row = { pages: [[{ Id: "alien" }]], pageParams: [0] };
   const slides = [{ item: { Id: "alien" }, section: "nextUp" }];
+  // A request error is written with the headers it was sent with.
+  const failingQuery = async () => {
+    throw Object.assign(new Error("Network Error"), {
+      config: { headers: { Authorization: 'Token="secret"' } },
+    });
+  };
 
   test.each([
     ["a row", ["home", "resumeItems", "user-1"], row],
@@ -219,17 +225,11 @@ describe("a query whose last refresh failed", () => {
       before.setQueryData(queryKey, data);
       const { dataUpdatedAt } = before.getQueryState(queryKey)!;
       await before
-        .fetchQuery({
-          queryKey,
-          queryFn: async () => {
-            throw new Error("X-Emby-Token: secret");
-          },
-        })
+        .fetchQuery({ queryKey, queryFn: failingQuery })
         .catch(() => {});
       expect(before.getQueryState(queryKey)?.status).toBe("error");
       await quit(before, withFailedRefreshes(disk), queryDehydrateOptions);
 
-      // A request error holds its headers, the token among them.
       expect(JSON.stringify(await disk.restoreClient())).not.toContain(
         "secret",
       );
@@ -240,10 +240,37 @@ describe("a query whose last refresh failed", () => {
         dataUpdatedAt,
         status: "success",
         error: null,
+        fetchFailureReason: null,
         isInvalidated: true,
       });
     },
   );
+
+  test("one still being tried again leaves no error on disk either", async () => {
+    const disk = newDisk();
+    const client = newClient();
+    const queryKey = ["home", "resumeItems", "user-1"];
+    client.setQueryData(queryKey, row);
+    client
+      .fetchQuery({
+        queryKey,
+        queryFn: failingQuery,
+        retry: true,
+        retryDelay: 60_000,
+      })
+      .catch(() => {});
+    await flush();
+    expect(client.getQueryState(queryKey)).toMatchObject({
+      status: "success",
+      fetchFailureCount: 1,
+    });
+    await quit(client, withFailedRefreshes(disk), queryDehydrateOptions);
+
+    const written = JSON.stringify(await disk.restoreClient());
+    expect(written).toContain("alien");
+    expect(written).not.toContain("secret");
+    await client.cancelQueries();
+  });
 });
 
 const persistedKeys = (client: QueryClient) =>

@@ -6,7 +6,7 @@ import {
   type QueryKey,
   useInfiniteQuery,
 } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ViewProps } from "react-native";
 import { CardRow } from "@/components/cards/CardRow";
@@ -53,7 +53,6 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
-    refetch,
     isSuccess,
     isError,
   } = useInfiniteQuery({
@@ -121,14 +120,19 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     return deduped;
   }, [data]);
 
+  // The next page waits for a refresh that is running: asked for at once, it
+  // would cancel it, and the old pages would count as fresh.
+  const [wantsNextPage, setWantsNextPage] = useState(false);
+  useEffect(() => {
+    if (!wantsNextPage || isFetching) return;
+    setWantsNextPage(false);
+    if (hasNextPage) fetchNextPage();
+  }, [wantsNextPage, isFetching, hasNextPage, fetchNextPage]);
+
   if (disabled || !title) return null;
 
-  const loadMore = async () => {
-    if (!hasNextPage || isFetchingNextPage) return;
-    // The next page asked for during a refresh would cancel it, and the old
-    // pages would count as fresh: it waits, and goes with a refresh that failed.
-    if (isFetching && (await refetch({ cancelRefetch: false })).isError) return;
-    fetchNextPage({ cancelRefetch: false });
+  const loadMore = () => {
+    if (hasNextPage && !isFetchingNextPage) setWantsNextPage(true);
   };
 
   return (
@@ -142,7 +146,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
       showParentTitle={showParentTitle}
       loading={isLoading}
       loadingMore={isFetchingNextPage}
-      onEndReached={() => void loadMore()}
+      onEndReached={loadMore}
       hideIfEmpty={hideIfEmpty}
       emptyText={t("home.no_items")}
       onPressSeeAll={onPressSeeAll}

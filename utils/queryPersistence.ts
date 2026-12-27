@@ -86,8 +86,9 @@ export const withoutPersistedMutations = (persister: Persister): Persister => ({
 /**
  * Writes a query whose last refresh failed as the data it still has, or a start
  * without the server right after would have nothing to show. It stays
- * invalidated, so it is asked for again. The error is not written: a request
- * error holds the headers it was sent with, the token among them.
+ * invalidated, so it is asked for again. No error is written, nor that of a
+ * refresh still being tried again: a request error holds the headers it was
+ * sent with, the token among them.
  */
 export const withFailedRefreshes = (persister: Persister): Persister => ({
   persistClient: (persisted) =>
@@ -95,20 +96,17 @@ export const withFailedRefreshes = (persister: Persister): Persister => ({
       ...persisted,
       clientState: {
         ...persisted.clientState,
-        queries: persisted.clientState.queries.map((query) =>
-          query.state.status === "error"
-            ? {
-                ...query,
-                state: {
-                  ...query.state,
-                  status: "success",
-                  error: null,
-                  fetchFailureCount: 0,
-                  fetchFailureReason: null,
-                },
-              }
-            : query,
-        ),
+        // Each of them has data: shouldDehydrateQuery lets no other through.
+        queries: persisted.clientState.queries.map((query) => ({
+          ...query,
+          state: {
+            ...query.state,
+            status: "success",
+            error: null,
+            fetchFailureCount: 0,
+            fetchFailureReason: null,
+          },
+        })),
       },
     }),
   restoreClient: () => persister.restoreClient(),

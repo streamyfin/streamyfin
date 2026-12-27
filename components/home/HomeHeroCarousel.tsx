@@ -344,6 +344,8 @@ export const HomeHeroCarousel = () => {
     };
   }, [hiddenSections, hiddenMediaTypes]);
 
+  // A source that did not answer: its slides are older than the query says.
+  const hasOldSlides = useRef(false);
   const { data: entries, isLoading } = useQuery({
     queryKey: [
       "home",
@@ -429,6 +431,8 @@ export const HomeHeroCarousel = () => {
               .catch(keepSlides)
           : null,
       ]);
+
+      hasOldSlides.current = failures.length > 0;
 
       // With no answer at all the slides on screen stay and the refresh is
       // tried again: back from the background, the network can still be missing
@@ -538,7 +542,8 @@ export const HomeHeroCarousel = () => {
     enabled:
       isHeroCarouselAvailable() && showHeroCarousel && !!api && !!user?.Id,
     staleTime: 60 * 1000,
-    refetchOnWindowFocus: () => onlineManager.isOnline(),
+    refetchOnWindowFocus: () =>
+      onlineManager.isOnline() && (hasOldSlides.current ? "always" : true),
   });
 
   const items = useMemo<HeroCarouselItem[]>(() => {
