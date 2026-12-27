@@ -27,7 +27,7 @@ const Layout = () => {
       <MusicLibraryIdContext value={libraryId}>
         <TopTabs
           keyboardDismissMode='none'
-          screenLayout={({ children }) => <TopTabPage>{children}</TopTabPage>}
+          screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{
             tabBarBounces: true,
             tabBarActiveTintColor: "#FFFFFF",

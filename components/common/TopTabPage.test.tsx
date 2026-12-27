@@ -1,9 +1,9 @@
+import { userEvent } from "@testing-library/react-native";
 import {
   act,
   fireEvent,
   renderRouter,
   screen,
-  userEvent,
 } from "expo-router/testing-library";
 import { type ReactElement, type ReactNode, useEffect } from "react";
 import { Text } from "react-native";
@@ -14,15 +14,20 @@ jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 
 // The native pager, reduced to the pages it is given.
 let mockPageKeys: (string | null)[] = [];
+let mockScrollState: (event: object) => void = () => {};
 jest.mock("react-native-pager-view", () => {
   const { Children, Component } = jest.requireActual("react");
   const { View } = jest.requireActual("react-native");
   return {
     __esModule: true,
-    default: class PagerDouble extends Component<{ children: ReactNode }> {
+    default: class PagerDouble extends Component<{
+      children: ReactNode;
+      onPageScrollStateChanged: (event: object) => void;
+    }> {
       setPage() {}
       setPageWithoutAnimation() {}
       render() {
+        mockScrollState = this.props.onPageScrollStateChanged;
         mockPageKeys = Children.toArray(this.props.children).map(
           (page: ReactElement) => page.key,
         );
@@ -136,5 +141,26 @@ describe.each(LAYOUTS)("$page tabs", (tabs) => {
       await user.press(screen.getAllByRole("tab")[index]);
     }
     expect(mounted).toEqual(routes.slice(0, 3));
+  });
+
+  // Otherwise the finger drags an empty page in.
+  test("load only the pages beside the open one when a swipe starts", async () => {
+    const user = userEvent.setup();
+    await openTabs(tabs);
+    const opened = mockPageKeys;
+    const swipe = () =>
+      act(async () =>
+        mockScrollState({ nativeEvent: { pageScrollState: "dragging" } }),
+      );
+
+    await swipe();
+    expect(mounted).toEqual(routes.slice(0, 2));
+
+    // From the last tab, the one before it, unless it was loaded above.
+    await user.press(screen.getAllByRole("tab")[routes.length - 1]);
+    mounted = [];
+    await swipe();
+    expect(mounted).toEqual(routes.slice(2, -1).slice(-1));
+    expect(mockPageKeys).toEqual(opened);
   });
 });

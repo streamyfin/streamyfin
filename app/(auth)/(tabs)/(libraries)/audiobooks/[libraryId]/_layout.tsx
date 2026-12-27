@@ -27,7 +27,7 @@ const Layout = () => {
       <AudiobookLibraryIdContext value={libraryId}>
         <TopTabs
           keyboardDismissMode='on-drag'
-          screenLayout={({ children }) => <TopTabPage>{children}</TopTabPage>}
+          screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{
             tabBarBounces: true,
             tabBarActiveTintColor: "#FFFFFF",

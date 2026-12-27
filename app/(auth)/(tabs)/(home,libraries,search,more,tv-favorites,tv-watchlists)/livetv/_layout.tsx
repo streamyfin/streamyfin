@@ -24,7 +24,7 @@ const Layout = () => {
       <Stack.Screen options={{ title: "Live TV" }} />
       <TopTabs
         keyboardDismissMode='none'
-        screenLayout={({ children }) => <TopTabPage>{children}</TopTabPage>}
+        screenLayout={(page) => <TopTabPage {...page} />}
         screenOptions={{
           tabBarBounces: true,
           tabBarLabelStyle: { fontSize: 10 },
