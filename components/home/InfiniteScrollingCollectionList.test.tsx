@@ -5,7 +5,13 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { InfiniteScrollingCollectionList } from "./InfiniteScrollingCollectionList";
 
@@ -22,10 +28,12 @@ jest.mock("@/components/cards/CardRow", () => {
       title,
       loading,
       items = [],
+      onEndReached,
     }: {
       title?: string;
       loading?: boolean;
       items?: BaseItemDto[];
+      onEndReached?: () => void;
     }) => (
       <View>
         {title ? <Text>{title}</Text> : null}
@@ -33,6 +41,7 @@ jest.mock("@/components/cards/CardRow", () => {
         {items.map((item) => (
           <Text key={item.Id}>{item.Name}</Text>
         ))}
+        <Text onPress={onEndReached}>scroll to the end</Text>
       </View>
     ),
   };
@@ -391,6 +400,44 @@ describe("InfiniteScrollingCollectionList", () => {
 
     await screen.findByText("Movie Two");
     expect(screen.queryByText("Movie One")).toBeNull();
+  });
+
+  it("loads the next page after the refresh on return, not instead of it", async () => {
+    let answerRefresh: (items: BaseItemDto[]) => void = () => {};
+    const queryFn = jest
+      .fn()
+      .mockResolvedValueOnce([makeItem("m1", "Movie One")])
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answerRefresh = resolve;
+          }),
+      )
+      .mockResolvedValue([makeItem("m3", "Movie Three")]);
+    await renderWithClient(
+      createClient(),
+      <InfiniteScrollingCollectionList
+        title='Continue Watching'
+        queryKey={["home", "resumeItems"]}
+        queryFn={queryFn}
+        pageSize={1}
+      />,
+    );
+    await screen.findByText("Movie One");
+
+    await returnToApp();
+    await flushQueryUpdates();
+    await act(async () =>
+      fireEvent.press(screen.getByText("scroll to the end")),
+    );
+    await act(async () => answerRefresh([makeItem("m2", "Movie Two")]));
+
+    await screen.findByText("Movie Three");
+    expect(screen.getByText("Movie Two")).toBeTruthy();
+    expect(screen.queryByText("Movie One")).toBeNull();
+    expect(queryFn.mock.calls.map(([{ pageParam }]) => pageParam)).toEqual([
+      0, 0, 1,
+    ]);
   });
 
   it("asks for nothing on return while offline", async () => {

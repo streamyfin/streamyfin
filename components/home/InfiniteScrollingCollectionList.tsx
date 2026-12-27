@@ -53,6 +53,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
+    refetch,
     isSuccess,
     isError,
   } = useInfiniteQuery({
@@ -72,8 +73,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     staleTime: 60 * 1000, // 1 minute
     // What was watched or added elsewhere while the app was away reaches it no
     // other way: the socket that would tell is closed in the background.
-    // Offline the request only fails, and a failed row is not kept for the
-    // next offline start.
+    // Offline the request only fails.
     refetchOnWindowFocus: () => onlineManager.isOnline(),
     refetchOnReconnect: true,
     enabled,
@@ -123,10 +123,12 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
 
   if (disabled || !title) return null;
 
-  const loadMore = () => {
-    if (hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
+  const loadMore = async () => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    // The next page asked for during a refresh would cancel it, and the old
+    // pages would count as fresh: it waits, and goes with a refresh that failed.
+    if (isFetching && (await refetch({ cancelRefetch: false })).isError) return;
+    fetchNextPage({ cancelRefetch: false });
   };
 
   return (
@@ -140,7 +142,7 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
       showParentTitle={showParentTitle}
       loading={isLoading}
       loadingMore={isFetchingNextPage}
-      onEndReached={loadMore}
+      onEndReached={() => void loadMore()}
       hideIfEmpty={hideIfEmpty}
       emptyText={t("home.no_items")}
       onPressSeeAll={onPressSeeAll}

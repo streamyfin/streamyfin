@@ -69,6 +69,7 @@ import { responseRoute } from "@/utils/notificationRoute";
 import { Notifications } from "@/utils/notifications";
 import {
   queryDehydrateOptions,
+  withFailedRefreshes,
   withoutPersistedMutations,
   withoutRedundantSaves,
 } from "@/utils/queryPersistence";
@@ -305,13 +306,15 @@ const queryClient = new QueryClient({
 // restores is in utils/queryPersistence.ts.
 const mmkvPersister = withoutPersistedMutations(
   withoutRedundantSaves(
-    createSyncStoragePersister({
-      storage: {
-        getItem: (key) => storage.getString(key) ?? null,
-        setItem: (key, value) => storage.set(key, value),
-        removeItem: (key) => storage.remove(key),
-      },
-    }),
+    withFailedRefreshes(
+      createSyncStoragePersister({
+        storage: {
+          getItem: (key) => storage.getString(key) ?? null,
+          setItem: (key, value) => storage.set(key, value),
+          removeItem: (key) => storage.remove(key),
+        },
+      }),
+    ),
   ),
 );
 

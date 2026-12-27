@@ -24,6 +24,7 @@ import {
 import { save, sessionCache } from "@/test-utils/tvSessionCache";
 import {
   queryDehydrateOptions,
+  withFailedRefreshes,
   withoutPersistedMutations,
 } from "./queryPersistence";
 
@@ -200,6 +201,49 @@ describe("queryDehydrateOptions", () => {
     );
     expect(dehydrate(client, queryDehydrateOptions).queries).toEqual([]);
   });
+});
+
+// What a refresh on return to the app leaves when the server does not answer.
+describe("a query whose last refresh failed", () => {
+  const row = { pages: [[{ Id: "alien" }]], pageParams: [0] };
+  const slides = [{ item: { Id: "alien" }, section: "nextUp" }];
+
+  test.each([
+    ["a row", ["home", "resumeItems", "user-1"], row],
+    ["the hero carousel", ["home", "heroCarousel", "user-1"], slides],
+  ])(
+    "%s is there on the next start without the server",
+    async (_name, queryKey, data) => {
+      const disk = newDisk();
+      const before = newClient();
+      before.setQueryData(queryKey, data);
+      const { dataUpdatedAt } = before.getQueryState(queryKey)!;
+      await before
+        .fetchQuery({
+          queryKey,
+          queryFn: async () => {
+            throw new Error("X-Emby-Token: secret");
+          },
+        })
+        .catch(() => {});
+      expect(before.getQueryState(queryKey)?.status).toBe("error");
+      await quit(before, withFailedRefreshes(disk), queryDehydrateOptions);
+
+      // A request error holds its headers, the token among them.
+      expect(JSON.stringify(await disk.restoreClient())).not.toContain(
+        "secret",
+      );
+      const after = await relaunch(disk);
+      // Still the old data, to be asked for again at once.
+      expect(after.getQueryState(queryKey)).toMatchObject({
+        data,
+        dataUpdatedAt,
+        status: "success",
+        error: null,
+        isInvalidated: true,
+      });
+    },
+  );
 });
 
 const persistedKeys = (client: QueryClient) =>

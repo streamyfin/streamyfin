@@ -28,9 +28,11 @@ const isInfiniteData = (
  */
 export const queryDehydrateOptions: DehydrateOptions = {
   // gcTime 0 is how a query keeps itself off disk, and must stay excluded.
+  // One whose last refresh failed still has its data: withFailedRefreshes.
   shouldDehydrateQuery: (query) => {
     const persisted =
-      query.state.status === "success" &&
+      (query.state.status === "success" ||
+        (query.state.status === "error" && query.state.data !== undefined)) &&
       query.options.gcTime !== 0 &&
       families.has(String(query.queryKey[0]));
     const data: unknown = query.state.data;
@@ -79,6 +81,38 @@ export const withoutPersistedMutations = (persister: Persister): Persister => ({
       clientState: { ...persisted.clientState, mutations: [] },
     };
   },
+});
+
+/**
+ * Writes a query whose last refresh failed as the data it still has, or a start
+ * without the server right after would have nothing to show. It stays
+ * invalidated, so it is asked for again. The error is not written: a request
+ * error holds the headers it was sent with, the token among them.
+ */
+export const withFailedRefreshes = (persister: Persister): Persister => ({
+  persistClient: (persisted) =>
+    persister.persistClient({
+      ...persisted,
+      clientState: {
+        ...persisted.clientState,
+        queries: persisted.clientState.queries.map((query) =>
+          query.state.status === "error"
+            ? {
+                ...query,
+                state: {
+                  ...query.state,
+                  status: "success",
+                  error: null,
+                  fetchFailureCount: 0,
+                  fetchFailureReason: null,
+                },
+              }
+            : query,
+        ),
+      },
+    }),
+  restoreClient: () => persister.restoreClient(),
+  removeClient: () => persister.removeClient(),
 });
 
 /**

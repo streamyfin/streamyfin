@@ -352,21 +352,30 @@ export const HomeHeroCarousel = () => {
       hiddenSections?.join(",") ?? "",
       hiddenMediaTypes?.join(",") ?? "",
     ],
-    queryFn: async (): Promise<HeroEntry[]> => {
+    queryFn: async ({ client, queryKey }): Promise<HeroEntry[]> => {
       if (!api || !user?.Id) return [];
+      const shown = client.getQueryData<HeroEntry[]>(queryKey) ?? [];
 
       const resumeTypes: BaseItemKind[] = [
         ...(filters.showMovies ? (["Movie"] as const) : []),
         ...(filters.showTv ? (["Episode"] as const) : []),
       ];
 
-      // Each source degrades independently: a failing endpoint drops its
-      // slides instead of blanking the whole carousel.
+      // Each source degrades independently: a failing endpoint keeps the
+      // slides it had instead of blanking the whole carousel.
       const failures: unknown[] = [];
-      const dropSlides = (error: unknown) => {
+      const keepSlides = (error: unknown) => {
         failures.push(error);
         return null;
       };
+      const shownFrom = (section: HeroSection, mediaType?: HomeHeroMediaType) =>
+        shown
+          .filter(
+            (entry) =>
+              entry.section === section &&
+              (!mediaType || mediaTypeOf(entry.item) === mediaType),
+          )
+          .map(({ item }) => item);
       const [resume, nextUp, latestMovies, latestTv] = await Promise.all([
         filters.showContinueWatching
           ? getLibraryApi(api)
@@ -378,7 +387,7 @@ export const HomeHeroCarousel = () => {
                 enableImageTypes: [...IMAGE_TYPES],
                 imageTypeLimit: 1,
               })
-              .catch(dropSlides)
+              .catch(keepSlides)
           : null,
         filters.showNextUp
           ? getShowApi(api)
@@ -390,7 +399,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 enableResumable: false,
               })
-              .catch(dropSlides)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedMovies
           ? getLibraryApi(api)
@@ -403,7 +412,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: false,
               })
-              .catch(dropSlides)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedTv
           ? getLibraryApi(api)
@@ -417,13 +426,15 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: true,
               })
-              .catch(dropSlides)
+              .catch(keepSlides)
           : null,
       ]);
 
-      // With no answer at all the slides on screen stay: back from the
-      // background, the network can still be missing for a moment.
+      // With no answer at all the slides on screen stay and the refresh is
+      // tried again: back from the background, the network can still be missing
+      // for a moment.
       if (
+        shown.length > 0 &&
         failures.length > 0 &&
         !(resume || nextUp || latestMovies || latestTv)
       )
@@ -459,22 +470,24 @@ export const HomeHeroCarousel = () => {
       const buckets = [
         {
           section: "continueWatching" as const,
-          candidates: resume?.data.Items ?? [],
+          candidates: resume
+            ? (resume.data.Items ?? [])
+            : shownFrom("continueWatching"),
           quota: filters.continueWatchingQuota,
         },
         {
           section: "nextUp" as const,
-          candidates: nextUp?.data.Items ?? [],
+          candidates: nextUp ? (nextUp.data.Items ?? []) : shownFrom("nextUp"),
           quota: filters.nextUpQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestMovies?.data ?? [],
+          candidates: latestMovies?.data ?? shownFrom("recentlyAdded", "movie"),
           quota: filters.recentlyAddedMovieQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestTv?.data ?? [],
+          candidates: latestTv?.data ?? shownFrom("recentlyAdded", "tv"),
           quota: filters.recentlyAddedTvQuota,
         },
       ];

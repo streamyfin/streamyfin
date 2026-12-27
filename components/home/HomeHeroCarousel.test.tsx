@@ -182,6 +182,7 @@ describe("HomeHeroCarousel", () => {
       </QueryClientProvider>,
     );
     await waitFor(() => expect(slideIds()).toHaveLength(3));
+    const before = slideIds();
 
     api.mock.reset();
     api.mock.onAny().networkError();
@@ -191,7 +192,48 @@ describe("HomeHeroCarousel", () => {
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
     expect(api.mock.history.get.length).toBeGreaterThan(0);
-    expect(slideIds()).toHaveLength(3);
+    expect(slideIds()).toEqual(before);
+    client.clear();
+  });
+
+  it("keeps the slides of a source that fails on return and takes the rest as answered", async () => {
+    const client = appClient();
+    const started = makeItems(2, "Resume", "Movie");
+    stubServer({ resume: started, nextUp: [], latestTv: [] });
+    await render(
+      <QueryClientProvider client={client}>
+        <HomeHeroCarousel />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(slideIds()).toHaveLength(5));
+
+    const [added] = makeItems(1, "Added", "Movie");
+    stubServer({ nextUp: [], latestMovies: [added], latestTv: [] });
+    api.mock.onGet(/\/UserItems\/Resume/).networkError();
+    await returnToApp();
+
+    await waitFor(() =>
+      expect(slideIds()).toEqual([started[0].Id, started[1].Id, added.Id]),
+    );
+    client.clear();
+  });
+
+  it("hides at once when nothing answers and there are no slides to keep", async () => {
+    api.mock.reset();
+    api.mock.onAny().networkError();
+    const client = new QueryClient({
+      defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+    });
+    await render(
+      <QueryClientProvider client={client}>
+        <HomeHeroCarousel />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    await waitFor(() =>
+      expect(screen.queryByTestId("hero-carousel")).toBeNull(),
+    );
     client.clear();
   });
 
