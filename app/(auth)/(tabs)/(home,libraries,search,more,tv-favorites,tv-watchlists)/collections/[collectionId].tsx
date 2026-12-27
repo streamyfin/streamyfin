@@ -12,7 +12,7 @@ import {
 } from "expo-router";
 import { useAtom, useSetAtom } from "jotai";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -23,7 +23,7 @@ import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
-import { useScreenFilter } from "@/hooks/useLibraryFilters";
+import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
@@ -47,6 +47,9 @@ import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
 
+// What a page shows before it holds the filter atoms for the first time.
+const NO_PICKS: never[] = [];
+
 const CollectionLoader = () => (
   <View className='w-full h-full flex items-center justify-center'>
     <Loader />
@@ -66,31 +69,27 @@ const page: React.FC = () => {
 
   const { t } = useTranslation();
 
-  const [selectedGenres, setSelectedGenres] = useScreenFilter(
-    genreFilterAtom,
-    collectionId,
-  );
-  const [selectedYears, setSelectedYears] = useScreenFilter(
-    yearFilterAtom,
-    collectionId,
-  );
-  const [selectedTags, setSelectedTags] = useScreenFilter(
-    tagsFilterAtom,
-    collectionId,
-  );
+  // This page's own picks, kept while another screen holds the shared atoms.
+  // The atoms themselves are only written through the setters below.
+  const filters = useLibraryFilters(collectionId);
+  const selectedGenres = filters?.genres ?? NO_PICKS;
+  const selectedYears = filters?.years ?? NO_PICKS;
+  const selectedTags = filters?.tags ?? NO_PICKS;
+  const sortBy = filters?.sortBy ?? NO_PICKS;
+  const sortOrder = filters?.sortOrder ?? NO_PICKS;
+  const [, setSelectedGenres] = useScreenFilter(genreFilterAtom, collectionId);
+  const [, setSelectedYears] = useScreenFilter(yearFilterAtom, collectionId);
+  const [, setSelectedTags] = useScreenFilter(tagsFilterAtom, collectionId);
   // Setter only: reading the atom would re-render this screen on every rating
   // picked in a library.
   const setSelectedOfficialRatings = useSetAtom(officialRatingFilterAtom);
   const [, setSelectedAudioLanguages] = useAtom(audioLanguageFilterAtom);
   const [, setSelectedSubtitleLanguages] = useAtom(subtitleLanguageFilterAtom);
-  const [sortBy, setSortBy] = useScreenFilter(sortByAtom, collectionId);
-  const [sortOrder, setSortOrder] = useScreenFilter(
-    sortOrderAtom,
-    collectionId,
-  );
+  const [, setSortBy] = useScreenFilter(sortByAtom, collectionId);
+  const [, setSortOrder] = useScreenFilter(sortOrderAtom, collectionId);
   const setFilterOwner = useSetAtom(filterOwnerAtom);
-  // Whether the filters are this collection's yet: they hold the last screen's
-  // until the focus effect below has written them.
+  // Whether the collection has opened on its own sort yet. Until then the
+  // filters hold the last screen's, and after it they are the viewer's.
   const [hasOwnFilters, setHasOwnFilters] = useState(false);
 
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
@@ -117,6 +116,13 @@ const page: React.FC = () => {
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
 
+  // Read by the focus effect, which must not run again for each change: it
+  // writes the atoms, so on a first open it would never settle.
+  const keptFilters = useRef(filters);
+  useEffect(() => {
+    keptFilters.current = filters;
+  }, [filters]);
+
   // On focus rather than on mount: the filter atoms are global, so a library
   // opened on top of this screen overwrites them while it stays mounted.
   useFocusEffect(
@@ -126,16 +132,29 @@ const page: React.FC = () => {
       // keeps its own selection instead of following this one. First, since
       // the setters below only write what is this collection's.
       setFilterOwner(collectionId);
+      // Not offered here, but the shared reset button counts them as active.
+      setSelectedOfficialRatings([]);
+      setSelectedAudioLanguages([]);
+      setSelectedSubtitleLanguages([]);
+
+      // Back from a title, or fetched again: a screen opened on top may have
+      // written its own selection into the atoms since.
+      const kept = keptFilters.current;
+      if (hasOwnFilters && kept) {
+        setSelectedGenres(kept.genres);
+        setSelectedYears(kept.years);
+        setSelectedTags(kept.tags);
+        setSortBy(kept.sortBy);
+        setSortOrder(kept.sortOrder);
+        return;
+      }
+
       setSortOrder([SortOrderOption.Ascending]);
       // A collection opens on a clean slate: without this the last library's
       // selection bleeds in (libraries keep their own per-library memory).
       setSelectedGenres([]);
       setSelectedYears([]);
       setSelectedTags([]);
-      // Not offered here, but the shared reset button counts them as active.
-      setSelectedOfficialRatings([]);
-      setSelectedAudioLanguages([]);
-      setSelectedSubtitleLanguages([]);
 
       if (!collection) return;
 
@@ -161,6 +180,7 @@ const page: React.FC = () => {
       setSelectedSubtitleLanguages,
       setFilterOwner,
       collectionId,
+      hasOwnFilters,
     ]),
   );
 
@@ -231,7 +251,7 @@ const page: React.FC = () => {
     queryFn: fetchItems,
     getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
     initialPageParam: 0,
-    enabled: !!api && !!user?.Id && !!collection,
+    enabled: !!api && !!user?.Id && !!collection && hasOwnFilters,
   });
 
   const { data, fetchNextPage, hasNextPage, isLoading } = pagination;
@@ -372,7 +392,9 @@ const page: React.FC = () => {
         flatData={flatData}
         pagination={pagination}
         resultKey={JSON.stringify(itemsQueryKey)}
-        isLoading={isLoading || isCollectionLoading}
+        isLoading={
+          isLoading || isCollectionLoading || (!!collection && !hasOwnFilters)
+        }
         loader={<CollectionLoader />}
       />
     );
