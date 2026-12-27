@@ -62,6 +62,10 @@ final class RemoteScreenState: ObservableObject {
 	func pickMenuLine(_ id: String) { sendAudio(["type": "menu", "id": id]) }
 	/// The screen's Play here button; the session sets it.
 	var playHere: () -> Void = {}
+	/// The remote control panel is up.
+	@Published var showsControls = false
+	/// A press on it; the session sets it.
+	var control: (PlayOnAction) -> Void = { _ in }
 	/// Continue on the next episode's card; the session sets it.
 	var continueNextUp: () -> Void = {}
 
@@ -157,6 +161,11 @@ final class RemotePlayerSession: PresentedPlayer {
 			emit("onPlaceRequested", markRemote(["place": PlayerScreenPlace.fullScreen.rawValue]))
 		}
 		screen.playHere = { [weak self] in self?.playHere() }
+		screen.control = { [weak self] action in
+			guard let self, !self.closed else { return }
+			self.viewModel.haptic()
+			(self.playback.engine as? PlayOnEngine)?.press(action)
+		}
 		screen.continueNextUp = { [weak self] in self?.continueNextUp() }
 	}
 
@@ -347,6 +356,7 @@ final class RemotePlayerSession: PresentedPlayer {
 		if stand.place == .panel {
 			viewModel.showEpisodeList = false
 			viewModel.showSubtitleSearch = false
+			screen.showsControls = false
 		}
 		stand.remove(viewController) { [weak self] in
 			self?.detach()

@@ -168,6 +168,12 @@ struct RemotePlayerRootView: View {
 		.sheet(isPresented: $viewModel.showSubtitleSearch) {
 			SubtitleSearchView(viewModel: viewModel)
 		}
+		// A Play On device's navigation pad and text fields.
+		.sheet(isPresented: $screen.showsControls) {
+			RemoteScreenControlsPanel(viewModel: viewModel, screen: screen)
+		}
+		// Another device, or none, takes these no more.
+		.onChange(of: model.controls) { if !$0.any { screen.showsControls = false } }
 		// The audio screen's list, up as long as JS publishes one. Swiped away, it says so; taken away, it has nothing to.
 		// The panel draws it inside itself: a sheet stands in the middle of the window.
 		.sheet(isPresented: Binding(
@@ -272,7 +278,7 @@ struct RemotePlayerRootView: View {
 		case .transport:
 			RemoteTransportRow(
 				viewModel: viewModel, screen: screen, layout: layout, spinner: model.playShowsSpinner,
-				showsPreviousNext: model.showsPreviousNext
+				showsPreviousNext: model.showsPreviousNext, showsSeek: model.showsSeek
 			)
 				.remoteInert(!model.transportEnabled)
 				.frame(maxWidth: .infinity)

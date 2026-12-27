@@ -134,7 +134,15 @@ private struct OutputListView: View {
           action: { controller.tap(row) }
         )
       case let .device(_, name, videoOut, status):
-        DeviceRowView(row: row, name: name, videoOut: videoOut, status: status, strings: strings, controller: controller)
+        DeviceRowView(
+          row: row, name: name, icon: videoOut ? "tv" : "hifispeaker", idleCaption: strings.get("castCaption"),
+          connectedCaption: strings.get("connected"), status: status, strings: strings, controller: controller
+        )
+      case let .playOnDevice(_, name, client, status):
+        DeviceRowView(
+          row: row, name: name, icon: RemoteTarget.playOnSymbol, idleCaption: client ?? "Jellyfin",
+          connectedCaption: strings.get("connectedPlayOn"), status: status, strings: strings, controller: controller
+        )
       case .airPlay:
         // Drawn as the sheet's bottom button.
         EmptyView()
@@ -148,14 +156,16 @@ private struct OutputListView: View {
 private struct DeviceRowView: View {
   let row: OutputRow
   let name: String
-  let videoOut: Bool
+  let icon: String
+  let idleCaption: String
+  let connectedCaption: String
   let status: DeviceStatus
   let strings: OutputPickerStrings
   let controller: OutputSheetController
 
   var body: some View {
     SheetRow(
-      icon: videoOut ? "tv" : "hifispeaker",
+      icon: icon,
       title: name,
       caption: caption,
       captionStyle: isFailed ? failureColor : captionColor,
@@ -184,9 +194,9 @@ private struct DeviceRowView: View {
 
   private var caption: String {
     switch status {
-    case .idle: return strings.get("castCaption")
+    case .idle: return idleCaption
     case .connecting: return strings.get("connecting")
-    case .connected: return strings.get("connected")
+    case .connected: return connectedCaption
     case let .failed(cause): return strings.cause(cause)
     }
   }
@@ -232,10 +242,14 @@ private struct ConnectedPanelView: View {
   let controller: OutputSheetController
   @Environment(\.dynamicTypeSize) private var typeSize
 
+  private var icon: String {
+    panel.playOn ? RemoteTarget.playOnSymbol : panel.videoOut ? "tv" : "hifispeaker"
+  }
+
   var body: some View {
     let header = rowLayout(typeSize, spacing: 14)
     header {
-      Image(systemName: panel.videoOut ? "tv" : "hifispeaker")
+      Image(systemName: icon)
         .font(.title2)
         .foregroundStyle(accent)
         .frame(width: 32)
@@ -243,7 +257,7 @@ private struct ConnectedPanelView: View {
         Text(panel.target.name)
           .font(.title3.weight(.bold))
           .lineLimit(nameLines(typeSize))
-        Text(strings.get(panel.reconnecting ? "reconnecting" : "connected"))
+        Text(strings.get(panel.reconnecting ? "reconnecting" : panel.playOn ? "connectedPlayOn" : "connected"))
           .font(.footnote)
           .foregroundStyle(captionColor)
       }
@@ -260,7 +274,7 @@ private struct ConnectedPanelView: View {
     }
     if panel.canHandOff {
       SheetRow(
-        icon: panel.videoOut ? "tv" : "hifispeaker", title: strings.playOn(panel.target.name), caption: nil,
+        icon: icon, title: strings.playOn(panel.target.name), caption: nil,
         action: { controller.handOff() }
       )
     }
@@ -269,13 +283,22 @@ private struct ConnectedPanelView: View {
         icon: "appletvremote.gen4.fill", title: strings.get("remote"), caption: panel.receiverTitle,
         action: { controller.remote() }
       )
+    } else if panel.offersPad {
+      SheetRow(icon: "dpad", title: strings.get("remotePad"), caption: nil, action: { controller.pad() })
     }
-    SheetRow(
-      icon: panel.canStop ? "stop.fill" : "xmark",
-      title: strings.get(panel.canStop ? "stopPlayback" : "disconnect"),
-      caption: nil,
-      action: { controller.stop() }
-    )
+    // A Cast receiver has one end action; a Jellyfin device can also be left playing, and with nothing playing it is
+    // only left.
+    if panel.canStop || !panel.playOn {
+      SheetRow(
+        icon: panel.canStop ? "stop.fill" : "xmark",
+        title: strings.get(panel.canStop ? "stopPlayback" : "disconnect"),
+        caption: nil,
+        action: { controller.stop() }
+      )
+    }
+    if panel.playOn {
+      SheetRow(icon: "xmark", title: strings.get("disconnect"), caption: nil, action: { controller.disconnect() })
+    }
   }
 }
 

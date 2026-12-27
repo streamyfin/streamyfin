@@ -1,17 +1,26 @@
 import Foundation
 
-/// A receiver the SDK can reach, as discovery lists it; `videoOut` tells a screen from a speaker.
+/// A device playback can go to, as discovery lists it: a Cast receiver, or a Jellyfin device of the Play On list,
+/// whose `model` is its client's name. `videoOut` tells a screen from a speaker.
 struct TargetDevice: Equatable {
   let id: String
   let name: String
   let model: String?
   let videoOut: Bool
+  let kind: String
+  /// It takes a volume from the sender.
+  let volume: Bool
 
-  init(id: String, name: String, model: String? = nil, videoOut: Bool = true) {
+  init(
+    id: String, name: String, model: String? = nil, videoOut: Bool = true, kind: String = RemoteTarget.kindCast,
+    volume: Bool = true
+  ) {
     self.id = id
     self.name = name
     self.model = model
     self.videoOut = videoOut
+    self.kind = kind
+    self.volume = volume
   }
 
   /// The CastDevice record of Cast.types.ts, which onDevicesChanged publishes.
@@ -20,9 +29,12 @@ struct TargetDevice: Equatable {
   }
 }
 
-/// Where playback goes. Only Cast targets exist for now; Play On and AirPlay come with their engines.
+/// Where playback goes: a Cast receiver or a Jellyfin device (Play On). AirPlay comes with its engine.
 struct RemoteTarget: Equatable {
   static let kindCast = "cast"
+  static let kindPlayOn = "playon"
+  /// The SF Symbol of a Jellyfin device, an app on some screen, where a receiver has the Cast glyph.
+  static let playOnSymbol = "laptopcomputer.and.iphone"
 
   let kind: String
   let id: String
@@ -32,6 +44,16 @@ struct RemoteTarget: Equatable {
   /// Every Cast receiver takes a volume and a mute from the sender.
   static func cast(_ device: TargetDevice) -> RemoteTarget {
     RemoteTarget(kind: kindCast, id: device.id, name: device.name, volume: true)
+  }
+
+  static func of(_ device: TargetDevice) -> RemoteTarget {
+    guard device.kind == kindPlayOn else { return cast(device) }
+    return RemoteTarget(kind: kindPlayOn, id: device.id, name: device.name, volume: device.volume)
+  }
+
+  /// The device discovery no longer lists, or that the hub ends a connection to.
+  var device: TargetDevice {
+    TargetDevice(id: id, name: name, kind: kind, volume: volume)
   }
 
   func toDictionary() -> [String: Any?] {
@@ -123,7 +145,7 @@ final class RemoteTargetMachine {
       return update(failed(next, nil, nil, nil))
     }
     switchingTo = nil
-    return update(RemoteTargetSnapshot(phase: .connecting, target: .cast(device), reconnecting: false, error: nil))
+    return update(RemoteTargetSnapshot(phase: .connecting, target: .of(device), reconnecting: false, error: nil))
   }
 
   /// A disconnection asked from this phone: a switch on its way goes with the session.
@@ -166,7 +188,7 @@ final class RemoteTargetMachine {
       let held = snapshot.target?.id == switching.id
       // Asked back while a switch ended its session: that end leads to it again.
       if held && snapshot.phase != .connecting && event == "ended" {
-        return update(RemoteTargetSnapshot(phase: .connecting, target: .cast(switching), reconnecting: false, error: nil))
+        return update(RemoteTargetSnapshot(phase: .connecting, target: .of(switching), reconnecting: false, error: nil))
       }
       // The asked receiver failed. Once the old session ended it was the target; before that, the port
       // refused it at once, or that end never came, and the receiver holding the session stays, with the cause.
@@ -175,17 +197,17 @@ final class RemoteTargetMachine {
         // A session that said it was ending and never ended is still there, whichever receiver was asked.
         var kept = snapshot
         if kept.phase == .ending { kept.phase = .connected }
-        return update(failed(kept.withError(error), error, code, .cast(switching)))
+        return update(failed(kept.withError(error), error, code, .of(switching)))
       }
       let ended = RemoteTargetSnapshot(phase: .none, target: nil, reconnecting: false, error: error)
-      return update(failed(ended, error, code, .cast(switching)))
+      return update(failed(ended, error, code, .of(switching)))
     }
     if Self.endEvents.contains(event), let device, heldOtherThan(device) { return false }
     if failure, let switching = switchingTo {
-      return update(RemoteTargetSnapshot(phase: .connecting, target: .cast(switching), reconnecting: false, error: nil))
+      return update(RemoteTargetSnapshot(phase: .connecting, target: .of(switching), reconnecting: false, error: nil))
     }
     if event == "started" || event == "resumed", let device, device.id == switchingTo?.id { switchingTo = nil }
-    let target = device.map(RemoteTarget.cast) ?? snapshot.target
+    let target = device.map(RemoteTarget.of) ?? snapshot.target
     let next: RemoteTargetSnapshot
     switch event {
     case "starting":

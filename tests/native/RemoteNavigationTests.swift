@@ -36,7 +36,22 @@ enum RemoteNavigationTests {
 		check(EpisodeNeighbours.of([], currentId: "e1") == EpisodeNeighbours(hasPrevious: false, hasNext: false), "theNeighboursComeFromTheEpisodeList: no list")
 	}
 
+	static func aDeviceThatTakesNoSeekAsksForTheOneBefore() {
+		check(previousAction(positionSec: 1_200, hasPrevious: true, canSeek: false) == .previousItem, "aDeviceThatTakesNoSeekAsksForTheOneBefore")
+	}
+
+	static func theNeighboursOfAQueueComeFromItOrFromADeviceThatSkips() {
+		let both = EpisodeNeighbours(hasPrevious: true, hasNext: true)
+		let none = EpisodeNeighbours(hasPrevious: false, hasNext: false)
+		check(EpisodeNeighbours.ofQueue(count: 0, playingIndex: -1, skips: true) == both, "queue: unknown, skips")
+		check(EpisodeNeighbours.ofQueue(count: 0, playingIndex: -1, skips: false) == none, "queue: unknown, no skip")
+		check(EpisodeNeighbours.ofQueue(count: 2, playingIndex: 0, skips: true) == EpisodeNeighbours(hasPrevious: false, hasNext: true), "queue: first")
+		check(EpisodeNeighbours.ofQueue(count: 2, playingIndex: 1, skips: false) == EpisodeNeighbours(hasPrevious: true, hasNext: false), "queue: last")
+	}
+
 	static func main() {
+		aDeviceThatTakesNoSeekAsksForTheOneBefore()
+		theNeighboursOfAQueueComeFromItOrFromADeviceThatSkips()
 		previousPastTheFirstSecondsRestartsTheEpisode()
 		previousAtTheStartAsksForTheEpisodeBefore()
 		previousOnTheFirstEpisodeRestartsIt()

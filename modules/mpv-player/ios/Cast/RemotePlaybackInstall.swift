@@ -6,7 +6,7 @@ extension RemotePlayback {
   private static var hubRelay: HubRelay?
 
   /// Once per process, from RemoteTargets.installDefault: the SDK's engine, or the fake one for the fake
-  /// receivers, and the hub's session. The holder makes no engine until JS gives it a server.
+  /// receivers, the Play On one, and the hub's session. The holder makes no Cast engine until JS gives it a server.
   static func installDefault(hub: RemoteTargetHub) {
     guard hubRelay == nil else { return }
     let playback = RemotePlayback.shared
@@ -16,6 +16,12 @@ extension RemotePlayback {
         fakeEngine: { FakeRemoteEngine(deliver: mainQueueSchedule) }
       )
     )
+    playback.usePlayOnFactory {
+      PlayOnEngine(
+        now: { ProcessInfo.processInfo.systemUptime * 1000 }, schedule: mainQueueSchedule,
+        send: { PlayOnTargetPort.shared.dispatch($0) }
+      )
+    }
     let relay = HubRelay(playback: playback)
     hubRelay = relay
     _ = hub.addListener(relay)
@@ -30,7 +36,10 @@ private final class HubRelay: RemoteTargetListener {
 
   func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
     let session = RemotePlayback.session(of: snapshot)
-    playback.targetChanged(connected: session.connected, suspended: session.suspended)
+    playback.targetChanged(
+      connected: session.connected, suspended: session.suspended,
+      playOn: snapshot.target?.kind == RemoteTarget.kindPlayOn
+    )
   }
 
   func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {}

@@ -261,7 +261,7 @@ final class RemoteTargetHub {
     // a failure, otherwise the state follows the port's events.
     if machine.snapshot.phase == .none {
       _ = machine.sessionEvent(
-        "startFailed", device: TargetDevice(id: target.id, name: target.name), error: Self.connectTimedOut
+        "startFailed", device: target.device, error: Self.connectTimedOut
       )
     }
     publish()

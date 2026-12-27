@@ -69,6 +69,7 @@ enum OutputSheetTests {
 
   static func main() {
     modelCases()
+    playOnCases()
     controllerCases()
 
     if failures.isEmpty {
@@ -77,6 +78,69 @@ enum OutputSheetTests {
       failures.forEach { print("FAIL: " + $0) }
       exit(1)
     }
+  }
+
+  // A Jellyfin device is listed with the receivers under its client's name, survives missing Play Services, and its
+  // panel can leave it playing.
+  static func playOnCases() {
+    let web = TargetDevice(
+      id: "playon:web", name: "Browser", model: "Jellyfin Web", kind: RemoteTarget.kindPlayOn, volume: true
+    )
+    let row = OutputRow.playOnDevice(id: web.id, name: web.name, client: web.model, status: .idle)
+    let listed = rows(outputSheetState(input(devices: [livingRoom, web])))
+    check("aPlayOnDeviceSortsWithTheReceivers", listed.first == row && listed.count == 2 && row.key == "device:playon:web")
+    check(
+      "aPlayOnDeviceIsListedWithoutPlayServices",
+      rows(outputSheetState(input(devices: [livingRoom, web], playServices: .missing)))
+        == [.status(.playServicesMissing), row]
+    )
+
+    let connected = RemoteTargetSnapshot(
+      phase: .connected, target: .of(web), reconnecting: false, error: nil, volume: 0.5
+    )
+    var shown = input(snapshot: connected, devices: [web])
+    shown.receiverPlaying = true
+    shown.canMute = false
+    let play = panel(outputSheetState(shown))
+    check(
+      "aPlayOnPanelOffersStopAndDisconnect",
+      play?.playOn == true && play?.canStop == true && play?.showsVolume == true && play?.canMute == false
+    )
+    let cast = RemoteTargetSnapshot(phase: .connected, target: .cast(livingRoom), reconnecting: false, error: nil)
+    check("aCastPanelKeepsItsOneAction", panel(outputSheetState(input(snapshot: cast)))?.playOn == false)
+    // Idle, a device with a pad or a field has its remote control where "Remote" stands while it plays.
+    var idle = input(snapshot: connected, devices: [web])
+    idle.canSteer = true
+    check("anIdleDeviceOffersItsRemoteControl", panel(outputSheetState(idle))?.offersPad == true)
+    idle.receiverPlaying = true
+    check("aPlayingDeviceOffersRemoteAlone", panel(outputSheetState(idle))?.offersPad == false)
+    var bare = input(snapshot: connected, devices: [web])
+    check("aDeviceWithNothingToSteerHasNoRow", panel(outputSheetState(bare))?.offersPad == false)
+    bare = input(snapshot: cast, devices: [livingRoom])
+    bare.canSteer = true
+    check("aCastReceiverHasNoRemoteControlRow", panel(outputSheetState(bare))?.offersPad == false)
+    let remoteKeys = ["Pad", "Up", "Down", "Left", "Right", "Select", "Back", "Home", "Menu", "Text", "Message", "Send"]
+    check(
+      "theRemoteTextsHaveTheirFallbacks",
+      remoteKeys.allSatisfy { OutputPickerStrings.fallbacks["remote" + $0] != nil }
+    )
+    check("aDeviceGoneFromTheListReadsSo", failureCause(error: PlayOnTargetPort.deviceGone, code: nil) == .deviceGone)
+
+    let clock = Clock()
+    let hub = RemoteTargetHub()
+    let port = FakeTargetPort(known: [web])
+    hub.install(port)
+    let controller = OutputSheetController(hub: hub, schedule: clock.schedule)
+    var outputs: [OutputSheetOutput] = []
+    controller.onOutput = { outputs.append($0) }
+    controller.open()
+    controller.tap(row)
+    controller.pad()
+    check("theRemoteControlRowAsksForIt", outputs == [.pad])
+    outputs = []
+    controller.disconnect()
+    check("aPlayOnRowConnects", port.connects == [web])
+    check("disconnectAsksNoStop", port.disconnects == [false] && outputs == [.dismiss])
   }
 
   static func modelCases() {

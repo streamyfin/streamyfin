@@ -62,6 +62,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	private(set) var outputPickerStrings: [String: String] = [:]
 	/// The receiver's connection, for the Cast button's glyph: followed while the player is up.
 	@Published private(set) var castPhase: TargetPhase = .none
+	/// The target is a Jellyfin device, which the remote screen's button draws as one.
+	@Published private(set) var targetIsPlayOn = false
 	private var unfollowCast: (() -> Void)?
 	/// The Cast button: the session opens the output sheet over the player, from `anchor` in window points.
 	var onOutputSheetRequested: ((CGRect) -> Void)?
@@ -82,6 +84,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	func followCast(_ hub: RemoteTargetHub = .shared) {
 		unfollowCast?()
 		castPhase = hub.snapshot.phase
+		targetIsPlayOn = hub.snapshot.target?.kind == RemoteTarget.kindPlayOn
 		unfollowCast = hub.addListener(self)
 	}
 
@@ -1553,13 +1556,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
 			return EpisodeNeighbours.of(episodeList.map(\.itemId), currentId: episodeList.first(where: \.isCurrent)?.itemId)
 		}
 		guard let remote = engine as? RemoteEngine else { return EpisodeNeighbours(hasPrevious: false, hasNext: false) }
-		let index = remote.playingIndex
-		return EpisodeNeighbours(hasPrevious: index > 0, hasNext: index >= 0 && index < remote.queueItemIds.count - 1)
+		return EpisodeNeighbours.ofQueue(
+			count: remote.queueItemIds.count, playingIndex: remote.playingIndex, skips: remote.capabilities?.skip == true
+		)
 	}
 
 	/// Restarts the episode on the engine past the first seconds or on the first one, else asks JS for the one before.
 	func remotePrevious() {
-		switch previousAction(positionSec: displayPosition, hasPrevious: remoteNeighbours.hasPrevious) {
+		let canSeek = (engine as? RemoteEngine)?.capabilities?.seek != false
+		switch previousAction(positionSec: displayPosition, hasPrevious: remoteNeighbours.hasPrevious, canSeek: canSeek) {
 		case .restart:
 			seek(to: 0)
 		case .previousItem:
@@ -2148,6 +2153,8 @@ extension PlayerViewModel: RemoteTargetListener {
 	func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
 		// Only a new phase: a volume change republishes the snapshot, and a rebuild under an open Menu greys it out.
 		if castPhase != snapshot.phase { castPhase = snapshot.phase }
+		let playOn = snapshot.target?.kind == RemoteTarget.kindPlayOn
+		if targetIsPlayOn != playOn { targetIsPlayOn = playOn }
 	}
 
 	func remoteTargetDevicesDidChange(_ devices: [TargetDevice]) {}

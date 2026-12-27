@@ -42,6 +42,10 @@ struct OutputSheetInput {
   var requestedId: String?
   /// Opened from the player, whose video the receiver can take.
   var handOff = false
+  /// The connected device takes a mute: a Play On device can have a volume and none.
+  var canMute = true
+  /// The connected Play On device has a pad, a text field or a message field.
+  var canSteer = false
 }
 
 enum FailureCause: Equatable {
@@ -62,6 +66,8 @@ enum OutputRow: Equatable {
   /// `continueHere`: the receiver plays, outside the player, and a tap takes its video over on this device.
   case thisDevice(kind: ThisDeviceKind, playing: String?, continueHere: Bool = false)
   case device(id: String, name: String, videoOut: Bool, status: DeviceStatus)
+  /// A Jellyfin device, with its client's name.
+  case playOnDevice(id: String, name: String, client: String?, status: DeviceStatus)
   case airPlay(activeRoute: String?)
   case status(SheetStatus)
 
@@ -69,7 +75,7 @@ enum OutputRow: Equatable {
   var key: String {
     switch self {
     case .thisDevice: return "this-device"
-    case let .device(id, _, _, _): return "device:" + id
+    case let .device(id, _, _, _), let .playOnDevice(id, _, _, _): return "device:" + id
     case .airPlay: return "airplay"
     case let .status(status): return "status:" + String(describing: status)
     }
@@ -99,6 +105,10 @@ struct ConnectedPanel: Equatable {
   /// "Change" opens the list. Not while reconnecting: another receiver would end a session no receiver hears, and
   /// its stop would be lost, as a Stop there was before the port held it (iPhone, Wi-Fi cut, 14/11).
   let canChange: Bool
+  /// A Jellyfin device: drawn as one, and it can be left playing, with "Disconnect" besides "Stop playback".
+  var playOn = false
+  /// A Play On device that plays nothing can be steered: its remote control stands where "Remote" does while it plays.
+  var offersPad = false
 }
 
 enum OutputSheetState: Equatable {
@@ -136,7 +146,9 @@ private let receiverCodes: Set<Int> = [20, 21, 104]
 /// The family of a failure, for the line under its row: the port's refusals by message, the SDK's by code. A session
 /// `lost` once up reads as a lost connection whatever its code: an app quit on the receiver is not a start that failed.
 func failureCause(error: String?, code: Int?, lost: Bool = false) -> FailureCause {
-  if error == GoogleCastTargetPort.receiverGone || error == FakeCastDevices.notOnTheBench { return .deviceGone }
+  if [GoogleCastTargetPort.receiverGone, FakeCastDevices.notOnTheBench, PlayOnTargetPort.deviceGone].contains(error) {
+    return .deviceGone
+  }
   if error == GoogleCastTargetPort.startRefused || error == GoogleCastTargetPort.endRefused {
     return .receiverUnavailable
   }
@@ -157,9 +169,13 @@ func outputSheetState(_ input: OutputSheetInput) -> OutputSheetState {
       ConnectedPanel(
         target: target, videoOut: input.devices.first(where: { $0.id == target.id })?.videoOut ?? true,
         volume: input.draggedVolume ?? snapshot.volume, muted: snapshot.muted, showsVolume: showsVolume,
-        canSetVolume: showsVolume && !snapshot.reconnecting, canMute: showsVolume && !snapshot.reconnecting,
+        canSetVolume: showsVolume && !snapshot.reconnecting,
+        canMute: showsVolume && !snapshot.reconnecting && input.canMute,
         reconnecting: snapshot.reconnecting, receiverTitle: input.receiverTitle, canStop: input.receiverPlaying,
-        canHandOff: input.handOff && snapshot.phase == .connected, canChange: !snapshot.reconnecting
+        canHandOff: input.handOff && snapshot.phase == .connected, canChange: !snapshot.reconnecting,
+        playOn: target.kind == RemoteTarget.kindPlayOn,
+        offersPad: target.kind == RemoteTarget.kindPlayOn && snapshot.phase == .connected && !input.receiverPlaying
+          && input.canSteer
       )
     )
   }
@@ -174,18 +190,25 @@ func outputSheetState(_ input: OutputSheetInput) -> OutputSheetState {
   if snapshot.phase != .none {
     rows.append(.thisDevice(kind: input.thisDevice, playing: input.playingHere, continueHere: continueHere))
   }
+  let listed = withTargets(input.devices, snapshot)
+  // Play On needs no Play Services: its devices are listed beside their line.
+  let devices: [TargetDevice]
   switch input.playServices {
-  case .missing:
-    rows.append(.status(.playServicesMissing))
-  case .updateRequired:
-    rows.append(.status(.playServicesUpdate))
+  case .missing, .updateRequired:
+    rows.append(.status(input.playServices == .missing ? .playServicesMissing : .playServicesUpdate))
+    devices = listed.filter { $0.kind == RemoteTarget.kindPlayOn }
   case .available:
-    let devices = withTargets(input.devices, snapshot)
+    devices = listed
     if devices.isEmpty { rows.append(.status(input.searchTimedOut ? .noDevices : .searching)) }
-    // The local order, case left out.
-    for device in devices.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
-      rows.append(.device(id: device.id, name: device.name, videoOut: device.videoOut, status: status(of: device, input)))
-    }
+  }
+  // The local order, case left out.
+  for device in devices.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
+    let state = status(of: device, input)
+    rows.append(
+      device.kind == RemoteTarget.kindPlayOn
+        ? .playOnDevice(id: device.id, name: device.name, client: device.model, status: state)
+        : .device(id: device.id, name: device.name, videoOut: device.videoOut, status: state)
+    )
   }
   if let airPlay = input.airPlay { rows.append(.airPlay(activeRoute: airPlay.activeRoute)) }
   return .list(rows)
@@ -196,7 +219,7 @@ private func withTargets(_ devices: [TargetDevice], _ snapshot: RemoteTargetSnap
   var listed = devices
   let failed = snapshot.error == nil ? nil : snapshot.failedTarget
   for target in [snapshot.target, failed].compactMap({ $0 }) where !listed.contains(where: { $0.id == target.id }) {
-    listed.append(TargetDevice(id: target.id, name: target.name))
+    listed.append(target.device)
   }
   return listed
 }

@@ -22,6 +22,8 @@ struct PlayerCenterControls: View {
 	var showsSpinner: Bool?
 	/// The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
 	var showsPreviousNext = true
+	/// A Play On device that takes no seek has no seek buttons on the remote row.
+	var showsSeek = true
 	/// The audio screen's buttons, left to right, in place of the remote row's; nil for a video.
 	var audio: [AudioTransportSlot]?
 	/// Where the audio screen's own presses go (RemoteScreenState.sendAudio).
@@ -180,14 +182,18 @@ struct PlayerCenterControls: View {
 				.accessibilityLabel(previousLabel)
 			}
 
-			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
-				viewModel.seekBackward()
+			if showsSeek {
+				seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
+					viewModel.seekBackward()
+				}
 			}
 
 			playDisc(s)
 
-			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
-				viewModel.seekForward()
+			if showsSeek {
+				seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
+					viewModel.seekForward()
+				}
 			}
 
 			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {

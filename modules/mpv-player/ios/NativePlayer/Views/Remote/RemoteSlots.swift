@@ -469,11 +469,12 @@ struct RemoteTransportRow: View {
 	let layout: RemoteLayout
 	let spinner: Bool
 	let showsPreviousNext: Bool
+	let showsSeek: Bool
 
 	var body: some View {
 		PlayerCenterControls(
 			viewModel: viewModel, time: viewModel.time, style: TransportStyle(RemoteTransport.of(layout)), showsSpinner: spinner,
-			showsPreviousNext: showsPreviousNext, audio: screen.audio?.transport, sendAudio: screen.sendAudio
+			showsPreviousNext: showsPreviousNext, showsSeek: showsSeek, audio: screen.audio?.transport, sendAudio: screen.sendAudio
 		)
 	}
 }
@@ -513,7 +514,8 @@ struct RemoteTopBar: View {
 
 	var body: some View {
 		let showsMore = model.showsMoreMenu && RemoteMoreButton.shows(viewModel, screen)
-		let trackButtons = screen.audio?.bottom.count ?? RemoteTrackButtons.shown(viewModel: viewModel, model: model).count
+		let trackButtons = screen.audio?.bottom.count
+			?? RemoteTrackButtons.shown(viewModel: viewModel, model: model).count + (model.controls.any ? 1 : 0)
 		let ink = RemoteMetrics.topBarInkInsets(end: RemoteTopBarEnd.of(showsMore: showsMore, trackButtons: trackButtons))
 		HStack(spacing: 0) {
 			RemoteChevron(viewModel: viewModel)
@@ -589,7 +591,7 @@ private struct RemoteMoreButton: View {
 	}
 }
 
-/// The TV's name with the Cast icon; opens the Cast sheet, which points at it. In the active color while a TV plays,
+/// The TV's name with the Cast icon, a Jellyfin device's with its own; opens the Cast sheet, which points at it. In the active color while a TV plays,
 /// always the case of a TV's video; the audio session on this device has it white, with no dot.
 private struct RemoteTargetButton: View {
 	@ObservedObject var viewModel: PlayerViewModel
@@ -605,9 +607,17 @@ private struct RemoteTargetButton: View {
 		} label: {
 			HStack(spacing: 8) {
 				VStack(spacing: 3) {
-					CastGlyph(connected: connected)
-						.fill(connected ? accent : .white)
-						.frame(width: 20, height: 20)
+					Group {
+						if viewModel.targetIsPlayOn {
+							Image(systemName: RemoteTarget.playOnSymbol)
+								.font(.system(size: 17, weight: .semibold))
+								.foregroundStyle(connected ? accent : .white)
+						} else {
+							CastGlyph(connected: connected)
+								.fill(connected ? accent : .white)
+						}
+					}
+					.frame(width: 20, height: 20)
 					ActiveDot(active: connected)
 				}
 				.padding(.top, 7)
@@ -646,6 +656,15 @@ private struct RemoteEndButtons: View {
 			ForEach(Array(audio.bottom.enumerated()), id: \.offset) { _, item in audioButton(item, audio) }
 		} else {
 			RemoteTrackButtons(viewModel: viewModel, model: model)
+			if model.controls.any {
+				Button {
+					screen.showsControls = true
+				} label: {
+					ActiveIcon(systemName: "dpad", active: false)
+				}
+				.accessibilityLabel(viewModel.str("remotePad", "Remote control"))
+				.remoteInert(!model.transportEnabled)
+			}
 		}
 	}
 
@@ -747,8 +766,8 @@ private struct RemoteTrackButtons: View {
 	static func shown(viewModel: PlayerViewModel, model: RemoteScreenModel) -> Shown {
 		Shown(
 			episodes: model.showsEpisodes && !viewModel.isSyncPlayActive && !viewModel.episodeList.isEmpty,
-			audio: model.showsTrackMenus && !viewModel.audioMenu.isEmpty,
-			subtitles: model.showsTrackMenus && !viewModel.subtitleMenu.isEmpty
+			audio: model.showsTrackMenus && model.showsAudio && !viewModel.audioMenu.isEmpty,
+			subtitles: model.showsTrackMenus && model.showsSubtitles && !viewModel.subtitleMenu.isEmpty
 		)
 	}
 

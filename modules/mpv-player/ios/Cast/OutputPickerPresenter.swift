@@ -17,6 +17,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   var receiverPlaying: () -> Bool = { false }
   /// Whether what the receiver plays can go on on this device, which "Continue here" offers.
   var receiverGoesOnHere: () -> Bool = { false }
+  /// Whether the connected device takes a mute.
+  var receiverCanMute: () -> Bool = { true }
   /// Asks JS for the screen of what the receiver plays; the Cast module sets it, whoever opened the sheet.
   var openRemote: () -> Void = {}
   /// Called once the sheet is gone, whichever way it went.
@@ -28,6 +30,9 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   private var onRemote: (() -> Void)?
   private var onHandOff: (() -> Void)?
   private var onPlayHere: (() -> Void)?
+  // The remote control of an idle Play On device, which the sheet's row opens, and how to stop following the device.
+  private var pad: UIViewController?
+  private var unfollowPad: (() -> Void)?
   private var anchored = false
   /// The height the sheet's content reported last: the compact sheet's detent. Nil until it reports.
   private var contentHeight: CGFloat?
@@ -64,6 +69,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
       controller.environment.receiverTitle = receiverTitle()
       controller.environment.receiverPlaying = receiverPlaying()
       controller.environment.receiverGoesOnHere = goesOnHere()
+      controller.environment.canMute = receiverCanMute()
+      controller.environment.canSteer = canSteer()
       return true
     }
     // A sheet that cannot show keeps no callback, which would hold the module.
@@ -80,7 +87,9 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
       receiverTitle: receiverTitle(),
       receiverPlaying: receiverPlaying(),
       receiverGoesOnHere: goesOnHere(),
-      handOff: handOff
+      handOff: handOff,
+      canMute: receiverCanMute(),
+      canSteer: canSteer()
     )
     sheet.onOutput = { [weak self] output in self?.handle(output) }
     let store = OutputSheetStore(controller: sheet)
@@ -132,12 +141,14 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   }
 
   func dismiss() {
+    dismissPad()
     dismiss(then: nil)
   }
 
   /// The remote player's screen closes and takes the sheet its TV button opened down with it, which UIKit does not
   /// report, a dismissal still running included: the sheet lets go of discovery and its callbacks.
   func releaseRemoteScreenSheet() {
+    dismissPad()
     finish(keepHandOff: false)
   }
 
@@ -154,6 +165,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     controller?.environment.receiverTitle = receiverTitle()
     controller?.environment.receiverPlaying = receiverPlaying()
     controller?.environment.receiverGoesOnHere = goesOnHere()
+    controller?.environment.canMute = receiverCanMute()
+    controller?.environment.canSteer = canSteer()
   }
 
   // Continue here needs someone to take the video over: a sheet opened without onPlayHere (the probe, a SyncPlay
@@ -177,6 +190,7 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
 
   // A swipe down or a tap outside closed it.
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+    if presentationController.presentedViewController === pad { return forgetPad() }
     finish()
   }
 
@@ -206,6 +220,7 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   /// A player opens over the app's sheet (a remote Play): the sheet goes first, without animation, so the player is
   /// presented from the screen under it and its own Cast button opens a sheet of its own.
   func dismissForPlayer() {
+    dismissPad(animated: false)
     guard let hosting else { return }
     finish(keepHandOff: false)
     hosting.dismiss(animated: false)
@@ -255,6 +270,42 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     handOffWatch = nil
   }
 
+  private func canSteer() -> Bool {
+    RemoteControls(RemotePlayback.shared.snapshot.capabilities).any
+  }
+
+  // A sheet of its own once the output sheet is gone, up as long as the device takes something.
+  private func presentPad() {
+    dismissPad(animated: false)
+    let state = RemotePadState(RemotePlayback.shared.snapshot)
+    guard RemoteControls(state.snapshot.capabilities).any, let top = Self.topViewController() else { return }
+    let hosting = UIHostingController(rootView: PlayOnPadPanel(state: state, strings: strings))
+    hosting.modalPresentationStyle = .pageSheet
+    if let sheet = hosting.sheetPresentationController {
+      sheet.detents = [.medium(), .large()]
+      sheet.prefersGrabberVisible = true
+    }
+    hosting.presentationController?.delegate = self
+    pad = hosting
+    unfollowPad = RemotePlayback.shared.addListener { [weak self] snapshot in
+      state.snapshot = snapshot
+      if !RemoteControls(snapshot.capabilities).any { self?.dismissPad() }
+    }
+    top.present(hosting, animated: true)
+  }
+
+  private func dismissPad(animated: Bool = true) {
+    let shown = pad
+    forgetPad()
+    shown?.dismiss(animated: animated)
+  }
+
+  private func forgetPad() {
+    unfollowPad?()
+    unfollowPad = nil
+    pad = nil
+  }
+
   private func handle(_ output: OutputSheetOutput) {
     switch output {
     case .remote:
@@ -267,6 +318,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
     // And this device takes the receiver's video once the sheet is gone.
     case .playHere:
       dismiss(then: onPlayHere)
+    case .pad:
+      dismiss { [weak self] in self?.presentPad() }
     case .dismiss:
       dismiss()
     case .openAirPlay, .resolvePlayServices:

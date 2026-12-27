@@ -1,9 +1,9 @@
 import Foundation
 
 /// What the sheet hands back to the platform: AirPlay's picker, Play Services' dialog, the remote, closing, the
-/// player's video handed off to the receiver, and the receiver's video going on here.
+/// player's video handed off to the receiver, the receiver's video going on here, and a Play On device's remote control.
 enum OutputSheetOutput: Equatable {
-  case openAirPlay, resolvePlayServices, remote, dismiss, handOff, playHere
+  case openAirPlay, resolvePlayServices, remote, dismiss, handOff, playHere, pad
 }
 
 /// What the screen that opened the sheet knows, and the hub does not.
@@ -17,6 +17,8 @@ struct OutputSheetEnvironment {
   var receiverGoesOnHere = false
   /// Opened from the player: a receiver connected from the sheet takes the video instead of drawing the panel.
   var handOff = false
+  var canMute = true
+  var canSteer = false
 }
 
 /// The output sheet's behaviour, on the hub: discovery while it is open, the requests a tap makes, and the
@@ -94,7 +96,7 @@ final class OutputSheetController: RemoteTargetListener {
 
   func tap(_ row: OutputRow) {
     switch row {
-    case let .device(id, _, _, _):
+    case let .device(id, _, _, _), let .playOnDevice(id, _, _, _):
       connect(id)
     case let .thisDevice(_, _, continueHere):
       // The receiver's video goes on here: JS reads where the receiver is before it stops it.
@@ -177,6 +179,14 @@ final class OutputSheetController: RemoteTargetListener {
     onOutput?(.dismiss)
   }
 
+  /// The Play On panel's other end action: the device goes on playing.
+  func disconnect() {
+    requestedId = nil
+    panelOn = nil
+    hub.disconnect(stopPlayback: false)
+    onOutput?(.dismiss)
+  }
+
   func remote() {
     onOutput?(.remote)
   }
@@ -184,6 +194,11 @@ final class OutputSheetController: RemoteTargetListener {
   /// The panel's "Play on", drawn only while it can hand off.
   func handOff() {
     onOutput?(.handOff)
+  }
+
+  /// The panel's remote control row, of an idle Play On device.
+  func pad() {
+    onOutput?(.pad)
   }
 
   func remoteTargetDidChange(_ snapshot: RemoteTargetSnapshot) {
@@ -248,7 +263,8 @@ final class OutputSheetController: RemoteTargetListener {
       playingHere: environment.playingHere, receiverTitle: environment.receiverTitle,
       receiverPlaying: environment.receiverPlaying, receiverGoesOnHere: environment.receiverGoesOnHere,
       showingList: showingList,
-      draggedVolume: dragged ?? held, requestedId: requestedId, handOff: environment.handOff
+      draggedVolume: dragged ?? held, requestedId: requestedId, handOff: environment.handOff, canMute: environment.canMute,
+      canSteer: environment.canSteer
     )
   }
 

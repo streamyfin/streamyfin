@@ -29,13 +29,22 @@ struct RemotePlaybackSnapshot: Equatable {
   var stopRequested = false
   /// What the TV shows is from before a load of ours that failed: its stop or its end is not that load's. Native only.
   var afterFailedLoad = false
+  /// What the Play On device can be asked; nil for Cast.
+  var capabilities: PlayOnCapabilities? = nil
+  /// A Play On device's "Continue here". Native only.
+  var goesOnHere = false
+
+  /// Something plays, or is about to.
+  var isPlayingSomething: Bool {
+    [.loading, .playing, .paused, .between].contains(phase)
+  }
 
   func toDictionary() -> [String: Any?] {
     [
       "connected": connected, "phase": phase.rawValue, "reconnecting": reconnecting, "itemId": itemId,
       "positionSec": positionSec, "durationSec": durationSec, "audioIndex": audioIndex, "subtitleIndex": subtitleIndex,
       "queueItemIds": queueItemIds, "playingIndex": playingIndex, "foreign": foreign, "title": title,
-      "imageUrl": imageUrl, "playMethod": playMethod,
+      "imageUrl": imageUrl, "playMethod": playMethod, "capabilities": capabilities?.body,
     ]
   }
 }
