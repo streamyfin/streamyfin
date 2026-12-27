@@ -3,6 +3,7 @@ import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
 import { AudiobookLibraryIdContext } from "@/components/audiobooks/AudiobookLibraryContext";
 import { ChipTabBar } from "@/components/common/ChipTabBar";
+import { TopTabPage } from "@/components/common/TopTabPage";
 
 // Opens on Listen now. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name.
@@ -25,9 +26,11 @@ const Layout = () => {
         <TopTabs
           keyboardDismissMode='on-drag'
           tabBar={(props) => <ChipTabBar {...props} />}
+          screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{
             animationEnabled: true,
-            lazy: true,
+            // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+            lazy: false,
             swipeEnabled: true,
           }}
         >

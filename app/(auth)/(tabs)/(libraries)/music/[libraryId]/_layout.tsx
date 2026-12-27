@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
 import { ChipTabBar } from "@/components/common/ChipTabBar";
+import { TopTabPage } from "@/components/common/TopTabPage";
 import { MusicLibraryIdContext } from "@/components/music/MusicLibraryContext";
 
 // Opens on Suggestions. Expo Router 58 dropped initialRouteName; without an
@@ -25,9 +26,11 @@ const Layout = () => {
         <TopTabs
           keyboardDismissMode='none'
           tabBar={(props) => <ChipTabBar {...props} />}
+          screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{
             animationEnabled: true,
-            lazy: true,
+            // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+            lazy: false,
             swipeEnabled: true,
           }}
         >
