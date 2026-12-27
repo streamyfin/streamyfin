@@ -32,6 +32,11 @@ class RemoteEventsTest {
     }
 
     @Test
+    fun everyAudioEventSaysItIsAudio() {
+        assertEquals(mapOf("a" to 1, "audio" to true), markAudio(mapOf("a" to 1)))
+    }
+
+    @Test
     fun aRemoteConfigBecomesAPresentConfigWithNoStream() {
         val remote = RemotePlayerConfigRecord().also {
             it.metadata = MetadataRecord().also { metadata -> metadata.itemId = "item"; metadata.title = "Bench episode" }

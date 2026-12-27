@@ -26,28 +26,16 @@ internal class ForegroundPromotion(
    */
   @Synchronized
   fun onStartCommand(): Boolean {
-    // A repeat can be refused where the first call was not: Android 15+ checks again, on every
-    // call, whether a dataSync service may start from where the app is now. That refusal
-    // leaves the earlier promotion standing, so it is no reason to stop.
+    // A repeat can be refused where the first call was not: the system may check again where the
+    // app is now. That refusal leaves the earlier promotion standing, so it is no reason to stop.
     if (promote()) promoted = true
     return promoted
   }
 
-  /**
-   * Follows the number of running downloads.
-   *
-   * @return false when the service should stop.
-   */
+  /** Before the service stops. Its next start is then promoted anew. */
   @Synchronized
-  fun onActiveDownloads(count: Int): Boolean {
-    if (count > 0) {
-      if (!promoted) promoted = promote()
-      return promoted
-    }
-    if (promoted) {
-      demote()
-      promoted = false
-    }
-    return false
+  fun leave() {
+    if (promoted) demote()
+    promoted = false
   }
 }

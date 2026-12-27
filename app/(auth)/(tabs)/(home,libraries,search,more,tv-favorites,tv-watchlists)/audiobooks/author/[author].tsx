@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
@@ -11,7 +11,8 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { booksByAuthor } from "@/utils/audiobooks/listing";
 import { getDownloadedBook } from "@/utils/audiobooks/storage";
 import { textCollator } from "@/utils/collation";
@@ -46,9 +47,9 @@ export default function AudiobookAuthorScreen() {
   const libraryFailed =
     !libraryId && (fromBook.isError || (!!bookId && fromBook.isSuccess));
   const { t, i18n } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const navigation = useNavigation();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const library = useAudiobookLibrary(libraryId);
   const { books } = library;
   const isLoading = library.isLoading || (!libraryId && fromBook.isLoading);
@@ -94,7 +95,7 @@ export default function AudiobookAuthorScreen() {
       contentContainerStyle={{
         paddingHorizontal: GRID_PADDING - GRID_GAP / 2,
         paddingTop: 12,
-        paddingBottom: insets.bottom + 100,
+        paddingBottom: bottomInset + 100,
       }}
       ListEmptyComponent={
         <Text className='text-neutral-500 text-center mt-10 px-6'>
