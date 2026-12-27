@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   hashKey,
+  onlineManager,
   type QueryFunction,
   type QueryKey,
   useInfiniteQuery,
@@ -69,7 +70,11 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     },
     initialPageParam: 0,
     staleTime: 60 * 1000, // 1 minute
-    refetchOnWindowFocus: false,
+    // What was watched or added elsewhere while the app was away reaches it no
+    // other way: the socket that would tell is closed in the background.
+    // Offline the request only fails, and a failed row is not kept for the
+    // next offline start.
+    refetchOnWindowFocus: () => onlineManager.isOnline(),
     refetchOnReconnect: true,
     enabled,
   });

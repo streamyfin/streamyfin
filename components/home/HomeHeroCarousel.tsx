@@ -4,7 +4,7 @@ import type {
   BaseItemKind,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -362,6 +362,11 @@ export const HomeHeroCarousel = () => {
 
       // Each source degrades independently: a failing endpoint drops its
       // slides instead of blanking the whole carousel.
+      const failures: unknown[] = [];
+      const dropSlides = (error: unknown) => {
+        failures.push(error);
+        return null;
+      };
       const [resume, nextUp, latestMovies, latestTv] = await Promise.all([
         filters.showContinueWatching
           ? getLibraryApi(api)
@@ -373,7 +378,7 @@ export const HomeHeroCarousel = () => {
                 enableImageTypes: [...IMAGE_TYPES],
                 imageTypeLimit: 1,
               })
-              .catch(() => null)
+              .catch(dropSlides)
           : null,
         filters.showNextUp
           ? getShowApi(api)
@@ -385,7 +390,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 enableResumable: false,
               })
-              .catch(() => null)
+              .catch(dropSlides)
           : null,
         filters.showRecentlyAddedMovies
           ? getLibraryApi(api)
@@ -398,7 +403,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: false,
               })
-              .catch(() => null)
+              .catch(dropSlides)
           : null,
         filters.showRecentlyAddedTv
           ? getLibraryApi(api)
@@ -412,9 +417,17 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: true,
               })
-              .catch(() => null)
+              .catch(dropSlides)
           : null,
       ]);
+
+      // With no answer at all the slides on screen stay: back from the
+      // background, the network can still be missing for a moment.
+      if (
+        failures.length > 0 &&
+        !(resume || nextUp || latestMovies || latestTv)
+      )
+        throw failures[0];
 
       const result: HeroEntry[] = [];
       const seenIds = new Set<string>();
@@ -512,6 +525,7 @@ export const HomeHeroCarousel = () => {
     enabled:
       isHeroCarouselAvailable() && showHeroCarousel && !!api && !!user?.Id,
     staleTime: 60 * 1000,
+    refetchOnWindowFocus: () => onlineManager.isOnline(),
   });
 
   const items = useMemo<HeroCarouselItem[]>(() => {

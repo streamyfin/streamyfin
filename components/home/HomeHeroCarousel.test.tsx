@@ -1,5 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { onlineManager } from "@tanstack/react-query";
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Dimensions } from "react-native";
@@ -113,6 +118,31 @@ const stubServer = ({
   });
 };
 
+const slideIds = () =>
+  screen
+    .getByTestId("hero-carousel")
+    .props.items.map((item: { id: string }) => item.id);
+
+// As in the app, where a query has to ask for the refresh on return.
+const appClient = () =>
+  new QueryClient({
+    defaultOptions: {
+      queries: {
+        gcTime: Number.POSITIVE_INFINITY,
+        refetchOnWindowFocus: false,
+        retry: false,
+      },
+    },
+  });
+
+/** The app comes back after more than the minute its data counts as fresh. */
+const returnToApp = async () => {
+  const away = Date.now() + 61_000;
+  const now = jest.spyOn(Date, "now").mockImplementation(() => away);
+  await act(async () => focusManager.onFocus());
+  now.mockRestore();
+};
+
 describe("HomeHeroCarousel", () => {
   beforeEach(() => {
     mockHeroCarouselAvailable = true;
@@ -123,6 +153,46 @@ describe("HomeHeroCarousel", () => {
   afterEach(() => {
     onlineManager.setOnline(true);
     api.mock.reset();
+  });
+
+  it("shows what changed while the app was in the background", async () => {
+    const client = appClient();
+    stubServer({ resume: [], nextUp: [], latestTv: [] });
+    await render(
+      <QueryClientProvider client={client}>
+        <HomeHeroCarousel />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(slideIds()).toHaveLength(3));
+
+    const [started] = makeItems(1, "Resume", "Movie");
+    stubServer({ resume: [started], nextUp: [], latestTv: [] });
+    await returnToApp();
+
+    await waitFor(() => expect(slideIds()[0]).toBe(started.Id));
+    client.clear();
+  });
+
+  it("keeps its slides when the server does not answer on return", async () => {
+    const client = appClient();
+    stubServer({ resume: [], nextUp: [], latestTv: [] });
+    await render(
+      <QueryClientProvider client={client}>
+        <HomeHeroCarousel />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(slideIds()).toHaveLength(3));
+
+    api.mock.reset();
+    api.mock.onAny().networkError();
+    await returnToApp();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    // The result reaches the screen a tick later.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+    expect(api.mock.history.get.length).toBeGreaterThan(0);
+    expect(slideIds()).toHaveLength(3);
+    client.clear();
   });
 
   it("reserves the carousel height with empty items and filterSections while loading", async () => {
