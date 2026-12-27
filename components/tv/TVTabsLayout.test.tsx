@@ -20,6 +20,10 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
 }));
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
+// No library has a tab of its own on a TV. Spec: hooks/useTabBarLibrary.test.tsx.
+jest.mock("@/hooks/useTabBarLibrary", () => ({
+  useTabBarLibrary: () => null,
+}));
 jest.mock("@/utils/atoms/settings", () => ({
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
   pluginSettlingAtom: jest.requireActual("jotai").atom(false),
