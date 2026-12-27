@@ -193,6 +193,17 @@ describe("localResumePlaylist", () => {
     ).toBeNull();
   });
 
+  // Without that line the copy would get no resume point, and stay open for nothing.
+  test.each([
+    ["has no type", ""],
+    ["is of another type", "#EXT-X-PLAYLIST-TYPE:EVENT\n"],
+  ])("leaves a playlist that %s on the server", async (_, type) => {
+    const untagged = media().replace("#EXT-X-PLAYLIST-TYPE:VOD\n", type);
+
+    expect(await open(serve(untagged))).toBeNull();
+    expect(fakeFiles.remaining()).toEqual([]);
+  });
+
   // Each quality of a master is opened, so a second one would still ask for the start.
   test("leaves a master that lists several streams on the server", async () => {
     const second = "#EXT-X-STREAM-INF:BANDWIDTH=1\nother.m3u8\n";

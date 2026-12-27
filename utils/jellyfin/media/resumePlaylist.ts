@@ -14,6 +14,7 @@ import {
 } from "@/constants/Playback";
 
 const SEGMENT_LENGTH_TAG = "#EXTINF:";
+const COMPLETE_PLAYLIST_TAG = "#EXT-X-PLAYLIST-TYPE:VOD";
 
 /**
  * mpv used to make these requests: a status it would have been refused with stays
@@ -122,6 +123,8 @@ export const localResumePlaylist = async (
     const lengths = segmentLengths(media);
     const segmentSeconds = convertedSegmentSeconds(lengths);
     if (!segmentSeconds || !media.includes("#EXT-X-ENDLIST")) return null;
+    // The resume point is written in its place.
+    if (!media.includes(COMPLETE_PLAYLIST_TAG)) return null;
     const filmSeconds = lengths.reduce((total, length) => total + length, 0);
     if (filmSeconds - startSeconds < RESUME_PLAYLIST_MIN_LEFT_SECONDS) {
       return null;
@@ -143,7 +146,7 @@ export const localResumePlaylist = async (
         .filter((line) => line !== "#EXT-X-ENDLIST")
         .join("\n")
         .replace(
-          "#EXT-X-PLAYLIST-TYPE:VOD",
+          COMPLETE_PLAYLIST_TAG,
           `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
         ),
     );
