@@ -170,8 +170,14 @@ export const PlayButton: React.FC<Props> = ({
     [item?.Id],
   );
   // The send on its way to the receiver: nothing shows it until the receiver's first status, and a second press
-  // would load the item again on the TV.
-  const sending = useRef(false);
+  // would load the item again on the TV. Another episode picked on the page can be sent over it.
+  const sending = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      sending.current = null;
+    },
+    [item?.Id],
+  );
   // A play here is the last choice: the press still waiting for the receiver goes, and so does a load that has
   // not sent yet, from this page or one left under it.
   const dropReceiverPress = useCallback(() => {
@@ -257,7 +263,8 @@ export const PlayButton: React.FC<Props> = ({
   const playOnTarget = useCallback(
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
-      sending.current = true;
+      const send = {};
+      sending.current = send;
       const run = beginStarting(choice, true);
       try {
         if (!api || !user?.Id || !item?.Id) {
@@ -301,7 +308,7 @@ export const PlayButton: React.FC<Props> = ({
           Alert.alert(t("player.client_error"), result.message);
         }
       } finally {
-        sending.current = false;
+        if (sending.current === send) sending.current = null;
         endStarting(run);
       }
     },

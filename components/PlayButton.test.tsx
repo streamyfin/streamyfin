@@ -859,6 +859,37 @@ test("a second press while the receiver loads sends nothing more", async () => {
   expect(loadOnReceiver).toHaveBeenCalledTimes(2);
 });
 
+// Another episode picked on the page keeps this button, and the send still out was for the one before it.
+test("another episode picked while the receiver loads can be sent, once", async () => {
+  const answers: ((outcome: { outcome: string }) => void)[] = [];
+  const load = jest.mocked(loadOnReceiver as jest.Mock);
+  for (let send = 0; send < 2; send++) {
+    load.mockImplementationOnce(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+  }
+  const view = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} />,
+  );
+  const button = () => screen.getByLabelText("accessibility.play_button");
+  await act(async () => fireEvent.press(button()));
+  await view.rerender(
+    <PlayButton
+      item={{ ...(item as object), Id: "item-2" } as never}
+      selectedOptions={selectedOptions}
+    />,
+  );
+  await act(async () => fireEvent.press(button()));
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(load.mock.calls[1][1]).toMatchObject({ items: [{ id: "item-2" }] });
+
+  // The first send's answer does not open the way for a second one of this episode.
+  await act(async () => answers[0]({ outcome: "loaded" }));
+  await act(async () => fireEvent.press(button()));
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => answers[1]({ outcome: "loaded" }));
+});
+
 // One Play action: no "Chromecast / Device" choice any more.
 test("a press plays on the connected target", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
