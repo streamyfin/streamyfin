@@ -295,6 +295,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up the compile caches
+        uses: ./.github/actions/setup-android-cache
+        with:
+          key: phone
+
       - name: 🛠️ Generate project files
         run: bun run prebuild
 
@@ -313,6 +318,10 @@ jobs:
           # so local `bun run android` (x86_64 emulator) is unaffected.
           ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
         run: bun run build:android:local
+
+      - name: 📊 ccache stats
+        if: always()
+        run: ccache --show-stats
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -477,6 +486,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
 
+      - name: ⚡ Set up the compile caches
+        uses: ./.github/actions/setup-android-cache
+        with:
+          key: tv
+
       - name: 🛠️ Generate project files
         run: bun run prebuild:tv
 
@@ -494,6 +508,10 @@ jobs:
           # and sticks are still 32-bit ARM. Drops only x86_64. CI build only.
           ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a,armeabi-v7a
         run: bun run build:android:local
+
+      - name: 📊 ccache stats
+        if: always()
+        run: ccache --show-stats
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV

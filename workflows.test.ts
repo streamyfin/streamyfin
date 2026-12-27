@@ -833,6 +833,19 @@ const triggersOf = (name: string) =>
 const nameOf = (file: string) =>
   readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
 
+// It runs on develop and on every pull request, and no other branch can restore
+// what a pull request saves: those copies pushed develop's out of the 10 GB.
+test("build-apps.yml saves its caches on develop only", () => {
+  const uses = [
+    withoutComments(readWorkflow("build-apps.yml")),
+    ...["setup-ccache", "setup-android-cache"].map((action) =>
+      readFileSync(join(root, `.github/actions/${action}/action.yml`), "utf8"),
+    ),
+  ].join("\n");
+  expect(uses).toContain("uses: ./.github/actions/cache-on-develop");
+  expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
+});
+
 describe("notification.yml", () => {
   const patterns = listUnder(triggersOf("notification.yml"), "workflows");
   const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));
