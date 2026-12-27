@@ -1,6 +1,7 @@
 import { Slot, Stack } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { Platform } from "react-native";
+import { TopTabPage } from "@/components/common/TopTabPage";
 
 // Opens on Programs. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name, Channels.
@@ -23,6 +24,7 @@ const Layout = () => {
       <Stack.Screen options={{ title: "Live TV" }} />
       <TopTabs
         keyboardDismissMode='none'
+        screenLayout={({ children }) => <TopTabPage>{children}</TopTabPage>}
         screenOptions={{
           tabBarBounces: true,
           tabBarLabelStyle: { fontSize: 10 },
@@ -31,7 +33,8 @@ const Layout = () => {
           },
           tabBarStyle: { backgroundColor: "black" },
           animationEnabled: true,
-          lazy: true,
+          // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+          lazy: false,
           swipeEnabled: true,
           tabBarIndicatorStyle: { backgroundColor: "#9334E9" },
           tabBarScrollEnabled: true,
