@@ -283,7 +283,8 @@ private struct ConnectedPanelView: View {
         icon: "appletvremote.gen4.fill", title: strings.get("remote"), caption: panel.receiverTitle,
         action: { controller.remote() }
       )
-    } else if panel.offersPad {
+    }
+    if panel.offersPad {
       SheetRow(icon: "dpad", title: strings.get("remotePad"), caption: nil, action: { controller.pad() })
     }
     // A Cast receiver has one end action; a Jellyfin device can also be left playing, and with nothing playing it is

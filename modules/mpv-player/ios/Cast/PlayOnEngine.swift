@@ -151,7 +151,8 @@ final class PlayOnEngine: RemoteEngine {
   var mediaTitle: String? { state?.title }
   var mediaImageUrl: String? { state?.imageUrl }
   var playMethod: String? { state?.playMethod }
-  var capabilities: PlayOnCapabilities? { state?.capabilities }
+  // Nothing until the first record says what: nil would draw every control, as for a Cast receiver.
+  var capabilities: PlayOnCapabilities? { state?.capabilities ?? PlayOnCapabilities() }
   var goesOnHere: Bool { state?.goesOnHere == true }
 
   // JS holds the server and the token; neither goes into a load.
@@ -184,9 +185,10 @@ final class PlayOnEngine: RemoteEngine {
 
   func start() throws {}
 
+  // The session was left on purpose: its load was replaced by that, not refused.
   func shutdown() {
     stopped = true
-    settle(.notSent(Self.goneError))
+    settle(.settled(.superseded))
   }
 
   func destroy() { shutdown() }

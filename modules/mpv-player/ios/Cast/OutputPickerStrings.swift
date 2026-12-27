@@ -45,7 +45,7 @@ struct OutputPickerStrings {
     "connected": "Chromecast, connected",
     "connectedPlayOn": "Jellyfin, connected",
     // A Play On device's remote control, which the remote screen's panel shows too.
-    "remotePad": "Remote control",
+    "remotePad": "Navigate and type",
     "remoteUp": "Up",
     "remoteDown": "Down",
     "remoteLeft": "Left",

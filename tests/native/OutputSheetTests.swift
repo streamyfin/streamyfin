@@ -108,12 +108,13 @@ enum OutputSheetTests {
     )
     let cast = RemoteTargetSnapshot(phase: .connected, target: .cast(livingRoom), reconnecting: false, error: nil)
     check("aCastPanelKeepsItsOneAction", panel(outputSheetState(input(snapshot: cast)))?.playOn == false)
-    // Idle, a device with a pad or a field has its remote control where "Remote" stands while it plays.
+    // A device with a pad or a field has its remote control row, whether or not it plays.
     var idle = input(snapshot: connected, devices: [web])
     idle.canSteer = true
     check("anIdleDeviceOffersItsRemoteControl", panel(outputSheetState(idle))?.offersPad == true)
     idle.receiverPlaying = true
-    check("aPlayingDeviceOffersRemoteAlone", panel(outputSheetState(idle))?.offersPad == false)
+    let playing = panel(outputSheetState(idle))
+    check("aPlayingDeviceOffersItBesideRemote", playing?.offersPad == true && playing?.canStop == true)
     var bare = input(snapshot: connected, devices: [web])
     check("aDeviceWithNothingToSteerHasNoRow", panel(outputSheetState(bare))?.offersPad == false)
     bare = input(snapshot: cast, devices: [livingRoom])

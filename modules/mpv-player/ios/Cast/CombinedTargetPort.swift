@@ -129,7 +129,8 @@ final class CombinedTargetPort: TargetPort {
       held = nil
       if let asked = next {
         next = nil
-        connect(asked)
+        held = asked
+        port(of: asked)?.connectAfterEnd(asked)
       }
       return
     }

@@ -236,6 +236,15 @@ final class GoogleCastTargetPort: TargetPort {
     startSession(on: device)
   }
 
+  // The session the combined port ended for another kind, its receiver asked again meanwhile: as after a switch's own
+  // end, the SDK's device list can miss it for a few seconds.
+  func connectAfterEnd(_ device: TargetDevice) {
+    guard runningSession() == nil else { return connect(device) }
+    pendingSwitch = nil
+    restarting = nil
+    startAfterEnd(device)
+  }
+
   func disconnect(stopPlayback: Bool) {
     pendingSwitch = nil
     restarting = nil

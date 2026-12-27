@@ -2,8 +2,8 @@
 import SwiftUI
 
 /// What a Play On device takes beside what it plays, each part only when the device has it: the navigation pad, a text
-/// typed where its cursor is, a message shown on it. A sheet like the audio screen's list, over the remote screen or,
-/// for an idle device, opened from the output sheet. Twin: RemoteControlsPanel.kt.
+/// typed where its cursor is, a message shown on it. A sheet like the audio screen's list, over the remote screen or
+/// opened from the output sheet. Twin: RemoteControlsPanel.kt.
 struct RemoteControlsPanel: View {
 	let controls: RemoteControls
 	/// Out of reach while the connection comes back, as the transport is.
@@ -136,7 +136,7 @@ final class RemotePadState: ObservableObject {
 	}
 }
 
-/// The panel opened from the output sheet, over an idle device: without JS, on the holder's engine.
+/// The panel opened from the output sheet: without JS, on the holder's engine.
 struct PlayOnPadPanel: View {
 	@ObservedObject var state: RemotePadState
 	let strings: OutputPickerStrings

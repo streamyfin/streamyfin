@@ -30,7 +30,7 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   private var onRemote: (() -> Void)?
   private var onHandOff: (() -> Void)?
   private var onPlayHere: (() -> Void)?
-  // The remote control of an idle Play On device, which the sheet's row opens, and how to stop following the device.
+  // The remote control of a Play On device, which the sheet's row opens, and how to stop following the device.
   private var pad: UIViewController?
   private var unfollowPad: (() -> Void)?
   private var anchored = false

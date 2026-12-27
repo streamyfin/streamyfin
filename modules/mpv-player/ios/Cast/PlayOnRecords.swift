@@ -22,13 +22,12 @@ struct PlayOnCapabilitiesRecord: Record {
   @Field var navigate: Bool = false
   @Field var text: Bool = false
   @Field var message: Bool = false
-  @Field var shuffle: Bool = false
   @Field("repeat") var repeatMode: Bool = false
 
   var capabilities: PlayOnCapabilities {
     PlayOnCapabilities(
       seek: seek, skip: skip, audioTracks: audioTracks, subtitleTracks: subtitleTracks, volume: volume, mute: mute,
-      navigate: navigate, text: text, message: message, shuffle: shuffle, repeatMode: repeatMode
+      navigate: navigate, text: text, message: message, repeatMode: repeatMode
     )
   }
 }

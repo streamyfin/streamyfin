@@ -607,17 +607,7 @@ private struct RemoteTargetButton: View {
 		} label: {
 			HStack(spacing: 8) {
 				VStack(spacing: 3) {
-					Group {
-						if viewModel.targetIsPlayOn {
-							Image(systemName: RemoteTarget.playOnSymbol)
-								.font(.system(size: 17, weight: .semibold))
-								.foregroundStyle(connected ? accent : .white)
-						} else {
-							CastGlyph(connected: connected)
-								.fill(connected ? accent : .white)
-						}
-					}
-					.frame(width: 20, height: 20)
+					TargetGlyph(playOn: viewModel.targetIsPlayOn, connected: connected, color: connected ? accent : .white, size: 20)
 					ActiveDot(active: connected)
 				}
 				.padding(.top, 7)
@@ -662,7 +652,7 @@ private struct RemoteEndButtons: View {
 				} label: {
 					ActiveIcon(systemName: "dpad", active: false)
 				}
-				.accessibilityLabel(viewModel.str("remotePad", "Remote control"))
+				.accessibilityLabel(viewModel.str("remotePad", OutputPickerStrings().get("remotePad")))
 				.remoteInert(!model.transportEnabled)
 			}
 		}

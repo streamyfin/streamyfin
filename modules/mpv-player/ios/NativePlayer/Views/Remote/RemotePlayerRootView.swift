@@ -135,7 +135,7 @@ struct RemotePlayerRootView: View {
 		.onPreferenceChange(RemoteTitlesExtraKey.self) { titlesExtra = Double($0) }
 		.onPreferenceChange(RemoteColumnSlotsHeightKey.self) { columnSlotsHeight = Double($0) }
 		// Over the top bar, not in the stack: showing it moves nothing.
-		.overlay(alignment: .top) { RemoteVolumeIndicatorView(indicator: screen.volumeIndicator) }
+		.overlay(alignment: .top) { RemoteVolumeIndicatorView(indicator: screen.volumeIndicator, playOn: viewModel.targetIsPlayOn) }
 		// The technical info panel is drawn in the artwork's slot, which a rotation moves: asked for here, the lines JS
 		// writes of what the TV plays survive it.
 		.onAppear { if technicalInfoVisible { viewModel.technicalInfoShown(true) } }

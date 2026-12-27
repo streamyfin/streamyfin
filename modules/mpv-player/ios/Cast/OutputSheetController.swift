@@ -196,7 +196,7 @@ final class OutputSheetController: RemoteTargetListener {
     onOutput?(.handOff)
   }
 
-  /// The panel's remote control row, of an idle Play On device.
+  /// The panel's remote control row, of a Play On device.
   func pad() {
     onOutput?(.pad)
   }

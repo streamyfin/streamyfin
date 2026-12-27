@@ -4,7 +4,6 @@ import Foundation
 enum PlayOnCommand: String {
   case moveUp = "MoveUp", moveDown = "MoveDown", moveLeft = "MoveLeft", moveRight = "MoveRight"
   case select = "Select", back = "Back", goHome = "GoHome", toggleContextMenu = "ToggleContextMenu"
-  case toggleShuffle = "ToggleShuffle", repeatOff = "RepeatOff", repeatOne = "RepeatOne", repeatAll = "RepeatAll"
 }
 
 /// What native asks JS to do with the Play On device (PlayOnAction in Cast.types.ts): everything that talks to the

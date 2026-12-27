@@ -246,14 +246,13 @@ struct PlayOnCapabilities: Equatable {
 	var navigate = false
 	var text = false
 	var message = false
-	var shuffle = false
 	var repeatMode = false
 
 	/// The JS record.
 	var body: [String: Bool] {
 		[
 			"seek": seek, "skip": skip, "audioTracks": audioTracks, "subtitleTracks": subtitleTracks, "volume": volume,
-			"mute": mute, "navigate": navigate, "text": text, "message": message, "shuffle": shuffle, "repeat": repeatMode,
+			"mute": mute, "navigate": navigate, "text": text, "message": message, "repeat": repeatMode,
 		]
 	}
 }

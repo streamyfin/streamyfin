@@ -45,6 +45,9 @@ protocol TargetPort: AnyObject {
   func stopDiscovery()
   /// Always answered with session events: a connection the port cannot start ends in startFailed.
   func connect(_ device: TargetDevice)
+  /// A connection asked while the session before it ended: a port whose device list can miss `device` for a moment
+  /// then waits for it.
+  func connectAfterEnd(_ device: TargetDevice)
   func disconnect(stopPlayback: Bool)
   /// The current session's receiver volume, 0 to 1; the state follows what the SDK reports back.
   func setVolume(_ level: Double)
@@ -54,6 +57,7 @@ protocol TargetPort: AnyObject {
 }
 
 extension TargetPort {
+  func connectAfterEnd(_ device: TargetDevice) { connect(device) }
   func receiverStopReported(deviceId: String) {}
 }
 

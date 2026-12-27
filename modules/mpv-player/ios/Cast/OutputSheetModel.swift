@@ -107,7 +107,7 @@ struct ConnectedPanel: Equatable {
   let canChange: Bool
   /// A Jellyfin device: drawn as one, and it can be left playing, with "Disconnect" besides "Stop playback".
   var playOn = false
-  /// A Play On device that plays nothing can be steered: its remote control stands where "Remote" does while it plays.
+  /// A Play On device can be steered whether or not it plays: the row of its remote control, beside "Remote".
   var offersPad = false
 }
 
@@ -174,8 +174,7 @@ func outputSheetState(_ input: OutputSheetInput) -> OutputSheetState {
         reconnecting: snapshot.reconnecting, receiverTitle: input.receiverTitle, canStop: input.receiverPlaying,
         canHandOff: input.handOff && snapshot.phase == .connected, canChange: !snapshot.reconnecting,
         playOn: target.kind == RemoteTarget.kindPlayOn,
-        offersPad: target.kind == RemoteTarget.kindPlayOn && snapshot.phase == .connected && !input.receiverPlaying
-          && input.canSteer
+        offersPad: target.kind == RemoteTarget.kindPlayOn && snapshot.phase == .connected && input.canSteer
       )
     )
   }

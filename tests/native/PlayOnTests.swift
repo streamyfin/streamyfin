@@ -204,6 +204,7 @@ enum PlayOnTests {
       _ = bench.hub.connect(deviceId: tv.id)
       bench.cast.emit("ended", tv)
       check("askedBackStartsAnew", bench.cast.connects == [tv, tv] && bench.phase == .connecting)
+      check("askedBackWaitsAsAfterASwitch", bench.cast.afterEnds == [tv])
     }
 
     do {
@@ -232,7 +233,7 @@ enum PlayOnTests {
 
   static let all = PlayOnCapabilities(
     seek: true, skip: true, audioTracks: true, subtitleTracks: true, volume: true, mute: true, navigate: true,
-    text: true, message: true, shuffle: true, repeatMode: true
+    text: true, message: true, repeatMode: true
   )
 
   final class Screen: PlayerEngineDelegate {
@@ -343,7 +344,7 @@ enum PlayOnTests {
       check("aCastSessionsLoadIsRefused", results.last?["error"] as? String == ReceiverChannelHub.otherSessionCode)
       engine.load(server: server, request: request, sessionId: nil, completion: heard)
       engine.shutdown()
-      check("aShutdownAnswersTheLoad", results.last?["outcome"] as? String == "notSent")
+      check("aSessionLeftSupersedesItsLoad", results.last?["outcome"] as? String == "superseded")
     }
   }
 
@@ -352,6 +353,7 @@ enum PlayOnTests {
     let holder = RemotePlayback()
     holder.usePlayOnFactory(engine)
     holder.targetChanged(connected: true, suspended: false, playOn: true)
+    check("nothingIsTakenBeforeTheFirstRecord", holder.snapshot.capabilities == PlayOnCapabilities())
     (holder.engine as? PlayOnEngine)?.publish(playback(5))
     check(
       "aPlayOnSessionNeedsNoServer",
