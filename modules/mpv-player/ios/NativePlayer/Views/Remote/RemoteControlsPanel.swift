@@ -19,7 +19,7 @@ struct RemoteControlsPanel: View {
 
 	var body: some View {
 		ScrollView {
-			VStack(alignment: .leading, spacing: PlayerConstants.listHeaderGap * 2) {
+			VStack(alignment: .leading, spacing: Self.gap) {
 				Text(str("remotePad"))
 					.font(.system(size: headingSize, weight: .bold))
 					.accessibilityAddTraits(.isHeader)
@@ -98,10 +98,17 @@ private struct RemoteSendField: View {
 				.frame(minHeight: PlayerConstants.remoteButtonSmall)
 				.background(Color.white.opacity(PlayerConstants.listFillOpacity), in: RoundedRectangle(cornerRadius: 10))
 				.accessibilityLabel(label)
-			Button(sendLabel, action: submit)
-				.font(.subheadline.weight(.semibold))
-				.frame(minHeight: PlayerConstants.remoteButtonSmall)
+			Button(action: submit) {
+				// Inside the label, so the whole square takes the tap.
+				Text(sendLabel)
+					.font(.subheadline.weight(.semibold))
+					.frame(minWidth: PlayerConstants.remoteButtonSmall, minHeight: PlayerConstants.remoteButtonSmall)
+					.contentShape(Rectangle())
+			}
+				.buttonStyle(.plain)
 				.disabled(text.isEmpty)
+				// The panel's white would hide that it has nothing to send.
+				.opacity(text.isEmpty ? PlayerConstants.remoteInertOpacity : 1)
 				// Two fields, two buttons that read the same: each says which it sends.
 				.accessibilityLabel("\(sendLabel), \(label)")
 		}

@@ -253,6 +253,8 @@ private struct ConnectedPanelView: View {
         .font(.title2)
         .foregroundStyle(accent)
         .frame(width: 32)
+        // The line under the name says what it is: VoiceOver would read the symbol's own name.
+        .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 2) {
         Text(panel.target.name)
           .font(.title3.weight(.bold))
