@@ -71,7 +71,8 @@ export type OptionSource =
   | "musicCacheSizes"
   | "playbackSpeeds"
   | "subtitleColors"
-  | "subtitleFonts";
+  | "subtitleFonts"
+  | "tabBarLibraries";
 
 /** A piece made by hand, drawn by its own component. */
 export type CustomControl = "remotePlaybackQuality" | "castReceiver";
