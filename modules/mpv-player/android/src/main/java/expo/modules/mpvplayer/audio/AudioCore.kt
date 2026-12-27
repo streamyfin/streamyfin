@@ -476,6 +476,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         val current = track ?: return
         failed = true
         playWhenReady = false
+        // The player goes on by itself to the file behind a failed one: taken off it, and armed again by the next open.
+        if (next != null) port.setNext(null)
         val position = positionSeconds
         clearFile()
         publishState(AudioCause.APP)

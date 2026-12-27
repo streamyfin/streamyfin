@@ -475,6 +475,8 @@ final class AudioCore {
 		guard let current = track else { return }
 		failed = true
 		playWhenReady = false
+		// The player goes on by itself to the file behind a failed one: taken off it, and armed again by the next open.
+		if next != nil { port.setNext(track: nil) }
 		let position = positionSeconds
 		clearFile()
 		publishState(.app)

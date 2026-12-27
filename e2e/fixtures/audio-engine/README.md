@@ -45,6 +45,8 @@ the platforms.
    track: a load or an advance clears it.
 6. Opening the track again (play after an end, an error or a stop) replaces the player's
    list, so the next track armed by then is sent to the player again.
+   An error takes that next track off the player, which would go on to it by itself; the
+   core keeps it for that next open.
 7. The end of an interruption resumes only the playback it paused: a load or a stop in
    between ends that playback, and its resume with it.
 8. When a track ends with a next one armed, that next track is the one opening until its
