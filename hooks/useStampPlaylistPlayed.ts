@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getUserDataApi } from "@jellyfin/sdk/lib/utils/api";
 import type { Query } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
@@ -9,6 +10,10 @@ import type { ItemPages } from "@/utils/music/longestCachedList";
 
 const isRandomOrder = ({ queryKey }: Pick<Query, "queryKey">) =>
   queryKey.includes("Random");
+
+/** The server may already hold a newer play than the one it just answered. */
+const isPlayedSince = (item: BaseItemDto, date: string) =>
+  Date.parse(item.UserData?.LastPlayedDate ?? "") >= Date.parse(date);
 
 /**
  * Tells the server that a playlist was just played. Jellyfin dates the songs
@@ -37,16 +42,23 @@ export const useStampPlaylistPlayed = () => {
           predicate: (query) => !isRandomOrder(query),
         });
         // A random order would be drawn anew under the user's finger: there only
-        // the date changes.
+        // the date changes, and only for who played it: another account may have
+        // signed in while the server answered.
         queryClient.setQueriesData<ItemPages>(
-          { queryKey: ["music-playlists"], predicate: isRandomOrder },
+          {
+            queryKey: ["music-playlists"],
+            predicate: (query) =>
+              isRandomOrder(query) && query.queryKey.includes(user.Id),
+          },
           (list) =>
             list && {
               ...list,
               pages: list.pages.map((page) => ({
                 ...page,
                 items: page.items.map((item) =>
-                  item.Id === playlistId && item.UserData
+                  item.Id === playlistId &&
+                  item.UserData &&
+                  !isPlayedSince(item, LastPlayedDate)
                     ? {
                         ...item,
                         UserData: { ...item.UserData, LastPlayedDate },

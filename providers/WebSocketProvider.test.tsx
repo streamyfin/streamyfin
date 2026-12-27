@@ -1,3 +1,4 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, renderHook } from "@testing-library/react-native";
 import { type PropsWithChildren, useRef } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
@@ -12,7 +13,10 @@ let mockApi: { basePath: string; accessToken: string } | null;
 let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
-const mockQueryClient = { invalidateQueries: jest.fn() };
+const mockQueryClient = {
+  invalidateQueries: jest.fn(),
+  cancelQueries: jest.fn().mockResolvedValue(undefined),
+};
 const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -522,5 +526,49 @@ test("UserDataChanged refreshes what a music library last played", async () => {
     expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
       queryKey,
     });
+  }
+});
+
+// React Query reuses a first load that is still running, and that one may have
+// left the server before the song was played.
+test("UserDataChanged asks again when the start tab was still loading", async () => {
+  const queryClient = new QueryClient();
+  const answers: ((albums: string[]) => void)[] = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["music-recently-played", "library-1", "user-1"],
+    queryFn: () =>
+      new Promise<string[]>((resolve) => {
+        answers.push(resolve);
+      }),
+  });
+  const leave = observer.subscribe(() => {});
+  mockQueryClient.cancelQueries.mockImplementation((filters) =>
+    queryClient.cancelQueries(filters),
+  );
+  mockQueryClient.invalidateQueries.mockImplementation((filters) =>
+    queryClient.invalidateQueries(filters),
+  );
+  try {
+    await render(<View />, { wrapper });
+    await act(async () => {
+      latestSocket().open();
+      latestSocket().receive("UserDataChanged", {
+        UserDataList: [{ ItemId: "song-1" }],
+      });
+    });
+    await advance(800);
+
+    expect(answers).toHaveLength(2);
+    await act(async () => {
+      answers[0](["before the play"]);
+      answers[1](["after the play"]);
+    });
+    await advance(0);
+    expect(observer.getCurrentResult().data).toEqual(["after the play"]);
+  } finally {
+    leave();
+    queryClient.clear();
+    mockQueryClient.cancelQueries.mockReset().mockResolvedValue(undefined);
+    mockQueryClient.invalidateQueries.mockReset();
   }
 });

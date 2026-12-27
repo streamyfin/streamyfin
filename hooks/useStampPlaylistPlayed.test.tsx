@@ -4,6 +4,7 @@ import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import type { ItemPages } from "@/utils/music/longestCachedList";
 import { useStampPlaylistPlayed } from "./useStampPlaylistPlayed";
 
 const mockLogError = jest.fn();
@@ -94,6 +95,65 @@ describe("useStampPlaylistPlayed", () => {
         },
       ],
     });
+  });
+
+  const randomOf = (userId: string) => [
+    "music-playlists",
+    "library-1",
+    userId,
+    "Random",
+  ];
+  const cacheRandom = (queryClient: QueryClient, userId: string) =>
+    queryClient.setQueryData(randomOf(userId), {
+      pages: [
+        {
+          items: [{ Id: "playlist-1", UserData: { Key: "1" } }],
+          totalCount: 1,
+          startIndex: 0,
+        },
+      ],
+      pageParams: [0],
+    });
+  const cachedDate = (queryClient: QueryClient, userId: string) =>
+    queryClient.getQueryData<ItemPages>(randomOf(userId))?.pages[0].items[0]
+      .UserData?.LastPlayedDate;
+
+  test("never dates it in the list of another account", async () => {
+    const { api, stamp, queryClient } = await setup();
+    cacheRandom(queryClient, "user-1");
+    cacheRandom(queryClient, "user-2");
+    api.mock.onPost().reply(200, {});
+
+    await act(() => stamp("playlist-1"));
+
+    expect(cachedDate(queryClient, "user-1")).toBe("2026-12-27T18:00:00.000Z");
+    expect(cachedDate(queryClient, "user-2")).toBeUndefined();
+  });
+
+  test("keeps the newer of two plays when the first is answered last", async () => {
+    const { api, stamp, queryClient } = await setup();
+    cacheRandom(queryClient, "user-1");
+    let answerFirst!: () => void;
+    api.mock
+      .onPost()
+      .replyOnce(
+        () =>
+          new Promise((resolve) => {
+            answerFirst = () => resolve([200, {}]);
+          }),
+      )
+      .onPost()
+      .reply(200, {});
+
+    await act(async () => {
+      const first = stamp("playlist-1");
+      await jest.advanceTimersByTimeAsync(2000);
+      await stamp("playlist-1");
+      answerFirst();
+      await first;
+    });
+
+    expect(cachedDate(queryClient, "user-1")).toBe("2026-12-27T18:00:02.000Z");
   });
 
   test("a server that refuses is logged, and never stops the music", async () => {
