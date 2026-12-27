@@ -820,6 +820,236 @@
       }
     },
     {
+      "name": "a cut file that cannot be opened again takes the next track off the player",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "loading failed"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 3
+          }
+        ]
+      },
+      "expected": {
+        "only": ["advanced", "ended", "error"],
+        "events": [
+          {
+            "type": "error",
+            "trackId": "a",
+            "message": "loading failed",
+            "position": 39
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "next b",
+          "load a 39 playing",
+          "next b",
+          "next -"
+        ],
+        "final": {
+          "state": "error",
+          "trackId": "a",
+          "nextTrackId": "b",
+          "position": 39,
+          "playWhenReady": false
+        }
+      }
+    },
+    {
+      "name": "play after a cut file could not be opened again goes on to the next track",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "loading failed"
+          },
+          {
+            "call": "play"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          }
+        ]
+      },
+      "expected": {
+        "only": ["advanced", "ended", "error"],
+        "events": [
+          {
+            "type": "error",
+            "trackId": "a",
+            "message": "loading failed",
+            "position": 39
+          },
+          {
+            "type": "advanced",
+            "from": "a",
+            "fromPosition": 89.9,
+            "to": "b"
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "next b",
+          "load a 39 playing",
+          "next b",
+          "next -",
+          "load a 39 playing",
+          "next b"
+        ],
+        "final": {
+          "trackId": "b",
+          "playWhenReady": true
+        }
+      }
+    },
+    {
+      "name": "a track failing to open takes the next track off the player",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "call": "setNext",
+            "track": "b"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "loading failed"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "b"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "b",
+            "duration": 120
+          },
+          {
+            "signal": "position",
+            "seconds": 3
+          }
+        ]
+      },
+      "expected": {
+        "only": ["advanced", "ended", "error"],
+        "events": [
+          {
+            "type": "error",
+            "trackId": "a",
+            "message": "loading failed",
+            "position": 0
+          }
+        ],
+        "port": ["load a 0 playing", "next b", "next -"],
+        "final": {
+          "state": "error",
+          "trackId": "a",
+          "nextTrackId": "b",
+          "position": 0,
+          "playWhenReady": false
+        }
+      }
+    },
+    {
       "name": "a second end at the same place is the end, the announced duration was wrong",
       "input": {
         "steps": [
@@ -3038,7 +3268,13 @@
         ]
       },
       "expected": {
-        "port": ["load a 0 playing", "next b", "load a 40 playing", "next b"],
+        "port": [
+          "load a 0 playing",
+          "next b",
+          "next -",
+          "load a 40 playing",
+          "next b"
+        ],
         "final": {
           "trackId": "a",
           "nextTrackId": "b"
