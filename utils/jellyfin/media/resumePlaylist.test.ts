@@ -370,10 +370,13 @@ describe("localResumePlaylist", () => {
   });
 
   test("still starts when the segment asked ahead fails", async () => {
-    const api = serve(media());
+    const api = serve(media(3, MP4_HEADER));
     api.mock.onGet(/hls1/).networkError();
 
     expect(await open(api)).toBe(`${LOCAL}/master.m3u8`);
+    expect(api.mock.history.get.at(-1)?.url).toBe(
+      `${VIDEO}/hls1/main/2.ts?runtimeTicks=2`,
+    );
   });
 
   // The server goes on converting a film nobody watches until it notices.
