@@ -910,11 +910,14 @@ describe("at the end of an episode", () => {
     ) => {
       const sheet = store.get(tvOptionModalAtom);
       const choice = sheet?.options.find((option) => option.label === label);
+      // The player's own task cannot come before the choice, as in the app.
+      jest.useFakeTimers();
       await focus(true);
       await act(async () => {
         if (choice) sheet?.onSelect(choice.value);
       });
-      await settle();
+      await act(async () => jest.advanceTimersByTime(0));
+      jest.useRealTimers();
     };
 
     test("opens the option sheet, on Continue watching", async () => {
