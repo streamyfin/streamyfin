@@ -231,6 +231,8 @@ interface LoadState {
   replacedPlaySession: string | null;
   /** The load went out. It waits for the receiver to take the one before: no status is its own until then. */
   sentOut: boolean;
+  /** What the TV played before plays on, until the load goes out. */
+  playsBefore: boolean;
   startIndex: number;
   startSeconds: number;
   /** The receiver has reported on this load: the controls act on it from then on. */
@@ -247,8 +249,8 @@ interface UnheardSleep {
   at: number;
   /** When a status last had the TV asked for its timer, 0 before. */
   askedAt: number;
-  /** The TV's answers since. */
-  answers: number;
+  /** How many questions had gone before its own: their answers come first. */
+  after: number;
   /** It goes no more: sent again already, or the TV may have ended it. */
   settled: boolean;
 }
@@ -371,6 +373,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let tvTimer = NO_TIMER;
   /** The timer last sent, until the TV says the one it runs: with the network cut, the Cast SDK says it went all the same. */
   let unheardSleep: UnheardSleep | null = null;
+  /** The questions of `checkTimer`, whichever timer each was for: the TV answers them in order. */
+  const questions = { asked: 0, answered: 0, at: 0 };
   /** A timer asked while the TV plays no queue of ours: it goes once it plays one. */
   let wantedSleep: {
     request: ReceiverSleepTimerRequest;
@@ -691,7 +695,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       playedMs: 0,
       at: asked.at,
       askedAt: 0,
-      answers: 0,
+      after: 0,
       settled: again,
     };
     if (await command("SetSleepTimer", request, owner)) return;
@@ -714,11 +718,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** Counts the time played since the last count, by the last report: before a new one replaces it. */
   const countPlayed = (unheard: UnheardSleep) => {
     const now = Date.now();
-    if (report && report.rate > 0) unheard.playedMs += now - unheard.at;
+    if (report && (report.rate > 0 || load?.playsBefore)) {
+      unheard.playedMs += now - unheard.at;
+    }
     unheard.at = now;
   };
 
-  /** What played stops for a next track or a load: neither its time nor its place counts the wait. */
+  /** What played stops for a next track or a load: its place waits, and its time, once a load went out. */
   const holdReport = (position: number) => {
     if (unheardSleep) countPlayed(unheardSleep);
     if (report) report = { ...report, position, at: Date.now(), rate: 0 };
@@ -735,9 +741,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const askedAt = Date.now();
     if (askedAt - unheard.askedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
     unheard.askedAt = askedAt;
-    unheard.answers = 0;
+    // Answers this late never come: they hold up no other.
+    if (askedAt - questions.at >= RECEIVER_STATUS_TIMEOUT_MS) {
+      questions.answered = questions.asked;
+    }
+    questions.at = askedAt;
+    unheard.after = questions.asked;
     const { owner } = tvTimer;
-    const ask = () => command("GetCapabilities", {}, owner);
+    const ask = async () => {
+      questions.asked += 1;
+      const went = await command("GetCapabilities", {}, owner);
+      if (!went) questions.asked -= 1;
+      return went;
+    };
     const asked =
       (await ask()) && (unheard.request.mode === "off" || (await ask()));
     // Refused, its session on the way out: the next status asks both again.
@@ -772,11 +788,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
 
   /** An answer to the question of `checkTimer`. */
   const onTimerAnswer = () => {
+    if (questions.answered < questions.asked) questions.answered += 1;
     if (!unheardSleep?.askedAt) return;
-    unheardSleep.answers += 1;
+    const answers = questions.answered - unheardSleep.after;
+    if (answers < 1) return;
     // A timer that still runs follows the answer, and shows again.
     if (unheardSleep.request.mode === "off") unheardSleep = null;
-    else if (unheardSleep.answers > 1) void onTimerLost(unheardSleep);
+    else if (answers > 1) void onTimerLost(unheardSleep);
   };
 
   /** The TV plays our queue: the timer asked meanwhile goes, for the account that asked. */
@@ -1729,6 +1747,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       replacedPlaySession: parseReceiverCustomData(shown?.mediaInfo?.customData)
         .playSessionId,
       sentOut: false,
+      playsBefore: !!load?.playsBefore || (report?.rate ?? 0) > 0,
       startIndex: window.startIndex,
       startSeconds,
       reported: false,
@@ -1775,6 +1794,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           gen !== generation || !active || ownerOf(deps.session()) !== owner,
         () => {
           sent.sentOut = true;
+          if (unheardSleep) countPlayed(unheardSleep);
+          sent.playsBefore = false;
         },
       );
     } catch (error) {

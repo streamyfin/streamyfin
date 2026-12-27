@@ -84,6 +84,8 @@ let loads: {
   startPositionTicks?: number;
 }[];
 let loadAnswer: ReceiverLoadOutcome | Promise<ReceiverLoadOutcome>;
+/** What a load waits for before it goes out. */
+let beforeSending: Promise<void> | null;
 /** How many messages had gone to the TV when each load went out. */
 let sentAtLoad: number[];
 let notStarted: ReceiverLoadOutcome[];
@@ -103,6 +105,7 @@ beforeEach(() => {
   loads = [];
   sentAtLoad = [];
   loadAnswer = { status: "loaded" };
+  beforeSending = null;
   notStarted = [];
   revealed = 0;
   kept = 0;
@@ -126,6 +129,7 @@ const makeOutput = (maxItems?: number) => {
     session: () => castAccount,
     maxItems,
     load: async (_client, _session, request, _timeoutMs, _stale, onSending) => {
+      if (beforeSending) await beforeSending;
       onSending?.();
       sentAtLoad.push(mockCast.sent.length);
       loads.push({
@@ -4631,6 +4635,69 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       await receiverStatus("d", "ps-9", "playing", 0);
       await back(undefined, ["d", "ps-9", "playing", 2]);
       expect(timers().at(-1)).toEqual({ mode: "duration", seconds: 590 });
+    });
+
+    test.each([
+      ["another queue waits", 1],
+      ["two queues tapped in a row wait", 2],
+    ])(
+      "the track before counts until the load goes out: %s",
+      async (_name, taps) => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        wait(8);
+        let send = () => {};
+        beforeSending = new Promise((resolve) => {
+          send = resolve;
+        });
+        for (let tap = 0; tap < taps; tap++) {
+          void session.playEntries("music", [track("d")], { index: 0 });
+          await flush();
+          wait(10);
+        }
+        send();
+        await flush();
+        wait(4);
+        await receiverStatus("d", "ps-9", "playing", 0);
+        await back(undefined, ["d", "ps-9", "playing", 2]);
+        expect(timers().at(-1)).toEqual({
+          mode: "duration",
+          seconds: 590 - 10 * taps,
+        });
+      },
+    );
+
+    describe("another timer set before the TV answered about the first", () => {
+      const answers = async (count: number) => {
+        for (let answer = 0; answer < count; answer++) {
+          announce({ sleepTimer: {} });
+          await flush();
+        }
+      };
+      const replaced = async () => {
+        const session = await musicOnTv({ sleepTimer: {} });
+        await set(session, 600);
+        await receiverStatus("a", "ps-1", "playing", 10);
+        await set(session, 300);
+        wait(1);
+        await receiverStatus("a", "ps-1", "playing", 11);
+        return session;
+      };
+
+      test("the first one's answers do not count for it", async () => {
+        await replaced();
+        await answers(2);
+        expect(timers()).toHaveLength(2);
+        await answers(2);
+        expect(timers().slice(2)).toEqual([{ mode: "duration", seconds: 299 }]);
+      });
+
+      test("answers that never come do not keep it from going again", async () => {
+        await replaced();
+        await answers(2);
+        await back();
+        expect(timers().slice(2)).toEqual([{ mode: "duration", seconds: 297 }]);
+      });
     });
 
     test("the time played over several statuses is counted once", async () => {
