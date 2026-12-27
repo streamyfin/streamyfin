@@ -322,10 +322,13 @@ export const sendJellyfinCastCommand = async (
   options: Record<string, unknown> = {},
   /** True once the caller moved on: nothing is sent. */
   isStale?: () => boolean,
+  /** The message goes out now. */
+  onSending?: () => void,
 ): Promise<boolean> => {
   const target = await getChannel();
   // Opening the channel is a native round trip: the account may have switched.
   if (isStale?.()) return false;
+  onSending?.();
 
   // The receiver takes the Cast device's own id as its DeviceId. Read here, at
   // send time, so every send carries it, the music ones too: a message without
@@ -421,6 +424,7 @@ export const playOnJellyfinReceiver = async (
   session: JellyfinCastSession,
   request: JellyfinCastPlayRequest,
   isStale?: () => boolean,
+  onSending?: () => void,
 ): Promise<boolean> => {
   refuseContainers(request.items);
   const { items, ...rest } = toReceiverRequest(request);
@@ -430,6 +434,7 @@ export const playOnJellyfinReceiver = async (
     session,
     { ...rest, items: items.map(slimItem) },
     isStale,
+    onSending,
   );
 };
 
@@ -912,13 +917,13 @@ export const castToJellyfinReceiver = async (
       if (sentOut) stopLateLoad();
     }, timeoutMs);
 
-    onSending?.();
     // Opening the channel can outlast the load: timed out by then, or followed
     // by a newer cast even once settled, it sends nothing.
     playOnJellyfinReceiver(
       loadSession,
       request,
       () => abandoned || cast !== castCount || movedOn(),
+      onSending,
     )
       .then((sent) => {
         sentOut = sent;
