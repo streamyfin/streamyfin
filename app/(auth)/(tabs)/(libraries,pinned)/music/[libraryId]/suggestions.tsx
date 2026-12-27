@@ -19,6 +19,7 @@ import { MusicShortcutGrid } from "@/components/music/MusicShortcutGrid";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { Colors } from "@/constants/Colors";
 import { useRecentPlaylists } from "@/hooks/useRecentPlaylists";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -347,7 +348,7 @@ export default function SuggestionsScreen() {
           <RefreshControl
             refreshing={false}
             onRefresh={handleRefresh}
-            tintColor='#9334E9'
+            tintColor={Colors.primary}
           />
         }
         renderItem={({ item: section }) => (

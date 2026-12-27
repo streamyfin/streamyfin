@@ -6,12 +6,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Switch,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { Button } from "@/components/Button";
+import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import {
   watchlistItemTypes,
@@ -124,12 +124,7 @@ export default function CreateWatchlistScreen() {
               {t("watchlists.is_public_description")}
             </Text>
           </View>
-          <Switch
-            value={isPublic}
-            onValueChange={setIsPublic}
-            trackColor={{ false: "#374151", true: "#7c3aed" }}
-            thumbColor={isPublic ? "#a78bfa" : "#9ca3af"}
-          />
+          <SettingSwitch value={isPublic} onValueChange={setIsPublic} />
         </View>
 
         {/* Content Type */}
