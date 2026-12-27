@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
-import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookOptions } from "@/hooks/useAudiobookOptions";
 import { type Audiobook, authorLine } from "@/utils/audiobooks/books";
@@ -68,12 +67,8 @@ export const AudiobookCard: React.FC<Props> = ({
       )}
       {started && secondsLeft !== undefined && (
         <View className='flex-row items-center mt-0.5'>
-          <Ionicons
-            name='time-outline'
-            size={11}
-            color={Colors.primaryLightRGB}
-          />
-          <Text numberOfLines={1} className='text-purple-400 text-xs ml-1'>
+          <Ionicons name='time-outline' size={11} color='#a3a3a3' />
+          <Text numberOfLines={1} className='text-neutral-400 text-xs ml-1'>
             {formatTimeLeft(secondsLeft, t)}
           </Text>
         </View>

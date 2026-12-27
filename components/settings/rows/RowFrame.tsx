@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
   // In the row's own margin, of 16.
   rowDot: { left: -11 },
   description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
-  place: { fontSize: 12, marginTop: 2, color: Colors.primaryLightRGB },
+  place: { fontSize: 12, marginTop: 2, color: "#9899A1" },
   notice: {
     flexDirection: "row",
     alignItems: "center",
