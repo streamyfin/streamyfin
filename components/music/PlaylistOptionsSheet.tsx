@@ -20,12 +20,15 @@ interface Props {
   open: boolean;
   setOpen: (open: boolean) => void;
   playlist: BaseItemDto | null;
+  /** The playlist is gone. Without it, the sheet leaves the playlist's page. */
+  onDeleted?: () => void;
 }
 
 export const PlaylistOptionsSheet: React.FC<Props> = ({
   open,
   setOpen,
   playlist,
+  onDeleted,
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const router = useRouter();
@@ -70,13 +73,14 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
           {
             onSuccess: () => {
               setOpen(false);
-              router.back();
+              if (onDeleted) onDeleted();
+              else router.back();
             },
           },
         );
       },
     });
-  }, [playlist, deletePlaylist, setOpen, router, t, confirmDelete]);
+  }, [playlist, deletePlaylist, setOpen, onDeleted, router, t, confirmDelete]);
 
   if (!playlist) return null;
 

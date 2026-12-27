@@ -29,6 +29,7 @@ import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { useRemoveFromPlaylist } from "@/hooks/usePlaylistMutations";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useStampPlaylistPlayed } from "@/hooks/useStampPlaylistPlayed";
 import { downloadTrack, getLocalPath } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
@@ -46,7 +47,8 @@ export default function PlaylistDetailScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { t } = useTranslation();
-  const { playQueue } = useMusicPlayer();
+  const { playQueue, playTrack } = useMusicPlayer();
+  const stampPlayed = useStampPlaylistPlayed();
 
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
@@ -137,15 +139,25 @@ export default function PlaylistDetailScreen() {
   const handlePlayAll = useCallback(() => {
     if (tracks && tracks.length > 0) {
       playQueue(tracks, 0);
+      stampPlayed(playlistId);
     }
-  }, [playQueue, tracks]);
+  }, [playQueue, tracks, stampPlayed, playlistId]);
+
+  const handlePlayTrack = useCallback(
+    (track: BaseItemDto) => {
+      playTrack(track, tracks);
+      stampPlayed(playlistId);
+    },
+    [playTrack, tracks, stampPlayed, playlistId],
+  );
 
   const handleShuffle = useCallback(() => {
     if (tracks && tracks.length > 0) {
       const shuffled = [...tracks].sort(() => Math.random() - 0.5);
       playQueue(shuffled, 0);
+      stampPlayed(playlistId);
     }
-  }, [playQueue, tracks]);
+  }, [playQueue, tracks, stampPlayed, playlistId]);
 
   // Check if all tracks are already downloaded
   const allTracksDownloaded = useMemo(() => {
@@ -290,7 +302,7 @@ export default function PlaylistDetailScreen() {
         <MusicTrackItem
           track={item}
           index={index + 1}
-          queue={tracks}
+          onPlay={handlePlayTrack}
           onOptionsPress={handleTrackOptionsPress}
         />
       )}

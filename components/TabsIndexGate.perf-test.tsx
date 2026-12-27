@@ -30,6 +30,12 @@ jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
 }));
+// The tab of a library reads the state of the navigator around the tabs, and
+// there is none here.
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useNavigationState: () => undefined,
+}));
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
