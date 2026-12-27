@@ -59,6 +59,7 @@ export const useSessions = ({
 export const useControllableSessions = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
+  const { i18n } = useTranslation();
 
   const { data, isLoading } = useQuery({
     queryKey: ["controllableSessions", user?.Id],
@@ -69,9 +70,14 @@ export const useControllableSessions = () => {
       });
       // Same proxy caveat as useSessions above.
       const sessions = Array.isArray(response.data) ? response.data : [];
-      return sessions.filter(
-        (session) => session.DeviceId !== api.deviceInfo.id,
-      );
+      // By name: the server puts the last active one first, and a row must not
+      // move under a finger when the list refreshes.
+      const collator = textCollator(i18n.language);
+      return sessions
+        .filter((session) => session.DeviceId !== api.deviceInfo.id)
+        .sort((a, b) =>
+          collator.compare(a.DeviceName ?? "", b.DeviceName ?? ""),
+        );
     },
     enabled: !!api && !!user?.Id,
     refetchInterval: 5 * 1000,

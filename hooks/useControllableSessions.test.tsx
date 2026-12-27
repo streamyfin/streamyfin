@@ -42,6 +42,19 @@ test("lists a user's sessions without this device", async () => {
   await unmount();
 });
 
+// The server answers with the last active one first, which changes while the list is open.
+test("lists the devices by name, whichever was active last", async () => {
+  const { result, unmount } = await renderSessions([
+    { Id: "tv", DeviceId: "device-2", DeviceName: "Living room" },
+    { Id: "tablet", DeviceId: "device-3", DeviceName: "bedroom" },
+  ]);
+  expect(result.current.sessions?.map((session) => session.Id)).toEqual([
+    "tablet",
+    "tv",
+  ]);
+  await unmount();
+});
+
 test("is empty when the answer is not a list", async () => {
   const { result, unmount } = await renderSessions("<html>Bad gateway</html>");
   expect(result.current.sessions).toEqual([]);
