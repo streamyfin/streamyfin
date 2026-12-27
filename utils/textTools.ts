@@ -9,7 +9,7 @@ export const tc = (text: string | null | undefined, length = 20) => {
 // The tags descriptions come with. Named one by one, so that a word somebody
 // put in angle brackets is left alone.
 const TAGS =
-  "a|b|blockquote|br|center|div|em|font|h[1-6]|hr|i|img|li|ol|p|s|small|span|strong|sub|sup|u|ul";
+  "a|article|b|big|blockquote|br|center|cite|code|dd|del|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|li|mark|ol|p|pre|s|section|small|span|strike|strong|sub|sup|tt|u|ul";
 // Those a tag can have without a value.
 const FLAGS = "compact|hidden|ismap|itemscope|noshade|nowrap|reversed";
 // What follows a tag's name. An attribute that is none of those has a value, so
@@ -25,7 +25,7 @@ const LINE_BREAKS = new RegExp(
 );
 // One or more blocks that begin or end at the same place are one new line.
 const BLOCK = new RegExp(
-  `(?<!\\s)\\s*(?:<(?:/li|/?(?:blockquote|div|h[1-6]|hr|ol|p|ul))${REST}\\s*)+`,
+  `(?<!\\s)\\s*(?:<(?:/li|/?(?:article|blockquote|dd|div|dl|dt|h[1-6]|hr|ol|p|pre|section|ul))${REST}\\s*)+`,
   "gi",
 );
 const LIST_ITEM = new RegExp(`(?<!\\s)\\s*<li${REST}\\s*`, "gi");

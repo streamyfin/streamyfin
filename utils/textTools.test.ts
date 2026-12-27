@@ -62,6 +62,19 @@ describe("plainText", () => {
     expect(performance.now() - start).toBeLessThan(1000);
   });
 
+  it.each([
+    ["<pre>Hello</pre>", "Hello"],
+    ["One<pre class='x'>Two</pre>Three", "One\nTwo\nThree"],
+    ["<section>One</section><article>Two</article>", "One\nTwo"],
+    ["<dl><dt>Role</dt><dd>Jin</dd></dl>", "Role\nJin"],
+    [
+      "<big>A</big> <cite>B</cite> <code>C</code> <del>D</del> <ins>E</ins> <mark>F</mark> <strike>G</strike> <tt>H</tt>",
+      "A B C D E F G H",
+    ],
+  ])("knows the less common tags of %s", (text, expected) => {
+    expect(plainText(text)).toBe(expected);
+  });
+
   it("keeps what a rule separates apart and drops a picture", () => {
     expect(plainText('One<hr>Two <img src="a.jpg" />')).toBe("One\nTwo");
   });
