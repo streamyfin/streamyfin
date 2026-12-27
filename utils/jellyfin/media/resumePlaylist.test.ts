@@ -378,6 +378,21 @@ describe("localResumePlaylist", () => {
       expect(api.mock.history.delete).toEqual([]);
     });
 
+    test.each([
+      { segments: "TS", head: "" },
+      { segments: "MP4", head: MP4_HEADER },
+    ])(
+      "writes no $segments playlist when it was left before",
+      async ({ head }) => {
+        const { leaving, opening } = prepare(head);
+        leaving.abort();
+
+        expect(await opening).toBeNull();
+        expect(fakeFiles.content(`${LOCAL}/main.m3u8`)).toBeUndefined();
+        expect(fakeFiles.content(`${LOCAL}/master.m3u8`)).toBeUndefined();
+      },
+    );
+
     test("leaves the conversion of a film that opened alone", async () => {
       const { api, leaving, opening, answer } = prepare();
       await settle();

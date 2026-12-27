@@ -129,6 +129,8 @@ export const localResumePlaylist = async (
     const segment =
       media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
     if (!segment) return null;
+    // Left while the playlists were read: no file is written, no segment asked for.
+    if (signal?.aborted) return null;
 
     const folder = new Directory(
       Paths.cache,
@@ -154,7 +156,6 @@ export const localResumePlaylist = async (
     // unless one already wrote it. TS segments have none: asking for one ahead
     // of the player would only make the server start over.
     if (media.some((line) => line.startsWith("#EXT-X-MAP"))) {
-      if (signal?.aborted) return null;
       const stop = () => stopConversion(api, sessionId);
       signal?.addEventListener("abort", stop);
       await api.axiosInstance
