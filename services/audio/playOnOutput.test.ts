@@ -39,6 +39,7 @@ const setUp = () => {
   const onRevealed = jest.fn();
   const output = createPlayOnOutput({
     controller: {
+      followTarget: () => {},
       press: (action) => {
         actions.push(action);
         return pressed.wait ?? Promise.resolve();

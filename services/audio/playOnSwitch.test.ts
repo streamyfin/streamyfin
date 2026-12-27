@@ -16,6 +16,7 @@ import {
   type CastDoubleState,
   castDoubleTarget,
   createCastDoubleState,
+  emitCastEvent,
   nextCastDoubleState,
   playOnDoubleTarget,
   sayTargetChanges,
@@ -198,6 +199,34 @@ describe("a queue that plays goes on", () => {
     });
   });
 
+  // Native connects on its own thread while JS hears that it is connecting: the controller read that a moment before,
+  // the switch reads "connected" a moment after, and the phone's engine can stop before the next event is there.
+  test.each([
+    ["from the phone", undefined],
+    ["from another device", OFFICE],
+  ])("%s to a device connected before that is heard", async (_name, from) => {
+    if (from) await say(...targetChanges(from));
+    await playAlbum();
+    if (!from) playedOnPhone(30);
+    asked = [];
+    const hear = (state: RemoteTargetState) => {
+      mockCast.remoteTarget = state;
+      emitCastEvent(mockCast, "onRemoteTargetChanged", state);
+    };
+    if (from) hear({ ...from, state: "ending" });
+    hear({ ...KITCHEN, state: "connecting" });
+    mockCast.remoteTarget = KITCHEN;
+    await pass();
+    hear(KITCHEN);
+    await pass(3_000);
+    expect(asked).toEqual(["kitchen plays one"]);
+    expect(session.getSnapshot()).toMatchObject({
+      output: "playon",
+      live: true,
+      playWhenReady: true,
+    });
+  });
+
   test("from one device to another", async () => {
     await say(...targetChanges(KITCHEN));
     await playAlbum();
@@ -240,6 +269,61 @@ describe("a queue that plays goes on", () => {
       await pass(3_000);
       expect(asked).toEqual(["kitchen plays one"]);
       expect(devices.kitchen.positionSec).toBe(31);
+    },
+  );
+
+  // The sheet's "Stop playback" and "This phone" stop the device, "Disconnect" leaves it playing, and one out of reach
+  // is let go of by the controller. Native has ended the session as JS hears the first of it.
+  test.each<[string, () => Promise<unknown>, string[]]>([
+    [
+      "stopped in the sheet",
+      async () => {
+        void controller.handle({
+          deviceId: "playon:kitchen",
+          action: { type: "stop" },
+        });
+        await say({ ...KITCHEN, state: "ending" }, NO_REMOTE_TARGET);
+      },
+      ["kitchen Stop"],
+    ],
+    [
+      "disconnected",
+      () => say({ ...KITCHEN, state: "ending" }, NO_REMOTE_TARGET),
+      [],
+    ],
+    [
+      "lost",
+      async () => {
+        delete devices.kitchen;
+        await pass(20_000);
+        await say(NO_REMOTE_TARGET);
+      },
+      [],
+    ],
+  ])(
+    "nowhere from a device %s: it waits on the phone where it was",
+    async (_how, end, more) => {
+      await say(...targetChanges(KITCHEN));
+      await playAlbum(1);
+      devices.kitchen.positionSec = 42;
+      await pass(1_000);
+      asked = [];
+      const started = phone.argsOf("start").length;
+      await end();
+      await pass(5_000);
+      expect(asked).toEqual(more);
+      expect(phone.argsOf("start")).toHaveLength(started);
+      expect(session.getSnapshot()).toMatchObject({
+        output: "phone",
+        index: 1,
+        live: false,
+        playWhenReady: false,
+      });
+      expect(session.getPosition()).toBe(42);
+      // Play goes on from there.
+      void session.play();
+      await pass();
+      expect(phone.argsOf("start").at(-1)).toMatchObject({ startSeconds: 42 });
     },
   );
 

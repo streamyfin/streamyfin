@@ -32,6 +32,7 @@ import { type ReceiverRepeat, receiverPlan } from "./receiverPlan";
 export interface PlayOnOutputDeps {
   controller: Pick<
     PlayOnController,
+    | "followTarget"
     | "load"
     | "playLast"
     | "press"
@@ -353,6 +354,10 @@ export const createPlayOnOutput = ({
 
     async start(request: OutputStart) {
       const { current, startSeconds, play } = request;
+      // Native connects while JS still hears that it is connecting, and the switch that starts this saw it: the
+      // controller takes the target as it is now. Another one by now is no loss of the queue that starts.
+      unfollow();
+      controller.followTarget();
       const target = controller.target();
       if (!target) {
         detach();
@@ -367,8 +372,8 @@ export const createPlayOnOutput = ({
       if (device !== target) {
         detach();
         device = target;
-        unfollow = controller.subscribe(follow);
       }
+      unfollow = controller.subscribe(follow);
       upcoming = request.upcoming;
       previous = request.previous ?? [];
       const plan = receiverPlan(
