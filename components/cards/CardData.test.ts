@@ -2,7 +2,15 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { PixelRatio } from "react-native";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { buildItemCards, cardSubtitle } from "./CardData";
+import {
+  buildItemCards,
+  CARD_LAYOUTS,
+  type CardData,
+  cardRowHeight,
+  cardSubtitle,
+  rowCardOffsets,
+  rowCardWidth,
+} from "./CardData";
 
 stubReactNative();
 
@@ -297,5 +305,58 @@ describe("cardSubtitle for an episode missing a number", () => {
 
     expect(cardSubtitle(item)).toBe(`${start}Example Show`);
     expect(cardSubtitle(item, "The Episode")).toBe(`${start}The Episode`);
+  });
+});
+
+// Square covers kept a poster's width, so they came out a third lower than the
+// posters around them, over an empty band the height of the difference.
+describe("a square cover in a poster row", () => {
+  const album = {
+    Id: "album-1",
+    Type: "MusicAlbum",
+    Name: "Example Album",
+    ImageTags: { Primary: "cover-tag" },
+  } satisfies BaseItemDto;
+  const audiobook = { ...album, Id: "book-1", Type: "AudioBook" } as const;
+  const cardsOf = (items: BaseItemDto[]) =>
+    buildItemCards(items, { api, kind: "portrait" });
+  const heightOf = (card: CardData) =>
+    rowCardWidth("portrait", card.aspectRatio) /
+    (card.aspectRatio ?? CARD_LAYOUTS.portrait.aspectRatio);
+
+  test("is as tall as a poster, and fills the height the row reserves", () => {
+    const [poster, ...squares] = cardsOf([movie, album, audiobook]);
+    const { verticalPadding } = CARD_LAYOUTS.portrait;
+
+    for (const square of squares) {
+      expect(heightOf(square)).toBeCloseTo(heightOf(poster));
+      expect(heightOf(square) + verticalPadding * 2).toBeCloseTo(
+        cardRowHeight("portrait"),
+      );
+    }
+  });
+
+  test("asks for artwork of the width it is drawn at", () => {
+    onScreenDensity(3);
+
+    // 177 points is 531 pixels, where a poster's 118 asks for 400.
+    expect(sizeOf(imageUrlOf(album, { kind: "portrait" }))).toEqual({
+      fillWidth: "600",
+      fillHeight: null,
+    });
+  });
+
+  test("keeps to its column's width in a grid", () => {
+    onScreenDensity(3);
+
+    expect(
+      sizeOf(imageUrlOf(album, { kind: "portrait", cardWidth: 118 })),
+    ).toEqual({ fillWidth: "400", fillHeight: null });
+  });
+
+  test("moves the cards after it by its own width", () => {
+    expect(
+      rowCardOffsets("portrait", cardsOf([movie, album, audiobook, movie])),
+    ).toEqual([0, 128, 315, 502]);
   });
 });

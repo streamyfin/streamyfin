@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getItemProgressPercentage } from "@/components/common/ProgressBar";
 import { MAX_CARD_IMAGE_WIDTH_PX } from "@/constants/Images";
+import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
@@ -118,6 +119,29 @@ export const cardRowHeight = (kind: CardKind) => {
 };
 
 /**
+ * Width a card gets in a row. A row has one height, so artwork of another
+ * shape than the kind's keeps that height and takes the width it needs. A grid
+ * does the opposite: its columns fix the width.
+ */
+export const rowCardWidth = (kind: CardKind, artworkRatio?: number) => {
+  const { cardWidth, aspectRatio } = CARD_LAYOUTS[kind];
+  return artworkRatio === undefined
+    ? cardWidth
+    : Math.round((cardWidth / aspectRatio) * artworkRatio);
+};
+
+/** Where each card starts in a row, measured from the first one. */
+export const rowCardOffsets = (kind: CardKind, cards: CardData[]) => {
+  const { spacing } = CARD_LAYOUTS[kind];
+  let next = 0;
+  return cards.map((card) => {
+    const offset = next;
+    next += rowCardWidth(kind, card.aspectRatio) + spacing;
+    return offset;
+  });
+};
+
+/**
  * The width, in physical pixels, to request artwork for: the card's own, held
  * to the widest card artwork the app asks for. Converted once per build, not
  * once per card: a library grid rebuilds every card on every page it loads.
@@ -203,7 +227,8 @@ type BuildOptions = {
   kind: CardKind;
   /**
    * Width the cards are drawn at, in layout points, which sizes the artwork
-   * request. Defaults to the kind's own width; a grid passes its column width.
+   * request. Defaults to the width each card gets in a row; a grid passes its
+   * column width.
    */
   cardWidth?: number;
   /** Prefer the episode's own still over the series thumbnail. */
@@ -233,6 +258,9 @@ export function buildItemCards(
 
   const layout = CARD_LAYOUTS[kind];
   const imageWidth = cardImageWidth(cardWidth ?? layout.cardWidth);
+  const squareImageWidth = cardImageWidth(
+    cardWidth ?? rowCardWidth(kind, SQUARE_ARTWORK_RATIO),
+  );
   const imageHeight = imageWidth / layout.aspectRatio;
 
   return items.flatMap((item) => {
@@ -244,11 +272,14 @@ export function buildItemCards(
       ? parentFirstText.subtitle
       : cardSubtitle(item);
 
+    // Only portrait rows and grids mix in items without a poster.
+    const isSquare = kind === "portrait" && !hasPortraitArtwork(item);
+
     const unplayed = item.UserData?.UnplayedItemCount ?? 0;
     const imageUrl =
       kind === "portrait"
         ? getItemImageUrl(api, item, "poster", {
-            width: imageWidth,
+            width: isSquare ? squareImageWidth : imageWidth,
             pixels: true,
           })
         : getItemImageUrl(api, item, "wide", {
@@ -264,9 +295,7 @@ export function buildItemCards(
     const unplayedCount =
       isAggregate(item) && !item.UserData?.Played ? unplayed : 0;
     const dimmed = selectedId != null && item.Id !== selectedId;
-    // Only portrait rows and grids mix in items without a poster.
-    const aspectRatio =
-      kind === "portrait" && !hasPortraitArtwork(item) ? 1 : undefined;
+    const aspectRatio = isSquare ? SQUARE_ARTWORK_RATIO : undefined;
 
     return [
       {
