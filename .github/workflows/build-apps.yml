@@ -272,24 +272,25 @@ jobs:
               distribution: temurin
               java-version: "17"
 
-      - parallel:
-          - name: 💾 Cache Bun dependencies
-            uses: ./.github/actions/cache-on-develop
-            with:
-              path: ~/.bun/install/cache
-              key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
-              restore-keys: |
-                ${{ runner.os }}-${{ runner.arch }}-bun-
+      # One after the other, unlike the setup above: a shared action fetches the
+      # action it uses when it runs, and two at once broke each other's download.
+      - name: 💾 Cache Bun dependencies
+        uses: ./.github/actions/cache-on-develop
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
 
-          - name: 💾 Cache Gradle global
-            uses: ./.github/actions/cache-on-develop
-            with:
-              path: |
-                ~/.gradle/caches/modules-2
-                ~/.gradle/wrapper
-              key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-              restore-keys: |
-                ${{ runner.os }}-${{ runner.arch }}-gradle-
+      - name: 💾 Cache Gradle global
+        uses: ./.github/actions/cache-on-develop
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-gradle-
 
       - name: 📦 Install dependencies
         run: |
@@ -320,7 +321,6 @@ jobs:
         run: bun run build:android:local
 
       - name: 📊 ccache stats
-        if: always()
         run: ccache --show-stats
 
       - name: 📅 Set date tag
@@ -463,24 +463,25 @@ jobs:
               distribution: temurin
               java-version: "17"
 
-      - parallel:
-          - name: 💾 Cache Bun dependencies
-            uses: ./.github/actions/cache-on-develop
-            with:
-              path: ~/.bun/install/cache
-              key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
-              restore-keys: |
-                ${{ runner.os }}-${{ runner.arch }}-bun-
+      # One after the other, unlike the setup above: a shared action fetches the
+      # action it uses when it runs, and two at once broke each other's download.
+      - name: 💾 Cache Bun dependencies
+        uses: ./.github/actions/cache-on-develop
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-bun-
 
-          - name: 💾 Cache Gradle global
-            uses: ./.github/actions/cache-on-develop
-            with:
-              path: |
-                ~/.gradle/caches/modules-2
-                ~/.gradle/wrapper
-              key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-              restore-keys: |
-                ${{ runner.os }}-${{ runner.arch }}-gradle-
+      - name: 💾 Cache Gradle global
+        uses: ./.github/actions/cache-on-develop
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-gradle-
 
       - name: 📦 Install dependencies
         run: |
@@ -510,7 +511,6 @@ jobs:
         run: bun run build:android:local
 
       - name: 📊 ccache stats
-        if: always()
         run: ccache --show-stats
 
       - name: 📅 Set date tag

@@ -846,6 +846,22 @@ test("build-apps.yml saves its caches on develop only", () => {
   expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
 });
 
+// A local action fetches the actions it uses when it runs. Two in one parallel
+// group fetched actions/cache at once and broke each other's copy.
+test("no parallel group runs a local action", () => {
+  const groups = workflowFiles.flatMap((file) =>
+    [
+      ...withoutComments(readWorkflow(file)).matchAll(
+        /^( *)- parallel:\n((?:\1 {4}.*\n|\n)+)/gm,
+      ),
+    ].map(([, , steps]) => ({ file, steps })),
+  );
+  expect(groups).not.toEqual([]);
+  expect(
+    groups.filter(({ steps }) => steps.includes("uses: ./")).map((g) => g.file),
+  ).toEqual([]);
+});
+
 describe("notification.yml", () => {
   const patterns = listUnder(triggersOf("notification.yml"), "workflows");
   const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));

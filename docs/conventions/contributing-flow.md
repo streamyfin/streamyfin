@@ -78,7 +78,8 @@ it sent.
 - Wait for CI. Every job, not just the fast ones.
 - Two slow checks run only on a label. Add `perf` when the change touches a hot path, for the
   Reassure comparison, and `e2e` when it touches Cast code, the login through the server's web
-  page or the bench, for the Maestro flows on the Android emulator.
+  page or the bench, for the Maestro flows on the Android emulator. `e2e` works on a PR into
+  `develop`; for one stacked on another branch, start the workflow by hand on your branch.
 - A red job is a claim to investigate, not a reason to push again. Reproduce it locally
   on your branch head and on the merge result. If it fails on `develop` too, it is not
   yours, and saying so in the PR saves the next person the same detour.

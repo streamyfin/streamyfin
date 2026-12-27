@@ -28,7 +28,7 @@ server log, the session the server records, the receiver on the TV.
   Expo dev client waiting for Metro. Then run `bun run e2e:smoke`, or
   `python3 e2e/bench/maestro.py --flow <flow> --device <id>`. Without `--device`, a flow runs on
   the one emulator or simulator running and never on a phone: the smoke flow clears the app's
-  data. In CI every night on `develop`, on pull requests labeled `e2e`, and on demand
+  data. In CI every night on `develop`, on pull requests into `develop` labeled `e2e`, and on demand
   (`.github/workflows/e2e-tier1-android.yml`): the smoke
   flow, then the output sheet on the fake receivers, signed in to a throwaway server
   (`e2e/suites/cast/README.md`), then the login through the server's web page
