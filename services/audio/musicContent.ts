@@ -331,7 +331,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     } else if (sleepCountedAt !== null) {
       sleepElapsedMs += now - sleepCountedAt;
     }
-    sleepCountedAt = mode === "duration" && isPlayingOf(snapshot) ? now : null;
+    // Loading and buffering are not heard: the engine does not count them.
+    const isHeard = snapshot.state === "playing";
+    sleepCountedAt = mode === "duration" && isHeard ? now : null;
   };
 
   const elapsedSleepMs = () => {

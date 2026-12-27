@@ -588,6 +588,38 @@ describe("SessionMusicPlayerProvider", () => {
     }
   });
 
+  it.each(["loading", "buffering"] as const)(
+    "the sleep countdown stands still while the music is %s, as the engine's timer does",
+    async (state) => {
+      jest.useFakeTimers();
+      try {
+        const { result } = await render();
+        await act(async () => result.current.playQueue(items("a", "b"), 0));
+        await flush();
+        await emit(playing("k0"));
+        await act(async () =>
+          result.current.setSleepTimer({
+            mode: "duration",
+            remainingMs: 600_000,
+            totalMs: 600_000,
+          }),
+        );
+        await flush();
+        await act(async () => jest.advanceTimersByTime(5_000));
+        await emit({ ...playing("k0", 5), state });
+        await act(async () => jest.advanceTimersByTime(20_000));
+        await emit(playing("k0", 5));
+        await act(async () => jest.advanceTimersByTime(2_000));
+
+        expect(result.current.sleepTimer).toMatchObject({
+          remainingMs: 593_000,
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   // In the background the app's timers stop while the music plays on.
   it("the sleep countdown follows the clock, not the ticks the app missed", async () => {
     jest.useFakeTimers();
