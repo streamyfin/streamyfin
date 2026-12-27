@@ -809,6 +809,7 @@ export async function buildNativePlayerConfig(params: {
           settings.subtitleMarginY === undefined
             ? undefined
             : getEffectiveSubtitleMarginY(settings.subtitleMarginY),
+        mediaSource,
       }),
       renderScaleMultiplier:
         Platform.OS === "android"

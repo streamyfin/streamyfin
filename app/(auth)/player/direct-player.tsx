@@ -2121,6 +2121,7 @@ export default function DirectPlayerPage() {
       buildSubtitleStyle(settings, {
         scale: effectiveScale,
         marginY: effectiveMarginY,
+        mediaSource: stream?.mediaSource,
       }),
     ).catch((error: unknown) => {
       console.error("Failed to apply subtitle settings:", error);

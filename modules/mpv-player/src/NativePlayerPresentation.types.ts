@@ -211,7 +211,7 @@ export type NativePlayerSubtitleStyle = {
   font?: string;
   background?: string;
   backgroundPadding?: number;
-  assOverride?: "no" | "force";
+  assOverride?: "no" | "force" | "strip";
 };
 
 /**

@@ -377,9 +377,14 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   detectBitrate: async () => 12_000_000,
 }));
+const mockSetSubtitleAssOverride = jest.fn();
 jest.mock("@/utils/subtitles/subtitleStyle", () => ({
-  applySubtitleStyle: async () => {},
-  buildSubtitleStyle: () => ({}),
+  applySubtitleStyle: async (
+    _player: unknown,
+    style: { assOverride: string },
+  ) => mockSetSubtitleAssOverride(style.assOverride),
+  buildSubtitleStyle: jest.requireActual("@/utils/subtitles/subtitleStyle")
+    .buildSubtitleStyle,
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
 jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
@@ -2749,6 +2754,28 @@ describe("direct player subtitles", () => {
       >[0]);
     });
   };
+
+  // A transcoded download of an MP4 has its subtitles as files next to it.
+  test("shows an MP4's own subtitles without the size each line carries", async () => {
+    await openWithTracks();
+    await waitFor(() =>
+      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("no"),
+    );
+    await screen.unmount();
+
+    const { mediaSource } = mockDownloads["item-1"] as {
+      mediaSource: { MediaStreams: Record<string, unknown>[] };
+    };
+    mediaSource.MediaStreams = mediaSource.MediaStreams.map((stream) =>
+      stream.Type === "Subtitle"
+        ? { ...stream, Codec: "mov_text", DeliveryMethod: "External" }
+        : stream,
+    );
+    await openWithTracks();
+    await waitFor(() =>
+      expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith("strip"),
+    );
+  });
 
   // French is the second embedded subtitle of the file, so MPV's track 2.
   test("starts a download on the subtitle it was downloaded with", async () => {

@@ -3,6 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
+import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import type {
   NativePlayerSubtitleStyle,
   SubtitleStyleConfig,
@@ -26,8 +27,26 @@ export interface SubtitleStyleTarget {
   setSubtitleAlignX?: (align: "left" | "center" | "right") => Promise<void>;
   setSubtitleAlignY?: (align: "top" | "center" | "bottom") => Promise<void>;
   setSubtitleStyle?: (style: SubtitleStyleConfig) => Promise<void>;
-  setSubtitleAssOverride?: (mode: "no" | "force") => Promise<void>;
+  setSubtitleAssOverride?: (mode: "no" | "force" | "strip") => Promise<void>;
 }
+
+/**
+ * Whether the text files next to the stream are the MP4's own tracks. The server
+ * hands MOV_TEXT over as SubRip in which every line names the track's font size
+ * and corner. The size is in lines of the video, SubRip's in 288ths of the
+ * picture, so the text comes out several times too big: mpv has to leave both
+ * out, and with them the italics. Not where a file has styles worth keeping.
+ */
+const hasMovTextFiles = (mediaSource?: MediaSourceInfo | null): boolean => {
+  const codecs = mediaSource?.MediaStreams?.filter(
+    ({ Type, DeliveryMethod }) =>
+      Type === "Subtitle" && DeliveryMethod === "External",
+  ).map(({ Codec }) => Codec?.toLowerCase());
+  return (
+    !!codecs?.includes("mov_text") &&
+    !codecs.some((codec) => codec === "ass" || codec === "ssa")
+  );
+};
 
 export const buildSubtitleStyle = (
   settings: Settings,
@@ -35,6 +54,8 @@ export const buildSubtitleStyle = (
     scale?: number;
     scaleLocked?: boolean;
     marginY?: number;
+    /** What plays: its subtitles can need their own styles left out. */
+    mediaSource?: MediaSourceInfo | null;
   } = {},
 ): NativePlayerSubtitleStyle => {
   const rawOpacity = Number(settings.subtitleBackgroundOpacity ?? 60);
@@ -57,7 +78,11 @@ export const buildSubtitleStyle = (
     font: settings.subtitleFont,
     background: settings.subtitleBackground ? `#${alpha}000000` : "",
     backgroundPadding: settings.subtitleBackgroundPadding ?? 8,
-    assOverride: hasCustomSubtitleStyle(settings) ? "force" : "no",
+    assOverride: hasMovTextFiles(options.mediaSource)
+      ? "strip"
+      : hasCustomSubtitleStyle(settings)
+        ? "force"
+        : "no",
   };
 };
 
