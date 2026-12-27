@@ -221,8 +221,6 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
     [removeSavedServer, setPreviousServers],
   );
 
-  // One server after the other: each removal writes back the list it read
-  // before the keychain answered, so two at once would bring a server back.
   const handleClearServers = async () => {
     for (const { address } of getPreviousServers()) {
       // One the keychain holds on to stays listed, and the others still go.
