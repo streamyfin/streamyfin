@@ -335,6 +335,23 @@ describe("readRunContext", () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("503"));
   });
 
+  it("keeps a pull request's own builds when develop's commits cannot be read", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock
+      .mockResolvedValueOnce(Response.json([{ sha: "sha-mine" }]))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    expect(
+      await readRunContext({
+        ...env,
+        GITHUB_EVENT_NAME: "pull_request",
+        PR_NUMBER: "12",
+        PR_HEAD_REF: "feat/thing",
+        PR_HEAD_REPO_ID: String(REPO),
+      }),
+    ).toEqual(onPullRequest("feat/thing", ["sha-mine"]));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("503"));
+  });
+
   it("reads every page of a manual run's commits since develop", async () => {
     const first = Array.from({ length: 100 }, (_, i) => `sha-${i}`);
     answerWith(first, ["sha-last"]);
