@@ -35,11 +35,13 @@ import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
+import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
+import { resolvePlay } from "@/utils/cast/playTarget";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
   hasNoSource,
@@ -113,12 +115,18 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   // On Jellyfin 12 each version keeps its own resume point and played state.
   // A downloaded item keeps the page as it was: Play can open the download,
-  // whose position is the item's, not the selected version's.
-  const isDownloaded = !!item?.Id && !!getDownloadedItemById(item.Id);
+  // whose position is the item's, not the selected version's. A TV plays the
+  // selected version from the server.
+  const target = useRemoteTarget();
+  const playsHere =
+    resolvePlay({ target, offline: isOffline, longPress: false }).where ===
+    "here";
+  const opensDownload =
+    playsHere && !!item?.Id && !!getDownloadedItemById(item.Id);
   const { versionItem, isPending: isVersionPending } = useVersionItemState(
     item,
     itemWithSources?.MediaSources,
-    isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
+    opensDownload ? undefined : selectedOptions?.mediaSource?.Id,
   );
   const { handoffItem: playButtonItem, loadCompleteItem } =
     useCompleteItemHandoff(item, itemWithSources, versionItem, isOffline);

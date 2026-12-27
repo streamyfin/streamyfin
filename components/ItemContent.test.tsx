@@ -1,6 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { render } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
+import { NO_REMOTE_TARGET } from "@/modules/mpv-player/src/cast/Cast.types";
+import {
+  type CastDoubleState,
+  createCastDoubleState,
+  playOnDoubleTarget,
+} from "@/test-utils/cast";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -51,10 +57,16 @@ jest.mock("@/components/PlatformDropdown", () => {
       ),
   };
 });
-jest.mock(
-  "@/providers/DownloadProvider",
-  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
-);
+let mockDownloaded = false;
+jest.mock("@/providers/DownloadProvider", () => {
+  const { downloadModule } = jest.requireActual("@/test-utils/appProviders");
+  return {
+    useDownload: () => ({
+      ...downloadModule.useDownload(),
+      getDownloadedItemById: () => (mockDownloaded ? {} : undefined),
+    }),
+  };
+});
 jest.mock(
   "@/providers/GlobalModalProvider",
   () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
@@ -144,10 +156,22 @@ jest.mock("@/hooks/useItemQuery", () => ({
 }));
 let mockVersionItem: BaseItemDto | null = null;
 jest.mock("@/hooks/useVersionItem", () => ({
-  useVersionItemState: (item: BaseItemDto) => ({
-    versionItem: mockVersionItem ?? item,
+  // No version asked for is the item itself.
+  useVersionItemState: (
+    item: BaseItemDto,
+    _sources: unknown,
+    sourceId: string | undefined,
+  ) => ({
+    versionItem: (sourceId && mockVersionItem) || item,
     isPending: false,
   }),
+}));
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: jest
+    .requireActual("@/test-utils/cast")
+    .castDoubleModule(() => mockCast),
 }));
 
 const movie: BaseItemDto = {
@@ -181,6 +205,8 @@ beforeEach(() => {
   mockPlayButtonProps = null;
   mockVersionItem = null;
   mockFullItem = movieWithSources;
+  mockDownloaded = false;
+  mockCast = createCastDoubleState();
 });
 
 test("hands the player the full item once the page's full query has loaded", async () => {
@@ -222,6 +248,24 @@ test("carries the selected version's resume point and runtime onto the full item
   expect(loaded.item).toMatchObject(expected);
   expect(await loaded.loadCompleteItem?.()).toMatchObject(expected);
 });
+
+// Play here can open the download, whose position is the item's; a TV plays the version chosen, from the server.
+test.each([
+  ["here", NO_REMOTE_TARGET, 5],
+  ["on a TV", playOnDoubleTarget(), 77],
+])(
+  "a downloaded item played %s starts where that copy was left",
+  async (_where, target, positionTicks) => {
+    mockDownloaded = true;
+    mockCast.remoteTarget = target;
+    mockVersionItem = {
+      Id: "movie-1-cut",
+      UserData: { PlaybackPositionTicks: 77, Key: "y" },
+    };
+    const { item } = await renderPage(movieWithSources);
+    expect(item.UserData?.PlaybackPositionTicks).toBe(positionTicks);
+  },
+);
 
 // After a playback both page queries load again, and the full one is the slower: the resume point must not wait for it.
 test("takes the resume point from the page's item, not from a full item loaded before the last playback", async () => {

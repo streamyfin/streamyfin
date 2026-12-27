@@ -58,6 +58,7 @@ const ALBUM = ["one", "two", "three"].map(track);
 let devices: Record<string, { itemId: string | null; positionSec: number }>;
 /** What they repeat. */
 let repeat: "RepeatNone" | "RepeatAll";
+let paused: boolean;
 let asked: string[];
 let phone: FakeAudioOutput;
 let cast: FakeAudioOutput;
@@ -79,6 +80,7 @@ const listed = (): SessionInfoDto[] =>
             PositionTicks: positionSec * TICKS,
             CanSeek: true,
             RepeatMode: repeat,
+            IsPaused: paused,
           },
         }
       : // The server forgets the whole state with the item.
@@ -113,6 +115,7 @@ beforeEach(() => {
     office: { itemId: null, positionSec: 0 },
   };
   repeat = "RepeatNone";
+  paused = false;
   asked = [];
   controller = createPlayOnController({
     createServer: () => ({
@@ -366,6 +369,23 @@ describe("a device that goes through the queue by itself", () => {
       live: true,
       state: "playing",
     });
+  });
+
+  test("is shown where it is paused after its end", async () => {
+    await playAlbum(2);
+    await finishTrack();
+    await pass(20_000);
+    paused = true;
+    devices.kitchen = { itemId: "one", positionSec: 40 };
+    await pass(7_000);
+    expect(asked).toEqual(["kitchen plays three"]);
+    expect(session.getSnapshot()).toMatchObject({
+      index: 0,
+      live: true,
+      state: "paused",
+      playWhenReady: false,
+    });
+    expect(session.getPosition()).toBe(40);
   });
 
   test("is let go of when it plays something else after the end", async () => {

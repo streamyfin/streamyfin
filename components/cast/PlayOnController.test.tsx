@@ -9,6 +9,7 @@ import {
   type PlayOnAction,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
+import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { playOn } from "@/services/playOn";
 import {
   type CastDoubleState,
@@ -77,6 +78,8 @@ let api = makeApi();
 let sessions: SessionInfoDto[] = [];
 /** The commands the server refuses. */
 let refused: RegExp | null = null;
+/** When the server answers them. */
+let answered: Promise<void> | null = null;
 
 const sessionOf = (
   device: string,
@@ -170,9 +173,11 @@ beforeEach(() => {
   });
   api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
   refused = null;
-  api.mock
-    .onPost(/.*/)
-    .reply(({ url }) => [refused?.test(url ?? "") ? 403 : 204]);
+  answered = null;
+  api.mock.onPost(/.*/).reply(async ({ url }) => {
+    await answered;
+    return [refused?.test(url ?? "") ? 403 : 204];
+  });
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-1", ServerId: "server-1", Name: "Alex" });
   store.set(remotePlayAtom, null);
@@ -242,9 +247,36 @@ test("without a remote it is said in an alert, once for a run of presses", async
   ]);
 });
 
+// The sheet lets go of the device with its Stop.
+test("a stop the server refuses is said though the device was let go of", async () => {
+  await filmOnTablet();
+  refused = /Stop/;
+  let answer = () => {};
+  answered = new Promise((resolve) => {
+    answer = resolve;
+  });
+  await press(TABLET, { type: "stop" });
+  await say({ ...TABLET_TARGET, state: "ending" }, NO_REMOTE_TARGET);
+  await act(async () => answer());
+  await pass();
+  expect(jest.mocked(Alert.alert).mock.calls).toEqual([
+    ["player.play_on_not_reached"],
+  ]);
+});
+
 describe("a switch to another TV", () => {
   test("takes this phone's film along, and stops the device left once the next plays it", async () => {
     await filmOnTablet();
+    let loaded = () => {};
+    jest
+      .mocked(CastNative!.loadOnReceiver)
+      .mockImplementationOnce(async (server, request, sessionId) => {
+        mockCast.loadCalls.push({ server, request, sessionId });
+        await new Promise<void>((resolve) => {
+          loaded = resolve;
+        });
+        return { outcome: "loaded" };
+      });
     await toLaptop();
     await pass();
     expect(mockCast.loadCalls).toHaveLength(1);
@@ -256,11 +288,41 @@ describe("a switch to another TV", () => {
       mockCast.loadCalls[0].request.startPositionTicks,
     ).toBeGreaterThanOrEqual(60 * TICKS);
 
-    await nextPlays({ phase: "loading", itemId: "film" });
-    expect(commands()).toEqual([]);
+    // It can play the film already, from elsewhere: that is not this one taken over.
     await nextPlays({ itemId: "film" });
     await pass();
+    expect(commands()).toEqual([]);
+    loaded();
+    await pass();
     expect(commands()).toEqual(["/Sessions/session-tablet/Playing/Stop"]);
+  });
+
+  test("leaves the film on the device left when it cannot be read for the next", async () => {
+    await filmOnTablet();
+    api.mock.onGet(/\/Items\/film/).reply(500);
+    await toLaptop();
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(commands()).toEqual([]);
+  });
+
+  // The film was on its way to a TV the user let go of: it is not for one chosen later.
+  test("a switch let go of while the film is read sends nothing to a later TV", async () => {
+    await filmOnTablet();
+    let answer = () => {};
+    api.mock.onGet(/\/Items\/film/).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([200, { Id: "film", Type: "Movie" }]);
+        }),
+    );
+    await toLaptop();
+    await say({ ...LAPTOP_TARGET, state: "ending" }, NO_REMOTE_TARGET);
+    await say(...targetChanges(playOnDoubleTarget("playon:projector")));
+    await act(async () => answer());
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
   });
 
   test("takes it to a Cast receiver too", async () => {
@@ -321,6 +383,19 @@ describe("a switch to another TV", () => {
     await say({ ...TABLET_TARGET, state: "ending" }, NO_REMOTE_TARGET);
     await say(...targetChanges(LAPTOP_TARGET));
     await nextPlays({ itemId: "film" });
+    await pass();
+    expect(mockCast.loadCalls).toEqual([]);
+    expect(commands()).toEqual([]);
+  });
+
+  // Native goes on while JS is busy, and is at the last change as the first one is heard.
+  test("nor does one heard only once the next TV is connected", async () => {
+    await filmOnTablet();
+    await say(
+      { ...TABLET_TARGET, state: "ending" },
+      NO_REMOTE_TARGET,
+      ...targetChanges(LAPTOP_TARGET),
+    );
     await pass();
     expect(mockCast.loadCalls).toEqual([]);
     expect(commands()).toEqual([]);

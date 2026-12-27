@@ -17,7 +17,7 @@ export interface MiniPlayerSourceInput {
 
 export interface MiniPlayerSource {
   kind: MiniPlayerKind;
-  /** None for a film on a device that does not seek. */
+  /** None for a film or a book on a device that does not seek. */
   secondButton: "next" | "skipBack" | null;
   /** The line under the title is the TV's name. */
   onTv: boolean;
@@ -60,9 +60,10 @@ export const miniPlayerSource = ({
   }
   if (!hasAudio) return null;
   const onTv = audio.output !== "phone";
+  const canSkipBack = audio.output !== "playon" || remote.canSeek;
   return {
     kind: hasBook ? "book" : "music",
-    secondButton: hasBook ? "skipBack" : "next",
+    secondButton: hasBook ? (canSkipBack ? "skipBack" : null) : "next",
     onTv,
     // On a TV the output sheet stops playback: a slip here would stop it for
     // everyone in the room.

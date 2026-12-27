@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { isAxiosError } from "axios";
+import { RECEIVER_ITEM_LOOKUP_TIMEOUT_MS } from "@/constants/Cast";
 import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
 import { writeErrorLog } from "@/utils/log";
 
@@ -52,10 +53,10 @@ export const resolveRemoteItem = async (
   const { itemId } = state;
   if (!itemId) return state.foreign ? foreign(state) : { kind: "nothing" };
   try {
-    const { data: item } = await getLibraryApi(deps.api).getItem({
-      itemId,
-      userId: deps.userId,
-    });
+    const { data: item } = await getLibraryApi(deps.api).getItem(
+      { itemId, userId: deps.userId },
+      { timeout: RECEIVER_ITEM_LOOKUP_TIMEOUT_MS },
+    );
     return item.MediaType === "Audio"
       ? { kind: "music", item }
       : { kind: "known", item };

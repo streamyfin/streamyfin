@@ -6,6 +6,7 @@ import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
 import {
   CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_UNCAPPED_BITRATE,
 } from "@/constants/Cast";
 import {
@@ -699,12 +700,16 @@ export const showRemoteItem = async (
     ? [...state.queueItemIds]
     : [itemId];
   const episodes = item.SeriesId
-    ? await seriesEpisodes(deps.api, deps.userId, item.SeriesId).catch(
-        (error) => {
-          writeErrorLog("The series the TV plays could not be read", error);
-          return [];
-        },
-      )
+    ? await seriesEpisodes(
+        deps.api,
+        deps.userId,
+        item.SeriesId,
+        // A press waits for the screen, which opens without the list then.
+        RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
+      ).catch((error) => {
+        writeErrorLog("The series the TV plays could not be read", error);
+        return [];
+      })
     : [];
   if (send !== sends) return;
   const nextUp = episodeAfter(episodes, itemIds.at(-1) ?? null);

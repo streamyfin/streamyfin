@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { createStore } from "jotai";
+import { RECEIVER_ITEM_LOOKUP_TIMEOUT_MS } from "@/constants/Cast";
 import { PLAY_ON_OPEN_WAIT_MS } from "@/constants/PlayOn";
 import {
   NO_REMOTE_PLAYBACK,
@@ -99,6 +100,18 @@ test("connects to the device and opens the remote on what it plays", async () =>
   expect(playOn.isOnlyControlled("playon:tablet")).toBe(true);
 });
 
+// The press that opens it holds the next one until it is there.
+test("a server that takes too long over the series opens it without the episodes", async () => {
+  api.mock
+    .onGet(/\/Items\/film/)
+    .reply(200, { ...film, Type: "Episode", SeriesId: "series" });
+  api.mock.onGet(/\/Shows\/series\/Episodes/).timeout();
+  await expect(open()).resolves.toBe("known");
+  expect(mockPlayer.remotePresented).toHaveLength(1);
+  const series = api.mock.history.get.find(({ url }) => /Episodes/.test(url!));
+  expect(series?.timeout).toBe(RECEIVER_ITEM_LOOKUP_TIMEOUT_MS);
+});
+
 // Chosen over it, the device would get the receiver's film in place of its own.
 test("lets go of the TV held before it connects", async () => {
   mockCast.remoteTarget = castDoubleTarget("connected");
@@ -108,6 +121,16 @@ test("lets go of the TV held before it connects", async () => {
   expect(mockCast.connectRequests).toEqual([]);
   emitRemoteTarget(mockCast, NO_REMOTE_TARGET);
   await expect(opening).resolves.toBe("known");
+});
+
+// Connected all the same, the device would take the receiver's place, which stops what plays there.
+test("a TV that does not let go keeps its place, and the device is unavailable", async () => {
+  jest.useFakeTimers();
+  mockCast.remoteTarget = castDoubleTarget("connected");
+  const opening = open();
+  await jest.advanceTimersByTimeAsync(PLAY_ON_OPEN_WAIT_MS);
+  await expect(opening).resolves.toBe("unavailable");
+  expect(mockCast.connectRequests).toEqual([]);
 });
 
 test("a device the server does not let this user control is unavailable", async () => {

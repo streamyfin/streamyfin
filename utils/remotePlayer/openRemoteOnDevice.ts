@@ -37,7 +37,8 @@ const once = <T>(read: () => T | null): Promise<T | null> =>
 /**
  * Makes another Jellyfin client the target and opens the remote on what it plays. The TV held until then is let go of
  * first: chosen over it, as the output sheet's Change does, the device would get that TV's video in place of its own.
- * "unavailable" when the server does not let this user control it, or it said nothing in time.
+ * "unavailable" when that TV does not let go, the server does not let this user control the device, or it said nothing
+ * in time.
  */
 export const openRemoteOnDevice = async (
   deps: RemotePlayDeps,
@@ -47,7 +48,9 @@ export const openRemoteOnDevice = async (
   const { target } = remoteTarget();
   if (target && target.id !== deviceId) {
     await disconnectRemoteTarget({ stopPlayback: false });
-    await once(() => (remoteTarget().state === "none" ? true : null));
+    // Still held, it would be left for the device after all, and a receiver stops then.
+    if (!(await once(() => (remoteTarget().state === "none" ? true : null))))
+      return "unavailable";
   }
   if (!(await playOn.connect(jellyfinDeviceId))) return "unavailable";
   const tv = await once(() => {

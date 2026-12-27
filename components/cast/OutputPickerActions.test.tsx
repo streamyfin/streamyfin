@@ -464,6 +464,31 @@ describe("continue here from a Play On device", () => {
     );
   });
 
+  // Another film can have started there while this one was looked up.
+  test("one that does not say again where it is plays on", async () => {
+    mockGetUserItemData.mockImplementation(async () => {
+      api.mock.onGet(/\/Sessions/).networkError();
+      return film;
+    });
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  // The film would play on both.
+  test("one the server does not stop plays on, and nothing plays here", async () => {
+    api.mock.onPost(/\/Sessions\//).reply(500);
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
   test("one that plays nothing any more only stops", async () => {
     listed.session = { ...listed.session, NowPlayingItem: undefined };
     await continueHereFromTheSheet();

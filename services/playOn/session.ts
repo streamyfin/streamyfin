@@ -51,20 +51,22 @@ export const playOnDevices = (
   ownDeviceId: string,
   language: string | undefined,
 ): PlayOnDevice[] => {
-  const byId = new Map<string, PlayOnDevice>();
-  for (const session of sessions) {
-    if (!session.DeviceId || session.DeviceId === ownDeviceId) continue;
-    const id = playOnIdOf(session.DeviceId);
-    if (byId.has(id)) continue;
-    byId.set(id, {
+  const ids = new Set(
+    sessions.flatMap(({ DeviceId }) =>
+      DeviceId && DeviceId !== ownDeviceId ? [playOnIdOf(DeviceId)] : [],
+    ),
+  );
+  const devices = [...ids].map((id): PlayOnDevice => {
+    const session = sessionOfDevice(sessions, id);
+    return {
       id,
-      name: session.DeviceName ?? "",
-      client: session.Client || null,
+      name: session?.DeviceName ?? "",
+      client: session?.Client || null,
       volume: canAll(session, GeneralCommandType.SetVolume),
-    });
-  }
+    };
+  });
   const collator = textCollator(language);
-  return [...byId.values()].sort(
+  return devices.sort(
     (a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1),
   );
 };
@@ -93,6 +95,7 @@ export const mayControlSession = (
   !!session.DeviceId &&
   session.DeviceId !== ownDeviceId &&
   (session.UserId === user?.Id ||
+    !!session.AdditionalUsers?.some(({ UserId }) => UserId === user?.Id) ||
     !!user?.Policy?.EnableRemoteControlOfOtherUsers);
 
 export const playOnCapabilities = (

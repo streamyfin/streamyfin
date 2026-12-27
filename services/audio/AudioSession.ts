@@ -778,15 +778,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onAdvanced = (event: Extract<OutputEvent, { type: "advanced" }>) => {
     const followed =
       event.jumped && queue.entries.some(({ key }) => key === event.toKey);
-    if (!started) {
-      // The queue ended, and the device plays on in it by itself: what it says of the entry next takes it up.
-      if (followed) {
-        queue = advanceTo(queue, event.toKey);
-        persistQueue();
-      }
-      return;
-    }
-    reportStop(event.fromPositionSeconds);
+    // The queue ended, and the device goes on in it by itself: the session with it.
+    if (!started && !followed) return;
+    if (started) reportStop(event.fromPositionSeconds);
+    started = true;
     dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;

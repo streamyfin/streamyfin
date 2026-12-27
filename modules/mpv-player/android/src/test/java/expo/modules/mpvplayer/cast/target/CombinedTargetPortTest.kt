@@ -2,6 +2,7 @@ package expo.modules.mpvplayer.cast.target
 
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import expo.modules.mpvplayer.cast.playback.PlayOnAction
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,7 +17,8 @@ class CombinedTargetPortTest {
 
     private val scheduler = ManualScheduler()
     private val actions = mutableListOf<Pair<String?, PlayOnAction>>()
-    private val playOn = PlayOnTargetPort().also { port -> port.onAction = { id, action -> actions += id to action } }
+    private var now = 0L
+    private val playOn = PlayOnTargetPort { now }.also { port -> port.onAction = { id, action -> actions += id to action } }
     private val cast = FakeTargetPort(known = listOf(tv))
     private val combined = CombinedTargetPort(playOn, scheduler.schedule)
     private val states = mutableListOf<Pair<TargetPhase, String?>>()
@@ -185,6 +187,21 @@ class CombinedTargetPortTest {
         assertNull(playOn.current)
     }
 
+    // Left at its end, the session would take no volume and no mute.
+    @Test
+    fun aCastSessionThatOnlySaysItEndsIsUpAgainOnceTheSwitchIsGivenUp() {
+        setUp()
+        castUp()
+        hub.connect(web.id)
+        cast.emit("ending", tv)
+
+        scheduler.advance(RemoteTargetConstants.SESSION_END_WAIT_MS + RemoteTargetConstants.RECEIVER_STOP_WAIT_MS)
+
+        assertEquals(TargetPhase.CONNECTED, hub.snapshot.phase)
+        assertEquals(tv.id, hub.snapshot.target?.id)
+        assertEquals(web.id, hub.snapshot.failedTarget?.id)
+    }
+
     @Test
     fun aDeviceGoneDuringTheSwitchFails() {
         setUp()
@@ -256,5 +273,37 @@ class CombinedTargetPortTest {
         playOn.volumeReported(web.id, 0.4, true)
         assertEquals(0.4, hub.snapshot.volume)
         assertTrue(hub.snapshot.muted)
+    }
+
+    // A key held down presses faster than JS says each level back.
+    @Test
+    fun aVolumePressStartsFromTheLevelOfTheOneBefore() {
+        setUp()
+        hub.connect(web.id)
+        playOn.volumeReported(web.id, 0.5, false)
+
+        hub.setVolume(0.55)
+        assertEquals(0.55, hub.snapshot.volume)
+        hub.setVolume(0.6)
+        playOn.volumeReported(web.id, 0.55, false)
+        assertEquals(0.6, hub.snapshot.volume)
+
+        playOn.volumeReported(web.id, 0.6, false)
+        // Changed on the device itself.
+        playOn.volumeReported(web.id, 0.3, false)
+        assertEquals(0.3, hub.snapshot.volume)
+    }
+
+    @Test
+    fun aLevelTheDeviceDoesNotTakeGivesWayToItsOwn() {
+        setUp()
+        hub.connect(web.id)
+        playOn.volumeReported(web.id, 0.5, false)
+
+        hub.setVolume(0.9)
+        now += PlayerConstants.PLAY_ON_VOLUME_ECHO_MS
+        playOn.volumeReported(web.id, 0.5, false)
+
+        assertEquals(0.5, hub.snapshot.volume)
     }
 }

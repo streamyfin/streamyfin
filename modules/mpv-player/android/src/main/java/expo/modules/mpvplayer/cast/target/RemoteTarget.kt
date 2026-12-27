@@ -179,8 +179,8 @@ class RemoteTargetMachine {
             // refused it at once, or that end never came, and the receiver holding the session stays, with the cause.
             switchingTo = null
             if (!held || snapshot.phase != TargetPhase.CONNECTING) {
-                // A session that said it was ending and never ended is still there.
-                val kept = if (held && snapshot.phase == TargetPhase.ENDING) snapshot.copy(phase = TargetPhase.CONNECTED) else snapshot
+                // A session that said it was ending and never ended is still there, whichever receiver was asked.
+                val kept = if (snapshot.phase == TargetPhase.ENDING) snapshot.copy(phase = TargetPhase.CONNECTED) else snapshot
                 return update(failed(kept.copy(error = error), error, code, RemoteTarget.of(switching)))
             }
             return update(failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = error), error, code, RemoteTarget.of(switching)))

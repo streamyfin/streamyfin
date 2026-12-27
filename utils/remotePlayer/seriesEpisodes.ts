@@ -9,17 +9,20 @@ export interface SeriesEpisode extends QueueEpisode {
   item: BaseItemDto;
 }
 
-/** Every episode of the series the server has a file for, in the order its series page shows them. */
+/**
+ * Every episode of the series the server has a file for, in the order its series page shows them. `timeout`: how long
+ * the server is waited for, in milliseconds; without one, as long as it takes.
+ */
 export const seriesEpisodes = async (
   api: Api,
   userId: string,
   seriesId: string,
+  timeout?: number,
 ): Promise<SeriesEpisode[]> => {
-  const response = await getShowApi(api).getEpisodes({
-    seriesId,
-    userId,
-    isMissing: false,
-  });
+  const response = await getShowApi(api).getEpisodes(
+    { seriesId, userId, isMissing: false },
+    { timeout },
+  );
   // Rejects a 200 that is no query result, so the caller logs it instead of moving through an empty series.
   return queryResultItems(response).flatMap((item) =>
     item.Id

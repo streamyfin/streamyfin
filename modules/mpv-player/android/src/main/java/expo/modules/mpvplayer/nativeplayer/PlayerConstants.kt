@@ -199,6 +199,8 @@ object PlayerConstants {
     const val PLAY_ON_LOAD_TIMEOUT_MS = 35_000L
     // One press of a volume key, as one step of a Cast receiver's 20.
     const val PLAY_ON_VOLUME_STEP = 0.05
+    // How long JS may take to say a level asked of the device back. Past this, what it says is the device's own.
+    const val PLAY_ON_VOLUME_ECHO_MS = 1000L
 
     /** How long a load lasts before the audio screen shows it, the bar greyed and the ring in play (LoadingDelay): the
      *  next track of a queue takes up to 370 ms on a TV, measured, and is no load to show.

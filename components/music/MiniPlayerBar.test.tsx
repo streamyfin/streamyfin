@@ -694,6 +694,9 @@ describe("a film on the TV", () => {
     expect(
       screen.queryByRole("button", { name: "audiobooks.skip_back_seconds" }),
     ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "music.next_track" }),
+    ).toBeNull();
     expect(button("music.pause")).toBeTruthy();
   });
 

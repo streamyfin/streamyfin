@@ -96,6 +96,18 @@ describe("the list of devices", () => {
     expect(sessionOfDevice(sessions, "playon:tablet")?.Id).toBe("session-2");
     expect(sessionOfDevice(sessions, "playon:other")).toBeNull();
   });
+
+  // The row and the presses are of one session, in whatever order the server lists them.
+  test("says of it what the session that is controlled takes", () => {
+    const both = [
+      session({ SupportedCommands: [] }),
+      playing(5, { Id: "session-2", SupportedCommands: ["SetVolume"] }),
+    ];
+    for (const sessions of [both, [...both].reverse()])
+      expect(playOnDevices(sessions, "here", "en")).toMatchObject([
+        { volume: true },
+      ]);
+  });
 });
 
 describe("whom the user may control", () => {
@@ -107,6 +119,12 @@ describe("whom the user may control", () => {
       "someone else's with the right to",
       { UserId: "other" },
       { Policy: { EnableRemoteControlOfOtherUsers: true } },
+      true,
+    ],
+    [
+      "someone else's they were added to",
+      { UserId: "other", AdditionalUsers: [{ UserId: "me" }] },
+      {},
       true,
     ],
     ["this device", { UserId: "me", DeviceId: "here" }, {}, false],

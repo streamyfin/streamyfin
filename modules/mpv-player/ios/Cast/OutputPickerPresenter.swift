@@ -230,6 +230,9 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   /// lets go of discovery and its callbacks, and of a hand-off still waiting for a receiver.
   func releasePlayerSheet() {
     stopHandOffWatch()
+    // A pad over the player goes down with it too, the sheet it came from already gone: only let go of it, as a
+    // dismissal of its own would collide with the player's.
+    forgetPad()
     guard controller?.environment.handOff == true else { return }
     finish(keepHandOff: false)
   }

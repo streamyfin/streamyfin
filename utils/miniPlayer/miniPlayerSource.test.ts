@@ -71,6 +71,20 @@ test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
     source({}),
   ],
   [
+    "a book on a device that does not seek has none either",
+    {
+      hasBook: true,
+      audio: { output: "playon", live: true },
+      remote: { ...tv("playing"), canSeek: false },
+    },
+    source({ ...book, ...onTv, secondButton: null }),
+  ],
+  [
+    "a book on the phone has its own, whatever the TV does",
+    { hasBook: true, remote: { ...tv("playing"), canSeek: false } },
+    source(book),
+  ],
+  [
     "a film on a device that does not seek has no way back",
     { remote: { ...tv("playing"), canSeek: false } },
     { ...film, secondButton: null },

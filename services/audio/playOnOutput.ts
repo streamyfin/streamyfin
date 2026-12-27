@@ -76,7 +76,8 @@ export const createPlayOnOutput = ({
   let shownState = "";
   let upcoming: SessionEntry[] = [];
   let previous: SessionEntry[] = [];
-  let repeat: ReceiverRepeat = "RepeatNone";
+  /** The device's repeat as this phone set it; null once a change was not taken. */
+  let repeat: ReceiverRepeat | null = "RepeatNone";
   let editTimer: ReturnType<typeof setTimeout> | undefined;
   /** An edit made while the device is paused: sent again, the queue would start playing. */
   let editOnPlay = false;
@@ -112,7 +113,9 @@ export const createPlayOnOutput = ({
   const syncRepeat = async (wanted: ReceiverRepeat) => {
     if (wanted === repeat || !canRepeat) return;
     repeat = wanted;
-    await controller.setRepeat(wanted);
+    // Not taken: the next plan asks for it again.
+    if (!(await controller.setRepeat(wanted)) && repeat === wanted)
+      repeat = null;
   };
 
   /** Brings what the device holds after the entry playing in line with the session's upcoming list. */
@@ -132,21 +135,26 @@ export const createPlayOnOutput = ({
       const missing = plan.linear.slice(after.length);
       if (missing.length === 0) return;
       const holding = held;
-      held = [...held, ...missing];
+      const extended = [...held, ...missing];
+      held = extended;
       try {
         await controller.playLast(missing.map(({ item }) => item.Id ?? ""));
       } catch (error) {
         writeErrorLog("Play On music queue failed", error);
-        if (held.length === holding.length + missing.length) held = holding;
+        // Another queue may have been sent meanwhile.
+        if (held === extended) held = holding;
       }
       return;
     }
-    if (!playing) {
-      editOnPlay = true;
-      return;
-    }
     clearTimeout(editTimer);
-    editTimer = setTimeout(() => void sendAgain(), PLAY_ON_QUEUE_EDIT_WAIT_MS);
+    if (playing) editTimer = setTimeout(sendEdit, PLAY_ON_QUEUE_EDIT_WAIT_MS);
+    else editOnPlay = true;
+  };
+
+  const sendEdit = () => {
+    // Paused or stopped since the edit: it waits as one made then.
+    if (playing) void sendAgain();
+    else editOnPlay = true;
   };
 
   /** The queue as the session has it now, from where the device plays. */
@@ -203,6 +211,7 @@ export const createPlayOnOutput = ({
     requested = null;
     if (asked && asked.startSeconds !== startSeconds)
       await output.seekTo(asked.startSeconds);
+    if (mine !== generation) return;
     if (asked?.play === false) await controller.press({ type: "pause" });
     if (mine !== generation) return;
     const state = controller.state();
@@ -241,8 +250,11 @@ export const createPlayOnOutput = ({
       const from = held[at];
       const fromPositionSeconds = position;
       const mine = generation;
-      // Back at the first by a repeat, which can be the device's own, or after its queue's end, it chose the entry itself.
-      const isNext = !ended && index === at + 1;
+      // Round to the first with more to come is the repeat asked for: the session knows what is next, which a part of a
+      // long queue does not start with. With nothing to come, the device repeats by itself.
+      const goesRound = index === 0 && at === held.length - 1;
+      const isNext =
+        !ended && (index === at + 1 || (goesRound && upcoming.length > 0));
       at = index;
       position = state.record.positionSec;
       emit({

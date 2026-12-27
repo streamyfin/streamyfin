@@ -111,13 +111,7 @@ const askPlayOn = async (): Promise<TvAnswer> => {
   if (played === "unanswered" || !played) return played;
   return { request: playRequestOfDevice(played) };
 };
-const playOnReader: TvReader = {
-  ask: askPlayOn,
-  again: async () => {
-    const answer = await askPlayOn();
-    return answer === "unanswered" ? "failed" : answer;
-  },
-};
+const playOnReader: TvReader = { ask: askPlayOn, again: askPlayOn };
 
 /**
  * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its
@@ -218,6 +212,9 @@ const continueReceiverHere = async (
   const from = latest === "failed" ? request : latest.request;
   if (!from) return stopReceiver();
   if (from.itemId !== request.itemId) return staysThere();
+  // The server stops a Play On device, and can refuse to, which is said there: it plays on, and nothing beside it here.
+  const device = playOn.target();
+  if (device && !(await playOn.stop(device))) return;
   const plays = await stopAndPlayHere(
     { store, playMedia },
     from,

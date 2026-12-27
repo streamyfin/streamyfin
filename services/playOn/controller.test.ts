@@ -18,6 +18,7 @@ import type {
   PlayOnAction,
   PlayOnDevice,
   PlayOnPlaybackRecord,
+  ReceiverPlayRequest,
   RemoteLoadResult,
   RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
@@ -438,6 +439,56 @@ describe("presses", () => {
     ]);
   });
 
+  /** The next command of the server hangs until this is called. */
+  const holdNext = (method: "command" | "playstate") => {
+    let answer = () => {};
+    jest.spyOn(server, method).mockImplementationOnce(async (...args) => {
+      requests.push([method, ...args]);
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+    });
+    return () => answer();
+  };
+
+  test("a level asked while one is on its way is the one that goes next", async () => {
+    const answer = holdNext("command");
+    void act({ type: "volume", level: 0.5 });
+    await settle();
+    void act({ type: "volume", level: 0.8 });
+    void act({ type: "volume", level: 0.9 });
+    answer();
+    await settle();
+    expect(asked().map(([, , , more]) => more)).toEqual([
+      { Volume: "50" },
+      { Volume: "90" },
+    ]);
+  });
+
+  test("what one account asked does not go out under the next", async () => {
+    const answer = holdNext("playstate");
+    void act({ type: "pause" });
+    await settle();
+    void act({ type: "next" });
+    // This one may control the device too.
+    controller.configure({ ...account, userId: "user-2" });
+    answer();
+    await settle();
+    expect(asked()).toEqual([["playstate", "session-1", "Pause"]]);
+  });
+
+  // The address changes between home and away.
+  test("a new address of the server keeps what waits", async () => {
+    const answer = holdNext("playstate");
+    void act({ type: "pause" });
+    await settle();
+    void act({ type: "next" });
+    controller.configure({ ...account });
+    answer();
+    await settle();
+    expect(asked()).toHaveLength(2);
+  });
+
   test("a stop closes the remote at once and ends with what the device plays", async () => {
     await act({ type: "stop" });
     expect(shown()).toMatchObject({ phase: "playing", stopRequested: true });
@@ -785,6 +836,99 @@ test("a play that starts with something else is loaded, its list shown once it c
     queueItemIds: ["film"],
     playingIndex: 0,
   });
+});
+
+// A read that took long left the server before the frame that came meanwhile.
+test("an answer older than the last frame changes nothing", async () => {
+  const open = socket();
+  controller.setSocket(open);
+  await connect();
+  let answer: (list: SessionInfoDto[]) => void = () => {};
+  jest.spyOn(server, "sessions").mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+  );
+  const asking = controller.ask();
+  await settle();
+  const loading = controller.load({
+    items: ["b", "c"].map((id) => ({ id, isFolder: false })),
+  });
+  await settle();
+  open.frame(playing("b", 1));
+  expect(await loading).toEqual({ outcome: "loaded" });
+  answer([playing("a", 90)]);
+  expect(await asking).toMatchObject({ item: { Id: "b" } });
+  expect(shown()).toMatchObject({ itemId: "b", queueItemIds: ["b", "c"] });
+});
+
+// The technical info reads the stream there, which the record native gets does not have.
+test("the state has the session as last read, also when nothing shown changed", async () => {
+  const paused = playing("film", 30, { IsPaused: true });
+  listed = [paused];
+  await connect();
+  const heard = jest.fn();
+  controller.subscribe(heard);
+  listed = [{ ...paused, TranscodingInfo: { Bitrate: 4_000_000 } }];
+  await pass(6_000);
+  expect(controller.state()?.session.TranscodingInfo?.Bitrate).toBe(4_000_000);
+  expect(heard).not.toHaveBeenCalled();
+});
+
+describe("a device that ignores a play", () => {
+  const outcome = async (request: ReceiverPlayRequest) => {
+    const loading = controller.load(request);
+    await settle();
+    return loading;
+  };
+
+  // Its own queue goes on meanwhile; only before a video does something else come first.
+  test("did not start music because its own went on to the next track", async () => {
+    const song = (id: string) =>
+      ({
+        ...playing(id, 10),
+        NowPlayingItem: {
+          Id: id,
+          MediaType: "Audio",
+          RunTimeTicks: 200 * TICKS,
+        },
+      }) as SessionInfoDto;
+    listed = [song("theirs")];
+    await connect();
+    const loading = outcome({
+      items: [{ id: "ours", mediaType: "Audio", isFolder: false }],
+    });
+    listed = [song("their next")];
+    await pass(29_000);
+    expect(await loading).toEqual({ outcome: "timedOut" });
+  });
+
+  test("did not start another item because its own is as far as that one would be", async () => {
+    listed = [playing("theirs", 1)];
+    await connect();
+    const loading = outcome({ items: [{ id: "ours", isFolder: false }] });
+    for (let second = 1; second <= 29; second++) {
+      listed = [playing("theirs", 1 + second)];
+      await pass(1_000);
+    }
+    expect(await loading).toEqual({ outcome: "timedOut" });
+  });
+});
+
+test("an item started there after something else played is not of the list this phone sent", async () => {
+  await connect();
+  const loading = controller.load({ items: [{ id: "film", isFolder: false }] });
+  await settle();
+  listed = [playing("film", 1)];
+  await pass(1_000);
+  await loading;
+  expect(shown().queueItemIds).toEqual(["film"]);
+  for (const itemId of ["theirs", "film"]) {
+    listed = [playing(itemId, 1)];
+    await pass(1_000);
+  }
+  expect(shown()).toMatchObject({ itemId: "film", queueItemIds: [] });
 });
 
 // An administrator's frames hold every session, an ordinary user's their own only.

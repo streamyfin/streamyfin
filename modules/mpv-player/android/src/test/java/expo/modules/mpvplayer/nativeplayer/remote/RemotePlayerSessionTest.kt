@@ -1112,9 +1112,11 @@ class RemotePlayerSessionTest {
         port.events?.volumeChanged(0.5, false)
 
         assertTrue(session.volumeKey(up))
+        // As the port of these devices does at once.
+        port.events?.volumeChanged(port.volumes.last(), false)
         assertTrue(session.volumeKey(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
         assertTrue(session.volumeKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)))
-        assertEquals(listOf(0.55, 0.45), port.volumes.map { Math.round(it * 100) / 100.0 })
+        assertEquals(listOf(0.55, 0.5), port.volumes.map { Math.round(it * 100) / 100.0 })
 
         port.emit("started", FakeCastDevices.DEVICES.first())
         port.events?.volumeChanged(0.5, false)

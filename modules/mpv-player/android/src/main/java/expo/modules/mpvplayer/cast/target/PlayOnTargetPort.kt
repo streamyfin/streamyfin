@@ -1,18 +1,32 @@
 package expo.modules.mpvplayer.cast.target
 
+import android.os.SystemClock
 import expo.modules.mpvplayer.cast.playback.PlayOnAction
+import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 
 /**
  * The Jellyfin clients JS lists, as targets. Nothing is dialled: JS talks to the device through the server, so a
  * connection is up as soon as it is asked for, and an end is this phone's alone unless a stop is asked. Main thread only.
  */
-class PlayOnTargetPort : TargetPort {
+class PlayOnTargetPort(private val clock: () -> Long = { SystemClock.elapsedRealtime() }) : TargetPort {
     private var events: TargetPortEvents? = null
     private var known: List<TargetDevice> = emptyList()
 
     /** The device the session is with. */
     var current: TargetDevice? = null
-        private set
+        private set(value) {
+            field = value
+            volume = null
+            muted = false
+            volumeAskedAt = null
+        }
+
+    /** The device's level, or the one asked of it since; null until it says one. */
+    private var volume: Double? = null
+    private var muted = false
+
+    /** When a level was asked that JS has not said back yet. */
+    private var volumeAskedAt: Long? = null
 
     private var discovering = false
 
@@ -36,9 +50,19 @@ class PlayOnTargetPort : TargetPort {
         events?.devicesChanged(devices)
     }
 
-    /** What the device reports of its volume; nothing for a device that is not the target. */
+    /**
+     * What the device reports of its volume; nothing for a device that is not the target. JS says each level asked back
+     * in turn: one asked before the last is no news, and would have the next press start from it.
+     */
     fun volumeReported(deviceId: String, level: Double, muted: Boolean) {
-        if (current?.id == deviceId) events?.volumeChanged(level, muted)
+        if (current?.id != deviceId) return
+        val late = volumeAskedAt?.let { clock() - it < PlayerConstants.PLAY_ON_VOLUME_ECHO_MS } == true && level != volume
+        if (!late) {
+            volume = level
+            volumeAskedAt = null
+        }
+        this.muted = muted
+        events?.volumeChanged(volume ?: level, muted)
     }
 
     /** JS lost the device: its session ends, with [error] or as if the user had ended it. */
@@ -99,7 +123,12 @@ class PlayOnTargetPort : TargetPort {
     }
 
     override fun setVolume(level: Double) {
-        current?.let { send(it.id, PlayOnAction.Volume(level)) }
+        val device = current ?: return
+        send(device.id, PlayOnAction.Volume(level))
+        if (volume == null) return
+        volume = level
+        volumeAskedAt = clock()
+        events?.volumeChanged(level, muted)
     }
 
     override fun setMuted(muted: Boolean) {

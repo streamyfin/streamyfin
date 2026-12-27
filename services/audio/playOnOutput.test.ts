@@ -31,18 +31,25 @@ const setUp = () => {
   const repeats: string[] = [];
   const stops: string[] = [];
   const appended: string[][] = [];
+  /** The server takes its time over a press. */
+  const pressed: { wait?: Promise<void> } = {};
+  /** What the server does not take. */
+  const refused: { repeat?: true; append?: Promise<void> } = {};
   const onNotStarted = jest.fn();
   const onRevealed = jest.fn();
   const output = createPlayOnOutput({
     controller: {
-      press: async (action) => {
+      press: (action) => {
         actions.push(action);
+        return pressed.wait ?? Promise.resolve();
       },
       setRepeat: async (mode) => {
         repeats.push(mode);
+        return !refused.repeat;
       },
       stop: async (deviceId) => {
         stops.push(deviceId);
+        return true;
       },
       load: (request) => {
         loads.push(request);
@@ -50,8 +57,9 @@ const setUp = () => {
           settle = resolve;
         });
       },
-      playLast: async (ids) => {
+      playLast: (ids) => {
         appended.push(ids);
+        return refused.append ?? Promise.resolve();
       },
       state: () => state,
       subscribe: (next) => {
@@ -109,6 +117,8 @@ const setUp = () => {
     appended,
     onNotStarted,
     onRevealed,
+    pressed,
+    refused,
     session,
     says,
     /** The device takes the load on its way and plays its item. */
@@ -201,6 +211,41 @@ test("a pause and a seek made while it loads go once it plays", async () => {
     { type: "seek", positionSec: 40 },
     { type: "pause" },
   ]);
+});
+
+test("a pause made while it loads does not reach the device chosen since", async () => {
+  const { output, takes, leaves, actions, pressed } = setUp();
+  void output.start(start());
+  void output.pause();
+  void output.seekTo(50);
+  let sent = () => {};
+  pressed.wait = new Promise((resolve) => {
+    sent = resolve;
+  });
+  await takes();
+  leaves("playon:other");
+  sent();
+  await jest.advanceTimersByTimeAsync(0);
+  expect(actions).toEqual([{ type: "seek", positionSec: 50 }]);
+});
+
+// Only the end of a long queue is there: what the device starts over with is not what comes next.
+test("the device going round in a part of the queue is not followed", async () => {
+  const { output, events, takes, says } = setUp();
+  const album = Array.from({ length: 150 }, (_, index) => entry(`t${index}`));
+  void output.start(
+    start({
+      previous: album.slice(0, 149),
+      current: album[149],
+      upcoming: album,
+    }),
+  );
+  await takes();
+  events.length = 0;
+  says("playing", "t50", 1);
+  const [advanced] = events;
+  expect(advanced).toMatchObject({ type: "advanced", toKey: "k-t50" });
+  expect(advanced).not.toHaveProperty("jumped");
 });
 
 test("follows the position, a pause, and the device moving on through the list", async () => {
@@ -328,6 +373,41 @@ describe("editing the queue", () => {
     expect(actions).toEqual([]);
     expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
   });
+
+  test.each(["paused", "stopped"] as const)(
+    "one made just before it is %s waits for the next play too",
+    async (phase) => {
+      const { output, loads, says } = await playingB({ upcoming: [c, d] });
+      await output.setUpcoming([d, c], [a]);
+      says(phase, "b", 30);
+      await settled();
+      expect(loads).toHaveLength(1);
+      void output.play();
+      expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
+    },
+  );
+
+  // The rollback of what the old queue was to get.
+  test("an addition the server refuses late leaves the queue sent since alone", async () => {
+    const { output, appended, events, refused, says, takes } = await playingB();
+    let refuse = () => {};
+    refused.append = new Promise((_, reject) => {
+      refuse = () => reject(new Error("503"));
+    });
+    void output.setUpcoming([c, d], [a]);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(appended).toEqual([["d"]]);
+    // As long as the list held and what was added to it.
+    const others = ["w", "x", "y", "z"].map(entry);
+    void output.start(
+      start({ previous: [], current: others[0], upcoming: others.slice(1) }),
+    );
+    refuse();
+    await jest.advanceTimersByTimeAsync(0);
+    await takes();
+    says("playing", "w", 5);
+    expect(events.filter(({ type }) => type === "lost")).toEqual([]);
+  });
 });
 
 describe("repeat", () => {
@@ -338,6 +418,16 @@ describe("repeat", () => {
     await output.setUpcoming([c], [a]);
     expect(repeats).toEqual(["RepeatAll", "RepeatOne", "RepeatNone"]);
     expect(loads).toHaveLength(1);
+  });
+
+  test("one the server did not take is asked for again with the next change", async () => {
+    const { output, repeats, refused } = await playingB();
+    refused.repeat = true;
+    await output.setUpcoming([c, a, b], [a]);
+    refused.repeat = undefined;
+    await output.setUpcoming([c, a, b], [a]);
+    await output.setUpcoming([c, a, b], [a]);
+    expect(repeats).toEqual(["RepeatAll", "RepeatAll"]);
   });
 
   test("one the device kept from before is turned off", async () => {
