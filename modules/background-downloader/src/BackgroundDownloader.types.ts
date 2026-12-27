@@ -130,6 +130,13 @@ export interface BackgroundDownloaderModuleType {
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
   ): Promise<number>;
+  /** Android only. */
+  startCacheDownload?(
+    url: string,
+    destinationPath?: string,
+    metadata?: DownloadActivityMetadata,
+    headers?: Record<string, string>,
+  ): Promise<number>;
   enqueueDownload(
     url: string,
     destinationPath?: string,
