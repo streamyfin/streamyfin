@@ -215,6 +215,7 @@ const continueReceiverHere = async (
   // The server stops a Play On device, and can refuse to, which is said there: it plays on, and nothing beside it here.
   const device = playOn.target();
   if (device && !(await playOn.stop(device))) return;
+  if (outdated()) return;
   const plays = await stopAndPlayHere(
     { store, playMedia },
     from,

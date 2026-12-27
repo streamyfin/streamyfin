@@ -536,8 +536,11 @@ export const PlayButton: React.FC<Props> = ({
         return;
       }
 
+      // Asked to play here with a TV connected, whose version's progress the page has: a download has its own.
+      const download =
+        longPress && item.Id ? getDownloadedItemById(item.Id) : undefined;
       resolveStartPosition(
-        item.UserData?.PlaybackPositionTicks,
+        (download?.item ?? item).UserData?.PlaybackPositionTicks,
         (positionTicks) => void startPlayback(positionTicks, longPress),
       );
     },

@@ -440,7 +440,7 @@ describe("presses", () => {
   });
 
   /** The next command of the server hangs until this is called. */
-  const holdNext = (method: "command" | "playstate") => {
+  const holdNext = (method: "command" | "playstate" | "playLast") => {
     let answer = () => {};
     jest.spyOn(server, method).mockImplementationOnce(async (...args) => {
       requests.push([method, ...args]);
@@ -465,7 +465,24 @@ describe("presses", () => {
     ]);
   });
 
+  test("a volume the last account asked for does not take the next one's along", async () => {
+    const answer = holdNext("playstate");
+    void act({ type: "pause" });
+    await settle();
+    void act({ type: "volume", level: 0.2 });
+    controller.configure({ ...account, userId: "user-2" });
+    void act({ type: "volume", level: 0.9 });
+    answer();
+    await settle();
+    expect(asked()).toEqual([
+      ["playstate", "session-1", "Pause"],
+      ["command", "session-1", "SetVolume", { Volume: "90" }],
+    ]);
+  });
+
   test("what one account asked does not go out under the next", async () => {
+    const refused = jest.fn();
+    controller.onRefused(refused);
     const answer = holdNext("playstate");
     void act({ type: "pause" });
     await settle();
@@ -475,6 +492,8 @@ describe("presses", () => {
     answer();
     await settle();
     expect(asked()).toEqual([["playstate", "session-1", "Pause"]]);
+    // Nor is it the next one's to hear of.
+    expect(refused).not.toHaveBeenCalled();
   });
 
   // The address changes between home and away.
@@ -874,6 +893,47 @@ test("the state has the session as last read, also when nothing shown changed", 
   await pass(6_000);
   expect(controller.state()?.session.TranscodingInfo?.Bitrate).toBe(4_000_000);
   expect(heard).not.toHaveBeenCalled();
+});
+
+describe("adding to the queue this phone sent", () => {
+  const plays = async (itemId: string) => {
+    listed = [playing(itemId, 1)];
+    await pass(1_000);
+  };
+  beforeEach(async () => {
+    await connect();
+    void controller.load({ items: [{ id: "a", isFolder: false }] });
+    await settle();
+    await plays("a");
+  });
+
+  // Two songs added one right after the other.
+  test("keeps what was added while another addition was on its way", async () => {
+    let answer = () => {};
+    jest.spyOn(server, "playLast").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const adding = [controller.playLast(["b"]), controller.playLast(["c"])];
+    await settle();
+    // The device goes on meanwhile.
+    await pass(1_000);
+    answer();
+    await Promise.all(adding);
+    await plays("c");
+    expect(shown()).toMatchObject({
+      queueItemIds: ["a", "b", "c"],
+      playingIndex: 2,
+    });
+  });
+
+  test("says when there is no such queue any more", async () => {
+    await plays("theirs");
+    await expect(controller.playLast(["b"])).rejects.toThrow();
+    expect(asked().filter(([name]) => name === "playLast")).toEqual([]);
+  });
 });
 
 describe("a device that ignores a play", () => {

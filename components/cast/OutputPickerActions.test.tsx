@@ -480,6 +480,22 @@ describe("continue here from a Play On device", () => {
     );
   });
 
+  test("another device chosen while the server stops it is left alone", async () => {
+    let answer = () => {};
+    api.mock.onPost(/\/Sessions\//).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([204]);
+        }),
+    );
+    await continueHereFromTheSheet();
+    mockCast.remoteTarget = playOnDoubleTarget("playon:laptop");
+    await act(async () => answer());
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
   // The film would play on both.
   test("one the server does not stop plays on, and nothing plays here", async () => {
     api.mock.onPost(/\/Sessions\//).reply(500);

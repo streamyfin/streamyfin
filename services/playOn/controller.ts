@@ -153,7 +153,10 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
 
   // What this phone asked.
   let load: PendingLoad | null = null;
-  /** The items it sent, and which the device plays; not begun while something comes first, an intro say. */
+  /**
+   * The items it sent, and which the device plays; not begun while something comes first, an intro say. One object from
+   * a load to the next, changed in place: whoever adds to it knows by that whether it is still the same queue.
+   */
   let queue: { itemIds: string[]; index: number; begun: boolean } | null = null;
   let paused: Asked<boolean> | null = null;
   let volume: Asked<number> | null = null;
@@ -331,9 +334,13 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
           played.item.Id ?? null,
           queue.index,
         );
-        if (index >= 0) queue = { ...queue, index, begun: true };
-        // Someone played something else there: what comes after it is theirs too.
-        else if (queue.begun) queue = null;
+        if (index >= 0) {
+          queue.index = index;
+          queue.begun = true;
+        } else if (queue.begun) {
+          // Someone played something else there: what comes after it is theirs too.
+          queue = null;
+        }
       }
     }
     step(true);
@@ -720,6 +727,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     what: string,
     asked: Promise<unknown>,
   ): Promise<boolean> => {
+    const by = account;
     try {
       await asked;
       return true;
@@ -728,7 +736,9 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
         `Play On: ${what} was not taken`,
         describeErrorForLog(error),
       );
-      for (const listener of [...refusedListeners]) listener(deviceId);
+      // Not the next account's to hear of.
+      if (by && sameAccount(by, account))
+        for (const listener of [...refusedListeners]) listener(deviceId);
       return false;
     }
   };
@@ -745,6 +755,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       if (before && !sameAccount(before, next)) {
         sessions = [];
         sessionIds.clear();
+        volumesToSend.clear();
         listedDevices = null;
         void deps.native.setDevices([]);
         const left = target;
@@ -836,14 +847,14 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       );
     },
 
-    /** Puts items at the end of the queue this phone sent. */
+    /** Puts items at the end of the queue this phone sent; rejects without one, or when the server does not take them. */
     async playLast(itemIds: string[]): Promise<void> {
       const deviceId = target;
       const held = queue;
-      if (!deviceId || !held) return;
+      if (!deviceId || !held)
+        throw new Error("The device plays no queue of this phone");
       await send(deviceId, (to, id) => to.playLast(id, itemIds));
-      if (queue && queue.itemIds === held.itemIds)
-        queue = { ...queue, itemIds: [...held.itemIds, ...itemIds] };
+      held.itemIds = [...held.itemIds, ...itemIds];
       publish();
     },
 

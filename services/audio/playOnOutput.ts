@@ -1,4 +1,5 @@
 import {
+  PLAY_ON_END_MARGIN_SECONDS,
   PLAY_ON_MAX_QUEUE_ITEMS,
   PLAY_ON_QUEUE_EDIT_WAIT_MS,
 } from "@/constants/PlayOn";
@@ -134,15 +135,16 @@ export const createPlayOnOutput = ({
       clearTimeout(editTimer);
       const missing = plan.linear.slice(after.length);
       if (missing.length === 0) return;
-      const holding = held;
-      const extended = [...held, ...missing];
-      held = extended;
+      const mine = generation;
+      held = [...held, ...missing];
       try {
         await controller.playLast(missing.map(({ item }) => item.Id ?? ""));
       } catch (error) {
         writeErrorLog("Play On music queue failed", error);
-        // Another queue may have been sent meanwhile.
-        if (held === extended) held = holding;
+        // The session keeps them: they go with its next change, or once the device is through without them. Not taken
+        // out there, as a long queue is topped up on its own: an outage would empty it track by track.
+        if (mine === generation)
+          held = held.filter((entry) => !missing.includes(entry));
       }
       return;
     }
@@ -222,6 +224,19 @@ export const createPlayOnOutput = ({
     await applyPlan();
   };
 
+  /** The same track comes next, and the one that plays went from its end back to its start. */
+  const startsNextCopy = ({
+    itemId,
+    positionSec,
+    durationSec,
+  }: PlayOnState["record"]) =>
+    held[at]?.item.Id === itemId &&
+    held[at + 1]?.item.Id === itemId &&
+    repeat !== "RepeatOne" &&
+    durationSec > 0 &&
+    position >= durationSec - PLAY_ON_END_MARGIN_SECONDS &&
+    positionSec < position - durationSec / 2;
+
   const follow = (state: PlayOnState | null) => {
     if (!device) return;
     if (!state) {
@@ -235,11 +250,13 @@ export const createPlayOnOutput = ({
     const { phase, itemId } = state.record;
     // A load on its way says nothing of this queue: its answer does.
     if (requested || phase === "loading" || phase === "none") return;
-    const index = placeInQueue(
-      held.map(({ item }) => item.Id),
-      itemId,
-      at,
-    );
+    const index = startsNextCopy(state.record)
+      ? at + 1
+      : placeInQueue(
+          held.map(({ item }) => item.Id),
+          itemId,
+          at,
+        );
     if (index < 0) {
       // A film sent from its page, or something chosen on the device.
       handBack(false);
@@ -276,6 +293,18 @@ export const createPlayOnOutput = ({
     shownState = shown;
     if (phase === "ended") {
       if (ended) return;
+      const next = planOf()?.linear ?? [];
+      if (next[0] && !keysOf(held).includes(next[0].key)) {
+        // The server had refused to add it. Sent before it is said: the session answers with what comes after.
+        void loadQueue([...held, ...next], held.length, 0);
+        emit({
+          type: "advanced",
+          fromKey: entry.key,
+          fromPositionSeconds: durationSeconds,
+          toKey: next[0].key,
+        });
+        return;
+      }
       ended = true;
       stopped = true;
       position = 0;

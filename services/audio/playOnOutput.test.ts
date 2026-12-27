@@ -213,6 +213,41 @@ test("a pause and a seek made while it loads go once it plays", async () => {
   ]);
 });
 
+// The device names the track, not its place: only the start over says that the next copy plays.
+describe("a track twice in a row", () => {
+  const again = { ...b, key: "k-again" };
+  const twice = async () => {
+    const context = await playingB({ upcoming: [again, c] });
+    context.says("playing", "b", 100);
+    context.events.length = 0;
+    const advances = () =>
+      context.events.flatMap((event) =>
+        event.type === "advanced" ? [event.toKey] : [],
+      );
+    return { ...context, advances };
+  };
+
+  test("moves on as the device starts it over from its end", async () => {
+    const { says, advances } = await twice();
+    for (const position of [198, 199, 1, 2]) says("playing", "b", position);
+    says("playing", "c", 1);
+    expect(advances()).toEqual(["k-again", "k-c"]);
+  });
+
+  test("stays where it is when someone goes back in the middle of it", async () => {
+    const { says, advances } = await twice();
+    says("playing", "b", 1);
+    expect(advances()).toEqual([]);
+  });
+
+  test("stays where it is as the device repeats it", async () => {
+    const { output, says, advances } = await twice();
+    await output.setUpcoming([b, b], [a]);
+    for (const position of [199, 1]) says("playing", "b", position);
+    expect(advances()).toEqual([]);
+  });
+});
+
 test("a pause made while it loads does not reach the device chosen since", async () => {
   const { output, takes, leaves, actions, pressed } = setUp();
   void output.start(start());
@@ -386,6 +421,70 @@ describe("editing the queue", () => {
       expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
     },
   );
+
+  /** The server does not take the next additions, once `refuse` is called. */
+  const refusing = (refused: { append?: Promise<void> }) => {
+    let refuse = () => {};
+    refused.append = new Promise((_, reject) => {
+      refuse = () => reject(new Error("503"));
+    });
+    return async () => {
+      refused.append = undefined;
+      refuse();
+      await jest.advanceTimersByTimeAsync(0);
+    };
+  };
+
+  test("an addition the server refused goes with the next change", async () => {
+    const { output, appended, refused } = await playingB();
+    const refuse = refusing(refused);
+    void output.setUpcoming([c, d], [a]);
+    await jest.advanceTimersByTimeAsync(0);
+    await refuse();
+    await output.setUpcoming([c, d], [a, b]);
+    expect(appended).toEqual([["d"], ["d"]]);
+  });
+
+  // No change comes after the last track: the device ends without what it never got.
+  test("one after the last track is played once the device is through", async () => {
+    const { output, events, loads, refused, says, takes } = await playingB({
+      upcoming: [],
+    });
+    const refuse = refusing(refused);
+    void output.setUpcoming([c, d], [a]);
+    await jest.advanceTimersByTimeAsync(0);
+    await refuse();
+    says("playing", "b", 199);
+    events.length = 0;
+    says("ended", "b", 199);
+    // The session answers an advance with what comes after.
+    void output.setUpcoming([d], [a, b]);
+    expect(idsOf(loads[1])).toEqual(["a", "b", "c", "d"]);
+    expect(loads[1]).toMatchObject({ startIndex: 2, startPositionTicks: 0 });
+    expect(events).toEqual([
+      expect.objectContaining({ type: "advanced", toKey: "k-c" }),
+    ]);
+    await takes();
+    expect(events.at(-1)).toMatchObject({ type: "state", key: "k-c" });
+  });
+
+  // The device has the second one only: what it plays then is not what comes next.
+  test("one refused while the next was added is not taken for there", async () => {
+    const { output, appended, events, refused, says } = await playingB({
+      upcoming: [],
+    });
+    const refuse = refusing(refused);
+    void output.setUpcoming([c], [a]);
+    await jest.advanceTimersByTimeAsync(0);
+    refused.append = undefined;
+    await output.setUpcoming([c, d], [a]);
+    expect(appended).toEqual([["c"], ["d"]]);
+    await refuse();
+    events.length = 0;
+    says("playing", "d", 1);
+    expect(events[0]).toMatchObject({ type: "advanced", toKey: "k-d" });
+    expect(events[0]).not.toHaveProperty("jumped");
+  });
 
   // The rollback of what the old queue was to get.
   test("an addition the server refuses late leaves the queue sent since alone", async () => {

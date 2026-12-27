@@ -197,6 +197,7 @@ export function PlayOnController() {
         held = null;
         left = null;
         carrying = null;
+        stopWaiting();
         return;
       }
       if (target && held && target.id !== held.state.record.deviceId) leave();

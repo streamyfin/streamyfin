@@ -411,4 +411,14 @@ describe("a switch to another TV", () => {
     await pass();
     expect(commands()).toEqual(["/Sessions/session-tablet/Playing/Stop"]);
   });
+
+  test("the music of a switch let go of plays on, whatever a later TV plays", async () => {
+    await filmOnTablet({ Type: "Audio", MediaType: "Audio" });
+    await toLaptop();
+    await say({ ...LAPTOP_TARGET, state: "ending" }, NO_REMOTE_TARGET);
+    await say(...targetChanges(playOnDoubleTarget("playon:projector")));
+    await nextPlays({ itemId: "film" });
+    await pass();
+    expect(commands()).toEqual([]);
+  });
 });

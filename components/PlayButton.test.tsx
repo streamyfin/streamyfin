@@ -999,6 +999,33 @@ test("a play here of a downloaded item still asks which copy to play", async () 
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
+// With a TV connected the page has the progress of the version chosen for it, which is not the download's.
+test("a play here of a downloaded item starts where the download was left", async () => {
+  const minutes = (count: number) =>
+    ({
+      ...(item as object),
+      UserData: { PlaybackPositionTicks: count * 600_000_000, Key: "" },
+    }) as typeof item;
+  mockDownloaded = { item: minutes(5) };
+  await render(
+    <PlayButton item={minutes(20)} selectedOptions={selectedOptions} />,
+  );
+  await act(async () =>
+    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  // Go on from there, then the downloaded file.
+  const alerts = jest.mocked(Alert.alert).mock.calls;
+  await act(async () => alerts[0][2]?.[2].onPress?.());
+  await act(async () => alerts[1][2]?.[0].onPress?.());
+  const [request] = mockPlayMedia.mock.calls[0] as unknown[];
+  expect(request).toMatchObject({
+    offline: true,
+    playbackPositionTicks: 5 * 600_000_000,
+  });
+});
+
 const connectingTo = (target: object) => ({
   ...connectedTo(target),
   state: "connecting",
