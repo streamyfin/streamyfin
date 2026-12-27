@@ -53,6 +53,10 @@ jest.mock("@/hooks/useDefaultPlaySettings", () => ({
 jest.mock("@/hooks/useImageColorsReturn", () => ({
   useImageColorsReturn: () => ({}),
 }));
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useHeaderHeight: () => 100,
+}));
 jest.mock("@/hooks/useMiniPlayerTint", () => ({
   useArtworkColor: () => undefined,
 }));
