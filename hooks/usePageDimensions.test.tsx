@@ -72,10 +72,17 @@ const WINDOW_READERS = [
 const isTvFile = (path: string) =>
   path.includes(".tv.") || /(^|\/)TV[^/]*$/.test(path);
 
-const sourcesIn = (folder: string) =>
-  readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
-    .filter((path) => /\.tsx?$/.test(path) && !path.includes(".test."))
-    .map((path) => `${folder}/${path}`);
+const sourcesIn = (folder: string): string[] =>
+  readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) {
+      // A hidden folder holds no source. The lint specs write their probes in
+      // components/**/.lint-probe-* and remove them, in another worker, while
+      // this scan runs: it failed on ENOENT, or counted a probe as a reader.
+      return entry.name.startsWith(".") ? [] : sourcesIn(path);
+    }
+    return /\.tsx?$/.test(path) && !path.includes(".test.") ? [path] : [];
+  });
 
 test("a page reads its own size: only these files read the window's", () => {
   const readers = ["app/(auth)/(tabs)", "components"]

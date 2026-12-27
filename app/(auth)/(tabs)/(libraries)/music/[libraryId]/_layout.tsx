@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
+import { TopTabPage } from "@/components/common/TopTabPage";
 import { MusicLibraryIdContext } from "@/components/music/MusicLibraryContext";
 
 const TAB_LABEL_FONT_SIZE = 13;
@@ -26,6 +27,7 @@ const Layout = () => {
       <MusicLibraryIdContext value={libraryId}>
         <TopTabs
           keyboardDismissMode='none'
+          screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{
             tabBarBounces: true,
             tabBarActiveTintColor: "#FFFFFF",
@@ -41,7 +43,8 @@ const Layout = () => {
             },
             tabBarStyle: { backgroundColor: "black" },
             animationEnabled: true,
-            lazy: true,
+            // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+            lazy: false,
             swipeEnabled: true,
             tabBarIndicatorStyle: { backgroundColor: "#9334E9" },
             tabBarScrollEnabled: true,

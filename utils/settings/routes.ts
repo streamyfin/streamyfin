@@ -7,6 +7,9 @@ export const SETTINGS_HOME_ROUTE = "/settings";
 export const settingsPageRoute = (page: PageId) =>
   `${SETTINGS_HOME_ROUTE}/${page}` as const;
 
+/** The settings home of the TV: its Settings tab. */
+export const TV_SETTINGS_HOME_ROUTE = "/(auth)/(tabs)/(tv-settings)";
+
 /** Where a page opens on the TV: in the stack of its Settings tab, over the tab's own page. */
 export const tvSettingsPageRoute = (page: PageId) =>
   `/(auth)/(tabs)/(tv-settings)/${page}` as const;

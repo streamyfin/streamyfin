@@ -12,6 +12,8 @@ import {
   type CardKind,
   type CardSlots,
   cardRowHeight,
+  rowCardOffsets,
+  rowCardWidth,
 } from "./CardData";
 import { CardRowSkeleton } from "./CardRowSkeleton";
 import { useItemCardBehavior } from "./useItemCardBehavior";
@@ -52,6 +54,11 @@ interface Props extends ViewProps {
   footerHeight?: number;
 
   loading?: boolean;
+  /**
+   * Shape of the placeholders while the row loads, where the artwork to come
+   * isn't the kind's own shape: album covers, say.
+   */
+  skeletonAspectRatio?: number;
   /** Spinner after the last card while the next page loads. */
   loadingMore?: boolean;
   onEndReached?: () => void;
@@ -99,6 +106,7 @@ export const CardRow: React.FC<Props> = ({
   slots,
   footerHeight = 0,
   loading = false,
+  skeletonAspectRatio,
   loadingMore = false,
   onEndReached,
   emptyText,
@@ -128,9 +136,11 @@ export const CardRow: React.FC<Props> = ({
 
   const layout = CARD_LAYOUTS[kind];
   const listRef = useRef<FlashListRef<CardData>>(null);
-  // Every card is the same width, so a card always sits at a multiple of this
-  // — both for snapping and for bringing one into view.
-  const stride = layout.cardWidth + layout.spacing;
+  // Where each card starts, both for snapping and for bringing one into view.
+  // Not a multiple of one width: a square cover is wider than a poster.
+  const offsets = useMemo(() => rowCardOffsets(kind, cards), [kind, cards]);
+  // As tall as its tallest card, so a row of covers leaves no gap under them.
+  const rowHeight = useMemo(() => cardRowHeight(kind, cards), [kind, cards]);
 
   // Scrolling before the list has measured is silently ignored, so the request
   // waits for the first content-size report rather than for a timeout.
@@ -149,8 +159,8 @@ export const CardRow: React.FC<Props> = ({
     // The cards may not have arrived yet; this runs again when they do.
     if (index < 0) return;
     scrolledToId.current = scrollToId;
-    listRef.current?.scrollToOffset({ offset: index * stride, animated: true });
-  }, [isMeasured, scrollToId, cards, stride]);
+    listRef.current?.scrollToOffset({ offset: offsets[index], animated: true });
+  }, [isMeasured, scrollToId, cards, offsets]);
 
   const Separator = useMemo(
     () => () => <View style={{ width: layout.spacing }} />,
@@ -162,6 +172,7 @@ export const CardRow: React.FC<Props> = ({
       <Card
         card={item}
         kind={kind}
+        width={rowCardWidth(kind, item.aspectRatio)}
         textPlacement={textPlacement}
         slots={slots}
         onPress={handlePress}
@@ -187,7 +198,7 @@ export const CardRow: React.FC<Props> = ({
       )}
 
       {loading ? (
-        <CardRowSkeleton kind={kind} />
+        <CardRowSkeleton kind={kind} aspectRatio={skeletonAspectRatio} />
       ) : isEmpty ? (
         emptyText ? (
           <View className='px-4'>
@@ -195,7 +206,7 @@ export const CardRow: React.FC<Props> = ({
           </View>
         ) : null
       ) : (
-        <View style={{ height: cardRowHeight(kind) + footerHeight }}>
+        <View style={{ height: rowHeight + footerHeight }}>
           <FlashList
             ref={listRef}
             data={cards}
@@ -204,7 +215,7 @@ export const CardRow: React.FC<Props> = ({
             horizontal
             showsHorizontalScrollIndicator={false}
             // Settle on a card rather than drifting to an arbitrary offset.
-            snapToInterval={stride}
+            snapToOffsets={offsets}
             snapToAlignment='start'
             decelerationRate='fast'
             onEndReached={onEndReached}
