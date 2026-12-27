@@ -11,11 +11,11 @@ A route in the shared group exists once per tab: `/series/1` matches
 `getRouteConfigSorter` by how many groups each shares with the screen the push comes
 from, so a page opened inside a tab stays in that tab.
 
-From a screen outside every tab group (Now Playing, the player, a link the app is opened
-with), no candidate shares a group and the tie falls to file order. Metro sorts the
+From a screen outside every tab group (the player, a link the app is opened with), no
+candidate shares a group and the tie falls to file order. Metro sorts the
 `require.context` keys, so that is the alphabetically first group. It was `(favorites)`
-until favorites moved into the More menu: Now Playing's Go to artist opened in the
-Favorites tab.
+until favorites moved into the More menu: Go to artist, on the music screen of the time,
+opened in the Favorites tab.
 
 Native tabs do not show a group that has no trigger. `useVisibleTabsWithRedirect`
 replaces a route in one with the initial tab, so the page is dropped and the app shows

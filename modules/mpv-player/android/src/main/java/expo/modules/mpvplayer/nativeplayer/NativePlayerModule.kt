@@ -10,6 +10,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.mpvplayer.DeviceKind
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
+import expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerSession
 import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
@@ -33,6 +34,9 @@ class NoRemoteEngineException :
 class RemotePlayerUnsupportedException :
     CodedException("This device does not present a remote player")
 
+class AudioPlayerUnsupportedException :
+    CodedException("This device does not present an audio player")
+
 /**
  * Why presentRemotePlayer refuses, checked in this order: a player already up (local or remote), a TV (TVs
  * do not cast), then no remote engine to drive; null when it presents.
@@ -41,6 +45,16 @@ internal fun remotePresentRefusal(presented: Boolean, hasRemoteEngine: Boolean, 
     presented -> PlayerAlreadyPresentedException()
     isTv -> RemotePlayerUnsupportedException()
     !hasRemoteEngine -> NoRemoteEngineException()
+    else -> null
+}
+
+/**
+ * Why presentAudioPlayer refuses, checked in this order: a player already up, whatever it plays, then a TV, which has
+ * no audio screen; null when it presents. It drives no engine, so it needs none.
+ */
+internal fun audioPresentRefusal(presented: Boolean, isTv: Boolean): CodedException? = when {
+    presented -> PlayerAlreadyPresentedException()
+    isTv -> AudioPlayerUnsupportedException()
     else -> null
 }
 
@@ -55,8 +69,8 @@ internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecor
 class NativePlayerModule : Module() {
 
     /**
-     * The player presented, local or remote: one at a time. presentPlayer runs on Expo's default queue and
-     * presentRemotePlayer on main, so a player takes the slot by compareAndSet, never by a check then a write.
+     * The player presented, local, remote or audio: one at a time. presentPlayer runs on Expo's default queue and
+     * the two others on main, so a player takes the slot by compareAndSet, never by a check then a write.
      */
     private val slot = AtomicReference<PresentedPlayer?>()
     private val presented: PresentedPlayer? get() = slot.get()
@@ -141,6 +155,40 @@ class NativePlayerModule : Module() {
         }
     }
 
+    /** The audio player: the remote's screen over the app's audio session, which JS publishes. */
+    internal fun presentAudioPlayer(
+        config: AudioPlayerConfigRecord,
+        promise: Promise,
+        isTv: Boolean,
+        presenterProvider: () -> Activity?,
+        newSession: (onTornDown: () -> Unit) -> AudioPlayerSession
+    ) {
+        audioPresentRefusal(presented = presented != null, isTv = isTv)?.let {
+            promise.reject(it)
+            return
+        }
+        val activity = presenterProvider()
+        if (activity == null) {
+            promise.reject("NO_PRESENTER", "Could not find an Activity to present the audio player from", null)
+            return
+        }
+        lateinit var audio: AudioPlayerSession
+        audio = newSession { slot.compareAndSet(audio, null) }
+        // The local player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, audio)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
+        try {
+            audio.present(activity, config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            audio.teardownImmediately()
+            slot.compareAndSet(audio, null)
+            promise.reject("PRESENT_FAILED", e.message, e)
+        }
+    }
+
     override fun definition() = ModuleDefinition {
         Name("NativePlayer")
 
@@ -154,7 +202,8 @@ class NativePlayerModule : Module() {
             "onEpisodeSelected", "onPlaybackEnded", "onDismiss",
             "onSubtitleSearchRequested", "onSubtitleDownloadRequested",
             "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
-            "onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed"
+            "onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed",
+            "onAudioPlayerAction"
         )
 
         // MARK: - Lifecycle
@@ -199,6 +248,32 @@ class NativePlayerModule : Module() {
         // What JS says of a send that failed, null to take it away: nothing when no remote screen is up.
         AsyncFunction("showRemotePlayerFailure") { failure: RemotePlayerFailureRecord? ->
             (this@NativePlayerModule.presented as? RemotePlayerSession)?.showFailure(failure)
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("presentAudioPlayer") { config: AudioPlayerConfigRecord, promise: Promise ->
+            val context = appContext.reactContext
+            presentAudioPlayer(
+                config,
+                promise,
+                isTv = context != null && DeviceKind.isTelevision(context),
+                presenterProvider = { appContext.currentActivity },
+            ) { onTornDown -> AudioPlayerSession(emit = { name, body -> sendEvent(name, body) }, onTornDown = onTornDown) }
+        }.runOnQueue(Queues.MAIN)
+
+        // What the session became, its whole config, in place. False when no audio screen is up.
+        AsyncFunction("updateAudioPlayer") { config: AudioPlayerConfigRecord ->
+            (this@NativePlayerModule.presented as? AudioPlayerSession)?.update(config) ?: false
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("updateAudioPlayerPosition") { positionSec: Double, durationSec: Double ->
+            (this@NativePlayerModule.presented as? AudioPlayerSession)?.updatePosition(positionSec, durationSec)
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        // The audio screen only: dismiss() would close a movie.
+        AsyncFunction("dismissAudioPlayer") { promise: Promise ->
+            val audio = this@NativePlayerModule.presented as? AudioPlayerSession
+            if (audio == null) promise.resolve(null) else audio.dismiss("programmatic") { promise.resolve(null) }
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->
