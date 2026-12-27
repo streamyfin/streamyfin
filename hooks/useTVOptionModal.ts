@@ -20,8 +20,10 @@ interface ShowOptionsParams<T> {
 export const useTVOptionModal = () => {
   const router = useRouter();
 
+  /** False when the router dropped the push: the sheet is not coming. */
   const showOptions = useCallback(
-    <T>(params: ShowOptionsParams<T>) => {
+    <T>(params: ShowOptionsParams<T>): boolean => {
+      const previous = store.get(tvOptionModalAtom);
       // Use store.set for synchronous update before navigation
       store.set(tvOptionModalAtom, {
         title: params.title,
@@ -33,7 +35,10 @@ export const useTVOptionModal = () => {
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
       armPressedOpener();
-      router.push("/(auth)/tv-option-modal");
+      const pushed = router.push("/(auth)/tv-option-modal");
+      // Another sheet is on its way up, and reads the same atom.
+      if (!pushed) store.set(tvOptionModalAtom, previous);
+      return pushed;
     },
     [router],
   );

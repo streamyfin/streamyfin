@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { type SharedValue, useSharedValue } from "react-native-reanimated";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
@@ -132,6 +132,39 @@ export function useRemoteControl({
     onLongSeekStopRef.current?.();
   }, [disableSeeking]);
 
+  /** Leaves the player, through "Stop playback?" when the viewer wants it. */
+  const requestExit = useCallback(() => {
+    if (!onBackRef.current) return;
+    // Signal Controls that exit is imminent (pauses countdown, sets guard)
+    onWillExitRef.current?.();
+
+    if (!confirmBeforeStoppingRef.current) {
+      onBackRef.current();
+      return;
+    }
+
+    Alert.alert(
+      i18n.t("player.stopPlayback"),
+      videoTitleRef.current
+        ? i18n.t("player.stopPlayingTitle", {
+            title: videoTitleRef.current,
+          })
+        : i18n.t("player.stopPlayingConfirm"),
+      [
+        {
+          text: i18n.t("common.cancel"),
+          style: "cancel",
+          onPress: () => onCancelExitRef.current?.(),
+        },
+        {
+          text: i18n.t("common.stop"),
+          style: "destructive",
+          onPress: onBackRef.current,
+        },
+      ],
+    );
+  }, []);
+
   // BackHandler owns player exit: Android TV sends hardware back here, and
   // react-native-tvos maps the Apple TV menu button to the same API.
   useTVBackPress(() => {
@@ -141,39 +174,9 @@ export function useRemoteControl({
       onHideControlsRef.current();
       return true;
     }
-    if (onBackRef.current) {
-      // Signal Controls that exit is imminent (pauses countdown, sets guard)
-      onWillExitRef.current?.();
-
-      if (!confirmBeforeStoppingRef.current) {
-        onBackRef.current();
-        return true;
-      }
-
-      // Controls are hidden, so confirm before leaving playback.
-      Alert.alert(
-        i18n.t("player.stopPlayback"),
-        videoTitleRef.current
-          ? i18n.t("player.stopPlayingTitle", {
-              title: videoTitleRef.current,
-            })
-          : i18n.t("player.stopPlayingConfirm"),
-        [
-          {
-            text: i18n.t("common.cancel"),
-            style: "cancel",
-            onPress: () => onCancelExitRef.current?.(),
-          },
-          {
-            text: i18n.t("common.stop"),
-            style: "destructive",
-            onPress: onBackRef.current,
-          },
-        ],
-      );
-      return true;
-    }
-    return false;
+    if (!onBackRef.current) return false;
+    requestExit();
+    return true;
   }, []);
 
   // TV remote control handling (no-op on non-TV platforms)
@@ -287,6 +290,7 @@ export function useRemoteControl({
   });
 
   return {
+    requestExit,
     remoteScrubProgress,
     isRemoteScrubbing,
     showRemoteBubble,

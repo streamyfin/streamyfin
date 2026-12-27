@@ -13,6 +13,7 @@ import { Dimensions, Pressable, Text } from "react-native";
 import TVOptionModal from "@/app/(auth)/tv-option-modal";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import { scaleSize } from "@/utils/scaleSize";
 import { store } from "@/utils/store";
 
@@ -22,7 +23,7 @@ const mockRouter = {
   back: jest.fn(() => {
     mockCalls.push("back");
   }),
-  push: jest.fn(),
+  push: jest.fn(() => true),
 };
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
@@ -172,6 +173,20 @@ describe("TV option sheet", () => {
       "choice failed",
     );
     expect(mockCalls).toEqual(["back"]);
+  });
+});
+
+describe("TV option sheet, when the router drops the push", () => {
+  const sheet = (title: string) => ({ title, options: [], onSelect: () => {} });
+
+  // Another sheet is on its way up: it must open on its own list.
+  test("says so and leaves the sheet that came first its list", async () => {
+    const { result } = await renderHook(() => useTVOptionModal());
+    expect(result.current.showOptions(sheet("Audio"))).toBe(true);
+    mockRouter.push.mockReturnValueOnce(false);
+
+    expect(result.current.showOptions(sheet("Still watching?"))).toBe(false);
+    expect(store.get(tvOptionModalAtom)?.title).toBe("Audio");
   });
 });
 

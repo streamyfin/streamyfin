@@ -53,6 +53,7 @@ import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSubtitleModal } from "@/hooks/useTVSubtitleModal";
 import type { TechnicalInfo } from "@/modules/mpv-player";
 import type { DownloadedItem } from "@/providers/Downloads/types";
+import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -125,6 +126,7 @@ interface Props {
   isMuted?: boolean;
   /** Toggles the player's own mute; omit to hide the control. */
   onToggleMute?: () => void;
+  playbackSpeed?: number;
   previousItem?: BaseItemDto | null;
   nextItem?: BaseItemDto | null;
   goToPreviousItem?: () => void;
@@ -242,7 +244,7 @@ const TVTrickplayBubblePositioned: FC<TVTrickplayBubbleProps> = memo(
 
 export const Controls: FC<Props> = ({
   item,
-  seek,
+  seek: seekProp,
   play: _play,
   pause,
   togglePlay: togglePlayProp,
@@ -261,6 +263,7 @@ export const Controls: FC<Props> = ({
   onBitrateChange,
   isMuted,
   onToggleMute,
+  playbackSpeed,
   previousItem,
   nextItem,
   goToPreviousItem,
@@ -515,6 +518,17 @@ export const Controls: FC<Props> = ({
     liveNearEndMs: NEXT_EPISODE_COUNTDOWN_MS,
   });
 
+  // A seek made while paused, until playback resumes: where it lands is not the
+  // end of the episode. isPlaying alone can't tell, Android pauses at the end.
+  const pausedSeekRef = useRef(false);
+  const seek = useCallback(
+    (ms: number) => {
+      if (!isPlaying) pausedSeekRef.current = true;
+      seekProp(ms);
+    },
+    [isPlaying, seekProp],
+  );
+
   // Chapter navigation hook
   const {
     hasChapters,
@@ -583,8 +597,24 @@ export const Controls: FC<Props> = ({
     currentTime,
     remainingTime,
     isOutroActive,
+    playbackSpeed,
     pause,
   });
+
+  // The video holds the TV's inactivity sign-out off, and mpv on Apple TV
+  // reaches the end without the pause event that lets go of it.
+  const { pauseInactivityTimer, resumeInactivityTimer } = useInactivity();
+  const staysAtEnd = isAtEnd && !willShowNextEpisode;
+  const endLetGoRef = useRef(false);
+  useEffect(() => {
+    if (staysAtEnd) {
+      endLetGoRef.current = true;
+      resumeInactivityTimer();
+    } else if (endLetGoRef.current) {
+      endLetGoRef.current = false;
+      if (isPlaying) pauseInactivityTimer();
+    }
+  }, [staysAtEnd, isPlaying]);
 
   // Nothing may resume playback under the prompt but its own answer.
   const togglePlay = useCallback(() => {
@@ -1210,7 +1240,7 @@ export const Controls: FC<Props> = ({
   // navigation focus for exactly as long as one is up.
   const isPlayerFocused = useIsFocused();
 
-  const { isSliding: isRemoteSliding } = useRemoteControl({
+  const { isSliding: isRemoteSliding, requestExit } = useRemoteControl({
     showControls: showControls,
     disableSeeking: !isPlayerFocused,
     toggleControls,
@@ -1347,13 +1377,23 @@ export const Controls: FC<Props> = ({
   // The card counts eight seconds of its own. One that came later than that, a
   // key having called the prompt off, would leave the episode on its last frame.
   useEffect(() => {
+    if (isPlaying) pausedSeekRef.current = false;
+    if (pausedSeekRef.current) return;
     if (isAtEnd && willShowNextEpisode && !isExiting) handleAutoPlayFinish();
-  }, [isAtEnd, willShowNextEpisode, isExiting, handleAutoPlayFinish]);
+  }, [
+    isPlaying,
+    isAtEnd,
+    willShowNextEpisode,
+    isExiting,
+    handleAutoPlayFinish,
+  ]);
 
   // "Still watching?" is the shared option sheet, a route over the player.
   // Apple TV's Menu closes a sheet without telling JavaScript, so the player
   // back in focus with no answer is what says the viewer is done.
-  const promptRef = useRef<"asked" | "open" | "answered" | null>(null);
+  const promptRef = useRef<"asked" | "open" | "leaving" | "answered" | null>(
+    null,
+  );
   useEffect(() => {
     if (!stillWatchingVisible) return;
     if (!isPlayerFocused) {
@@ -1364,17 +1404,22 @@ export const Controls: FC<Props> = ({
     // closed, and the router drops a push until the player's focus event, which
     // comes after this effect.
     const timer = setTimeout(() => {
-      if (promptRef.current === "open") {
+      if (promptRef.current === "leaving") {
         promptRef.current = "answered";
         handleBack();
         return;
       }
+      if (promptRef.current === "open") {
+        // No choice made: leaves as Back does, and asks again if cancelled.
+        promptRef.current = null;
+        requestExit();
+        return;
+      }
       // "Stop playback?" asks first, and may leave.
       if (promptRef.current || isExiting) return;
-      promptRef.current = "asked";
       // As on the phone: mpv can reach the end without a pause event.
       deactivateKeepAwake().catch(() => {});
-      showOptions({
+      const shown = showOptions({
         title: t("player.still_watching"),
         options: [
           {
@@ -1385,13 +1430,14 @@ export const Controls: FC<Props> = ({
           { label: t("player.go_back"), value: false, selected: false },
         ],
         onSelect: (goOn) => {
-          if (!goOn) return;
-          promptRef.current = "answered";
-          handleNextItemButton();
+          promptRef.current = goOn ? "answered" : "leaving";
+          if (goOn) handleNextItemButton();
         },
         cardWidth: 240,
         deferApplyUntilDismissed: true,
       });
+      // Another sheet came first: this asks again once that one closes.
+      if (shown) promptRef.current = "asked";
     }, 0);
     return () => clearTimeout(timer);
   }, [
@@ -1401,6 +1447,7 @@ export const Controls: FC<Props> = ({
     showOptions,
     t,
     handleBack,
+    requestExit,
     handleNextItemButton,
   ]);
 

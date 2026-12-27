@@ -2377,6 +2377,7 @@ export default function DirectPlayerPage() {
                   onBitrateChange={handleBitrateChange}
                   isMuted={isMuted}
                   onToggleMute={toggleMute}
+                  playbackSpeed={currentPlaybackSpeed}
                   subtitleDelay={subtitleDelay}
                   onSubtitleDelayChange={onSubtitleDelayChange}
                   previousItem={previousItem}

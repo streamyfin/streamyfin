@@ -42,12 +42,14 @@ const stackRouteNames = (router: Awaited<ReturnType<typeof renderApp>>) =>
 describe("useAppRouter push guard", () => {
   it("drops a second push from a screen in the same press", async () => {
     const router = await renderApp();
+    const pushed: boolean[] = [];
 
     await act(async () => {
-      mockScreenRouter.push("/now-playing");
-      mockScreenRouter.push("/album");
+      pushed.push(mockScreenRouter.push("/now-playing"));
+      pushed.push(mockScreenRouter.push("/album"));
     });
 
+    expect(pushed).toEqual([true, false]);
     expect(stackRouteNames(router)).toEqual(["index", "now-playing"]);
   });
 

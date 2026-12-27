@@ -50,6 +50,8 @@ const mockBack = jest.fn();
 let mockAnimationsFinish = false;
 /** Whether useAppRouter drops a push: the last one has not come back yet. */
 let mockPushLocked = false;
+const mockHoldInactivity = jest.fn();
+const mockCountInactivity = jest.fn();
 let mockNextItem: BaseItemDto | null = null;
 let mockHeaderProps: any = null;
 let mockOffline = true;
@@ -123,9 +125,17 @@ jest.mock("@/hooks/useAppRouter", () => ({
     setParams: mockSetParams,
     replace: mockReplace,
     push: (href: string) => {
-      if (!mockPushLocked) mockPush(href);
+      if (mockPushLocked) return false;
+      mockPush(href);
+      return true;
     },
     back: mockBack,
+  }),
+}));
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({
+    pauseInactivityTimer: mockHoldInactivity,
+    resumeInactivityTimer: mockCountInactivity,
   }),
 }));
 jest.mock("@/providers/OfflineModeProvider", () => ({
@@ -746,6 +756,7 @@ describe("at the end of an episode", () => {
     settings: Partial<Settings> = {},
     showControls = true,
     creditsEndMs = RUNTIME_MS,
+    playbackSpeed = 1,
   ) => {
     store.set(settingsAtom, { ...defaultValues, ...settings });
     const progress = makeSharedValue(0);
@@ -765,6 +776,7 @@ describe("at the end of an episode", () => {
       progress: progress as unknown as SharedValue<number>,
       isSeeking: makeSharedValue(false) as unknown as SharedValue<boolean>,
       cacheProgress: makeSharedValue(0) as unknown as SharedValue<number>,
+      playbackSpeed,
       downloadedFiles: [
         {
           item: episode("ep1"),
@@ -774,12 +786,12 @@ describe("at the end of an episode", () => {
         },
       ] as unknown as DownloadedItem[],
     };
-    const { rerender } = await render(
+    const player = () => (
       <Navigator>
         <Player {...props} />
-      </Navigator>,
-      { wrapper: QueryWrapper },
+      </Navigator>
     );
+    const { rerender } = await render(player(), { wrapper: QueryWrapper });
     const to = (ms: number) =>
       act(async () => {
         progress.value = ms;
@@ -790,11 +802,12 @@ describe("at the end of an episode", () => {
       /** Another screen came over the player, or went away. */
       focus: async (isFocused: boolean) => {
         mockIsFocused = isFocused;
-        await rerender(
-          <Navigator>
-            <Player {...props} />
-          </Navigator>,
-        );
+        await rerender(player());
+      },
+      /** The engine paused, or plays again. */
+      playing: async (isPlaying: boolean) => {
+        props.isPlaying = isPlaying;
+        await rerender(player());
       },
     };
   };
@@ -861,6 +874,19 @@ describe("at the end of an episode", () => {
       expect(mockReplace).not.toHaveBeenCalled();
       expect(mockSetParams).not.toHaveBeenCalled();
     });
+
+    // 55 s of video are 28 s at 2x: the end comes before the 90 idle minutes.
+    test.each([
+      [1, 1],
+      [2, 0],
+    ])("judges the end at %sx", async (speed, asked) => {
+      resetStillWatchingSession(Date.now() - 89 * MINUTE - 10_000);
+      const { to } = await start(Player, {}, true, RUNTIME_MS, speed);
+      await to(CREDITS_MS + 5_000);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(pause).toHaveBeenCalledTimes(asked);
+    });
   });
 
   describe("asking on the TV", () => {
@@ -925,6 +951,64 @@ describe("at the end of an episode", () => {
 
       expect(mockBack).toHaveBeenCalledTimes(1);
       expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    test("asks before leaving on Back or Menu, when set to", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const press = (style: string) =>
+        act(async () =>
+          alert.mock.lastCall?.[2]
+            ?.find((button) => button.style === style)
+            ?.onPress?.(),
+        );
+      const player = await ask({ confirmBeforeStoppingPlayback: true });
+      await answer(player);
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(mockBack).not.toHaveBeenCalled();
+
+      // Cancelled: the episode is still over, so the question comes back.
+      await press("cancel");
+      await settle();
+      expect(mockPush).toHaveBeenCalledTimes(2);
+      expect(mockBack).not.toHaveBeenCalled();
+
+      await player.focus(false);
+      await answer(player);
+      expect(alert).toHaveBeenCalledTimes(2);
+      await press("destructive");
+      await settle();
+      alert.mockRestore();
+
+      expect(mockBack).toHaveBeenCalledTimes(1);
+      expect(mockPush).toHaveBeenCalledTimes(2);
+    });
+
+    // Picking it is the answer, so nothing is left to confirm.
+    test("leaves at once on Go back, even when set to ask", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      const player = await ask({ confirmBeforeStoppingPlayback: true });
+      await answer(player, "player.go_back");
+
+      expect(alert).not.toHaveBeenCalled();
+      alert.mockRestore();
+      expect(mockBack).toHaveBeenCalledTimes(1);
+    });
+
+    // The other sheet's push landed first: the router drops the question's.
+    test("asks again after a sheet that came first closes", async () => {
+      watchLong();
+      const player = await start(TVControls);
+      mockPushLocked = true;
+      await player.to(RUNTIME_MS - 1_000);
+      await settle();
+      expect(mockPush).not.toHaveBeenCalled();
+      await player.focus(false);
+      await player.focus(true);
+      await settle();
+
+      expect(mockBack).not.toHaveBeenCalled();
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(store.get(tvOptionModalAtom)?.title).toBe("player.still_watching");
     });
 
     test("lets nothing else resume playback", async () => {
@@ -1000,6 +1084,63 @@ describe("at the end of an episode", () => {
 
     expect(mockReplace).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  test("stays paused when a seek lands in the last second", async () => {
+    const player = await start(TVControls, {}, false);
+    await player.to(RUNTIME_MS - 11_000);
+    await player.playing(false);
+    await act(async () =>
+      mockRemote({ eventType: "right", eventKeyAction: 1 } as TVRemoteKeyEvent),
+    );
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.playing(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // ExoPlayer, and mpv on Android, report a pause at the end, and at 2x it can
+  // come before the first position of the last second.
+  test("goes on when the engine pauses at the end by itself", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 2_000);
+    await player.playing(false);
+    await player.to(RUNTIME_MS);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // mpv on Apple TV reports no pause at the end, so nothing else says it.
+  describe("the TV's inactivity sign-out", () => {
+    test("counts again once the player stays on the end", async () => {
+      const { to } = await start(TVControls, { autoPlayNextEpisode: false });
+      await to(RUNTIME_MS - 9_000);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await to(RUNTIME_MS);
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+      expect(mockHoldInactivity).not.toHaveBeenCalled();
+
+      // Back into the episode, still playing.
+      await to(RUNTIME_MS - MINUTE);
+      expect(mockHoldInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again under the question", async () => {
+      watchLong();
+      const { to } = await start(TVControls);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(mockCountInactivity).toHaveBeenCalled();
+    });
+
+    test("stays held when the next episode follows", async () => {
+      const { to } = await start(TVControls);
+      await to(RUNTIME_MS - 1_000);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+    });
   });
 
   // Skip Credits stays up for as long as the credits do.

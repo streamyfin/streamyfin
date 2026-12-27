@@ -14,7 +14,8 @@ import { useOfflineMode } from "@/providers/OfflineModeProvider";
  * - For object-form navigation, automatically adds offline=true when in offline context
  * - For string URLs, passes through unchanged (caller handles offline param)
  * - push() is a no-op while the source screen is not focused, so taps fired
- *   before the pushed screen has rendered (slow devices) can't stack duplicates
+ *   before the pushed screen has rendered (slow devices) can't stack duplicates.
+ *   It returns whether the push went through
  *
  * @example
  * import useRouter from "@/hooks/useAppRouter";
@@ -49,7 +50,7 @@ export function useAppRouter() {
   }, [navigation, onScreen]);
 
   const push = useCallback(
-    (href: Parameters<typeof router.push>[0]) => {
+    (href: Parameters<typeof router.push>[0]): boolean => {
       // Rapid-push guard: a push blurs the source screen synchronously in the
       // navigation state (only the native render is slow). Any further push from
       // this screen — duplicate or not — is dropped until focus returns, so taps
@@ -57,7 +58,7 @@ export function useAppRouter() {
       // No navigation context => nothing to guard.
       if (navigation) {
         if (navigation.isFocused?.() === false || pushInFlightRef.current)
-          return;
+          return false;
         pushInFlightRef.current = true;
       }
       try {
@@ -81,6 +82,7 @@ export function useAppRouter() {
         pushInFlightRef.current = false;
         throw e;
       }
+      return true;
     },
     [router, isOffline, navigation],
   );
