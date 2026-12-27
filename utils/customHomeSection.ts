@@ -207,6 +207,7 @@ export const fetchCustomHomeSection = async (
       sortOrder: section.items?.sortOrder,
       filters: section.items?.filters,
       parentId: section.items?.parentId,
+      fields: ["PrimaryImageAspectRatio"],
     });
     return response.data.Items || [];
   }
@@ -239,6 +240,7 @@ export const fetchCustomHomeSection = async (
           limit: section.latest?.limit || 10,
           isPlayed: section.latest?.isPlayed,
           groupItems: groupsLatest(section.latest),
+          fields: ["PrimaryImageAspectRatio"],
         })
       ).data || [];
 

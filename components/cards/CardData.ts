@@ -9,6 +9,7 @@ import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { resolveItemImage } from "@/utils/jellyfin/image/resolveItemImage";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 
 /** One card. Everything is prebuilt here; the card view is presentational. */
@@ -241,6 +242,8 @@ const photoRatio = (item: BaseItemDto, rowRatio: number) => {
   if ((item.Type !== "Photo" && item.Type !== "PhotoAlbum") || !measured) {
     return undefined;
   }
+  // The server measures the Primary image, and an album can show another.
+  if (resolveItemImage(item, "wide")?.type !== "Primary") return undefined;
   const isSideways =
     item.ImageOrientation != null && SIDEWAYS.includes(item.ImageOrientation);
   const ratio = isSideways ? 1 / measured : measured;

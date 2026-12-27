@@ -362,10 +362,17 @@ describe("a square cover in a poster row", () => {
 // A home videos library holds photos too, and its row is 16:9.
 describe("a photo in a landscape row", () => {
   const ratioOf = (photo: BaseItemDto) =>
-    buildItemCards([{ Id: "photo-1", Type: "Photo", ...photo }], {
-      api,
-      kind: "wide",
-    })[0].aspectRatio;
+    buildItemCards(
+      [
+        {
+          Id: "photo-1",
+          Type: "Photo",
+          ImageTags: { Primary: "photo-tag" },
+          ...photo,
+        },
+      ],
+      { api, kind: "wide" },
+    )[0].aspectRatio;
 
   test.each(["Photo", "PhotoAlbum"] as const)(
     "is a square when a %s is taller than wide",
@@ -387,6 +394,16 @@ describe("a photo in a landscape row", () => {
     expect(
       ratioOf({ PrimaryImageAspectRatio: 4 / 3, ImageOrientation: "RightTop" }),
     ).toBe(1);
+  });
+
+  // The ratio is the Primary image's, and a landscape row prefers the others.
+  test.each([
+    { ImageTags: { Primary: "photo-tag", Thumb: "thumb-tag" } },
+    { BackdropImageTags: ["backdrop-tag"] },
+  ])("an album that shows another image keeps the row's shape", (images) => {
+    expect(
+      ratioOf({ Type: "PhotoAlbum", PrimaryImageAspectRatio: 1, ...images }),
+    ).toBe(undefined);
   });
 
   test("a video beside it keeps the row's shape", () => {

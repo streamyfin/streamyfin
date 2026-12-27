@@ -175,16 +175,33 @@ describe("the Playlists tab", () => {
 
   // The pick is remembered: without the button it was the same after a restart.
   test("a sort that cannot be loaded leaves the list, and the button to pick another", async () => {
-    const { requests, queryClient, fail } = await setup();
+    const { fail } = await setup();
     fail();
     await act(async () => mockPickSort({ by: "Runtime", order: "Descending" }));
-    await waitFor(() => expect(requests()).toHaveLength(2));
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 
+    await screen.findByText("music.playlists.sort_not_loaded");
     expect(screen.getByText("row Playlist 0")).toBeOnTheScreen();
     expect(
       screen.getByRole("button", { name: "music.sort.length" }),
     ).toBeOnTheScreen();
+  });
+
+  // The first sort in the cache has one page, the one on screen has them all.
+  test("a sort that cannot be loaded takes no playlist off the list", async () => {
+    const { requests, fail } = await setup();
+    await act(async () => mockPickSort({ by: "SortName", order: "Ascending" }));
+    // The list goes on only once this sort is the one on screen.
+    await waitFor(async () => {
+      await fireEvent(screen.getByTestId("list"), "endReached");
+      expect(requests()).toHaveLength(3);
+    });
+    await screen.findByText("row Playlist 59");
+    expect(screen.queryByText("music.playlists.sort_not_loaded")).toBeNull();
+
+    fail();
+    await act(async () => mockPickSort({ by: "Runtime", order: "Descending" }));
+    await screen.findByText("music.playlists.sort_not_loaded");
+    expect(screen.getByText("row Playlist 59")).toBeOnTheScreen();
   });
 
   // Each page of a random order would be drawn anew.

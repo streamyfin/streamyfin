@@ -167,7 +167,7 @@ export default function SuggestionsScreen() {
     enabled: isReady,
   });
 
-  // Not an error to stop at: the rest of the page stands without them.
+  // Not an error to stop at while there is anything else on the page.
   const {
     data: playlists,
     isLoading: loadingPlaylists,

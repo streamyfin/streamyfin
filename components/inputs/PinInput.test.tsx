@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { PinInput } from "@/components/inputs/PinInput";
 import { NO_KEYBOARD_TOOLBAR } from "@/constants/Keyboard";
 
@@ -114,6 +114,20 @@ describe("PinInput", () => {
       await press("5");
       expect(typed()).toBe("1234");
     });
+  });
+
+  // Android empties nothing by itself: an empty field is what the user made it.
+  test("takes an emptied field as it is on Android", async () => {
+    const os = jest.replaceProperty(Platform, "OS", "android");
+    const onChangeText = jest.fn();
+    await render(
+      <PinInput testID='pin' value='12' onChangeText={onChangeText} secret />,
+    );
+    await fireEvent(screen.getByTestId("pin"), "focus");
+    await fireEvent.changeText(screen.getByTestId("pin"), "");
+    os.restore();
+
+    expect(onChangeText).toHaveBeenLastCalledWith("");
   });
 
   test("keeps password managers out of a secret", async () => {

@@ -1,9 +1,14 @@
 import { getUserDataApi } from "@jellyfin/sdk/lib/utils/api";
+import type { Query } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback } from "react";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { logAndCaptureError } from "@/utils/log";
+import type { ItemPages } from "@/utils/music/longestCachedList";
+
+const isRandomOrder = ({ queryKey }: Pick<Query, "queryKey">) =>
+  queryKey.includes("Random");
 
 /**
  * Tells the server that a playlist was just played. Jellyfin dates the songs
@@ -19,18 +24,38 @@ export const useStampPlaylistPlayed = () => {
   return useCallback(
     async (playlistId: string) => {
       if (!api || !user?.Id) return;
+      const LastPlayedDate = new Date().toISOString();
       try {
         // Only the date: Played would mark the playlist itself as watched.
         await getUserDataApi(api).updateItemUserData({
           itemId: playlistId,
           userId: user.Id,
-          updateUserItemDataDto: { LastPlayedDate: new Date().toISOString() },
+          updateUserItemDataDto: { LastPlayedDate },
         });
         await queryClient.invalidateQueries({
           queryKey: ["music-playlists"],
-          // A random order would be drawn anew under the user's finger.
-          predicate: ({ queryKey }) => !queryKey.includes("Random"),
+          predicate: (query) => !isRandomOrder(query),
         });
+        // A random order would be drawn anew under the user's finger: there only
+        // the date changes.
+        queryClient.setQueriesData<ItemPages>(
+          { queryKey: ["music-playlists"], predicate: isRandomOrder },
+          (list) =>
+            list && {
+              ...list,
+              pages: list.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.Id === playlistId && item.UserData
+                    ? {
+                        ...item,
+                        UserData: { ...item.UserData, LastPlayedDate },
+                      }
+                    : item,
+                ),
+              })),
+            },
+        );
       } catch (error) {
         // The music plays on. The playlist keeps its place in the list.
         logAndCaptureError("Dating a played playlist failed", error);

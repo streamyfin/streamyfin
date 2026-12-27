@@ -45,7 +45,12 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
 
   // Asked of the playlist itself: a list of playlists says CanDelete to anyone.
   // Jellyfin refuses with a 401, which would sign the user out.
-  const { data: details } = useQuery({
+  const {
+    data: details,
+    isError,
+    isPaused,
+    refetch,
+  } = useQuery({
     queryKey: ["music-playlist-can-delete", playlist?.Id, user?.Id],
     queryFn: async () => {
       const response = await getLibraryApi(api!).getItem({
@@ -145,6 +150,20 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
           <Text className='text-neutral-400 text-sm mt-2 px-1'>
             {t("music.playlists.cannot_delete")}
           </Text>
+        )}
+        {!details && (isError || isPaused) && (
+          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+            {t("music.playlists.delete_not_checked")}
+          </Text>
+        )}
+        {!details && isError && (
+          <TouchableOpacity
+            accessibilityRole='button'
+            onPress={() => refetch()}
+            className='self-start mt-1 px-1 py-2'
+          >
+            <Text className='text-purple-400 text-sm'>{t("home.retry")}</Text>
+          </TouchableOpacity>
         )}
       </BottomSheetView>
     </BottomSheetModal>

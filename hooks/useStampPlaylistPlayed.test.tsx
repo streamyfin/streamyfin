@@ -64,15 +64,36 @@ describe("useStampPlaylistPlayed", () => {
     expect(isStale()).toBe(true);
   });
 
-  test("leaves a random order as it is", async () => {
+  test("leaves a random order as it is, and dates the playlist in it", async () => {
     const { api, stamp, queryClient } = await setup();
     const random = ["music-playlists", "library-1", "user-1", "Random"];
-    queryClient.setQueryData(random, []);
+    const other = { Id: "playlist-2", UserData: { Key: "2" } };
+    const played = { Id: "playlist-1", UserData: { Key: "1", PlayCount: 3 } };
+    queryClient.setQueryData(random, {
+      pages: [{ items: [other, played], totalCount: 2, startIndex: 0 }],
+      pageParams: [0],
+    });
     api.mock.onPost().reply(200, {});
 
     await act(() => stamp("playlist-1"));
 
     expect(queryClient.getQueryState(random)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryData(random)).toMatchObject({
+      pages: [
+        {
+          items: [
+            other,
+            {
+              Id: "playlist-1",
+              UserData: {
+                PlayCount: 3,
+                LastPlayedDate: "2026-12-27T18:00:00.000Z",
+              },
+            },
+          ],
+        },
+      ],
+    });
   });
 
   test("a server that refuses is logged, and never stops the music", async () => {
