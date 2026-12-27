@@ -619,6 +619,7 @@ async function startTrackDownload(
       destinationPath,
       undefined,
       options.headers,
+      permanent,
     );
     pendingStarts.set(
       itemId,

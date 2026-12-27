@@ -63,3 +63,9 @@ export const PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS = 3;
  * receiver keeps the same margin, MUSIC_CAST_RESUME_END_MARGIN_SECONDS.
  */
 export const MUSIC_RESUME_END_MARGIN_SECONDS = 2;
+
+/**
+ * CIELAB lightness (L*) of a playlist page behind its cover, from the cover's
+ * color, on its way to black. White text keeps a contrast of 5 on the lightest.
+ */
+export const MUSIC_COVER_TINT_TONES = { top: 42, bottom: 18 } as const;

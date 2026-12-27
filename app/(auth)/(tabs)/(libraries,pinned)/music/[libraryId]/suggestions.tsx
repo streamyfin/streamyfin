@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,19 +13,32 @@ import { Loader } from "@/components/Loader";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicAlbumCard } from "@/components/music/MusicAlbumCard";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
+import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
+import { MusicShelfTitle } from "@/components/music/MusicShelfTitle";
+import { MusicShortcutGrid } from "@/components/music/MusicShortcutGrid";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { Colors } from "@/constants/Colors";
+import { useRecentPlaylists } from "@/hooks/useRecentPlaylists";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { writeDebugLog } from "@/utils/log";
+import { startShortcuts, wasPlayed } from "@/utils/music/startShortcuts";
+
+const SHORTCUT_COUNT = 8;
+/** Enough songs to find the last played albums in, a playlist's songs among them. */
+const RECENT_SONG_COUNT = 50;
+/** How many of them play on from a song tapped here. */
+const RECENT_QUEUE_COUNT = 10;
+const COVER_WIDTH = 130;
 
 export default function SuggestionsScreen() {
   const libraryId = useMusicLibraryId();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const navigation = useNavigation<{ navigate: (tab: string) => void }>();
   const { t } = useTranslation();
 
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
@@ -112,7 +126,7 @@ export default function SuggestionsScreen() {
         includeItemTypes: ["Audio"],
         sortBy: ["DatePlayed"],
         sortOrder: ["Descending"],
-        limit: 10,
+        limit: RECENT_SONG_COUNT,
         recursive: true,
         fields: ["PrimaryImageAspectRatio", "SortName"],
         filters: ["IsPlayed"],
@@ -154,20 +168,58 @@ export default function SuggestionsScreen() {
     enabled: isReady,
   });
 
-  const isLoading = loadingLatest || loadingRecentlyPlayed || loadingFrequent;
+  // Not an error to stop at: the rest of the page stands without them.
+  const {
+    data: playlists,
+    isLoading: loadingPlaylists,
+    refetch: refetchPlaylists,
+  } = useRecentPlaylists();
+
+  const isLoading =
+    loadingPlaylists ||
+    loadingLatest ||
+    loadingRecentlyPlayed ||
+    loadingFrequent;
 
   const handleRefresh = useCallback(() => {
     refetchLatest();
     refetchRecentlyPlayed();
     refetchFrequent();
-  }, [refetchLatest, refetchRecentlyPlayed, refetchFrequent]);
+    refetchPlaylists();
+  }, [refetchLatest, refetchRecentlyPlayed, refetchFrequent, refetchPlaylists]);
+
+  const shortcuts = useMemo(
+    () => startShortcuts(playlists ?? [], recentlyPlayed ?? [], SHORTCUT_COUNT),
+    [playlists, recentlyPlayed],
+  );
 
   const sections = useMemo(() => {
     const result: {
       title: string;
       data: BaseItemDto[];
-      type: "albums" | "tracks";
+      type: "playlists" | "albums" | "tracks";
+      /** The tab that has all of them. */
+      tab?: "playlists" | "albums";
     }[] = [];
+
+    // The playlists that are not a shortcut already
+    const shown = new Set(shortcuts.map(({ id }) => id));
+    const morePlaylists = (playlists ?? []).filter(
+      ({ Id }) => Id && !shown.has(Id),
+    );
+    if (morePlaylists.length > 0) {
+      result.push({
+        // Until one has been played there is nothing recent about them.
+        title: t(
+          morePlaylists.some(wasPlayed)
+            ? "music.recent_playlists"
+            : "music.tabs.playlists",
+        ),
+        data: morePlaylists,
+        type: "playlists",
+        tab: "playlists",
+      });
+    }
 
     // Latest albums section
     if (latestAlbums && latestAlbums.length > 0) {
@@ -175,6 +227,7 @@ export default function SuggestionsScreen() {
         title: t("music.recently_added"),
         data: latestAlbums,
         type: "albums",
+        tab: "albums",
       });
     }
 
@@ -182,7 +235,7 @@ export default function SuggestionsScreen() {
     if (recentlyPlayed && recentlyPlayed.length > 0) {
       result.push({
         title: t("music.recently_played"),
-        data: recentlyPlayed,
+        data: recentlyPlayed.slice(0, RECENT_QUEUE_COUNT),
         type: "tracks",
       });
     }
@@ -197,7 +250,7 @@ export default function SuggestionsScreen() {
     }
 
     return result;
-  }, [latestAlbums, frequentlyPlayed, recentlyPlayed, t]);
+  }, [shortcuts, playlists, latestAlbums, frequentlyPlayed, recentlyPlayed, t]);
 
   if (!api || !user?.Id) {
     return (
@@ -217,8 +270,10 @@ export default function SuggestionsScreen() {
     );
   }
 
+  const isEmpty = sections.length === 0 && shortcuts.length === 0;
+
   // Only show loading if we have no cached data to display
-  if (isLoading && sections.length === 0) {
+  if (isLoading && isEmpty) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -228,10 +283,7 @@ export default function SuggestionsScreen() {
 
   // Only show error if we have no cached data to display
   // This allows offline access to previously cached suggestions
-  if (
-    (isLatestError || isRecentlyPlayedError || isFrequentError) &&
-    sections.length === 0
-  ) {
+  if ((isLatestError || isRecentlyPlayedError || isFrequentError) && isEmpty) {
     const msg =
       (latestError as Error | undefined)?.message ||
       (recentlyPlayedError as Error | undefined)?.message ||
@@ -246,7 +298,7 @@ export default function SuggestionsScreen() {
     );
   }
 
-  if (sections.length === 0) {
+  if (isEmpty) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Text className='text-neutral-500'>{t("music.no_suggestions")}</Text>
@@ -258,9 +310,17 @@ export default function SuggestionsScreen() {
     <View className='flex-1 bg-black'>
       <FlashList
         data={sections}
+        // By default the list stays with the rows it shows when others come in
+        // above them, and opens scrolled down when those take longer to load.
+        maintainVisibleContentPosition={{ disabled: true }}
+        ListHeaderComponent={
+          shortcuts.length > 0 ? (
+            <MusicShortcutGrid shortcuts={shortcuts} />
+          ) : null
+        }
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
-          paddingTop: 16,
+          paddingTop: 8,
         }}
         refreshControl={
           <RefreshControl
@@ -271,13 +331,26 @@ export default function SuggestionsScreen() {
         }
         renderItem={({ item: section }) => (
           <View className='mb-6'>
-            <Text className='text-lg font-bold px-4 mb-3'>{section.title}</Text>
-            {section.type === "albums" ? (
+            <MusicShelfTitle
+              title={section.title}
+              onPress={section.tab && (() => navigation.navigate(section.tab!))}
+            />
+            {section.type !== "tracks" ? (
               <HorizontalScroll
                 data={section.data}
                 height={178}
                 keyExtractor={(item) => item.Id!}
-                renderItem={(item) => <MusicAlbumCard album={item} />}
+                renderItem={(item) =>
+                  section.type === "playlists" ? (
+                    <MusicPlaylistCard
+                      playlist={item}
+                      width={COVER_WIDTH}
+                      showsPlayed={false}
+                    />
+                  ) : (
+                    <MusicAlbumCard album={item} width={COVER_WIDTH} />
+                  )
+                }
               />
             ) : (
               section.data

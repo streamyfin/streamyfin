@@ -86,6 +86,7 @@ export default function PlaylistsScreen() {
     error,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     refetch,
   } = useInfiniteQuery({
@@ -124,10 +125,12 @@ export default function PlaylistsScreen() {
   }, [data]);
 
   const handleEndReached = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    // Nor while the pages are read again, as after a playlist was played: the
+    // next page would cancel that, and leave these in their old order.
+    if (hasNextPage && !isFetching) {
       fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetching, fetchNextPage]);
 
   if (!api || !user?.Id) {
     return (
