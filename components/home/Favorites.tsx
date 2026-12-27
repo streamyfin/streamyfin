@@ -8,6 +8,7 @@ import { Text, View } from "react-native";
 import heart from "@/assets/icons/heart.fill.png";
 import { Image } from "@/components/common/ServerImage";
 import { Colors } from "@/constants/Colors";
+import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { InfiniteScrollingCollectionList } from "./InfiniteScrollingCollectionList";
@@ -179,7 +180,7 @@ export const Favorites = () => {
         <View className='flex-1 items-center justify-center py-12'>
           <Image
             className={"w-10 h-10 mb-4"}
-            style={{ tintColor: Colors.primary }}
+            style={{ tintColor: Colors.icon }}
             contentFit='contain'
             source={heart}
           />
@@ -225,6 +226,7 @@ export const Favorites = () => {
         title={t("favorites.videos")}
         hideIfEmpty
         enabled={hasSession}
+        orientation='horizontal'
         pageSize={pageSize}
         onPressSeeAll={handleSeeAllVideos}
       />
@@ -243,6 +245,7 @@ export const Favorites = () => {
         title={t("favorites.playlists")}
         hideIfEmpty
         enabled={hasSession}
+        skeletonAspectRatio={SQUARE_ARTWORK_RATIO}
         pageSize={pageSize}
         onPressSeeAll={handleSeeAllPlaylists}
       />

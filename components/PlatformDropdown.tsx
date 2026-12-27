@@ -14,6 +14,7 @@ import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 
 // @expo/ui's SwiftUI native module (ExpoUI) does not exist in tvOS builds.
@@ -145,7 +146,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
         {isToggle ? (
           <DrawnSwitch value={option.value} disabled={option.disabled} />
         ) : isAction ? null : (option as RadioOption).selected ? (
-          <Ionicons name='checkmark-circle' size={24} color='#9333ea' />
+          <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
         ) : (
           <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
         )}

@@ -48,13 +48,13 @@
     "@gorhom/bottom-sheet": "5.2.14",
     "@jellyfin/sdk": "1.0.2",
     "@react-native-community/netinfo": "12.0.1",
-    "@react-navigation/native": "7.5.3",
+    "@react-navigation/native": "7.5.5",
     "@sentry/react-native": "8.35.0",
     "@shopify/flash-list": "2.3.3",
-    "@tanstack/query-sync-storage-persister": "5.107.1",
-    "@tanstack/react-query": "5.107.1",
-    "@tanstack/react-query-persist-client": "5.107.1",
-    "axios": "1.22.0",
+    "@tanstack/query-sync-storage-persister": "5.108.9",
+    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-query-persist-client": "5.108.9",
+    "axios": "1.23.0",
     "eventemitter3": "^5.0.4",
     "expo": "58.0.23",
     "expo-application": "~58.1.2",
@@ -109,16 +109,14 @@
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.30.1",
     "react-native-svg": "15.16.1",
-    "react-native-tab-view": "4.3.5",
-    "react-native-text-ticker": "1.16.0",
-    "react-native-track-player": "github:lovegaoshi/react-native-track-player#d371784",
+    "react-native-tab-view": "4.3.6",
     "react-native-udp": "^4.1.7",
     "react-native-worklets": "0.13.1",
     "sonner-native": "0.28.1",
     "tailwindcss": "3.3.2"
   },
   "devDependencies": {
-    "@babel/core": "7.29.17",
+    "@babel/core": "7.29.21",
     "@biomejs/biome": "2.6.10",
     "@expo/prebuild-config": "58.0.20",
     "@expo/repack-app": "0.10.4",
@@ -129,7 +127,7 @@
     "@types/jest": "30.0.0",
     "@types/lodash": "4.17.28",
     "@types/node": "26.6.12",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "axios-mock-adapter": "2.1.0",
     "cross-env": "10.1.0",
     "expo-doctor": "1.21.5",
@@ -156,7 +154,6 @@
       "reactNativeDirectoryCheck": {
         "exclude": [
           "react-native-udp",
-          "react-native-track-player",
           "@jellyfin/sdk",
           "react-native-edge-to-edge"
         ],
@@ -193,7 +190,6 @@
   ],
   "patchedDependencies": {
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
-    "react-native-track-player@github:lovegaoshi/react-native-track-player#d371784": "patches/react-native-track-player@4.1.1.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch"
   }

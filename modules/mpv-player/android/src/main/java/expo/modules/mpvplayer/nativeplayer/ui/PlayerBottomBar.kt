@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -53,6 +54,8 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBarTimes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,9 +83,13 @@ fun PlayerBottomBar(
     horizontalPadding: Dp = PlayerBottomBarHorizontalPadding,
     // The trickplay bubble's height; the remote screen's is a little larger.
     bubbleHeight: Dp = PlayerConstants.TRICKPLAY_BUBBLE_HEIGHT_DP.dp,
+    // The audio screen's right side, in place of "Ends at" and the duration: its note, then the time left.
+    audioTimes: AudioBarTimes? = null,
+    // A book's chapter, in place of the view model's own: a book gives it no chapters.
+    chapterLine: (@Composable () -> Unit)? = null,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight)
+        BottomBarContent(viewModel, modifier, enabled, horizontalPadding, bubbleHeight, audioTimes, chapterLine)
     }
 }
 
@@ -89,7 +97,9 @@ fun PlayerBottomBar(
 val PlayerBottomBarHorizontalPadding = 16.dp
 
 @Composable
-private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp) {
+private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, enabled: Boolean, horizontalPadding: Dp, bubbleHeight: Dp,
+    audioTimes: AudioBarTimes?, chapterLine: (@Composable () -> Unit)?,
+) {
     // A live stream has no timeline: the badge stands where a film has its
     // bar and its times.
     if (viewModel.isLive) {
@@ -108,7 +118,7 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
     }
 
     val duration = viewModel.duration
-    val position = if (viewModel.isScrubbing) viewModel.scrubPosition else viewModel.displayPosition
+    val position = viewModel.barPosition
     val progress = if (duration > 0) (position / duration).coerceIn(0.0, 1.0) else 0.0
     val cacheProgress = if (duration > 0) ((position + viewModel.cacheSeconds) / duration).coerceIn(0.0, 1.0) else 0.0
 
@@ -121,7 +131,9 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
             .padding(horizontal = horizontalPadding, vertical = 12.dp)
     ) {
         // Chapter name on the left above the scrubber
-        currentChapter?.name?.let { chName ->
+        if (chapterLine != null) {
+            Box(Modifier.padding(bottom = 6.dp)) { chapterLine() }
+        } else currentChapter?.name?.let { chName ->
             Text(
                 text = chName,
                 color = Color.White.copy(alpha = 0.75f),
@@ -156,7 +168,8 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 text = formatTimeSec(position),
                 color = Color.White,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.spokenAs("player-elapsed", viewModel, ::formatTimeSec)
             )
 
             Spacer(modifier = Modifier.weight(1f))
@@ -166,7 +179,18 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (duration > 0 && position < duration) {
+                if (audioTimes != null) {
+                    audioTimes.note?.let { note ->
+                        Text(
+                            text = note,
+                            color = Color.White.copy(alpha = 0.6f),
+                            autoSize = TextAutoSize.StepBased(minFontSize = 5.5.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                } else if (duration > 0 && position < duration) {
                     val endsAt = calculateEndsAt(duration - position)
                     Text(
                         text = viewModel.strings.formatEndsAt(endsAt),
@@ -175,14 +199,29 @@ private fun BottomBarContent(viewModel: PlayerViewModel, modifier: Modifier, ena
                     )
                 }
 
+                // Not a local fun: two references to one are equal whatever it captured, and TalkBack kept the last length.
+                val timeAt = { sec: Double ->
+                    if (audioTimes != null) "-" + formatTimeSec(audioTimes.remaining(sec, duration, viewModel.speed)) else formatTimeSec(duration)
+                }
                 Text(
-                    text = formatTimeSec(duration),
+                    text = timeAt(position),
                     color = Color.White.copy(alpha = 0.7f),
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.spokenAs("player-remaining", viewModel, timeAt)
                 )
             }
         }
+    }
+}
+
+/** What TalkBack reads of a time that moves each second: see [rememberSpokenPosition]. */
+@Composable
+private fun Modifier.spokenAs(tag: String, viewModel: PlayerViewModel, time: (Double) -> String): Modifier {
+    val said by rememberSpokenPosition(viewModel, tag)
+    return clearAndSetSemantics {
+        text = AnnotatedString(time(said))
+        cursorTag(tag)
     }
 }
 
@@ -210,6 +249,7 @@ private fun ScrubberBar(
     }
 
     val lengthSec = duration.toFloat().coerceAtLeast(0f)
+    val said by rememberSpokenPosition(viewModel, "player-position")
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,9 +257,10 @@ private fun ScrubberBar(
             // One node for TalkBack: the bar's name, the elapsed time, and a skip step per adjustment.
             .clearAndSetSemantics {
                 contentDescription = viewModel.playbackPositionLabel
-                stateDescription = formatTimeSec(position)
-                progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue, 0f..lengthSec)
-                if (enabled) setProgress { viewModel.adjustPosition(toward = it) } else disabled()
+                cursorTag("player-position")
+                stateDescription = formatTimeSec(said)
+                progressBarRangeInfo = ProgressBarRangeInfo(viewModel.positionBarValue(said), 0f..lengthSec)
+                if (enabled) setProgress { viewModel.adjustPosition(toward = it, said = said) } else disabled()
             },
         contentAlignment = Alignment.CenterStart
     ) {

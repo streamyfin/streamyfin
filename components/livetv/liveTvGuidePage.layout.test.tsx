@@ -1,4 +1,4 @@
-// Spec for app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/guide.tsx,
+// Spec for app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/guide.tsx,
 // its layout against the window. It lives here rather than next to the page
 // because Expo Router turns every file under app/ into a route.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
@@ -6,8 +6,9 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { StyleSheet } from "react-native";
 import type { TestInstance } from "test-renderer";
-import LiveTvGuidePage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/guide";
+import LiveTvGuidePage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/guide";
 import { LIVE_TV_GUIDE_PINNED_TITLE_MIN_WIDTH } from "@/constants/LiveTVGuide";
+import { PageFrame } from "@/test-utils/pageFrame";
 
 let mockWindowWidth = 400;
 
@@ -28,6 +29,7 @@ jest.mock("@/providers/JellyfinProvider", () => {
   };
 });
 jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 16, right: 24 }),
 }));
 jest.mock("@tanstack/react-query", () => ({
@@ -117,5 +119,20 @@ describe("LiveTvGuidePage layout", () => {
     });
     // 350 wide: the title stops short of the end, keeping its room.
     expect(marginLeftOf()).toBe(350 - LIVE_TV_GUIDE_PINNED_TITLE_MIN_WIDTH);
+  });
+
+  test("sizes the guide viewport by its page when the window is wider", async () => {
+    mockWindowWidth = 1210;
+
+    const { root } = await render(
+      <JotaiProvider store={createStore()}>
+        <PageFrame width={800} height={800}>
+          <LiveTvGuidePage />
+        </PageFrame>
+      </JotaiProvider>,
+    );
+
+    // 800 less the insets and the channel column.
+    expect(scrollViewWidth(root)).toBe(696);
   });
 });

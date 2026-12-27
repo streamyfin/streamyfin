@@ -112,3 +112,32 @@ describe("TechnicalInfoOverlay frame rate", () => {
     expect(await videoLine()).not.toContain("fps");
   });
 });
+
+describe("TechnicalInfoOverlay under Auto", () => {
+  const renderWith = (autoQuality?: string) =>
+    render(
+      <TechnicalInfoOverlay
+        showControls
+        visible
+        getTechnicalInfo={async () => ({ videoCodec: "h264" })}
+        playMethod='Transcode'
+        transcodeReasons={["ContainerBitrateExceedsLimit"]}
+        autoQuality={autoQuality}
+      />,
+    );
+
+  test("says what Auto asked the server for", async () => {
+    await renderWith("Auto, transcoded to fit 4 Mb/s");
+
+    expect(
+      await screen.findByText("Auto, transcoded to fit 4 Mb/s"),
+    ).toBeTruthy();
+  });
+
+  test("shows no line for a quality the user picked", async () => {
+    await renderWith();
+
+    await videoLine();
+    expect(screen.queryByText(/Auto/)).toBeNull();
+  });
+});

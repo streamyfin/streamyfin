@@ -166,6 +166,10 @@ describe("downloading a track the cache is fetching", () => {
 
     expect(mockCancelDownload.mock.calls).toEqual([[41]]);
     expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(mockStartDownload.mock.calls.map((call) => call[4])).toEqual([
+      false,
+      true,
+    ]);
     expect(isPermanentDownloading("cache-starting")).toBe(true);
   });
 
@@ -398,6 +402,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
     });
 
     // The file is gone, so the entry leaves the index and its size leaves the total.
+    expect(audio.getStoredSize("track-2")).toBeUndefined();
     expect(audio.isCached("track-2")).toBe(false);
     expect(audio.getStorageStats().cacheSize).toBe(0);
   });
@@ -428,6 +433,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
       permanentCount: 1,
       permanentSize: 1,
     });
+    expect(audio.getStoredSize("track-1")).toBe(1);
   });
 
   // Eviction and clearing the cache delete an entry by the id it carries, so an

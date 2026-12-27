@@ -1,8 +1,8 @@
 import type { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
 
 /**
- * Audiobook player policy. The player runs on the same native audio player as
- * music (react-native-track-player), see providers/AudiobookPlayerProvider.tsx.
+ * Audiobook player policy. Books play through the audio session, as music
+ * does, see services/audio/bookContent.ts.
  */
 
 /** The skip back intervals the settings offer, in seconds. */
@@ -73,6 +73,13 @@ export const AUDIOBOOK_AUTO_REWIND_STEPS: readonly {
  * previous track does in music. Below it, it goes to the chapter before.
  */
 export const AUDIOBOOK_CHAPTER_RESTART_SECONDS = 3;
+
+/**
+ * How far past the end of chapter timer's stop a book plays, in seconds,
+ * before that place counts as a move by hand, which the timer follows. Until
+ * then it is the output about to say it stopped there: a TV says so late.
+ */
+export const AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS = 5;
 
 /**
  * How close to its length a part's queue has to end to count as the part's
