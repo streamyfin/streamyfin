@@ -12,15 +12,15 @@ const ROW_PADDING_HORIZONTAL = 16;
 /** Brings a chip's touch area to the 44 points a finger needs. */
 const CHIP_HIT_SLOP = { top: 5, bottom: 5 };
 
-export interface Chip {
-  key: string;
+interface Chip<Key extends string> {
+  key: Key;
   label: string;
 }
 
-interface Props {
-  chips: Chip[];
-  selectedKey: string;
-  onSelect: (key: string) => void;
+interface Props<Key extends string> {
+  chips: Chip<Key>[];
+  selectedKey: Key;
+  onSelect: (key: Key) => void;
   /** The safe area beside the row. The chips scroll under it, and rest clear of it. */
   insets?: { left: number; right: number };
 }
@@ -30,12 +30,12 @@ interface Props {
  * shows. It scrolls when the chips are wider than the page, and follows a
  * selection made elsewhere, like a swipe between the pages.
  */
-export const ChipRow: React.FC<Props> = ({
+export const ChipRow = <Key extends string>({
   chips,
   selectedKey,
   onSelect,
   insets,
-}) => {
+}: Props<Key>) => {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowWidth = useRef(0);
   const chipLayouts = useRef(new Map<string, { x: number; width: number }>());
