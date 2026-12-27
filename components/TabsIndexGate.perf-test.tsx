@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useState } from "react";
 import { measureRenders } from "reassure";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import { resetPerfRunState } from "@/test-utils/perfRun";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 
 // The route's segments drive the layout through `useSegments`. A context
 // stands in for the router's segment store so the scenario can navigate the
@@ -82,6 +83,8 @@ describe("TabLayout performance", () => {
         <TabLayout />
       </SegmentsDriver>,
       {
+        // The tab of a library reads the user's libraries.
+        wrapper: QueryWrapper,
         beforeEach: () => {
           setSegments = () => {};
           resetPerfRunState();
