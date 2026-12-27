@@ -13,7 +13,7 @@ export const bitrateSelectorModule = {
  * assert `appRouter.push` without declaring its own mock.
  */
 export const appRouter = {
-  push: jest.fn(),
+  push: jest.fn(() => true),
   replace: jest.fn(),
   back: jest.fn(),
 };

@@ -1100,6 +1100,23 @@ describe("at the end of an episode", () => {
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
+  test("stays paused when a held arrow gets there after the pause", async () => {
+    const player = await start(TVControls, {}, false);
+    await player.to(CREDITS_MS - 5_000);
+    jest.useFakeTimers();
+    await act(async () =>
+      mockRemote({
+        eventType: "longRight",
+        eventKeyAction: 0,
+      } as TVRemoteKeyEvent),
+    );
+    await player.playing(false);
+    await act(async () => jest.advanceTimersByTime(1000));
+    jest.useRealTimers();
+
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   // ExoPlayer, and mpv on Android, report a pause at the end, and at 2x it can
   // come before the first position of the last second.
   test("goes on when the engine pauses at the end by itself", async () => {

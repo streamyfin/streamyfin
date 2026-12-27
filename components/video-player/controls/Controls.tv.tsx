@@ -521,12 +521,15 @@ export const Controls: FC<Props> = ({
   // A seek made while paused, until playback resumes: where it lands is not the
   // end of the episode. isPlaying alone can't tell, Android pauses at the end.
   const pausedSeekRef = useRef(false);
+  // A held arrow keeps the seek it started with, through a pause as well.
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
   const seek = useCallback(
     (ms: number) => {
-      if (!isPlaying) pausedSeekRef.current = true;
+      if (!isPlayingRef.current) pausedSeekRef.current = true;
       seekProp(ms);
     },
-    [isPlaying, seekProp],
+    [seekProp],
   );
 
   // Chapter navigation hook
