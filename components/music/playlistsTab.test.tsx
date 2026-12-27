@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import PlaylistsScreen from "@/app/(auth)/(tabs)/(libraries)/music/[libraryId]/playlists";
+import PlaylistsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/playlists";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";

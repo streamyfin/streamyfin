@@ -50,7 +50,7 @@ const LAYOUTS = [
     page: "Music",
     dir: "music/[libraryId]",
     url: "/music/lib/suggestions",
-    layout: "@/app/(auth)/(tabs)/(libraries)/music/[libraryId]/_layout",
+    layout: "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/_layout",
     routes: [
       "suggestions",
       "albums",
@@ -64,7 +64,8 @@ const LAYOUTS = [
     page: "Audiobooks",
     dir: "audiobooks/[libraryId]",
     url: "/audiobooks/lib/listen",
-    layout: "@/app/(auth)/(tabs)/(libraries)/audiobooks/[libraryId]/_layout",
+    layout:
+      "@/app/(auth)/(tabs)/(libraries,pinned)/audiobooks/[libraryId]/_layout",
     routes: ["listen", "books", "authors"],
   },
   {
@@ -72,7 +73,7 @@ const LAYOUTS = [
     dir: "livetv",
     url: "/livetv/programs",
     layout:
-      "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/_layout",
+      "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/_layout",
     routes: ["programs", "guide", "channels", "recordings"],
   },
 ];

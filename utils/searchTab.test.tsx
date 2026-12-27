@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react-native";
 import type { ReactNode } from "react";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
@@ -15,6 +16,11 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+}));
+
+// It reads the navigator above the tabs, which is not here either.
+jest.mock("@/hooks/usePinnedLibraryRoot", () => ({
+  usePinnedLibraryRoot: () => {},
 }));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each
@@ -33,6 +39,7 @@ jest.mock("expo-router/native-tabs", () => {
   };
   Trigger.Label = () => null;
   Trigger.Icon = () => null;
+  Trigger.VectorIcon = () => null;
   const NativeTabs = ({ children }: { children?: ReactNode }) => children;
   NativeTabs.Trigger = Trigger;
   return { NativeTabs };
@@ -40,7 +47,7 @@ jest.mock("expo-router/native-tabs", () => {
 
 const renderTabs = async () => {
   const TabsLayout = jest.requireActual("@/app/(auth)/(tabs)/_layout").default;
-  await render(<TabsLayout />);
+  await render(<TabsLayout />, { wrapper: QueryWrapper });
   return mockTriggers["(search)"];
 };
 
