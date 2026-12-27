@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react-native";
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import MockAdapter from "axios-mock-adapter";
@@ -1111,6 +1115,23 @@ describe("JellyfinProvider saved account removal", () => {
       expect(left()).toEqual([]);
     },
   );
+
+  // Mutations wait for the network by default, and "Clear all" would sit there
+  // with every server still listed.
+  it("removes a server while the device is offline", async () => {
+    await saveAccount();
+    const provider = await renderProvider();
+    onlineManager.setOnline(false);
+    try {
+      await act(() =>
+        within(provider.removeSavedServer(SERVER), "waited for the network"),
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(getPreviousServers()).toEqual([]);
+  });
 
   it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
     await saveAccount();

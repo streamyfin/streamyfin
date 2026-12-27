@@ -1106,6 +1106,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   });
 
   const removeSavedServerMutation = useMutation({
+    // Forgetting it happens on the device; only the end of its sessions needs
+    // the network, and nothing waits for that.
+    networkMode: "always",
     mutationFn: async (serverUrl: string) => {
       // A keychain that will not hand the tokens over leaves their sessions
       // running, but must not keep the server.
