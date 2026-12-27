@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, waitFor } from "@testing-library/react-native";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
 import * as SecureStore from "expo-secure-store";
@@ -208,6 +208,147 @@ describe("the Seerr sign-in with the plugin's API key", () => {
     await settle();
 
     expect(askedOfSeerr()).toEqual([]);
+  });
+
+  // With a key the app names who a request is for, by a number each Seerr gives
+  // its users itself: the previous one's is somebody else on the next.
+  test("asks the Seerr the plugin moved to who the user is there", async () => {
+    const MOVED = "https://moved-seerr.example.com";
+    storedSettings({ autoLoginSeerr: true });
+    await renderProvider();
+    await settle();
+    expect(seerr?.seerrUser).toMatchObject({ id: 7 });
+
+    server
+      .onGet(/\/api\/v1\/user\/jellyfin\//)
+      .reply(({ baseURL }) => [200, { id: baseURL === MOVED ? 12 : 7 }]);
+    server.onPost(/\/api\/v1\/request$/).reply(201, {});
+    await act(async () =>
+      pluginGives({
+        seerrServerUrl: { locked: false, value: MOVED },
+        seerrApiKey: { locked: false, value: "next-key" },
+      }),
+    );
+    await settle();
+    await seerr?.seerrApi?.request({ mediaType: "movie", mediaId: 1 } as never);
+
+    const [request] = server.history.post;
+    expect(request.baseURL).toBe(MOVED);
+    expect(JSON.parse(request.data)).toMatchObject({ userId: 12 });
+  });
+
+  test("asks it too when its key only comes later", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    await renderProvider();
+    await settle();
+    server
+      .onGet(/\/api\/v1\/user\/jellyfin\//)
+      .reply(({ baseURL }) => [200, { id: baseURL === OWN_SEERR ? 12 : 7 }]);
+    const seerrServerUrl = { locked: false, value: OWN_SEERR };
+    await act(async () => pluginGives({ seerrServerUrl }));
+    await settle();
+    expect(seerr?.seerrUser).toMatchObject({ id: 7 });
+
+    await act(async () => pluginGives({ ...withKey, seerrServerUrl }));
+    await settle();
+
+    expect(seerr?.seerrUser).toMatchObject({ id: 12 });
+  });
+
+  test("keeps the user when the same address is only written differently", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    await renderProvider();
+    await settle();
+    const signedIn = seerr?.seerrUser;
+    expect(signedIn).toMatchObject({ id: 7 });
+
+    await act(async () =>
+      pluginGives({
+        ...withKey,
+        seerrServerUrl: { locked: false, value: `${SEERR}/` },
+      }),
+    );
+    await settle();
+
+    expect(seerr?.seerrUser).toBe(signedIn);
+    expect(signInsAskedOfSeerr()).toHaveLength(1);
+  });
+
+  // The form gives the user first, then the address they signed in at.
+  test("keeps the user who has just signed in to another Seerr", async () => {
+    storedSettings({ autoLoginSeerr: true });
+    await renderProvider();
+    await settle();
+
+    await act(async () => {
+      enterSeerr?.({ id: 12 } as never);
+      store.set(settingsAtom, {
+        ...store.get(settingsAtom),
+        seerrServerUrl: OWN_SEERR,
+        seerrApiKey: "my-key",
+      } as never);
+    });
+    await settle();
+
+    expect(seerr?.seerrUser).toMatchObject({ id: 12 });
+  });
+
+  describe("at the next launch of a signed-in user", () => {
+    const launchAgain = async (settings: Record<string, unknown>) => {
+      await act(async () => {
+        screen.unmount();
+        storedSettings(settings);
+      });
+      server.resetHistory();
+      await renderProvider();
+      await settle();
+    };
+
+    // The plugin's last answer is on the device, and its next one comes after.
+    test("asks the Seerr the plugin moved to while the app was closed", async () => {
+      const MOVED = "https://moved-seerr.example.com";
+      storedSettings({ autoLoginSeerr: true });
+      await renderProvider();
+      await settle();
+      expect(seerr?.seerrUser).toMatchObject({ id: 7 });
+
+      server
+        .onGet(/\/api\/v1\/user\/jellyfin\//)
+        .reply(({ baseURL }) => [200, { id: baseURL === MOVED ? 12 : 7 }]);
+      server.onGet(/streamyfin\/config/i).reply(200, {
+        settings: {
+          seerrServerUrl: { locked: false, value: MOVED },
+          seerrApiKey: { locked: false, value: "next-key" },
+        },
+      });
+      await launchAgain({ autoLoginSeerr: true });
+
+      expect(store.get(pluginSettingsAtom)).toMatchObject({
+        seerrServerUrl: { value: MOVED },
+      });
+      expect(seerr?.seerrUser).toMatchObject({ id: 12 });
+    });
+
+    // Until the stored settings load, the plugin's address stands in for it.
+    test("keeps the user of the Seerr they typed themselves", async () => {
+      const own = {
+        autoLoginSeerr: true,
+        seerrServerUrl: OWN_SEERR,
+        seerrApiKey: "my-key",
+      };
+      storedSettings(own);
+      await renderProvider();
+      await settle();
+      const signedIn = seerr?.seerrUser;
+      expect(signedIn).toMatchObject({ id: 7 });
+
+      // No new answer: what the plugin gave last stands.
+      server.onGet(/streamyfin\/config/i).reply(503);
+      await launchAgain(own);
+
+      expect(seerr?.seerrUser).toBe(signedIn);
+      expect(signInsAskedOfSeerr()).toEqual([]);
+    });
   });
 
   // The key opens the whole of the admin's Seerr. The stored settings load just

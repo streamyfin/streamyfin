@@ -30,7 +30,7 @@ import {
   type QuickConnectStatus,
   useQuickConnect,
 } from "@/hooks/useQuickConnect";
-import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
+import { clearSeerrStorageData, SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { releaseLaunchScreen } from "@/utils/atoms/launch";
 import {
@@ -89,6 +89,7 @@ import {
   signInToSeerrAtLogin,
   signInToSeerrWithApiKey,
 } from "@/utils/seerrSignInAtLogin";
+import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { store } from "@/utils/store";
 import { clearTVDiscoverySafely } from "@/utils/tvDiscovery/sync";
 import { APP_VERSION } from "@/utils/version";
@@ -244,6 +245,32 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     pluginSettings,
   );
   const withoutHeaders = useHeldBackOrigin("seerr") !== null;
+  // With a key, each request names its user by the number the Seerr gave them,
+  // which is somebody else on another. Once Seerr moves, the user signed in to
+  // the previous one is signed out, and the effect below asks the new one.
+  const signedInAt = useRef<{ url?: string; user?: typeof seerrUser }>({});
+  useEffect(() => {
+    const url = settings?.seerrServerUrl;
+    // Before the settings load the plugin's address stands in for the user's,
+    // and around a switch of account the plugin's goes away and comes back.
+    if (!settingsLoaded || !url) return;
+    const { url: signedInUrl, user } = signedInAt.current;
+    if (user !== seerrUser || !signedInUrl) {
+      signedInAt.current = { url, user: seerrUser };
+      return;
+    }
+    // Without a key the session's cookie says who asks. The key can come later.
+    if (!seerrUser || !seerrApiKey) return;
+    if (sameServerAddress(signedInUrl, url)) return;
+    clearSeerrStorageData();
+    setSeerrUser(undefined);
+  }, [
+    settingsLoaded,
+    settings?.seerrServerUrl,
+    seerrApiKey,
+    seerrUser,
+    setSeerrUser,
+  ]);
   // An account switched back to comes in again: leaving it ended its Seerr
   // session. Its own effect, because an account the plugin gives no key stops
   // the one below before it gets to the guard.
