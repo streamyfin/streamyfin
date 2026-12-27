@@ -4,7 +4,7 @@ import { Colors } from "@/constants/Colors";
 
 // The app has two purples: Colors.primary (purple-600) for what is filled, and
 // Colors.primaryLightRGB (purple-400) for text and thin icons, which the first
-// leaves hard to read on black. Nine had crept in, two of them side by side in
+// leaves hard to read on black. Eleven had crept in, two of them side by side in
 // the menus.
 const ROOT = join(__dirname, "..");
 const FOLDERS = ["app", "components"];
