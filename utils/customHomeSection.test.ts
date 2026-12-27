@@ -1,3 +1,8 @@
+import {
+  ItemFilter,
+  ItemSortBy,
+  SortOrder,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { writeToLog } from "@/utils/log";
 // The app installs api.pluginGet, which custom endpoints go through, at launch.
 import "@/augmentations/api";
@@ -142,6 +147,42 @@ describe("an items section", () => {
       expect(api.mock.history.get).toHaveLength(1);
     }
     expect(mockWriteToLog).not.toHaveBeenCalled();
+  });
+
+  const orderAskedFor = async (items: HomeSection["items"]) => {
+    const api = homeServer();
+    await fetchPage(api, { items });
+    const { searchParams } = new URL(api.mock.history.get[0].url ?? "");
+    return [searchParams.getAll("sortBy"), searchParams.getAll("sortOrder")];
+  };
+
+  // Jellyfin sorts by name on its own: every first episode, then every second.
+  test("puts the last watched first in a row of what was started", async () => {
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable], sortBy: [] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+  });
+
+  test("keeps the order the layout asks for", async () => {
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortBy: [ItemSortBy.DateCreated],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DateCreated"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DatePlayed"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsFavorite] }),
+    ).resolves.toEqual([[], []]);
   });
 
   // Sentry REACT-NATIVE-1M: the parentId is whatever the admin typed in the

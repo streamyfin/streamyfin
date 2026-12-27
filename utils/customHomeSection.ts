@@ -1,12 +1,16 @@
 import type { Api } from "@jellyfin/sdk";
-import type {
-  BaseItemDto,
-  BaseItemDtoQueryResult,
+import {
+  type BaseItemDto,
+  type BaseItemDtoQueryResult,
+  ItemFilter,
+  ItemSortBy,
+  SortOrder,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import type {
   HomeSection,
   HomeSectionCustomEndpointResolver,
+  HomeSectionItemResolver,
   HomeSectionLatestResolver,
 } from "@/utils/atoms/settings";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
@@ -151,6 +155,19 @@ export const servedHomeSections = (
     : sections;
 
 /**
+ * How a section of items is sorted. Without a sort the server goes by name,
+ * which mixes up what somebody is in the middle of: a layout that asks for it
+ * gets the last watched first, as in the app's own Continue Watching row.
+ */
+const itemsOrder = ({ filters, sortBy, sortOrder }: HomeSectionItemResolver) =>
+  !sortBy?.length && filters?.includes(ItemFilter.IsResumable)
+    ? {
+        sortBy: [ItemSortBy.DatePlayed],
+        sortOrder: sortOrder?.length ? sortOrder : [SortOrder.Descending],
+      }
+    : { sortBy, sortOrder };
+
+/**
  * One page of a home section the server's plugin describes, for the phone and
  * the TV home alike. Covered by utils/customHomeSection.test.ts.
  */
@@ -181,8 +198,7 @@ export const fetchCustomHomeSection = async (
       limit: section.items?.limit || pageSize,
       recursive: true,
       includeItemTypes: section.items?.includeItemTypes,
-      sortBy: section.items?.sortBy,
-      sortOrder: section.items?.sortOrder,
+      ...itemsOrder(section.items),
       filters: section.items?.filters,
       parentId: section.items?.parentId,
     });
