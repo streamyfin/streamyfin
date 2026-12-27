@@ -97,7 +97,7 @@ export default function AlbumsScreen() {
             onRefresh={() => {
               refetch();
             }}
-            tintColor={Colors.accent}
+            tintColor={Colors.primary}
           />
         }
         onEndReached={handleEndReached}

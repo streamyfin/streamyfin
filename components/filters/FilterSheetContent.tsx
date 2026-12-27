@@ -357,7 +357,7 @@ export const FilterSheetContent = <T,>({
               <Ionicons
                 name={selected ? "checkmark-circle" : "ellipse-outline"}
                 size={26}
-                color={selected ? Colors.accent : Colors.foregroundDisabled}
+                color={selected ? Colors.primary : Colors.foregroundDisabled}
               />
             </View>
           </TouchableOpacity>

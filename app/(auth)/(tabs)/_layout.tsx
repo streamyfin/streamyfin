@@ -183,7 +183,7 @@ function NativeTabsLayout() {
           <NativeTabs
             sidebarAdaptable={false}
             backgroundColor={Colors.surface}
-            tintColor={Platform.isTV ? undefined : Colors.accent}
+            tintColor={Platform.isTV ? undefined : Colors.primary}
             indicatorColor={Colors.primarySubtle}
             // The mini player's row sits right above the tabs of each page.
             minimizeBehavior='never'

@@ -103,7 +103,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({
         height: imageSize,
         borderRadius: width ? COVER_RADIUS : ROW_IMAGE_RADIUS,
         overflow: "hidden",
-        backgroundColor: "#1a1a1a",
+        backgroundColor: Colors.surface,
       }}
     >
       {imageUrl ? (

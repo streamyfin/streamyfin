@@ -8,13 +8,11 @@ import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
  */
 export const Colors = {
   /**
-   * Brand color for fills: primary buttons, selection, progress. Never text.
+   * Brand color for fills: primary buttons, selection, progress, spinners. Never text.
    * Purple says something, a state or a thing to press.
    */
   primary: "#9334E9",
-  /** Borders on a primary fill, and that fill while pressed. */
-  primaryDark: "#7e22ce",
-  /** Lighter brand color for text, links, icons and spinners on a dark surface. */
+  /** The same purple for text and the thin icons beside it, on a dark surface. */
   accent: "#c084fc",
 
   /** Text and icons on a dark surface. */

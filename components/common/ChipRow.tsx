@@ -97,10 +97,14 @@ export const ChipRow = <Key extends string>({
             }}
             style={{ height: CHIP_HEIGHT }}
             className={`justify-center px-4 rounded-full ${
-              selected ? "bg-purple-600" : "bg-neutral-800"
+              selected ? "bg-primary" : "bg-surface-raised"
             }`}
           >
-            <Text className='text-sm font-semibold'>{label}</Text>
+            <Text
+              className={`text-sm font-semibold ${selected ? "text-white" : ""}`}
+            >
+              {label}
+            </Text>
           </TouchableOpacity>
         );
       })}

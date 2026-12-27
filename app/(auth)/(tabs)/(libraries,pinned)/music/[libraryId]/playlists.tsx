@@ -169,7 +169,7 @@ export default function PlaylistsScreen() {
   if (!libraryId) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           {t("music.missing_library_id")}
         </Text>
       </View>
@@ -190,7 +190,7 @@ export default function PlaylistsScreen() {
   if (isError && playlists.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           Failed to load playlists:{" "}
           {(error as Error)?.message || "Unknown error"}
         </Text>
@@ -201,12 +201,14 @@ export default function PlaylistsScreen() {
   if (playlists.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500 mb-4'>{t("music.no_playlists")}</Text>
+        <Text className='text-foreground-muted mb-4'>
+          {t("music.no_playlists")}
+        </Text>
         <TouchableOpacity
           onPress={() => setCreateModalOpen(true)}
-          className='flex-row items-center bg-purple-600 px-6 py-3 rounded-full'
+          className='flex-row items-center bg-primary px-6 py-3 rounded-full'
         >
-          <Ionicons name='add' size={20} color='white' />
+          <Ionicons name='add' size={20} color={Colors.white} />
           <Text className='text-white font-semibold ml-2'>
             {t("music.playlists.create_playlist")}
           </Text>
@@ -271,7 +273,7 @@ export default function PlaylistsScreen() {
                   size={18}
                   color={Colors.accent}
                 />
-                <Text className='text-purple-400 text-sm ml-1.5'>
+                <Text className='text-accent text-sm ml-1.5'>
                   {t(playlistSortChoice(sort.by).label)}
                 </Text>
                 {hasDirection(sort.by) && (
@@ -298,12 +300,12 @@ export default function PlaylistsScreen() {
                 <Ionicons
                   name={covers ? "list" : "grid-outline"}
                   size={20}
-                  color='#a3a3a3'
+                  color={Colors.foregroundMuted}
                 />
               </TouchableOpacity>
             </View>
             {isStandIn && (
-              <Text className='text-neutral-400 text-sm mt-1'>
+              <Text className='text-foreground-muted text-sm mt-1'>
                 {t("music.playlists.sort_not_loaded")}
               </Text>
             )}

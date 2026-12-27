@@ -148,12 +148,12 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
           </TouchableOpacity>
         </View>
         {details && !canDelete && (
-          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+          <Text className='text-foreground-muted text-sm mt-2 px-1'>
             {t("music.playlists.cannot_delete")}
           </Text>
         )}
         {!details && (isError || isPaused) && (
-          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+          <Text className='text-foreground-muted text-sm mt-2 px-1'>
             {t("music.playlists.delete_not_checked")}
           </Text>
         )}
@@ -163,7 +163,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
             onPress={() => refetch()}
             className='self-start mt-1 px-1 py-2'
           >
-            <Text className='text-purple-400 text-sm'>{t("home.retry")}</Text>
+            <Text className='text-accent text-sm'>{t("home.retry")}</Text>
           </TouchableOpacity>
         )}
       </BottomSheetView>

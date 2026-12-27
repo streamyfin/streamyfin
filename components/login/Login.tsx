@@ -230,11 +230,7 @@ export const Login: React.FC = () => {
             }}
             style={{ flexDirection: "row", gap: 4 }}
           >
-            <HeaderIcon
-              name='back'
-              tintColor={Colors.accent}
-              size={18}
-            />
+            <HeaderIcon name='back' tintColor={Colors.accent} size={18} />
             <Text className='text-accent'>{t("login.change_server")}</Text>
           </HeaderButton>
         ) : null,

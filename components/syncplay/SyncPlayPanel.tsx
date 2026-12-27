@@ -19,9 +19,6 @@ interface Props {
   onQueueDragChange?: (dragging: boolean) => void;
 }
 
-const PLAYING = Colors.accent;
-const SECONDARY = "#9899A1";
-
 /**
  * Everything SyncPlay outside the player: the groups to join and a way to
  * start one, or the group this device is in. The sheet of phones and

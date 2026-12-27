@@ -22,6 +22,6 @@ test("keeps the small purple spinner on an Android phone", async () => {
   await render(<Loader testID='spinner' />);
 
   const spinner = screen.getByTestId("spinner");
-  expect(spinner.props.color).toBe(Colors.accent);
+  expect(spinner.props.color).toBe(Colors.primary);
   expect(spinner.props.size).toBe("small");
 });

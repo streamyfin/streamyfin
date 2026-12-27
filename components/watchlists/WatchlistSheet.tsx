@@ -97,11 +97,7 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
         {isLoading ? (
           <ActivityIndicator size='small' color={Colors.primary} />
         ) : isInWatchlist ? (
-          <Ionicons
-            name='checkmark-circle'
-            size={26}
-            color={Colors.accent}
-          />
+          <Ionicons name='checkmark-circle' size={26} color={Colors.accent} />
         ) : isCompatible ? (
           <Ionicons
             name='add-circle-outline'

@@ -21,7 +21,6 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
-import { Colors } from "@/constants/Colors";
 import { useCoverPage } from "@/hooks/useCoverPage";
 import { useRemoveFromPlaylist } from "@/hooks/usePlaylistMutations";
 import { useStampPlaylistPlayed } from "@/hooks/useStampPlaylistPlayed";

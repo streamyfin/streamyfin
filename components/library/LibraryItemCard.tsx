@@ -122,7 +122,11 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
         className='w-full px-4'
       >
         <View className='flex flex-row items-center w-full relative '>
-          <Ionicons name={libraryIcon(library)} size={22} color={Colors.foreground} />
+          <Ionicons
+            name={libraryIcon(library)}
+            size={22}
+            color={Colors.foreground}
+          />
           <Text className='text-start px-4 text-foreground'>
             {library.Name}
           </Text>

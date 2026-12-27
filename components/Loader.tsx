@@ -16,7 +16,7 @@ export const Loader: React.FC<Props> = ({ ...props }) => {
       color={
         Platform.isTV || Platform.OS === "ios"
           ? Colors.foreground
-          : Colors.accent
+          : Colors.primary
       }
       {...props}
     />

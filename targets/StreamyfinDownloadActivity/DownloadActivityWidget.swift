@@ -202,7 +202,7 @@ private struct PosterView: View {
           Color.white.opacity(0.12)
           Image(systemName: "arrow.down.circle.fill")
             .font(.system(size: size * 0.4))
-            .foregroundStyle(brandForeground)
+            .foregroundStyle(brandTint)
         }
       }
     }

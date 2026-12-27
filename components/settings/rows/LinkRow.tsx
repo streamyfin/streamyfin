@@ -42,7 +42,9 @@ export const LinkRow = ({
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityHint={notice?.text ?? description}
       leading={
-        icon ? <Ionicons name={icon} size={20} color={Colors.foreground} /> : undefined
+        icon ? (
+          <Ionicons name={icon} size={20} color={Colors.foreground} />
+        ) : undefined
       }
       accessory={
         <View style={VALUE_AND_CHEVRON}>

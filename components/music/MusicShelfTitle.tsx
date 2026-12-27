@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 
 /** The title of a section on the music start tab, which opens all of it when it can. */
 export const MusicShelfTitle = ({
@@ -22,7 +23,7 @@ export const MusicShelfTitle = ({
       <Ionicons
         name='chevron-forward'
         size={18}
-        color='#a3a3a3'
+        color={Colors.foregroundMuted}
         style={{ marginLeft: 4 }}
       />
     )}

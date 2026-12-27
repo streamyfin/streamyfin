@@ -137,7 +137,7 @@ export default function AudiobookListenNowScreen() {
             onRefresh={() => {
               refetch();
             }}
-            tintColor={Colors.accent}
+            tintColor={Colors.primary}
           />
         }
         renderItem={({ item: section }) => (

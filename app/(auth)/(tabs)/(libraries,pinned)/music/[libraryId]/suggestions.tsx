@@ -337,7 +337,7 @@ export default function SuggestionsScreen() {
         }
         ListFooterComponent={
           isPartMissing ? (
-            <Text className='text-neutral-400 text-sm px-4'>
+            <Text className='text-foreground-muted text-sm px-4'>
               {t("music.part_not_loaded")}
             </Text>
           ) : null
@@ -350,7 +350,7 @@ export default function SuggestionsScreen() {
           <RefreshControl
             refreshing={false}
             onRefresh={handleRefresh}
-            tintColor={Colors.accent}
+            tintColor={Colors.primary}
           />
         }
         renderItem={({ item: section }) => (

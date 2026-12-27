@@ -2,8 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import type { PropsWithChildren, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
-import { Text } from "../common/Text";
 import { Colors } from "@/constants/Colors";
+import { Text } from "../common/Text";
 
 interface Props extends ViewProps {
   title?: string | null | undefined;

@@ -164,7 +164,7 @@ export default function AudiobookBooksScreen() {
               onRefresh={() => {
                 refetch();
               }}
-              tintColor={Colors.accent}
+              tintColor={Colors.primary}
             />
           )
         }

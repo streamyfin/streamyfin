@@ -45,7 +45,7 @@ There are two purples. Dark is for shapes, light is for text.
 | | Dark | Light |
 | --- | --- | --- |
 | Token | `primary` | `accent` |
-| For | Buttons, switches, selected chips, checkmarks, progress bars, badges, filled icons that are on | Links, text that shows a state, thin icons beside that text |
+| For | Buttons, switches, selected chips, checkmarks, progress bars, spinners, badges, filled icons that are on | Links, text that shows a state, thin icons beside that text |
 
 The reason is contrast. White on the dark one is about 5.4 to 1, on the light one only 2.6,
 so a button is dark. As small text on black the dark one is about 3.9 to 1, under the 4.5
@@ -57,13 +57,13 @@ and that is `primary`.
 A see-through tint of either, like `primarySubtle` behind a tag, is fine. A third purple
 is not: `constants/purple.test.ts` fails on one in `app/` or `components/`. It can't know
 every purple, so review for the rest.
+
 ## Which token
 
 | Token | Tailwind | Use it for |
 | --- | --- | --- |
-| `primary` | `bg-primary` | Brand color for fills: primary buttons, selection, progress. Too dark for text and icons |
-| `primaryDark` | `border-primary-dark` | Borders on a primary fill, and that fill while pressed |
-| `accent` | `text-accent` | Lighter brand color for text, links, icons and spinners on a dark surface. Not on TV, see [tv.md](tv.md) |
+| `primary` | `bg-primary` | Fills and shapes: primary buttons, selection, progress, switches, spinners, filled icons that are on. Too dark for text |
+| `accent` | `text-accent` | Links, text that shows a state, and thin icons beside that text. Not on TV, see [tv.md](tv.md) |
 | `foreground` | `text-foreground` | Text and icons on a dark surface |
 | `foregroundSoft` | `text-foreground-soft` | Text and icons a step under `foreground`: a TV control without the focus, text over artwork. A border or fill of the same value is `white80` |
 | `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, placeholders, inactive icons |

@@ -421,7 +421,7 @@ const ServerItem: React.FC<ServerItemProps> = ({
         disabled={loadingServer === server.address}
       >
         {loadingServer === server.address ? (
-          <ActivityIndicator size='small' color={Colors.accent} />
+          <ActivityIndicator size='small' color={Colors.primary} />
         ) : hasAccounts && securityIcon ? (
           <TouchableOpacity
             onPress={(e) => {
@@ -431,7 +431,7 @@ const ServerItem: React.FC<ServerItemProps> = ({
             className='p-1'
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Ionicons name={securityIcon} size={16} color={Colors.accent} />
+            <Ionicons name={securityIcon} size={16} color={Colors.primary} />
           </TouchableOpacity>
         ) : null}
       </ListItem>

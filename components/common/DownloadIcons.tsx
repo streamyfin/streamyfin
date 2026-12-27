@@ -8,7 +8,7 @@ import { HeaderIcon } from "./HeaderIcon";
  */
 export const SingleItemDownloadIcon = () => <HeaderIcon name='downloads' />;
 export const SingleItemDownloadedIcon = () => (
-  <HeaderIcon name='downloaded' tintColor={Colors.accent} />
+  <HeaderIcon name='downloaded' tintColor={Colors.primary} />
 );
 
 /** The smaller row glyph beside the season selector, for both states. */
@@ -20,7 +20,7 @@ export const SeasonDownloadIcon = () => (
 export const SeasonDownloadedIcon = () => (
   <HeaderIcon
     name='downloaded'
-    tintColor={Colors.accent}
+    tintColor={Colors.primary}
     size={SEASON_ICON_SIZE}
   />
 );

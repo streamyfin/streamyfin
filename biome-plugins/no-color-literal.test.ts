@@ -40,7 +40,7 @@ const ALLOWED = [
   "<ListItem textColor='red' />",
   '<ListItem subtitleColor={locked ? "red" : undefined} />',
   "<View className='bg-surface text-foreground-muted' />",
-  "<View className='bg-white/10 border-primary-dark bg-transparent' />",
+  "<View className='bg-white/10 border-primary bg-transparent' />",
   "<View className='rounded-lg border-2 text-xs' />",
   '"#hashtag is not a color"',
   '"/watch/#123-episode"',

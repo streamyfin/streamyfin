@@ -11,7 +11,6 @@ module.exports = {
       white: "#FFFFFF",
       black: "#000000",
       primary: "#9334E9",
-      "primary-dark": "#7e22ce",
       "primary-subtle": "rgba(147, 52, 233, 0.2)",
       accent: "#c084fc",
       foreground: "#ECEDEE",
