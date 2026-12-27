@@ -2,19 +2,22 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   type BaseItemDto,
   PlayCommand,
+  type SessionInfoDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { useAtomValue } from "jotai";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Alert,
   FlatList,
   Modal,
   StyleSheet,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useAllSessions, type useSessionsProps } from "@/hooks/useSessions";
+import { useControllableSessions } from "@/hooks/useSessions";
+import { useStartPosition } from "@/hooks/useStartPosition";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { HeaderIcon } from "./common/HeaderIcon";
 import { Text } from "./common/Text";
@@ -23,37 +26,107 @@ import { RoundButton } from "./RoundButton";
 
 interface Props extends React.ComponentProps<typeof View> {
   item: BaseItemDto;
+  /** The version selected on the page: its resume point is the item's `UserData`. */
+  mediaSourceId?: string;
   size?: "default" | "large";
 }
 
+/** A component of its own inside the modal, so the server is asked for sessions only while the list is open. */
+const SessionList: React.FC<{
+  onSelect: (session: SessionInfoDto) => void;
+}> = ({ onSelect }) => {
+  const { sessions, isLoading } = useControllableSessions();
+  const { t } = useTranslation();
+
+  if (isLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Loader />
+      </View>
+    );
+  }
+
+  if (!sessions || sessions.length === 0) {
+    return (
+      <Text style={styles.noSessionsText}>{t("cast.output.no_devices")}</Text>
+    );
+  }
+
+  return (
+    <FlatList
+      data={sessions}
+      keyExtractor={(session) => session.Id || "unknown"}
+      renderItem={({ item: session }) => (
+        <TouchableOpacity
+          style={styles.sessionItem}
+          onPress={() => onSelect(session)}
+        >
+          <View style={styles.sessionInfo}>
+            <Text style={styles.sessionName}>{session.DeviceName}</Text>
+            <Text style={styles.sessionDetails}>
+              {session.UserName} • {session.Client}
+            </Text>
+            {session.NowPlayingItem && (
+              <Text style={styles.nowPlaying} numberOfLines={1}>
+                {t("home.sessions.now_playing")}{" "}
+                {session.NowPlayingItem.SeriesName
+                  ? `${session.NowPlayingItem.SeriesName} :`
+                  : ""}
+                {session.NowPlayingItem.Name}
+              </Text>
+            )}
+          </View>
+          <Ionicons name='play-sharp' size={20} color='#888' />
+        </TouchableOpacity>
+      )}
+      contentContainerStyle={styles.listContent}
+    />
+  );
+};
+
 export const PlayInRemoteSessionButton: React.FC<Props> = ({
   item,
+  mediaSourceId,
   ...props
 }) => {
   const [modalVisible, setModalVisible] = useState(false);
   const api = useAtomValue(apiAtom);
-  const { sessions, isLoading } = useAllSessions({} as useSessionsProps);
   const { t } = useTranslation();
-  const handlePlayInSession = async (sessionId: string) => {
-    if (!api || !item.Id) return;
+  const resolveStartPosition = useStartPosition();
+  const sending = useRef(false);
+
+  const playInSession = async (
+    session: SessionInfoDto,
+    startPositionTicks: number,
+  ) => {
+    if (!api || !item.Id || !session.Id || sending.current) return;
+    sending.current = true;
 
     try {
-      console.log(`Playing ${item.Name} in session ${sessionId}`);
-      getSessionApi(api).play({
-        sessionId,
+      await getSessionApi(api).play({
+        sessionId: session.Id,
         itemIds: [item.Id],
         playCommand: PlayCommand.PlayNow,
+        startPositionTicks,
+        mediaSourceId,
       });
-
       setModalVisible(false);
     } catch (error) {
       console.error("Error playing in remote session:", error);
+      // A toast would be drawn under the native modal.
+      Alert.alert(t("home.sessions.play_failed", { name: session.DeviceName }));
+    } finally {
+      sending.current = false;
     }
   };
 
   return (
     <View {...props}>
-      <RoundButton onPress={() => setModalVisible(true)} size={props.size}>
+      <RoundButton
+        testID='play-in-remote-session'
+        onPress={() => setModalVisible(true)}
+        size={props.size}
+      >
         <HeaderIcon
           name='remoteSession'
           size={props.size === "large" ? undefined : 18}
@@ -72,52 +145,24 @@ export const PlayInRemoteSessionButton: React.FC<Props> = ({
               <Text style={styles.modalTitle}>
                 {t("home.sessions.select_session")}
               </Text>
-              <TouchableOpacity onPress={() => setModalVisible(false)}>
+              <TouchableOpacity
+                testID='close-remote-sessions'
+                onPress={() => setModalVisible(false)}
+              >
                 <Ionicons name='close' size={24} color='white' />
               </TouchableOpacity>
             </View>
 
             <View style={styles.modalContent}>
-              {isLoading ? (
-                <View style={styles.loadingContainer}>
-                  <Loader />
-                </View>
-              ) : !sessions || sessions.length === 0 ? (
-                <Text style={styles.noSessionsText}>
-                  {t("home.sessions.no_active_sessions")}
-                </Text>
-              ) : (
-                <FlatList
-                  data={sessions}
-                  keyExtractor={(session) => session.Id || "unknown"}
-                  renderItem={({ item: session }) => (
-                    <TouchableOpacity
-                      style={styles.sessionItem}
-                      onPress={() => handlePlayInSession(session.Id || "")}
-                    >
-                      <View style={styles.sessionInfo}>
-                        <Text style={styles.sessionName}>
-                          {session.DeviceName}
-                        </Text>
-                        <Text style={styles.sessionDetails}>
-                          {session.UserName} • {session.Client}
-                        </Text>
-                        {session.NowPlayingItem && (
-                          <Text style={styles.nowPlaying} numberOfLines={1}>
-                            {t("home.sessions.now_playing")}{" "}
-                            {session.NowPlayingItem.SeriesName
-                              ? `${session.NowPlayingItem.SeriesName} :`
-                              : ""}
-                            {session.NowPlayingItem.Name}
-                          </Text>
-                        )}
-                      </View>
-                      <Ionicons name='play-sharp' size={20} color='#888' />
-                    </TouchableOpacity>
-                  )}
-                  contentContainerStyle={styles.listContent}
-                />
-              )}
+              <SessionList
+                onSelect={(session) =>
+                  resolveStartPosition(
+                    item.UserData?.PlaybackPositionTicks,
+                    (positionTicks) =>
+                      void playInSession(session, positionTicks),
+                  )
+                }
+              />
             </View>
           </View>
         </View>

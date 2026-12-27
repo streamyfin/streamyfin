@@ -37,7 +37,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -95,7 +95,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   // A Live TV program has the Cast button alone.
   const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
   const insets = useSafeAreaInsets();
-  const [user] = useAtom(userAtom);
 
   const itemColors = useImageColorsReturn({ item });
 
@@ -192,9 +191,17 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                       items on the way, so only an unplayable leaf (a Book,
                       a Photo) has nothing to offer the other session. */}
                   {canPlayInRemoteSession(item) &&
-                    user?.Policy?.IsAdministrator &&
                     !settings.hideRemoteSessionButton && (
-                      <PlayInRemoteSessionButton item={item} size='large' />
+                      <PlayInRemoteSessionButton
+                        // What Play gets: its resume point is the selected
+                        // version's, so the press waits until that is in.
+                        item={playButtonItem ?? item}
+                        mediaSourceId={
+                          selectedOptions?.mediaSource?.Id ?? undefined
+                        }
+                        size='large'
+                        pointerEvents={isVersionPending ? "none" : "auto"}
+                      />
                     )}
 
                   {/* Until the selected version's own state is in, the
@@ -219,8 +226,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     item,
     versionItem,
     isVersionPending,
+    playButtonItem,
+    selectedOptions?.mediaSource?.Id,
     navigation,
-    user,
     itemWithSources,
     isOffline,
     headerHasButtons,

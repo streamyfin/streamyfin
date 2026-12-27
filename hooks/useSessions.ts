@@ -51,26 +51,31 @@ export const useSessions = ({
   return { sessions: data, isLoading };
 };
 
-export const useAllSessions = ({
-  refetchInterval = 5 * 1000,
-  activeWithinSeconds = 360,
-}: useSessionsProps) => {
+/**
+ * The sessions this user can send a Play command to, without this device. The server lists those with an open control
+ * connection that the user may control. No `activeWithinSeconds`: a client idle on its home screen keeps its socket
+ * while its last activity ages.
+ */
+export const useControllableSessions = () => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["allSessions"],
+    queryKey: ["controllableSessions", user?.Id],
     queryFn: async () => {
-      if (!api || !user?.Policy?.IsAdministrator) {
-        return [];
-      }
+      if (!api || !user?.Id) return [];
       const response = await getSessionApi(api).getSessions({
-        activeWithinSeconds: activeWithinSeconds,
+        controllableByUserId: user.Id,
       });
       // Same proxy caveat as useSessions above.
-      return Array.isArray(response.data) ? response.data : [];
+      const sessions = Array.isArray(response.data) ? response.data : [];
+      return sessions.filter(
+        (session) => session.DeviceId !== api.deviceInfo.id,
+      );
     },
-    refetchInterval: refetchInterval,
+    enabled: !!api && !!user?.Id,
+    refetchInterval: 5 * 1000,
+    gcTime: 0,
   });
 
   return { sessions: data, isLoading };

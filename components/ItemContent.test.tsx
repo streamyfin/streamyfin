@@ -1,6 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { render } from "@testing-library/react-native";
+import { useNavigation } from "expo-router";
+import { isValidElement, type ReactNode } from "react";
 import { ItemContent } from "@/components/ItemContent";
+import { PlayInRemoteSessionButton } from "@/components/PlayInRemoteSession";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -143,10 +146,11 @@ jest.mock("@/hooks/useItemQuery", () => ({
   }),
 }));
 let mockVersionItem: BaseItemDto | null = null;
+let mockVersionPending = false;
 jest.mock("@/hooks/useVersionItem", () => ({
   useVersionItemState: (item: BaseItemDto) => ({
     versionItem: mockVersionItem ?? item,
-    isPending: false,
+    isPending: mockVersionPending,
   }),
 }));
 
@@ -180,6 +184,7 @@ const renderPage = async (
 beforeEach(() => {
   mockPlayButtonProps = null;
   mockVersionItem = null;
+  mockVersionPending = false;
   mockFullItem = movieWithSources;
 });
 
@@ -236,4 +241,53 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
+});
+
+// The header is drawn by the navigator, which a spec has none of: what the page hands it is read off the elements.
+const findRemoteButton = (
+  node: ReactNode,
+): Record<string, unknown> | undefined => {
+  if (Array.isArray(node)) {
+    return node.map(findRemoteButton).find(Boolean);
+  }
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (node.type === PlayInRemoteSessionButton) return node.props;
+  return findRemoteButton(node.props.children as ReactNode);
+};
+
+describe("the header's button to play on another device", () => {
+  const renderHeader = async (settings: Partial<Settings> = {}) => {
+    const setOptions = jest.spyOn(useNavigation(), "setOptions");
+    await renderPage(movieWithSources, settings);
+    const options = setOptions.mock.calls.at(-1)?.[0] as {
+      headerRight?: () => ReactNode;
+    };
+    setOptions.mockRestore();
+    return findRemoteButton(options.headerRight?.());
+  };
+
+  // The user of the double has no policy: not an administrator.
+  test("is offered to a user who is not an administrator", async () => {
+    mockVersionItem = {
+      Id: "movie-1-cut",
+      UserData: { PlaybackPositionTicks: 77, Key: "y" },
+    };
+    const button = await renderHeader();
+    expect(button).toMatchObject({
+      item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 77 } },
+      mediaSourceId: "movie-1",
+      pointerEvents: "auto",
+    });
+  });
+
+  test("takes no press while the selected version's state is on its way", async () => {
+    mockVersionPending = true;
+    expect(await renderHeader()).toMatchObject({ pointerEvents: "none" });
+  });
+
+  test("is hidden by its setting", async () => {
+    expect(
+      await renderHeader({ hideRemoteSessionButton: true }),
+    ).toBeUndefined();
+  });
 });
