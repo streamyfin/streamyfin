@@ -58,7 +58,8 @@ const Page: React.FC = () => {
     }
   }, [item, opacity]);
 
-  if (isError)
+  // A failed refresh keeps the item it had: only an empty page shows the error.
+  if (isError && !item)
     return (
       <View className='flex-1 items-center justify-center'>
         <Text>{t("item_card.could_not_load_item")}</Text>
