@@ -149,7 +149,9 @@ jest.mock("@/components/filters/FilterSheetContent", () => ({
 }));
 // The settings only read its table of bitrates. The component pulls in the
 // bottom sheet, which needs the native worklets.
-// The shared list double, which also says how many columns it was asked for.
+// The shared list double, which also says how many columns it was asked for,
+// and how often the page rendered it.
+let mockListRenders = 0;
 jest.mock("@shopify/flash-list", () => {
   const { FlashList } = jest.requireActual(
     "@/test-utils/flashList",
@@ -157,6 +159,7 @@ jest.mock("@shopify/flash-list", () => {
   return {
     FlashList: (props: { numColumns?: number }) => {
       mockListColumns = props.numColumns;
+      mockListRenders += 1;
       return <FlashList {...props} />;
     },
   };
@@ -221,8 +224,13 @@ jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
     return <Text>{`playlist-options:${playlist?.Id}`}</Text>;
   },
 }));
+// Sits in the filter bar, so its renders are the bar's.
+const mockFilterBarRender = jest.fn();
 jest.mock("@/components/filters/ResetFiltersButton", () => ({
-  ResetFiltersButton: () => null,
+  ResetFiltersButton: () => {
+    mockFilterBarRender();
+    return null;
+  },
 }));
 jest.mock("@/components/library/AlphabetRail", () => {
   const { Text } = jest.requireActual("react-native");
@@ -525,6 +533,24 @@ test("keeps the phone filter bar mounted when its options arrive", async () => {
   });
 
   expect(chipStrip()).toBe(strip);
+});
+
+test("leaves the phone filter bar alone when the page renders for something else", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("library.filters.genres");
+  mockFilterBarRender.mockClear();
+  const listRenders = mockListRenders;
+
+  // The page keeps the header's height, for the letter rail.
+  let header = chipStrip().parent!;
+  while (!header.props.onLayout) header = header.parent!;
+  await fireEvent(header, "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 123 } },
+  });
+
+  expect(mockListRenders).toBeGreaterThan(listRenders);
+  expect(mockFilterBarRender).not.toHaveBeenCalled();
 });
 
 /** Holds back the answer to every list asked for from now on. */

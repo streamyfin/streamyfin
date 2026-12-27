@@ -108,6 +108,14 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
 jest.mock("@/components/filters/FilterSheetContent", () => ({
   FilterSheetContent: () => null,
 }));
+// Sits in the filter bar, so its renders are the bar's.
+const mockFilterBarRender = jest.fn();
+jest.mock("@/components/filters/ResetFiltersButton", () => ({
+  ResetFiltersButton: () => {
+    mockFilterBarRender();
+    return null;
+  },
+}));
 const mockShowModal = jest.fn();
 jest.mock("@/providers/GlobalModalProvider", () => ({
   useGlobalModal: () => ({ showModal: mockShowModal, hideModal: () => {} }),
@@ -581,6 +589,24 @@ const chipStrip = () => {
   expect(strips).toHaveLength(1);
   return strips[0];
 };
+
+test("leaves the phone filter bar alone while the next page loads", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(40);
+  await screen.findByText("Movie 1");
+  await screen.findByText("library.filters.genres");
+  await act(async () => {});
+  mockFilterBarRender.mockClear();
+  const list = () => jest.mocked(FlashList<CardData>).mock.lastCall![0];
+
+  await act(async () => {
+    list().onEndReached?.();
+  });
+  await waitFor(() => expect(list().data?.length).toBeGreaterThan(18));
+
+  expect(mockFilterBarRender).not.toHaveBeenCalled();
+});
 
 const pick = async (filter: string, picks: string[]) => {
   await fireEvent.press(await screen.findByText(`library.filters.${filter}`));

@@ -771,161 +771,187 @@ const LibraryPage = () => {
       t,
     ],
   );
-  // Called, never used as a component, which would remount the row on every
-  // render.
-  const renderFilterBar = () => (
-    <FlatList
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{
-        display: "flex",
-        paddingHorizontal: 15,
-        paddingVertical: LIST_HEADER_GAP,
-        flexDirection: "row",
-      }}
-      data={[
-        {
-          key: "reset",
-          component: (
-            <ResetFiltersButton
-              libraryId={libraryId}
-              sortOptions={sortOptions}
-              defaultSortBy={defaultSortBy}
-            />
-          ),
-        },
-        {
-          key: "genre",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              options={filterOptions.genres}
-              set={setGenres}
-              values={selectedGenres}
-              title={t("library.filters.genres")}
-              renderItemLabel={(item) => item.toString()}
-              multiple
-            />
-          ),
-        },
-        {
-          key: "year",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              options={filterOptions.years}
-              set={setYears}
-              values={selectedYears}
-              title={t("library.filters.years")}
-              renderItemLabel={(item) => item.toString()}
-              multiple
-            />
-          ),
-        },
-        {
-          key: "tags",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              options={filterOptions.tags}
-              set={setTags}
-              values={selectedTags}
-              title={t("library.filters.tags")}
-              renderItemLabel={(item) => item.toString()}
-              multiple
-            />
-          ),
-        },
-        {
-          key: "officialRatings",
-          component: (
-            <OfficialRatingsFilterButton
-              libraryId={libraryId}
-              collectionType={library?.CollectionType}
-              enabled={!!library}
-              set={setOfficialRatings}
-              values={selectedOfficialRatings}
-              title={t("library.filters.official_ratings")}
-            />
-          ),
-        },
-        ...languageFilterEntries.map((filter) => ({
-          key: filter.key,
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              options={filter.options.map((option) => option.value)}
-              set={filter.set}
-              values={filter.selected}
-              title={filter.title}
-              renderItemLabel={(item) =>
-                getLanguageFilterLabel(filter.options, item)
-              }
-              multiple
-            />
-          ),
-        })),
-        {
-          key: "sortBy",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              // The options depend on the library's type, which can arrive
-              // after the button has cached the list for this id.
-              queryKey={`sortBy:${library?.CollectionType ?? ""}`}
-              queryFn={async () => sortOptions.map((s) => s.key)}
-              set={setSortBy}
-              values={activeSort.sortBy}
-              title={t("library.filters.sort_by")}
-              renderItemLabel={(item) =>
-                sortOptions.find((i) => i.key === item)?.value || ""
-              }
-            />
-          ),
-        },
-        {
-          key: "sortOrder",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              queryKey='sortOrder'
-              queryFn={async () => sortOrderOptions.map((s) => s.key)}
-              set={setSortOrder}
-              values={activeSort.sortOrder}
-              title={t("library.filters.sort_order")}
-              renderItemLabel={(item) =>
-                sortOrderOptions.find((i) => i.key === item)?.value || ""
-              }
-            />
-          ),
-        },
-        {
-          key: "filterOptions",
-          component: (
-            <FilterButton
-              className='mr-1'
-              id={libraryId}
-              queryKey='filters'
-              queryFn={async () => generalFilters.map((s) => s.key)}
-              set={setFilter}
-              values={filterBy}
-              title={t("library.filters.filter_by")}
-              renderItemLabel={(item) =>
-                generalFilters.find((i) => i.key === item)?.value || ""
-              }
-            />
-          ),
-        },
-      ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
-      renderItem={({ item }) => item.component}
-      keyExtractor={(item) => item.key}
-    />
+  // An element, never a component, which would remount the row on every
+  // render. Kept, so that the chips are not drawn again each time the page is.
+  const filterBar = useMemo(
+    () => (
+      <FlatList
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{
+          display: "flex",
+          paddingHorizontal: 15,
+          paddingVertical: LIST_HEADER_GAP,
+          flexDirection: "row",
+        }}
+        data={[
+          {
+            key: "reset",
+            component: (
+              <ResetFiltersButton
+                libraryId={libraryId}
+                sortOptions={sortOptions}
+                defaultSortBy={defaultSortBy}
+              />
+            ),
+          },
+          {
+            key: "genre",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                options={filterOptions.genres}
+                set={setGenres}
+                values={selectedGenres}
+                title={t("library.filters.genres")}
+                renderItemLabel={(item) => item.toString()}
+                multiple
+              />
+            ),
+          },
+          {
+            key: "year",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                options={filterOptions.years}
+                set={setYears}
+                values={selectedYears}
+                title={t("library.filters.years")}
+                renderItemLabel={(item) => item.toString()}
+                multiple
+              />
+            ),
+          },
+          {
+            key: "tags",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                options={filterOptions.tags}
+                set={setTags}
+                values={selectedTags}
+                title={t("library.filters.tags")}
+                renderItemLabel={(item) => item.toString()}
+                multiple
+              />
+            ),
+          },
+          {
+            key: "officialRatings",
+            component: (
+              <OfficialRatingsFilterButton
+                libraryId={libraryId}
+                collectionType={library?.CollectionType}
+                enabled={!!library}
+                set={setOfficialRatings}
+                values={selectedOfficialRatings}
+                title={t("library.filters.official_ratings")}
+              />
+            ),
+          },
+          ...languageFilterEntries.map((filter) => ({
+            key: filter.key,
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                options={filter.options.map((option) => option.value)}
+                set={filter.set}
+                values={filter.selected}
+                title={filter.title}
+                renderItemLabel={(item) =>
+                  getLanguageFilterLabel(filter.options, item)
+                }
+                multiple
+              />
+            ),
+          })),
+          {
+            key: "sortBy",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                // The options depend on the library's type, which can arrive
+                // after the button has cached the list for this id.
+                queryKey={`sortBy:${library?.CollectionType ?? ""}`}
+                queryFn={async () => sortOptions.map((s) => s.key)}
+                set={setSortBy}
+                values={activeSort.sortBy}
+                title={t("library.filters.sort_by")}
+                renderItemLabel={(item) =>
+                  sortOptions.find((i) => i.key === item)?.value || ""
+                }
+              />
+            ),
+          },
+          {
+            key: "sortOrder",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                queryKey='sortOrder'
+                queryFn={async () => sortOrderOptions.map((s) => s.key)}
+                set={setSortOrder}
+                values={activeSort.sortOrder}
+                title={t("library.filters.sort_order")}
+                renderItemLabel={(item) =>
+                  sortOrderOptions.find((i) => i.key === item)?.value || ""
+                }
+              />
+            ),
+          },
+          {
+            key: "filterOptions",
+            component: (
+              <FilterButton
+                className='mr-1'
+                id={libraryId}
+                queryKey='filters'
+                queryFn={async () => generalFilters.map((s) => s.key)}
+                set={setFilter}
+                values={filterBy}
+                title={t("library.filters.filter_by")}
+                renderItemLabel={(item) =>
+                  generalFilters.find((i) => i.key === item)?.value || ""
+                }
+              />
+            ),
+          },
+        ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
+        renderItem={({ item }) => item.component}
+        keyExtractor={(item) => item.key}
+      />
+    ),
+    [
+      libraryId,
+      filterOptions,
+      selectedGenres,
+      setGenres,
+      selectedYears,
+      setYears,
+      selectedTags,
+      setTags,
+      library,
+      selectedOfficialRatings,
+      setOfficialRatings,
+      languageFilterEntries,
+      activeSort,
+      defaultSortBy,
+      setSortBy,
+      setSortOrder,
+      filterBy,
+      setFilter,
+      generalFilters,
+      sortOptions,
+      playlistKeepsOrder,
+      t,
+    ],
   );
 
   const insets = useSafeAreaInsets();
@@ -1088,7 +1114,7 @@ const LibraryPage = () => {
               />
             )}
             {hasFilterBar ? (
-              renderFilterBar()
+              filterBar
             ) : (
               <View style={{ height: LIST_HEADER_GAP }} />
             )}
