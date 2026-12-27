@@ -2,7 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
@@ -22,6 +26,7 @@ import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { longestCachedList } from "@/utils/music/longestCachedList";
 import {
   hasDirection,
   playlistSortChoice,
@@ -79,6 +84,7 @@ export default function PlaylistsScreen() {
     });
   }, [navigation]);
 
+  const queryClient = useQueryClient();
   const {
     data,
     isLoading,
@@ -86,8 +92,9 @@ export default function PlaylistsScreen() {
     error,
     fetchNextPage,
     hasNextPage,
-    isFetching,
     isFetchingNextPage,
+    isPaused,
+    isPlaceholderData,
     refetch,
   } = useInfiniteQuery({
     queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
@@ -120,17 +127,36 @@ export default function PlaylistsScreen() {
     placeholderData: keepPreviousData,
   });
 
-  const playlists = useMemo(() => {
-    return data?.pages.flatMap((page) => page.items) || [];
-  }, [data]);
+  // Offline, a sort that was never loaded has nothing to show. The longest list
+  // of another sort stands in: without one there is no button either to pick
+  // that sort again.
+  const shown =
+    data ??
+    longestCachedList(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["music-playlists", libraryId, user?.Id] }),
+    );
+  const isStandIn = (!data || isPlaceholderData) && (isError || isPaused);
+  const playlists = useMemo(
+    () => shown?.pages.flatMap((page) => page.items) || [],
+    [shown],
+  );
 
-  const handleEndReached = useCallback(() => {
-    // Nor while the pages are read again, as after a playlist was played: the
-    // next page would cancel that, and leave these in their old order.
-    if (hasNextPage && !isFetching) {
-      fetchNextPage();
-    }
-  }, [hasNextPage, isFetching, fetchNextPage]);
+  const handleEndReached = () => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    const loadNext = () => fetchNextPage({ cancelRefetch: false });
+    // While the pages are read again, as after a playlist was played, the next
+    // one would cancel that and leave these in their old order. The first call
+    // then only waits for them, and the next page is asked for after: the list
+    // says that its end was reached only once.
+    const isRefreshing =
+      queryClient.isFetching({
+        queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
+      }) > 0;
+    const loading = loadNext();
+    if (isRefreshing) loading.then(loadNext);
+  };
 
   if (!api || !user?.Id) {
     return (
@@ -221,60 +247,66 @@ export default function PlaylistsScreen() {
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          <View
-            className='flex-row items-center justify-between mb-2'
-            style={{ paddingHorizontal: sideGap }}
-          >
-            <TouchableOpacity
-              accessibilityRole='button'
-              accessibilityLabel={t(playlistSortChoice(sort.by).label)}
-              accessibilityValue={{
-                text: hasDirection(sort.by)
-                  ? t(
-                      sort.order === "Ascending"
-                        ? "library.filters.asc"
-                        : "library.filters.desc",
-                    )
-                  : "",
-              }}
-              accessibilityHint={t("music.sort.title")}
-              onPress={() => setSortSheetOpen(true)}
-              hitSlop={HEADER_HIT_SLOP}
-              className='flex-row items-center py-1'
-            >
-              <Ionicons
-                name='swap-vertical'
-                size={18}
-                color={Colors.primaryLightRGB}
-              />
-              <Text className='text-purple-400 text-sm ml-1.5'>
-                {t(playlistSortChoice(sort.by).label)}
-              </Text>
-              {hasDirection(sort.by) && (
+          <View className='mb-2' style={{ paddingHorizontal: sideGap }}>
+            <View className='flex-row items-center justify-between'>
+              <TouchableOpacity
+                accessibilityRole='button'
+                accessibilityLabel={t(playlistSortChoice(sort.by).label)}
+                accessibilityValue={{
+                  text: hasDirection(sort.by)
+                    ? t(
+                        sort.order === "Ascending"
+                          ? "library.filters.asc"
+                          : "library.filters.desc",
+                      )
+                    : "",
+                }}
+                accessibilityHint={t("music.sort.title")}
+                onPress={() => setSortSheetOpen(true)}
+                hitSlop={HEADER_HIT_SLOP}
+                className='flex-row items-center py-1'
+              >
                 <Ionicons
-                  name={sort.order === "Ascending" ? "arrow-up" : "arrow-down"}
-                  size={14}
+                  name='swap-vertical'
+                  size={18}
                   color={Colors.primaryLightRGB}
-                  style={{ marginLeft: 4 }}
                 />
-              )}
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole='button'
-              accessibilityLabel={t(
-                covers
-                  ? "music.playlists.show_as_list"
-                  : "music.playlists.show_as_covers",
-              )}
-              onPress={() => update({ covers: !covers })}
-              hitSlop={HEADER_HIT_SLOP}
-            >
-              <Ionicons
-                name={covers ? "list" : "grid-outline"}
-                size={20}
-                color='#a3a3a3'
-              />
-            </TouchableOpacity>
+                <Text className='text-purple-400 text-sm ml-1.5'>
+                  {t(playlistSortChoice(sort.by).label)}
+                </Text>
+                {hasDirection(sort.by) && (
+                  <Ionicons
+                    name={
+                      sort.order === "Ascending" ? "arrow-up" : "arrow-down"
+                    }
+                    size={14}
+                    color={Colors.primaryLightRGB}
+                    style={{ marginLeft: 4 }}
+                  />
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole='button'
+                accessibilityLabel={t(
+                  covers
+                    ? "music.playlists.show_as_list"
+                    : "music.playlists.show_as_covers",
+                )}
+                onPress={() => update({ covers: !covers })}
+                hitSlop={HEADER_HIT_SLOP}
+              >
+                <Ionicons
+                  name={covers ? "list" : "grid-outline"}
+                  size={20}
+                  color='#a3a3a3'
+                />
+              </TouchableOpacity>
+            </View>
+            {isStandIn && (
+              <Text className='text-neutral-400 text-sm mt-1'>
+                {t("music.playlists.sort_not_loaded")}
+              </Text>
+            )}
           </View>
         }
         renderItem={({ item }) => (
