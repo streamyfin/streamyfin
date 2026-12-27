@@ -5,7 +5,7 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import type { Ref } from "react";
-import type { ScrollViewProps } from "react-native";
+import { I18nManager, type ScrollViewProps } from "react-native";
 import { ChipRow } from "./ChipRow";
 
 // The row's own ScrollView, with where it is told to scroll readable.
@@ -88,4 +88,29 @@ test("opens at the selected chip, without sliding there", async () => {
   await layOut();
 
   expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 250, animated: false });
+});
+
+// The insets are physical, and React Native swaps left and right styles in a
+// right-to-left layout: the camera's side has to get the camera's room.
+test.each([
+  [false, { paddingLeft: 60, paddingRight: 16 }],
+  [true, { paddingLeft: 16, paddingRight: 60 }],
+])("keeps clear of the safe area, right to left %s", async (isRTL, padding) => {
+  const before = I18nManager.isRTL;
+  I18nManager.isRTL = isRTL;
+  try {
+    await render(
+      <ChipRow
+        chips={CHIPS}
+        selectedKey='one'
+        onSelect={() => {}}
+        insets={{ left: 44, right: 0 }}
+      />,
+    );
+    const { contentContainerStyle } =
+      screen.getAllByRole("tab")[0].parent!.props;
+    expect(contentContainerStyle).toMatchObject(padding);
+  } finally {
+    I18nManager.isRTL = before;
+  }
 });

@@ -5,12 +5,14 @@ import {
   TouchableOpacity,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
 const CHIP_HEIGHT = 34;
 const CHIP_GAP = 8;
 const ROW_PADDING_HORIZONTAL = 16;
 /** Brings a chip's touch area to the 44 points a finger needs. */
 const CHIP_HIT_SLOP = { top: 5, bottom: 5 };
+const NO_INSETS = { left: 0, right: 0 };
 
 interface Chip<Key extends string> {
   key: Key;
@@ -34,7 +36,7 @@ export const ChipRow = <Key extends string>({
   chips,
   selectedKey,
   onSelect,
-  insets,
+  insets = NO_INSETS,
 }: Props<Key>) => {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowWidth = useRef(0);
@@ -70,8 +72,10 @@ export const ChipRow = <Key extends string>({
       contentContainerStyle={{
         gap: CHIP_GAP,
         paddingVertical: CHIP_GAP,
-        paddingLeft: ROW_PADDING_HORIZONTAL + (insets?.left ?? 0),
-        paddingRight: ROW_PADDING_HORIZONTAL + (insets?.right ?? 0),
+        ...sideInsetPadding({
+          left: ROW_PADDING_HORIZONTAL + insets.left,
+          right: ROW_PADDING_HORIZONTAL + insets.right,
+        }),
       }}
     >
       {chips.map(({ key, label }) => {
