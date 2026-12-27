@@ -790,6 +790,74 @@ describe("the audio session", () => {
     });
   });
 
+  it.each(["music", "book"] as const)(
+    "Play after the copy and the server failed asks the server, at the same place: %s",
+    async (kind) => {
+      const { session, output } = setup({ autoResolve: false });
+      const last = () => startsOf(output).at(-1);
+      await session.playEntries(kind, items("a", "b"), { index: 0 });
+      await flush();
+      output.emit({
+        type: "resolved",
+        key: "k0",
+        playSessionId: "ps-k0",
+        mediaSource: null,
+        isTranscoding: false,
+        url: "file:///cache/a.mp3",
+      });
+      output.emit(state("k0", "playing", 119));
+      failCurrent(output, "k0");
+      failCurrent(output, "k0");
+
+      // The server is still gone at the first Play, back at the second.
+      for (let press = 0; press < 2; press++) {
+        await session.play();
+        expect(last()).toMatchObject({
+          current: { key: "k0" },
+          startSeconds: 119,
+          skipLocalCopy: true,
+        });
+        if (press === 0) failCurrent(output, "k0");
+        expect(session.getSnapshot().index).toBe(0);
+      }
+    },
+  );
+
+  it("Play after the copy and the server failed leaves the other tracks their copies", async () => {
+    const { session, output } = setup({ autoResolve: false });
+    const from = (key: string, url: string) =>
+      output.emit({
+        type: "resolved",
+        key,
+        playSessionId: null,
+        mediaSource: null,
+        isTranscoding: false,
+        url,
+      });
+    const last = () => startsOf(output).at(-1);
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    from("k0", "file:///cache/a.mp3");
+    output.emit(state("k0", "playing", 119));
+    failCurrent(output, "k0");
+    failCurrent(output, "k0");
+    await session.play();
+    // The server is back: heard from there, the track may use its copy the next time.
+    from("k0", "stream:a");
+    output.emit(state("k0", "playing", 120));
+
+    await session.jumpToIndex(1);
+    expect(last()).toMatchObject({ current: { key: "k1" } });
+    expect(last()?.skipLocalCopy).toBeFalsy();
+    await session.jumpToIndex(0);
+    expect(last()?.skipLocalCopy).toBeFalsy();
+    from("k0", "file:///cache/a.mp3");
+    failCurrent(output, "k0");
+    expect(last()).toMatchObject({
+      current: { key: "k0" },
+      skipLocalCopy: true,
+    });
+  });
+
   const failCurrent = (output: FakeAudioOutput, key: string) =>
     output.emit({ type: "error", key, slot: "current", message: "offline" });
 

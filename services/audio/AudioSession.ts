@@ -1279,7 +1279,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         const from = playbackState === "ended" || atEnd ? 0 : position;
         // Asked again after a failure: every entry skipped gets another try.
         if (playbackState === "error") failedKeys.clear();
-        await startCurrent(from, true);
+        // Its copy failed and nothing was heard since: only the server is left to ask.
+        const skipLocalCopy = currentKey() === localRetryKey;
+        await startCurrent(from, true, { skipLocalCopy });
         return;
       }
       playWhenReady = true;
