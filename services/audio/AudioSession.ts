@@ -632,7 +632,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
-    heardKey = null;
+    // The same track again, from the server: heard from its copy, it is still one that was cut.
+    if (!skipLocalCopy) heardKey = null;
     skipped = skippedBefore;
     failedNextKey = null;
     retryNext = false;

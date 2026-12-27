@@ -760,6 +760,36 @@ describe("the audio session", () => {
     expect(startsOf(output)[1].skipLocalCopy).toBeFalsy();
   });
 
+  it("a copy heard, then cut, keeps its place when the server cannot be reached either", async () => {
+    const { session, output } = setup({ autoResolve: false });
+    const fromUrl = (url: string) =>
+      output.emit({
+        type: "resolved",
+        key: "k0",
+        playSessionId: "ps-k0",
+        mediaSource: null,
+        isTranscoding: false,
+        url,
+      });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    fromUrl("file:///cache/a.mp3");
+    output.emit(state("k0", "playing", 119));
+    failCurrent(output, "k0");
+    await flush();
+    expect(startsOf(output).at(-1)?.skipLocalCopy).toBe(true);
+    fromUrl("stream:a");
+    failCurrent(output, "k0");
+    await flush();
+
+    const { index, state: shown } = session.getSnapshot();
+    expect({ index, shown, at: session.getPosition() }).toEqual({
+      index: 0,
+      shown: "error",
+      at: 119,
+    });
+  });
+
   const failCurrent = (output: FakeAudioOutput, key: string) =>
     output.emit({ type: "error", key, slot: "current", message: "offline" });
 
