@@ -183,42 +183,9 @@ const repositoryFiles = (
   });
 };
 
-// The Cast API: the library, the receiver constants, and the module's own cast
-// API, meant to take over from the library.
-const CAST_PACKAGE = "react-native-google-cast";
-const CAST_SOURCES = ["constants/Cast", "modules/mpv-player/src/cast"];
-
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 // Specs and test doubles never reach the APK the smoke flow drives.
 const SPEC_OR_DOUBLE = /\.(test|perf-test)\.[cm]?[jt]sx?$|^test-utils\//;
-// The specifier of an import, an export from, an import() or a require().
-const IMPORT = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
-
-const isCastSource = (path: string) =>
-  CAST_SOURCES.some(
-    (source) =>
-      path === source ||
-      path.startsWith(`${source}/`) ||
-      path.startsWith(`${source}.`),
-  );
-
-const importsCastApi = (file: string, specifier: string) => {
-  if (specifier.startsWith("@/")) return isCastSource(specifier.slice(2));
-  if (specifier.startsWith(".")) {
-    return isCastSource(posix.join(posix.dirname(file), specifier));
-  }
-  return specifier === CAST_PACKAGE || specifier.startsWith(`${CAST_PACKAGE}/`);
-};
-
-/**
- * Whether `file`, whose text is `source`, is part of the Cast API or imports
- * it.
- */
-const usesCastApi = (file: string, source: string) =>
-  isCastSource(file) ||
-  [...source.matchAll(IMPORT)].some(([, specifier]) =>
-    importsCastApi(file, specifier),
-  );
 
 /**
  * A source file of the walk, read now. A file gone by the time it is read,
@@ -234,13 +201,6 @@ const sourceOf = (file: string) => {
   }
 };
 
-/** The source files among `files` that use the Cast API. */
-const castCodeIn = (files: string[]) =>
-  files.filter((file) => {
-    const source = sourceOf(file);
-    return source !== undefined && usesCastApi(file, source);
-  });
-
 /** The source files among `files` that carry one of the test ids `ids`. */
 const screensDrivenBy = (ids: string[], files: string[]) =>
   files.filter((file) => {
@@ -251,34 +211,6 @@ const screensDrivenBy = (ids: string[], files: string[]) =>
     );
   });
 
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Whether the filter counts `file` under `rule`. dorny/paths-filter matches
- * with picomatch and `dot: true`, which compares the two strings first and
- * then reads the rule as a glob. Of the glob syntax only `*` and `**` are
- * modelled; the spelling test below fails on the rest.
- */
-const matches = (rule: string, file: string) => {
-  if (rule === file) return true;
-  const segments = rule.split("/");
-  const pattern = segments
-    .map((segment, index) => {
-      const last = index === segments.length - 1;
-      if (segment === "**") return last ? ".*" : "(?:[^/]*/)*";
-      const name = segment.split("*").map(escapeRegExp).join("[^/]*");
-      return last ? name : `${name}/`;
-    })
-    .join("");
-  return new RegExp(`^${pattern}$`).test(file);
-};
-
-// picomatch reads ( ) [ ] { } ? ! + @ as glob syntax: `app/(auth)/**` matches
-// app/auth/, not the route group. A rule that is a path of the repository is
-// safe, the string comparison matches it first.
-const GLOB_SYNTAX = /[()[\]{}?!+@]/;
-
 // Free disk space, dependencies, prebuild and the APK build: about 28 minutes
 // in the first runs of the workflow, and the throwaway server for the sheet
 // flow, about 3 more.
@@ -287,127 +219,48 @@ const MINUTES_BEFORE_THE_EMULATOR = 33;
 describe("e2e-tier1-android.yml", () => {
   const workflow = readWorkflow("e2e-tier1-android.yml");
 
-  describe("the cast filter", () => {
-    // The emulator job costs half an hour, so it runs only on pull requests
-    // that touch cast code. The first filter named a components/cast/ that
-    // never existed and missed JellyfinCastStopReporter, which every launch on
-    // a phone mounts: a change there would have skipped the smoke flow.
-    const rules = listUnder(workflow, "cast");
+  test("drives screens by test ids the app has", () => {
+    // The flows are the ones the emulator steps run, whatever suite they
+    // belong to. They run at night and on request, so an id a screen lost
+    // would otherwise only show the next day.
+    const flows = [
+      ...new Set(
+        [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+          (match) => match[1],
+        ),
+      ),
+    ];
+    expect(flows).not.toEqual([]);
+    const ids = flows
+      .flatMap((flow) => [
+        ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
+      ])
+      .map((match) => match[1]);
+    expect(ids).not.toEqual([]);
     const files = repositoryFiles();
-    const castCode = castCodeIn(files);
+    // A non-empty list here names ids no screen has: a typo, or a test id the
+    // flow needs and the screen lost.
+    expect(
+      ids.filter((id) => screensDrivenBy([id], files).length === 0),
+    ).toEqual([]);
+  });
 
-    test("runs on its own workflow", () => {
-      expect(rules).toContain(".github/workflows/e2e-tier1-android.yml");
-    });
+  // The TV font size rule's test writes a probe under components/tv/ and
+  // removes it, and Jest runs the two files at once: the walk listed the
+  // probe, then reading it failed with ENOENT (seen 2026-11-03).
+  test("passes over a file removed between the walk and its read", () => {
+    expect(
+      screensDrivenBy(
+        ["server-url"],
+        ["components/tv/.lint-probe-gone/Probe.tsx"],
+      ),
+    ).toEqual([]);
+  });
 
-    // The TV font size rule's test writes a probe under components/tv/ and
-    // removes it, and Jest runs the two files at once: the walk listed the
-    // probe, then reading it failed with ENOENT (seen 2026-11-03).
-    test("passes over a file removed between the walk and its read", () => {
-      expect(castCodeIn(["components/tv/.lint-probe-gone/Probe.tsx"])).toEqual(
-        [],
-      );
-      expect(
-        screensDrivenBy(
-          ["server-url"],
-          ["components/tv/.lint-probe-gone/Probe.tsx"],
-        ),
-      ).toEqual([]);
-    });
-
-    // The same probe's directory can go between the listing of components/tv/
-    // and its own.
-    test("passes over a directory removed between the walk and its read", () => {
-      expect(repositoryFiles("components/tv/.lint-probe-gone")).toEqual([]);
-    });
-
-    test("covers every file that uses the Cast API", () => {
-      // A non-empty list here names the files to add to the filter.
-      expect(
-        castCode.filter((file) => !rules.some((rule) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("covers the screens the flows drive", () => {
-      // The flows find their screens by test ids: a change to one of those
-      // screens would otherwise skip the flows that depend on it. The flows
-      // are the ones the emulator steps run, whatever suite they belong to.
-      const flows = [
-        ...new Set(
-          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
-            (match) => match[1],
-          ),
-        ),
-      ];
-      expect(flows).not.toEqual([]);
-      const ids = flows
-        .flatMap((flow) => [
-          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
-        ])
-        .map((match) => match[1]);
-      // A non-empty list here names ids no screen has: a typo, or a test id
-      // the flow needs and the screen lost.
-      expect(
-        ids.filter((id) => screensDrivenBy([id], files).length === 0),
-      ).toEqual([]);
-      const screens = screensDrivenBy(ids, files);
-      expect(screens).not.toEqual([]);
-      expect(
-        screens.filter((file) => !rules.some((rule) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("names only rules that match a file", () => {
-      // A non-empty list here names rules left behind by a typo or a move.
-      expect(
-        rules.filter((rule) => !files.some((file) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("spells its globs the way the filter reads them", () => {
-      expect(
-        rules.filter((rule) => GLOB_SYNTAX.test(rule) && !files.includes(rule)),
-      ).toEqual([]);
-    });
-
-    test.each([
-      [
-        "the library",
-        "components/cast/OutputButton.tsx",
-        'import { CastButton } from "react-native-google-cast";',
-      ],
-      [
-        "the library through require",
-        "app/_layout.tsx",
-        'const GoogleCast = require("react-native-google-cast");',
-      ],
-      [
-        "the receiver constants",
-        "services/audio/castOutput.ts",
-        'import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";',
-      ],
-      [
-        "the module's cast API",
-        "components/cast/OutputButton.tsx",
-        'import { presentOutputPicker } from "@/modules/mpv-player/src/cast";',
-      ],
-      [
-        "the module's cast API from inside the module",
-        "modules/mpv-player/src/index.ts",
-        'export * from "./cast/session";',
-      ],
-    ])("counts a file that imports %s", (_, file, source) => {
-      expect(usesCastApi(file, source)).toBe(true);
-    });
-
-    test("does not count a file that imports a namesake", () => {
-      expect(
-        usesCastApi(
-          "components/Casting.tsx",
-          'import { CASTING } from "@/constants/Casting";',
-        ),
-      ).toBe(false);
-    });
+  // The same probe's directory can go between the listing of components/tv/
+  // and its own.
+  test("passes over a directory removed between the walk and its read", () => {
+    expect(repositoryFiles("components/tv/.lint-probe-gone")).toEqual([]);
   });
 
   describe("the emulator steps", () => {
@@ -516,7 +369,6 @@ test("validates the signed iOS repack before the signed branch exits", () => {
 type UnpackShape = {
   entries: string[];
   files: string[];
-  skip?: string;
 };
 
 const permutations = (items: string[]): string[][] =>
@@ -557,9 +409,7 @@ const unpackCases: {
       {
         entries: ["control.json", "output.json", "pr-number"],
         files: ["control.json", "output.json", "pr-number"],
-        skip: "false",
       },
-      { entries: ["pr-number"], files: ["pr-number"], skip: "true" },
     ],
     invalid: [
       [
@@ -567,6 +417,7 @@ const unpackCases: {
         ["control.json", "output.json", "pr-number", "node_modules/.bin/bun"],
       ],
       ["the legacy shape", ["output.json", "pr-number"]],
+      ["only pr-number", ["pr-number"]],
       ["pr-number missing", ["control.json", "output.json"]],
       [
         "one file twice",
@@ -616,7 +467,7 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
 
   test.each(shapes)(
     "unpacks an accepted artifact shape, flat",
-    ({ entries, files, skip }) => {
+    ({ entries, files }) => {
       const orders = entries.length === 1 ? [entries] : permutations(entries);
       for (const order of orders) {
         const { code, asked, output } = unpack(order);
@@ -630,7 +481,7 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
           "-d",
           expect.any(String),
         ]);
-        expect(output).toBe(skip === undefined ? "" : `skip=${skip}\n`);
+        expect(output).toBe("");
       }
     },
   );
@@ -646,58 +497,32 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
   );
 });
 
-describe("perf.yml", () => {
-  const workflow = withoutComments(readWorkflow("perf.yml"));
+// Neither gates a merge and both are slow, so they run on a pull request only
+// while it has their label, and another label neither starts nor cancels one.
+describe.each([
+  ["perf.yml", "perf"],
+  ["e2e-tier1-android.yml", "e2e"],
+])("%s on a pull request", (file, label) => {
+  const workflow = withoutComments(readWorkflow(file));
 
-  test("gates measurement on performance-relevant changes or the perf label", () => {
-    const gate = runOf(
-      readWorkflow("perf.yml"),
-      "🚦 Check whether performance measurement is needed",
-    );
-    const list = gate.match(/pathspecs=\(\n([\s\S]*?)\n\s*\)/)?.[1];
-    expect(list).toBeDefined();
-    const pathspecs = (list ?? "")
-      .split("\n")
-      .map((line) => line.trim().replace(/^'(.*)'$/, "$1"))
-      .map((pathspec) => pathspec.replace(/^:\(glob\)/, ""));
-    expect(pathspecs).toEqual([
-      "app/**",
-      "components/**",
-      "hooks/**",
-      "providers/**",
-      "services/**",
-      "utils/**",
-      "constants/**",
-      "modules/**",
-      "i18n*",
-      "test-utils/**",
-      "**/*.perf-test.*",
-      "jest.config.js",
-      "jest.perf.config.js",
-      "babel.config.js",
-      "tsconfig*.json",
-      "scripts/reassure-*.ts",
-      "package.json",
-      "bun.lock",
-      "patches/**/*.patch",
-      ".github/workflows/perf*.yml",
-    ]);
+  test(`runs only with the ${label} label`, () => {
     expect(workflow).toContain(
       "types: [opened, synchronize, reopened, labeled]",
     );
     expect(workflow).toContain(
-      "contains(github.event.pull_request.labels.*.name, 'perf')",
+      `if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, '${label}') && (github.event.action != 'labeled' || github.event.label.name == '${label}'))`,
     );
   });
 
-  test("does not let another label cancel or start a perf measurement", () => {
+  test("is not cancelled by another label", () => {
     expect(workflow).toContain(
-      "if: github.event.action != 'labeled' || github.event.label.name == 'perf'",
-    );
-    expect(workflow).toContain(
-      "github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id)",
+      `github.event.action == 'labeled' && github.event.label.name != '${label}' && format('-{0}', github.run_id)`,
     );
   });
+});
+
+describe("perf.yml", () => {
+  const workflow = withoutComments(readWorkflow("perf.yml"));
 
   test("supports manual check_stability dispatch running perf:stability", () => {
     expect(workflow).toMatch(
@@ -746,20 +571,6 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
     expect(workflow).toContain("sparse-checkout-cone-mode: false");
     expect(workflow).toContain("persist-credentials: false");
-  });
-
-  test("skips checkout, rendering and commenting for a measurement-free artifact", () => {
-    const condition =
-      "if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'";
-    for (const name of [
-      "🛒 Checkout default branch",
-      "🍞 Setup Bun",
-      "✍️ Render the comment",
-      "🏷️ Adopt legacy performance comment",
-      "💬 Comment on the PR",
-    ]) {
-      expect(workflow).toContain(`- name: ${name}\n        ${condition}`);
-    }
   });
 
   test("renders success and failure comments with the head SHA and workflow run URL", () => {

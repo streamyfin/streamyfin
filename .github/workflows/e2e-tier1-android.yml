@@ -3,15 +3,16 @@ name: 🎯 E2E tier 1 (Android)
 # Maestro flows on an Android emulator against a release build, the only variant that embeds
 # the JS bundle (a debug build is an Expo dev client that waits for Metro). Cast discovery
 # does not work on emulators, so the cast flows drive fake receivers switched on at build
-# time; this workflow only runs on pull requests that touch cast code, the login through the
-# server's web page, or the bench itself.
-# Cast code is every file that uses the Cast API, and workflows.test.ts fails when the filter
-# below misses one. package.json and bun.lock stay out of it, Cast library bumps included:
-# they change with every dependency update, and the emulator job would add half an hour to
-# each of those pull requests.
+# time.
+# The job takes about 45 minutes, most of it the build, and gates nothing. So it runs on
+# develop every night, and on a pull request only while it has the `e2e` label: add it to one
+# that touches Cast code, the login through the server's web page, or the bench itself.
 
 on:
+  schedule:
+    - cron: "0 2 * * *"
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     branches: [develop, master]
   workflow_dispatch:
 
@@ -19,81 +20,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Another label skips the job, and must not cancel the run under way.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'e2e' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: 🔎 Cast changes
-    runs-on: ubuntu-26.04
-    outputs:
-      cast: ${{ steps.filter.outputs.cast }}
-    steps:
-      - name: 📥 Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          show-progress: false
-          persist-credentials: false
-
-      - name: Filter paths
-        id: filter
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          filters: |
-            cast:
-              - 'modules/mpv-player/**'
-              - 'utils/cast/**'
-              - 'constants/Cast.ts'
-              - 'components/cast/**'
-              - 'components/audio/AudioPlayerController.tsx'
-              - 'components/JellyfinCastStopReporter.tsx'
-              - 'components/JellyfinCastSwitchCarry.tsx'
-              - 'components/PlayButton.tsx'
-              - 'components/music/MiniPlayerProgress.tsx'
-              - 'components/player/PlayerPanelController.tsx'
-              - 'hooks/useMiniPlayerSource.ts'
-              - 'utils/miniPlayer/miniPlayerSource.ts'
-              - 'providers/MusicPlayerProvider.tsx'
-              - 'providers/music/SessionMusicPlayerProvider.tsx'
-              - 'services/audio/AudioSession.ts'
-              - 'services/audio/castOutput.ts'
-              - 'services/audio/outputSwitch.ts'
-              - 'providers/NativePlayerProvider.tsx'
-              - 'utils/nativePlayer/buildNativePlayerConfig.ts'
-              - 'utils/nativePlayer/resolveCastHandOff.ts'
-              - 'utils/audioPlayer/**'
-              - 'utils/player/openPlayerScreen.ts'
-              - 'utils/remotePlayer/boundedEpisodeQueue.ts'
-              - 'utils/remotePlayer/followRemoteItem.ts'
-              - 'utils/remotePlayer/openRemotePlayer.ts'
-              - 'utils/remotePlayer/playOnRemote.ts'
-              - 'utils/remotePlayer/resolveRemoteItem.ts'
-              - 'utils/remotePlayer/remoteTracks.ts'
-              - 'utils/remotePlayer/remoteAutoSubtitle.ts'
-              - 'utils/remotePlayer/remoteTechnicalInfo.ts'
-              - 'utils/remotePlayer/remoteTechnicalInfoPanel.ts'
-              - 'utils/remotePlayer/remoteSubtitleSearch.ts'
-              - 'utils/subtitles/subtitleSearchResults.ts'
-              - 'components/settings/RemotePlaybackQualitySettings.tsx'
-              - 'components/settings/CastReceiverSettings.tsx'
-              # The screens the flows find by their test ids.
-              - 'components/login/Login.tsx'
-              # The login through the server's web page, which the login flow drives.
-              - 'hooks/useQuickConnect.ts'
-              - 'providers/JellyfinProvider.tsx'
-              - 'utils/quickConnectPairing.ts'
-              - 'constants/QuickConnect.ts'
-              - 'components/IntroSheet.tsx'
-              - 'app.config.ts'
-              - 'plugins/withCast*.ts'
-              - 'e2e/**'
-              - '.github/workflows/e2e-tier1-android.yml'
-
   maestro:
     name: 🤖 Maestro on the Android emulator
-    needs: changes
-    if: needs.changes.outputs.cast == 'true' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-26.04
     timeout-minutes: 75
     steps:

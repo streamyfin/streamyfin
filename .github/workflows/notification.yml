@@ -13,6 +13,7 @@ on:
     workflows:
       - "🏗️ Build Apps"
       - "🧪 Native tests"
+      - "🎯 E2E tier 1 (Android)"
       - '🚀 Release (EAS build \+ submit)'
       - "🛡️ CodeQL Analysis"
       - "🛡️ Trivy Security Scan"
