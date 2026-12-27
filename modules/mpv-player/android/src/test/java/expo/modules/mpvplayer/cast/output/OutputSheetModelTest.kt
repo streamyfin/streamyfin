@@ -6,6 +6,7 @@ import expo.modules.mpvplayer.cast.target.RemoteTarget
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.cast.target.TargetPhase
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -378,5 +379,67 @@ class OutputSheetModelTest {
     fun theLayoutIsAPopoverFrom600dp() {
         assertEquals(OutputLayout.SHEET, outputLayout(599))
         assertEquals(OutputLayout.POPOVER, outputLayout(600))
+    }
+
+    private val web = TargetDevice("playon:web", "Browser", "Jellyfin Web", kind = TargetDevice.KIND_PLAYON)
+
+    private fun connectedTo(device: TargetDevice) =
+        RemoteTargetSnapshot(TargetPhase.CONNECTED, RemoteTarget.of(device), reconnecting = false, error = null, volume = 0.5)
+
+    @Test
+    fun aJellyfinDeviceSortsWithTheReceiversAndNamesItsClient() {
+        val rows = rows(outputSheetState(input(devices = listOf(livingRoom, web, attic))))
+
+        assertEquals(listOf("Attic speaker", "Browser", "Living room"), rows.map { (it as OutputRow.Device).name })
+        assertEquals(
+            OutputRow.Device("playon:web", "Browser", videoOut = true, status = DeviceStatus.Idle, playOn = true, client = "Jellyfin Web"),
+            rows[1],
+        )
+    }
+
+    @Test
+    fun withoutPlayServicesTheJellyfinDevicesStillShow() {
+        val rows = rows(outputSheetState(input(devices = listOf(livingRoom, web), playServices = PlayServicesStatus.MISSING)))
+
+        assertEquals(OutputRow.Status(SheetStatus.PLAY_SERVICES_MISSING), rows[0])
+        assertEquals(listOf("playon:web"), rows.drop(1).map { (it as OutputRow.Device).id })
+    }
+
+    @Test
+    fun aPlayOnPanelCanStopAndBeLeftAndMutesOnlyWhatTakesAMute() {
+        val panel = outputSheetState(
+            input(snapshot = connectedTo(web), devices = listOf(web), receiverPlaying = false),
+        ) as OutputSheetState.Connected
+
+        assertEquals(true, panel.playOn)
+        // Muting a device needs nothing playing on it.
+        assertEquals(true, panel.canMute)
+        val noMute = outputSheetState(
+            input(snapshot = connectedTo(web), devices = listOf(web)).copy(receiverMutes = false),
+        ) as OutputSheetState.Connected
+        assertEquals(false, noMute.canMute)
+        assertEquals(true, noMute.showsVolume)
+    }
+
+    @Test
+    fun aPlayOnDeviceWithoutVolumeHasNoSlider() {
+        val box = web.copy(volume = false)
+
+        val panel = outputSheetState(input(snapshot = connectedTo(box), devices = listOf(box))) as OutputSheetState.Connected
+
+        assertEquals(false, panel.showsVolume)
+    }
+
+    @Test
+    fun anIdlePlayOnDeviceThatCanBeSteeredOffersItsPad() {
+        fun panel(device: TargetDevice, playing: Boolean, controls: RemoteControls) = outputSheetState(
+            input(snapshot = connectedTo(device), devices = listOf(device), receiverPlaying = playing)
+                .copy(receiverControls = controls),
+        ) as OutputSheetState.Connected
+
+        assertEquals(true, panel(web, playing = false, RemoteControls(text = true)).showsPad)
+        assertEquals(false, panel(web, playing = true, RemoteControls(navigate = true)).showsPad)
+        assertEquals(false, panel(web, playing = false, RemoteControls()).showsPad)
+        assertEquals(false, panel(livingRoom, playing = false, RemoteControls(navigate = true)).showsPad)
     }
 }

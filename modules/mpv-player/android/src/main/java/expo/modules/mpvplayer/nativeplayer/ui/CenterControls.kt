@@ -105,6 +105,8 @@ fun CenterControls(
     enabled: Boolean = true,
     // The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
     showsPreviousNext: Boolean = true,
+    // A Play On device that takes no seek has neither seek button.
+    showsSeek: Boolean = true,
     // The audio screen's buttons, left to right, in place of the video's; null for a video.
     audio: List<AudioTransportSlot>? = null,
     // Where the audio screen's own presses go (RemoteScreenState.sendAudio).
@@ -114,7 +116,7 @@ fun CenterControls(
         if (audio != null) {
             AudioControls(viewModel, audio, modifier, style, showsSpinner, sendAudio)
         } else {
-            CenterControlsContent(viewModel, modifier, style, showsSpinner, enabled, showsPreviousNext)
+            CenterControlsContent(viewModel, modifier, style, showsSpinner, enabled, showsPreviousNext, showsSeek)
         }
     }
 }
@@ -127,6 +129,7 @@ private fun CenterControlsContent(
     showsSpinner: Boolean,
     enabled: Boolean,
     showsPreviousNext: Boolean,
+    showsSeek: Boolean,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val scrim = if (style.disc) Color.Transparent else Color.Black.copy(alpha = 0.5f)
@@ -168,7 +171,7 @@ private fun CenterControlsContent(
         }
 
         // A live stream has nowhere to skip to.
-        val canSeek = !viewModel.isLive
+        val canSeek = !viewModel.isLive && showsSeek
 
         // Seek Backward
         if (canSeek) {

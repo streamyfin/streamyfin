@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer.remote
 
+import expo.modules.mpvplayer.cast.playback.PlayOnCapabilities
 import expo.modules.mpvplayer.cast.playback.RemotePlaybackSnapshot
 import expo.modules.mpvplayer.nativeplayer.engine.RemotePhase
 
@@ -49,6 +50,12 @@ data class RemoteScreenModel(
     /** The segment skip band may show: not over Play here, the one way out the failure offers. */
     val showsSkip: Boolean,
     val closes: RemoteClose?,
+    /** The seek buttons of the transport. */
+    val showsSeek: Boolean = true,
+    val showsAudio: Boolean = true,
+    val showsSubtitles: Boolean = true,
+    /** What the remote control panel holds; nothing for a Cast receiver. */
+    val controls: RemoteControls = RemoteControls(),
 ) {
     companion object {
         /**
@@ -100,7 +107,10 @@ data class RemoteScreenModel(
             val reconnecting = snapshot.reconnecting
             // Something is loaded on the TV, so a seek or a track change has something to act on.
             val itemLoaded = snapshot.phase in setOf(RemotePhase.LOADING, RemotePhase.PLAYING, RemotePhase.PAUSED)
-            val seekEnabled = !reconnecting && itemLoaded
+            // A Play On device says what it takes; a Cast receiver takes it all.
+            val can = snapshot.capabilities
+            val canSeek = can?.seek != false
+            val seekEnabled = !reconnecting && itemLoaded && canSeek
             // What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
             val ended = snapshot.phase == RemotePhase.ENDED && sawPlayback && !snapshot.afterFailedLoad
             // The reduced player knows nothing after what plays, nor how to play it on the phone.
@@ -111,17 +121,19 @@ data class RemoteScreenModel(
                 controlsDimmed = reconnecting,
                 transportEnabled = !reconnecting,
                 seekEnabled = seekEnabled,
-                barDimmed = !seekEnabled,
+                // A device that takes no seek still shows where it is.
+                barDimmed = reconnecting || !itemLoaded,
                 trackMenusEnabled = !reconnecting && itemLoaded && !reduced,
                 showsEpisodes = !reduced,
                 showsTrackMenus = !reduced,
-                showsMoreMenu = !reduced,
-                showsPreviousNext = !reduced,
+                // Its chapters seek, and a Play On device has no quality of ours.
+                showsMoreMenu = !reduced && canSeek,
+                showsPreviousNext = !reduced && can?.skip != false,
                 playShowsSpinner = !reconnecting && (snapshot.phase == RemotePhase.LOADING || snapshot.phase == RemotePhase.BETWEEN),
                 nextUpVisible = snapshot.connected && ended && next,
                 failure = failure,
                 canPlayHere = playHere,
-                showsSkip = !playHere,
+                showsSkip = !playHere && canSeek,
                 closes = when {
                     !snapshot.connected -> RemoteClose.REMOTE_ENDED
                     ended && !next -> RemoteClose.PLAYBACK_ENDED
@@ -130,8 +142,21 @@ data class RemoteScreenModel(
                         RemoteClose.REMOTE_STOPPED
                     else -> null
                 },
+                showsSeek = canSeek,
+                showsAudio = can?.audioTracks != false,
+                showsSubtitles = can?.subtitleTracks != false,
+                controls = can?.let(RemoteControls::of) ?: RemoteControls(),
             )
         }
+    }
+}
+
+/** What a device can be told beside what it plays: the navigation pad, a text typed on it, a message shown on it. */
+data class RemoteControls(val navigate: Boolean = false, val text: Boolean = false, val message: Boolean = false) {
+    val any: Boolean get() = navigate || text || message
+
+    companion object {
+        fun of(can: PlayOnCapabilities) = RemoteControls(can.navigate, can.text, can.message)
     }
 }
 

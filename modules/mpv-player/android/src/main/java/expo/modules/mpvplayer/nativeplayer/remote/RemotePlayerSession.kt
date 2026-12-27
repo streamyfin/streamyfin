@@ -27,6 +27,7 @@ import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.playback.RemotePlaybackSnapshot
+import expo.modules.mpvplayer.cast.target.playOnVolumeKey
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
@@ -114,6 +115,7 @@ class RemotePlayerSession(
         }
 
         val model = RemoteScreenState(config.targetName, config.imageHeaders, config.tint, viewModel, ::playHere, ::continueNextUp, config.reduced)
+        model.onVolumeKey = ::volumeKey
         // The screen composes as it is attached: it starts from the TV's state rather than from nothing, which a
         // later frame would have to correct (the controls of a reconnecting TV said enabled until then).
         model.snapshot = playback.snapshot
@@ -124,7 +126,7 @@ class RemotePlayerSession(
             (activity as? SavedStateRegistryOwner)?.let { setViewTreeSavedStateRegistryOwner(it) }
             setContent { PlayerTheme { screenContent(viewModel, model) } }
         }
-        val view = BackKeyFrame(activity) { dismiss("closeButton") }.apply {
+        val view = BackKeyFrame(activity, ::volumeKey) { dismiss("closeButton") }.apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
@@ -157,8 +159,10 @@ class RemotePlayerSession(
         followVolume(model)
     }
 
-    // The TV's level for a moment after it changes; the hub publishes on the main thread. The keys stay the
-    // system's: they reach the TV through the Cast SDK, and this shows what they did.
+    internal fun volumeKey(event: KeyEvent) = playOnVolumeKey(hub, event)
+
+    // The TV's level for a moment after it changes; the hub publishes on the main thread. The keys reach a TV
+    // through the Cast SDK, or a Play On device through [volumeKey], and this shows what they did.
     private fun followVolume(state: RemoteScreenState) {
         val main = Handler(Looper.getMainLooper())
         val indicator = VolumeIndicatorModel(
@@ -319,14 +323,19 @@ class RemotePlayerSession(
  * JS, before any dispatcher callback, and JS pops its own page under the screen when it has one. Holding the
  * focus puts this frame on the key's path first: it takes the key and closes the screen.
  */
-internal class BackKeyFrame(context: Context, private val onBack: () -> Unit) : FrameLayout(context) {
+internal class BackKeyFrame(
+    context: Context,
+    /** True for a key the screen takes for itself. */
+    private val onKey: (KeyEvent) -> Boolean = { false },
+    private val onBack: () -> Unit,
+) : FrameLayout(context) {
     init {
         isFocusable = true
         isFocusableInTouchMode = true
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        if (event.keyCode != KeyEvent.KEYCODE_BACK) return onKey(event) || super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
         return true
     }
@@ -358,6 +367,12 @@ class RemoteScreenState(
     /** What TalkBack says of it, in minutes: it reads each new text out. */
     var audioTimerSpoken by mutableStateOf<String?>(null)
         internal set
+
+    /** The remote control panel of a Play On device is up. */
+    var showsControls by mutableStateOf(false)
+
+    /** A volume key, from the screen or a panel of its own window; true when taken. */
+    internal var onVolumeKey: (KeyEvent) -> Boolean = { false }
 
     /** The audio screen's list panel; empty over a TV's video. */
     var audioList by mutableStateOf(PlayerListPanelModel())

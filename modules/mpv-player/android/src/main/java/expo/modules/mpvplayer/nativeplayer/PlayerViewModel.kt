@@ -124,6 +124,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var castPhase by mutableStateOf(TargetPhase.NONE)
         private set
     private var unfollowCast: (() -> Unit)? = null
+    /** The target is a Play On device: drawn with its own icon, not the Cast glyph. */
+    var playOnTarget by mutableStateOf(false)
+        private set
 
     /** The Cast button: the session opens the output sheet over the player, from [anchor] in window pixels. */
     var onOutputSheetRequested: ((Rect) -> Unit)? = null
@@ -180,9 +183,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun followCast(hub: RemoteTargetHub = RemoteTargetHub.shared) {
         unfollowCast?.invoke()
         castPhase = hub.snapshot.phase
+        playOnTarget = hub.snapshot.target?.kind == TargetDevice.KIND_PLAYON
         unfollowCast = hub.addListener(object : RemoteTargetListener {
             override fun targetChanged(snapshot: RemoteTargetSnapshot) {
                 castPhase = snapshot.phase
+                playOnTarget = snapshot.target?.kind == TargetDevice.KIND_PLAYON
             }
 
             override fun devicesChanged(devices: List<TargetDevice>) = Unit
@@ -1546,14 +1551,18 @@ class PlayerViewModel : PlayerEngine.Delegate {
                 return EpisodeNeighbours.of(episodeList.map { it.itemId }, episodeList.firstOrNull { it.isCurrent }?.itemId)
             }
             val remote = engine as? RemoteEngine ?: return EpisodeNeighbours(hasPrevious = false, hasNext = false)
-            val index = remote.playingIndex
-            return EpisodeNeighbours(hasPrevious = index > 0, hasNext = index in 0 until remote.queueItemIds.size - 1)
+            return EpisodeNeighbours.ofQueue(
+                count = remote.queueItemIds.size,
+                playingIndex = remote.playingIndex,
+                skips = remote.capabilities?.skip == true,
+            )
         }
 
     /** Restarts the episode on the engine past the first seconds or on the first one, else asks JS for the one before. */
     fun remotePrevious() {
         haptic()
-        when (previousAction(displayPosition, remoteNeighbours.hasPrevious)) {
+        val canSeek = (engine as? RemoteEngine)?.capabilities?.seek != false
+        when (previousAction(displayPosition, remoteNeighbours.hasPrevious, canSeek)) {
             PreviousAction.RESTART -> seekTo(0.0)
             PreviousAction.PREVIOUS_ITEM -> emit?.invoke("onPreviousEpisodeRequested", mapOf("positionSec" to displayPosition))
         }

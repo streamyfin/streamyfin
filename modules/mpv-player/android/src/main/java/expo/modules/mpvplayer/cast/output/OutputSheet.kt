@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Speaker
@@ -216,12 +218,13 @@ private fun OutputList(rows: List<OutputRow>, strings: OutputPickerStrings, cont
 private fun DeviceRow(row: OutputRow.Device, strings: OutputPickerStrings, controller: OutputSheetController) {
     val status = row.status
     SheetRow(
-        icon = if (row.videoOut) Icons.Filled.Tv else Icons.Filled.Speaker,
+        icon = deviceIcon(row.playOn, row.videoOut),
         title = row.name,
         caption = when (status) {
-            DeviceStatus.Idle -> strings.get("castCaption")
+            // A client's name, or the server it belongs to: a name, not a text.
+            DeviceStatus.Idle -> if (row.playOn) row.client ?: "Jellyfin" else strings.get("castCaption")
             DeviceStatus.Connecting -> strings.get("connecting")
-            DeviceStatus.Connected -> strings.get("connected")
+            DeviceStatus.Connected -> strings.get(if (row.playOn) "connectedPlayOn" else "connected")
             is DeviceStatus.Failed -> strings.cause(status.cause)
         },
         captionColor = if (status is DeviceStatus.Failed) FailureColor else CaptionColor,
@@ -239,6 +242,14 @@ private fun DeviceRow(row: OutputRow.Device, strings: OutputPickerStrings, contr
         },
     )
 }
+
+/** A Jellyfin device is told from a Cast receiver by its icon, a receiver's screen from its speaker. */
+private fun deviceIcon(playOn: Boolean, videoOut: Boolean): ImageVector =
+    when {
+        playOn -> Icons.Filled.Devices
+        videoOut -> Icons.Filled.Tv
+        else -> Icons.Filled.Speaker
+    }
 
 @Composable
 private fun StatusRow(row: OutputRow.Status, strings: OutputPickerStrings, controller: OutputSheetController) {
@@ -279,7 +290,7 @@ private fun ConnectedPanelContent(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Icon(
-            if (panel.videoOut) Icons.Filled.Tv else Icons.Filled.Speaker,
+            deviceIcon(panel.playOn, panel.videoOut),
             contentDescription = null,
             tint = PlayerAccentColor,
             modifier = Modifier.size(28.dp),
@@ -288,7 +299,13 @@ private fun ConnectedPanelContent(
         Column(modifier = Modifier.weight(1f)) {
             Text(panel.target.name, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                strings.get(if (panel.reconnecting) "reconnecting" else "connected"),
+                strings.get(
+                    when {
+                        panel.reconnecting -> "reconnecting"
+                        panel.playOn -> "connectedPlayOn"
+                        else -> "connected"
+                    },
+                ),
                 color = CaptionColor,
                 fontSize = 13.sp,
             )
@@ -300,7 +317,7 @@ private fun ConnectedPanelContent(
     if (panel.showsVolume) VolumeRow(panel, strings, controller)
     if (panel.canHandOff) {
         SheetRow(
-            icon = if (panel.videoOut) Icons.Filled.Tv else Icons.Filled.Speaker,
+            icon = deviceIcon(panel.playOn, panel.videoOut),
             title = strings.playOn(panel.target.name),
             caption = null,
             onClick = { controller.handOff() },
@@ -314,12 +331,21 @@ private fun ConnectedPanelContent(
             onClick = { controller.remote() },
         )
     }
-    SheetRow(
-        icon = if (panel.canStop) Icons.Filled.Stop else Icons.Filled.Close,
-        title = strings.get(if (panel.canStop) "stopPlayback" else "disconnect"),
-        caption = null,
-        onClick = { controller.stop() },
-    )
+    if (panel.showsPad) {
+        SheetRow(icon = Icons.Filled.Gamepad, title = strings.get("remotePad"), caption = null, onClick = { controller.pad() })
+    }
+    // A receiver has one end action, which closes its app. A Play On device can also be left playing.
+    if (panel.canStop || !panel.playOn) {
+        SheetRow(
+            icon = if (panel.canStop) Icons.Filled.Stop else Icons.Filled.Close,
+            title = strings.get(if (panel.canStop) "stopPlayback" else "disconnect"),
+            caption = null,
+            onClick = { controller.stop() },
+        )
+    }
+    if (panel.playOn) {
+        SheetRow(icon = Icons.Filled.Close, title = strings.get("disconnect"), caption = null, onClick = { controller.disconnect() })
+    }
 }
 
 @Composable

@@ -32,9 +32,11 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
@@ -547,6 +549,7 @@ internal fun RemoteTransportRow(
     enabled: Boolean,
     showsPreviousNext: Boolean,
     modifier: Modifier = Modifier,
+    showsSeek: Boolean = true,
 ) {
     val t = RemoteTransport.of(layout)
     CenterControls(
@@ -556,6 +559,7 @@ internal fun RemoteTransportRow(
         showsSpinner = spinner,
         enabled = enabled,
         showsPreviousNext = showsPreviousNext,
+        showsSeek = showsSeek,
         audio = screen.audio?.transport,
         sendAudio = screen.sendAudio,
     )
@@ -673,7 +677,7 @@ private fun RemoteTargetButton(viewModel: PlayerViewModel, targetName: String?, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ActiveIcon(
-            icon = Icons.Default.Cast,
+            icon = if (viewModel.playOnTarget) Icons.Filled.Devices else Icons.Default.Cast,
             description = RemoteSpeech.targetButton(targetName, viewModel.castButtonLabel, viewModel.castButtonState),
             active = connected,
         )
@@ -698,7 +702,7 @@ private fun RemoteTargetButton(viewModel: PlayerViewModel, targetName: String?, 
  * up while on. Audio and subtitles rest while nothing is loaded on the TV: a track change would have nothing to act on.
  */
 @Composable
-private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenModel) {
+private fun RemoteTrackButtons(viewModel: PlayerViewModel, screen: RemoteScreenState, model: RemoteScreenModel) {
     val tracksEnabled = model.trackMenusEnabled
     val shown = trackButtons(viewModel, model)
     if (shown.episodes) {
@@ -721,23 +725,32 @@ private fun RemoteTrackButtons(viewModel: PlayerViewModel, model: RemoteScreenMo
             }
         }
     }
+    if (shown.controls) {
+        val enabled = model.transportEnabled
+        Box(Modifier.inert(!enabled)) {
+            ActiveIconButton(Icons.Default.Gamepad, viewModel.strings.get("remotePad", "Remote control"), active = false, enabled = enabled) {
+                screen.showsControls = true
+            }
+        }
+    }
 }
 
 /** Which track buttons the screen shows: [RemoteTrackButtons] draws them, the top bar ends with the last. */
-private data class TrackButtons(val episodes: Boolean, val audio: Boolean, val subtitles: Boolean) {
-    val count get() = listOf(episodes, audio, subtitles).count { it }
+private data class TrackButtons(val episodes: Boolean, val audio: Boolean, val subtitles: Boolean, val controls: Boolean) {
+    val count get() = listOf(episodes, audio, subtitles, controls).count { it }
 }
 
 private fun trackButtons(viewModel: PlayerViewModel, model: RemoteScreenModel) = TrackButtons(
     episodes = model.showsEpisodes && viewModel.episodeList.isNotEmpty() && !viewModel.syncPlayActive,
-    audio = model.showsTrackMenus && viewModel.audioMenu.isNotEmpty(),
-    subtitles = model.showsTrackMenus && viewModel.subtitleMenu.isNotEmpty(),
+    audio = model.showsTrackMenus && model.showsAudio && viewModel.audioMenu.isNotEmpty(),
+    subtitles = model.showsTrackMenus && model.showsSubtitles && viewModel.subtitleMenu.isNotEmpty(),
+    controls = model.controls.any,
 )
 
 /** What ends the bottom row and the top bar: a video's track buttons, or the audio screen's. */
 @Composable
 private fun RemoteEndButtons(viewModel: PlayerViewModel, screen: RemoteScreenState, model: RemoteScreenModel) {
-    val audio = screen.audio ?: return RemoteTrackButtons(viewModel, model)
+    val audio = screen.audio ?: return RemoteTrackButtons(viewModel, screen, model)
     audio.bottom.forEach { item ->
         when (item) {
             is AudioBottomItem.Speed -> AudioLinesMenu(audio.speed, onPick = screen::pickMenuLine) { open ->

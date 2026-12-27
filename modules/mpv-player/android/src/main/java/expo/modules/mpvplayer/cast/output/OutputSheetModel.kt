@@ -2,11 +2,13 @@ package expo.modules.mpvplayer.cast.output
 
 import expo.modules.mpvplayer.cast.target.FakeCastDevices
 import expo.modules.mpvplayer.cast.target.GoogleCastTargetPort
+import expo.modules.mpvplayer.cast.target.PlayOnTargetPort
 import expo.modules.mpvplayer.cast.target.RemoteTarget
 import expo.modules.mpvplayer.cast.target.RemoteTargetConstants
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.cast.target.TargetPhase
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 import java.text.Collator
 
 // The output sheet as a value: what it shows follows from the target state and from the screen that
@@ -44,6 +46,10 @@ data class OutputSheetInput(
     val requestedId: String? = null,
     /** Opened from the player, whose video the receiver can take. */
     val handOff: Boolean = false,
+    /** The connected device takes a mute: a Play On device can have a volume and none. */
+    val receiverMutes: Boolean = true,
+    /** What the connected Play On device can be told beside what it plays. */
+    val receiverControls: RemoteControls = RemoteControls(),
 )
 
 sealed interface FailureCause {
@@ -77,7 +83,15 @@ sealed interface OutputRow {
         override val key get() = "this-device"
     }
 
-    data class Device(val id: String, val name: String, val videoOut: Boolean, val status: DeviceStatus) : OutputRow {
+    /** [playOn]: a Jellyfin device, with its client's name in [client]. */
+    data class Device(
+        val id: String,
+        val name: String,
+        val videoOut: Boolean,
+        val status: DeviceStatus,
+        val playOn: Boolean = false,
+        val client: String? = null,
+    ) : OutputRow {
         override val key get() = "device:$id"
     }
 
@@ -124,6 +138,10 @@ sealed interface OutputSheetState {
          * and its stop would be lost (iPhone, Wi-Fi cut, 14/11).
          */
         val canChange: Boolean,
+        /** A Jellyfin device: drawn as one, and it can be left playing, with "Disconnect" besides "Stop playback". */
+        val playOn: Boolean = false,
+        /** An idle Play On device that can still be steered: its pad stands where the remote does while it plays. */
+        val showsPad: Boolean = false,
     ) : OutputSheetState
 }
 
@@ -167,7 +185,8 @@ private val RECEIVER_CODES = setOf(2004, 2005)
  */
 fun failureCause(error: String?, code: Int?, lost: Boolean = false): FailureCause =
     when {
-        error == GoogleCastTargetPort.RECEIVER_GONE || error == FakeCastDevices.NOT_ON_THE_BENCH -> FailureCause.DeviceGone
+        error == GoogleCastTargetPort.RECEIVER_GONE || error == FakeCastDevices.NOT_ON_THE_BENCH ||
+            error == PlayOnTargetPort.DEVICE_GONE -> FailureCause.DeviceGone
         error == GoogleCastTargetPort.RECEIVER_BUSY -> FailureCause.ReceiverUnavailable
         lost || code in NETWORK_CODES -> FailureCause.Network
         code in RECEIVER_CODES -> FailureCause.ReceiverUnavailable
@@ -182,6 +201,7 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
         snapshot.phase == TargetPhase.CONNECTED || (snapshot.phase == TargetPhase.CONNECTING && snapshot.reconnecting)
     if (held && target != null && !input.showingList) {
         val showsVolume = target.volume && snapshot.volume != null
+        val playOn = target.kind == TargetDevice.KIND_PLAYON
         return OutputSheetState.Connected(
             target = target,
             videoOut = input.devices.firstOrNull { it.id == target.id }?.videoOut ?: true,
@@ -189,12 +209,16 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
             muted = snapshot.muted,
             showsVolume = showsVolume,
             canSetVolume = showsVolume && !snapshot.reconnecting,
-            canMute = showsVolume && input.receiverPlaying && !snapshot.reconnecting && !snapshot.deviceMuted,
+            // A receiver is muted through its stream, which there is none of while it plays nothing.
+            canMute = showsVolume && !snapshot.reconnecting &&
+                if (playOn) input.receiverMutes else input.receiverPlaying && !snapshot.deviceMuted,
             reconnecting = snapshot.reconnecting,
             receiverTitle = input.receiverTitle,
             canStop = input.receiverPlaying,
             canHandOff = input.handOff && snapshot.phase == TargetPhase.CONNECTED,
             canChange = !snapshot.reconnecting,
+            playOn = playOn,
+            showsPad = playOn && !input.receiverPlaying && input.receiverControls.any,
         )
     }
     // In the player the phone already has its video, and music playing here would be covered by it: there this row
@@ -209,17 +233,25 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
     when (input.playServices) {
         PlayServicesStatus.MISSING -> rows += OutputRow.Status(SheetStatus.PLAY_SERVICES_MISSING)
         PlayServicesStatus.UPDATE_REQUIRED -> rows += OutputRow.Status(SheetStatus.PLAY_SERVICES_UPDATE)
-        PlayServicesStatus.AVAILABLE -> {
-            val devices = withTargets(input.devices, snapshot)
-            if (devices.isEmpty()) {
-                rows += OutputRow.Status(if (input.searchTimedOut) SheetStatus.NO_DEVICES else SheetStatus.SEARCHING)
-            }
-            // The local order, case left out.
-            val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
-            devices.sortedWith { a, b -> collator.compare(a.name, b.name) }.forEach { device ->
-                rows += OutputRow.Device(device.id, device.name, device.videoOut, statusOf(device, input))
-            }
-        }
+        PlayServicesStatus.AVAILABLE -> Unit
+    }
+    val castUsable = input.playServices == PlayServicesStatus.AVAILABLE
+    // Play On needs no Play Services: its devices are listed beside their line.
+    val devices = withTargets(input.devices, snapshot).filter { castUsable || it.kind == TargetDevice.KIND_PLAYON }
+    if (castUsable && devices.isEmpty()) {
+        rows += OutputRow.Status(if (input.searchTimedOut) SheetStatus.NO_DEVICES else SheetStatus.SEARCHING)
+    }
+    // The local order, case left out.
+    val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
+    devices.sortedWith { a, b -> collator.compare(a.name, b.name) }.forEach { device ->
+        rows += OutputRow.Device(
+            device.id,
+            device.name,
+            device.videoOut,
+            statusOf(device, input),
+            playOn = device.kind == TargetDevice.KIND_PLAYON,
+            client = device.model.takeIf { device.kind == TargetDevice.KIND_PLAYON },
+        )
     }
     input.airPlay?.let { rows += OutputRow.AirPlay(it.activeRoute) }
     return OutputSheetState.List(rows)
@@ -229,7 +261,7 @@ fun outputSheetState(input: OutputSheetInput): OutputSheetState {
 private fun withTargets(devices: List<TargetDevice>, snapshot: RemoteTargetSnapshot): List<TargetDevice> {
     val named = listOfNotNull(snapshot.target, snapshot.failedTarget?.takeIf { snapshot.error != null })
     val missing = named.filter { target -> devices.none { it.id == target.id } }.distinctBy { it.id }
-    return devices + missing.map { TargetDevice(it.id, it.name) }
+    return devices + missing.map { it.toDevice() }
 }
 
 private fun statusOf(device: TargetDevice, input: OutputSheetInput): DeviceStatus {

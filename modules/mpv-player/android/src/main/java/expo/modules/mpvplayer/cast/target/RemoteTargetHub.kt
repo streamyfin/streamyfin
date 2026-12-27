@@ -213,7 +213,7 @@ class RemoteTargetHub {
         // A session the SDK already held ends in its own time, or not at all: only an end the port gave at once makes
         // this a failure, otherwise the state follows the port's events.
         if (machine.snapshot.phase == TargetPhase.NONE) {
-            machine.sessionEvent("startFailed", TargetDevice(target.id, target.name), CONNECT_TIMED_OUT)
+            machine.sessionEvent("startFailed", target.toDevice(), CONNECT_TIMED_OUT)
         }
         publish()
     }

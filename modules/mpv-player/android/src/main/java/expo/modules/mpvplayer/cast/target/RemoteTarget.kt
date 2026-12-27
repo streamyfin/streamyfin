@@ -1,22 +1,41 @@
 package expo.modules.mpvplayer.cast.target
 
-/** A receiver the SDK can reach, as discovery lists it; [videoOut] tells a screen from a speaker. */
-data class TargetDevice(val id: String, val name: String, val model: String? = null, val videoOut: Boolean = true) {
+/**
+ * A target discovery lists: a Cast receiver, or a Jellyfin client for Play On, whose [model] is the client's name.
+ * [videoOut] tells a screen from a speaker, [volume] whether it has a level to set.
+ */
+data class TargetDevice(
+    val id: String,
+    val name: String,
+    val model: String? = null,
+    val videoOut: Boolean = true,
+    val kind: String = KIND_CAST,
+    // Every Cast receiver takes a volume and a mute from the sender.
+    val volume: Boolean = true,
+) {
     /** The CastDevice record of Cast.types.ts, which onDevicesChanged publishes. */
     fun toMap(): Map<String, Any?> =
         mapOf("deviceId" to id, "friendlyName" to name, "modelName" to model, "videoOut" to videoOut)
+
+    companion object {
+        const val KIND_CAST = "cast"
+        const val KIND_PLAYON = "playon"
+    }
 }
 
-/** Where playback goes. Only Cast targets exist for now; Play On and AirPlay come with their engines. */
+/** Where playback goes: a Cast receiver or a Play On device; AirPlay has no engine yet. */
 data class RemoteTarget(val kind: String, val id: String, val name: String, val volume: Boolean) {
     fun toMap(): Map<String, Any?> =
         mapOf("kind" to kind, "id" to id, "name" to name, "capabilities" to mapOf("volume" to volume))
 
-    companion object {
-        const val KIND_CAST = "cast"
+    /** The device behind it, for one discovery no longer lists. */
+    fun toDevice() = TargetDevice(id, name, kind = kind, volume = volume)
 
-        // Every Cast receiver takes a volume and a mute from the sender.
-        fun cast(device: TargetDevice) = RemoteTarget(KIND_CAST, device.id, device.name, volume = true)
+    companion object {
+        fun of(device: TargetDevice) = RemoteTarget(device.kind, device.id, device.name, device.volume)
+
+        /** The target of a Cast receiver, for a caller that holds nothing else. */
+        fun cast(device: TargetDevice) = of(device)
     }
 }
 
@@ -108,7 +127,7 @@ class RemoteTargetMachine {
             return update(failed(snapshot.copy(error = null), null, null, null))
         }
         switchingTo = null
-        return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(device), reconnecting = false, error = null))
+        return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.of(device), reconnecting = false, error = null))
     }
 
     /** A disconnection asked from this phone: a switch on its way goes with the session. */
@@ -154,7 +173,7 @@ class RemoteTargetMachine {
             val held = snapshot.target?.id == switching.id
             // Asked back while a switch ended its session: that end leads to it again.
             if (held && snapshot.phase != TargetPhase.CONNECTING && event == "ended") {
-                return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(switching), reconnecting = false, error = null))
+                return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.of(switching), reconnecting = false, error = null))
             }
             // The asked receiver failed. Once the old session ended it was the target; before that, the port
             // refused it at once, or that end never came, and the receiver holding the session stays, with the cause.
@@ -162,16 +181,16 @@ class RemoteTargetMachine {
             if (!held || snapshot.phase != TargetPhase.CONNECTING) {
                 // A session that said it was ending and never ended is still there.
                 val kept = if (held && snapshot.phase == TargetPhase.ENDING) snapshot.copy(phase = TargetPhase.CONNECTED) else snapshot
-                return update(failed(kept.copy(error = error), error, code, RemoteTarget.cast(switching)))
+                return update(failed(kept.copy(error = error), error, code, RemoteTarget.of(switching)))
             }
-            return update(failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = error), error, code, RemoteTarget.cast(switching)))
+            return update(failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = error), error, code, RemoteTarget.of(switching)))
         }
         if (event in END_EVENTS && device != null && heldOtherThan(device)) return false
         if (failure && switching != null) {
-            return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.cast(switching), reconnecting = false, error = null))
+            return update(RemoteTargetSnapshot(TargetPhase.CONNECTING, RemoteTarget.of(switching), reconnecting = false, error = null))
         }
         if ((event == "started" || event == "resumed") && device != null && device.id == switching?.id) switchingTo = null
-        val target = device?.let(RemoteTarget::cast) ?: snapshot.target
+        val target = device?.let(RemoteTarget::of) ?: snapshot.target
         val next = when (event) {
             "starting" -> {
                 receiverIdle = false

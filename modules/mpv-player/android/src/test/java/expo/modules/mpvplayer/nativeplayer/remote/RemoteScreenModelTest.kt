@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.nativeplayer.remote
 
+import expo.modules.mpvplayer.cast.playback.PlayOnCapabilities
 import expo.modules.mpvplayer.cast.playback.RemotePlaybackSnapshot
 import expo.modules.mpvplayer.nativeplayer.engine.RemotePhase
 import org.junit.Assert.assertEquals
@@ -336,5 +337,32 @@ class RemoteScreenModelTest {
         assertEquals("playbackEnded", RemoteClose.PLAYBACK_ENDED.reason)
         assertEquals("remoteEnded", RemoteClose.REMOTE_ENDED.reason)
         assertEquals("remoteStopped", RemoteClose.REMOTE_STOPPED.reason)
+    }
+
+    @Test
+    fun aDeviceThatTakesNothingHasNoControlBeyondPlay() {
+        val screen = model(tv(RemotePhase.PLAYING).copy(capabilities = PlayOnCapabilities()), hasNext = true)
+
+        assertFalse(screen.seekEnabled)
+        // It still shows where it is.
+        assertFalse(screen.barDimmed)
+        assertFalse(screen.showsSeek)
+        assertFalse(screen.showsSkip)
+        assertFalse(screen.showsMoreMenu)
+        assertFalse(screen.showsPreviousNext)
+        assertFalse(screen.showsAudio)
+        assertFalse(screen.showsSubtitles)
+        assertFalse(screen.controls.any)
+        assertTrue(screen.transportEnabled)
+    }
+
+    @Test
+    fun aDeviceShowsWhatItTakes() {
+        val all = PlayOnCapabilities(seek = true, skip = true, audioTracks = true, subtitleTracks = true, text = true)
+
+        val screen = model(tv(RemotePhase.PLAYING).copy(capabilities = all))
+
+        assertTrue(screen.seekEnabled && screen.showsSeek && screen.showsPreviousNext && screen.showsAudio && screen.showsSubtitles)
+        assertEquals(RemoteControls(text = true), screen.controls)
     }
 }

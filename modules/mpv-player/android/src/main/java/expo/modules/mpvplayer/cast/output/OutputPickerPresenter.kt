@@ -10,7 +10,11 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.Lifecycle
@@ -25,13 +29,18 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import expo.modules.mpvplayer.DeviceKind
 import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
+import expo.modules.mpvplayer.cast.playback.PlayOnEngine
+import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.target.RemoteTargetConstants
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.cast.target.TargetPhase
+import expo.modules.mpvplayer.cast.target.playOnVolumeKey
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 import expo.modules.mpvplayer.nativeplayer.ui.PlayerTheme
+import expo.modules.mpvplayer.nativeplayer.ui.remote.RemoteControlsPanel
 
 /**
  * Presents the output sheet over the current activity, as the native chrome is presented, so it shows
@@ -51,6 +60,13 @@ object OutputPickerPresenter {
     private val anchorBounds = mutableStateOf<IntRect?>(null)
     private var anchorView: View? = null
     private var removeTargetWatch: (() -> Unit)? = null
+    // A Play On device's title and state come from the holder, not from a media status.
+    private var removePlaybackWatch: (() -> Unit)? = null
+    private var pad: ComposeView? = null
+    private var padLifecycle: Lifecycle? = null
+    private var removePadWatch: (() -> Unit)? = null
+    // As the sheet, a view over the activity goes with it.
+    private val padWatcher = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_DESTROY) dismissPad() }
     // A hand-off whose sheet closed before its receiver connected: it goes once the receiver is connected.
     private var removeHandOffWatch: (() -> Unit)? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -121,6 +137,10 @@ object OutputPickerPresenter {
         get() = host != null
 
     @VisibleForTesting
+    internal val isPadPresented: Boolean
+        get() = pad != null
+
+    @VisibleForTesting
     internal val presentedController: OutputSheetController?
         get() = controller
 
@@ -157,6 +177,7 @@ object OutputPickerPresenter {
         onRemote: () -> Unit,
     ): Boolean {
         if (DeviceKind.isTelevision(activity)) return false
+        dismissPad()
         // A new sheet takes over a hand-off the last one left waiting.
         stopHandOffWatch()
         val handOff = onHandOff != null
@@ -167,9 +188,11 @@ object OutputPickerPresenter {
             sheet.environment =
                 sheet.environment.copy(
                     playingHere = playingHere,
-                    receiverTitle = receiverTitle(),
-                    receiverPlaying = receiverPlaying(),
+                    receiverTitle = title(),
+                    receiverPlaying = playing(),
                     receiverGoesOnHere = goesOnHere(),
+                    receiverMutes = mutes(),
+                    receiverControls = controls(),
                     handOff = handOff,
                 )
             return true
@@ -180,9 +203,11 @@ object OutputPickerPresenter {
                 playServices = playServicesStatus(activity),
                 thisDevice = thisDevice(activity),
                 playingHere = playingHere,
-                receiverTitle = receiverTitle(),
-                receiverPlaying = receiverPlaying(),
+                receiverTitle = title(),
+                receiverPlaying = playing(),
                 receiverGoesOnHere = goesOnHere(),
+                receiverMutes = mutes(),
+                receiverControls = controls(),
                 handOff = handOff,
             )
         sheet.onOutput = { output -> handle(activity, output) }
@@ -204,6 +229,7 @@ object OutputPickerPresenter {
         controller = sheet
         hostLifecycle = (activity as? LifecycleOwner)?.lifecycle?.also { it.addObserver(hostWatcher) }
         removeTargetWatch = RemoteTargetHub.shared.addListener(targetWatcher)
+        removePlaybackWatch = RemotePlayback.shared.addListener { refresh() }
         sheet.open()
         return true
     }
@@ -223,7 +249,10 @@ object OutputPickerPresenter {
      * connect a receiver without handing the video off. The player's own Cast button opens a sheet of its own.
      */
     @MainThread
-    fun dismissForPlayer() = dismiss(keepHandOff = false)
+    fun dismissForPlayer() {
+        dismissPad()
+        dismiss(keepHandOff = false)
+    }
 
     private fun dismiss(keepHandOff: Boolean) {
         val view = host ?: return
@@ -235,6 +264,8 @@ object OutputPickerPresenter {
         hostLifecycle = null
         removeTargetWatch?.invoke()
         removeTargetWatch = null
+        removePlaybackWatch?.invoke()
+        removePlaybackWatch = null
         controller?.close()
         controller = null
         onRemote = null
@@ -274,7 +305,68 @@ object OutputPickerPresenter {
 
     // Continue here needs someone to take the video over: a sheet opened without onPlayHere (the probe, a SyncPlay
     // member) offers none, and this device only stops the receiver.
-    private fun goesOnHere() = onPlayHere != null && receiverGoesOnHere()
+    private fun goesOnHere() =
+        onPlayHere != null && (playOn()?.let { it.playsSomething && it.goesOnHere } ?: receiverGoesOnHere())
+
+    // What a Play On device plays, as JS published it; null over a Cast receiver, whose media status says it.
+    private fun playOn() =
+        RemotePlayback.shared.snapshot.takeIf { RemoteTargetHub.shared.snapshot.target?.kind == TargetDevice.KIND_PLAYON }
+
+    private fun title(): String? {
+        val device = playOn() ?: return receiverTitle()
+        return device.title.takeIf { device.playsSomething }
+    }
+
+    private fun playing() = playOn()?.playsSomething ?: receiverPlaying()
+
+    private fun mutes() = playOn()?.capabilities?.mute ?: true
+
+    private fun controls() = playOn()?.capabilities?.let(RemoteControls::of) ?: RemoteControls()
+
+    // The idle device's pad, over the activity once the sheet is gone: no JS screen is behind it. It follows what the
+    // device takes and goes with its session.
+    private fun presentPad(activity: Activity) {
+        dismissPad()
+        val engine = RemotePlayback.shared.engine as? PlayOnEngine ?: return
+        val texts = strings
+        val view =
+            ComposeView(activity).apply {
+                (activity as? LifecycleOwner)?.let { setViewTreeLifecycleOwner(it) }
+                (activity as? ViewModelStoreOwner)?.let { setViewTreeViewModelStoreOwner(it) }
+                (activity as? SavedStateRegistryOwner)?.let { setViewTreeSavedStateRegistryOwner(it) }
+                setContent {
+                    PlayerTheme {
+                        var snapshot by remember { mutableStateOf(RemotePlayback.shared.snapshot) }
+                        DisposableEffect(Unit) {
+                            val remove = RemotePlayback.shared.addListener { snapshot = it }
+                            onDispose { remove() }
+                        }
+                        RemoteControlsPanel(
+                            engine,
+                            snapshot.capabilities?.let(RemoteControls::of) ?: RemoteControls(),
+                            enabled = !snapshot.reconnecting,
+                            text = { key, _ -> texts.get(key) },
+                            onVolumeKey = { playOnVolumeKey(RemoteTargetHub.shared, it) },
+                            onDismiss = ::dismissPad,
+                        )
+                    }
+                }
+            }
+        activity.addContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pad = view
+        padLifecycle = (activity as? LifecycleOwner)?.lifecycle?.also { it.addObserver(padWatcher) }
+        removePadWatch = RemotePlayback.shared.addListener { if (RemotePlayback.shared.engine !== engine) dismissPad() }
+    }
+
+    private fun dismissPad() {
+        val view = pad ?: return
+        pad = null
+        padLifecycle?.removeObserver(padWatcher)
+        padLifecycle = null
+        removePadWatch?.invoke()
+        removePadWatch = null
+        (view.parent as? ViewGroup)?.removeView(view)
+    }
 
     /**
      * The remote screen changed under the sheet it opened: "Continue here" calls [onPlayHere] from now on, and is not
@@ -293,9 +385,11 @@ object OutputPickerPresenter {
         controller?.let { sheet ->
             sheet.environment =
                 sheet.environment.copy(
-                    receiverTitle = receiverTitle(),
-                    receiverPlaying = receiverPlaying(),
+                    receiverTitle = title(),
+                    receiverPlaying = playing(),
                     receiverGoesOnHere = goesOnHere(),
+                    receiverMutes = mutes(),
+                    receiverControls = controls(),
                 )
         }
     }
@@ -331,6 +425,10 @@ object OutputPickerPresenter {
                 playHere?.invoke()
             }
             OutputSheetOutput.DISMISS -> dismiss()
+            OutputSheetOutput.PAD -> {
+                dismiss()
+                presentPad(activity)
+            }
             // Its first step is the check below, which can throw the same way.
             OutputSheetOutput.RESOLVE_PLAY_SERVICES ->
                 try {

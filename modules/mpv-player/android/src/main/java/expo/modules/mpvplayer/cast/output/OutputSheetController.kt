@@ -6,13 +6,15 @@ import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
 import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.cast.target.TargetPhase
+import expo.modules.mpvplayer.nativeplayer.remote.RemoteControls
 import kotlin.math.abs
 
 /**
  * What the sheet hands back to the platform: AirPlay's picker, Play Services' dialog, the remote, closing, the
- * player's video handed off to the receiver, and the receiver's video taken over on this device.
+ * player's video handed off to the receiver, the receiver's video taken over on this device, and an idle Play On
+ * device's pad.
  */
-enum class OutputSheetOutput { OPEN_AIRPLAY, RESOLVE_PLAY_SERVICES, REMOTE, DISMISS, HAND_OFF, PLAY_HERE }
+enum class OutputSheetOutput { OPEN_AIRPLAY, RESOLVE_PLAY_SERVICES, REMOTE, DISMISS, HAND_OFF, PLAY_HERE, PAD }
 
 /** What the screen that opened the sheet knows, and the hub does not. */
 data class OutputSheetEnvironment(
@@ -25,6 +27,8 @@ data class OutputSheetEnvironment(
     val receiverGoesOnHere: Boolean = false,
     /** Opened from the player: a receiver connected from the sheet takes the video instead of drawing the panel. */
     val handOff: Boolean = false,
+    val receiverMutes: Boolean = true,
+    val receiverControls: RemoteControls = RemoteControls(),
 )
 
 /**
@@ -204,7 +208,18 @@ class OutputSheetController(
         onOutput?.invoke(OutputSheetOutput.DISMISS)
     }
 
+    /** A Play On device's "Disconnect": it keeps playing. */
+    fun disconnect() {
+        requestedId = null
+        panelOn = null
+        hub.disconnect(stopPlayback = false)
+        onOutput?.invoke(OutputSheetOutput.DISMISS)
+    }
+
     fun remote() = onOutput?.invoke(OutputSheetOutput.REMOTE)
+
+    /** The panel's pad row, drawn only over an idle Play On device. */
+    fun pad() = onOutput?.invoke(OutputSheetOutput.PAD)
 
     /** The panel's "Play on", drawn only while it can hand off. */
     fun handOff() = onOutput?.invoke(OutputSheetOutput.HAND_OFF)
@@ -278,6 +293,8 @@ class OutputSheetController(
             draggedVolume = dragged ?: held,
             requestedId = requestedId,
             handOff = environment.handOff,
+            receiverMutes = environment.receiverMutes,
+            receiverControls = environment.receiverControls,
         )
 
     private fun publish() {

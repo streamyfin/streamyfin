@@ -26,6 +26,8 @@ import expo.modules.mpvplayer.cast.receiver.ReceiverItem
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
 import expo.modules.mpvplayer.cast.receiver.ReceiverServer
 import expo.modules.mpvplayer.cast.target.FakeCastDevices
+import expo.modules.mpvplayer.cast.target.FakeTargetPort
+import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.cast.target.RemoteTargetConstants
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.TargetPhase
@@ -1095,4 +1097,27 @@ class RemotePlayerSessionTest {
     private fun SemanticsNode.label(): String? = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
 
     private fun SemanticsNode.text(): String? = config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+
+    // A Cast receiver's keys are the SDK's; a Play On device's level is set from the screen.
+    @Test
+    fun theVolumeKeysSetAPlayOnDevicesLevel() {
+        val web = TargetDevice("playon:web", "Browser", kind = TargetDevice.KIND_PLAYON)
+        val port = FakeTargetPort(known = listOf(web))
+        val hub = RemoteTargetHub().also { it.install(port) }
+        val session = presented(hub = hub, idle = false)
+        val up = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP)
+        assertFalse(session.volumeKey(up))
+
+        port.emit("started", web)
+        port.events?.volumeChanged(0.5, false)
+
+        assertTrue(session.volumeKey(up))
+        assertTrue(session.volumeKey(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOLUME_UP)))
+        assertTrue(session.volumeKey(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_DOWN)))
+        assertEquals(listOf(0.55, 0.45), port.volumes.map { Math.round(it * 100) / 100.0 })
+
+        port.emit("started", FakeCastDevices.DEVICES.first())
+        port.events?.volumeChanged(0.5, false)
+        assertFalse(session.volumeKey(up))
+    }
 }
