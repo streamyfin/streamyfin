@@ -1,16 +1,17 @@
 import {
   GeneralCommandType,
-  PlaybackOrder,
   PlaystateCommand,
-  RepeatMode,
+  type RepeatMode,
   type SessionInfoDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import {
+  PLAY_ON_BEAT_MAX_MS,
   PLAY_ON_ECHO_WAIT_MS,
   PLAY_ON_GONE_MS,
   PLAY_ON_LIST_INTERVAL_MS,
   PLAY_ON_LOAD_TIMEOUT_MS,
   PLAY_ON_MAX_QUEUE_ITEMS,
+  PLAY_ON_SEEK_HOLD_MS,
   PLAY_ON_SOCKET_QUIET_MS,
   PLAY_ON_STATE_INTERVAL_MS,
   PLAY_ON_UNREAD_MS,
@@ -18,7 +19,6 @@ import {
 import type {
   PlayOnAction,
   PlayOnActionPayload,
-  PlayOnCommand,
   PlayOnDevice,
   PlayOnPlaybackRecord,
   ReceiverPlayRequest,
@@ -32,13 +32,14 @@ import {
 } from "@/utils/audiobooks/books";
 import { queueWindow } from "@/utils/cast/jellyfinReceiver";
 import { describeErrorForLog } from "@/utils/describeErrorForLog";
-import { ShuffleMode } from "@/utils/jellyfin/playbackModes";
 import { writeErrorLog } from "@/utils/log";
 import type { PlayOnAccount, PlayOnServer } from "./server";
 import {
   deviceHangs,
   type FollowedDevice,
   followDevice,
+  hasTracksAsked,
+  isNearAsked,
   NOT_FOLLOWED,
   type PlayedItem,
   phaseOfDevice,
@@ -69,6 +70,8 @@ export interface PlayOnControllerDeps {
     answerLoad(requestId: string, result: RemoteLoadResult): Promise<void>;
     endSession(deviceId: string, error: string | null): Promise<void>;
     connect(deviceId: string): Promise<boolean>;
+    /** The target now, which can be ahead of the event being heard. */
+    target(): RemoteTargetState;
   };
   /** The image of what the device plays, for the mini player. */
   imageUrl: (account: PlayOnAccount, item: PlayedItem["item"]) => string | null;
@@ -97,27 +100,32 @@ interface PendingLoad {
   request: ReceiverPlayRequest;
   startIndex: number;
   since: number;
-  /** The server took it: the device showing the item from then on is its answer. */
-  sent: boolean;
+  /** When the server took it: what the device shows from then on is its answer. */
+  sentAt: number | null;
+  /** The item the device played as it was asked, until it gave it up. */
+  before: string | null;
   settle: (result: RemoteLoadResult) => void;
 }
-
-const REPEAT_COMMANDS: Partial<Record<PlayOnCommand, RepeatMode>> = {
-  RepeatOff: RepeatMode.RepeatNone,
-  RepeatOne: RepeatMode.RepeatOne,
-  RepeatAll: RepeatMode.RepeatAll,
-};
 
 /** By the server's id: its address changes between home and away. */
 const sameAccount = (a: PlayOnAccount, b: PlayOnAccount | null) =>
   a.userId === b?.userId &&
   (a.serverId ?? a.api.basePath) === (b.serverId ?? b.api.basePath);
 
+/** What is asked with no answer to wait for. */
+export type PlayOnPress = Exclude<PlayOnAction, { type: "discover" | "load" }>;
+
 const percentOf = (level: number) => Math.round(level * 100);
 
 export const createPlayOnController = (deps: PlayOnControllerDeps) => {
-  const now = () => Date.now();
   const listeners = new Set<(state: PlayOnState | null) => void>();
+  const refusedListeners = new Set<(deviceId: string) => void>();
+
+  /** The time this phone watched, which every wait here is measured on, up to the last beat. */
+  let watched = 0;
+  let beatAt = Date.now();
+  const sinceBeat = () => Math.max(0, Date.now() - beatAt);
+  const now = () => watched + Math.min(sinceBeat(), PLAY_ON_BEAT_MAX_MS);
 
   let account: PlayOnAccount | null = null;
   let server: PlayOnServer | null = null;
@@ -126,6 +134,8 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   let discovering = false;
   /** The device controlled, by its `playon:` id. */
   let target: string | null = null;
+  /** The device connected to open its remote only: what plays on this phone stays here. */
+  let onlyControlled: string | null = null;
 
   // What the server said.
   let sessions: SessionInfoDto[] = [];
@@ -135,7 +145,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   let listedDevices: string | null = null;
   let followed: FollowedDevice = NOT_FOLLOWED;
   let reading: Promise<boolean> | null = null;
-  let lastFrameAt = 0;
+  let lastFrameAt = Number.NEGATIVE_INFINITY;
   let lastReadAt = Number.NEGATIVE_INFINITY;
   /** Since when reads fail with no frame either. */
   let unreadSince: number | null = null;
@@ -143,25 +153,33 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
 
   // What this phone asked.
   let load: PendingLoad | null = null;
-  /** The items it sent, while the device plays one of them, and which. */
+  /** The items it sent, and which the device plays; -1 while it plays another, an intro before them say. */
   let queue: { itemIds: string[]; index: number } | null = null;
   let paused: Asked<boolean> | null = null;
   let volume: Asked<number> | null = null;
   let muted: Asked<boolean> | null = null;
+  let sought: Asked<number> | null = null;
   let stopAskedAt: number | null = null;
-  /** The level the next volume command takes: a drag leaves one command waiting, not one per step. */
-  let volumeToSend: number | null = null;
+  /** The level each device's next volume command takes: a drag leaves one command waiting, not one per step. */
+  const volumesToSend = new Map<string, number>();
   let commands: Promise<unknown> = Promise.resolve();
   let sentAt = Number.NEGATIVE_INFINITY;
   let current: PlayOnState | null = null;
 
   // ------------------------------------------------------------ what is shown
 
+  const phaseNow = () =>
+    phaseOfDevice(followed, now(), {
+      stopAsked: stopAskedAt !== null,
+      isLast: queue !== null && queue.index === queue.itemIds.length - 1,
+    });
+
   const buildRecord = (deviceId: string, at: number): PlayOnPlaybackRecord => {
     const device = recordOfDevice(followed);
     const { played } = followed;
-    const phase = phaseOfDevice(followed, at, stopAskedAt !== null);
+    const phase = phaseNow();
     const loading = load?.request.items[load.startIndex];
+    const ours = queue && queue.index >= 0 ? queue : null;
     return {
       deviceId,
       ...device,
@@ -181,8 +199,9 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
         account && played && !load ? deps.imageUrl(account, played.item) : null,
       queueItemIds: load
         ? load.request.items.map(({ id }) => id)
-        : (queue?.itemIds ?? []),
-      playingIndex: load ? load.startIndex : (queue?.index ?? -1),
+        : (ours?.itemIds ?? []),
+      playingIndex: load ? load.startIndex : (ours?.index ?? -1),
+      positionSec: sought?.value ?? device.positionSec,
       volume: volume?.value ?? device.volume,
       muted: muted?.value ?? device.muted,
       ...(loading
@@ -237,6 +256,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       volume = null;
     if (muted && (muted.value === !!state?.IsMuted || late(muted)))
       muted = null;
+    if (sought && at - sought.at >= PLAY_ON_SEEK_HOLD_MS) sought = null;
     if (
       stopAskedAt !== null &&
       followed.leftAt === null &&
@@ -245,29 +265,60 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       stopAskedAt = null;
   };
 
+  /** The device took the play: the list sent is its queue from now on. */
+  const loaded = ({ request, startIndex }: PendingLoad) => {
+    queue = { itemIds: request.items.map(({ id }) => id), index: startIndex };
+    settleLoad({ outcome: "loaded" });
+  };
+
+  const isNearStart = (played: PlayedItem, { request, sentAt }: PendingLoad) =>
+    sentAt !== null &&
+    isNearAsked(
+      played,
+      ticksToSecondsExact(request.startPositionTicks),
+      now() - sentAt,
+    );
+
+  /**
+   * Whether the device answers the play on its way with the item it shows. Any item it did not play before does: one of
+   * the list, or what it puts before it, an intro say. The one it played already has to show that it started anew.
+   */
+  const answersLoad = (played: PlayedItem, pending: PendingLoad): boolean =>
+    pending.sentAt !== null &&
+    (played.item.Id !== pending.before ||
+      (played.item.Id === pending.request.items[pending.startIndex]?.id &&
+        isNearStart(played, pending) &&
+        hasTracksAsked(played, pending.request)));
+
   const takeState = (list: SessionInfoDto[]) => {
     if (!target) return;
     const at = now();
+    const was = followed.played?.item.Id;
     const hadLeft = followed.leftAt !== null;
     const session = sessionOfDevice(list, target);
     if (session?.Id) sessionIds.set(target, session.Id);
     followed = followDevice(followed, session, at);
     unreadSince = null;
-    const itemId =
-      followed.leftAt === null ? (followed.played?.item.Id ?? null) : null;
-    if (itemId && followed.missingSince === null) {
+    const { played } = followed;
+    if (followed.missingSince === null && followed.leftAt !== null) {
+      sought = null;
+      // What it plays next is new, the same item too.
+      if (load?.sentAt != null) load.before = null;
+    } else if (followed.missingSince === null && played) {
       // Playing again: the stop asked was of what it played before.
       if (hadLeft) stopAskedAt = null;
-      if (load?.sent && itemId === load.request.items[load.startIndex]?.id) {
-        queue = {
-          itemIds: load.request.items.map(({ id }) => id),
-          index: load.startIndex,
-        };
-        settleLoad({ outcome: "loaded" });
-      } else if (queue) {
-        const index = placeInQueue(queue.itemIds, itemId, queue.index);
-        queue = index < 0 ? null : { ...queue, index };
-      }
+      if (
+        sought &&
+        (played.item.Id !== was || isNearAsked(played, sought.value))
+      )
+        sought = null;
+      if (load && answersLoad(played, load)) loaded(load);
+      if (queue)
+        queue.index = placeInQueue(
+          queue.itemIds,
+          played.item.Id ?? null,
+          queue.index,
+        );
     }
     step(true);
   };
@@ -314,8 +365,11 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     return done;
   };
 
+  // An ordinary user's frames hold their own sessions only, so one without the device says nothing of it: only the list
+  // of those the user may control does.
   const onFrame = (data: unknown) => {
-    if (!Array.isArray(data)) return;
+    if (!Array.isArray(data) || !target || !sessionOfDevice(data, target))
+      return;
     lastFrameAt = now();
     takeState(data as SessionInfoDto[]);
   };
@@ -324,8 +378,12 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   const step = (answered = false) => {
     if (!target) return;
     const at = now();
-    if (load && at - load.since >= PLAY_ON_LOAD_TIMEOUT_MS)
-      settleLoad({ outcome: "timedOut" });
+    if (load && at - load.since >= PLAY_ON_LOAD_TIMEOUT_MS) {
+      const { played, leftAt } = followed;
+      // It plays the item from where it was asked, only not with the tracks asked: it started.
+      if (played && leftAt === null && isNearStart(played, load)) loaded(load);
+      else settleLoad({ outcome: "timedOut" });
+    }
     settleAsked(at);
     if (
       followed.missingSince !== null &&
@@ -359,11 +417,18 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   };
 
   const tick = () => {
+    const slept = sinceBeat() > PLAY_ON_BEAT_MAX_MS;
     const at = now();
+    watched = at;
+    beatAt = Date.now();
     // Half a beat of tolerance: a timer that fires a moment early must not skip a whole one.
-    if (at - lastReadAt > readInterval(at) - PLAY_ON_STATE_INTERVAL_MS / 2)
+    if (
+      slept ||
+      at - lastReadAt > readInterval(at) - PLAY_ON_STATE_INTERVAL_MS / 2
+    )
       void read();
-    step();
+    // After a sleep the answer comes first: it judges what the wait was for.
+    if (!slept) step();
   };
 
   // ------------------------------------------------------------ when it works
@@ -385,6 +450,8 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   const updateWork = () => {
     const needed = !!server && (discovering || target !== null);
     if (needed && !beat) {
+      watched = now();
+      beatAt = Date.now();
       beat = setInterval(tick, PLAY_ON_STATE_INTERVAL_MS);
     } else if (!needed && beat) {
       clearInterval(beat);
@@ -396,12 +463,15 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     if (deviceId === target) return;
     // Its device was left: whoever asked for it has moved on with it.
     settleLoad({ outcome: "superseded" });
+    if (deviceId !== null && deviceId !== onlyControlled) onlyControlled = null;
     target = deviceId;
+    lastFrameAt = Number.NEGATIVE_INFINITY;
     followed = NOT_FOLLOWED;
     queue = null;
     paused = null;
     volume = null;
     muted = null;
+    sought = null;
     stopAskedAt = null;
     unreadSince = null;
     watchFrames();
@@ -450,6 +520,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       return { outcome: "notSent", error: "No device to play on" };
     settleLoad({ outcome: "superseded" });
     paused = null;
+    sought = null;
     stopAskedAt = null;
     let settle: PendingLoad["settle"] = () => {};
     const answer = new Promise<RemoteLoadResult>((resolve) => {
@@ -459,15 +530,18 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       request: { ...request, items, startIndex },
       startIndex,
       since: now(),
-      sent: false,
+      sentAt: null,
+      before:
+        followed.leftAt === null ? (followed.played?.item.Id ?? null) : null,
       settle,
     };
     load = mine;
     publish();
     send(deviceId, async (to, sessionId) => {
       if (load !== mine) return;
+      const askedAt = now();
       await to.play(sessionId, mine.request);
-      mine.sent = true;
+      mine.sentAt = askedAt;
     }).catch((error) => {
       writeErrorLog(
         "Play On: the play was refused",
@@ -485,14 +559,15 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     { item, mediaSourceId, audioIndex, subtitleIndex }: PlayedItem,
     positionSec: number,
   ): Promise<RemoteLoadResult> => {
-    const itemIds = queue?.itemIds ?? [item.Id ?? ""];
+    const ours = queue && queue.index >= 0 ? queue : null;
+    const itemIds = ours?.itemIds ?? [item.Id ?? ""];
     return startLoad({
       items: itemIds.map((id) => ({
         id,
         name: (id === item.Id && item.Name) || undefined,
         isFolder: false,
       })),
-      startIndex: queue?.index ?? 0,
+      startIndex: ours?.index ?? 0,
       startPositionTicks: secondsToTicksExact(positionSec),
       mediaSourceId: mediaSourceId ?? undefined,
       audioStreamIndex: audioIndex ?? undefined,
@@ -504,7 +579,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   const playAgain = (deviceId: string): Promise<unknown> | null => {
     if (deviceId !== target || load) return null;
     const { played } = followed;
-    const phase = phaseOfDevice(followed, now(), stopAskedAt !== null);
+    const phase = phaseNow();
     if (!played || (phase !== "stopped" && phase !== "ended")) return null;
     return loadAgain(played, phase === "ended" ? 0 : played.positionSec);
   };
@@ -521,14 +596,14 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
   };
 
   const setVolume = (deviceId: string, level: number) => {
-    const waiting = volumeToSend !== null;
-    volumeToSend = level;
+    const waiting = volumesToSend.has(deviceId);
+    volumesToSend.set(deviceId, level);
     if (deviceId === target) volume = { value: level, at: now() };
     publish();
     if (waiting) return Promise.resolve();
     const take = () => {
-      const latest = volumeToSend ?? level;
-      volumeToSend = null;
+      const latest = volumesToSend.get(deviceId) ?? level;
+      volumesToSend.delete(deviceId);
       return latest;
     };
     return send(deviceId, (to, id) =>
@@ -537,32 +612,13 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       }),
     ).finally(() => {
       // Refused before it was taken: the next press sends its own.
-      volumeToSend = null;
+      volumesToSend.delete(deviceId);
     });
   };
 
-  const runCommand = (deviceId: string, name: PlayOnCommand) =>
-    send(deviceId, (to, id) => {
-      const repeat = REPEAT_COMMANDS[name];
-      if (repeat)
-        return to.command(id, GeneralCommandType.SetRepeatMode, {
-          RepeatMode: repeat,
-        });
-      if (name === "ToggleShuffle") {
-        const order = followed.session?.PlayState?.PlaybackOrder;
-        return to.command(id, GeneralCommandType.SetShuffleQueue, {
-          ShuffleMode:
-            order === PlaybackOrder.Shuffle
-              ? ShuffleMode.Sorted
-              : ShuffleMode.Shuffle,
-        });
-      }
-      return to.command(id, name as GeneralCommandType);
-    });
-
-  const run = (
+  const runPress = (
     deviceId: string,
-    action: Exclude<PlayOnAction, { type: "discover" | "load" }>,
+    action: PlayOnPress,
   ): Promise<unknown> => {
     const playstate = (command: PlaystateCommand) =>
       send(deviceId, (to, id) => to.playstate(id, command));
@@ -587,6 +643,9 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       case "previous":
         return playstate(PlaystateCommand.PreviousTrack);
       case "seek":
+        if (deviceId === target)
+          sought = { value: action.positionSec, at: now() };
+        publish();
         return send(deviceId, (to, id) =>
           to.playstate(
             id,
@@ -610,7 +669,9 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
           ),
         );
       case "command":
-        return runCommand(deviceId, action.name);
+        return send(deviceId, (to, id) =>
+          to.command(id, action.name as GeneralCommandType),
+        );
       case "text":
         return send(deviceId, (to, id) =>
           to.command(id, GeneralCommandType.SendString, {
@@ -621,6 +682,25 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
         return send(deviceId, (to, id) => to.message(id, action.text));
     }
   };
+
+  /** What was asked of a device; one the server did not take is said by whoever listens, not by each caller. */
+  const said = async (
+    deviceId: string,
+    what: string,
+    asked: Promise<unknown>,
+  ): Promise<void> => {
+    try {
+      await asked;
+    } catch (error) {
+      writeErrorLog(
+        `Play On: ${what} was not taken`,
+        describeErrorForLog(error),
+      );
+      for (const listener of [...refusedListeners]) listener(deviceId);
+    }
+  };
+  const run = (deviceId: string, action: PlayOnPress) =>
+    said(deviceId, action.type, runPress(deviceId, action));
 
   return {
     /** The account to control devices with; null when signed out. Another one's device is let go of, playing on. */
@@ -650,14 +730,20 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       watchFrames();
     },
 
-    /** Follows native's target: a Play On device is controlled while it is connected. */
-    followTarget({ state, target: held }: RemoteTargetState) {
+    /**
+     * Follows native's target, at each of its changes: a Play On device is controlled while it is connected. Read from
+     * native and not from the event, which comes late: the audio moves on what native says too, and would find no device.
+     */
+    followTarget() {
+      const { state, target: held } = deps.native.target();
+      // Let go of, or never reached: chosen again, it is to play on.
+      if (state === "none") onlyControlled = null;
       setTarget(
         state === "connected" && held?.kind === "playon" ? held.id : null,
       );
     },
 
-    /** A press from native. What it could not send rejects. */
+    /** A press from native. */
     async handle({ deviceId, action }: PlayOnActionPayload): Promise<void> {
       if (action.type === "discover") {
         discovering = action.active;
@@ -677,15 +763,20 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
     },
 
     /** A press from the app's own screens, on the device controlled. */
-    async press(
-      action: Exclude<PlayOnAction, { type: "discover" | "load" }>,
-    ): Promise<void> {
+    async press(action: PlayOnPress): Promise<void> {
       if (target) await run(target, action);
     },
 
-    /** Stops a device that is no longer the target. */
-    async stop(deviceId: string): Promise<void> {
-      await run(deviceId, { type: "stop" });
+    /** Stops a device, the target or one left. */
+    stop: (deviceId: string): Promise<void> => run(deviceId, { type: "stop" }),
+
+    /** What the device does after the last item it holds, or after each. */
+    async setRepeat(mode: RepeatMode): Promise<void> {
+      if (!target) return;
+      const set = send(target, (to, id) =>
+        to.command(id, GeneralCommandType.SetRepeatMode, { RepeatMode: mode }),
+      );
+      await said(target, "repeat", set);
     },
 
     /** Plays on the device controlled; resolves once it shows the item, or did not in time. */
@@ -707,7 +798,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
           audioIndex: tracks.audioIndex ?? played.audioIndex,
           subtitleIndex: tracks.subtitleIndex,
         },
-        played.positionSec,
+        sought?.value ?? played.positionSec,
       );
     },
 
@@ -717,8 +808,7 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       const held = queue;
       if (!deviceId || !held) return;
       await send(deviceId, (to, id) => to.playLast(id, itemIds));
-      if (queue && queue.itemIds === held.itemIds)
-        queue = { ...queue, itemIds: [...held.itemIds, ...itemIds] };
+      held.itemIds = [...held.itemIds, ...itemIds];
       publish();
     },
 
@@ -731,12 +821,30 @@ export const createPlayOnController = (deps: PlayOnControllerDeps) => {
       return followed.leftAt === null ? followed.played : null;
     },
 
-    /** Makes the device with this Jellyfin id the target; false when the server does not let this user control it. */
+    /**
+     * Makes the device with this Jellyfin id the target, to control what it plays: this phone's music stays here. False
+     * when the server does not let this user control it.
+     */
     async connect(jellyfinDeviceId: string): Promise<boolean> {
       const deviceId = playOnIdOf(jellyfinDeviceId);
       if (target === deviceId) return true;
       if (!(await read()) || !sessionOfDevice(sessions, deviceId)) return false;
-      return deps.native.connect(deviceId);
+      onlyControlled = deviceId;
+      const accepted = await deps.native.connect(deviceId);
+      if (!accepted) onlyControlled = null;
+      return accepted;
+    },
+
+    /** Whether the target was connected by `connect`, and not chosen to play on. */
+    isOnlyControlled: (deviceId: string): boolean =>
+      onlyControlled === deviceId,
+
+    /** Hears of each thing asked of a device that the server did not take; a play says so in its own answer. */
+    onRefused(listener: (deviceId: string) => void): () => void {
+      refusedListeners.add(listener);
+      return () => {
+        refusedListeners.delete(listener);
+      };
     },
 
     /** The device controlled, by its `playon:` id. */

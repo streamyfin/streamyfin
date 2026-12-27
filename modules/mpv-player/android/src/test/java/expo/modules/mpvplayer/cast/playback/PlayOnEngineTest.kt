@@ -114,7 +114,6 @@ class PlayOnEngineTest {
         engine.setMute(true)
         engine.setTargetVolume(0.5)
         engine.command("Select")
-        engine.command("ToggleShuffle")
         engine.sendText("a")
         engine.sendMessage("b")
 

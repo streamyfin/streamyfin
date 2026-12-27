@@ -8,6 +8,7 @@ import type {
   AudioPlayerAction,
   AudioPlayerPresentConfig,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
+import { NO_REMOTE_PLAYBACK } from "@/modules/mpv-player/src/cast/Cast.types";
 import { NativePlayerNativeModule } from "@/modules/mpv-player/src/NativePlayerModule";
 import type { NativePlayerDismissReason } from "@/modules/mpv-player/src/NativePlayerPresentation.types";
 import { deleteTrack, isPermanentlyDownloaded } from "@/providers/AudioStorage";
@@ -28,7 +29,9 @@ import {
   type CastDoubleState,
   castDoubleTarget,
   createCastDoubleState,
+  emitCastEvent,
   emitRemoteTarget,
+  playOnDoubleTarget,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import {
@@ -643,6 +646,23 @@ describe("what it shows follows the session", () => {
     await act(async () =>
       emitRemoteTarget(mockCast, {
         ...castDoubleTarget("connected"),
+        reconnecting: true,
+      }),
+    );
+    expect(lastUpdate().reconnecting).toBe(true);
+  });
+
+  // It has no session to lose: only what it is known to play says that it is out of reach.
+  test("a Play On device that no longer answers", async () => {
+    mockCast.remoteTarget = playOnDoubleTarget();
+    await openOn({ ...playing, output: "playon" });
+    expect(presented()[0]).toMatchObject({ reconnecting: false });
+
+    await act(async () =>
+      emitCastEvent(mockCast, "onRemotePlaybackChanged", {
+        ...NO_REMOTE_PLAYBACK,
+        connected: true,
+        phase: "playing",
         reconnecting: true,
       }),
     );

@@ -9,12 +9,16 @@ export interface MiniPlayerSourceInput {
   /** The music player holds a track. */
   hasTrack: boolean;
   audio: { output: AudioOutput["id"]; live: boolean };
-  remote: Pick<RemotePlaybackState, "connected" | "phase">;
+  /** `canSeek` is false on a Play On device that does not seek in what it plays. */
+  remote: Pick<RemotePlaybackState, "connected" | "phase"> & {
+    canSeek: boolean;
+  };
 }
 
 export interface MiniPlayerSource {
   kind: MiniPlayerKind;
-  secondButton: "next" | "skipBack";
+  /** None for a film on a device that does not seek. */
+  secondButton: "next" | "skipBack" | null;
   /** The line under the title is the TV's name. */
   onTv: boolean;
   /** The cross that stops playback and puts the bar away. */
@@ -47,7 +51,7 @@ export const miniPlayerSource = ({
   if (tvPlays && !(hasAudio && audio.live)) {
     return {
       kind: "remoteVideo",
-      secondButton: "skipBack",
+      secondButton: remote.canSeek ? "skipBack" : null,
       onTv: true,
       showsClose: false,
       swipeDownStops: false,

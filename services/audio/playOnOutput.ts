@@ -2,11 +2,7 @@ import {
   PLAY_ON_MAX_QUEUE_ITEMS,
   PLAY_ON_QUEUE_EDIT_WAIT_MS,
 } from "@/constants/PlayOn";
-import type {
-  PlayOnAction,
-  PlayOnCommand,
-  RemoteLoadResult,
-} from "@/modules/mpv-player/src/cast/Cast.types";
+import type { RemoteLoadResult } from "@/modules/mpv-player/src/cast/Cast.types";
 import type {
   PlayOnController,
   PlayOnState,
@@ -35,19 +31,20 @@ import { type ReceiverRepeat, receiverPlan } from "./receiverPlan";
 export interface PlayOnOutputDeps {
   controller: Pick<
     PlayOnController,
-    "handle" | "load" | "playLast" | "state" | "subscribe" | "target"
+    | "load"
+    | "playLast"
+    | "press"
+    | "setRepeat"
+    | "state"
+    | "stop"
+    | "subscribe"
+    | "target"
   >;
   /** A load the device did not start, for the user to hear why. */
   onNotStarted?: (result: RemoteLoadResult) => void;
   /** A queue sent by a press (`OutputStart.reveal`) that the device started. */
   onRevealed?: () => void;
 }
-
-const REPEAT_COMMANDS: Record<ReceiverRepeat, PlayOnCommand> = {
-  RepeatNone: "RepeatOff",
-  RepeatOne: "RepeatOne",
-  RepeatAll: "RepeatAll",
-};
 
 const keysOf = (entries: SessionEntry[]) => entries.map(({ key }) => key);
 
@@ -74,6 +71,8 @@ export const createPlayOnOutput = ({
   let playing = false;
   /** It plays nothing any more: a play sends the queue again from here. */
   let stopped = false;
+  /** It said so of the queue's end, once. */
+  let ended = false;
   let shownState = "";
   let upcoming: SessionEntry[] = [];
   let previous: SessionEntry[] = [];
@@ -83,15 +82,6 @@ export const createPlayOnOutput = ({
   let editOnPlay = false;
   let canRepeat = true;
 
-  const send = async (action: Exclude<PlayOnAction, { type: "discover" }>) => {
-    if (!device) return;
-    try {
-      await controller.handle({ deviceId: device, action });
-    } catch (error) {
-      writeErrorLog(`Play On music ${action.type} failed`, error);
-    }
-  };
-
   const detach = () => {
     generation += 1;
     clearTimeout(editTimer);
@@ -100,6 +90,7 @@ export const createPlayOnOutput = ({
     device = null;
     requested = null;
     stopped = false;
+    ended = false;
     editOnPlay = false;
   };
 
@@ -121,7 +112,7 @@ export const createPlayOnOutput = ({
   const syncRepeat = async (wanted: ReceiverRepeat) => {
     if (wanted === repeat || !canRepeat) return;
     repeat = wanted;
-    await send({ type: "command", name: REPEAT_COMMANDS[wanted] });
+    await controller.setRepeat(wanted);
   };
 
   /** Brings what the device holds after the entry playing in line with the session's upcoming list. */
@@ -185,6 +176,7 @@ export const createPlayOnOutput = ({
     position = startSeconds;
     requested = { startSeconds, play };
     stopped = false;
+    ended = false;
     editOnPlay = false;
     shownState = "";
     const result = await controller.load({
@@ -205,11 +197,13 @@ export const createPlayOnOutput = ({
       return;
     }
     if (reveal) onRevealed?.();
+    // The speed it plays a book at, which nothing here changes: the session shows it in place of the one asked.
+    emit({ type: "rate", rate: 1 });
     const asked = requested;
     requested = null;
     if (asked && asked.startSeconds !== startSeconds)
       await output.seekTo(asked.startSeconds);
-    if (asked?.play === false) await send({ type: "pause" });
+    if (asked?.play === false) await controller.press({ type: "pause" });
     if (mine !== generation) return;
     const state = controller.state();
     // Its own from before this queue, until the plan below sets the session's.
@@ -247,7 +241,8 @@ export const createPlayOnOutput = ({
       const from = held[at];
       const fromPositionSeconds = position;
       const mine = generation;
-      const isNext = index === (at + 1) % held.length;
+      // Back at the first by a repeat, which can be the device's own, or after its queue's end, it chose the entry itself.
+      const isNext = !ended && index === at + 1;
       at = index;
       position = state.record.positionSec;
       emit({
@@ -268,12 +263,14 @@ export const createPlayOnOutput = ({
     const changed = shown !== shownState;
     shownState = shown;
     if (phase === "ended") {
-      if (stopped) return;
+      if (ended) return;
+      ended = true;
       stopped = true;
       position = 0;
       emit({ type: "ended", key: entry.key, positionSeconds: durationSeconds });
       return;
     }
+    ended = false;
     stopped = phase === "stopped";
     if (!changed) {
       emit({
@@ -361,7 +358,7 @@ export const createPlayOnOutput = ({
         await sendAgain();
         return;
       }
-      await send({ type: "play" });
+      if (device) await controller.press({ type: "play" });
     },
 
     async pause() {
@@ -369,7 +366,7 @@ export const createPlayOnOutput = ({
         requested = { ...requested, play: false };
         return;
       }
-      if (!stopped) await send({ type: "pause" });
+      if (device && !stopped) await controller.press({ type: "pause" });
     },
 
     async seekTo(seconds) {
@@ -379,10 +376,10 @@ export const createPlayOnOutput = ({
         return;
       }
       if (!device || !entry) return;
-      if (!stopped && !editOnPlay)
-        await send({ type: "seek", positionSec: seconds });
       position = seconds;
       emit({ type: "seeked", key: entry.key, positionSeconds: seconds });
+      if (!stopped && !editOnPlay)
+        await controller.press({ type: "seek", positionSec: seconds });
     },
 
     async stop() {
@@ -390,10 +387,7 @@ export const createPlayOnOutput = ({
       const plays = !stopped;
       // Let go of at once: a start right after this one takes the device afresh.
       detach();
-      if (!from || !plays) return;
-      await controller
-        .handle({ deviceId: from, action: { type: "stop" } })
-        .catch((error) => writeErrorLog("Play On music stop failed", error));
+      if (from && plays) await controller.stop(from);
     },
 
     // The device plays at 1, keeps its own volume and has no timer for this phone to set.

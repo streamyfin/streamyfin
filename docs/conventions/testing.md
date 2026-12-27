@@ -265,9 +265,13 @@ jest.mock(
   `@/modules/mpv-player/src/cast/CastModule`, driven by a `createCastDoubleState()` state:
   availability, devices, session, media status, channels and what was sent on them.
   `emitCastEvent()` and `emitCastSessionEvent()` fire its listeners as the module would. The
-  JS side of the module runs for real on top of it.
+  JS side of the module runs for real on top of it. A target reached or left goes through
+  `sayTargetChanges()` with `targetChanges(to, from)`: native says "ending", "connecting" and
+  "connected" one by one while `remoteTarget()` is at the last already, and a spec with a single
+  event passes over code that breaks on that.
 - `controlTablet(api, session)` (`test-utils/playOn.ts`): puts the app's own controller of other
-  Jellyfin clients on a device the `makeApi()` double lists. The spec changes `listed.session` as
+  Jellyfin clients on a device the `makeApi()` double lists, once the Cast double has it as its
+  target (`playOnDoubleTarget()`). The spec changes `listed.session` as
   the device plays on, and calls `letGoOfTablet()` in `afterEach`, which stops its timer.
 - `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
   that records its calls and lets the spec play the output's part with `emit(event)`. It

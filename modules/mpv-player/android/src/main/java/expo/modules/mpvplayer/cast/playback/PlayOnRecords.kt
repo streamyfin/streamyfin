@@ -24,7 +24,6 @@ data class PlayOnCapabilities(
     val navigate: Boolean = false,
     val text: Boolean = false,
     val message: Boolean = false,
-    val shuffle: Boolean = false,
     val repeat: Boolean = false,
 ) {
     fun toMap(): Map<String, Any> = mapOf(
@@ -37,7 +36,6 @@ data class PlayOnCapabilities(
         "navigate" to navigate,
         "text" to text,
         "message" to message,
-        "shuffle" to shuffle,
         "repeat" to repeat,
     )
 }
@@ -115,11 +113,10 @@ class PlayOnCapabilitiesRecord : Record {
     @Field var navigate: Boolean = false
     @Field var text: Boolean = false
     @Field var message: Boolean = false
-    @Field var shuffle: Boolean = false
     @Field var repeat: Boolean = false
 
     fun toCapabilities() = PlayOnCapabilities(
-        seek, skip, audioTracks, subtitleTracks, volume, mute, navigate, text, message, shuffle, repeat,
+        seek, skip, audioTracks, subtitleTracks, volume, mute, navigate, text, message, repeat,
     )
 }
 

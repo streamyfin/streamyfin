@@ -5,6 +5,7 @@ import {
   connectToCastDevice,
   endPlayOnSession,
   publishPlayOnPlayback,
+  remoteTarget,
   setPlayOnDevices,
 } from "@/modules/mpv-player/src/cast";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -20,6 +21,7 @@ export const playOn = createPlayOnController({
     answerLoad: answerPlayOnLoad,
     endSession: endPlayOnSession,
     connect: connectToCastDevice,
+    target: remoteTarget,
   },
   imageUrl: ({ api }, item) =>
     getItemImageUrl(

@@ -13,6 +13,7 @@ import {
   MINI_PLAYER_TRACK_SWIPE_DISTANCE,
   SPOKEN_PAUSE_DELAY_MS,
 } from "@/constants/MiniPlayer";
+import { playOnCapabilities } from "@/services/playOn/session";
 import { endPan, endSidePan, moveSidePan } from "@/test-utils/gestureHandler";
 import {
   bookControls,
@@ -684,6 +685,16 @@ describe("a film on the TV", () => {
     await fireEvent.press(button("audiobooks.skip_back_seconds"));
 
     expect(seek).toHaveBeenCalledWith(to, "session-1");
+  });
+
+  test("on a device that does not seek, there is no skip back", async () => {
+    loadFilm({ capabilities: { ...playOnCapabilities(null), skip: true } });
+    await bar();
+
+    expect(
+      screen.queryByRole("button", { name: "audiobooks.skip_back_seconds" }),
+    ).toBeNull();
+    expect(button("music.pause")).toBeTruthy();
   });
 
   test("a swipe down leaves the TV alone", async () => {

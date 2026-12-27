@@ -1,6 +1,5 @@
 import type { SessionInfoDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { playOn } from "@/services/playOn";
-import { playOnDoubleTarget } from "./cast";
 import type { makeApi } from "./jellyfinApi";
 
 /**
@@ -25,7 +24,10 @@ export const tabletPlays = (
   PlayState: { PositionTicks: positionSec * TICKS_PER_SECOND, ...state },
 });
 
-/** Signs the controller in and puts it on the device; `letGoOfTablet` in `afterEach` stops its timer. */
+/**
+ * Signs the controller in and puts it on the device, which the spec's Cast double has as its target already
+ * (`playOnDoubleTarget()`); `letGoOfTablet` in `afterEach` stops its timer.
+ */
 export const controlTablet = async (
   api: ReturnType<typeof makeApi>,
   session: SessionInfoDto,
@@ -41,7 +43,7 @@ export const controlTablet = async (
     serverId: "server-1",
     userName: null,
   });
-  playOn.followTarget(playOnDoubleTarget());
+  playOn.followTarget();
   await playOn.ask();
 };
 

@@ -1,12 +1,11 @@
 import type { SessionInfoDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { PLAY_ON_QUEUE_EDIT_WAIT_MS } from "@/constants/PlayOn";
 import type {
-  PlayOnAction,
   PlayOnPlaybackRecord,
   ReceiverPlayRequest,
   RemoteLoadResult,
 } from "@/modules/mpv-player/src/cast/Cast.types";
-import type { PlayOnState } from "@/services/playOn/controller";
+import type { PlayOnPress, PlayOnState } from "@/services/playOn/controller";
 import { playOnCapabilities } from "@/services/playOn/session";
 import type { OutputEvent, OutputStart, SessionEntry } from "./output";
 import { createPlayOnOutput } from "./playOnOutput";
@@ -28,14 +27,22 @@ const setUp = () => {
   let settle: (result: RemoteLoadResult) => void = () => {};
   const session: SessionInfoDto = { SupportedCommands: ["SetRepeatMode"] };
   const loads: ReceiverPlayRequest[] = [];
-  const actions: PlayOnAction[] = [];
+  const actions: PlayOnPress[] = [];
+  const repeats: string[] = [];
+  const stops: string[] = [];
   const appended: string[][] = [];
   const onNotStarted = jest.fn();
   const onRevealed = jest.fn();
   const output = createPlayOnOutput({
     controller: {
-      handle: async ({ action }) => {
+      press: async (action) => {
         actions.push(action);
+      },
+      setRepeat: async (mode) => {
+        repeats.push(mode);
+      },
+      stop: async (deviceId) => {
+        stops.push(deviceId);
       },
       load: (request) => {
         loads.push(request);
@@ -97,6 +104,8 @@ const setUp = () => {
     events,
     loads,
     actions,
+    repeats,
+    stops,
     appended,
     onNotStarted,
     onRevealed,
@@ -258,13 +267,13 @@ test("something else played there gives the queue back", async () => {
 });
 
 test("another device chosen gives the queue back as it was playing", async () => {
-  const { says, events, leaves, actions, output } = await playingB();
+  const { says, events, leaves, stops, output } = await playingB();
   says("playing", "b", 30);
   leaves("playon:other");
   expect(events.at(-1)).toMatchObject({ type: "lost", playing: true });
   // It no longer holds the device: a stop now would be the next one's.
   await output.stop();
-  expect(actions).toEqual([]);
+  expect(stops).toEqual([]);
 });
 
 test("without a device, the queue comes back at once", async () => {
@@ -323,39 +332,35 @@ describe("editing the queue", () => {
 
 describe("repeat", () => {
   test("goes as the device's own mode, without sending the queue again", async () => {
-    const { output, actions, loads } = await playingB();
+    const { output, repeats, loads } = await playingB();
     await output.setUpcoming([c, a, b], [a]);
     await output.setUpcoming([b, b], [a]);
     await output.setUpcoming([c], [a]);
-    expect(actions).toEqual([
-      { type: "command", name: "RepeatAll" },
-      { type: "command", name: "RepeatOne" },
-      { type: "command", name: "RepeatOff" },
-    ]);
+    expect(repeats).toEqual(["RepeatAll", "RepeatOne", "RepeatNone"]);
     expect(loads).toHaveLength(1);
   });
 
   test("one the device kept from before is turned off", async () => {
-    const { output, session, actions, takes } = setUp();
+    const { output, session, repeats, takes } = setUp();
     session.PlayState = { RepeatMode: "RepeatAll" };
     void output.start(start());
     await takes();
-    expect(actions).toEqual([{ type: "command", name: "RepeatOff" }]);
+    expect(repeats).toEqual(["RepeatNone"]);
   });
 
   test("is not offered on a device that has none", async () => {
-    const { output, session, events, takes, actions } = setUp();
+    const { output, session, events, takes, repeats } = setUp();
     session.SupportedCommands = [];
     void output.start(start({ upcoming: [c, a, b] }));
     await takes();
     expect(events).toContainEqual({ type: "features" });
     expect(output.features().repeat).toBe(false);
-    expect(actions).toEqual([]);
+    expect(repeats).toEqual([]);
   });
 });
 
 test("a stop stops the device", async () => {
-  const { output, actions } = await playingB();
+  const { output, stops } = await playingB();
   await output.stop();
-  expect(actions).toEqual([{ type: "stop" }]);
+  expect(stops).toEqual([TABLET]);
 });

@@ -5,6 +5,12 @@
  */
 export const PLAY_ON_STATE_INTERVAL_MS = 1_000;
 
+/**
+ * The most time one beat of the controller counts for. A phone asleep hears nothing, and its timers stand still: what it
+ * slept through says nothing of the device, so no wait below runs out on it.
+ */
+export const PLAY_ON_BEAT_MAX_MS = 2 * PLAY_ON_STATE_INTERVAL_MS;
+
 /** With no Sessions frame for this long, the state is read with requests until one comes. */
 export const PLAY_ON_SOCKET_QUIET_MS = 3_000;
 
@@ -32,8 +38,9 @@ export const PLAY_ON_UNREAD_MS = 5_000;
 export const PLAY_ON_HANG_MS = 45_000;
 
 /**
- * Between two items a device plays nothing for a moment: how long that lasts before it counts as stopped, or as ended
- * when the item was at its end.
+ * A device that gives an item up for another one plays nothing for a moment: how long that lasts before it counts as
+ * stopped, or as ended when nothing of ours comes after the item. At the end of an item that others follow, or may
+ * follow, it gets a receiver's time instead (RECEIVER_NEXT_ITEM_WAIT_MS).
  */
 export const PLAY_ON_BETWEEN_ITEMS_MS = 5_000;
 
@@ -45,6 +52,17 @@ export const PLAY_ON_END_MARGIN_SECONDS = 10;
  * the device says counts: it did not take it.
  */
 export const PLAY_ON_ECHO_WAIT_MS = 5_000;
+
+/**
+ * A sought position is shown until the device reports one this close to it, or for this long: a report from before the
+ * seek would bring the bar back, and a second skip would start from there. The native engines hold it alike
+ * (PlayOnEngine.kt and PlayOnEngine.swift).
+ */
+export const PLAY_ON_SEEK_SETTLE_SECONDS = 5;
+export const PLAY_ON_SEEK_HOLD_MS = 8_000;
+
+/** A press the server refused is said once in this time: a pad's keys come one after the other. */
+export const PLAY_ON_REFUSED_QUIET_MS = 5_000;
 
 /**
  * How long a play waits for the device to show the item. The server accepts a play the device never acts on (its login

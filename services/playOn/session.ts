@@ -4,16 +4,19 @@ import {
   type SessionInfoDto,
   type UserDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import { RECEIVER_NEXT_ITEM_WAIT_MS } from "@/constants/Cast";
 import {
   PLAY_ON_BETWEEN_ITEMS_MS,
   PLAY_ON_END_MARGIN_SECONDS,
   PLAY_ON_HANG_MS,
+  PLAY_ON_SEEK_SETTLE_SECONDS,
 } from "@/constants/PlayOn";
 import {
   PLAY_ON_ID_PREFIX,
   type PlayOnCapabilities,
   type PlayOnDevice,
   type PlayOnPlaybackRecord,
+  type ReceiverPlayRequest,
   type RemotePlaybackPhase,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import {
@@ -115,7 +118,6 @@ export const playOnCapabilities = (
     ),
     text: can(GeneralCommandType.SendString),
     message: can(GeneralCommandType.DisplayMessage),
-    shuffle: can(GeneralCommandType.SetShuffleQueue),
     repeat: can(GeneralCommandType.SetRepeatMode),
   };
 };
@@ -134,6 +136,8 @@ export interface PlayedItem {
   paused: boolean;
   isLive: boolean;
   isAudio: boolean;
+  /** The device repeats it or its queue. Kept here, as the server forgets it with the item. */
+  repeats: boolean;
 }
 
 /** What is known of the device controlled, from one answer of the server to the next. */
@@ -171,6 +175,7 @@ const playedItemOf = (session: SessionInfoDto): PlayedItem | null => {
     paused: !!state?.IsPaused,
     isLive: !!state?.LiveStreamId || item.Type === "TvChannel",
     isAudio: item.MediaType === "Audio",
+    repeats: (state?.RepeatMode ?? "RepeatNone") !== "RepeatNone",
   };
 };
 
@@ -201,18 +206,50 @@ export const followDevice = (
 const playedToItsEnd = ({ positionSec, durationSec }: PlayedItem): boolean =>
   durationSec > 0 && positionSec >= durationSec - PLAY_ON_END_MARGIN_SECONDS;
 
-/** `stopAsked`: a stop from here, after which the device has no next item to wait for. */
+/**
+ * `stopAsked`: a stop from here, after which the device has no next item to wait for. `isLast`: the item was the last of
+ * the list this phone sent; what follows one started elsewhere is not known.
+ */
 export const phaseOfDevice = (
   { played, leftAt }: FollowedDevice,
   now: number,
-  stopAsked: boolean,
+  { stopAsked, isLast }: { stopAsked: boolean; isLast: boolean },
 ): RemotePlaybackPhase => {
   if (!played) return "none";
   if (leftAt === null) return played.paused ? "paused" : "playing";
   if (stopAsked) return "stopped";
-  if (now - leftAt < PLAY_ON_BETWEEN_ITEMS_MS) return "between";
-  return playedToItsEnd(played) ? "ended" : "stopped";
+  const atEnd = playedToItsEnd(played);
+  const wait =
+    atEnd && (!isLast || played.repeats)
+      ? RECEIVER_NEXT_ITEM_WAIT_MS
+      : PLAY_ON_BETWEEN_ITEMS_MS;
+  if (now - leftAt < wait) return "between";
+  return atEnd ? "ended" : "stopped";
 };
+
+/** The device is near where a play or a seek asked it to be, `sinceMs` after it was sent. */
+export const isNearAsked = (
+  played: PlayedItem,
+  askedSec: number,
+  sinceMs = 0,
+): boolean =>
+  played.positionSec >= askedSec - PLAY_ON_SEEK_SETTLE_SECONDS &&
+  played.positionSec <= askedSec + sinceMs / 1000 + PLAY_ON_SEEK_SETTLE_SECONDS;
+
+/**
+ * A device asked to play the item it was playing already shows it all along: whether it plays with the tracks asked,
+ * those it names.
+ */
+export const hasTracksAsked = (
+  { audioIndex, subtitleIndex }: PlayedItem,
+  request: ReceiverPlayRequest,
+): boolean =>
+  (request.audioStreamIndex === undefined ||
+    audioIndex === null ||
+    audioIndex === request.audioStreamIndex) &&
+  (request.subtitleStreamIndex === undefined ||
+    subtitleIndex === null ||
+    subtitleIndex === request.subtitleStreamIndex);
 
 /** It says it plays and no longer checks in: the server moves its position on all the same. */
 export const deviceHangs = (

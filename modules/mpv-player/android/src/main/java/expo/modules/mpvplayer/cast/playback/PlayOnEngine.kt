@@ -195,12 +195,7 @@ class PlayOnEngine(
 
     /** [name] is one of PlayOnCommand's. */
     fun command(name: String) {
-        val takes = when {
-            name == "ToggleShuffle" -> capabilities.shuffle
-            name.startsWith("Repeat") -> capabilities.repeat
-            else -> capabilities.navigate
-        }
-        if (takes) press(PlayOnAction.Command(name))
+        if (capabilities.navigate) press(PlayOnAction.Command(name))
     }
 
     fun sendText(text: String) {

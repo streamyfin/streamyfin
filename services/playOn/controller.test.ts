@@ -10,6 +10,7 @@ import {
   PLAY_ON_LIST_INTERVAL_MS,
   PLAY_ON_LOAD_TIMEOUT_MS,
   PLAY_ON_MAX_QUEUE_ITEMS,
+  PLAY_ON_SEEK_HOLD_MS,
   PLAY_ON_SOCKET_QUIET_MS,
   PLAY_ON_UNREAD_MS,
 } from "@/constants/PlayOn";
@@ -18,6 +19,7 @@ import type {
   PlayOnDevice,
   PlayOnPlaybackRecord,
   RemoteLoadResult,
+  RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
 import { NO_REMOTE_TARGET } from "@/modules/mpv-player/src/cast/Cast.types";
 import { playOnDoubleTarget } from "@/test-utils/cast";
@@ -56,6 +58,7 @@ let devices: PlayOnDevice[];
 let records: PlayOnPlaybackRecord[];
 let answers: { requestId: string; result: RemoteLoadResult }[];
 let ends: { deviceId: string; error: string | null }[];
+let native: RemoteTargetState;
 let controller: PlayOnController;
 
 const answer =
@@ -111,8 +114,13 @@ const socket = () => {
   };
 };
 
+/** Native has this target now, and says so. */
+const follow = (state: RemoteTargetState) => {
+  native = state;
+  controller.followTarget();
+};
 const connect = async () => {
-  controller.followTarget(playOnDoubleTarget(TABLET));
+  follow(playOnDoubleTarget(TABLET));
   await settle();
 };
 
@@ -125,6 +133,7 @@ beforeEach(() => {
   records = [];
   answers = [];
   ends = [];
+  native = NO_REMOTE_TARGET;
   controller = createPlayOnController({
     createServer: () => server,
     native: {
@@ -141,6 +150,7 @@ beforeEach(() => {
         ends.push({ deviceId, error });
       },
       connect: async () => true,
+      target: () => native,
     },
     imageUrl: (_account, item) => `image of ${item.Id}`,
     language: () => "en",
@@ -196,7 +206,7 @@ describe("looking for devices", () => {
   // The native side outlives a reload of the app's JS, and names its target before the account is there.
   test("the first account takes up the device native holds", async () => {
     controller.configure(null);
-    controller.followTarget(playOnDoubleTarget(TABLET));
+    follow(playOnDoubleTarget(TABLET));
     ends = [];
     listed = [playing("film", 30)];
     controller.configure(account);
@@ -237,7 +247,7 @@ describe("following the device", () => {
       deviceId: null,
       action: { type: "discover", active: true },
     });
-    controller.followTarget(playOnDoubleTarget(TABLET));
+    follow(playOnDoubleTarget(TABLET));
     expect(shown()).toMatchObject({
       phase: "none",
       itemId: null,
@@ -300,7 +310,7 @@ describe("following the device", () => {
     const second = socket();
     controller.setSocket(second);
     expect(second.sent).toEqual(["SessionsStart"]);
-    controller.followTarget(NO_REMOTE_TARGET);
+    follow(NO_REMOTE_TARGET);
     expect(second.sent).toEqual(["SessionsStart", "SessionsStop"]);
     expect(second.listening()).toBe(0);
   });
@@ -375,14 +385,6 @@ describe("presses", () => {
     [{ type: "mute", muted: true }, ["command", "session-1", "Mute"]],
     [{ type: "mute", muted: false }, ["command", "session-1", "Unmute"]],
     [{ type: "command", name: "MoveUp" }, ["command", "session-1", "MoveUp"]],
-    [
-      { type: "command", name: "RepeatAll" },
-      ["command", "session-1", "SetRepeatMode", { RepeatMode: "RepeatAll" }],
-    ],
-    [
-      { type: "command", name: "ToggleShuffle" },
-      ["command", "session-1", "SetShuffleQueue", { ShuffleMode: "Shuffle" }],
-    ],
     [
       { type: "text", text: "alien" },
       ["command", "session-1", "SendString", { String: "alien" }],
@@ -478,12 +480,79 @@ describe("presses", () => {
     ]);
   });
 
-  test("a press the server refuses is the caller's to say", async () => {
+  test("a press the server refuses is said of its device, and the next one goes", async () => {
+    const refused = jest.fn();
+    controller.onRefused(refused);
     refuse = new Error("403");
-    await expect(act({ type: "next" })).rejects.toThrow("403");
+    await act({ type: "next" });
+    expect(refused.mock.calls).toEqual([[TABLET]]);
     refuse = null;
     await act({ type: "next" });
     expect(asked()).toHaveLength(1);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  test("sets what the device repeats", async () => {
+    await controller.setRepeat("RepeatAll");
+    expect(asked()).toEqual([
+      ["command", "session-1", "SetRepeatMode", { RepeatMode: "RepeatAll" }],
+    ]);
+  });
+
+  // A report from before the seek would bring the bar back, and a second skip would start from there.
+  test("a sought position stands until the device is near it", async () => {
+    await act({ type: "seek", positionSec: 100 });
+    expect(shown().positionSec).toBe(100);
+    listed = [playing("film", 31)];
+    await pass(1_000);
+    expect(shown().positionSec).toBe(100);
+    listed = [playing("film", 96)];
+    await pass(1_000);
+    expect(shown().positionSec).toBe(96);
+    listed = [playing("film", 97)];
+    await pass(1_000);
+    expect(shown().positionSec).toBe(97);
+  });
+
+  test("one the device does not take is let go of", async () => {
+    await act({ type: "seek", positionSec: 100 });
+    await pass(PLAY_ON_SEEK_HOLD_MS);
+    expect(shown().positionSec).toBe(30);
+  });
+
+  test("one is of its item only", async () => {
+    await act({ type: "seek", positionSec: 100 });
+    listed = [playing("next", 2)];
+    await pass(1_000);
+    expect(shown()).toMatchObject({ itemId: "next", positionSec: 2 });
+  });
+
+  // The command of the first waits behind another when the second is chosen.
+  test("a volume waiting for one device is not another's", async () => {
+    const command = jest.spyOn(server, "command");
+    let answer = () => {};
+    command.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    void act({ type: "command", name: "MoveUp" });
+    await settle();
+    void act({ type: "volume", level: 0.2 });
+    listed = [idle, { ...idle, Id: "session-2", DeviceId: "laptop" }];
+    follow(playOnDoubleTarget("playon:laptop"));
+    void controller.handle({
+      deviceId: "playon:laptop",
+      action: { type: "volume", level: 0.9 },
+    });
+    answer();
+    await settle();
+    command.mockRestore();
+    expect(asked()).toEqual([
+      ["command", "session-1", "SetVolume", { Volume: "20" }],
+      ["command", "session-2", "SetVolume", { Volume: "90" }],
+    ]);
   });
 });
 
@@ -632,6 +701,174 @@ describe("a load", () => {
   });
 });
 
+describe("a play of what the device already plays", () => {
+  const again = (more = {}) =>
+    controller.load({ items: [{ id: "film", isFolder: false }], ...more });
+  const outcome = async (loading: Promise<RemoteLoadResult>) =>
+    (await Promise.race([loading, Promise.resolve({ outcome: "pending" })]))
+      .outcome;
+
+  test("is loaded once it plays from where it was asked", async () => {
+    listed = [playing("film", 500)];
+    await connect();
+    const loading = again({ startPositionTicks: 0 });
+    await pass(2_000);
+    expect(await outcome(loading)).toBe("pending");
+    listed = [playing("film", 1)];
+    await pass(1_000);
+    expect(await outcome(loading)).toBe("loaded");
+  });
+
+  test("is loaded once it plays with the tracks asked", async () => {
+    listed = [playing("film", 50, { SubtitleStreamIndex: 2 })];
+    await connect();
+    const loading = controller.reload({ subtitleIndex: 4 });
+    await pass(2_000);
+    expect(await outcome(loading)).toBe("pending");
+    listed = [playing("film", 51, { SubtitleStreamIndex: 4 })];
+    await pass(1_000);
+    expect(await outcome(loading)).toBe("loaded");
+  });
+
+  test("is loaded once it gave the item up and shows it again", async () => {
+    listed = [playing("film", 500)];
+    await connect();
+    const loading = again({ startPositionTicks: 0 });
+    listed = [idle];
+    await pass(1_000);
+    // It starts where it likes.
+    listed = [playing("film", 300)];
+    await pass(1_000);
+    expect(await outcome(loading)).toBe("loaded");
+  });
+
+  // Its page has another subtitle than the one asked, or none: it plays all the same.
+  test("did start where it plays without the tracks asked", async () => {
+    listed = [playing("film", 50, { SubtitleStreamIndex: 2 })];
+    await connect();
+    const loading = controller.reload({ subtitleIndex: 4 });
+    for (let second = 1; second <= 29; second++) {
+      listed = [playing("film", 50 + second, { SubtitleStreamIndex: -1 })];
+      await pass(1_000);
+    }
+    expect(await outcome(loading)).toBe("loaded");
+  });
+
+  test("did not start on a device that plays on as before", async () => {
+    listed = [playing("film", 500)];
+    await connect();
+    const loading = again({ startPositionTicks: 0 });
+    await pass(29_000);
+    expect(await outcome(loading)).toBe("timedOut");
+  });
+});
+
+// A server can put an intro or a trailer first: nothing of ours plays yet, and the device took the play.
+test("a play that starts with something else is loaded, its list shown once it comes", async () => {
+  await connect();
+  const loading = controller.load({
+    items: [{ id: "film", name: "Film", isFolder: false }],
+  });
+  await settle();
+  listed = [playing("intro", 1)];
+  await pass(1_000);
+  expect(await loading).toEqual({ outcome: "loaded" });
+  expect(shown()).toMatchObject({
+    phase: "playing",
+    itemId: "intro",
+    queueItemIds: [],
+  });
+  listed = [playing("film", 1)];
+  await pass(1_000);
+  expect(shown()).toMatchObject({
+    itemId: "film",
+    queueItemIds: ["film"],
+    playingIndex: 0,
+  });
+});
+
+// An administrator's frames hold every session, an ordinary user's their own only.
+test("frames without the device say nothing of it: it is read on", async () => {
+  const open = socket();
+  controller.setSocket(open);
+  listed = [playing("film", 30)];
+  await connect();
+  for (let second = 1; second <= 20; second++) {
+    open.frame({ ...idle, Id: "mine", DeviceId: "here" });
+    listed = [playing("film", 30 + second)];
+    await pass(1_000);
+    expect(shown()).toMatchObject({
+      reconnecting: false,
+      positionSec: 30 + second,
+    });
+  }
+  expect(ends).toEqual([]);
+});
+
+// A phone that slept heard nothing: its clock says nothing of the device until the server answered again.
+describe("the phone asleep for a minute", () => {
+  const sleep = () => jest.setSystemTime(Date.now() + 60_000);
+
+  test("does not take a play that started meanwhile for one that did not", async () => {
+    await connect();
+    const loading = controller.load({
+      items: [{ id: "film", isFolder: false }],
+    });
+    await settle();
+    sleep();
+    listed = [playing("film", 55)];
+    await pass(1_000);
+    expect(await loading).toEqual({ outcome: "loaded" });
+  });
+
+  test("does not take a device that played on for one that hangs", async () => {
+    listed = [{ ...playing("film", 30), LastPlaybackCheckIn: "1" }];
+    await connect();
+    const from = records.length;
+    sleep();
+    listed = [{ ...playing("film", 90), LastPlaybackCheckIn: "2" }];
+    await pass(1_000);
+    expect(records.slice(from).map(({ reconnecting }) => reconnecting)).toEqual(
+      records.slice(from).map(() => false),
+    );
+    expect(shown().positionSec).toBe(90);
+  });
+
+  test("does not take one that was missing for a moment for one that is gone", async () => {
+    listed = [playing("film", 30)];
+    await connect();
+    listed = [];
+    await pass(1_000);
+    sleep();
+    listed = [playing("film", 90)];
+    await pass(1_000);
+    expect(ends).toEqual([]);
+    expect(shown()).toMatchObject({ reconnecting: false, positionSec: 90 });
+  });
+
+  // Right before a wait ran out, the first beat after it must not end what the read is about to say.
+  test("does not judge a play about to run out before it asked", async () => {
+    await connect();
+    const loading = controller.load({
+      items: [{ id: "film", isFolder: false }],
+    });
+    await pass(27_000);
+    sleep();
+    listed = [playing("film", 55)];
+    await pass(1_000);
+    expect(await loading).toEqual({ outcome: "loaded" });
+  });
+
+  test("asks at once when it wakes", async () => {
+    await connect();
+    await pass(1_000);
+    const before = reads();
+    sleep();
+    await pass(1_000);
+    expect(reads()).toBe(before + 1);
+  });
+});
+
 describe("asked where the device is", () => {
   test("says what it plays now, nothing, or that the server did not answer", async () => {
     listed = [playing("film", 30)];
@@ -652,12 +889,29 @@ test("a stop reaches a device that is no longer the target, under the session it
   listed = [playing("film", 30)];
   await connect();
   open.frame({ ...playing("film", 31), Id: "session-2" });
-  controller.followTarget(NO_REMOTE_TARGET);
+  follow(NO_REMOTE_TARGET);
   await controller.stop(TABLET);
   expect(asked()).toEqual([["playstate", "session-2", "Stop"]]);
 });
 
 describe("choosing a device by its Jellyfin id", () => {
+  test("says it is only controlled, until it is let go of or another is chosen", async () => {
+    expect(await controller.connect("tablet")).toBe(true);
+    follow(playOnDoubleTarget(TABLET));
+    expect(controller.isOnlyControlled(TABLET)).toBe(true);
+    follow(NO_REMOTE_TARGET);
+    follow(playOnDoubleTarget(TABLET));
+    expect(controller.isOnlyControlled(TABLET)).toBe(false);
+  });
+
+  test("a connection that failed leaves nothing to a later choice of the device", async () => {
+    expect(await controller.connect("tablet")).toBe(true);
+    // Native tried, and is back at none.
+    follow(NO_REMOTE_TARGET);
+    follow(playOnDoubleTarget(TABLET));
+    expect(controller.isOnlyControlled(TABLET)).toBe(false);
+  });
+
   test("lists it natively first, and refuses one the server does not list", async () => {
     expect(await controller.connect("tablet")).toBe(true);
     expect(devices.map(({ id }) => id)).toEqual([TABLET]);

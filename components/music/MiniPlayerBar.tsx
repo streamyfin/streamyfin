@@ -410,7 +410,7 @@ function Buttons({ view }: { view: MiniPlayerView }) {
       >
         <Ionicons name={isPlaying ? "pause" : "play"} size={26} color='white' />
       </BarButton>
-      {view.secondButton === "skipBack" ? (
+      {view.secondButton === "skipBack" && (
         <BarButton
           label={t("audiobooks.skip_back_seconds", {
             seconds: skipBackSeconds,
@@ -427,7 +427,8 @@ function Buttons({ view }: { view: MiniPlayerView }) {
             color='white'
           />
         </BarButton>
-      ) : (
+      )}
+      {view.secondButton === "next" && (
         <BarButton label={t("music.next_track")} onPress={view.pressSecond}>
           <Ionicons name='play-forward' size={22} color='white' />
         </BarButton>

@@ -341,7 +341,6 @@ export interface PlayOnCapabilities {
   navigate: boolean;
   text: boolean;
   message: boolean;
-  shuffle: boolean;
   repeat: boolean;
 }
 
@@ -374,7 +373,7 @@ export interface PlayOnPlaybackRecord {
   capabilities: PlayOnCapabilities;
 }
 
-/** The remote's navigation pad and its shuffle and repeat, by the server's own command names but for the repeats. */
+/** The keys of the remote's navigation pad, by the server's own command names. */
 export type PlayOnCommand =
   | "MoveUp"
   | "MoveDown"
@@ -383,11 +382,7 @@ export type PlayOnCommand =
   | "Select"
   | "Back"
   | "GoHome"
-  | "ToggleContextMenu"
-  | "ToggleShuffle"
-  | "RepeatOff"
-  | "RepeatOne"
-  | "RepeatAll";
+  | "ToggleContextMenu";
 
 /** What native asks of JS: one action per press, never the server record nor a token. */
 export type PlayOnAction =

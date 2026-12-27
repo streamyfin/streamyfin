@@ -1,7 +1,10 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
-import { RECEIVER_ITEM_LOOKUP_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
+} from "@/constants/Cast";
 import type {
   CastMediaStatus,
   OutputPickerAction,
@@ -439,6 +442,22 @@ describe("continue here from a Play On device", () => {
 
     expect(mockCast.disconnectCalls).toEqual([]);
     expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  // A request may take 10 s, and it is asked twice: a tap must not hang on them.
+  test("a server that takes long is waited for as a receiver is", async () => {
+    jest.useFakeTimers();
+    api.mock.reset();
+    api.mock.onGet(/\/Sessions/).reply(() => new Promise(() => {}));
+    await continueHereFromTheSheet();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(RECEIVER_STATUS_TIMEOUT_MS);
+    });
+    jest.useRealTimers();
     expect(Alert.alert).toHaveBeenCalledWith(
       "cast.output.continue_here",
       "cast.output.continue_here_failed",

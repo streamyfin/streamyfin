@@ -17,7 +17,9 @@ import {
   emitCastSessionEvent,
   emitRemoteTarget,
   playOnDoubleTarget,
+  sayTargetChanges,
   setCastSession,
+  targetChanges,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
@@ -204,6 +206,82 @@ test("a film playing on the TV left goes on on a Play On device chosen after it"
   const [, play, remote] = mockSend.mock.calls[0];
   expect(play).toMatchObject({ item: { Id: "film-1" } });
   expect(remote).toMatchObject({ kind: "playon", id: "playon:tablet" });
+});
+
+// Chosen over a receiver that plays, a Play On device waits for it to stop: its media goes first, then the server is
+// waited for (6 s at most), and only then does the Cast session say that it ends (CombinedTargetPort).
+describe("a Play On device chosen while a receiver plays", () => {
+  const RECEIVER = castDoubleTarget("connected");
+  const stopReceiver = async () => {
+    now += 5_000;
+    await act(async () =>
+      emitRemoteTarget(mockCast, { ...RECEIVER, state: "ending" }),
+    );
+    await act(async () =>
+      emitCastEvent(mockCast, "onMediaStatusChanged", {
+        status: { ...status("idle"), idleReason: "cancelled" },
+      }),
+    );
+    now += 4_000;
+  };
+  const endSession = () =>
+    act(async () => {
+      emitCastSessionEvent(mockCast, "ending");
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+  test("gets the film from where the receiver stopped it", async () => {
+    await start();
+    await stopReceiver();
+    // The state is at the end already as the first of these is heard.
+    mockCast.remoteTarget = playOnDoubleTarget();
+    await endSession();
+    await act(async () =>
+      sayTargetChanges(
+        () => mockCast,
+        targetChanges(playOnDoubleTarget()),
+        async () => {},
+      ),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const [, play, remote] = mockSend.mock.calls[0];
+    expect(play).toMatchObject({
+      item: { Id: "film-1" },
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
+    });
+    expect(remote).toMatchObject({ id: "playon:tablet" });
+  });
+
+  test("gets nothing over a Play pressed while the receiver stops", async () => {
+    await start();
+    await stopReceiver();
+    choosePlay();
+    mockCast.remoteTarget = playOnDoubleTarget();
+    await endSession();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  test("a receiver only stopped takes nothing to a device chosen later", async () => {
+    await start();
+    await stopReceiver();
+    mockCast.remoteTarget = NO_REMOTE_TARGET;
+    await endSession();
+    await act(async () => emitRemoteTarget(mockCast, NO_REMOTE_TARGET));
+    await act(async () => emitRemoteTarget(mockCast, playOnDoubleTarget()));
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  test("a receiver that kept its session, its media stopped, has no film to take along later", async () => {
+    await start();
+    await stopReceiver();
+    await act(async () =>
+      emitRemoteTarget(mockCast, { ...RECEIVER, error: "It did not end" }),
+    );
+    mockCast.remoteTarget = playOnDoubleTarget();
+    await endSession();
+    expect(mockSend).not.toHaveBeenCalled();
+  });
 });
 
 // The remote player says a load the next TV refuses, unless the iPad's panel was closed by hand: no screen opens then.

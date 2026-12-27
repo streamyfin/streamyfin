@@ -245,6 +245,33 @@ export const emitRemoteTarget = (
   emitCastEvent(state, "onRemoteTargetChanged", target);
 };
 
+/** The changes native says as a target is reached from none, or in place of `from`, which ends first. */
+export const targetChanges = (
+  to: RemoteTargetState,
+  from?: RemoteTargetState,
+): RemoteTargetState[] => [
+  ...(from ? [{ ...from, state: "ending" as const }] : []),
+  { ...to, state: "connecting" },
+  to,
+];
+
+/**
+ * Says changes of the target as native does. It changes its state on its own thread and each event comes to JS in a
+ * task of its own, so `remoteTarget()` is at the last change already while the first is being heard. `settle` runs the
+ * work that waits between two tasks.
+ */
+export const sayTargetChanges = async (
+  state: () => CastDoubleState,
+  changes: RemoteTargetState[],
+  settle: () => Promise<unknown>,
+): Promise<void> => {
+  state().remoteTarget = changes[changes.length - 1];
+  for (const change of changes) {
+    emitCastEvent(state(), "onRemoteTargetChanged", change);
+    await settle();
+  }
+};
+
 /**
  * A fresh double for the next test that keeps the listeners already registered. The native module lives as long as
  * the JS modules, and some subscribe once for their whole life (the receiver channel's session watch): with a fresh

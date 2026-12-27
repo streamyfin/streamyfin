@@ -103,12 +103,21 @@ const castReader = (session: RemoteSession): TvReader => {
   };
 };
 
+// The server is asked for as long as a receiver is.
 const askPlayOn = async (): Promise<TvAnswer> => {
-  const played = await playOn.ask();
+  const played = await within(playOn.ask(), RECEIVER_STATUS_TIMEOUT_MS).catch(
+    () => "unanswered" as const,
+  );
   if (played === "unanswered" || !played) return played;
   return { request: playRequestOfDevice(played) };
 };
-const playOnReader: TvReader = { ask: askPlayOn, again: askPlayOn };
+const playOnReader: TvReader = {
+  ask: askPlayOn,
+  again: async () => {
+    const answer = await askPlayOn();
+    return answer === "unanswered" ? "failed" : answer;
+  },
+};
 
 /**
  * Stops the receiver, then plays its video here from `from`, unless the tap went stale while the stop took its

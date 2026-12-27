@@ -1,17 +1,21 @@
 import { useAtomValue, useStore } from "jotai";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert } from "react-native";
 import { SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
+import { PLAY_ON_REFUSED_QUIET_MS } from "@/constants/PlayOn";
 import {
   onPlayOnAction,
   onRemotePlaybackChanged,
   onRemoteTargetChanged,
   type RemoteTarget,
-  type RemoteTargetState,
   remotePlayback,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
-import { nativePlayerShowNotice } from "@/modules/mpv-player/src/NativePlayerPresentation";
+import {
+  isNativePlayerPresented,
+  nativePlayerShowNotice,
+} from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { playOn } from "@/services/playOn";
@@ -19,7 +23,6 @@ import type { PlayOnState } from "@/services/playOn/controller";
 import { playRequestOfDevice } from "@/services/playOn/session";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { currentPlayChoice, isLatestPlayChoice } from "@/utils/cast/playTarget";
-import { describeErrorForLog } from "@/utils/describeErrorForLog";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
@@ -38,7 +41,7 @@ const playsOurs = ({ record }: PlayOnState) =>
 
 /**
  * Gives the controller of other Jellyfin clients (services/playOn) the account, the app's socket and native's presses,
- * and has it follow native's target. A press the server did not take is said on the remote.
+ * and has it follow native's target. A press the server did not take is said: on the remote, or in an alert without one.
  * A switch from one of these devices to another TV leaves it playing: a video this phone sent there goes on on the next
  * TV from where it is, as a Cast "Change" carries it, and the device left stops once the next one plays it. Music goes
  * with the audio session, and stops there the same way.
@@ -71,25 +74,30 @@ export function PlayOnController() {
   }, [isConnected, send, subscribe]);
 
   useEffect(() => {
-    const actions = onPlayOnAction((payload) => {
-      playOn.handle(payload).catch((error) => {
-        writeErrorLog(
-          `Play On: ${payload.action.type} was not sent`,
-          describeErrorForLog(error),
-        );
-        const name = remoteTarget().target?.name;
-        if (name)
-          void nativePlayerShowNotice(
-            latest.current.t("player.play_on_not_reached", { name }),
-          );
-      });
-    });
-    const targets = onRemoteTargetChanged(playOn.followTarget);
+    const actions = onPlayOnAction((payload) => void playOn.handle(payload));
+    const targets = onRemoteTargetChanged(() => playOn.followTarget());
     // A session that outlived a reload of the app's JS.
-    playOn.followTarget(remoteTarget());
+    playOn.followTarget();
+    let toldAt = Number.NEGATIVE_INFINITY;
+    const stopHearing = playOn.onRefused((deviceId) => {
+      const { target } = remoteTarget();
+      if (target?.id !== deviceId) return;
+      const text = latest.current.t("player.play_on_not_reached", {
+        name: target.name,
+      });
+      if (isNativePlayerPresented()) {
+        void nativePlayerShowNotice(text);
+        return;
+      }
+      // The sheet, the pad over it or the mini player: a toast would be drawn under the first two.
+      if (Date.now() - toldAt < PLAY_ON_REFUSED_QUIET_MS) return;
+      toldAt = Date.now();
+      Alert.alert(text);
+    });
     return () => {
       actions.remove();
       targets.remove();
+      stopHearing();
     };
   }, []);
 
@@ -118,12 +126,7 @@ export function PlayOnController() {
         )
           return;
         stopWaiting();
-        playOn.stop(record.deviceId).catch((error) => {
-          writeErrorLog(
-            "Play On: the device left was not stopped",
-            describeErrorForLog(error),
-          );
-        });
+        void playOn.stop(record.deviceId);
       };
       const playback = onRemotePlaybackChanged(check);
       const timer = setTimeout(() => stopWaiting(), SWITCH_LOAD_WINDOW_MS);
@@ -148,7 +151,7 @@ export function PlayOnController() {
       if (!item) return;
       // The device left played on meanwhile.
       const positionSec = played.positionSec + (Date.now() - from.at) / 1000;
-      await playOnRemote(
+      const result = await playOnRemote(
         {
           api,
           userId,
@@ -168,9 +171,16 @@ export function PlayOnController() {
           !isLatestPlayChoice(from.choice) ||
           store.get(userAtom)?.Id !== userId,
       );
+      // The remote says a load that did not start; the video plays on where it was.
+      if (result.status !== "failed") return;
+      writeErrorLog("The video a switch carries was not sent", result);
+      if (result.noScreen)
+        Alert.alert(latest.current.t("player.client_error"), result.message);
     };
 
-    const followTarget = ({ state, target }: RemoteTargetState) => {
+    // What native says now, as the controller follows it: the event being heard can be of a change before.
+    const followTarget = () => {
+      const { state, target } = remoteTarget();
       // Let go of for no other TV: it plays on, and nothing is carried.
       if (state === "none") {
         held = null;

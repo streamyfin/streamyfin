@@ -65,8 +65,10 @@ beforeEach(async () => {
   api = makeApi();
   api.mock.onGet(/\/Items\/film/).reply(200, film);
   api.mock.onGet(/\/MediaSegments\//).reply(200, { Items: [] });
+  mockCast.remoteTarget = playOnDoubleTarget();
   await controlTablet(api, tabletPlays(film as never, 30));
-  playOn.followTarget(NO_REMOTE_TARGET);
+  mockCast.remoteTarget = NO_REMOTE_TARGET;
+  playOn.followTarget();
   // Native takes the device, then says what the controller publishes of it.
   jest.mocked(CastNative!.connectToDevice).mockImplementation(async (id) => {
     mockCast.connectRequests.push(id);
@@ -93,6 +95,8 @@ test("connects to the device and opens the remote on what it plays", async () =>
     { metadata: { itemId: "film" } },
   ]);
   expect(mockCast.loadCalls).toEqual([]);
+  // What plays on this phone stays here (services/audio/playOnSwitch.test.ts).
+  expect(playOn.isOnlyControlled("playon:tablet")).toBe(true);
 });
 
 // Chosen over it, the device would get the receiver's film in place of its own.

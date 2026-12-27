@@ -59,9 +59,9 @@ export type OutputEvent =
       fromPositionSeconds: number;
       toKey: string;
       /**
-       * The device went there past or back over other entries: chosen on it, or
-       * several tracks on while the phone slept. The session follows it,
-       * instead of answering with its own next.
+       * The device went there past or back over other entries, or after the
+       * queue's end: chosen on it, or several tracks on while the phone slept.
+       * The session follows it, instead of answering with its own next.
        */
       jumped?: true;
     }

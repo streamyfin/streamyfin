@@ -3,6 +3,7 @@ import {
   type RemoteTargetState,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
+import { playOn } from "@/services/playOn";
 import { logAndCaptureError } from "@/utils/log";
 import { type AudioSession, audioOutputs } from "./AudioSession";
 import type { AudioOutput, OutputEvent } from "./output";
@@ -28,6 +29,7 @@ const heldTargetOf = ({
 export const watchAudioOutput = (
   session: AudioSession,
   outputs: AudioOutputs = audioOutputs,
+  isOnlyControlled: (targetId: string) => boolean = playOn.isOnlyControlled,
 ): (() => void) => {
   let watching = true;
   /** The entry a TV lost to a Change played: the queue goes on, playing, on the next one. */
@@ -36,6 +38,8 @@ export const watchAudioOutput = (
   let heldId: string | null = null;
   /** The first part's item of a book the TV handed back: started again, it stays on the phone while that TV is connected. */
   let heldBack: string | null = null;
+  /** The entries of the queue the phone held as a device was connected only to be controlled: it stays here. */
+  let staying: Set<string> | null = null;
   // One move at a time: each reads the state the one before left.
   let chain: Promise<void> = Promise.resolve();
   const run = (step: () => Promise<void>) => {
@@ -51,8 +55,9 @@ export const watchAudioOutput = (
     const held = heldTargetOf(target);
     if (held === null) {
       heldBack = null;
-      // A Change that never connected: the next TV waits for a play.
-      if (target.state !== "connecting") {
+      staying = null;
+      // A Change that never connected: the next TV waits for a play. A receiver ends for a while first.
+      if (target.state === "none") {
         carry = null;
         heldId = null;
       }
@@ -70,6 +75,15 @@ export const watchAudioOutput = (
     }
     if (snapshot.kind === "book" && snapshot.entries[0]?.item.Id === heldBack) {
       return;
+    }
+    if (isOnlyControlled(held.id)) {
+      const keys = snapshot.entries.map(({ key }) => key);
+      // Edited since, it is the same queue as long as it keeps an entry. Another one is chosen to play there.
+      const before = staying;
+      if (!before || keys.some((key) => before.has(key))) {
+        staying = new Set(keys);
+        return;
+      }
     }
     // Not a queue the phone played since, paused there or not, nor another account's.
     const play =
@@ -113,7 +127,7 @@ export const watchAudioOutput = (
     // A Change: the next TV takes the queue as it was.
     const { entries, index } = session.getSnapshot();
     carry =
-      event.playing && (target.state === "connecting" || target.reconnecting)
+      event.playing && target.state !== "none"
         ? (entries[index]?.key ?? null)
         : null;
   };
