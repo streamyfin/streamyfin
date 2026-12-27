@@ -1,10 +1,6 @@
 #if os(iOS)
 import SwiftUI
 
-/// The app's light purple (Colors.primaryLightRGB), for text and thin icons: the darker accent reads poorly on
-/// this dark sheet.
-private let playingTint = Color(red: 192 / 255, green: 132 / 255, blue: 252 / 255)
-
 /// Native controls render server-owned queue/modes. Taps are requests to the
 /// shared Jellyfin coordinator; this sheet never changes the decoder locally.
 /// The TV player shows the same in its own panel (TVSyncPlayPanel).
@@ -150,14 +146,14 @@ struct SyncPlayQueueView: View {
 				Text(item.title)
 					.lineLimit(1)
 					.fontWeight(current ? .semibold : .regular)
-					.foregroundStyle(current ? playingTint : Color.primary)
+					.foregroundStyle(current ? accentTextTint : Color.primary)
 				if let subtitle = item.subtitle, !subtitle.isEmpty {
 					Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
 				}
 			}
 			Spacer(minLength: 0)
 			if current {
-				Image(systemName: "film").foregroundStyle(playingTint)
+				Image(systemName: "film").foregroundStyle(accentTextTint)
 					.accessibilityLabel(text("now_playing", "Now playing"))
 			}
 		}
