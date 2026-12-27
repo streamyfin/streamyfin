@@ -30,6 +30,7 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
+import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
@@ -877,9 +878,7 @@ export const Home = () => {
           {t("home.error_message")}
         </Text>
         <View style={{ marginTop: 24 }}>
-          <Button color='black' onPress={() => refetchViews()} className='px-4'>
-            {t("home.retry")}
-          </Button>
+          <TVGridRetry onRetry={() => refetchViews()} />
         </View>
       </View>
     );
