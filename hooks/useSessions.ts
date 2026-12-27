@@ -70,13 +70,15 @@ export const useControllableSessions = () => {
       });
       // Same proxy caveat as useSessions above.
       const sessions = Array.isArray(response.data) ? response.data : [];
-      // By name: the server puts the last active one first, and a row must not
-      // move under a finger when the list refreshes.
+      // By name, then id: the server puts the last active one first, and a row
+      // must not move under a finger when the list refreshes.
       const collator = textCollator(i18n.language);
       return sessions
         .filter((session) => session.DeviceId !== api.deviceInfo.id)
-        .sort((a, b) =>
-          collator.compare(a.DeviceName ?? "", b.DeviceName ?? ""),
+        .sort(
+          (a, b) =>
+            collator.compare(a.DeviceName ?? "", b.DeviceName ?? "") ||
+            (a.Id ?? "").localeCompare(b.Id ?? ""),
         );
     },
     enabled: !!api && !!user?.Id,

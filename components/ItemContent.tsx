@@ -114,14 +114,17 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   >(undefined);
 
   // On Jellyfin 12 each version keeps its own resume point and played state.
+  const { versionItem: selectedVersionItem, isPending: isSelectedPending } =
+    useVersionItemState(
+      item,
+      itemWithSources?.MediaSources,
+      selectedOptions?.mediaSource?.Id,
+    );
   // A downloaded item keeps the page as it was: Play can open the download,
   // whose position is the item's, not the selected version's.
   const isDownloaded = !!item?.Id && !!getDownloadedItemById(item.Id);
-  const { versionItem, isPending: isVersionPending } = useVersionItemState(
-    item,
-    itemWithSources?.MediaSources,
-    isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
-  );
+  const versionItem = isDownloaded ? item : selectedVersionItem;
+  const isVersionPending = !isDownloaded && isSelectedPending;
   const { handoffItem: playButtonItem, loadCompleteItem } =
     useCompleteItemHandoff(item, itemWithSources, versionItem, isOffline);
 
@@ -193,14 +196,18 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   {canPlayInRemoteSession(item) &&
                     !settings.hideRemoteSessionButton && (
                       <PlayInRemoteSessionButton
-                        // What Play gets: its resume point is the selected
-                        // version's, so the press waits until that is in.
-                        item={playButtonItem ?? item}
+                        // Another device plays the selected version from the
+                        // server, downloaded here or not: the resume point is
+                        // that version's, and the press waits until it is in.
+                        item={{
+                          ...item,
+                          UserData: selectedVersionItem?.UserData,
+                        }}
                         mediaSourceId={
                           selectedOptions?.mediaSource?.Id ?? undefined
                         }
                         size='large'
-                        pointerEvents={isVersionPending ? "none" : "auto"}
+                        pointerEvents={isSelectedPending ? "none" : "auto"}
                       />
                     )}
 
@@ -226,7 +233,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     item,
     versionItem,
     isVersionPending,
-    playButtonItem,
+    selectedVersionItem,
+    isSelectedPending,
     selectedOptions?.mediaSource?.Id,
     navigation,
     itemWithSources,

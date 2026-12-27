@@ -210,3 +210,38 @@ test("ignores a second press while the first is on its way", async () => {
   await act(() => jest.advanceTimersByTimeAsync(1_000));
   expect(screen.queryByText("Living room")).toBeNull();
 });
+
+// The first request answers late with `status`, every later one not at all.
+const answerFirstLate = (status: number) => {
+  api.mock.resetHandlers();
+  api.mock
+    .onGet(/\/Sessions/)
+    .reply(200, [
+      { Id: "session-tv", DeviceId: "tv", DeviceName: "Living room" },
+    ]);
+  api.mock
+    .onPost(/\/Playing/)
+    .replyOnce(
+      () =>
+        new Promise((resolve) => setTimeout(() => resolve([status]), 1_000)),
+    )
+    .onPost(/\/Playing/)
+    .reply(() => new Promise(() => {}));
+};
+
+test.each([204, 403])(
+  "leaves a list opened again alone when an earlier one's request answers %i",
+  async (status) => {
+    await renderButton();
+    answerFirstLate(status);
+    await openList();
+    await pickDevice();
+    await fireEvent.press(screen.getByTestId("close-remote-sessions"));
+    await openList();
+    await pickDevice();
+    expect(played()).toHaveLength(2);
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByText("Living room")).toBeTruthy();
+    expect(Alert.alert).not.toHaveBeenCalled();
+  },
+);

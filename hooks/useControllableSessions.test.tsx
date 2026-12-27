@@ -55,6 +55,30 @@ test("lists the devices by name, whichever was active last", async () => {
   await unmount();
 });
 
+const browser = (id: string) => ({
+  Id: id,
+  DeviceId: id,
+  DeviceName: "Firefox",
+});
+
+test.each([
+  ["a", "b"],
+  ["b", "a"],
+])(
+  "keeps two devices of one name in one order (server answers %s, %s)",
+  async (first, second) => {
+    const { result, unmount } = await renderSessions([
+      browser(first),
+      browser(second),
+    ]);
+    expect(result.current.sessions?.map((session) => session.Id)).toEqual([
+      "a",
+      "b",
+    ]);
+    await unmount();
+  },
+);
+
 test("is empty when the answer is not a list", async () => {
   const { result, unmount } = await renderSessions("<html>Bad gateway</html>");
   expect(result.current.sessions).toEqual([]);

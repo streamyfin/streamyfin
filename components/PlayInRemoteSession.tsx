@@ -6,7 +6,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api/session-api";
 import { useAtomValue } from "jotai";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Alert,
@@ -31,12 +31,54 @@ interface Props extends React.ComponentProps<typeof View> {
   size?: "default" | "large";
 }
 
-/** A component of its own inside the modal, so the server is asked for sessions only while the list is open. */
+/**
+ * A component of its own inside the modal, mounted with each opening: the server is asked for sessions only while the
+ * list is open, and a press belongs to the list it was made in.
+ */
 const SessionList: React.FC<{
-  onSelect: (session: SessionInfoDto) => void;
-}> = ({ onSelect }) => {
+  item: BaseItemDto;
+  mediaSourceId?: string;
+  onPlayed: () => void;
+}> = ({ item, mediaSourceId, onPlayed }) => {
   const { sessions, isLoading } = useControllableSessions();
+  const api = useAtomValue(apiAtom);
   const { t } = useTranslation();
+  const resolveStartPosition = useStartPosition();
+  const sending = useRef(false);
+  // An answer that comes back after the list was closed has nothing to do.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const playInSession = async (
+    session: SessionInfoDto,
+    startPositionTicks: number,
+  ) => {
+    if (!api || !item.Id || !session.Id || sending.current) return;
+    sending.current = true;
+
+    try {
+      await getSessionApi(api).play({
+        sessionId: session.Id,
+        itemIds: [item.Id],
+        playCommand: PlayCommand.PlayNow,
+        startPositionTicks,
+        mediaSourceId,
+      });
+      if (mounted.current) onPlayed();
+    } catch (error) {
+      console.error("Error playing in remote session:", error);
+      if (!mounted.current) return;
+      // A toast would be drawn under the native modal.
+      Alert.alert(t("home.sessions.play_failed", { name: session.DeviceName }));
+    } finally {
+      sending.current = false;
+    }
+  };
 
   if (isLoading) {
     return (
@@ -59,7 +101,12 @@ const SessionList: React.FC<{
       renderItem={({ item: session }) => (
         <TouchableOpacity
           style={styles.sessionItem}
-          onPress={() => onSelect(session)}
+          onPress={() =>
+            resolveStartPosition(
+              item.UserData?.PlaybackPositionTicks,
+              (positionTicks) => void playInSession(session, positionTicks),
+            )
+          }
         >
           <View style={styles.sessionInfo}>
             <Text style={styles.sessionName}>{session.DeviceName}</Text>
@@ -90,35 +137,7 @@ export const PlayInRemoteSessionButton: React.FC<Props> = ({
   ...props
 }) => {
   const [modalVisible, setModalVisible] = useState(false);
-  const api = useAtomValue(apiAtom);
   const { t } = useTranslation();
-  const resolveStartPosition = useStartPosition();
-  const sending = useRef(false);
-
-  const playInSession = async (
-    session: SessionInfoDto,
-    startPositionTicks: number,
-  ) => {
-    if (!api || !item.Id || !session.Id || sending.current) return;
-    sending.current = true;
-
-    try {
-      await getSessionApi(api).play({
-        sessionId: session.Id,
-        itemIds: [item.Id],
-        playCommand: PlayCommand.PlayNow,
-        startPositionTicks,
-        mediaSourceId,
-      });
-      setModalVisible(false);
-    } catch (error) {
-      console.error("Error playing in remote session:", error);
-      // A toast would be drawn under the native modal.
-      Alert.alert(t("home.sessions.play_failed", { name: session.DeviceName }));
-    } finally {
-      sending.current = false;
-    }
-  };
 
   return (
     <View {...props}>
@@ -155,13 +174,9 @@ export const PlayInRemoteSessionButton: React.FC<Props> = ({
 
             <View style={styles.modalContent}>
               <SessionList
-                onSelect={(session) =>
-                  resolveStartPosition(
-                    item.UserData?.PlaybackPositionTicks,
-                    (positionTicks) =>
-                      void playInSession(session, positionTicks),
-                  )
-                }
+                item={item}
+                mediaSourceId={mediaSourceId}
+                onPlayed={() => setModalVisible(false)}
               />
             </View>
           </View>
