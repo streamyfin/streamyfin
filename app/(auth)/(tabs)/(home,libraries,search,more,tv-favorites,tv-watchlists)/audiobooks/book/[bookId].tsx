@@ -34,6 +34,7 @@ import {
   formatClock,
   formatTimeLeft,
 } from "@/utils/audiobooks/format";
+import { plainText } from "@/utils/textTools";
 
 const OVERVIEW_LINES = 4;
 
@@ -294,7 +295,7 @@ export default function AudiobookScreen() {
             className='text-neutral-300 text-sm leading-5'
             numberOfLines={overviewOpen ? undefined : OVERVIEW_LINES}
           >
-            {book.overview}
+            {plainText(book.overview)}
           </Text>
           <Text className='text-purple-400 text-xs mt-1'>
             {overviewOpen ? t("audiobooks.less") : t("audiobooks.more")}
