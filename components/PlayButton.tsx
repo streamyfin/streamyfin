@@ -515,7 +515,7 @@ export const PlayButton: React.FC<Props> = ({
 
   const play = useCallback(
     (longPress: boolean) => {
-      if (!item) return;
+      if (!item || disabled) return;
       const { where } = resolvePlay({ target, offline: isOffline, longPress });
       const running = startingRun.current;
       if (running && !(running.toTarget && where === "here")) return;
@@ -593,6 +593,7 @@ export const PlayButton: React.FC<Props> = ({
     },
     [
       item,
+      disabled,
       lightHapticFeedback,
       receiverPlaysItem,
       target,
@@ -622,7 +623,8 @@ export const PlayButton: React.FC<Props> = ({
   // With a target the long press offers this device; without one there is
   // nothing else to offer.
   const onLongPress = useCallback(() => {
-    if (destination.where === "here") return;
+    // A screen reader's action comes through on a button that is off.
+    if (disabled || destination.where === "here") return;
     showActionSheetWithOptions(
       {
         options: [t("player.play_here"), t("common.cancel")],
@@ -632,7 +634,7 @@ export const PlayButton: React.FC<Props> = ({
         if (selectedIndex === 0) play(true);
       },
     );
-  }, [destination.where, showActionSheetWithOptions, play, t]);
+  }, [disabled, destination.where, showActionSheetWithOptions, play, t]);
 
   const targetLabel =
     destination.where === "target"

@@ -256,6 +256,16 @@ test("shows no header buttons until those of a picked episode are there", async 
   await rerender(<ItemContent item={second} />);
   expect(headerRight()).toBeUndefined();
 
+  // Its sources can be there first: Played would still go by the row's copy.
+  await rerender(
+    <ItemContent
+      item={second}
+      itemWithSources={{ ...movieWithSources, Id: "movie-2" }}
+      isItemProvisional
+    />,
+  );
+  expect(headerRight()).toBeUndefined();
+
   await rerender(
     <ItemContent
       item={second}

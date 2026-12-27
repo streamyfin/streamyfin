@@ -172,8 +172,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   useEffect(() => {
     // An episode picked in the season row is on the page before its sources
-    // are. The buttons there still belong to the one before it.
-    if (!headerHasButtons || !itemWithSources) {
+    // and its own state are. The buttons there still belong to the one before
+    // it.
+    if (!headerHasButtons || !itemWithSources || isItemProvisional) {
       navigation.setOptions({ headerRight: undefined });
     } else if (!Platform.isTV) {
       navigation.setOptions({
@@ -227,6 +228,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     navigation,
     user,
     itemWithSources,
+    isItemProvisional,
     isOffline,
     headerHasButtons,
     settings.hideRemoteSessionButton,

@@ -1275,6 +1275,21 @@ test("a screen reader reaches Play here", async () => {
   ]);
 });
 
+// The system still offers the action on a button that takes no touch. Called as it does: fireEvent leaves a disabled
+// button alone.
+test("a screen reader does not reach Play here while the button is off", async () => {
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} disabled />,
+  );
+  const { onAccessibilityAction } = screen.getByLabelText(
+    "accessibility.play_button",
+  ).props;
+  await act(async () =>
+    onAccessibilityAction({ nativeEvent: { actionName: "longpress" } }),
+  );
+  expect(mockShowActionSheet).not.toHaveBeenCalled();
+});
+
 // A press that goes to the target leaves the group alone: the group's glyph is for a play here.
 test("in a group, a press for the target shows no group glyph", async () => {
   mockInGroup = true;
