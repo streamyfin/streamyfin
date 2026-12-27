@@ -1560,6 +1560,8 @@
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
       "playlist_options": "Playlist options",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
       "deleted": "Playlist deleted",
       "failed_to_delete": "Failed to delete playlist"
@@ -1567,7 +1569,10 @@
     "sort": {
       "title": "Sort by",
       "alphabetical": "Alphabetical",
-      "date_created": "Date created"
+      "date_created": "Date created",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
