@@ -33,4 +33,5 @@ The selected tab is the exception: the tab bar takes one colour for its icon and
 and that is the primary.
 
 A see-through tint of either, like `bg-purple-600/20` behind a tag, is fine. A third purple
-is not: `constants/purple.test.ts` fails on one in `app/` and `components/`.
+is not: `constants/purple.test.ts` looks for Tailwind's other purples in `app/` and
+`components/`, as a class, hex or `rgb()`. It can't know every purple, so review for the rest.
