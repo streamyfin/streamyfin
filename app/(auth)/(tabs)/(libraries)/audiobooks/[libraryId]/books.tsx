@@ -151,7 +151,6 @@ export default function AudiobookBooksScreen() {
       <FlashList
         data={shown}
         numColumns={columns}
-        key={columns}
         keyExtractor={(book) => book.id}
         keyboardDismissMode='on-drag'
         contentContainerStyle={{
