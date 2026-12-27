@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
@@ -14,16 +15,24 @@ import { Loader } from "@/components/Loader";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
-import {
-  type PlaylistSortOption,
-  type PlaylistSortOrder,
-  PlaylistSortSheet,
-} from "@/components/music/PlaylistSortSheet";
+import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
+import { PlaylistSortSheet } from "@/components/music/PlaylistSortSheet";
 import { Colors } from "@/constants/Colors";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  hasDirection,
+  playlistSortChoice,
+  playlistSortParams,
+} from "@/utils/music/playlistSort";
 
 const ITEMS_PER_PAGE = 40;
+const PAGE_PADDING = 16;
+const COVER_GAP = 14;
+const MIN_COVER_WIDTH = 150;
+const HEADER_HIT_SLOP = 10;
 
 export default function PlaylistsScreen() {
   const navigation = useNavigation();
@@ -35,18 +44,30 @@ export default function PlaylistsScreen() {
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
-  const [sortBy, setSortBy] = useState<PlaylistSortOption>("SortName");
-  const [sortOrder, setSortOrder] = useState<PlaylistSortOrder>("Ascending");
+  const [optionsPlaylist, setOptionsPlaylist] = useState<BaseItemDto | null>(
+    null,
+  );
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const { sort, covers, update } = usePlaylistsView();
 
   const isReady = Boolean(api && user?.Id && libraryId);
 
-  const handleSortChange = useCallback(
-    (newSortBy: PlaylistSortOption, newSortOrder: PlaylistSortOrder) => {
-      setSortBy(newSortBy);
-      setSortOrder(newSortOrder);
-    },
-    [],
-  );
+  const pageWidth =
+    usePageDimensions().width - insets.left - insets.right - PAGE_PADDING * 2;
+  const columns = covers
+    ? Math.max(
+        2,
+        Math.floor((pageWidth + COVER_GAP) / (MIN_COVER_WIDTH + COVER_GAP)),
+      )
+    : 1;
+  const coverWidth = (pageWidth - COVER_GAP * (columns - 1)) / columns;
+  // Each cover carries half the gap on both sides, the outer ones too.
+  const sideGap = covers ? COVER_GAP / 2 : 0;
+
+  const handleOptionsPress = useCallback((playlist: BaseItemDto) => {
+    setOptionsPlaylist(playlist);
+    setOptionsOpen(true);
+  }, []);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -68,14 +89,15 @@ export default function PlaylistsScreen() {
     isFetchingNextPage,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ["music-playlists", libraryId, user?.Id, sortBy, sortOrder],
+    queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
     queryFn: async ({ pageParam = 0 }) => {
       const response = await getLibraryApi(api!).getItems({
         userId: user?.Id,
         includeItemTypes: ["Playlist"],
-        sortBy: [sortBy],
-        sortOrder: [sortOrder],
-        limit: ITEMS_PER_PAGE,
+        ...playlistSortParams(sort),
+        // The server draws a random order anew for each request: a second page
+        // would repeat playlists of the first and skip others.
+        limit: sort.by === "Random" ? undefined : ITEMS_PER_PAGE,
         startIndex: pageParam,
         recursive: true,
         mediaTypes: ["Audio"],
@@ -87,11 +109,14 @@ export default function PlaylistsScreen() {
       };
     },
     getNextPageParam: (lastPage) => {
-      const nextStart = lastPage.startIndex + ITEMS_PER_PAGE;
+      const nextStart = lastPage.startIndex + lastPage.items.length;
+      if (lastPage.items.length === 0) return undefined;
       return nextStart < lastPage.totalCount ? nextStart : undefined;
     },
     initialPageParam: 0,
     enabled: isReady,
+    // Another sort is the same playlists: they stay on screen until it is here.
+    placeholderData: keepPreviousData,
   });
 
   const playlists = useMemo(() => {
@@ -168,11 +193,18 @@ export default function PlaylistsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        // A list does not change its number of columns once it is drawn.
+        key={columns}
+        numColumns={columns}
         data={playlists}
+        // By default the list stays with the rows it shows when others come in
+        // above them: a playlist just played would move to the top unseen.
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
           paddingTop: 8,
-          paddingHorizontal: 16,
+          paddingLeft: PAGE_PADDING - sideGap + insets.left,
+          paddingRight: PAGE_PADDING - sideGap + insets.right,
         }}
         refreshControl={
           <RefreshControl
@@ -180,35 +212,84 @@ export default function PlaylistsScreen() {
             onRefresh={() => {
               refetch();
             }}
-            tintColor={Colors.primary}
+            tintColor='#9334E9'
           />
         }
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          <TouchableOpacity
-            onPress={() => setSortSheetOpen(true)}
-            className='flex-row items-center mb-2 py-1'
+          <View
+            className='flex-row items-center justify-between mb-2'
+            style={{ paddingHorizontal: sideGap }}
           >
-            <Ionicons
-              name='swap-vertical'
-              size={18}
-              color={Colors.primaryLightRGB}
-            />
-            <Text className='text-purple-400 text-sm ml-1.5'>
-              {t(
-                `music.sort.${sortBy === "SortName" ? "alphabetical" : "date_created"}`,
+            <TouchableOpacity
+              accessibilityRole='button'
+              accessibilityLabel={t(playlistSortChoice(sort.by).label)}
+              accessibilityValue={{
+                text: hasDirection(sort.by)
+                  ? t(
+                      sort.order === "Ascending"
+                        ? "library.filters.asc"
+                        : "library.filters.desc",
+                    )
+                  : "",
+              }}
+              accessibilityHint={t("music.sort.title")}
+              onPress={() => setSortSheetOpen(true)}
+              hitSlop={HEADER_HIT_SLOP}
+              className='flex-row items-center py-1'
+            >
+              <Ionicons
+                name='swap-vertical'
+                size={18}
+                color={Colors.primaryLightRGB}
+              />
+              <Text className='text-purple-400 text-sm ml-1.5'>
+                {t(playlistSortChoice(sort.by).label)}
+              </Text>
+              {hasDirection(sort.by) && (
+                <Ionicons
+                  name={sort.order === "Ascending" ? "arrow-up" : "arrow-down"}
+                  size={14}
+                  color={Colors.primaryLightRGB}
+                  style={{ marginLeft: 4 }}
+                />
               )}
-            </Text>
-            <Ionicons
-              name={sortOrder === "Ascending" ? "arrow-up" : "arrow-down"}
-              size={14}
-              color={Colors.primaryLightRGB}
-              style={{ marginLeft: 4 }}
-            />
-          </TouchableOpacity>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole='button'
+              accessibilityLabel={t(
+                covers
+                  ? "music.playlists.show_as_list"
+                  : "music.playlists.show_as_covers",
+              )}
+              onPress={() => update({ covers: !covers })}
+              hitSlop={HEADER_HIT_SLOP}
+            >
+              <Ionicons
+                name={covers ? "list" : "grid-outline"}
+                size={20}
+                color='#a3a3a3'
+              />
+            </TouchableOpacity>
+          </View>
         }
-        renderItem={({ item }) => <MusicPlaylistCard playlist={item} />}
+        renderItem={({ item }) => (
+          <View
+            style={
+              covers && {
+                paddingHorizontal: sideGap,
+                marginBottom: PAGE_PADDING,
+              }
+            }
+          >
+            <MusicPlaylistCard
+              playlist={item}
+              width={covers ? coverWidth : undefined}
+              onOptionsPress={handleOptionsPress}
+            />
+          </View>
+        )}
         keyExtractor={(item) => item.Id!}
         ListFooterComponent={
           isFetchingNextPage ? (
@@ -225,9 +306,14 @@ export default function PlaylistsScreen() {
       <PlaylistSortSheet
         open={sortSheetOpen}
         setOpen={setSortSheetOpen}
-        sortBy={sortBy}
-        sortOrder={sortOrder}
-        onSortChange={handleSortChange}
+        sort={sort}
+        onSortChange={(next) => update({ sort: next })}
+      />
+      <PlaylistOptionsSheet
+        open={optionsOpen}
+        setOpen={setOptionsOpen}
+        playlist={optionsPlaylist}
+        onDeleted={() => setOptionsOpen(false)}
       />
     </View>
   );
