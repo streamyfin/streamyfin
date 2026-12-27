@@ -197,6 +197,9 @@ export default function PlaylistsScreen() {
         key={columns}
         numColumns={columns}
         data={playlists}
+        // By default the list stays with the rows it shows when others come in
+        // above them: a playlist just played would move to the top unseen.
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
           paddingTop: 8,
@@ -221,6 +224,16 @@ export default function PlaylistsScreen() {
           >
             <TouchableOpacity
               accessibilityRole='button'
+              accessibilityLabel={t(playlistSortChoice(sort.by).label)}
+              accessibilityValue={{
+                text: hasDirection(sort.by)
+                  ? t(
+                      sort.order === "Ascending"
+                        ? "library.filters.asc"
+                        : "library.filters.desc",
+                    )
+                  : "",
+              }}
               accessibilityHint={t("music.sort.title")}
               onPress={() => setSortSheetOpen(true)}
               hitSlop={HEADER_HIT_SLOP}
