@@ -90,6 +90,13 @@ test("opens at the selected chip, without sliding there", async () => {
   expect(mockScrollTo).toHaveBeenLastCalledWith({ x: 250, animated: false });
 });
 
+// Both listening, neither the row nor the list would scroll.
+test("leaves a tap on the status bar to the page's list", async () => {
+  await render(row("one"));
+
+  expect(screen.getAllByRole("tab")[0].parent!.props.scrollsToTop).toBe(false);
+});
+
 // The insets are physical, and React Native swaps left and right styles in a
 // right-to-left layout: the camera's side has to get the camera's room.
 test.each([

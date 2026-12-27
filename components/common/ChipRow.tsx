@@ -60,6 +60,9 @@ export const ChipRow = <Key extends string>({
       ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
+      // A tap on the iPhone's status bar is for the page's list. With two
+      // scroll views that listen, neither scrolls.
+      scrollsToTop={false}
       // The first tap picks a chip while a search field has the keyboard open.
       keyboardShouldPersistTaps='handled'
       accessibilityRole='tablist'
