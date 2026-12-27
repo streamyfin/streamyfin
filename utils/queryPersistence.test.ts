@@ -256,7 +256,8 @@ describe("a query whose last refresh failed", () => {
         queryKey,
         queryFn: failingQuery,
         retry: true,
-        retryDelay: 60_000,
+        // Longer than the save takes; the timer outlives cancelQueries.
+        retryDelay: 1_000,
       })
       .catch(() => {});
     await flush();
