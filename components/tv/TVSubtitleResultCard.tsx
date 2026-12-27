@@ -71,7 +71,7 @@ export const TVSubtitleResultCard = React.forwardRef<
           <Text
             style={[
               styles.providerText,
-              { color: focused ? Colors.black60 : Colors.white80 },
+              { color: focused ? Colors.black60 : Colors.foregroundSoft },
             ]}
           >
             {result.providerName}

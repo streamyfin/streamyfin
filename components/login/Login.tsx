@@ -561,7 +561,7 @@ export const Login: React.FC = () => {
                     }}
                     thumbColor={Colors.white}
                   />
-                  <Text className='ml-3 text-white/80'>
+                  <Text className='ml-3 text-foreground-soft'>
                     {t("save_account.save_for_later")}
                   </Text>
                 </TouchableOpacity>

@@ -192,7 +192,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? Colors.foreground : Colors.white80,
+              color: focused ? Colors.foreground : Colors.foregroundSoft,
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}
@@ -205,7 +205,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused ? Colors.white80 : Colors.white50,
+                color: focused ? Colors.foregroundSoft : Colors.white50,
                 textAlign: "center",
               }}
               numberOfLines={3}

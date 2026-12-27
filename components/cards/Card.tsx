@@ -126,7 +126,7 @@ const CardComponent: React.FC<CardProps> = ({
               {Boolean(card.subtitle) && (
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: 11, color: Colors.white80 }}
+                  style={{ fontSize: 11, color: Colors.foregroundSoft }}
                 >
                   {card.subtitle}
                 </Text>
@@ -149,7 +149,7 @@ const CardComponent: React.FC<CardProps> = ({
           {Boolean(card.subtitle) && (
             <Text
               numberOfLines={1}
-              style={{ fontSize: 11, color: Colors.white80 }}
+              style={{ fontSize: 11, color: Colors.foregroundSoft }}
             >
               {card.subtitle}
             </Text>

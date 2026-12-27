@@ -224,7 +224,7 @@ const TVLibraryRow: React.FC<{
               <Text
                 style={{
                   fontSize: typography.body,
-                  color: Colors.white80,
+                  color: Colors.foregroundSoft,
                   marginTop: scaleSize(4),
                   textShadowColor: Colors.black80,
                   textShadowOffset: { width: 0, height: 1 },

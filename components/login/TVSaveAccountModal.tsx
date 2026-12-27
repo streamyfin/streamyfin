@@ -162,12 +162,12 @@ const TVBackButton: React.FC<{
         <Ionicons
           name='chevron-back'
           size={scaleSize(20)}
-          color={focused ? Colors.black : Colors.white80}
+          color={focused ? Colors.black : Colors.foregroundSoft}
         />
         <Text
           style={{
             fontSize: typography.callout,
-            color: focused ? Colors.black : Colors.white80,
+            color: focused ? Colors.black : Colors.foregroundSoft,
             fontWeight: "500",
           }}
         >

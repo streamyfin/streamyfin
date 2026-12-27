@@ -110,7 +110,7 @@ const TVTrackCard = React.forwardRef<
             <Ionicons
               name='checkmark'
               size={scaleSize(16)}
-              color={Colors.white80}
+              color={Colors.foregroundSoft}
             />
           </View>
         )}
@@ -183,7 +183,7 @@ const LanguageCard = React.forwardRef<
             <Ionicons
               name='checkmark'
               size={scaleSize(16)}
-              color={Colors.white80}
+              color={Colors.foregroundSoft}
             />
           </View>
         )}
@@ -250,7 +250,7 @@ const SubtitleResultCard = React.forwardRef<
             style={[
               styles.providerText,
               {
-                color: focused ? Colors.black60 : Colors.white80,
+                color: focused ? Colors.black60 : Colors.foregroundSoft,
                 fontSize: scaleSize(11),
               },
             ]}
@@ -539,7 +539,7 @@ const TVAlignmentCard: React.FC<{
             <Ionicons
               name='checkmark'
               size={scaleSize(14)}
-              color={Colors.white80}
+              color={Colors.foregroundSoft}
             />
           </View>
         )}

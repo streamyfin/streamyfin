@@ -146,7 +146,7 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
         <Text
           style={{
             fontSize: typography.callout,
-            color: focused ? Colors.foreground : Colors.white80,
+            color: focused ? Colors.foreground : Colors.foregroundSoft,
             fontWeight: "600",
             textAlign: "center",
           }}
@@ -158,7 +158,7 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: focused ? Colors.white80 : Colors.white50,
+              color: focused ? Colors.foregroundSoft : Colors.white50,
               textAlign: "center",
               marginTop: 4,
             }}
@@ -619,7 +619,7 @@ export const TVSeerrPage: React.FC = () => {
             <Text
               style={{
                 fontSize: typography.body,
-                color: Colors.white80,
+                color: Colors.foregroundSoft,
                 marginBottom: 16,
               }}
             >

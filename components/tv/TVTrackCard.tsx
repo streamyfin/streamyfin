@@ -77,7 +77,7 @@ export const TVTrackCard = React.forwardRef<ViewInstance, TVTrackCardProps>(
               <Ionicons
                 name='checkmark'
                 size={scaleSize(16)}
-                color={Colors.white80}
+                color={Colors.foregroundSoft}
               />
             </View>
           )}

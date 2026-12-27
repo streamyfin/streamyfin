@@ -158,7 +158,7 @@ export function DownloadDecisionSummary({
           {notDirect.map((item) => (
             <Text
               key={item.item.Id ?? itemLabel(item.item)}
-              className='text-xs text-white/80 mt-1'
+              className='text-xs text-foreground-soft mt-1'
             >
               {`${itemLabel(item.item)}  ${
                 item.status === "failed"

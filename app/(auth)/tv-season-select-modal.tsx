@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   note: {
-    color: Colors.white80,
+    color: Colors.foregroundSoft,
     marginBottom: 8,
   },
   quota: {

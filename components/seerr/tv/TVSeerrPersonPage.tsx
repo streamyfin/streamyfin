@@ -124,7 +124,7 @@ export const TVSeerrPersonPage: React.FC<{ personId: string }> = ({
               numberOfLines={SEERR_TV_BIOGRAPHY_LINES}
               style={{
                 fontSize: typography.callout,
-                color: Colors.white80,
+                color: Colors.foregroundSoft,
               }}
             >
               {details.biography}

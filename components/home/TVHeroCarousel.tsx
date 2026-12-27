@@ -628,7 +628,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           <Text
             style={{
               fontSize: typography.body,
-              color: Colors.white80,
+              color: Colors.foregroundSoft,
               marginBottom: scaleSize(12),
             }}
             numberOfLines={1}
@@ -642,7 +642,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           <Text
             style={{
               fontSize: typography.body,
-              color: Colors.white80,
+              color: Colors.foregroundSoft,
               marginBottom: scaleSize(16),
               maxWidth: windowWidth * 0.5,
               lineHeight: typography.body * 1.4,
@@ -665,7 +665,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             <Text
               style={{
                 fontSize: typography.callout,
-                color: Colors.white80,
+                color: Colors.foregroundSoft,
               }}
             >
               {year}
@@ -675,7 +675,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             <Text
               style={{
                 fontSize: typography.callout,
-                color: Colors.white80,
+                color: Colors.foregroundSoft,
               }}
             >
               {duration}
@@ -694,7 +694,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: Colors.white80,
+                  color: Colors.foregroundSoft,
                 }}
               >
                 {activeItem.OfficialRating}
@@ -730,7 +730,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: Colors.white80,
+                  color: Colors.foregroundSoft,
                 }}
               >
                 {Math.round(playedPercent)}%

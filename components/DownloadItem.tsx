@@ -533,7 +533,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
               <Text className='font-bold text-2xl text-foreground'>
                 {title}
               </Text>
-              <Text className='text-white/80'>
+              <Text className='text-foreground-soft'>
                 {subtitle ||
                   t("item_card.download.download_x_item", {
                     item_count: itemsToDownload.length,

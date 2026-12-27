@@ -62,7 +62,9 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
       </View>
       {includeSubfolders && (
         <View className='flex flex-row items-center justify-between mt-3'>
-          <Text className='text-white/80'>{t("music.include_subfolders")}</Text>
+          <Text className='text-foreground-soft'>
+            {t("music.include_subfolders")}
+          </Text>
           <SettingSwitch
             value={includeSubfolders.value}
             onValueChange={includeSubfolders.onChange}

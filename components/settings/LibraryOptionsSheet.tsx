@@ -38,7 +38,9 @@ const OptionGroup: React.FC<{ title: string; children: React.ReactNode }> = ({
   children,
 }) => (
   <View className='mb-6'>
-    <Text className='text-lg font-semibold mb-3 text-white/80'>{title}</Text>
+    <Text className='text-lg font-semibold mb-3 text-foreground-soft'>
+      {title}
+    </Text>
     <View
       style={{
         borderRadius: 12,

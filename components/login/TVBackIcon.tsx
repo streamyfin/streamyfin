@@ -68,7 +68,7 @@ export const TVBackIcon = React.forwardRef<ViewInstance, TVBackIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? Colors.foreground : Colors.white80,
+              color: focused ? Colors.foreground : Colors.foregroundSoft,
               textAlign: "center",
             }}
             numberOfLines={2}

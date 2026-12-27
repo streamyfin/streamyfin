@@ -19,6 +19,11 @@ export const Colors = {
 
   /** Text and icons on a dark surface. */
   foreground: "#ECEDEE",
+  /**
+   * Text and icons a step under foreground: a TV control without the focus, text
+   * over artwork.
+   */
+  foregroundSoft: "rgba(255, 255, 255, 0.8)",
   /** Secondary text, section headers, placeholders, inactive icons. */
   foregroundMuted: "#9CA3AF",
   /** Labels of disabled controls, chevrons, controls that are off, empty state icons. */

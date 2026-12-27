@@ -96,7 +96,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
               <Ionicons
                 name='checkmark'
                 size={scaleSize(26)}
-                color={Colors.white80}
+                color={Colors.foregroundSoft}
                 style={{ marginLeft: scaleSize(8), flexShrink: 0 }}
               />
             )}

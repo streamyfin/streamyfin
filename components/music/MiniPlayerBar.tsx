@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 17,
-    color: Colors.white80,
+    color: Colors.foregroundSoft,
   },
   buttons: {
     height: "100%",

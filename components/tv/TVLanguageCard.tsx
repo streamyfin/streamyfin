@@ -74,7 +74,7 @@ export const TVLanguageCard = React.forwardRef<
             <Ionicons
               name='checkmark'
               size={scaleSize(16)}
-              color={Colors.white80}
+              color={Colors.foregroundSoft}
             />
           </View>
         )}

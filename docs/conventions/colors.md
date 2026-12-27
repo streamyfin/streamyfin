@@ -65,6 +65,7 @@ every purple, so review for the rest.
 | `primaryDark` | `border-primary-dark` | Borders on a primary fill, and that fill while pressed |
 | `accent` | `text-accent` | Lighter brand color for text, links, icons and spinners on a dark surface. Not on TV, see [tv.md](tv.md) |
 | `foreground` | `text-foreground` | Text and icons on a dark surface |
+| `foregroundSoft` | `text-foreground-soft` | Text and icons a step under `foreground`: a TV control without the focus, text over artwork. A border or fill of the same value is `white80` |
 | `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, placeholders, inactive icons |
 | `foregroundDisabled` | `text-foreground-disabled` | Labels of disabled controls, chevrons, controls that are off, empty state icons. Never text the user has to read |
 | `surface` | `bg-surface` | Sheets, cards and panels |

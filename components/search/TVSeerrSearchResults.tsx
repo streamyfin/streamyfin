@@ -88,7 +88,7 @@ const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
         <Text
           style={{
             fontSize: typography.callout,
-            color: focused ? Colors.foreground : Colors.white80,
+            color: focused ? Colors.foreground : Colors.foregroundSoft,
             fontWeight: "600",
             marginTop: 12,
             textAlign: "center",

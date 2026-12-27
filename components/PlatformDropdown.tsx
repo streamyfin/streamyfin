@@ -152,7 +152,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
 const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
   <View className='mb-6'>
     {group.title && (
-      <Text className='text-lg font-semibold mb-3 text-white/80'>
+      <Text className='text-lg font-semibold mb-3 text-foreground-soft'>
         {group.title}
       </Text>
     )}

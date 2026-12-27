@@ -469,7 +469,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
               <Text
                 style={{
                   fontSize: typography.body,
-                  color: Colors.white80,
+                  color: Colors.foregroundSoft,
                   lineHeight: typography.body * 1.4,
                   maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
                 }}

@@ -91,7 +91,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             style={{
               fontSize: typography.callout,
               fontWeight: "500",
-              color: focused ? Colors.foreground : Colors.white80,
+              color: focused ? Colors.foreground : Colors.foregroundSoft,
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}
@@ -104,7 +104,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused ? Colors.white80 : Colors.white50,
+                color: focused ? Colors.foregroundSoft : Colors.white50,
                 textAlign: "center",
                 fontWeight: "500",
               }}

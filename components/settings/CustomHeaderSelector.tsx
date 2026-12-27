@@ -77,7 +77,7 @@ export function CustomHeaderSelector({
   return (
     <View className='mt-4'>
       {title ? (
-        <Text className='text-sm font-semibold text-white/80 mb-2'>
+        <Text className='text-sm font-semibold text-foreground-soft mb-2'>
           {title}
         </Text>
       ) : null}
@@ -128,7 +128,7 @@ export function CustomHeaderSelector({
                   size={14}
                   color={Colors.accent}
                 />
-                <Text className='text-xs text-white/80'>{name}</Text>
+                <Text className='text-xs text-foreground-soft'>{name}</Text>
               </View>
             ))
           )}

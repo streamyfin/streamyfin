@@ -15,6 +15,7 @@ module.exports = {
       "primary-subtle": "rgba(147, 52, 233, 0.2)",
       accent: "#c084fc",
       foreground: "#ECEDEE",
+      "foreground-soft": "rgba(255, 255, 255, 0.8)",
       "foreground-muted": "#9CA3AF",
       "foreground-disabled": "#737373",
       surface: "#171717",

@@ -418,12 +418,15 @@ const RequestModal = forwardRef<
                   {isSeries ? t("seerr.request_series") : t("seerr.advanced")}
                 </Text>
                 {isSeries ? (
-                  <Text className='text-white/80' style={{ marginTop: 2 }}>
+                  <Text
+                    className='text-foreground-soft'
+                    style={{ marginTop: 2 }}
+                  >
                     {title}
                   </Text>
                 ) : (
                   seasonTitle && (
-                    <Text className='text-white/80'>{seasonTitle}</Text>
+                    <Text className='text-foreground-soft'>{seasonTitle}</Text>
                   )
                 )}
               </View>

@@ -51,7 +51,7 @@ const TVNavBarTabItem: React.FC<{
     ? Colors.black
     : isActive
       ? Colors.foreground
-      : Colors.white80;
+      : Colors.foregroundSoft;
 
   return (
     <Pressable

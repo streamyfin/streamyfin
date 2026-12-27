@@ -64,7 +64,7 @@ export const TVRequestOptionRow: React.FC<TVRequestOptionRowProps> = ({
           <Text
             style={{
               fontSize: typography.body,
-              color: focused ? Colors.foreground : Colors.white80,
+              color: focused ? Colors.foreground : Colors.foregroundSoft,
               fontWeight: "500",
             }}
             numberOfLines={1}
