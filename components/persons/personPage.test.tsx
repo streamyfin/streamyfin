@@ -1,4 +1,4 @@
-// Spec for app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/persons/[personId].tsx.
+// Spec for app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/persons/[personId].tsx.
 // It lives here rather than next to the page because Expo Router turns every
 // file under app/ into a route. The page's own decisions are under test: the
 // header, the title and the collection around them are stubbed.
@@ -56,7 +56,7 @@ jest.mock("@/components/home/InfiniteScrollingCollectionList", () => ({
 const renderPage = async (item: BaseItemDto) => {
   mockItem.current = item;
   const Page =
-    require("@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/persons/[personId]").default;
+    require("@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/persons/[personId]").default;
   await render(<Page />, { wrapper: JotaiQueryWrapper });
 };
 

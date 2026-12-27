@@ -4,7 +4,7 @@ import { IOS_TINTED_GREY_MAX_SATURATION } from "@/constants/RemotePlayer";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
 import { lchOf } from "@/utils/remotePlayer/remoteTint";
 
-// TV builds leave react-native-image-colors out (react-native.config.js).
+// TV builds exclude this module via plugins/withTVAutolinking.ts.
 const ImageColors = Platform.isTV
   ? null
   : (require("react-native-image-colors") as typeof ImageColorsType);

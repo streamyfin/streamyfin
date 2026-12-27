@@ -38,6 +38,9 @@ export const MUSIC_TAP_QUEUE_TIMEOUT_MS = 1_500;
 export const MUSIC_FOLDER_INCLUDE_SUBFOLDERS_KEY =
   "music_folder_include_subfolders";
 
+/** Storage key: how the Playlists tab is sorted, and whether it shows covers. */
+export const MUSIC_PLAYLISTS_VIEW_KEY = "music_playlists_view";
+
 /** MMKV key of the index of stored tracks: user downloads and the look-ahead cache. */
 export const AUDIO_STORAGE_INDEX_KEY = "audio_storage.v1.json";
 
