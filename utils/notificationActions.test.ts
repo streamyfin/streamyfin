@@ -48,6 +48,18 @@ describe("whose account a notification is for", () => {
     expect(isForAnotherAccount(from(ALICE), user)).toBe(false);
     expect(isForAnotherAccount(from(BOB), user)).toBe(true);
   });
+
+  // A stored user that cannot be read leaves the app signed in without one, and its buttons
+  // would go to the account of the stored token.
+  test("an unknown account goes by whether the notification names one", () => {
+    expect(
+      isForAnotherAccount(response("pause", { userId: ALICE }), null),
+    ).toBe(true);
+    expect(
+      isForAnotherAccount(response("pause", { serverId: HOME }), null),
+    ).toBe(true);
+    expect(isForAnotherAccount(response("pause"), null)).toBe(false);
+  });
 });
 
 describe("a notification's buttons", () => {

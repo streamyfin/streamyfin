@@ -71,8 +71,13 @@ export const isForAnotherAccount = (
   user: Pick<UserDto, "Id" | "ServerId"> | null,
 ): boolean => {
   const { data } = notification.request.content;
+  // No account to compare with: one that names its own is not known to be for this one.
+  if (!user)
+    return (
+      typeof data?.serverId === "string" || typeof data?.userId === "string"
+    );
   return (
-    !sameId(data?.serverId, user?.ServerId) || !sameId(data?.userId, user?.Id)
+    !sameId(data?.serverId, user.ServerId) || !sameId(data?.userId, user.Id)
   );
 };
 
