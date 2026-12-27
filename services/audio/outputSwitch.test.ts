@@ -373,6 +373,22 @@ test("a target that goes away while the TV holds nothing gives the phone back", 
   expect(session.getSnapshot().output).toBe("phone");
 });
 
+// Without a Change, a load given up while the TV is out of reach waits for a play, as before.
+test("a queue given up while its TV reconnects waits for a play once it is back", async () => {
+  const { cast } = await playingOnTv(30);
+  emitRemoteTarget(mockCast, {
+    ...castDoubleTarget("connecting"),
+    reconnecting: true,
+  });
+  await flush();
+  cast.emit({ type: "lost", key: "k0", positionSeconds: 31, playing: true });
+  await flush();
+  cast.calls.length = 0;
+  emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+  await flush();
+  expect(startsOf(cast)).toEqual([]);
+});
+
 test("a target reconnecting keeps the queue where it is", async () => {
   const { session } = await playingOnTv(30);
   emitRemoteTarget(mockCast, {
@@ -496,6 +512,80 @@ describe("a Change the next TV never takes", () => {
     expect(startsOf(cast)).toEqual([
       expect.objectContaining({ startSeconds: 31, play: true }),
     ]);
+  });
+
+  // The next TV unplugged as it loads (27/12): its load is given up while the SDK still tries to reach it.
+  const cutNextTv = async (playing = true) => {
+    const context = await playingOnTv(30);
+    const { cast } = context;
+    const lose = (wasPlaying: boolean) =>
+      cast.emit({
+        type: "lost",
+        key: "k0",
+        positionSeconds: 31,
+        playing: wasPlaying,
+      });
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting", otherDevice));
+    lose(true);
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+    await flush();
+    emitRemoteTarget(mockCast, {
+      ...castDoubleTarget("connecting", otherDevice),
+      reconnecting: true,
+    });
+    await flush();
+    lose(playing);
+    await flush();
+    cast.calls.length = 0;
+    return context;
+  };
+  const comeBack = async () => {
+    emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+    await flush();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    await flush();
+  };
+
+  test("cut while it loads the music, then lost, it gives it back to the TV left", async () => {
+    const { cast } = await cutNextTv();
+    emitRemoteTarget(mockCast, failed);
+    await flush();
+    expect(connect).toHaveBeenCalledTimes(1);
+    await comeBack();
+    expect(startsOf(cast)).toEqual([
+      expect.objectContaining({ startSeconds: 31, play: true }),
+    ]);
+  });
+
+  test("cut while it loads the music, then back, it plays it", async () => {
+    const { cast } = await cutNextTv();
+    emitRemoteTarget(mockCast, castDoubleTarget("connected", otherDevice));
+    await flush();
+    expect(startsOf(cast)).toEqual([
+      expect.objectContaining({ startSeconds: 31, play: true }),
+    ]);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  test("music paused while the next TV was cut comes back paused", async () => {
+    const { cast } = await cutNextTv(false);
+    emitRemoteTarget(mockCast, failed);
+    await flush();
+    await comeBack();
+    expect(startsOf(cast)).toEqual([]);
+  });
+
+  test("music played on the phone once the load is given up stays there", async () => {
+    const { phone, cast, session } = await cutNextTv();
+    await session.play();
+    phone.emit(state("k0", "playing", 32));
+    await flush();
+    emitRemoteTarget(mockCast, failed);
+    await flush();
+    expect(connect).not.toHaveBeenCalled();
+    expect(startsOf(cast)).toEqual([]);
+    expect(session.getSnapshot().output).toBe("phone");
   });
 
   test("lost once it played, it is a TV lost: nothing goes back", async () => {

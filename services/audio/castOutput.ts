@@ -1792,7 +1792,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (outcome.status !== "loaded") {
       writeErrorLog("Chromecast did not start the music queue", outcome);
       deps.onNotStarted?.(outcome);
-      handBack(false);
+      // Out of reach, the TV may be a Change's that failed: what was asked goes on (outputSwitch).
+      handBack(remoteTarget().reconnecting ? null : false);
       return;
     }
     if (reveal) deps.onRevealed?.();

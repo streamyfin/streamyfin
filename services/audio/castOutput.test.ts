@@ -5088,6 +5088,22 @@ describe("a queue sent while the TV still loads the one before", () => {
     await flush();
   });
 
+  // A TV unplugged as it loads (27/12): the load is given up while the SDK still tries to reach it. A Change goes on
+  // from what was asked of it (outputSwitch).
+  test.each([
+    ["reconnecting, says it was to play", true, true],
+    ["connected, waits for a play", false, false],
+  ])("a load given up with the TV %s", async (_name, reconnecting, playing) => {
+    const { events, pick } = onTv();
+    await pick(ALBUM, 0);
+    emitRemoteTarget(mockCast, { ...mockCast.remoteTarget, reconnecting });
+    await jest.advanceTimersByTimeAsync(RECEIVER_LOAD_TIMEOUT_MS);
+    await flush();
+    expect(events.filter((event) => event.type === "lost")).toEqual([
+      expect.objectContaining({ playing }),
+    ]);
+  });
+
   test("two tracks of an album tapped in turn: the second one plays, not the third", async () => {
     const { pick, playing } = onTv();
     await pick(ALBUM, 0);

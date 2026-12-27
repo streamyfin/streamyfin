@@ -7,7 +7,11 @@ import {
   currentPlayChoice,
   isPressForTargetHeld,
 } from "@/utils/cast/playTarget";
-import { markSwitchCarried, switchBackInFlight } from "@/utils/cast/switchBack";
+import {
+  isSwitchUndecided,
+  markSwitchCarried,
+  switchBackInFlight,
+} from "@/utils/cast/switchBack";
 import { logAndCaptureError } from "@/utils/log";
 import { type AudioSession, audioOutputs } from "./AudioSession";
 import type { AudioOutput, OutputEvent } from "./output";
@@ -36,6 +40,8 @@ export const watchAudioOutput = (
   let watching = true;
   /** The entry a TV lost to a Change played: the queue goes on, playing, on the next one. */
   let carry: string | null = null;
+  /** Drops the way back to the TV left, for a queue the phone plays since. */
+  let unmark = () => {};
   /** The TV the queue went to last: a loss that leaves it connected is not a move to another one. */
   let castId: string | null = null;
   /** The first part's item of a book the TV handed back: started again, it stays on the phone while that TV is connected. */
@@ -92,7 +98,7 @@ export const watchAudioOutput = (
     // Lost before it plays this, the next TV gives it back to the TV left.
     if (play) {
       const { item } = snapshot.entries[snapshot.index];
-      markSwitchCarried(item.Id, currentPlayChoice());
+      unmark = markSwitchCarried(item.Id, currentPlayChoice());
     }
     // Music that plays moves as the press on the output sheet asked: the TV shows it in the music player once it plays.
     await session.setOutput(
@@ -128,7 +134,10 @@ export const watchAudioOutput = (
     // A Change: the next TV takes the queue as it was. The TV left may still
     // be ending; with none after it, the end drops what is carried.
     const { entries, index } = session.getSnapshot();
-    const isChange = target.state !== "none" || switchBackInFlight() !== null;
+    // A TV the SDK still tries to reach is a Change's only until it plays.
+    const isChange = target.reconnecting
+      ? isSwitchUndecided()
+      : target.state !== "none" || switchBackInFlight() !== null;
     carry = event.playing && isChange ? (entries[index]?.key ?? null) : null;
   };
 
@@ -139,6 +148,11 @@ export const watchAudioOutput = (
   // Music started on the phone while a TV is connected goes to the TV.
   const snapshots = session.subscribe(() => {
     const snapshot = session.getSnapshot();
+    // Played on the phone once the next TV gave the queue up: it stays there.
+    if (carry !== null && snapshot.output === "phone" && snapshot.live) {
+      carry = null;
+      unmark();
+    }
     if (snapshot.output === "phone" && castTargetOf(remoteTarget()) !== null) {
       run(reconcile);
     }
