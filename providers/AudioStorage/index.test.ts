@@ -452,7 +452,19 @@ describe("a track stored before an iOS update moved the app's container", () => 
         ),
         size: 3,
       },
+      // Taken by the system, which may empty Caches at any time.
+      evicted: {
+        ...track(
+          "evicted",
+          `${now}/Library/Caches/streamyfin-audio-cache/evicted.mp3`,
+          false,
+        ),
+        size: 4000,
+      },
     });
+    files.add(`file://${now}/Documents/streamyfin-audio/song.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/book.m4b`);
+    files.add(`file://${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`);
 
     expect(audio.getAudioStorageSize()).toBe(123);
   });

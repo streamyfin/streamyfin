@@ -789,17 +789,25 @@ export async function clearPermanentDownloads(): Promise<void> {
   console.log(`[AudioStorage] Permanent downloads cleared`);
 }
 
+const isOnDisk = (track: StoredTrackInfo): boolean => {
+  try {
+    return new File(toFileUrl(track.localPath)).exists;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * The space every stored track takes: the songs and audiobooks downloaded for
  * good, and the look-ahead cache.
  */
 export function getAudioStorageSize(): number {
   // Not the running totals: they count a track twice whose file went missing
-  // and was downloaded again.
-  return Object.values(getStorageIndex().tracks).reduce(
-    (total, track) => total + track.size,
-    0,
-  );
+  // and was downloaded again. The system can empty the cache without the index
+  // hearing of it.
+  return Object.values(getStorageIndex().tracks)
+    .filter(isOnDisk)
+    .reduce((total, track) => total + track.size, 0);
 }
 
 /**
