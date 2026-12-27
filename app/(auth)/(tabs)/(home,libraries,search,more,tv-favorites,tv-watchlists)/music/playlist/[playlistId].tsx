@@ -140,9 +140,7 @@ export default function PlaylistDetailScreen() {
       // The shared dark scrim, once songs pass under the title. Before that it
       // would cover the cover's color.
       headerBackground:
-        isTopHidden && Platform.OS === "ios"
-          ? () => <HeaderGradient />
-          : undefined,
+        isTopHidden && !Platform.isTV ? () => <HeaderGradient /> : undefined,
       headerRight: () => (
         <HeaderButtonGroup>
           {!Platform.isTV && <OutputButton />}
