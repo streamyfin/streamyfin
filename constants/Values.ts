@@ -89,3 +89,9 @@ export const SLIDESHOW_IMAGE_TRANSITION: ImageTransition = {
   duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
   skipOnCacheHit: "memory",
 };
+
+/**
+ * Width over height of an album or audiobook cover, and of anything else a
+ * poster row draws that has no poster.
+ */
+export const SQUARE_ARTWORK_RATIO = 1;

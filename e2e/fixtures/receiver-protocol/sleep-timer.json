@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "items": [
+    { "durationSeconds": 300, "id": "a" },
+    { "durationSeconds": 300, "id": "b" }
+  ],
+  "cases": [
+    {
+      "name": "a duration counts played time only",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "duration", "seconds": 60 }
+        },
+        "steps": [
+          { "play": 20 },
+          { "pause": 600 },
+          { "play": 39 },
+          { "request": { "command": "GetCapabilities", "options": {} } }
+        ]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 60
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 1
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": null,
+        "stop": null
+      }
+    },
+    {
+      "name": "the end stops as Stop does and says expired",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "duration", "seconds": 60 }
+        },
+        "steps": [{ "play": 30 }, { "pause": 10 }, { "play": 45 }]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 60
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": true,
+              "mode": "duration",
+              "remainingSeconds": 0
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": null,
+        "stop": { "positionSeconds": 60 }
+      }
+    },
+    {
+      "name": "endOfItem stops at the end of the item instead of loading the next",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "endOfItem" }
+        },
+        "steps": [{ "play": 10 }, { "end": true }]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "endOfItem",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": true,
+              "mode": "endOfItem",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": false,
+        "stop": null
+      }
+    },
+    {
+      "name": "position stops at the position",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "position", "positionSeconds": 90 }
+        },
+        "steps": [{ "play": 89 }, { "pause": 30 }, { "play": 5 }]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "position",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": true,
+              "mode": "position",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": null,
+        "stop": { "positionSeconds": 90 }
+      }
+    },
+    {
+      "name": "off cancels",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "duration", "seconds": 60 }
+        },
+        "steps": [
+          { "play": 30 },
+          {
+            "request": {
+              "command": "SetSleepTimer",
+              "options": { "mode": "off" }
+            }
+          },
+          { "play": 60 },
+          { "request": { "command": "GetCapabilities", "options": {} } }
+        ]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 60
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": false,
+              "mode": "off",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": null,
+        "stop": null
+      }
+    },
+    {
+      "name": "a second timer replaces the first",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "duration", "seconds": 60 }
+        },
+        "steps": [
+          { "play": 30 },
+          {
+            "request": {
+              "command": "SetSleepTimer",
+              "options": { "mode": "duration", "seconds": 120 }
+            }
+          },
+          { "play": 100 },
+          { "pause": 5 },
+          { "play": 30 }
+        ]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 60
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 120
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": true,
+              "mode": "duration",
+              "remainingSeconds": 0
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": null,
+        "stop": { "positionSeconds": 150 }
+      }
+    },
+    {
+      "name": "a duration goes on over the next item, whose load is not played time",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "duration", "seconds": 60 }
+        },
+        "steps": [
+          { "play": 20 },
+          { "end": true },
+          { "pause": 5 },
+          { "play": 50 }
+        ]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "duration",
+              "remainingSeconds": 60
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": true,
+              "mode": "duration",
+              "remainingSeconds": 0
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": true,
+        "stop": { "positionSeconds": 40 }
+      }
+    },
+    {
+      "name": "a position not reached ends with its item",
+      "input": {
+        "request": {
+          "command": "SetSleepTimer",
+          "options": { "mode": "position", "positionSeconds": 250 }
+        },
+        "steps": [{ "play": 10 }, { "end": true }, { "play": 5 }]
+      },
+      "expected": {
+        "messages": [
+          {
+            "data": {
+              "expired": false,
+              "mode": "position",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          },
+          {
+            "data": {
+              "expired": false,
+              "mode": "off",
+              "remainingSeconds": null
+            },
+            "type": "sleepTimer"
+          }
+        ],
+        "next": true,
+        "stop": null
+      }
+    }
+  ]
+}
