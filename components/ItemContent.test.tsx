@@ -155,15 +155,18 @@ jest.mock("@/hooks/useItemQuery", () => ({
 let mockVersionItem: BaseItemDto | null = null;
 let mockVersionPending = false;
 jest.mock("@/hooks/useVersionItem", () => ({
-  // With no version asked for, the item's own state stands, as in the hook.
+  // Only another version than the item itself has a state of its own to load, as in the hook.
   useVersionItemState: (
     item: BaseItemDto,
     _sources: unknown,
     mediaSourceId?: string,
-  ) => ({
-    versionItem: (mediaSourceId && mockVersionItem) || item,
-    isPending: !!mediaSourceId && mockVersionPending,
-  }),
+  ) => {
+    const isOther = !!mediaSourceId && mediaSourceId !== item.Id;
+    return {
+      versionItem: (isOther && mockVersionItem) || item,
+      isPending: isOther && mockVersionPending,
+    };
+  },
 }));
 
 const movie: BaseItemDto = {
@@ -177,6 +180,11 @@ const movieWithSources: BaseItemDto = {
   ...movie,
   MediaSources: [{ Id: "movie-1" }],
   Chapters: [{ Name: "One", StartPositionTicks: 0 }],
+};
+// The page selects the first source: a version other than the item itself.
+const movieWithOtherVersion: BaseItemDto = {
+  ...movieWithSources,
+  MediaSources: [{ Id: "movie-1-cut" }, { Id: "movie-1" }],
 };
 
 const renderPage = async (
@@ -233,9 +241,10 @@ test("carries the selected version's resume point and runtime onto the full item
     Id: "movie-1",
     RunTimeTicks: 150,
     UserData: { PlaybackPositionTicks: 77 },
-    MediaSources: movieWithSources.MediaSources,
+    MediaSources: movieWithOtherVersion.MediaSources,
   };
-  const loaded = await renderPage(movieWithSources);
+  mockFullItem = movieWithOtherVersion;
+  const loaded = await renderPage(movieWithOtherVersion);
   expect(loaded.itemIsComplete).toBe(true);
   expect(loaded.item).toMatchObject(expected);
   expect(await loaded.loadCompleteItem?.()).toMatchObject(expected);
@@ -269,11 +278,6 @@ const findRemoteButton = (
 };
 
 describe("the header's button to play on another device", () => {
-  // The page selects the first source: a version other than the item itself.
-  const movieWithOtherVersion: BaseItemDto = {
-    ...movie,
-    MediaSources: [{ Id: "movie-1-cut" }, { Id: "movie-1" }],
-  };
   const renderHeader = async (
     settings: Partial<Settings> = {},
     itemWithSources: BaseItemDto = movieWithSources,
@@ -289,21 +293,30 @@ describe("the header's button to play on another device", () => {
 
   // The user of the double has no policy: not an administrator.
   test("is offered to a user who is not an administrator", async () => {
+    expect(await renderHeader()).toMatchObject({
+      item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 5 } },
+      mediaSourceId: "movie-1",
+      pointerEvents: "auto",
+    });
+  });
+
+  test("sends another version with its own resume point", async () => {
     mockVersionItem = {
       Id: "movie-1-cut",
       UserData: { PlaybackPositionTicks: 77, Key: "y" },
     };
-    const button = await renderHeader();
-    expect(button).toMatchObject({
+    expect(await renderHeader({}, movieWithOtherVersion)).toMatchObject({
       item: { Id: "movie-1", UserData: { PlaybackPositionTicks: 77 } },
-      mediaSourceId: "movie-1",
+      mediaSourceId: "movie-1-cut",
       pointerEvents: "auto",
     });
   });
 
   test("takes no press while the selected version's state is on its way", async () => {
     mockVersionPending = true;
-    expect(await renderHeader()).toMatchObject({ pointerEvents: "none" });
+    expect(await renderHeader({}, movieWithOtherVersion)).toMatchObject({
+      pointerEvents: "none",
+    });
   });
 
   // Local Play can open the download, whose position is the item's. Another device plays the selected version from the
