@@ -9,6 +9,7 @@
 import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import type { PluginLockableSettings, Settings } from "@/utils/atoms/settings";
 import {
+  FALLBACK_ONLY_KEYS,
   hasMeaningfulSettingValue,
   type NormalizePluginValue,
 } from "@/utils/atoms/settingsOverrides";
@@ -59,7 +60,7 @@ export interface RowState<K extends SettingKey> {
   readonly control: SettingControl<NonNullable<SettingValue<K>>>;
   /** As stored, even outside today's choices or bounds: nothing rewrites it. */
   readonly value: Settings[K];
-  /** What the app applies, which the row shows: the value, or what an unset videoPlayer resolves to. */
+  /** What the app applies, which the row shows: the value, or what an unset player or engine resolves to. */
   readonly appliedValue: Settings[K];
   readonly visible: boolean;
   readonly locked: boolean;
@@ -123,26 +124,21 @@ const waitsOnNativePlayer = (
 
 /**
  * A key the app resolves itself when unset, or set outside what the platform
- * offers: videoPlayer follows the platform's player (getActiveVideoPlayer), and
- * its row names the one that plays, as the old picker did.
+ * offers: videoPlayer follows the platform's player (getActiveVideoPlayer) and
+ * videoEngineAndroidTV its engine (getActivePlayerType), and each row names the
+ * one that plays, as the old picker did.
  */
 const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
-  videoPlayer: (context) =>
-    context.platform === "androidtv"
-      ? context.engine === "exoplayer"
-        ? 1
-        : 0
-      : context.player === "native"
-        ? 2
-        : 0,
+  videoPlayer: ({ player }) => (player === "native" ? 2 : 0),
+  videoEngineAndroidTV: ({ engine }) => engine,
 };
 
 /** The Android TV engine row says what the engine in use does not do. */
 const engineNoteFor = (
   key: SettingKey,
-  { platform, engine }: RowContext,
+  { engine }: RowContext,
 ): string | undefined =>
-  key === "videoPlayer" && platform === "androidtv" && engine === "mpv"
+  key === "videoEngineAndroidTV" && engine === "mpv"
     ? "home.settings.video_player.mpv_note"
     : undefined;
 
@@ -239,9 +235,15 @@ export const sameValue = (a: unknown, b: unknown): boolean => {
   );
 };
 
+/** Its reset empties it: what the server gives fills it again, and stays the server's. */
+const resetsToEmpty = (key: SettingKey, secret?: true): boolean =>
+  secret === true || FALLBACK_ONLY_KEYS.has(key);
+
 /**
  * The server's free default when it gives one, otherwise the app's. A secret
- * resets to empty. A key the plugin does not declare has no default of its
+ * resets to empty, and so does a key whose free default only fills a gap:
+ * stored, that default would pass for the user's own and outlast the admin's
+ * next one. A key the plugin does not declare has no default of its
  * own there, nor one the app applies only locked: what the plugin sends
  * unlocked is ignored (`remotePlaybackQuality`, `sentryEnabled`).
  */
@@ -250,7 +252,7 @@ const referenceFor = <K extends SettingKey>(
   entry: DisplayedEntry<K>,
   context: RowContext,
 ): Settings[K] => {
-  if (entry.secret) return undefined as Settings[K];
+  if (resetsToEmpty(key, entry.secret)) return undefined as Settings[K];
   const appDefault = defaultFor(key, context.platform) as Settings[K];
   // The receivers this device met are no choice: a reset keeps them, without their qualities.
   if (key === "remotePlaybackQuality") {
@@ -322,9 +324,9 @@ export const resolveRow = <K extends SettingKey>(
   const value = context.settings[key];
   const referenceValue = referenceFor(key, entry, context);
   const applied = APPLIED[key];
-  // A secret the server offers shows with nothing stored: only a stored one,
-  // the same key included, is the user's to reset.
-  const resettable = entry.secret
+  // What the server offers of these shows with nothing stored: only a stored
+  // one, the same value included, is the user's to reset.
+  const resettable = resetsToEmpty(key, entry.secret)
     ? context.stored?.[key]
     : withoutAutoCast(key, value);
 

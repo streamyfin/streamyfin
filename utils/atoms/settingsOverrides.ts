@@ -29,6 +29,16 @@ export const SENSITIVE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set([
 ] as const);
 
 /**
+ * Settings whose unlocked default only fills a gap, at read time.
+ *
+ * The Android TV engine: a seed is written once over what the user holds, and
+ * whoever picked an engine before the server had a say keeps it.
+ */
+export const FALLBACK_ONLY_KEYS: ReadonlySet<keyof Settings> = new Set([
+  "videoEngineAndroidTV",
+] as const);
+
+/**
  * Settings an unlocked plugin default must never seed. Crash-report consent
  * can only change by explicit user action (or an admin lock): the intro sheet
  * is the opt-out surface and it is available before the first plugin sync
@@ -42,11 +52,14 @@ export const SENSITIVE_SETTING_KEYS: ReadonlySet<keyof Settings> = new Set([
  * Nor the remote quality: it also holds the receivers this device met and
  * their own qualities, which a seed written over it dropped. It applies only
  * when the admin locks it.
+ *
+ * Nor the ones that only fill a gap (FALLBACK_ONLY_KEYS).
  */
 const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
   "sentryEnabled",
   "remotePlaybackQuality",
   ...SENSITIVE_SETTING_KEYS,
+  ...FALLBACK_ONLY_KEYS,
 ]);
 
 /**
@@ -278,19 +291,21 @@ export const readIntegrationBlocks = (
 };
 
 /**
- * Drops the secrets an earlier build seeded into the user's settings, and
- * their entries in the record of what was seeded, since none is seeded now.
+ * Drops what an earlier build seeded into the user's settings of the keys that
+ * are not seeded now, and their entries in the record of what was seeded: the
+ * secrets, and the keys whose default only fills a gap. An app from before
+ * such a key seeds it too, as it seeds whatever a newer plugin sends.
  *
  * A copy that still matches the record came from the plugin and was never
  * changed; one that differs is the user's own and stays. True if it changed
  * either.
  */
-export const dropSeededSecrets = (
+export const dropEarlierSeeds = (
   stored: Record<string, unknown>,
   applied: Record<string, unknown>,
 ): boolean => {
   let changed = false;
-  for (const key of SENSITIVE_SETTING_KEYS) {
+  for (const key of [...SENSITIVE_SETTING_KEYS, ...FALLBACK_ONLY_KEYS]) {
     if (!(key in applied)) continue;
     if (
       key in stored &&

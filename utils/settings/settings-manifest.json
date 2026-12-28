@@ -504,6 +504,7 @@
           "description": null,
           "settings": [
             "videoPlayer",
+            "videoEngineAndroidTV",
             "nativeVideoPlayerTV",
             "nativeVideoPlayerAndroidTV",
             "matchRefreshRate"
@@ -5603,6 +5604,57 @@
       "scope": "account"
     },
     {
+      "key": "videoEngineAndroidTV",
+      "type": "AndroidTVVideoEngine",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "enum",
+        "name": "AndroidTVVideoEngine",
+        "members": [
+          "mpv",
+          "exoplayer"
+        ]
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Playback engine",
+      "description": "ExoPlayer does not support advanced ASS/SSA subtitle styling or horizontal subtitle alignment. Switch to MPV if you need those.",
+      "page": "video-player",
+      "group": "player",
+      "platforms": {
+        "ios": "ExoPlayer ships for Android TV only",
+        "android": "ExoPlayer ships for Android TV only",
+        "tvos": "ExoPlayer ships for Android TV only",
+        "androidtv": true
+      },
+      "control": {
+        "kind": "select",
+        "choices": [
+          {
+            "value": "mpv",
+            "label": "MPV"
+          },
+          {
+            "value": "exoplayer",
+            "label": "ExoPlayer"
+          }
+        ],
+        "unoffered": null
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
       "key": "videoPlayer",
       "type": "VideoPlayer",
       "default": null,
@@ -5631,7 +5683,7 @@
         "ios": true,
         "android": true,
         "tvos": "Apple TV picks its player with nativeVideoPlayerTV",
-        "androidtv": true
+        "androidtv": "Android TV picks its engine with videoEngineAndroidTV and its player with nativeVideoPlayerAndroidTV"
       },
       "control": {
         "kind": "select",

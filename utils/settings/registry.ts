@@ -30,6 +30,7 @@ import {
 } from "@/constants/Music";
 import { DEFAULT_STILL_WATCHING_PRESET } from "@/constants/StillWatching";
 import type {
+  AndroidTVVideoEngine,
   AudioTranscodeMode,
   HomeHeroMediaType,
   HomeHeroSection,
@@ -1294,32 +1295,36 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     ),
     titleKey: "home.settings.video_player.title",
     descriptionKey: "home.settings.video_player.native_note",
-    variants: {
-      androidtv: {
-        titleKey: "home.settings.video_player.engine",
-        descriptionKey: "home.settings.video_player.exoplayer_note",
-        control: selectOf<VideoPlayer>()(
-          [
-            { value: 0, labelKey: "home.settings.video_player.mpv" },
-            { value: 1, labelKey: "home.settings.video_player.exoplayer" },
-          ],
-          {
-            values: [2],
-            reason:
-              "On Android TV the native player is its own switch, nativeVideoPlayerAndroidTV",
-          },
-        ),
-      },
-    },
     platforms: {
       ios: true,
       android: true,
       tvos: "Apple TV picks its player with nativeVideoPlayerTV",
-      androidtv: true,
+      androidtv:
+        "Android TV picks its engine with videoEngineAndroidTV and its player with nativeVideoPlayerAndroidTV",
     },
     scope: "device",
     lockable: "Each device picks its own player",
     plugin: { notDeclared: "Each device picks its own player" },
+  },
+  videoEngineAndroidTV: {
+    kind: "enum",
+    tsType: "AndroidTVVideoEngine",
+    // Unset on purpose: getActiveVideoPlayerEngine resolves it.
+    default: undefined,
+    control: selectOf<AndroidTVVideoEngine>()([
+      { value: "mpv", labelKey: "home.settings.video_player.mpv" },
+      { value: "exoplayer", labelKey: "home.settings.video_player.exoplayer" },
+    ]),
+    titleKey: "home.settings.video_player.engine",
+    descriptionKey: "home.settings.video_player.exoplayer_note",
+    platforms: {
+      ios: "ExoPlayer ships for Android TV only",
+      android: "ExoPlayer ships for Android TV only",
+      tvos: "ExoPlayer ships for Android TV only",
+      androidtv: true,
+    },
+    scope: "device",
+    lockable: true,
   },
   nativeVideoPlayerTV: {
     kind: "boolean",

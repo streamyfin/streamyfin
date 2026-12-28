@@ -476,15 +476,30 @@ describe("video player", () => {
     stubReactNative({ OS: "android", isTV: true });
     await open();
     expect(rows()).toEqual([
-      "videoPlayer",
+      "videoEngineAndroidTV",
       "nativeVideoPlayerAndroidTV",
       ...BUFFER,
       "mpvVoDriver",
     ]);
-    await focus("videoPlayer");
+    await focus("videoEngineAndroidTV");
     expect(
       panel().getByText(en.home.settings.video_player.mpv_note),
     ).toBeOnTheScreen();
+  });
+
+  it("keeps the engine the admin locked on Android TV, and says why", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    store.set(pluginSettingsAtom, {
+      videoEngineAndroidTV: { locked: true, value: "exoplayer" },
+    } as never);
+    await open();
+    await focus("videoEngineAndroidTV");
+    expect(
+      panel().getByText(en.home.settings.disabled_by_admin),
+    ).toBeOnTheScreen();
+    await press("videoEngineAndroidTV");
+    expect(appRouter.push).not.toHaveBeenCalled();
+    expect(stored()).toEqual({});
   });
 });
 

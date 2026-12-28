@@ -64,7 +64,7 @@ import { storage } from "../mmkv";
 import {
   type AppliedPluginDefaults,
   appliedAfterReset,
-  dropSeededSecrets,
+  dropEarlierSeeds,
   hasMeaningfulSettingValue,
   pluginRefreshOverlay,
   readIntegrationBlocks,
@@ -247,7 +247,7 @@ export type HomeSectionLatestResolver = {
 };
 
 // Video player enum. MPV is the universal default; ExoPlayer is an
-// opt-in alternative on Android TV, selectable via settings.videoPlayer.
+// opt-in alternative on Android TV, selectable via settings.videoEngineAndroidTV.
 // Native is the fully-native chrome (iOS/Android mobile, plus the TV
 // toggles) — it decodes with the selected engine, see
 // getActiveVideoPlayerEngine.
@@ -256,6 +256,9 @@ export enum VideoPlayer {
   ExoPlayer = 1,
   Native = 2,
 }
+
+/** What decodes on Android TV, by the names getActivePlayerType gives them. */
+export type AndroidTVVideoEngine = "mpv" | "exoplayer";
 
 /**
  * Whether ExoPlayer's native module is available on the current platform.
@@ -301,22 +304,35 @@ export const isNativePlayerSupportedAndroidTV =
  * engine axis is independent of the controls axis: the fully-native chrome
  * decodes with this same engine (see NativePlayerConfig.engine), so the
  * device profile and the chrome's engine must both resolve from here.
+ *
+ * Android TV reads `videoEngineAndroidTV`, and `videoPlayer` while that one is
+ * unset. Every other platform reads neither: it decodes with MPV.
  */
 export const getActiveVideoPlayerEngine = (
   settings:
     | Partial<
         Pick<
           Settings,
-          "videoPlayer" | "nativeVideoPlayerTV" | "nativeVideoPlayerAndroidTV"
+          | "videoPlayer"
+          | "videoEngineAndroidTV"
+          | "nativeVideoPlayerTV"
+          | "nativeVideoPlayerAndroidTV"
         >
       >
     | null
     | undefined,
 ): VideoPlayer => {
-  if (isExoPlayerSupported && settings?.videoPlayer === VideoPlayer.ExoPlayer) {
-    return VideoPlayer.ExoPlayer;
+  if (!isExoPlayerSupported) return VideoPlayer.MPV;
+  switch (settings?.videoEngineAndroidTV) {
+    case "exoplayer":
+      return VideoPlayer.ExoPlayer;
+    case "mpv":
+      return VideoPlayer.MPV;
+    default:
+      return settings?.videoPlayer === VideoPlayer.ExoPlayer
+        ? VideoPlayer.ExoPlayer
+        : VideoPlayer.MPV;
   }
-  return VideoPlayer.MPV;
 };
 
 /**
@@ -340,7 +356,10 @@ export const getActiveVideoPlayer = (
     | Partial<
         Pick<
           Settings,
-          "videoPlayer" | "nativeVideoPlayerTV" | "nativeVideoPlayerAndroidTV"
+          | "videoPlayer"
+          | "videoEngineAndroidTV"
+          | "nativeVideoPlayerTV"
+          | "nativeVideoPlayerAndroidTV"
         >
       >
     | null
@@ -375,7 +394,10 @@ export const isNativeChromeActive = (
     | Partial<
         Pick<
           Settings,
-          "videoPlayer" | "nativeVideoPlayerTV" | "nativeVideoPlayerAndroidTV"
+          | "videoPlayer"
+          | "videoEngineAndroidTV"
+          | "nativeVideoPlayerTV"
+          | "nativeVideoPlayerAndroidTV"
         >
       >
     | null
@@ -393,7 +415,10 @@ export const getActivePlayerType = (
     | Partial<
         Pick<
           Settings,
-          "videoPlayer" | "nativeVideoPlayerTV" | "nativeVideoPlayerAndroidTV"
+          | "videoPlayer"
+          | "videoEngineAndroidTV"
+          | "nativeVideoPlayerTV"
+          | "nativeVideoPlayerAndroidTV"
         >
       >
     | null
@@ -575,6 +600,11 @@ export type Settings = {
   // TV-specific settings
   /** Apple TV only: use the fully-native tvOS player (default on; needs tvOS 26+). */
   nativeVideoPlayerTV: boolean;
+  /**
+   * Android TV only: what decodes, under the native player or the previous one.
+   * Unset, videoPlayer decides (see getActiveVideoPlayerEngine).
+   */
+  videoEngineAndroidTV?: AndroidTVVideoEngine;
   /** Android TV only: use the fully-native Android TV player (opt-in; default off). */
   nativeVideoPlayerAndroidTV?: boolean;
   /**
@@ -687,6 +717,8 @@ export const defaultValues: Settings = {
   searchEngine: "Jellyfin",
   // videoPlayer intentionally undefined — resolved at runtime via
   // getActiveVideoPlayer() so existing installs are unaffected.
+  // videoEngineAndroidTV too: a default here would count as the user's own
+  // engine, and the server's would never apply.
   marlinServerUrl: "",
   streamyStatsServerUrl: "",
   streamyStatsMovieRecommendations: false,
@@ -984,12 +1016,29 @@ const loadSettings = (): Partial<Settings> => {
   }
 
   // An earlier build seeded the plugin's secrets here, where they stayed for
-  // every account signed in after the one they were served to. The record of
-  // what was seeded is read under the same names as the settings.
+  // every account signed in after the one they were served to, and the engine
+  // a newer plugin proposes for Android TV, which would pass for the user's
+  // pick. The record of what was seeded is read under the same names as the
+  // settings.
   const applied = { ...loadAppliedPluginDefaults() } as Record<string, unknown>;
   renameLegacySeerrSettings(applied);
-  if (dropSeededSecrets(stored as Record<string, unknown>, applied)) {
+  if (dropEarlierSeeds(stored as Record<string, unknown>, applied)) {
     storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, applied);
+    changed = true;
+  }
+
+  // Android TV kept its engine in videoPlayer before the engine had a key of
+  // its own. It is the user's pick, which the server's unlocked default must
+  // not replace, so it moves to where that is decided. Moved, not copied: left
+  // behind, it would decide again once a reset clears the new key.
+  if (
+    isExoPlayerSupported &&
+    (stored.videoPlayer === VideoPlayer.MPV ||
+      stored.videoPlayer === VideoPlayer.ExoPlayer)
+  ) {
+    stored.videoEngineAndroidTV ??=
+      stored.videoPlayer === VideoPlayer.ExoPlayer ? "exoplayer" : "mpv";
+    delete stored.videoPlayer;
     changed = true;
   }
 

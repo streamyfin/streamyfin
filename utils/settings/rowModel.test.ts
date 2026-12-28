@@ -245,6 +245,23 @@ describe("the admin's lock, row by row", () => {
       canOpen: true,
     });
   });
+
+  it("locks the engine on Android TV", () => {
+    const row = rowOf("videoEngineAndroidTV", {
+      platform: "androidtv",
+      engine: "exoplayer",
+      stored: { videoEngineAndroidTV: "mpv" },
+      plugin: { videoEngineAndroidTV: locked("exoplayer") },
+    });
+
+    expect(row).toMatchObject({
+      visible: true,
+      locked: true,
+      canOpen: false,
+      disabledReason: DISABLED_BY_ADMIN,
+      appliedValue: "exoplayer",
+    });
+  });
 });
 
 describe("a row that depends on another setting", () => {
@@ -488,7 +505,7 @@ describe("the player section", () => {
     ["exoplayer", "home.settings.video_player.exoplayer_note"],
   ])("says of the Android TV engine what %s does not do", (engine, note) => {
     const at = { platform: "androidtv", engine } as const;
-    expect(rowOf("videoPlayer", at).descriptionKey).toBe(note);
+    expect(rowOf("videoEngineAndroidTV", at).descriptionKey).toBe(note);
   });
 
   it.each([
@@ -508,50 +525,82 @@ describe("the player section", () => {
     },
   );
 
-  it.each<[PlatformFamily, string, number[]]>([
-    ["ios", "home.settings.video_player.title", [2, 0]],
-    ["androidtv", "home.settings.video_player.engine", [0, 1]],
-  ])("presents the video player on %s as itself", (platform, title, values) => {
-    const row = rowOf("videoPlayer", { platform });
-    const offeredValues =
-      row.control.kind === "select" && "options" in row.control
-        ? row.control.options.map((option) => option.value)
-        : [];
-
-    expect(row.titleKey).toBe(title);
-    expect(offeredValues).toEqual(values);
-  });
-
-  // Unset on purpose, videoPlayer follows the platform's player: the row
-  // shows the one that plays, as the old picker did, and stores nothing.
-  it.each<[string, Scene, unknown, unknown]>([
-    ["an iPhone that never chose", { player: "native" }, undefined, 2],
-    ["an Android phone that never chose", { player: "classic" }, undefined, 0],
+  it.each<[SettingKey, PlatformFamily, string, unknown[]]>([
+    ["videoPlayer", "ios", "home.settings.video_player.title", [2, 0]],
     [
-      "an Android TV that never chose",
-      { platform: "androidtv", engine: "mpv" },
+      "videoEngineAndroidTV",
+      "androidtv",
+      "home.settings.video_player.engine",
+      ["mpv", "exoplayer"],
+    ],
+  ])(
+    "offers with %s on %s what it can play",
+    (key, platform, title, values) => {
+      const row = rowOf(key, { platform });
+      const offeredValues =
+        row.control.kind === "select" && "options" in row.control
+          ? row.control.options.map((option) => option.value)
+          : [];
+
+      expect(row.titleKey).toBe(title);
+      expect(offeredValues).toEqual(values);
+    },
+  );
+
+  it.each<[PlatformFamily, boolean, boolean]>([
+    ["ios", true, false],
+    ["android", true, false],
+    ["tvos", false, false],
+    ["androidtv", false, true],
+  ])(
+    "on %s, shows the player's row: %s, the engine's: %s",
+    (platform, player, engine) => {
+      expect(rowOf("videoPlayer", { platform }).visible).toBe(player);
+      expect(rowOf("videoEngineAndroidTV", { platform }).visible).toBe(engine);
+    },
+  );
+
+  // Unset on purpose, both follow what the platform plays with: the row shows
+  // the one in use, as the old picker did, and stores nothing.
+  it.each<[string, SettingKey, Scene, unknown, unknown]>([
+    [
+      "an iPhone that never chose",
+      "videoPlayer",
+      { player: "native" },
+      undefined,
+      2,
+    ],
+    [
+      "an Android phone that never chose",
+      "videoPlayer",
+      { player: "classic" },
       undefined,
       0,
     ],
     [
+      "an Android TV that never chose",
+      "videoEngineAndroidTV",
+      { platform: "androidtv", engine: "mpv" },
+      undefined,
+      "mpv",
+    ],
+    [
       "an Android TV on ExoPlayer",
+      "videoEngineAndroidTV",
       {
         platform: "androidtv",
         engine: "exoplayer",
-        stored: { videoPlayer: 1 },
+        stored: { videoEngineAndroidTV: "exoplayer" },
       },
-      1,
-      1,
+      "exoplayer",
+      "exoplayer",
     ],
-  ])(
-    "shows the video player that plays on %s",
-    (_label, scene, value, applied) => {
-      const row = rowOf("videoPlayer", scene);
+  ])("shows what plays on %s", (_label, key, scene, value, applied) => {
+    const row = rowOf(key, scene);
 
-      expect(row.value).toBe(value);
-      expect(row.appliedValue).toBe(applied);
-    },
-  );
+    expect(row.value).toBe(value);
+    expect(row.appliedValue).toBe(applied);
+  });
 
   it("shows any other row's value as the one that applies", () => {
     const row = rowOf("forwardSkipTime", { stored: { forwardSkipTime: 15 } });

@@ -121,6 +121,28 @@ describe("what a reset writes", () => {
     });
   });
 
+  // Stored, the server's default would be the user's own from then on, and the
+  // admin's next one would not reach the device. A pick that happens to be the
+  // server's default holds that next one off just the same.
+  it.each(["mpv", "exoplayer"])(
+    "empties an Android TV engine picked as %s, which the server's default then fills",
+    (picked) => {
+      const onTV = (stored: object) => ({
+        ...contextOf(stored, { videoEngineAndroidTV: offered("exoplayer") }),
+        platform: "androidtv" as const,
+      });
+      const before = onTV({ videoEngineAndroidTV: picked });
+      expect(resolveRow("videoEngineAndroidTV", before).changed).toBe(true);
+
+      const { app } = resetPlan("video-player", before);
+      expect(app).toHaveProperty("videoEngineAndroidTV", undefined);
+
+      const after = onTV(app);
+      expect(after.settings.videoEngineAndroidTV).toBe("exoplayer");
+      expect(resolveRow("videoEngineAndroidTV", after).changed).toBe(false);
+    },
+  );
+
   it("writes nothing for what is already at its reference", () => {
     const plan = resetPlan("all", contextOf({}));
 

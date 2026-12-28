@@ -5,6 +5,7 @@ import { initReactI18next } from "react-i18next";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import en from "@/translations/en.json";
+import type { AndroidTVVideoEngine } from "@/utils/atoms/settings";
 
 // The engine's rows of the video player page, where ExoPlayer can be the engine.
 jest.mock("react-i18next", () =>
@@ -44,7 +45,7 @@ jest.mock("@/components/settings/CastReceiverSettings", () => ({
 // Android TV, the only platform where ExoPlayer can be the engine. Required
 // after the platform is set: settings.ts reads it at load.
 stubReactNative({ OS: "android", isTV: true });
-const { defaultValues, pluginSettingsAtom, settingsAtom, VideoPlayer } =
+const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { VideoPlayerSettingsPage } =
   require("./VideoAudioPages") as typeof import("./VideoAudioPages");
@@ -67,20 +68,18 @@ beforeEach(() => {
 afterEach(() => store.set(settingsAtom, null));
 
 // Changing the engine makes mpv's rows come and go, with their groups.
-it.each<[string, number, boolean]>([
-  ["mpv", VideoPlayer.MPV, true],
-  ["ExoPlayer", VideoPlayer.ExoPlayer, false],
-])(
-  "with %s, shows or hides mpv's buffer and output",
-  async (_engine, player, shown) => {
-    store.set(settingsAtom, { ...defaultValues, videoPlayer: player });
-    await render(<VideoPlayerSettingsPage />);
+it.each<[AndroidTVVideoEngine, boolean]>([
+  ["mpv", true],
+  ["exoplayer", false],
+])("with %s, shows or hides mpv's buffer and output", async (engine, shown) => {
+  store.set(settingsAtom, { ...defaultValues, videoEngineAndroidTV: engine });
+  await render(<VideoPlayerSettingsPage />);
 
-    for (const group of ["buffer", "output"]) {
-      expect(screen.queryByTestId(`settings-group-${group}`) !== null).toBe(
-        shown,
-      );
-    }
-    expect(screen.getByTestId("setting-row-videoPlayer")).toBeTruthy();
-  },
-);
+  for (const group of ["buffer", "output"]) {
+    expect(screen.queryByTestId(`settings-group-${group}`) !== null).toBe(
+      shown,
+    );
+  }
+  expect(screen.getByTestId("setting-row-videoEngineAndroidTV")).toBeTruthy();
+  expect(screen.queryByTestId("setting-row-videoPlayer")).toBeNull();
+});
