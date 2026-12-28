@@ -85,8 +85,8 @@ export const useItemsPages = ({
 export const usePrefetchPickCounts = ({ request, options }: GridSource) => {
   const api = useAtomValue(apiAtom);
   const client = useQueryClient();
-  // Kept stable: the filter bar is a component of its own, and mounts again
-  // with every callback that changes.
+  // Kept stable: the pages draw their filter bar again for every callback that
+  // changes.
   const latest = useRef({ request, options });
   latest.current = { request, options };
 

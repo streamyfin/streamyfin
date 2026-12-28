@@ -59,8 +59,8 @@ export const FilterButton = <T,>({
   });
   const filters = options ?? data;
 
-  // Written by the list too, not only by a render: applying a choice makes the
-  // library page build its chips again, and this one then never renders.
+  // Written by the list too, not only by a render: a chip that its page builds
+  // again on a choice never renders with it, and an opening list reads it here.
   const latest = useRef({ values, matchAll });
   latest.current = { values, matchAll };
   const apply: typeof set = (...choice) => {
@@ -98,7 +98,7 @@ export const FilterButton = <T,>({
           px-3 py-1.5 rounded-full flex flex-row items-center space-x-1
           ${
             values.length > 0
-              ? "bg-purple-600  border border-purple-700"
+              ? "bg-purple-600  border border-purple-600"
               : "bg-neutral-900 border border-neutral-900"
           }
           ${filters?.length === 0 ? "opacity-50" : ""}
@@ -107,7 +107,7 @@ export const FilterButton = <T,>({
       >
         <Text
           className={`
-            ${values.length > 0 ? "text-purple-100" : "text-neutral-100"}
+            ${values.length > 0 ? "text-white" : "text-neutral-100"}
             text-xs font-semibold`}
         >
           {title}

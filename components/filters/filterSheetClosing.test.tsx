@@ -60,7 +60,7 @@ const Page = () => {
   return (
     <>
       <FilterButton
-        // The library page builds its chips again when a choice is applied.
+        // The harder case: a page that builds its chip again on a choice.
         key={`${genres} ${matchAll}`}
         id='movies'
         title='Genres'

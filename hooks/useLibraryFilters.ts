@@ -34,6 +34,8 @@ export interface LibraryFilters {
   tags: string[];
   /** Which of genres and tags must match with every pick. */
   matchAll: MatchList[];
+  /** The same as the viewer set it, so also of a list with fewer than two picks. */
+  matchAllChosen: MatchList[];
   audioLanguages: string[];
   subtitleLanguages: string[];
   sortBy: SortByOption[];
@@ -104,6 +106,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       years,
       tags,
       matchAll: matchAllLists(matchAll, { genres, tags }),
+      matchAllChosen: matchAll,
       audioLanguages,
       subtitleLanguages,
       sortBy,

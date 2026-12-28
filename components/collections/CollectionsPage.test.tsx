@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { FlashList, type FlashListProps } from "@shopify/flash-list";
+import { FlashList } from "@shopify/flash-list";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -9,7 +10,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import type { ComponentProps, ReactElement } from "react";
-import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/[collectionId]";
+import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
@@ -19,6 +20,11 @@ import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import {
+  flashListOffset,
+  flashListTopRow,
+  scrollFlashList,
+} from "@/test-utils/flashList";
 import { SPEC_LANGUAGE } from "@/test-utils/i18next";
 import { makeItemsServer } from "@/test-utils/itemsServer";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -30,7 +36,9 @@ import {
   filterOwnerAtom,
   genreFilterAtom,
   matchAllAtom,
+  SortByOption,
   SortOrderOption,
+  sortByAtom,
   sortOrderAtom,
   tagsFilterAtom,
   yearFilterAtom,
@@ -49,27 +57,37 @@ jest.mock("react-i18next", () => {
     }),
   };
 });
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-  useLocalSearchParams: () => ({ collectionId: "collection-1" }),
-}));
+// Whether the page is the one in front, which a spec can take from it and give
+// back: a screen under another one stays mounted.
+let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
+jest.mock("expo-router", () => {
+  const { useEffect, useSyncExternalStore } = jest.requireActual("react");
+  return {
+    ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+    useLocalSearchParams: () => ({ collectionId: "collection-1" }),
+    useFocusEffect: (callback: () => undefined | (() => void)) => {
+      const focused = useSyncExternalStore(
+        (listener: () => void) => {
+          mockFocusListeners.add(listener);
+          return () => mockFocusListeners.delete(listener);
+        },
+        () => mockFocused,
+      );
+      useEffect(() => (focused ? callback() : undefined), [callback, focused]);
+    },
+  };
+});
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useHeaderHeight: () => 90,
+}));
 jest.mock("@shopify/flash-list", () => ({
   FlashList: jest.fn(
-    ({
-      data,
-      renderItem,
-      ListHeaderComponent: Header,
-    }: FlashListProps<CardData>) => (
-      <>
-        {typeof Header === "function" ? <Header /> : Header}
-        {data?.length
-          ? renderItem?.({ item: data[0], index: 0, target: "Cell" })
-          : null}
-      </>
-    ),
+    jest.requireActual("@/test-utils/flashList").flashListModule.FlashList,
   ),
 }));
 jest.mock("@/components/cards/CardArtwork", () => ({
@@ -94,6 +112,14 @@ jest.mock("@/components/common/TouchableItemRouter", () => ({
 }));
 jest.mock("@/components/filters/FilterSheetContent", () => ({
   FilterSheetContent: () => null,
+}));
+// Sits in the filter bar, so its renders are the bar's.
+const mockFilterBarRender = jest.fn();
+jest.mock("@/components/filters/ResetFiltersButton", () => ({
+  ResetFiltersButton: () => {
+    mockFilterBarRender();
+    return null;
+  },
 }));
 const mockShowModal = jest.fn();
 jest.mock("@/providers/GlobalModalProvider", () => ({
@@ -132,7 +158,14 @@ afterEach(() => {
   mockWindowWidth = 1552;
   mockVersion = undefined;
   mockLanguage = SPEC_LANGUAGE;
+  mockFocused = true;
 });
+
+const setFocused = (focused: boolean) =>
+  act(async () => {
+    mockFocused = focused;
+    for (const listener of mockFocusListeners) listener();
+  });
 
 /** Presses a card of the TV sheet that was opened last, as the sheet does. */
 const pressCard = (label: string) => {
@@ -164,22 +197,34 @@ const renderPage = async (
     store.set(userAtom, { Id: "viewer" });
     seedStore?.(store);
   });
-  await render(
+  let queryClient!: QueryClient;
+  const QueryClientProbe = () => {
+    queryClient = useQueryClient();
+    return null;
+  };
+  // Opened and left by the spec, in the same session.
+  const page = (open: boolean) => (
     <UnderNativeTabs>
-      {pageWidth ? (
+      <QueryClientProbe />
+      {!open ? null : pageWidth ? (
         <PageFrame width={pageWidth} height={900}>
           <CollectionsPage />
         </PageFrame>
       ) : (
         <CollectionsPage />
       )}
-    </UnderNativeTabs>,
-    { wrapper: Wrapper },
+    </UnderNativeTabs>
   );
-  return getStore();
+  const view = await render(page(true), { wrapper: Wrapper });
+  return {
+    store: getStore(),
+    queryClient,
+    leave: () => view.rerender(page(false)),
+    openAgain: () => view.rerender(page(true)),
+  };
 };
 
-const renderCollection = async (total: number, pageWidth?: number) => {
+const collectionServer = (total: number) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
@@ -195,6 +240,11 @@ const renderCollection = async (total: number, pageWidth?: number) => {
     );
     return [200, { Items: items, TotalRecordCount: total }];
   });
+  return api;
+};
+
+const renderCollection = async (total: number, pageWidth?: number) => {
+  const api = collectionServer(total);
   await renderPage(api, undefined, pageWidth);
   return api;
 };
@@ -378,7 +428,7 @@ test("keeps paging when three pages fit the same unscrollable row", async () => 
         : [index % 2 ? "Drama" : "Crime"],
     })),
   );
-  const store = await renderPage(server.api);
+  const { store } = await renderPage(server.api);
   await screen.findByText("Movie 0");
   await act(async () => {
     store.set(genreFilterAtom, ["Drama", "Crime"]);
@@ -408,7 +458,7 @@ test.each([
     const server = makeItemsServer(
       movies(2, (index) => ({ Genres: ["Drama", spellings[index]] })),
     );
-    const store = await renderPage(server.api);
+    const { store } = await renderPage(server.api);
     await screen.findByText("Movie 1");
     await act(async () => {
       store.set(genreFilterAtom, ["Drama", "Sci-Fi"]);
@@ -464,7 +514,7 @@ test("keeps the filters of a phone collection while it looks for a match", async
   const server = makeItemsServer(
     movies(4, (index) => ({ Genres: index ? ["Drama"] : ["Drama", "Crime"] })),
   );
-  const store = await renderPage(server.api);
+  const { store } = await renderPage(server.api);
   await screen.findByText("Movie 0");
   const release = server.hold();
   await act(async () => {
@@ -526,7 +576,9 @@ test("offers a phone grid's next page again when it failed", async () => {
 
 test("offers to match all in the TV genres and tags", async () => {
   stubReactNative({ OS: "ios", isTV: true });
-  const store = await renderPage(makeItemsServer(movies(3, () => ({}))).api);
+  const { store } = await renderPage(
+    makeItemsServer(movies(3, () => ({}))).api,
+  );
   await screen.findByText("Movie 0");
   for (const [filter, expected] of [
     ["genres", ["genres"]],
@@ -689,7 +741,7 @@ test.each([
   "leaves the %s of another screen alone when a list closes over it",
   async (filter, filterAtom, picks) => {
     stubReactNative({ OS: "ios", isTV: false });
-    const store = await renderPage(makeItemsServer(movies(4, () => ({}))).api);
+    const { store } = await renderPage(collectionServer(4));
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
     // On the other list, so that the one that closes would show if it came on.
@@ -714,7 +766,7 @@ test("asks for nothing while another screen holds the filters", async () => {
   const server = makeItemsServer(
     movies(3, () => ({ Genres: ["Drama", "Crime"] })),
   );
-  const store = await renderPage(server.api);
+  const { store } = await renderPage(server.api);
   await screen.findByText("Movie 0");
   const asked = server.seen.length;
 
@@ -761,6 +813,227 @@ test("counts its columns on the page when the window is wider", async () => {
   expect(jest.mocked(FlashList<CardData>).mock.lastCall?.[0].numColumns).toBe(
     posterGridColumns(800),
   );
+});
+
+const chipStrip = () => {
+  const strips = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView" && node.props.horizontal === true,
+  );
+  expect(strips).toHaveLength(1);
+  return strips[0];
+};
+
+test("leaves the phone filter bar alone while the next page loads", async () => {
+  mockWindowWidth = 430;
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(40);
+  await screen.findByText("Movie 1");
+  await screen.findByText("library.filters.genres");
+  await act(async () => {});
+  mockFilterBarRender.mockClear();
+  const list = () => jest.mocked(FlashList<CardData>).mock.lastCall![0];
+
+  await act(async () => {
+    list().onEndReached?.();
+  });
+  await waitFor(() => expect(list().data?.length).toBeGreaterThan(18));
+
+  expect(mockFilterBarRender).not.toHaveBeenCalled();
+});
+
+const pick = async (filter: string, picks: string[], matchAll?: boolean) => {
+  await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () => list.set(picks, matchAll));
+};
+
+/** Holds back the answer to every list asked for from now on. */
+const holdItems = (
+  api: ReturnType<typeof makeApi>,
+  items: { Id: string; Name: string }[],
+) => {
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  api.mock.onGet(/\/Items\?/).reply(async () => {
+    await landing;
+    return [200, { Items: items, TotalRecordCount: items.length }];
+  });
+  return () => act(async () => land());
+};
+
+// The row lost its place twice for each pick: in the loader that replaced the
+// whole page, and in the header built again for the new values.
+test.each([
+  ["a filter", "genres", ["Drama"]],
+  ["a sort", "sort_order", [SortOrderOption.Descending]],
+])(
+  "keeps the phone filter bar mounted while %s loads and lands",
+  async (_, filter, picks) => {
+    stubReactNative({ OS: "ios", isTV: false });
+    const api = await renderCollection(4);
+    await screen.findByText("Movie 1");
+    const strip = chipStrip();
+    const land = holdItems(api, [{ Id: "drama", Name: "A Drama" }]);
+
+    await pick(filter, picks);
+    expect(screen.queryByText("Movie 1")).toBeNull();
+    expect(screen.queryByText("search.no_results")).toBeNull();
+    expect(chipStrip()).toBe(strip);
+    await land();
+    await screen.findByText("A Drama");
+
+    expect(chipStrip()).toBe(strip);
+  },
+);
+
+test.each([
+  ["ios", -90],
+  ["android", 0],
+] as const)(
+  "shows what a pick finds from the top on %s, clear of the header",
+  async (OS, topOffset) => {
+    stubReactNative({ OS, isTV: false });
+    const api = await renderCollection(9);
+    await screen.findByText("Movie 1");
+    await scrollFlashList(500);
+    // Sent the other way round, the title on screen is in the results too.
+    const land = holdItems(
+      api,
+      Array.from({ length: 8 }, (_, index) => ({
+        Id: `item-${8 - index}`,
+        Name: `Movie ${8 - index}`,
+      })),
+    );
+
+    await pick("genres", ["Drama"]);
+    await land();
+    await waitFor(() => expect(flashListTopRow()).toHaveTextContent("Movie 8"));
+
+    expect(flashListOffset()).toBe(topOffset);
+  },
+);
+
+// Its sort goes back to the collection's own as it opens. A list already up by
+// then would be scrolled before iOS has placed it under the header.
+test("opens again at the top after a sort was picked", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { leave, openAgain } = await renderPage(collectionServer(9));
+  await screen.findByText("Movie 1");
+  await pick("sort_by", [SortByOption.Runtime]);
+  await screen.findByText("Movie 1");
+
+  await leave();
+  await openAgain();
+  await screen.findByText("Movie 1");
+
+  expect(flashListOffset()).toBe(0);
+});
+
+const picksIn = (store: Awaited<ReturnType<typeof renderPage>>["store"]) => ({
+  genres: store.get(genreFilterAtom),
+  tags: store.get(tagsFilterAtom),
+  matchAll: store.get(matchAllAtom),
+  sortBy: store.get(sortByAtom),
+  sortOrder: store.get(sortOrderAtom),
+});
+
+const OWN_PICKS = {
+  genres: ["Drama", "Crime"],
+  // One pick, which asks the server the same with "match all" and without.
+  tags: ["Family"],
+  matchAll: ["genres", "tags"],
+  sortBy: [SortByOption.Runtime],
+  sortOrder: [SortOrderOption.Descending],
+};
+
+/** Lists the same movies whatever is picked of the above. */
+const serverOfPicks = () =>
+  makeItemsServer(
+    movies(9, () => ({ Genres: OWN_PICKS.genres, Tags: OWN_PICKS.tags })),
+  ).api;
+
+const pickOwn = async () => {
+  await screen.findByText("Movie 1");
+  await pick("genres", OWN_PICKS.genres, true);
+  await pick("tags", OWN_PICKS.tags, true);
+  await pick("sort_by", OWN_PICKS.sortBy);
+  await pick("sort_order", OWN_PICKS.sortOrder);
+  await screen.findByText("Movie 1");
+};
+
+test("keeps its picks while another screen is on top and after", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const api = serverOfPicks();
+  const { store } = await renderPage(api);
+  await pickOwn();
+  const asked = api.mock.history.get.length;
+
+  // A library opened on top writes its own selection into the shared atoms.
+  await setFocused(false);
+  await act(async () => {
+    store.set(filterOwnerAtom, "library-1");
+    store.set(genreFilterAtom, ["Horror"]);
+    store.set(tagsFilterAtom, []);
+    store.set(matchAllAtom, []);
+    store.set(sortByAtom, [SortByOption.SortName]);
+    store.set(sortOrderAtom, [SortOrderOption.Ascending]);
+  });
+  expect(api.mock.history.get).toHaveLength(asked);
+
+  await setFocused(true);
+  expect(picksIn(store)).toEqual(OWN_PICKS);
+  expect(store.get(filterOwnerAtom)).toBe("collection-1");
+  expect(api.mock.history.get).toHaveLength(asked);
+  for (const filter of ["genres", "tags"]) {
+    await fireEvent.press(screen.getByText(`library.filters.${filter}`));
+    expect(mockShowModal.mock.lastCall?.[0].props.matchAll()).toBe(true);
+  }
+});
+
+test("keeps its picks when the collection is fetched again", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const api = serverOfPicks();
+  const { store, queryClient } = await renderPage(api);
+  await pickOwn();
+
+  api.mock.onGet(/\/Items\/collection-1/).reply(200, {
+    Id: "collection-1",
+    Name: "The Renamed Collection",
+    Type: "BoxSet",
+  });
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: ["collection", "collection-1"],
+    }),
+  );
+
+  // React Query tells its observers a tick later.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+  expect(
+    queryClient.getQueryData(["collection", "collection-1"]),
+  ).toMatchObject({ Name: "The Renamed Collection" });
+  expect(picksIn(store)).toEqual(OWN_PICKS);
+});
+
+test("starts clean when it is opened again", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { store, leave, openAgain } = await renderPage(serverOfPicks());
+  await pickOwn();
+
+  await leave();
+  await openAgain();
+  await screen.findByText("Movie 1");
+
+  expect(picksIn(store)).toEqual({
+    genres: [],
+    tags: [],
+    matchAll: [],
+    sortBy: [SortByOption.PremiereDate],
+    sortOrder: [SortOrderOption.Ascending],
+  });
 });
 
 test("sorts the cached TV genres again in a new app language", async () => {

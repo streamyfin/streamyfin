@@ -90,6 +90,7 @@ describe("the filters a library screen queries with", () => {
       years: [],
       tags: [],
       matchAll: [],
+      matchAllChosen: [],
       audioLanguages: [],
       subtitleLanguages: [],
       sortBy: [SortByOption.Random],
@@ -125,6 +126,7 @@ describe("the filters a library screen queries with", () => {
     });
 
     expect(result.current?.matchAll).toEqual(expected);
+    expect(result.current?.matchAllChosen).toEqual(["tags", "genres"]);
   });
 
   // The stack keeps a library mounted under the one opened on top of it, and
