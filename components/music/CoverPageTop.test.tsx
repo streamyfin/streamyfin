@@ -54,8 +54,25 @@ describe("CoverPageTop", () => {
     expect(actions.onDownload).not.toHaveBeenCalled();
   });
 
+  test("without something to play, Shuffle is the button in the middle", async () => {
+    await show({ onPlay: undefined, onDownload: undefined });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "music.shuffle" }),
+    );
+    expect(actions.onShuffle).toHaveBeenCalledTimes(1);
+  });
+
   test("an album says who it is by", async () => {
     await show({ artist: "Mira Sol" });
     expect(screen.getByText("Mira Sol")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Mira Sol" })).toBeNull();
+  });
+
+  test("the artist's name opens the artist", async () => {
+    const onArtistPress = jest.fn();
+    await show({ artist: "Mira Sol", onArtistPress });
+    await fireEvent.press(screen.getByRole("button", { name: "Mira Sol" }));
+    expect(onArtistPress).toHaveBeenCalledTimes(1);
   });
 });
