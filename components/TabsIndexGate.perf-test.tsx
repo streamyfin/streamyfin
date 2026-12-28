@@ -3,6 +3,7 @@ import { createContext, type ReactNode, useState } from "react";
 import { measureRenders } from "reassure";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import { resetPerfRunState } from "@/test-utils/perfRun";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 
 // The route's segments drive the layout through `useSegments`. A context
 // stands in for the router's segment store so the scenario can navigate the
@@ -28,6 +29,12 @@ jest.mock("expo-router", () => {
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
 jest.mock("@/components/music/MiniPlayerBar", () => ({
   MiniPlayerBar: () => null,
+}));
+// The tab of a library reads the state of the navigator around the tabs, and
+// there is none here.
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useNavigationState: () => undefined,
 }));
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
@@ -82,6 +89,8 @@ describe("TabLayout performance", () => {
         <TabLayout />
       </SegmentsDriver>,
       {
+        // The tab of a library reads the user's libraries.
+        wrapper: QueryWrapper,
         beforeEach: () => {
           setSegments = () => {};
           resetPerfRunState();

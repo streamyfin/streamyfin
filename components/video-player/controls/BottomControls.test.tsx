@@ -1,9 +1,8 @@
 import type { ChapterInfo } from "@jellyfin/sdk/lib/generated-client";
 import { render, screen } from "@testing-library/react-native";
 import type { ComponentProps } from "react";
-import type { SharedValue } from "react-native-reanimated";
 import { BottomControls } from "@/components/video-player/controls/BottomControls";
-import { makeSharedValue } from "@/test-utils/reanimated";
+import { shared } from "@/test-utils/reanimated";
 
 jest.mock(
   "react-native-reanimated",
@@ -18,9 +17,6 @@ jest.mock(
   () =>
     jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
 );
-
-const shared = <T,>(value: T) =>
-  makeSharedValue(value) as unknown as SharedValue<T>;
 
 const controls = (showControls: boolean) => (
   <BottomControls
