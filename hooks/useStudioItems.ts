@@ -11,7 +11,7 @@ import { Platform } from "react-native";
 import { STUDIO_PAGE_SIZE, STUDIO_TV_PAGE_SIZE } from "@/constants/Search";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getStudioItems, nextStartIndex } from "@/utils/jellyfin/search";
-import { refetchMissing } from "@/utils/query/refetchMissing";
+import { retryFailed } from "@/utils/query/retryFailed";
 
 const STUDIO_STALE_TIME_MS = 60 * 1000;
 
@@ -74,7 +74,7 @@ export const useStudioItems = (studioId: string) => {
   const retryLoad =
     !data && !isLoading
       ? () =>
-          refetchMissing(queryClient, [
+          retryFailed(queryClient, [
             ["studio", studioId],
             ["studio-items", studioId],
           ])

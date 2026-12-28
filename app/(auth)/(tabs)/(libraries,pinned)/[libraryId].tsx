@@ -125,7 +125,7 @@ import {
   shouldSelectPlaylistDefault,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
-import { refetchMissing } from "@/utils/query/refetchMissing";
+import { retryFailed } from "@/utils/query/retryFailed";
 import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -686,7 +686,7 @@ const LibraryPage = () => {
   const retryLoad =
     !data && !isLoading
       ? () =>
-          refetchMissing(queryClient, [
+          retryFailed(queryClient, [
             ["library", libraryId],
             ["library-items", libraryId],
             ["filters"],

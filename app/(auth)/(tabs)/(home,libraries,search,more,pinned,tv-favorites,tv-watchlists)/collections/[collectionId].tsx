@@ -52,7 +52,7 @@ import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey, type Sort } from "@/utils/library/sortOption";
-import { refetchMissing } from "@/utils/query/refetchMissing";
+import { retryFailed } from "@/utils/query/retryFailed";
 
 // What a page shows before it holds the filter atoms for the first time.
 const NO_PICKS: never[] = [];
@@ -278,7 +278,7 @@ const page: React.FC = () => {
   }, [data]);
 
   const retryLoad = () =>
-    refetchMissing(queryClient, [
+    retryFailed(queryClient, [
       ["collection", collectionId],
       ["collection-items", collectionId],
       ["filters"],
