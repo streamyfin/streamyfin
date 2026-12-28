@@ -1029,6 +1029,20 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     scope: "account",
     lockable: true,
   },
+  tabBarLibrary: {
+    kind: "object",
+    tsType: "TabBarLibrary | null",
+    default: null,
+    control: { kind: "select", source: "tabBarLibraries" },
+    titleKey: "home.settings.other.tab_bar_library",
+    descriptionKey: "home.settings.other.tab_bar_library_hint",
+    platforms: phoneOnly("The TV bar has no tab for a library"),
+    scope: "account",
+    lockable: "Each user picks the library of their own tab bar",
+    plugin: {
+      notDeclared: "Each user picks the library of their own tab bar",
+    },
+  },
   hideWatchlistsTab: {
     kind: "boolean",
     default: false,

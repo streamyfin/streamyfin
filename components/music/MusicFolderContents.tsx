@@ -15,6 +15,7 @@ import { MusicListFooter } from "@/components/music/MusicListFooter";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
+import { Colors } from "@/constants/Colors";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
@@ -178,7 +179,7 @@ export const MusicFolderContents: React.FC<Props> = ({
           <RefreshControl
             refreshing={false}
             onRefresh={refetch}
-            tintColor='#9334E9'
+            tintColor={Colors.primary}
           />
         }
         ListHeaderComponent={

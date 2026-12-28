@@ -1,5 +1,5 @@
 // Spec for the two song lists that load page by page: the Songs tab,
-// app/(auth)/(tabs)/(libraries)/music/[libraryId]/songs.tsx, and a folder. It
+// app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/songs.tsx, and a folder. It
 // lives here because Expo Router turns every file under app/ into a route.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
@@ -16,7 +16,7 @@ import {
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import SongsScreen from "@/app/(auth)/(tabs)/(libraries)/music/[libraryId]/songs";
+import SongsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/songs";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { MusicFolderContents } from "./MusicFolderContents";

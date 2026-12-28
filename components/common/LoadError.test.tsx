@@ -2,7 +2,7 @@
 // page could not be loaded. The screens live under app/, or are only their list.
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement, ReactNode } from "react";
-import AlbumsScreen from "@/app/(auth)/(tabs)/(libraries)/music/[libraryId]/albums";
+import AlbumsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/albums";
 import FavoritesSeeAllScreen from "@/app/(auth)/(tabs)/(more)/favorites/see-all";
 import { StudioPage } from "@/components/studios/StudioPage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
