@@ -10,6 +10,7 @@ import { Loader } from "@/components/Loader";
 import { MusicAlbumRowCard } from "@/components/music/MusicAlbumRowCard";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -20,6 +21,7 @@ export default function AlbumsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const { t } = useTranslation();
 
   const {
@@ -88,12 +90,14 @@ export default function AlbumsScreen() {
         data={albums}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
-          paddingTop: 8,
+          paddingTop: topInset + 8,
           paddingHorizontal: 16,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={topInset}
             onRefresh={() => {
               refetch();
             }}

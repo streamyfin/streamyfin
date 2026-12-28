@@ -20,6 +20,7 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useRecentPlaylists } from "@/hooks/useRecentPlaylists";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -38,6 +39,7 @@ export default function SuggestionsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const navigation = useNavigation<{ navigate: (tab: string) => void }>();
   const { t } = useTranslation();
 
@@ -342,11 +344,13 @@ export default function SuggestionsScreen() {
         }
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
-          paddingTop: 8,
+          paddingTop: topInset + 8,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={topInset}
             onRefresh={handleRefresh}
             tintColor={Colors.primary}
           />

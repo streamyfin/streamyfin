@@ -1,7 +1,10 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
-import { ChipTabBar } from "@/components/common/ChipTabBar";
+import {
+  ChipTabBar,
+  chipTabsHeaderOptions,
+} from "@/components/common/ChipTabBar";
 import { TopTabPage } from "@/components/common/TopTabPage";
 import { MusicLibraryIdContext } from "@/components/music/MusicLibraryContext";
 
@@ -18,8 +21,7 @@ const Layout = () => {
       <Stack.Screen
         options={{
           title: t("music.title"),
-          headerStyle: { backgroundColor: "black" },
-          headerShadowVisible: false,
+          ...chipTabsHeaderOptions,
         }}
       />
       <MusicLibraryIdContext value={libraryId}>

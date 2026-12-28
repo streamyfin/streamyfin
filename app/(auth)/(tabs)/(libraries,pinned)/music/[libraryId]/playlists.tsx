@@ -22,6 +22,7 @@ import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistSortSheet } from "@/components/music/PlaylistSortSheet";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -45,6 +46,7 @@ export default function PlaylistsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const { t } = useTranslation();
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -231,13 +233,15 @@ export default function PlaylistsScreen() {
         maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
-          paddingTop: 8,
+          paddingTop: topInset + 8,
           paddingLeft: PAGE_PADDING - sideGap + insets.left,
           paddingRight: PAGE_PADDING - sideGap + insets.right,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={topInset}
             onRefresh={() => {
               refetch();
             }}

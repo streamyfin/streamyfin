@@ -33,7 +33,7 @@ const ITEMS_PER_PAGE = 100;
 interface Props {
   /** The music library itself for the Folders tab, or a folder inside it. */
   folderId: string | undefined;
-  /** Space a transparent header takes above the list. */
+  /** Space the bars that float over the top of the list take. */
   topInset?: number;
 }
 
@@ -178,9 +178,11 @@ export const MusicFolderContents: React.FC<Props> = ({
           paddingTop: topInset,
           paddingBottom: insets.bottom + 100,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={topInset}
             onRefresh={refetch}
             tintColor={Colors.primary}
           />

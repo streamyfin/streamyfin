@@ -13,6 +13,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
@@ -30,6 +31,7 @@ export default function AudiobookBooksScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const { width: windowWidth } = usePageDimensions();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
@@ -108,65 +110,73 @@ export default function AudiobookBooksScreen() {
 
   return (
     <View className='flex-1 bg-black'>
-      <View
-        className='flex-row items-center bg-black'
-        style={{
-          paddingHorizontal: GRID_PADDING,
-          paddingVertical: 10,
-          gap: 10,
-        }}
-      >
-        <View className='flex-1 flex-row items-center bg-neutral-900 rounded-xl px-3'>
-          <Ionicons name='search' size={16} color='#737373' />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={t("audiobooks.search_placeholder")}
-            placeholderTextColor='#737373'
-            autoCorrect={false}
-            clearButtonMode='while-editing'
-            returnKeyType='search'
-            style={{
-              flex: 1,
-              color: "white",
-              paddingVertical: 9,
-              marginLeft: 8,
-            }}
-          />
-        </View>
-        <PlatformDropdown
-          title={t("audiobooks.sort.title")}
-          groups={sortGroups}
-          trigger={
-            <View className='bg-neutral-900 rounded-xl p-2.5'>
-              <Ionicons
-                name='filter'
-                size={18}
-                color={filter === "all" ? "white" : Colors.primaryLightRGB}
-              />
-            </View>
-          }
-        />
-      </View>
       <FlashList
         data={shown}
         numColumns={columns}
         keyExtractor={(book) => book.id}
         keyboardDismissMode='on-drag'
+        // By default the list stays with the books it shows when others come in
+        // above them, and would scroll the search away while it is typed in.
+        maintainVisibleContentPosition={{ disabled: true }}
+        scrollIndicatorInsets={{ top: topInset }}
         contentContainerStyle={{
           paddingHorizontal: GRID_PADDING - GRID_GAP / 2,
+          paddingTop: topInset,
           paddingBottom: insets.bottom + 100,
         }}
         refreshControl={
           isOffline ? undefined : (
             <RefreshControl
               refreshing={isRefetching}
+              progressViewOffset={topInset}
               onRefresh={() => {
                 refetch();
               }}
               tintColor={Colors.primary}
             />
           )
+        }
+        ListHeaderComponent={
+          <View
+            className='flex-row items-center'
+            style={{
+              paddingHorizontal: GRID_GAP / 2,
+              paddingVertical: 10,
+              gap: 10,
+            }}
+          >
+            <View className='flex-1 flex-row items-center bg-neutral-900 rounded-xl px-3'>
+              <Ionicons name='search' size={16} color='#737373' />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder={t("audiobooks.search_placeholder")}
+                placeholderTextColor='#737373'
+                autoCorrect={false}
+                clearButtonMode='while-editing'
+                returnKeyType='search'
+                style={{
+                  flex: 1,
+                  color: "white",
+                  paddingVertical: 9,
+                  marginLeft: 8,
+                }}
+              />
+            </View>
+            <PlatformDropdown
+              title={t("audiobooks.sort.title")}
+              groups={sortGroups}
+              trigger={
+                <View className='bg-neutral-900 rounded-xl p-2.5'>
+                  <Ionicons
+                    name='filter'
+                    size={18}
+                    color={filter === "all" ? "white" : Colors.primaryLightRGB}
+                  />
+                </View>
+              }
+            />
+          </View>
         }
         ListEmptyComponent={
           <Text className='text-neutral-500 text-center mt-10'>

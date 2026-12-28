@@ -9,6 +9,7 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { groupByAuthor } from "@/utils/audiobooks/listing";
 
@@ -19,6 +20,7 @@ export default function AudiobookAuthorsScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const router = useRouter();
   const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
   const authors = useMemo(
@@ -39,7 +41,11 @@ export default function AudiobookAuthorsScreen() {
       <FlashList
         data={authors}
         keyExtractor={(entry) => entry.name}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}
+        scrollIndicatorInsets={{ top: topInset }}
+        contentContainerStyle={{
+          paddingTop: topInset,
+          paddingBottom: insets.bottom + 100,
+        }}
         ListEmptyComponent={
           <Text className='text-neutral-500 text-center mt-10 px-6'>
             {isError

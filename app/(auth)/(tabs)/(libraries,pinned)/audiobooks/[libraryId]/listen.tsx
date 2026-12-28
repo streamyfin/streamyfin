@@ -13,6 +13,7 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
@@ -39,6 +40,7 @@ export default function AudiobookListenNowScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const { bottom: topInset } = useChipTabsInset();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
   const progress = useAudiobookProgressMap(books);
@@ -128,12 +130,14 @@ export default function AudiobookListenNowScreen() {
         data={sections}
         keyExtractor={(section) => section.key}
         contentContainerStyle={{
-          paddingTop: 16,
+          paddingTop: topInset + 16,
           paddingBottom: insets.bottom + 100,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
+            progressViewOffset={topInset}
             onRefresh={() => {
               refetch();
             }}

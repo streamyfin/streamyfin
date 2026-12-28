@@ -9,6 +9,8 @@ import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
 const CHIP_HEIGHT = 34;
 const CHIP_GAP = 8;
+/** The row with the space above and below its chips. */
+export const CHIP_ROW_HEIGHT = CHIP_HEIGHT + CHIP_GAP * 2;
 const ROW_PADDING_HORIZONTAL = 16;
 /** Brings a chip's touch area to the 44 points a finger needs. */
 const CHIP_HIT_SLOP = { top: 5, bottom: 5 };
