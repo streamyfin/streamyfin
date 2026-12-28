@@ -75,7 +75,9 @@ final class AudioCore {
 	// A cut file opens again this long before its cut, so an end at the same place comes after some sound: that
 	// one is the file's own, its announced duration was wrong.
 	private static let cutRewindSeconds = 1.0
-	private static let sameCutSeconds = 1.0
+
+	// mpv 0.42 puts a file's own end within 0.26 s of the last one, measured up to 3x.
+	private static let sameCutSeconds = 0.5
 
 	// Not owned: the port is the engine, which owns the core and outlives every call it makes into it.
 	private unowned let port: AudioPlayerPort
@@ -180,6 +182,8 @@ final class AudioCore {
 		if cause != .interruption { resumeAfterInterruption = false }
 		guard track != nil else { return }
 		if fileGone {
+			// Asked for again after a failure, the network can cut it at the same place once more.
+			if failed { cutAt = nil }
 			// Rule 2: after the end, play starts again from 0, or from where a seek after it put the track.
 			open(resumeFrom ?? (ended ? 0 : positionSeconds), play: true)
 			publishState(cause)

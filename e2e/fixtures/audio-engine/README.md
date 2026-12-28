@@ -18,10 +18,10 @@ the platforms.
 2. The end is its own event, sent once. mpv also reports an end when the network cuts the
    file: an end more than five seconds before both the duration the file reports and the one
    the server gave (when it gave one) opens the file again one second before that place. A
-   file on the device is never cut. A second end at the same place is the file's own, the announced
-   duration was wrong. A file that cannot be opened again is an error at its place, never an
-   end. After the end, play starts the track again from 0, or from where a seek after the
-   end put it.
+   file on the device is never cut. A second end within half a second of that place is the
+   file's own, the announced duration was wrong. A file that cannot be opened again is an error
+   at its place, never an end; play opens it again with no cut in memory. After the end, play
+   starts the track again from 0, or from where a seek after the end put it.
 3. A seek is done only when the player says so (`seekDone`). No position from before it
    goes out after it, and several seeks in a row give one `seeked`, at the last target. A
    seek asked while the file loads is sent once it has loaded, held within the duration the
