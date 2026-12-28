@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
@@ -28,12 +34,20 @@ interface Props<T> {
    */
   matchAll?: boolean | (() => boolean | undefined);
   onClose: () => void;
+  /** A single choice that means something when it is pressed again. */
+  onPressSelected?: (item: T) => void;
+  /** Marks what is selected, in place of the check mark. */
+  selectedBadge?: {
+    label: string;
+    icon: ComponentProps<typeof Ionicons>["name"];
+  };
 }
 
 const SEARCH_THRESHOLD = 15;
 const GROUP_RADIUS = 16;
 const GROUP_GAP = 14;
 const ROW_INSET = 16;
+const MARK_SIZE = 26;
 
 const HeaderAction = ({
   label,
@@ -240,6 +254,8 @@ export const FilterSheetContent = <T,>({
   multiple = false,
   matchAll: initialMatchAll,
   onClose,
+  onPressSelected,
+  selectedBadge,
 }: Props<T>) => {
   const { t } = useTranslation();
   const padding = useSheetContentPadding();
@@ -301,7 +317,9 @@ export const FilterSheetContent = <T,>({
           : values.concat(item),
       );
     } else {
-      if (!selected) {
+      if (selected) {
+        onPressSelected?.(item);
+      } else {
         setValues([item]);
         set([item]);
       }
@@ -433,11 +451,30 @@ export const FilterSheetContent = <T,>({
               >
                 {renderItemLabel(item)}
               </Text>
-              <Ionicons
-                name={selected ? "checkmark-circle" : "ellipse-outline"}
-                size={26}
-                color={selected ? Colors.primary : SheetColors.idle}
-              />
+              {selected && selectedBadge ? (
+                <View
+                  style={{
+                    height: MARK_SIZE,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    borderRadius: MARK_SIZE / 2,
+                    backgroundColor: Colors.primary,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "600" }}>
+                    {selectedBadge.label}
+                  </Text>
+                  <Ionicons name={selectedBadge.icon} size={13} color='white' />
+                </View>
+              ) : (
+                <Ionicons
+                  name={selected ? "checkmark-circle" : "ellipse-outline"}
+                  size={MARK_SIZE}
+                  color={selected ? Colors.primary : SheetColors.idle}
+                />
+              )}
             </View>
           </TouchableOpacity>
         );
