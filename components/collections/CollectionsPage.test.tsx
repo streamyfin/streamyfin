@@ -150,7 +150,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 // The requests the server answers with a 500.
-const down = new Set<"collection" | "items">();
+const down = new Set<"collection" | "items" | "filters">();
 
 afterEach(() => {
   down.clear();
@@ -210,11 +210,13 @@ const collectionServer = (total: number, pageSize?: number) => {
         ? [500]
         : [200, { Id: "collection-1", Name: "The Collection", Type: "BoxSet" }],
     );
-  api.mock.onGet(/\/Items\/Filters/).reply(200, {
-    Genres: ["Drama"],
-    Years: [2021],
-    Tags: ["Family"],
-  });
+  api.mock
+    .onGet(/\/Items\/Filters/)
+    .reply(() =>
+      down.has("filters")
+        ? [500]
+        : [200, { Genres: ["Drama"], Years: [2021], Tags: ["Family"] }],
+    );
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     if (down.has("items")) return [500];
     const params = new URL(url!).searchParams;
@@ -904,6 +906,28 @@ test.each([
     expect(screen.queryByText("common.something_went_wrong")).toBeNull();
   },
 );
+
+// A server that is down fails them along with the list.
+test.each([
+  ["asks again for filter options that failed too", true, 2],
+  ["leaves filter options alone that were loaded", false, 1],
+])("on Retry %s", async (_, filtersFail, requests) => {
+  stubReactNative({ OS: "ios", isTV: false });
+  down.add("collection");
+  if (filtersFail) down.add("filters");
+  const api = await renderCollection(1);
+  await screen.findByText("common.something_went_wrong");
+
+  down.clear();
+  await fireEvent.press(screen.getByText("home.retry"));
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  expect(
+    api.mock.history.get.filter(
+      ({ url }) => new URL(url!).pathname === "/Items/Filters",
+    ),
+  ).toHaveLength(requests);
+});
 
 // The items are not asked for until the collection has set its own filters, so
 // having none yet is no failure.

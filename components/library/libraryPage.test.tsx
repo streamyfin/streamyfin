@@ -305,7 +305,7 @@ const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
 let filterAnswer: object | Promise<never> = ALL_FILTERS;
 
 // The requests the server answers with a 500.
-const down = new Set<"library" | "items">();
+const down = new Set<"library" | "items" | "filters">();
 
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
@@ -315,7 +315,9 @@ const libraryServer = (
   const api = makeApi();
   api.mock
     .onGet(/\/Items\/Filters2?\?/)
-    .reply(async () => [200, await filterAnswer]);
+    .reply(async () =>
+      down.has("filters") ? [500] : [200, await filterAnswer],
+    );
   api.mock
     .onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`))
     .reply(() =>
@@ -501,6 +503,30 @@ describe.each([
     expect(await screen.findByText("Show 1")).toBeTruthy();
     expect(await screen.findByText(collectionsTab)).toBeTruthy();
   });
+
+  // Genres, ratings and languages are requests of their own, which a server
+  // that is down fails along with the list.
+  test.each(["items", "library"] as const)(
+    "loads the filter options that failed with the %s request on Retry",
+    async (request) => {
+      mockVersion = "12.0.0";
+      down.add(request).add("filters");
+      const { client } = await renderLibrary(LIBRARY_ID, shows(1));
+      await screen.findByText("common.something_went_wrong");
+      const missing = () =>
+        client
+          .getQueryCache()
+          .findAll({ queryKey: ["filters"], type: "active" })
+          .filter(({ state }) => state.data === undefined);
+      expect(missing()).not.toHaveLength(0);
+
+      down.clear();
+      await fireEvent.press(screen.getByText("home.retry"));
+
+      expect(await screen.findByText("Show 1")).toBeTruthy();
+      await waitFor(() => expect(missing()).toHaveLength(0));
+    },
+  );
 
   // Offline, React Query pauses the retries: the query never turns failed.
   test("does not call a list empty while its retries are paused", async () => {

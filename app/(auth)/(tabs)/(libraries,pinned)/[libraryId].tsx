@@ -125,6 +125,7 @@ import {
   shouldSelectPlaylistDefault,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { refetchMissing } from "@/utils/query/refetchMissing";
 import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -418,11 +419,7 @@ const LibraryPage = () => {
   const nrOfCols = posterGridColumns(windowWidth);
   const queryClient = useQueryClient();
 
-  const {
-    data: library,
-    isLoading: isLibraryLoading,
-    refetch: refetchLibrary,
-  } = useQuery({
+  const { data: library, isLoading: isLibraryLoading } = useQuery({
     queryKey: ["library", libraryId],
     queryFn: async () => {
       if (!api) return null;
@@ -684,18 +681,16 @@ const LibraryPage = () => {
   });
   const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
     pagination;
-  // Set when nothing was ever loaded and nothing is loading. Without the library
-  // the item query is disabled, so it is the library that has to be asked again.
-  // The tab counts fail with the list and sit under its key: ask for both.
+  // Set when nothing was ever loaded and nothing is loading. The tab counts sit
+  // under the key of the list.
   const retryLoad =
     !data && !isLoading
       ? () =>
-          void (library
-            ? queryClient.refetchQueries({
-                queryKey: ["library-items", libraryId],
-                type: "active",
-              })
-            : refetchLibrary())
+          refetchMissing(queryClient, [
+            ["library", libraryId],
+            ["library-items", libraryId],
+            ["filters"],
+          ])
       : undefined;
 
   // A list of this library on its way for the first time. With a letter

@@ -1,6 +1,11 @@
 // The phone screens whose list has no other spec: what they show when the first
 // page could not be loaded. The screens live under app/, or are only their list.
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import type { ReactElement, ReactNode } from "react";
 import AlbumsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/albums";
 import FavoritesSeeAllScreen from "@/app/(auth)/(tabs)/(more)/favorites/see-all";
@@ -12,10 +17,11 @@ import { createPerfWrapper } from "@/test-utils/queryWrapper";
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
+const mockSetOptions = jest.fn();
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({ type: "Movie" }),
-  useNavigation: () => ({ setOptions: () => {} }),
+  useNavigation: () => ({ setOptions: mockSetOptions }),
 }));
 jest.mock("@shopify/flash-list", () => {
   const { Text } = jest.requireActual("react-native");
@@ -57,7 +63,9 @@ const SCREENS: [string, () => ReactElement, string][] = [
 const renderScreen = async (screenElement: ReactElement, failing: boolean) => {
   const api = makeApi();
   let down = failing;
-  api.mock.onGet(/\/Items\/studio-1/).reply(200, { Name: "Ghibli" });
+  api.mock
+    .onGet(/\/Items\/studio-1/)
+    .reply(() => (down ? [500] : [200, { Name: "Ghibli" }]));
   api.mock
     .onGet(/\/Items\?/)
     .reply(() => (down ? [500] : [200, { Items: [], TotalRecordCount: 0 }]));
@@ -88,3 +96,16 @@ test.each(SCREENS)(
     expect(screen.queryByText("common.something_went_wrong")).toBeNull();
   },
 );
+
+// The name is a request of its own, which fails along with the titles.
+test("Retry brings the studio's name back too", async () => {
+  const server = await renderScreen(<StudioPage studioId='studio-1' />, true);
+  await screen.findByText("common.something_went_wrong");
+
+  server.recover();
+  await fireEvent.press(screen.getByText("home.retry"));
+
+  await waitFor(() =>
+    expect(mockSetOptions).toHaveBeenLastCalledWith({ title: "Ghibli" }),
+  );
+});

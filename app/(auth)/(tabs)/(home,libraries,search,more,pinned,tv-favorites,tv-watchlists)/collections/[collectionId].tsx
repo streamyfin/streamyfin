@@ -4,7 +4,11 @@ import type {
   ItemSortBy,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -48,6 +52,7 @@ import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey, type Sort } from "@/utils/library/sortOption";
+import { refetchMissing } from "@/utils/query/refetchMissing";
 
 // What a page shows before it holds the filter atoms for the first time.
 const NO_PICKS: never[] = [];
@@ -94,11 +99,8 @@ const page: React.FC = () => {
   // filters hold the last screen's, and after it they are the viewer's.
   const [hasOwnFilters, setHasOwnFilters] = useState(false);
 
-  const {
-    data: collection,
-    isLoading: isCollectionLoading,
-    refetch: refetchCollection,
-  } = useQuery({
+  const queryClient = useQueryClient();
+  const { data: collection, isLoading: isCollectionLoading } = useQuery({
     queryKey: ["collection", collectionId],
     queryFn: async () => {
       if (!api) return null;
@@ -275,10 +277,12 @@ const page: React.FC = () => {
     );
   }, [data]);
 
-  // Without the collection the item query is disabled, so it is the collection
-  // that has to be asked again.
   const retryLoad = () =>
-    void (collection ? pagination.refetch() : refetchCollection());
+    refetchMissing(queryClient, [
+      ["collection", collectionId],
+      ["collection-items", collectionId],
+      ["filters"],
+    ]);
 
   const nrOfCols = posterGridColumns(windowWidth);
   const grid = useCardGrid({
