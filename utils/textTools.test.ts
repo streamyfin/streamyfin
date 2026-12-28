@@ -32,6 +32,24 @@ describe("plainText", () => {
     expect(plainText(text)).toBe("One\n\nTwo");
   });
 
+  // As a browser shows them: the first break after a text only ends its line.
+  it.each([
+    ["One<br><br><section>Two</section>", "One\n\nTwo"],
+    ["One<br><p>Two</p>", "One\nTwo"],
+    ["<p>One<br></p>\n<p>Two</p>", "One\nTwo"],
+    ["<p>One<br />\n</span></p>\n\n<p>Two</p>", "One\nTwo"],
+    ["<p>One</p><br><p>Two</p>", "One\n\nTwo"],
+    ["<p>One</p>\n<p><br></p>\n<p>Two</p>", "One\n\nTwo"],
+    ["Roles:<br><br><ul><li>Jin</li></ul>", "Roles:\n\n• Jin"],
+    [
+      "Roles:<ul><li><p>Jin</p></li><li><p>Garu</p></li></ul>",
+      "Roles:\n• Jin\n• Garu",
+    ],
+    ['One<p title="<br>">Two</p>', "One\nTwo"],
+  ])("counts the breaks next to the blocks of %j", (text, expected) => {
+    expect(plainText(text)).toBe(expected);
+  });
+
   it("does not count a break named inside of one", () => {
     expect(plainText('One<br title="<br>">Two')).toBe("One\nTwo");
   });
