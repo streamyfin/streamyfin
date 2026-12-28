@@ -1024,10 +1024,37 @@ describe("a tab bar library the admin picked", () => {
   });
 
   test("unlocked, gives way to the user's", () => {
-    store.set(settingsAtom, { ...defaultValues });
-    expect(served({ locked: false, value: ID })).toEqual({ Id: ID });
     store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
     expect(served({ locked: false, value: ID })).toEqual({ Id: "own" });
+  });
+
+  // "None" and "Remove from tab bar" store null, which reads as nothing set.
+  test("unlocked, is suggested once: the user can take the tab away", async () => {
+    clearMmkv();
+    store.set(settingsAtom, { ...defaultValues });
+    store.set(apiAtom, {
+      getStreamyfinPluginSettings: async () => ({
+        tabBarLibrary: { locked: false, value: ID },
+      }),
+    } as never);
+    const { result } = await renderHook(() => useSettings());
+    const refresh = () =>
+      act(async () => {
+        await result.current.refreshStreamyfinPluginSettings();
+      });
+
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toEqual({ Id: ID });
+
+    await act(async () =>
+      result.current.updateSettings({ tabBarLibrary: null }),
+    );
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+
+    await cleanup();
+    store.set(apiAtom, null);
   });
 });
 
