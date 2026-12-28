@@ -7,6 +7,7 @@ import {
 import { useAtom } from "jotai";
 import { Platform } from "react-native";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -93,13 +94,15 @@ export const useItemQueryOptions = (
 export const useItemQuery = (
   ...args: Parameters<typeof useItemQueryOptions>
 ) => {
-  const visible = useVisibleScreen();
+  // Polling, and the refresh on return that stands in for it, are TV only.
+  const visible = useVisibleScreen() || !Platform.isTV;
   const options = useItemQueryOptions(...args);
   const [, isOffline] = args;
-  return useQuery({
+  const query = useQuery({
     ...options,
-    enabled: options.enabled && (!Platform.isTV || visible || !!isOffline),
     refetchInterval:
-      Platform.isTV && !isOffline ? TV_CONTENT_REFRESH_MS : false,
+      Platform.isTV && !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
   });
+  useRefetchStaleOnReturn(visible, options.queryKey);
+  return query;
 };
