@@ -90,6 +90,15 @@ test.each(cards)(
       borderColor: "#FFFFFF",
     });
 
+    let ancestor = focusedBorders[0].parent;
+    while (ancestor && ancestor !== pressable) {
+      expect(StyleSheet.flatten(ancestor.props.style)?.overflow).not.toBe(
+        "hidden",
+      );
+      ancestor = ancestor.parent;
+    }
+    expect(ancestor).toBe(pressable);
+
     await fireEvent(pressable, "blur");
     expect(borders()).toEqual([]);
     expect(title).toBeOnTheScreen();

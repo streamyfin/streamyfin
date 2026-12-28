@@ -80,6 +80,7 @@ const focusCard = async (index: number) => {
   );
   await fireEvent(cards[index], "focus");
   await advance(TV_BACKDROP_DEBOUNCE_MS);
+  return cards[index];
 };
 
 describe("TVHeroCarousel", () => {
@@ -400,10 +401,11 @@ describe("TVHeroCarousel", () => {
 
     expect(borders()).toEqual([]);
 
-    await focusCard(1);
+    const focusedCard = await focusCard(1);
 
     const focusedBorders = borders();
     expect(focusedBorders).toHaveLength(1);
+    expect(focusedCard).toContainElement(focusedBorders[0]);
     expect(focusedBorders[0]).toHaveStyle({
       position: "absolute",
       borderColor: "#FFFFFF",
