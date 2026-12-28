@@ -10,9 +10,9 @@ description: Make the before/after screenshots for a Streamyfin PR, on iOS and A
 - Every screen whose look changed gets a before and an after. A screen that looks the same
   gets no image.
 - One before/after pair per image, and one image each for iOS and Android.
-- Every image is marked: Before and After badges, and each change outlined on the after,
-  tagged New or Changed, with a label of a few words. For something that changed, outline
-  the old one on the before too. Three marks at most.
+- Every image is marked: Before and After badges under the phones, and each change outlined
+  on the after, tagged New or Changed, with a label of a few words. Three marks at most,
+  and none on the before.
 - Always draw the image with `scripts/pr-screenshot.ts`, so every PR looks the same.
 - Same device, account, data and scroll position on both sides.
 - Only the throwaway server's generated media: no real server, name, address or poster.
@@ -66,8 +66,7 @@ Look at each one: the right screen, fully loaded, with no dialog, keyboard or to
 ## 3. Draw the image
 
 Needs `rsvg-convert` (`brew install librsvg`). Write one JSON file per image, with paths
-relative to it. A mark's `after` and `before` are x, y, width, height in pixels of that
-screenshot; leave `before` out for something new:
+relative to it. A mark's `rect` is x, y, width, height in pixels of the after screenshot:
 
 ```json
 {
@@ -77,12 +76,11 @@ screenshot; leave `before` out for something new:
   "marks": [
     {
       "change": "Changed",
-      "before": [362, 684, 482, 482],
-      "after": [270, 372, 666, 664],
+      "rect": [270, 372, 666, 664],
       "title": "Picture and color",
       "body": "Falls back to the newest album's cover."
     },
-    { "change": "New", "after": [379, 1253, 448, 144], "title": "Shuffle" }
+    { "change": "New", "rect": [379, 1253, 448, 144], "title": "Shuffle" }
   ],
   "out": "artist-ios.png"
 }

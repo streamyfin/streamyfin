@@ -8,15 +8,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-/** x, y, width, height, in pixels of the screenshot. */
-type Rect = [number, number, number, number];
-
 type Mark = {
   change: "New" | "Changed";
-  /** Where it is on the after screenshot. */
-  after: Rect;
-  /** Where it was on the before screenshot, for something that changed. */
-  before?: Rect;
+  /** x, y, width, height, in pixels of the after screenshot. */
+  rect: [number, number, number, number];
   title: string;
   body?: string;
 };
@@ -30,10 +25,9 @@ type Spec = {
 };
 
 const PURPLE = "#A855F7";
-const GRAY = "#a1a1aa";
 const FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
 const PHONE_HEIGHT = 2052;
-const PHONE_Y = 270;
+const PHONE_Y = 120;
 const COLUMN = 1060;
 const MARGIN = 130;
 const BEZEL = 16;
@@ -43,7 +37,9 @@ const TITLE = { size: 60, line: 72 };
 const TAG = { size: 36, height: 60, line: 84 };
 const BODY = { size: 44, line: 60 };
 const WIDTH = LABEL.x + LABEL.width + 60;
-const HEIGHT = PHONE_Y + PHONE_HEIGHT + 150;
+/** The row under the phones: Before, After and the platform. */
+const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 112 };
+const HEIGHT = FOOTER.y + FOOTER.height + 80;
 
 const escapeXml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -91,12 +87,12 @@ function phone(
   const x = MARGIN + column * COLUMN + (COLUMN - width) / 2;
   const radius = CORNER[platform];
   const svg = `
-    ${badge(title, { x: x + width / 2 - 190, y: 90, width: 380, height: 112 }, 64, title === "After" ? PURPLE : "#52525b")}
+    ${badge(title, { x: x + width / 2 - 190, y: FOOTER.y, width: 380, height: FOOTER.height }, 64, title === "After" ? PURPLE : "#52525b")}
     <rect x="${x - BEZEL}" y="${PHONE_Y - BEZEL}" width="${width + 2 * BEZEL}" height="${PHONE_HEIGHT + 2 * BEZEL}" rx="${radius + BEZEL}" fill="#17161c" stroke="#3a3842" stroke-width="3"/>
     <clipPath id="screen${column}"><rect x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" rx="${radius}"/></clipPath>
     <image x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" clip-path="url(#screen${column})" xlink:href="data:image/png;base64,${png.toString("base64")}"/>`;
   /** Outlines a part of this screenshot. */
-  const outline = (rect: Rect, color: string) => {
+  const outline = (rect: Mark["rect"]) => {
     const pad = 12;
     const [left, top, w, h] = rect.map((n) => n * scale);
     const box = {
@@ -110,7 +106,7 @@ function phone(
     // The dark edge keeps the outline visible on a page of the same color.
     const svg = `
     <rect ${shape} stroke="#000" stroke-opacity="0.55" stroke-width="18"/>
-    <rect ${shape} stroke="${color}" stroke-width="8" filter="url(#glow)"/>`;
+    <rect ${shape} stroke="${PURPLE}" stroke-width="8" filter="url(#glow)"/>`;
     return { box, svg };
   };
   return { svg, size, outline };
@@ -134,10 +130,9 @@ function draw(spec: Spec, folder: string): string {
 
   let free = PHONE_Y;
   const marks = [...spec.marks]
-    .sort((a, b) => a.after[1] + a.after[3] / 2 - (b.after[1] + b.after[3] / 2))
+    .sort((a, b) => a.rect[1] + a.rect[3] / 2 - (b.rect[1] + b.rect[3] / 2))
     .map((mark) => {
-      const { box, svg } = after.outline(mark.after, PURPLE);
-      const old = mark.before ? before.outline(mark.before, GRAY).svg : "";
+      const { box, svg } = after.outline(mark.rect);
       const middle = box.y + box.height / 2;
       const titles = wrap(mark.title, TITLE.size);
       const bodies = mark.body ? wrap(mark.body, BODY.size) : [];
@@ -170,7 +165,7 @@ function draw(spec: Spec, folder: string): string {
             `<text x="${LABEL.x}" y="${bodyTop + 48 + i * BODY.line}" font-size="${BODY.size}" fill="#b9b4c7">${escapeXml(line)}</text>`,
         ),
       ];
-      return `${old}${svg}
+      return `${svg}
     <path d="M${from.x} ${from.y} Q${bend.x} ${bend.y} ${to.x} ${to.y}" fill="none" stroke="${PURPLE}" stroke-width="7" stroke-linecap="round" marker-end="url(#head)"/>
     ${tag}
     ${lines.join("\n    ")}`;
@@ -183,7 +178,7 @@ function draw(spec: Spec, folder: string): string {
       <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs>
     <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#bg)"/>
-    <text x="${LABEL.x}" y="169" font-size="64" font-weight="700" fill="#fff">${spec.platform}</text>${before.svg}${after.svg}${marks.join("")}
+    <text x="${LABEL.x}" y="${FOOTER.y + 79}" font-size="64" font-weight="700" fill="#fff">${spec.platform}</text>${before.svg}${after.svg}${marks.join("")}
   </svg>`;
 }
 
