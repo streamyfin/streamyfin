@@ -482,7 +482,7 @@ describe("Home.tv behaviours", () => {
     let heroItems: BaseItemDto[] = [];
 
     /** A loaded Home with a video over it, and a new answer for its hero. */
-    const openVideoOverHome = async () => {
+    const openVideoOverHome = async (homes = 1) => {
       withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
       heroItems = items("Before", "Movie");
       // Only the hero's two requests ask for the overview.
@@ -492,11 +492,13 @@ describe("Home.tv behaviours", () => {
       const client = makeQueryClient();
       await render(
         <QueryClientProvider client={client}>
-          <Home />
+          {Array.from({ length: homes }, (_, index) => (
+            <Home key={index} />
+          ))}
         </QueryClientProvider>,
       );
-      await screen.findByText("Before 0");
-      await screen.findByText("LatestMovie 0");
+      await screen.findAllByText("Before 0");
+      await screen.findAllByText("LatestMovie 0");
       await act(async () => {
         close = enterVideoSession();
       });
@@ -550,6 +552,17 @@ describe("Home.tv behaviours", () => {
         expect.stringMatching(/\/Shows\/NextUp.*fields=Overview/),
       ]);
       await waitFor(() => expect(launcherItemIds()).toContain("Played-0"));
+    });
+
+    // A link into the app can stack a second Home, and both hear the app leave.
+    test("shares one hero request between two mounted Home screens", async () => {
+      await openVideoOverHome(2);
+
+      await act(async () => {
+        emitAppState("background");
+      });
+
+      expect(api.mock.history.get).toHaveLength(2);
     });
   });
 

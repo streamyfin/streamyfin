@@ -309,11 +309,12 @@ export const Home = () => {
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "background" || !isVideoSessionOpen()) return;
-      void queryClient.refetchQueries({
-        queryKey: heroKey,
-        exact: true,
-        type: "active",
-      });
+      // A link into the app can stack a second Home with a listener of its own:
+      // they share one request instead of each cancelling the last.
+      void queryClient.refetchQueries(
+        { queryKey: heroKey, exact: true, type: "active" },
+        { cancelRefetch: false },
+      );
     });
     return () => subscription.remove();
   }, [queryClient, heroKey]);
