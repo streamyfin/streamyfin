@@ -338,10 +338,16 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         publishState(AudioCause.APP)
     }
 
-    fun onSeekDone() {
+    /**
+     * [arrived] is false when the engine stopped waiting: the player can be anywhere. [at] is where it landed,
+     * a little off the target; null when it cannot tell.
+     */
+    fun onSeekDone(arrived: Boolean = true, at: Double? = null) {
         // The player also says so when a file starts playing: only a seek in flight is done here.
         if (!seeking) return
         seeking = false
+        // Playback goes on from there: a stop between here and the next position is crossed.
+        if (arrived) crossedFrom = at ?: positionSeconds
         val current = track ?: return
         emit(AudioEvent.Seeked(current.id, positionSeconds, seekCause))
     }
@@ -376,7 +382,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     /** The native 1 s clock, running only while play is asked. Progress and the sleep timer count played time. */
     fun onTick(elapsedMs: Long) {
-        if (state != AudioState.PLAYING) return
+        // Between two tracks nothing plays, for as long as the next file takes to open.
+        if (state != AudioState.PLAYING || advancing) return
         val current = track ?: return
         if (!seeking) emit(AudioEvent.Progress(current.id, positionSeconds, durationSeconds))
         val remaining = sleepRemainingMs ?: return

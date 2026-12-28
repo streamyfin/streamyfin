@@ -14,9 +14,8 @@ export {
   clearAllDownloadedItems,
   getAllDownloadedItems,
   getDownloadedItemById,
-  getDownloadsDatabase,
   removeDownloadedItem,
-  saveDownloadsDatabase,
+  updateDownloadedItem,
 } from "./database";
 // File operations
 export {

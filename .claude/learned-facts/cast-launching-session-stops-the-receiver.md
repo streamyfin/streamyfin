@@ -39,7 +39,7 @@ the joined case; the launched case needs the probe to start from the TV's idle s
 - `JellyfinCastStopReporter` no longer takes such an end for a closed receiver: it reports with
   `receiverClosed: false`, so `reportOrphanedReceiverStop` first checks whether the receiver still
   checks in (3 s grace, then 15 s). A TV still playing keeps its server session; a TV that closed
-  gets its stop reported about 20 s later instead of at once.
+  gets its stop reported about 20 s later instead of 5 s later.
 - Android keeps `setStopReceiverApplicationWhenEndingSession(true)`: a switch by route selection
   then stops the old TV, and a joined session's disconnect stops it too, which the reporter's check
   covers.

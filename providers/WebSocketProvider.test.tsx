@@ -1,9 +1,11 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, renderHook } from "@testing-library/react-native";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useRef } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
+import { retainInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
@@ -11,7 +13,10 @@ let mockApi: { basePath: string; accessToken: string } | null;
 let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
-const mockQueryClient = { invalidateQueries: jest.fn() };
+const mockQueryClient = {
+  invalidateQueries: jest.fn(),
+  cancelQueries: jest.fn().mockResolvedValue(undefined),
+};
 const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -128,12 +133,17 @@ afterAll(() => {
 
 const stopPlayback = jest.fn();
 function Player() {
+  const stopped = useRef(false);
   useVideoSession();
   useWebSocket({
     isPlaying: () => true,
     isPlaybackStopped: false,
+    hasStopped: () => stopped.current,
     togglePlay: jest.fn(),
-    stopPlayback,
+    stopPlayback: () => {
+      stopped.current = true;
+      stopPlayback();
+    },
     offline: false,
   });
   return null;
@@ -404,6 +414,42 @@ test("retained native PiP permits slow recovery, and releasing the lease stops i
   expect(view.result.current.isConnected).toBe(false);
 });
 
+// The audio session plays outside React and takes the same lease through the
+// module, which the provider must have registered its socket into.
+test("a lease taken outside React holds the socket in the background like native PiP", async () => {
+  await renderHook(useWebSocketContext, { wrapper });
+  const release = retainInBackground();
+  await transition("background");
+  await exhaustFastRetries();
+  await advance(60000);
+  expect(TestSocket.instances).toHaveLength(7);
+  await failLatest();
+  await act(async () => release());
+  await advance(120000);
+  expect(TestSocket.instances).toHaveLength(7);
+});
+
+// The audio paused while the app was away, and the socket closed with its
+// lease. Resumed from the lock screen, it played on out of the server's reach.
+test("a lease taken again outside React in the background opens the socket again", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  await act(async () => latestSocket().open());
+  let release = retainInBackground();
+  await transition("background");
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
+
+  await act(async () => {
+    release = retainInBackground();
+  });
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => latestSocket().open());
+  expect(view.result.current.isConnected).toBe(true);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
+});
+
 test("a reachable server rejecting upgrades is reported once while slow retries continue", async () => {
   mockNetwork = { ...mockNetwork, serverConnected: true };
   await renderHook(useWebSocketContext, { wrapper });
@@ -415,6 +461,29 @@ test("a reachable server rejecting upgrades is reported once while slow retries 
   await advance(60000);
   expect(TestSocket.instances).toHaveLength(8);
   expect(mockRetryExhaustion).toHaveBeenCalledTimes(1);
+});
+
+// A download holds no lease, so the socket closes behind it. An online video
+// swapped in while the app was away then played on out of reach.
+test("a lease taken in the background reopens the socket closed on the way there", async () => {
+  const view = await renderHook(useWebSocketContext, { wrapper });
+  await act(async () => latestSocket().open());
+  await transition("background");
+  expect(view.result.current.isConnected).toBe(false);
+
+  let release!: () => void;
+  await act(async () => {
+    release = view.result.current.retainInBackground();
+  });
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => latestSocket().open());
+  expect(view.result.current.isConnected).toBe(true);
+
+  // A second lease shares the socket, and the last one out closes it.
+  await act(async () => view.result.current.retainInBackground()());
+  expect(TestSocket.instances).toHaveLength(2);
+  await act(async () => release());
+  expect(view.result.current.isConnected).toBe(false);
 });
 
 test("LibraryChanged invalidates shared filter queries alongside library items", async () => {
@@ -436,4 +505,70 @@ test("LibraryChanged invalidates shared filter queries alongside library items",
   expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
     queryKey: ["library-items"],
   });
+});
+
+// Jellyfin sends it when a song starts. Without this the album just played was
+// missing from the start tab's shortcuts until a pull to refresh.
+test("UserDataChanged refreshes what a music library last played", async () => {
+  await render(<View />, { wrapper });
+  await act(async () => {
+    latestSocket().open();
+    latestSocket().receive("UserDataChanged", {
+      UserDataList: [{ ItemId: "song-1" }],
+    });
+  });
+  await advance(800);
+
+  for (const queryKey of [
+    ["music-recently-played"],
+    ["music-frequently-played"],
+  ]) {
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey,
+    });
+  }
+});
+
+// React Query reuses a first load that is still running, and that one may have
+// left the server before the song was played.
+test("UserDataChanged asks again when the start tab was still loading", async () => {
+  const queryClient = new QueryClient();
+  const answers: ((albums: string[]) => void)[] = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["music-recently-played", "library-1", "user-1"],
+    queryFn: () =>
+      new Promise<string[]>((resolve) => {
+        answers.push(resolve);
+      }),
+  });
+  const leave = observer.subscribe(() => {});
+  mockQueryClient.cancelQueries.mockImplementation((filters) =>
+    queryClient.cancelQueries(filters),
+  );
+  mockQueryClient.invalidateQueries.mockImplementation((filters) =>
+    queryClient.invalidateQueries(filters),
+  );
+  try {
+    await render(<View />, { wrapper });
+    await act(async () => {
+      latestSocket().open();
+      latestSocket().receive("UserDataChanged", {
+        UserDataList: [{ ItemId: "song-1" }],
+      });
+    });
+    await advance(800);
+
+    expect(answers).toHaveLength(2);
+    await act(async () => {
+      answers[0](["before the play"]);
+      answers[1](["after the play"]);
+    });
+    await advance(0);
+    expect(observer.getCurrentResult().data).toEqual(["after the play"]);
+  } finally {
+    leave();
+    queryClient.clear();
+    mockQueryClient.cancelQueries.mockReset().mockResolvedValue(undefined);
+    mockQueryClient.invalidateQueries.mockReset();
+  }
 });

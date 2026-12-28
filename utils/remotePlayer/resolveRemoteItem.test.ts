@@ -64,13 +64,59 @@ test("an item the server does not return is foreign, with the Cast title and ima
   });
 });
 
-test("an unreachable server makes the item foreign", async () => {
+// Jellyfin 10.11, 12.4 and 13 answer another server's id with a 404 and an id of another kind with a 400.
+test("an id the server says is not its own is foreign", async () => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/episode-1/).networkError();
+  api.mock.onGet(/\/Items\/not-an-id/).reply(400);
   expect(
-    await resolve(api, tv({ itemId: "episode-1", title: "Pilot" })),
-  ).toMatchObject({ kind: "foreign", itemId: "episode-1", title: "Pilot" });
+    await resolve(api, tv({ itemId: "not-an-id", title: "Clip" })),
+  ).toMatchObject({ kind: "foreign", itemId: "not-an-id", title: "Clip" });
 });
+
+// A failed read says nothing of whose item it is: it shows reduced, and is read again.
+test.each([
+  [
+    "an unreachable server",
+    (path: RegExp, api: ReturnType<typeof makeApi>) =>
+      api.mock.onGet(path).networkError(),
+  ],
+  [
+    "a timeout",
+    (path: RegExp, api: ReturnType<typeof makeApi>) =>
+      api.mock.onGet(path).timeout(),
+  ],
+  [
+    "a server error",
+    (path: RegExp, api: ReturnType<typeof makeApi>) =>
+      api.mock.onGet(path).reply(503),
+  ],
+  [
+    "an expired token",
+    (path: RegExp, api: ReturnType<typeof makeApi>) =>
+      api.mock.onGet(path).reply(401),
+  ],
+])(
+  "%s leaves the item unread, with the Cast title and image",
+  async (_, fail) => {
+    const api = makeApi();
+    fail(/\/Items\/episode-1/, api);
+    expect(
+      await resolve(
+        api,
+        tv({
+          itemId: "episode-1",
+          title: "Pilot",
+          imageUrl: "https://tv.test/p.jpg",
+        }),
+      ),
+    ).toEqual({
+      kind: "unread",
+      itemId: "episode-1",
+      title: "Pilot",
+      imageUrl: "https://tv.test/p.jpg",
+    });
+  },
+);
 
 test("media without an item id is foreign and asks the server nothing", async () => {
   const api = makeApi();

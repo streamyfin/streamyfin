@@ -13,6 +13,7 @@ interface ShowOptionsParams<T> {
   onSelect: (value: T) => void;
   cardWidth?: number;
   cardHeight?: number;
+  over?: string;
   deferApplyUntilDismissed?: boolean;
 }
 
@@ -28,6 +29,7 @@ export const useTVOptionModal = () => {
         onSelect: params.onSelect,
         cardWidth: params.cardWidth,
         cardHeight: params.cardHeight,
+        over: params.over,
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
       armPressedOpener();

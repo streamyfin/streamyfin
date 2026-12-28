@@ -65,10 +65,12 @@ import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import type { LanguageFilterOption } from "@/utils/jellyfin/languageFilters";
+import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 import { ALL_OPTION, filterSummary } from "@/utils/library/librarySheet";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { libraryTabUsesFilterBar } from "@/utils/library/libraryTabs";
-import { withSelectedRatings } from "@/utils/library/officialRatings";
+import { defaultSortFor } from "@/utils/library/sortOption";
+import { withSelected } from "@/utils/selectedFirst";
 import { store } from "@/utils/store";
 
 const TV_ITEM_GAP = 20;
@@ -96,7 +98,7 @@ interface LanguageFilterEntry {
 type FilterControl<T = string> = [T[], (selection: T[]) => void];
 
 interface Props {
-  filterOptions: ReturnType<typeof useQueryFilterOptions>;
+  filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;
@@ -221,8 +223,7 @@ export function TVLibraryContent({
     !!library,
   );
   const officialRatings = useMemo(
-    () =>
-      withSelectedRatings(officialRatingOptions ?? [], selectedOfficialRatings),
+    () => withSelected(officialRatingOptions ?? [], selectedOfficialRatings),
     [officialRatingOptions, selectedOfficialRatings],
   );
 
@@ -311,6 +312,7 @@ export function TVLibraryContent({
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
     libraryId,
     sortOptions,
+    defaultSortFor(library?.Type === "Playlist"),
   );
 
   // TV Filter options - with "All" option for clearable filters
@@ -534,13 +536,19 @@ export function TVLibraryContent({
               options: tvSortByOptions,
               onSelect: (v) => setSortBy([v as SortByOption]),
             },
-            {
-              key: "sortOrder",
-              label: t("library.filters.sort_order"),
-              summary: picked(tvSortOrderOptions),
-              options: tvSortOrderOptions,
-              onSelect: (v) => setSortOrder([v as SortOrderOption]),
-            },
+            // A playlist on Default keeps its own order: no direction to pick.
+            ...(keepsPlaylistOrder(library?.Type === "Playlist", sortBy[0])
+              ? []
+              : [
+                  {
+                    key: "sortOrder",
+                    label: t("library.filters.sort_order"),
+                    summary: picked(tvSortOrderOptions),
+                    options: tvSortOrderOptions,
+                    onSelect: (v: string) =>
+                      setSortOrder([v as SortOrderOption]),
+                  },
+                ]),
           ],
           onClose,
         };

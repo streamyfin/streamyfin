@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type React from "react";
@@ -14,7 +13,9 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 interface LibraryOptions {
@@ -61,13 +62,15 @@ const OptionItem: React.FC<{
     <TouchableOpacity
       onPress={onPress}
       disabled={itemDisabled}
+      accessibilityRole='button'
+      accessibilityState={{ selected }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}
     >
       <Text className='flex-1 text-white'>{label}</Text>
       {selected ? (
-        <Ionicons name='checkmark-circle' size={24} color='#9333ea' />
+        <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
       ) : (
         <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
       )}
@@ -94,6 +97,8 @@ const ToggleItem: React.FC<{
     <TouchableOpacity
       onPress={onToggle}
       disabled={itemDisabled}
+      accessibilityRole='switch'
+      accessibilityState={{ checked: value }}
       className={`px-4 py-3 flex flex-row items-center justify-between ${
         itemDisabled ? "opacity-50" : ""
       }`}

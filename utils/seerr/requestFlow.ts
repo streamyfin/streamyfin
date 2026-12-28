@@ -1,3 +1,4 @@
+import { isAbortLikeError } from "@/utils/errors";
 import { type MediaRequest, MediaRequestStatus } from "./types";
 
 /** What Seerr made of a request, for the user to hear of it. */
@@ -57,6 +58,8 @@ export const sendSeerrRequest = async ({
   try {
     outcome = outcomeOf(await send());
   } catch (error) {
+    // Cut by a sign-out: whoever asked has left, with nothing to be told.
+    if (isAbortLikeError(error)) return;
     outcome = { kind: "refused", message: refusalMessage(error) };
   } finally {
     sending.delete(key);

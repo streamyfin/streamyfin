@@ -1,10 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect } from "react";
+import { type Atom, atom, useAtomValue, useSetAtom } from "jotai";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  type AccessibilityRole,
+  Keyboard,
+  Platform,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 
 // @expo/ui's SwiftUI native module (ExpoUI) does not exist in tvOS builds.
@@ -84,6 +93,8 @@ interface PlatformDropdownProps {
    */
   accessibilityLabel?: string;
   accessibilityValue?: string;
+  /** Android: what the trigger is to screen readers. iOS's Menu names itself. */
+  accessibilityRole?: AccessibilityRole;
 }
 
 const ToggleSwitch: React.FC<{ value: boolean }> = ({ value }) => (
@@ -117,7 +128,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
         {isToggle ? (
           <ToggleSwitch value={option.value} />
         ) : isAction ? null : (option as RadioOption).selected ? (
-          <Ionicons name='checkmark-circle' size={24} color='#9333ea' />
+          <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
         ) : (
           <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
         )}
@@ -161,10 +172,11 @@ const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
 
 const BottomSheetContent: React.FC<{
   title?: string;
-  groups: OptionGroup[];
+  groupsAtom: Atom<OptionGroup[]>;
   onOptionSelect?: (value?: any) => void;
   onClose?: () => void;
-}> = ({ title, groups, onOptionSelect, onClose }) => {
+}> = ({ title, groupsAtom, onOptionSelect, onClose }) => {
+  const groups = useAtomValue(groupsAtom);
   // Wrap the groups to call onOptionSelect when an option is pressed
   const wrappedGroups = groups.map((group) => ({
     ...group,
@@ -224,9 +236,18 @@ const PlatformDropdownComponent = ({
   bottomSheetConfig,
   accessibilityLabel,
   accessibilityValue,
+  accessibilityRole,
 }: PlatformDropdownProps) => {
   const { t } = useTranslation();
   const { showModal, hideModal, isVisible } = useGlobalModal();
+
+  // Android's sheet keeps the element it was opened with, and stays open after
+  // a toggle: it reads the options from here, as the last render gave them.
+  const [groupsAtom] = useState(() => atom(groups));
+  const publishGroups = useSetAtom(groupsAtom);
+  useLayoutEffect(() => {
+    publishGroups(groups);
+  }, [groups, publishGroups]);
 
   // Handle controlled open state for Android
   useEffect(() => {
@@ -234,7 +255,7 @@ const PlatformDropdownComponent = ({
       showModal(
         <BottomSheetContent
           title={title}
-          groups={groups}
+          groupsAtom={groupsAtom}
           onOptionSelect={onOptionSelect}
           onClose={() => {
             hideModal();
@@ -406,10 +427,12 @@ const PlatformDropdownComponent = ({
 
   // Android: Direct modal trigger
   const handlePress = () => {
+    // Up for a field on the same page, it would cover the sheet.
+    Keyboard.dismiss();
     showModal(
       <BottomSheetContent
         title={title}
-        groups={groups}
+        groupsAtom={groupsAtom}
         onOptionSelect={onOptionSelect}
         onClose={hideModal}
       />,
@@ -426,6 +449,7 @@ const PlatformDropdownComponent = ({
       onPress={handlePress}
       activeOpacity={0.7}
       disabled={isDisabled}
+      accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       // Always an object once named: Android drops the whole description, label included, when it turns undefined.
       accessibilityValue={
@@ -452,6 +476,7 @@ export const PlatformDropdown = React.memo(
       prevProps.trigger === nextProps.trigger && // Reference equality
       prevProps.accessibilityLabel === nextProps.accessibilityLabel &&
       prevProps.accessibilityValue === nextProps.accessibilityValue &&
+      prevProps.accessibilityRole === nextProps.accessibilityRole &&
       prevProps.nativeLabel === nextProps.nativeLabel
     );
   },

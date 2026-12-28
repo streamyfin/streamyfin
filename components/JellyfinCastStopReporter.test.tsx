@@ -5,6 +5,7 @@ import type { UnansweredMediaStatus } from "@/modules/mpv-player/src/cast/Cast.t
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
+  CAST_DOUBLE_DEVICE_ID,
   type CastDoubleState,
   castDoubleDevice,
   castDoubleTarget,
@@ -13,6 +14,7 @@ import {
   emitCastSessionEvent,
   setCastSession,
 } from "@/test-utils/cast";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { writeInfoLog } from "@/utils/log";
 import { JellyfinCastStopReporter } from "./JellyfinCastStopReporter";
@@ -30,8 +32,12 @@ jest.mock("@/providers/JellyfinProvider", () => ({
   userAtom: jest.requireActual("jotai").atom({ Id: "user-1" }),
 }));
 const mockReport = jest.fn(async (_input: unknown) => true);
+const mockWatch = jest.fn(
+  async (_input: { signal?: AbortSignal }) => true as boolean,
+);
 jest.mock("@/utils/cast/reportOrphanedReceiverStop", () => ({
   reportOrphanedReceiverStop: (input: unknown) => mockReport(input),
+  watchReceiverStop: (input: { signal?: AbortSignal }) => mockWatch(input),
 }));
 jest.mock("@/utils/log", () => ({
   logAndCaptureError: jest.fn(),
@@ -62,6 +68,136 @@ beforeEach(() => {
   };
   mockReport.mockReset();
   mockReport.mockImplementation(async (_input: unknown) => true);
+  mockWatch.mockReset();
+  mockWatch.mockImplementation(async () => true);
+});
+
+// The output sheet's Stop stopped the receiver's media and keeps its app open until the server has the receiver's
+// stop, which only JS can read: closing it before dropped that stop on the Google TV Streamer (15/12).
+describe("a Stop that waits on the receiver", () => {
+  const stopping = async (deviceId = CAST_DOUBLE_DEVICE_ID) => {
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {});
+    await act(async () => {
+      emitCastEvent(mockCast, "onReceiverStopping", { deviceId });
+    });
+  };
+
+  test("tells native once the server has the receiver's stop", async () => {
+    await stopping();
+
+    expect(mockWatch.mock.calls[0][0]).toMatchObject({
+      userId: "user-1",
+      deviceName: "Living Room TV",
+      itemId: "item-1",
+    });
+    expect(mockCast.receiverStopReports).toEqual([CAST_DOUBLE_DEVICE_ID]);
+  });
+
+  test("tells native nothing when the server never showed the stop", async () => {
+    mockWatch.mockImplementation(async () => false);
+
+    await stopping();
+
+    expect(mockCast.receiverStopReports).toEqual([]);
+  });
+
+  test("leaves another receiver's wait alone", async () => {
+    await stopping("another-tv");
+
+    expect(mockWatch).not.toHaveBeenCalled();
+    expect(mockCast.receiverStopReports).toEqual([]);
+  });
+
+  // The receiver had the wait to report its stop: the phone looks at once, and stops it only if it is still playing.
+  test("has the end it brings looked at with no grace on top", async () => {
+    await stopping();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      receiverClosed: true,
+      stopWaited: true,
+    });
+  });
+
+  test("stops reading the server once the session ended", async () => {
+    let signal: AbortSignal | undefined;
+    mockWatch.mockImplementation(async (input) => {
+      signal = input.signal;
+      return new Promise<boolean>(() => {});
+    });
+
+    await stopping();
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(signal?.aborted).toBe(true);
+  });
+
+  // iOS can refuse the end a Stop asks for: the session stays, and what plays next on it had no wait of its own.
+  // Only the end of the playback stopped skips the grace.
+  test.each([
+    { name: "the playback it stopped", itemId: "item-1", play: "ps-1" },
+    { name: "another item", itemId: "item-2", play: "ps-2" },
+    { name: "the same item played again", itemId: "item-1", play: "ps-2" },
+    {
+      name: "another item, the server's answer in after it started",
+      itemId: "item-2",
+      play: "ps-2",
+      answersLate: true,
+    },
+  ])("the end of $name", async (next) => {
+    let answer: (stopped: boolean) => void = () => {};
+    if (next.answersLate) {
+      mockWatch.mockImplementation(
+        () => new Promise<boolean>((resolve) => (answer = resolve)),
+      );
+    }
+    await stopping();
+    await act(async () => {
+      const status = finishedStatus("playing");
+      emitCastEvent(mockCast, "onMediaStatusChanged", {
+        status: {
+          ...status,
+          mediaInfo: {
+            contentId: null,
+            customData: { itemId: next.itemId, playSessionId: next.play },
+            metadata: null,
+          },
+        },
+      });
+    });
+    await act(async () => answer(true));
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "ended");
+    });
+
+    expect(mockReport).toHaveBeenCalledTimes(1);
+    expect(mockReport.mock.calls[0][0]).toMatchObject({
+      itemId: next.itemId,
+      stopWaited: next.play === "ps-1",
+    });
+  });
+});
+
+// The SDK's own Stop (the notification, its dialog) closes the receiver app at once, as a switch does: those ends
+// keep the grace before the phone looks. Looking at once had every stop reach the server twice on the Chromecast,
+// whose receiver reports its own stop as its app closes (bench, 15/12: 20 out of 20).
+test("an end no Stop waited on leaves the receiver its grace", async () => {
+  await render(<JellyfinCastStopReporter />);
+  await act(async () => {});
+
+  await act(async () => {
+    emitCastSessionEvent(mockCast, "ended");
+  });
+
+  expect(mockReport).toHaveBeenCalledTimes(1);
+  expect(mockReport.mock.calls[0][0]).toMatchObject({ receiverClosed: true });
+  expect(mockReport.mock.calls[0][0]).not.toHaveProperty("stopWaited", true);
 });
 
 // The SDK reports no error only for a stop asked from this phone, which also
@@ -240,6 +376,138 @@ const SECOND_TV = {
   modelName: "Google TV Streamer",
   videoOut: true,
 };
+
+// A TV picked during the Stop's wait ends the session before the receiver had the time to report its stop: taken for a
+// wait given in full, the phone looked at once and the server had two stops (iPhone, 23/12, twice out of twice). The
+// real report runs here, against a server the item plays on until a stop reaches it. Times in ms from the Stop.
+describe("the stops the server gets for one Stop", () => {
+  const NATIVE_WAIT_MS = 6_000;
+  const { reportOrphanedReceiverStop, watchReceiverStop } = jest.requireActual(
+    "@/utils/cast/reportOrphanedReceiverStop",
+  );
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockReport.mockImplementation(reportOrphanedReceiverStop);
+    mockWatch.mockImplementation(watchReceiverStop);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  test.each<{
+    name: string;
+    picked?: { at: number; tv: typeof SECOND_TV };
+    receiverAt?: number;
+    lostAt?: number;
+    clockForwardAt?: number;
+    stops: [string, number][];
+  }>([
+    {
+      name: "another TV picked, then the receiver's stop",
+      picked: { at: 2_000, tv: SECOND_TV },
+      receiverAt: 3_000,
+      stops: [["receiver", 3_000]],
+    },
+    {
+      name: "another TV picked after the phone's clock moved forward",
+      picked: { at: 2_000, tv: SECOND_TV },
+      receiverAt: 3_000,
+      clockForwardAt: 1_000,
+      stops: [["receiver", 3_000]],
+    },
+    {
+      name: "the same TV picked again, then the receiver's stop",
+      picked: { at: 2_000, tv: castDoubleDevice() as typeof SECOND_TV },
+      receiverAt: 3_000,
+      stops: [["receiver", 3_000]],
+    },
+    {
+      name: "another TV picked, the receiver silent",
+      picked: { at: 2_000, tv: SECOND_TV },
+      stops: [["phone", 7_000]],
+    },
+    {
+      name: "the receiver's stop during the wait",
+      receiverAt: 2_500,
+      stops: [["receiver", 2_500]],
+    },
+    {
+      name: "the whole wait, the receiver silent",
+      stops: [["phone", NATIVE_WAIT_MS]],
+    },
+    {
+      name: "a session lost and back during the wait, the receiver silent",
+      lostAt: 1_000,
+      stops: [["phone", NATIVE_WAIT_MS]],
+    },
+  ])("$name", async ({ picked, receiverAt, lostAt, clockForwardAt, stops }) => {
+    const sent: [string, number][] = [];
+    let playing = true;
+    const start = performance.now();
+    const stop = (from: string) => {
+      playing = false;
+      sent.push([from, performance.now() - start]);
+    };
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(() => [
+      200,
+      [
+        {
+          Id: "session-tv",
+          Client: "Chromecast",
+          UserId: "user-1",
+          DeviceName: "Living Room TV",
+          NowPlayingItem: playing ? { Id: "item-1" } : undefined,
+          LastPlaybackCheckIn: "2026-12-23T00:00:00.000Z",
+        },
+      ],
+    ]);
+    jest.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      stop("phone");
+      return new Response(null, { status: 204 });
+    });
+    getDefaultStore().set(apiAtom, api as never);
+    await render(<JellyfinCastStopReporter />);
+    await act(async () => {
+      emitCastEvent(mockCast, "onReceiverStopping", {
+        deviceId: CAST_DOUBLE_DEVICE_ID,
+      });
+    });
+
+    let ended = false;
+    for (let at = 100; at <= 40_000; at += 100) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(100);
+        if (at === receiverAt) stop("receiver");
+        if (at === clockForwardAt) jest.setSystemTime(Date.now() + 60_000);
+        if (at === lostAt) emitCastSessionEvent(mockCast, "suspended");
+        if (lostAt && at === lostAt + 1_000) {
+          emitCastSessionEvent(mockCast, "resumed");
+        }
+        // The session of the TV picked starts about a second after the end of the one left.
+        if (picked && at === picked.at + 1_300) {
+          setCastSession(mockCast, "session-2", picked.tv);
+          emitCastSessionEvent(mockCast, "started");
+        }
+        const over =
+          at === picked?.at ||
+          at === NATIVE_WAIT_MS ||
+          mockCast.receiverStopReports.length > 0;
+        if (ended || !over) return;
+        ended = true;
+        if (picked) {
+          mockCast.remoteTarget = castDoubleTarget("connecting", picked.tv);
+        }
+        emitCastSessionEvent(mockCast, "ended");
+      });
+    }
+
+    expect(sent).toEqual(stops);
+  });
+});
 
 const pendingSignal = (call: number) =>
   (mockReport.mock.calls[call][0] as { signal: AbortSignal }).signal;

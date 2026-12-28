@@ -17,6 +17,8 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   var receiverPlaying: () -> Bool = { false }
   /// Whether what the receiver plays can go on on this device, which "Continue here" offers.
   var receiverGoesOnHere: () -> Bool = { false }
+  /// Asks JS for the screen of what the receiver plays; the Cast module sets it, whoever opened the sheet.
+  var openRemote: () -> Void = {}
   /// Called once the sheet is gone, whichever way it went.
   var onDismissed: (() -> Void)?
 
@@ -137,6 +139,14 @@ final class OutputPickerPresenter: NSObject, UIPopoverPresentationControllerDele
   /// report, a dismissal still running included: the sheet lets go of discovery and its callbacks.
   func releaseRemoteScreenSheet() {
     finish(keepHandOff: false)
+  }
+
+  /// The remote screen changed under the sheet it opened: "Continue here" calls `onPlayHere` from now on, and is not
+  /// offered without it.
+  func replacePlayHere(_ onPlayHere: (() -> Void)?) {
+    guard controller != nil else { return }
+    self.onPlayHere = onPlayHere
+    refresh()
   }
 
   /// The receiver started or changed what it plays: the panel's remote row follows.

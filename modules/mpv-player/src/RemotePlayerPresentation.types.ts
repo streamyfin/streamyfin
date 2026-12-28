@@ -1,3 +1,4 @@
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import type {
   NativePlayerChapter,
   NativePlayerEpisodeListItem,
@@ -30,6 +31,8 @@ export type RemotePlayerTint = {
 export type RemotePlayerFailure = {
   message: string;
   canPlayHere: boolean;
+  /** The `failureMark` of the remote onError this answers: a later state drops it. None for a send's own failure. */
+  mark?: number;
 };
 
 /** One line of the remote screen's technical info panel, written by JS: what the TV plays. */
@@ -44,6 +47,10 @@ export type RemoteTechnicalLine = {
  * the TV. Mirrored by RemotePlayerConfigRecord (PlayerConfig.kt, .swift).
  */
 export type RemotePlayerPresentConfig = {
+  /** Where the screen stands; left out, full screen. iOS only. */
+  place?: PlayerScreenPlace;
+  /** Full screen opened from the panel: its chevron asks for the panel back. */
+  closesToPanel?: boolean;
   metadata: NativePlayerMetadata;
   /** The TV's name, under the transport. */
   targetName: string | null;

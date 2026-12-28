@@ -36,6 +36,7 @@ enum RemoteScreenModelTests {
 		check(!screen.controlsDimmed, "aPlayingTvLeavesEveryControlOn: dimmed")
 		check(screen.transportEnabled, "aPlayingTvLeavesEveryControlOn: transport")
 		check(screen.seekEnabled, "aPlayingTvLeavesEveryControlOn: seek")
+		check(!screen.barDimmed, "aPlayingTvLeavesEveryControlOn: bar")
 		check(screen.trackMenusEnabled, "aPlayingTvLeavesEveryControlOn: track menus")
 		check(!screen.playShowsSpinner, "aPlayingTvLeavesEveryControlOn: spinner")
 		check(!screen.nextUpVisible, "aPlayingTvLeavesEveryControlOn: next up")
@@ -47,6 +48,7 @@ enum RemoteScreenModelTests {
 		check(screen.playShowsSpinner, "aLoadingTvSpinsInThePlayButton: spinner")
 		check(screen.transportEnabled, "aLoadingTvSpinsInThePlayButton: transport")
 		check(screen.seekEnabled, "aLoadingTvSpinsInThePlayButton: seek")
+		check(!screen.barDimmed, "aLoadingTvSpinsInThePlayButton: bar")
 		check(screen.closes == nil, "aLoadingTvSpinsInThePlayButton: closes")
 	}
 
@@ -64,6 +66,7 @@ enum RemoteScreenModelTests {
 	static func betweenTwoItemsTheBarAndTrackMenusAreInactive() {
 		let screen = model(tv(.between))
 		check(!screen.seekEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: seek")
+		check(screen.barDimmed, "betweenTwoItemsTheBarAndTrackMenusAreInactive: bar")
 		check(!screen.trackMenusEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: track menus")
 		check(screen.playShowsSpinner, "betweenTwoItemsTheBarAndTrackMenusAreInactive: spinner")
 		check(screen.transportEnabled, "betweenTwoItemsTheBarAndTrackMenusAreInactive: transport")
@@ -351,6 +354,19 @@ enum RemoteScreenModelTests {
 		check(!RemoteScreenModel.failureClears(from: .playing, to: .between), "\(what): between")
 	}
 
+	// Review 29: JS's failure for an engine error came back after the TV played again and stayed on. It carries the
+	// mark of the error's moment: one the screen cleared since is late, one with no mark is a send's own.
+	static func aFailureFromBeforeTheLastClearIsLate() {
+		let what = "aFailureFromBeforeTheLastClearIsLate"
+		var marks = RemoteFailureMarks()
+		let mark = marks.current
+		check(marks.accepts(mark), "\(what): the error's moment")
+		marks.cleared()
+		check(!marks.accepts(mark), "\(what): cleared since")
+		check(marks.accepts(marks.current), "\(what): a later error")
+		check(marks.accepts(nil), "\(what): a send's own")
+	}
+
 	static func theReasonsAreTheJsOnes() {
 		check(RemoteClose.playbackEnded.reason == "playbackEnded", "theReasonsAreTheJsOnes: playbackEnded")
 		check(RemoteClose.remoteEnded.reason == "remoteEnded", "theReasonsAreTheJsOnes: remoteEnded")
@@ -386,6 +402,7 @@ enum RemoteScreenModelTests {
 		aFailureOffersPlayHereOnlyWhenItSaysSo()
 		theSkipWaitsWhilePlayHereIsOffered()
 		aFailureClearsWhenTheTvLoadsOrPlaysAgain()
+		aFailureFromBeforeTheLastClearIsLate()
 		theReasonsAreTheJsOnes()
 		print("PASS: remote screen model (\(cases) cases)")
 	}

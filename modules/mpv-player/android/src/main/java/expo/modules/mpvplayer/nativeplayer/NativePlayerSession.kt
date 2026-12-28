@@ -101,6 +101,9 @@ class NativePlayerSession(
     private val isDismissing: Boolean get() = presentationCancellation.get() != null
     private var pendingConfig: PlayerPresentConfigRecord? = null
 
+    /** Set once a stream of this session reached the engine: JS takes no next episode before that. */
+    private var firstStreamLoaded = false
+
     /// Set once playback has begun (isPlaying has been true at least once), so
     /// syncKeepScreenOn only clears FLAG_KEEP_SCREEN_ON on a genuine pause —
     /// not during the initial load before the first frame, where the flag must
@@ -219,8 +222,8 @@ class NativePlayerSession(
                 newEngine.delegate = viewModel
                 viewModel.engine = newEngine
                 viewModel.applyCapabilities(pictureInPictureSupported = isPiPSupported(), allowCast = config.ui.allowCast)
-                // The engine may wait for the previous renderer before it applies the config: the Cast sheet, open
-                // from now on, and the player's own texts take their strings from here.
+                // The Cast sheet, open from now on, and the player's own texts take their strings from here: the
+                // config is applied further down, once its listeners are set.
                 viewModel.uiOptions = config.ui
                 viewModel.strings = PlayerStrings(config.ui.strings)
                 followCastIfAllowed(activity)
@@ -270,6 +273,9 @@ class NativePlayerSession(
 
                 // Setup Overlay Views on MainActivity
                 setupOverlay(activity, config, isTv)
+                // Before the promise answers: JS then sends what it learns next (next episode, episode list,
+                // segments, SyncPlay group), and a config applied once the engine started erased it.
+                viewModel.apply(config)
                 // A replacement that disabled PiP must not take over a window it never asked for.
                 if (config.ui.allowPip) PendingPictureInPictureExit.cancel(activity)
 
@@ -281,10 +287,9 @@ class NativePlayerSession(
                         rendering?.attachSurfaceView(sv)
                         syncSurfaceSize()
                     }
+                    // A load that came meanwhile has applied its config already: only its stream waited.
                     val configToLoad = pendingConfig ?: config
                     pendingConfig = null
-                    viewModel.apply(configToLoad)
-                    followCastIfAllowed(activity)
                     startStream(configToLoad)
                 }
 
@@ -775,13 +780,17 @@ class NativePlayerSession(
     }
 
     // MARK: - In-Place Stream Swap (load)
-    fun load(config: PlayerPresentConfigRecord) {
+    /** [onApplied] runs on main once the config is applied: what JS sends for the new item must come after it. */
+    fun load(config: PlayerPresentConfigRecord, onApplied: () -> Unit = {}) {
         // Setup and renderer startup use the same queue to assign the host and consume pendingConfig.
         runOnMain {
-            val activity = hostActivity
-            if (!rendererStarted) {
+            // A closed player has nothing to apply it to, but JS still waits for its answer.
+            if (!isDismissing && !rendererStarted) {
+                // Nothing has played yet, so nothing to reset: an engine that failed to start keeps its error up.
                 pendingConfig = config
-            } else {
+                viewModel.apply(config)
+                followCastIfAllowed(hostActivity)
+            } else if (!isDismissing) {
                 // apply() fires onPlaybackStateSync; with playbackStarted still
                 // true from the previous stream and isPlaying false, that sync
                 // would clear FLAG_KEEP_SCREEN_ON while the replacement stream
@@ -793,9 +802,10 @@ class NativePlayerSession(
                 pipActionsPlaying = null
                 viewModel.prepareForReload()
                 viewModel.apply(config)
-                followCastIfAllowed(activity)
+                followCastIfAllowed(hostActivity)
                 startStream(config)
             }
+            onApplied()
         }
     }
 
@@ -844,6 +854,12 @@ class NativePlayerSession(
         config.subtitleStyle?.let { applySubtitleStyle(it) }
         viewModel.applyZoomState()
         mediaSessionController?.updateMetadata()
+
+        // The first stream only: the same item loaded again keeps the countdown the user cancelled.
+        if (!firstStreamLoaded) {
+            firstStreamLoaded = true
+            viewModel.rearmNextEpisode()
+        }
 
         // The engine has taken the stream — JS clears session.awaitingLoad on
         // this, and every awaitingLoad-gated listener (progress reporting,

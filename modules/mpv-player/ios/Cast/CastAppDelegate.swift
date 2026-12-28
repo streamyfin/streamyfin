@@ -45,6 +45,9 @@ public class CastAppDelegate: ExpoAppDelegateSubscriber {
     // The device proof of the remote screen, armed by `-RemotePlayerProbe YES`: each
     // `expo.modules.mpvplayer.REMOTE_PLAYER_PROBE` Darwin notification then opens it over a fake TV.
     if UserDefaults.standard.bool(forKey: RemotePlayerProbe.launchArgument) { RemotePlayerProbe.arm() }
+    // The device proof of the audio screen, armed by `-AudioPlayerProbe YES`: each
+    // `expo.modules.mpvplayer.AUDIO_PLAYER_PROBE` Darwin notification then opens it on made up tracks.
+    if UserDefaults.standard.bool(forKey: AudioPlayerProbe.launchArgument) { AudioPlayerProbe.arm() }
     // The device proof of the remote target, armed by `-CastTargetProbe <part of a receiver's name>`
     // (`-CastTargetProbeKeep YES` leaves the session up, `-CastTargetProbeHold <ms>` holds it longer,
     // `-CastTargetProbeBack YES` asks the receiver a switch leaves again before its session ends,

@@ -24,11 +24,13 @@ import {
   isCastAvailable,
   onCastSessionEvent,
   onOutputPickerAction,
+  onReceiverStopping,
   onRemotePlayerRequested,
   onRemoteTargetChanged,
   playServicesState,
   presentOutputPicker,
   remoteTarget,
+  reportReceiverStopped,
   setRemoteTargetMuted,
   setRemoteTargetVolume,
   showPlayServicesErrorDialog,
@@ -67,7 +69,7 @@ test("every call is a no-op when the module says it is unavailable", async () =>
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
-  expect(consumePendingRemotePlayerRequest()).toBe(false);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
 
   const channel = await addCastChannel(NAMESPACE, () => {});
   expect(channel.connected).toBe(false);
@@ -434,6 +436,24 @@ test("disconnectRemoteTarget stops the receiver's playback unless asked not to",
   expect(mockCast.disconnectCalls).toEqual([true, false]);
 });
 
+test("onReceiverStopping names the receiver whose stop a Stop waits for", () => {
+  const seen: string[] = [];
+  const subscription = onReceiverStopping((deviceId) => seen.push(deviceId));
+
+  emitCastEvent(mockCast, "onReceiverStopping", { deviceId: "device-a" });
+  subscription.remove();
+  emitCastEvent(mockCast, "onReceiverStopping", { deviceId: "device-a" });
+
+  expect(seen).toEqual(["device-a"]);
+  expect(mockCast.listeners.onReceiverStopping).toHaveLength(0);
+});
+
+test("reportReceiverStopped tells native the server has that receiver's stop", async () => {
+  await reportReceiverStopped("device-a");
+
+  expect(mockCast.receiverStopReports).toEqual(["device-a"]);
+});
+
 test("setRemoteTargetVolume sends the level to native", async () => {
   mockCast.remoteTarget = castDoubleTarget("connected");
 
@@ -503,8 +523,9 @@ test("the Cast module no longer offers the expanded controls", () => {
   subscription.remove();
 
   expect(heard).toBe(1);
-  expect(consumePendingRemotePlayerRequest()).toBe(true);
-  expect(consumePendingRemotePlayerRequest()).toBe(false);
+  // Its age, then nothing: taken once.
+  expect(consumePendingRemotePlayerRequest()).toBe(0);
+  expect(consumePendingRemotePlayerRequest()).toBeNull();
   expect(mockCast.listeners.onRemotePlayerRequested).toHaveLength(0);
 });
 

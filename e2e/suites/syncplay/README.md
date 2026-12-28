@@ -74,7 +74,7 @@ Each new movie and episode is a generated 10-second black/silent video; each new
 10 seconds of silence. Titles, years, provider IDs, episode numbers and audio
 tags come from the committed inventory, not from copied media. The three original
 SyncPlay clips stay in `SyncPlay Fixtures`. The seed does not fetch original films, audio,
-posters or descriptions, or contact metadata providers.
+posters or descriptions.
 Its generated files live in `e2e/suites/syncplay/.state/catalog/` and are mounted
 read-only. First-time generation and scanning can take a few minutes. The command
 waits for Jellyfin to expose the expected items, then prints its URL and library
@@ -83,6 +83,31 @@ missing. This is opt-in and does not change the CI smoke flow.
 
 Use `syncplay-host` or `syncplay-guest` with password `SyncPlay-local-2026` in
 Maestro. The default port is 18096.
+
+### Showcase libraries
+
+The catalog has many bare items. For work on a screen that needs more, such as artwork,
+people, chapters or live TV, `e2e:seed` also adds the showcase libraries:
+
+| Library | Holds |
+| --- | --- |
+| `Showcase Movies` | `The Long Gradient`, three minutes with chapters, two audio and two subtitle tracks, and four ten-second films |
+| `Showcase Shows` | `Harbor Lights`, two seasons of three episodes |
+| `Showcase Music` | An album of four tracks, four minutes each |
+| `Showcase Audiobooks` | A book in five parts with a cover, and a book in one file without a cover |
+| Live TV | Six channels and a guide for 14 days. The channels list, but do not play |
+
+The movies and the series have a poster, a backdrop, ratings, genres and a cast, and one
+actor has a biography. `syncplay-host` has items in progress, watched items and favorites.
+
+Titles, posters, backdrops, audio and video are generated locally, so screenshots that show
+them can be published, unlike the artwork `e2e:enrich` downloads. Jellyfin may still look up
+the made-up people and book authors online and download their photos, so check cast photos
+before publishing a screenshot. Files live in `.state/showcase/`.
+
+Rerun `e2e:seed` to renew the guide, which starts on the day of the run, and to reset the
+watch state. On a Docker server that was set up before these libraries existed, rerun
+`bun run e2e:setup` first: it adds the `/showcase` mount.
 
 ### Several checkouts side by side
 

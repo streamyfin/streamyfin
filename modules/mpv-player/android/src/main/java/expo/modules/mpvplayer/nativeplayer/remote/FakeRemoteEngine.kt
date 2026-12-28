@@ -123,10 +123,11 @@ class FakeRemoteEngine(
 
     // The fake has no envelope to carry: its TV plays on as it was.
     override fun useServer(server: ReceiverServer) {}
-    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) =
+    override fun reloadCurrentItem(server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?, onResult: (CastLoadResult) -> Unit) =
         onResult(CastLoadResult.Settled(ReceiverLoadOutcome.Loaded))
 
-    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, onResult: (CastLoadResult) -> Unit) = runOnMain {
+    // The fake TV has no Cast session to be another one's.
+    override fun load(server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?, onResult: (CastLoadResult) -> Unit) = runOnMain {
         if (stopped) {
             onResult(CastLoadResult.NotSent(STOPPED_ERROR))
             return@runOnMain

@@ -1,3 +1,4 @@
+import { CanceledError } from "axios";
 import { endsSeerrSession, sendSeerrRequest } from "./requestFlow";
 import { type MediaRequest, MediaRequestStatus } from "./types";
 
@@ -68,6 +69,19 @@ describe("sendSeerrRequest", () => {
       { kind: "refused", message: "Series Quota exceeded." },
     ]);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test("says nothing of a request cut by a sign-out", async () => {
+    const onOutcome = jest.fn();
+    await sendSeerrRequest({
+      key: "movie-603",
+      send: async () => {
+        throw new CanceledError();
+      },
+      refresh: async () => {},
+      onOutcome,
+    });
+    expect(onOutcome).not.toHaveBeenCalled();
   });
 
   test("refuses without a reason when Seerr gives none", async () => {
