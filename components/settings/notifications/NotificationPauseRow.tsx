@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
@@ -80,7 +80,7 @@ export const NotificationPauseRow: React.FC<Props> = ({
               >
                 {current}
               </Text>
-              <Ionicons name='chevron-expand-sharp' size={18} color='#5A5960' />
+              <RowChevron kind='expand' />
             </View>
           }
         />
