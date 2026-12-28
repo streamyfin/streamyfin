@@ -176,6 +176,7 @@ const TVPosterCardContentComponent: React.FC<
   const scale = useRef(new Animated.Value(1)).current;
 
   const width = resolvedWidth;
+  const borderRadius = scaleSize(24);
 
   const aspectRatio = orientation === "horizontal" ? 16 / 9 : 10 / 15;
 
@@ -477,7 +478,7 @@ const TVPosterCardContentComponent: React.FC<
           style={{
             width,
             aspectRatio,
-            borderRadius: scaleSize(24),
+            borderRadius,
             backgroundColor: "#1a1a1a",
           }}
         >
@@ -495,7 +496,7 @@ const TVPosterCardContentComponent: React.FC<
           position: "relative",
           width,
           aspectRatio,
-          borderRadius: scaleSize(24),
+          borderRadius,
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
         }}
@@ -605,7 +606,7 @@ const TVPosterCardContentComponent: React.FC<
           }}
         >
           {renderPosterImage()}
-          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
 

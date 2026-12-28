@@ -1,5 +1,5 @@
 import type React from "react";
-import { PixelRatio, Platform, StyleSheet, View } from "react-native";
+import { PixelRatio, Platform, View } from "react-native";
 import { scaleSize } from "@/utils/scaleSize";
 
 const focusBorderWidth = scaleSize(2);
@@ -11,17 +11,16 @@ const androidOutlineGap = 0.8 / PixelRatio.get();
  * Draw outside the artwork's clipping view so the white stroke overlaps its
  * rounded edge and covers any artwork pixels at the edge.
  */
-export const TVFocusBorder: React.FC<{
-  focused: boolean;
-  /** The card's own radius. */
-  borderRadius: number;
-}> = ({ focused, borderRadius }) =>
-  focused ? (
+export const TVFocusBorder: React.FC<{ borderRadius: number }> = ({
+  borderRadius,
+}) => {
+  const outerRadius = borderRadius + focusBorderOutset;
+  return (
     <View
       pointerEvents='none'
       style={[
-        StyleSheet.absoluteFill,
         {
+          position: "absolute",
           top: -focusBorderOutset,
           right: -focusBorderOutset,
           bottom: -focusBorderOutset,
@@ -29,14 +28,13 @@ export const TVFocusBorder: React.FC<{
         },
         Platform.OS === "android"
           ? {
-              borderRadius:
-                borderRadius + focusBorderOutset - androidOutlineGap,
+              borderRadius: outerRadius - androidOutlineGap,
               outlineWidth: focusBorderWidth,
               outlineOffset: androidOutlineGap - focusBorderWidth,
               outlineColor: "#FFFFFF",
             }
           : {
-              borderRadius: borderRadius + focusBorderOutset,
+              borderRadius: outerRadius,
               // Core Animation draws the border only on a clipping view.
               // React Native's drawing leaves a notch in each corner on tvOS.
               overflow: "hidden",
@@ -45,4 +43,5 @@ export const TVFocusBorder: React.FC<{
             },
       ]}
     />
-  ) : null;
+  );
+};

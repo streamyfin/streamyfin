@@ -62,6 +62,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
     const api = useAtomValue(apiAtom);
     const [focused, setFocused] = useState(false);
     const scale = useRef(new Animated.Value(1)).current;
+    const borderRadius = scaleSize(24);
 
     const poster = useMemo(
       () =>
@@ -121,7 +122,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             width: sizes.posters.episode,
             aspectRatio: 16 / 9,
             backgroundColor: "#1a1a1a",
-            borderRadius: scaleSize(24),
+            borderRadius,
             transform: [{ scale }],
             shadowColor: "#FFFFFF",
             shadowOffset: { width: 0, height: 0 },
@@ -129,9 +130,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             shadowRadius: focused ? scaleSize(20) : 0,
           }}
         >
-          <View
-            style={{ flex: 1, borderRadius: scaleSize(24), overflow: "hidden" }}
-          >
+          <View style={{ flex: 1, borderRadius, overflow: "hidden" }}>
             {posterSource ? (
               <Image
                 source={posterSource}
@@ -165,7 +164,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             )}
             <ProgressBar item={item} />
           </View>
-          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
     );

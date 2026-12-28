@@ -393,21 +393,21 @@ describe("TVHeroCarousel", () => {
       wrapper: Wrapper,
     });
     const borders = () =>
-      screen.container
-        .queryAll((node) => node.props.style !== undefined)
-        .map((node) => StyleSheet.flatten(node.props.style))
-        .filter((style) => style.borderWidth && style.borderRadius);
+      screen.container.queryAll((node) => {
+        const style = StyleSheet.flatten(node.props.style);
+        return !!(style?.borderWidth && style.borderRadius);
+      });
 
     expect(borders()).toEqual([]);
 
     await focusCard(1);
 
-    expect(borders()).toEqual([
-      expect.objectContaining({
-        position: "absolute",
-        borderColor: "#FFFFFF",
-      }),
-    ]);
+    const focusedBorders = borders();
+    expect(focusedBorders).toHaveLength(1);
+    expect(focusedBorders[0]).toHaveStyle({
+      position: "absolute",
+      borderColor: "#FFFFFF",
+    });
   });
 
   // An episode of a "Season Unknown" read "Sundefined E1100 · The Episode".

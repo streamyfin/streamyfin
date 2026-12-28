@@ -10,23 +10,18 @@ jest.mock("@/providers/JellyfinProvider", () =>
 
 const imageUrl = "https://jellyfin.example.com/Items/m1/Images/Primary";
 
+const posterCard = (url?: string) => (
+  <TVPosterCard
+    item={{ Id: "m1", Name: "Arrival", Type: "Movie" }}
+    imageUrlGetter={() => url}
+    width={200}
+    onPress={() => {}}
+  />
+);
+
 const cards = {
-  TVPosterCard: (
-    <TVPosterCard
-      item={{ Id: "m1", Name: "Arrival", Type: "Movie" }}
-      imageUrlGetter={() => imageUrl}
-      width={200}
-      onPress={() => {}}
-    />
-  ),
-  "TVPosterCard without artwork": (
-    <TVPosterCard
-      item={{ Id: "m1", Name: "Arrival", Type: "Movie" }}
-      imageUrlGetter={() => undefined}
-      width={200}
-      onPress={() => {}}
-    />
-  ),
+  TVPosterCard: posterCard(imageUrl),
+  "TVPosterCard without artwork": posterCard(),
   TVSeriesSeasonCard: (
     <TVSeriesSeasonCard
       title='Arrival'
@@ -36,65 +31,66 @@ const cards = {
   ),
 };
 
+const cardPressable = () =>
+  screen.container.queryAll(
+    (node) => typeof node.props.onFocus === "function",
+  )[0];
+
 const borders = () =>
-  screen.container
-    .queryAll((node) => {
-      const { borderWidth } = StyleSheet.flatten(node.props.style) ?? {};
-      return typeof borderWidth === "number" && borderWidth > 0;
-    })
-    .map((node) => StyleSheet.flatten(node.props.style));
+  screen.container.queryAll(
+    (node) => StyleSheet.flatten(node.props.style)?.borderWidth > 0,
+  );
+
+const borderPosition = {
+  position: "absolute",
+  top: -scaleSize(1),
+  right: -scaleSize(1),
+  bottom: -scaleSize(1),
+  left: -scaleSize(1),
+} as const;
 
 // A transparent border kept its width without focus, and the card's dark
 // background showed through it as a black edge around the artwork.
-describe.each(Object.entries(cards))("%s", (_, card) => {
-  test("has no border without focus, so the artwork reaches the edge", async () => {
+test.each(Object.entries(cards))(
+  "%s draws a white border over the artwork only while focused",
+  async (_, card) => {
     await render(card);
     expect(borders()).toEqual([]);
-  });
-
-  test("draws the white focus border over the artwork, and drops it on blur", async () => {
-    await render(card);
     const title = screen.getByText("Arrival");
-    const pressable = screen.container.queryAll(
-      (node) => typeof node.props.onFocus === "function",
-    )[0];
+    const pressable = cardPressable();
 
     await fireEvent(pressable, "focus");
-    expect(borders()).toEqual([
-      expect.objectContaining({
-        position: "absolute",
-        top: -scaleSize(1),
-        borderColor: "#FFFFFF",
-      }),
-    ]);
+    const focusedBorders = borders();
+    expect(focusedBorders).toHaveLength(1);
+    expect(focusedBorders[0]).toHaveStyle({
+      ...borderPosition,
+      borderRadius: scaleSize(25),
+      overflow: "hidden",
+      borderWidth: scaleSize(2),
+      borderColor: "#FFFFFF",
+    });
 
     await fireEvent(pressable, "blur");
     expect(borders()).toEqual([]);
     expect(title).toBeOnTheScreen();
-  });
-});
+  },
+);
 
 test("draws the Android focus outline across the artwork's edge without clipping it", async () => {
   const platform = jest.replaceProperty(Platform, "OS", "android");
   try {
     await render(cards.TVPosterCard);
-    const pressable = screen.container.queryAll(
-      (node) => typeof node.props.onFocus === "function",
-    )[0];
-    await fireEvent(pressable, "focus");
+    await fireEvent(cardPressable(), "focus");
     const outline = screen.container.queryAll(
       (node) => !!StyleSheet.flatten(node.props.style)?.outlineWidth,
     )[0];
-    expect(StyleSheet.flatten(outline.props.style)).toMatchObject({
-      position: "absolute",
-      top: -scaleSize(1),
-      right: -scaleSize(1),
-      bottom: -scaleSize(1),
-      left: -scaleSize(1),
-      borderRadius: scaleSize(25) - 0.8 / PixelRatio.get(),
+    const gap = 0.8 / PixelRatio.get();
+    expect(outline).toHaveStyle({
+      ...borderPosition,
+      borderRadius: scaleSize(25) - gap,
       outlineColor: "#FFFFFF",
       outlineWidth: scaleSize(2),
-      outlineOffset: 0.8 / PixelRatio.get() - scaleSize(2),
+      outlineOffset: gap - scaleSize(2),
     });
     expect(
       StyleSheet.flatten(outline.parent?.props.style)?.overflow,
