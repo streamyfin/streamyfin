@@ -114,6 +114,9 @@ export default function AudiobookBooksScreen() {
         numColumns={columns}
         keyExtractor={(book) => book.id}
         keyboardDismissMode='on-drag'
+        // The sort button is in the list: its first press would only close the
+        // keyboard.
+        keyboardShouldPersistTaps='handled'
         // By default the list stays with the books it shows when others come in
         // above them, and would scroll the search away while it is typed in.
         maintainVisibleContentPosition={{ disabled: true }}
