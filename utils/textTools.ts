@@ -27,6 +27,20 @@ const BLOCK = new RegExp(`^</?(?:${BLOCKS})\\b`, "i");
 const isBlock = (tag: string) => BLOCK.test(tag);
 const isBreak = (tag: string) => /^<br/i.test(tag);
 
+// Whether the text after the tags is the first of a list item: one of the items
+// they open is still open at their end.
+const startsItem = (tags: string[]) => {
+  const lists = [false];
+  for (const tag of tags) {
+    if (/^<[ou]l/i.test(tag)) lists.push(false);
+    else if (/^<\/[ou]l/i.test(tag)) {
+      lists.pop();
+      if (!lists.length) lists.push(false);
+    } else if (/^<\/?li/i.test(tag)) lists[lists.length - 1] = tag[1] !== "/";
+  }
+  return lists.includes(true);
+};
+
 // What the tags between two texts leave of themselves. Blocks that begin or end
 // there are one new line. So is a break right before them, as it ends the line
 // they would end; any other is a line of its own.
@@ -42,13 +56,7 @@ const tagsAsText = (run: string, start: number, text: string) => {
       );
   const breaks = tags.filter(isBreak).length;
   const empty = tags.slice(0, firstBlock).some(isBreak) ? breaks - 1 : breaks;
-  // An item that ends before any text has nothing to put a bullet to.
-  const inItem = tags.reduce(
-    (open, tag) =>
-      /^<li/i.test(tag) || (open && !/^<\/(?:li|[ou]l)/i.test(tag)),
-    false,
-  );
-  return "\n".repeat(1 + empty) + (inItem ? "• " : "");
+  return "\n".repeat(1 + empty) + (startsItem(tags) ? "• " : "");
 };
 
 // The names of the characters from 160 on, in their order.

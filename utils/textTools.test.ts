@@ -67,6 +67,17 @@ describe("plainText", () => {
     expect(plainText(text)).toBe(expected);
   });
 
+  it.each([
+    ["<ul><li><ul></ul>Outer</li></ul>", "• Outer"],
+    ["<ul><li><ul><li></li></ul>Outer</li></ul>", "• Outer"],
+    [
+      "<ul><li>Outer<ul><li>Inner</li></ul>More</li></ul>",
+      "• Outer\n• Inner\nMore",
+    ],
+  ])("keeps the items of the lists in %s apart", (text, expected) => {
+    expect(plainText(text)).toBe(expected);
+  });
+
   it("reads each tag once, whatever its attributes hold", () => {
     expect(plainText(`One<br title="<b x='"><br title="'>">Two`)).toBe(
       "One\n\nTwo",
