@@ -5,9 +5,7 @@ import {
 } from "@/modules/mpv-player/src/cast/Cast.types";
 
 export type FinishedCastItemStep =
-  | { action: "check"; key: string }
-  | { action: "cancel" }
-  | { action: "none" };
+  { action: "check"; key: string } | { action: "cancel" } | { action: "none" };
 
 const PLAYING_STATES = new Set<string>([
   CastMediaPlayerState.LOADING,
