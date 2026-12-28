@@ -1360,6 +1360,7 @@
     "decline": "Decline",
     "requested_by": "Requested by {{user}}",
     "unknown_user": "Unknown user",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Select",
     "select_seasons": "Select seasons",
     "select_all": "Select all",
