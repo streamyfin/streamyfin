@@ -1585,6 +1585,10 @@ describe("the letters on TV", () => {
     expect(scrollToOffset).not.toHaveBeenCalled();
 
     await act(async () => release());
+    await screen.findByText("A1");
+    // Android would stop a scroll at the end of the content there is.
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    await fireEvent(libraryList(), "contentSizeChange", 1920, 34 * ROW);
     await waitFor(() =>
       expect(scrollToOffset).toHaveBeenCalledWith({
         offset: N_ROW,

@@ -762,6 +762,8 @@ export function TVLibraryContent({
   // its top.
   const [letter, setLetter] = useState({ serial: 0, place: -1 });
   const opened = useRef<{ list: string; serial: number }>(undefined);
+  /** Where to go once the content that takes is there. */
+  const offsetToCome = useRef<number>(undefined);
   const visibleRows = useRef<{ from: number; to: number }>(undefined);
   const showRows = ({ from, to }: { from: number; to: number }) =>
     onViewableItemsChanged({
@@ -779,10 +781,12 @@ export function TVLibraryContent({
     const row = Math.floor(shown.openAt / columns);
     const isPastTop = shown.serial > 0 && row > 0;
     isPastLetter.current = isPastTop;
-    listRef.current?.scrollToOffset({
-      offset: isPastTop ? toolbarHeight + row * rowStep : 0,
-      animated: false,
-    });
+    const offset = isPastTop ? toolbarHeight + row * rowStep : 0;
+    // A list that had nothing yet: Android runs a scroll before it mounts what
+    // was committed with it, and stops at the end of the content it finds.
+    const waits = isPastTop && previous?.list !== shown.list;
+    offsetToCome.current = waits ? offset : undefined;
+    if (!waits) listRef.current?.scrollToOffset({ offset, animated: false });
     if (length === 0) return;
     // The list only reports rows it did not report before, by their numbers:
     // where it stays in its place, nothing tells what the new grid shows.
@@ -933,6 +937,15 @@ export function TVLibraryContent({
         initialNumToRender={3}
         maxToRenderPerBatch={2}
         windowSize={5}
+        onContentSizeChange={() => {
+          const { current: offset } = offsetToCome;
+          if (offset === undefined) return;
+          offsetToCome.current = undefined;
+          // The size is told as it is worked out, and mounted by the next frame.
+          requestAnimationFrame(() =>
+            listRef.current?.scrollToOffset({ offset, animated: false }),
+          );
+        }}
         // Nothing is loaded at the end. React Native also goes by this to draw
         // the next rows at once while the list is scrolled fast, and then looks
         // a second time for more. With its default it does so twice as early.
