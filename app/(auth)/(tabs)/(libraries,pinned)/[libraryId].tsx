@@ -47,7 +47,7 @@ import {
   TVLibraryNotFound,
 } from "@/components/library/TVLibraryContent";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
-import { TAB_HEIGHT } from "@/constants/Values";
+import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLetterJump } from "@/hooks/useLetterJump";
@@ -124,7 +124,7 @@ import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
 const PAGE_SIZE = 36;
-const OUTGOING_LIST_OPACITY = 0.4;
+
 /**
  * The room between the phone list's header and its first row. The filter bar
  * brings it as its own padding; a tab without one has to leave it itself.

@@ -1,7 +1,11 @@
 // Spec for the letters beside the Music tabs that load page by page. It lives
 // here because Expo Router turns every file under app/ into a route.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  dehydrate,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -20,6 +24,8 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { ALPHABET } from "@/utils/jellyfin/alphabetJump";
 import { storage } from "@/utils/mmkv";
+import type { PlaylistSort } from "@/utils/music/playlistSort";
+import { queryDehydrateOptions } from "@/utils/queryPersistence";
 import { MusicFolderContents } from "./MusicFolderContents";
 
 const mockPlayTrack = jest.fn<void, [BaseItemDto, BaseItemDto[]]>();
@@ -46,6 +52,10 @@ jest.mock("@/providers/NetworkStatusProvider", () => ({
 jest.mock("@/hooks/useMusicPlayQueue", () => ({
   useMusicPlayQueue: () => ({ isStarting: false }),
 }));
+const mockToastError = jest.fn();
+jest.mock("sonner-native", () => ({
+  toast: { error: (message: string) => mockToastError(message) },
+}));
 jest.mock("@/utils/log", () => ({ writeInfoLog: () => undefined }));
 jest.mock("@/hooks/useSafeAreaInsets", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -64,8 +74,12 @@ jest.mock("@/components/music/CreatePlaylistModal", () => ({
 jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
   PlaylistOptionsSheet: () => null,
 }));
+let mockPickSort: (sort: PlaylistSort) => void;
 jest.mock("@/components/music/PlaylistSortSheet", () => ({
-  PlaylistSortSheet: () => null,
+  PlaylistSortSheet: (props: { onSortChange: typeof mockPickSort }) => {
+    mockPickSort = props.onSortChange;
+    return null;
+  },
 }));
 jest.mock("@/components/music/TrackOptionsSheets", () => ({
   TrackOptionsSheets: () => null,
@@ -124,8 +138,9 @@ const items = names.map((Name) => ({ Id: Name, Name }));
 
 const show = async (list: ReactNode, firstName = "A00") => {
   const api = makeApi();
-  const server = { failing: false };
-  api.mock.onGet().reply(({ url }) => {
+  const server = { failing: false, answer: Promise.resolve() };
+  api.mock.onGet().reply(async ({ url }) => {
+    await server.answer;
     if (server.failing) return [500];
     const query = new URL(url!).searchParams;
     if (query.get("filters") === "IsFolder") {
@@ -164,7 +179,12 @@ const show = async (list: ReactNode, firstName = "A00") => {
     </QueryClientProvider>,
   );
   await screen.findByText(firstName);
-  return { server, requests: api.mock.history.get };
+  return {
+    server,
+    client,
+    requests: () =>
+      api.mock.history.get.map(({ url }) => new URL(url!).searchParams),
+  };
 };
 
 const RAIL_LABEL = "library.jump_to_letter";
@@ -211,16 +231,16 @@ describe.each([
     });
   });
 
-  test("go back to the top at #, without asking the server again", async () => {
-    const { requests } = await show(list);
+  test("go back to the top at #, shown at once", async () => {
+    const { server } = await show(list);
     await press("S");
     await screen.findByText("S00");
-    const asked = requests.length;
 
+    // From the cache: it does not wait for the server.
+    server.failing = true;
     await press("#");
-    expect(await screen.findByText("A00")).toBeOnTheScreen();
+    expect(screen.getByText("A00")).toBeOnTheScreen();
     expect(mockScrollToOffset).toHaveBeenCalledTimes(2);
-    expect(requests).toHaveLength(asked);
   });
 
   test("stay when a letter has nothing at or after it", async () => {
@@ -232,15 +252,42 @@ describe.each([
     expect(await screen.findByText("B00")).toBeOnTheScreen();
   });
 
-  test("offer another try when a jump fails", async () => {
+  // Without a connection the rows on screen can be all there is.
+  test("leave the list as it was when a jump fails", async () => {
     const { server } = await show(list);
     server.failing = true;
     await press("S");
-    const retry = await screen.findByRole("button", { name: "home.retry" });
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("library.jump_failed"),
+    );
+    expect(screen.getByText("A00")).toBeOnTheScreen();
+    expect(mockScrollToOffset).not.toHaveBeenCalled();
 
     server.failing = false;
-    await fireEvent.press(retry);
+    await press("S");
     expect(await screen.findByText("S00")).toBeOnTheScreen();
+    expect(mockToastError).toHaveBeenCalledTimes(1);
+  });
+
+  test("go back to the last letter that loaded, not to one on its way", async () => {
+    const { server } = await show(list);
+    await press("M");
+    await screen.findByText("M00");
+    await waitFor(() => expect(screen.queryByText("A00")).toBeNull());
+
+    server.failing = true;
+    let answer = () => {};
+    server.answer = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await press("S");
+    await press("T");
+    await act(async () => answer());
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("M00")).toBeOnTheScreen();
+    expect(screen.getByLabelText(RAIL_LABEL).props.accessibilityValue).toEqual({
+      text: "M",
+    });
   });
 
   test("wait for the server's version", async () => {
@@ -288,4 +335,54 @@ test("a folder scrolls to the letter below its floating header", async () => {
   });
   await act(async () => {});
   expect(mockScrollToOffset).not.toHaveBeenCalled();
+});
+
+test("a song jump has the library counted once", async () => {
+  const { requests } = await show(<SongsScreen />);
+  const before = requests().length;
+  await press("S");
+  await screen.findByText("S00");
+  const search = requests().slice(before, -1);
+  expect(search.length).toBeGreaterThan(1);
+  expect(
+    search.filter((query) => query.get("enableTotalRecordCount") !== "false"),
+  ).toHaveLength(1);
+});
+
+test.each([
+  ["artists", <ArtistsScreen key='artists' />],
+  ["albums", <AlbumsScreen key='albums' />],
+  ["playlists", <PlaylistsScreen key='playlists' />],
+])("only the whole list of %s is kept on disk", async (_name, list) => {
+  const { client } = await show(list);
+  const kept = () =>
+    dehydrate(client, queryDehydrateOptions).queries.map(
+      ({ queryKey }) => queryKey,
+    );
+  const whole = kept();
+  expect(whole).toHaveLength(1);
+
+  await press("S");
+  await screen.findByText("S00");
+  expect(kept()).toEqual(whole);
+
+  await press("#");
+  await screen.findByText("A00");
+  expect(kept()).toEqual(whole);
+});
+
+test("playlists open at the top on the way back to the order by name", async () => {
+  await show(<PlaylistsScreen />);
+  await press("S");
+  await screen.findByText("S00");
+  await waitFor(() => expect(screen.queryByText("A00")).toBeNull());
+
+  await act(async () =>
+    mockPickSort({ by: "DateCreated", order: "Ascending" }),
+  );
+  await act(async () => mockPickSort({ by: "SortName", order: "Ascending" }));
+  expect(await screen.findByText("A00")).toBeOnTheScreen();
+  expect(screen.getByLabelText(RAIL_LABEL).props.accessibilityValue).toEqual({
+    text: undefined,
+  });
 });

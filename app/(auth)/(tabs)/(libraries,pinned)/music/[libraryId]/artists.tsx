@@ -9,9 +9,9 @@ import { Loader } from "@/components/Loader";
 import { MusicArtistCard } from "@/components/music/MusicArtistCard";
 import { MusicLetterList } from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
-import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { Colors } from "@/constants/Colors";
 import { useLetterJump } from "@/hooks/useLetterJump";
+import { useMusicLetters } from "@/hooks/useMusicLetters";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -34,21 +34,11 @@ export default function ArtistsScreen() {
   // the list is the one it opened with, and shares its cache.
   const serverVersion = useServerVersion();
   const canJump = supportsNameBounds(serverVersion);
-  const { letter, serial, jumpTo } = useLetterJump();
+  const jump = useLetterJump(libraryId);
+  const { letter } = jump;
   const bounds = useMemo(() => alphabetJumpParams(letter, false), [letter]);
 
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-    isPlaceholderData,
-    refetch,
-  } = useInfiniteQuery({
+  const list = useInfiniteQuery({
     queryKey: ["music-artists", libraryId, user?.Id, ...Object.values(bounds)],
     queryFn: async ({ pageParam = 0 }) => {
       const response = await getArtistApi(api!).getArtists({
@@ -76,8 +66,21 @@ export default function ArtistsScreen() {
     initialPageParam: 0,
     // The rows on screen stay up until the ones at the letter are here.
     placeholderData: letter ? keepPreviousData : undefined,
+    // The whole list is what is kept for browsing offline, not each letter.
+    meta: { persist: Object.keys(bounds).length === 0 },
     enabled: isReady,
   });
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    refetch,
+  } = list;
+  const letters = useMusicLetters(jump, canJump, list);
 
   const artists = useMemo(() => {
     return data?.pages.flatMap((page) => page.items) || [];
@@ -108,7 +111,7 @@ export default function ArtistsScreen() {
   }
 
   // Only show loading if we have no cached data to display
-  if (isLoading && artists.length === 0 && !letter) {
+  if (isLoading && artists.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -139,21 +142,13 @@ export default function ArtistsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <MusicLetterList
-        letters={
-          canJump
-            ? {
-                active: letter,
-                onSelect: jumpTo,
-                resultKey: isPlaceholderData ? null : `${serial}`,
-                isLanding: letter !== null && isPlaceholderData && isFetching,
-              }
-            : undefined
-        }
+        letters={letters}
         data={artists}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
           paddingTop: 8,
-          paddingHorizontal: 16,
+          paddingLeft: 16,
+          paddingRight: 16 + (letters ? insets.right : 0),
         }}
         refreshControl={
           <RefreshControl
@@ -168,16 +163,6 @@ export default function ArtistsScreen() {
         onEndReachedThreshold={0.5}
         renderItem={({ item }) => <MusicArtistCard artist={item} />}
         keyExtractor={(item) => item.Id!}
-        ListEmptyComponent={
-          // Only after a jump: a letter with nothing at or after it.
-          isError ? (
-            <MusicLoadError onRetry={refetch} />
-          ) : (
-            <Text className='text-neutral-500 text-center mt-10'>
-              {t("library.no_results")}
-            </Text>
-          )
-        }
         ListFooterComponent={
           isFetchingNextPage ? (
             <View className='py-4'>

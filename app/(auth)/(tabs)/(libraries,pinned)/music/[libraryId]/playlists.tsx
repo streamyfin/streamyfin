@@ -21,12 +21,12 @@ import {
   MusicLetterList,
 } from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
-import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistSortSheet } from "@/components/music/PlaylistSortSheet";
 import { Colors } from "@/constants/Colors";
 import { useLetterJump } from "@/hooks/useLetterJump";
+import { useMusicLetters } from "@/hooks/useMusicLetters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -97,12 +97,8 @@ export default function PlaylistsScreen() {
   // at its top.
   const serverVersion = useServerVersion();
   const canJump = sort.by === "SortName" && supportsNameBounds(serverVersion);
-  const {
-    letter: pickedLetter,
-    serial,
-    jumpTo,
-  } = useLetterJump(`${sort.by}|${sort.order}`);
-  const letter = canJump ? pickedLetter : null;
+  const jump = useLetterJump(`${libraryId}|${sort.by}|${sort.order}`);
+  const letter = canJump ? jump.letter : null;
   const bounds = useMemo(
     () => alphabetJumpParams(letter, sort.order === "Descending"),
     [letter, sort.order],
@@ -115,19 +111,7 @@ export default function PlaylistsScreen() {
     sort.order,
   ];
   const queryKey = [...wholeListKey, ...Object.values(bounds)];
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-    isPaused,
-    isPlaceholderData,
-    refetch,
-  } = useInfiniteQuery({
+  const list = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam = 0 }) => {
       const response = await getLibraryApi(api!).getItems({
@@ -157,7 +141,22 @@ export default function PlaylistsScreen() {
     enabled: isReady,
     // Another sort is the same playlists: they stay on screen until it is here.
     placeholderData: keepPreviousData,
+    // The whole list is what is kept for browsing offline, not each letter.
+    meta: { persist: Object.keys(bounds).length === 0 },
   });
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isPaused,
+    isPlaceholderData,
+    refetch,
+  } = list;
+  const letters = useMusicLetters(jump, canJump, list);
 
   // Offline, a sort that was never loaded has nothing to show. The longest list
   // of another sort stands in: without one there is no button either to pick
@@ -212,7 +211,7 @@ export default function PlaylistsScreen() {
   }
 
   // Only show loading if we have no cached data to display
-  if (isLoading && playlists.length === 0 && !letter) {
+  if (isLoading && playlists.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -257,20 +256,14 @@ export default function PlaylistsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <MusicLetterList
-        letters={
-          canJump
-            ? {
-                active: letter,
-                onSelect: jumpTo,
-                resultKey: isPlaceholderData ? null : `${serial}`,
-                isLanding: letter !== null && isPlaceholderData && isFetching,
-              }
-            : undefined
-        }
+        letters={letters}
         // A list does not change its number of columns once it is drawn.
         key={columns}
         numColumns={columns}
         data={playlists}
+        // By default the list stays with the rows it shows when others come in
+        // above them: a playlist just played would move to the top unseen.
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
           paddingTop: 8,
@@ -279,7 +272,7 @@ export default function PlaylistsScreen() {
             PAGE_PADDING -
             sideGap +
             insets.right +
-            (canJump && !covers ? LETTERS_GAP : 0),
+            (letters && !covers ? LETTERS_GAP : 0),
         }}
         refreshControl={
           <RefreshControl
@@ -372,16 +365,6 @@ export default function PlaylistsScreen() {
           </View>
         )}
         keyExtractor={(item) => item.Id!}
-        ListEmptyComponent={
-          // Only after a jump: a letter with nothing at or after it.
-          isError ? (
-            <MusicLoadError onRetry={refetch} />
-          ) : (
-            <Text className='text-neutral-500 text-center mt-10'>
-              {t("library.no_results")}
-            </Text>
-          )
-        }
         ListFooterComponent={
           isFetchingNextPage ? (
             <View className='py-4'>

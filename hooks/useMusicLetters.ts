@@ -1,0 +1,46 @@
+import type { UseInfiniteQueryResult } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { Platform } from "react-native";
+import { toast } from "sonner-native";
+import type { MusicLetters } from "@/components/music/MusicLetterList";
+import type { useLetterJump } from "@/hooks/useLetterJump";
+
+/**
+ * The letters beside a music list that loads page by page, for its
+ * `MusicLetterList`. `query` is the list from the letter on, with the rows being
+ * left as its placeholder.
+ *
+ * A letter that cannot be loaded leaves the list as it was: without a
+ * connection the rows on screen can be all there is.
+ */
+export const useMusicLetters = (
+  jump: ReturnType<typeof useLetterJump>,
+  /** Whether this list can start at a letter at all. */
+  canJump: boolean,
+  query: Pick<
+    UseInfiniteQueryResult,
+    "data" | "isError" | "isFetching" | "isPlaceholderData"
+  >,
+): MusicLetters | undefined => {
+  const { t } = useTranslation();
+  const { letter, serial, failures, jumpTo, goBack } = jump;
+  const { isPlaceholderData } = query;
+
+  // While rendering, not in an effect: React then starts over before it draws,
+  // and the list never sees the empty result that would lose its place.
+  if (canJump && letter && query.isError && query.data === undefined) goBack();
+
+  useEffect(() => {
+    if (failures > 0) toast.error(t("library.jump_failed"));
+  }, [failures, t]);
+
+  // The rail is there for a finger: a remote cannot focus it.
+  if (!canJump || Platform.isTV) return undefined;
+  return {
+    active: letter,
+    onSelect: (picked) => jumpTo(picked, isPlaceholderData),
+    resultKey: isPlaceholderData ? null : `${serial}`,
+    isLanding: letter !== null && isPlaceholderData && query.isFetching,
+  };
+};

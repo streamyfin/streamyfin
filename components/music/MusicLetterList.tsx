@@ -4,15 +4,15 @@ import {
   type FlashListRef,
 } from "@shopify/flash-list";
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
+import { Text } from "@/components/common/Text";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
+import { OUTGOING_LIST_OPACITY } from "@/constants/Values";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 /** Extra space right of rows that end in a button, which else touch the letters. */
 export const LETTERS_GAP = 10;
-
-/** Fades the rows being left until the ones at the letter are here. */
-const LANDING_OPACITY = 0.4;
 
 export interface MusicLetters {
   /** The letter the list was last sent to, if any. */
@@ -27,10 +27,7 @@ export interface MusicLetters {
   isLanding?: boolean;
 }
 
-type Props<T> = Omit<
-  FlashListProps<T>,
-  "maintainVisibleContentPosition" | "style"
-> & {
+type Props<T> = Omit<FlashListProps<T>, "style"> & {
   /** The letters down the side. Left out where the list is not by name. */
   letters?: MusicLetters;
   ref?: RefObject<FlashListRef<T> | null>;
@@ -43,13 +40,13 @@ export const MusicLetterList = <T,>({
   letters,
   ref,
   topInset = 0,
+  maintainVisibleContentPosition,
   ...props
 }: Props<T>) => {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const ownRef = useRef<FlashListRef<T>>(null);
   const listRef = ref ?? ownRef;
-  // The rail is there for a finger: a remote cannot focus it.
-  const showsRail = !!letters && !Platform.isTV;
 
   const resultKey = letters?.resultKey ?? null;
   const shownKey = useRef(resultKey);
@@ -65,16 +62,26 @@ export const MusicLetterList = <T,>({
   return (
     <>
       <FlashList
+        ListEmptyComponent={
+          // Nothing at the letter, nor after it.
+          letters?.active ? (
+            <Text className='text-neutral-500 text-center mt-10'>
+              {t("library.no_results")}
+            </Text>
+          ) : undefined
+        }
         {...props}
         ref={listRef}
         // FlashList holds the row at the top in place when the data changes,
         // and would follow it into the rows at another letter.
-        maintainVisibleContentPosition={{ disabled: true }}
+        maintainVisibleContentPosition={
+          letters?.active ? { disabled: true } : maintainVisibleContentPosition
+        }
         // It would run through the letters.
-        showsVerticalScrollIndicator={!showsRail}
-        style={{ opacity: letters?.isLanding ? LANDING_OPACITY : 1 }}
+        showsVerticalScrollIndicator={!letters}
+        style={{ opacity: letters?.isLanding ? OUTGOING_LIST_OPACITY : 1 }}
       />
-      {showsRail && (
+      {letters && (
         <AlphabetRail
           active={letters.active}
           onSelect={letters.onSelect}

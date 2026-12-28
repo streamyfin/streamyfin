@@ -61,10 +61,27 @@ describe("findTitleStart", () => {
     expect(await findTitleStart(2000, isBefore, fetchTitles)).toBe(300);
   });
 
-  // The server sorts it as "hal".
+  // The server files these under D, and a jump past them looks at some of them.
+  test("finds a letter past many titles only the server folds", async () => {
+    const many = [
+      ...Array.from({ length: 400 }, () => "Dan"),
+      ...Array.from({ length: 800 }, () => "Đêm"),
+      ...Array.from({ length: 400 }, () => "Em"),
+      ...Array.from({ length: 400 }, () => "Hoa"),
+    ];
+    const { fetchTitles } = serve(many);
+    for (const letter of ["E", "H"]) {
+      const isBefore = titleIsBefore(letter, "10.11.5");
+      expect(await findTitleStart(many.length, isBefore, fetchTitles)).toBe(
+        many.findIndex((title) => title.startsWith(letter)),
+      );
+    }
+  });
+
+  // The server sorts it as "nal".
   test("is not led astray by a letter it reads as past Z", async () => {
-    const { fetchTitles } = serve(["Alpha", "Ħal", "Hotel", "India"]);
-    const isBefore = titleIsBefore("I", "10.11.5");
+    const { fetchTitles } = serve(["Alpha", "Ŋal", "Nova", "Oscar"]);
+    const isBefore = titleIsBefore("O", "10.11.5");
     expect(await findTitleStart(4, isBefore, fetchTitles)).toBe(3);
   });
 });

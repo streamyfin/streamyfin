@@ -6,7 +6,7 @@ import { useAtomValue } from "jotai";
 import type React from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, View } from "react-native";
+import { Platform, RefreshControl, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { MusicFolderRow } from "@/components/music/MusicFolderRow";
@@ -130,7 +130,8 @@ export const MusicFolderContents: React.FC<Props> = ({
       });
     }
   };
-  const hasLetters = subfolders.length >= MUSIC_FOLDER_LETTERS_MIN;
+  const hasLetters =
+    subfolders.length >= MUSIC_FOLDER_LETTERS_MIN && !Platform.isTV;
   const hasSubfolders = subfolders.length > 0;
   const isLoading = subfoldersQuery.isLoading || songsLoading;
   // Either half missing would show a folder that looks complete but is not.
@@ -211,7 +212,7 @@ export const MusicFolderContents: React.FC<Props> = ({
         contentContainerStyle={{
           paddingTop: topInset,
           paddingBottom: insets.bottom + 100,
-          paddingRight: hasLetters ? LETTERS_GAP : 0,
+          paddingRight: hasLetters ? insets.right + LETTERS_GAP : 0,
         }}
         refreshControl={
           <RefreshControl

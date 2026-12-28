@@ -19,6 +19,7 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
 import { useLetterJump } from "@/hooks/useLetterJump";
+import { useMusicLetters } from "@/hooks/useMusicLetters";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -47,21 +48,25 @@ export default function SongsScreen() {
   // The letters down the side. "#" is the top of the list, so it shows the one
   // it opened with, from its cache.
   const serverVersion = useServerVersion();
-  const { letter, serial, jumpTo } = useLetterJump();
+  const jump = useLetterJump(libraryId);
+  const { letter } = jump;
   const startLetter = letter === NON_LETTER ? null : letter;
 
   /** Where in the whole list the letter's first song stands. */
   const findLetterStart = async (from: string, signal: AbortSignal) => {
-    const fetchPart = async (page: SongListPage) =>
+    const fetchPart = async (page: SongListPage, countsAll = false) =>
       (
         await getLibraryApi(api!).getItems(
-          buildSongTitlesQuery(user!.Id!, libraryId!, page),
+          {
+            ...buildSongTitlesQuery(user!.Id!, libraryId!, page),
+            enableTotalRecordCount: countsAll,
+          },
           { signal },
         )
       ).data;
-    const { TotalRecordCount } = await fetchPart({ startIndex: 0, limit: 1 });
+    const all = await fetchPart({ startIndex: 0, limit: 1 }, true);
     return findTitleStart(
-      TotalRecordCount ?? 0,
+      all.TotalRecordCount ?? 0,
       titleIsBefore(from, serverVersion!),
       async (startIndex, limit) =>
         (await fetchPart({ startIndex, limit })).Items?.map(
@@ -70,33 +75,27 @@ export default function SongsScreen() {
     );
   };
 
-  const {
-    data,
-    isLoading,
-    isError,
-    fetchNextPage,
-    hasNextPage,
-    isFetching,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    isPlaceholderData,
-    refetch,
-  } = useInfiniteQuery({
+  const list = useInfiniteQuery({
     queryKey: [
       "music-songs",
       libraryId,
       user?.Id,
       ...(startLetter ? [startLetter] : []),
     ],
-    queryFn: async ({ pageParam, signal }) => {
+    queryFn: async (context) => {
+      // Only a jump is given up when another one replaces it. Reading the
+      // signal is what makes React Query drop a load nobody waits for, and the
+      // whole list is worth keeping.
+      const signal = startLetter ? context.signal : undefined;
       const startIndex =
-        pageParam ??
-        (startLetter ? await findLetterStart(startLetter, signal) : 0);
+        context.pageParam ??
+        (startLetter ? await findLetterStart(startLetter, context.signal) : 0);
       const response = await getLibraryApi(api!).getItems(
         buildSongsPageQuery(user!.Id!, libraryId!, {
           startIndex,
           limit: ITEMS_PER_PAGE,
         }),
+        { signal },
       );
       return {
         items: response.data.Items || [],
@@ -114,6 +113,17 @@ export default function SongsScreen() {
     placeholderData: letter ? keepPreviousData : undefined,
     enabled: !!api && !!user?.Id && !!libraryId,
   });
+  const {
+    data,
+    isLoading,
+    isError,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    refetch,
+  } = list;
+  const letters = useMusicLetters(jump, !!serverVersion, list);
 
   const songs = useMemo(
     () => data?.pages.flatMap((page) => page.items) || [],
@@ -182,20 +192,11 @@ export default function SongsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <MusicLetterList
-        letters={
-          serverVersion
-            ? {
-                active: letter,
-                onSelect: jumpTo,
-                resultKey: isPlaceholderData ? null : `${serial}`,
-                isLanding: letter !== null && isPlaceholderData && isFetching,
-              }
-            : undefined
-        }
+        letters={letters}
         data={songs}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
-          paddingRight: serverVersion ? LETTERS_GAP : 0,
+          paddingRight: letters ? insets.right + LETTERS_GAP : 0,
         }}
         refreshControl={
           <RefreshControl
@@ -224,16 +225,6 @@ export default function SongsScreen() {
           />
         )}
         keyExtractor={(item) => item.Id!}
-        ListEmptyComponent={
-          // Only after a jump: a letter with nothing at or after it.
-          isError ? (
-            <MusicLoadError onRetry={refetch} />
-          ) : (
-            <Text className='text-neutral-500 text-center mt-10'>
-              {t("library.no_results")}
-            </Text>
-          )
-        }
         ListFooterComponent={
           <>
             <MusicListFooter

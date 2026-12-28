@@ -64,6 +64,8 @@ export const buildSongTitlesQuery = (
   ...buildSongsPageQuery(userId, libraryId, page),
   enableImages: false,
   enableUserData: false,
+  // Counting the library again for each title would cost more than the title.
+  enableTotalRecordCount: false,
 });
 
 /**

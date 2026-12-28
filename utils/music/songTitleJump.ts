@@ -5,9 +5,23 @@ import {
 
 /**
  * Letters that Unicode does not see as an accented one but the server's order
- * does. It folds more, but these two are common at the start of a title.
+ * does, with where it files them. Its other ones are rare in a title.
  */
-const FOLDED: Record<string, string> = { ø: "o", ł: "l" };
+const FOLDED: Record<string, string> = {
+  đ: "d",
+  ð: "d",
+  ø: "o",
+  œ: "oe",
+  ł: "l",
+  æ: "ae",
+  ß: "ss",
+  þ: "th",
+  ħ: "h",
+  ŧ: "t",
+  ı: "i",
+  ə: "a",
+};
+const FOLDED_LETTERS = new RegExp(`[${Object.keys(FOLDED).join("")}]`, "g");
 
 /**
  * Whether a song title comes before a letter in the server's order by `Name`.
@@ -28,7 +42,7 @@ export const titleIsBefore = (
       .toLowerCase()
       .normalize("NFD")
       .replace(/\p{M}/gu, "")
-      .replace(/[øł]/g, (folded) => FOLDED[folded]);
+      .replace(FOLDED_LETTERS, (folded) => FOLDED[folded]);
     const key =
       major >= 12 ? plain.replace(/[^\p{L}\p{N}]+/gu, " ").trim() : plain;
     return key < bound;
@@ -71,7 +85,7 @@ export const findTitleStart = async (
 
   if (high <= low) return low;
   // From the last title before the letter, not up to the first one after it: a
-  // letter only the server folds, like "Ħ", reads as past Z here.
+  // letter only the server folds, like "Ŋ", reads as past Z here.
   const titles = await fetchTitles(low, high - low);
   return low + titles.findLastIndex(isBefore) + 1;
 };
