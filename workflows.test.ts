@@ -844,6 +844,18 @@ test("build-apps.yml saves its caches on develop only", () => {
   ].join("\n");
   expect(uses).toContain("uses: ./.github/actions/cache-on-develop");
   expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
+  const steps = readFileSync(
+    join(root, ".github/actions/cache-on-develop/action.yml"),
+    "utf8",
+  );
+  expect(
+    [...steps.matchAll(/- if: (.+)\n\s+uses: (actions\/cache\S*)@/g)].map(
+      ([, condition, action]) => [condition, action],
+    ),
+  ).toEqual([
+    ["github.ref == 'refs/heads/develop'", "actions/cache"],
+    ["github.ref != 'refs/heads/develop'", "actions/cache/restore"],
+  ]);
 });
 
 // A local action fetches the actions it uses when it runs. Two in one parallel
@@ -858,7 +870,9 @@ test("no parallel group runs a local action", () => {
   );
   expect(groups).not.toEqual([]);
   expect(
-    groups.filter(({ steps }) => steps.includes("uses: ./")).map((g) => g.file),
+    groups
+      .filter(({ steps }) => /uses: ["']?\.\//.test(steps))
+      .map(({ file }) => file),
   ).toEqual([]);
 });
 

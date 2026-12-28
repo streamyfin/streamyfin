@@ -297,6 +297,8 @@ jobs:
           bun install --frozen-lockfile
 
       - name: ⚡ Set up the compile caches
+        # Without them the build is slower, not broken.
+        continue-on-error: true
         uses: ./.github/actions/setup-android-cache
         with:
           key: phone
@@ -321,7 +323,7 @@ jobs:
         run: bun run build:android:local
 
       - name: 📊 ccache stats
-        run: ccache --show-stats
+        run: ccache --show-stats || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
@@ -488,6 +490,8 @@ jobs:
           bun install --frozen-lockfile
 
       - name: ⚡ Set up the compile caches
+        # Without them the build is slower, not broken.
+        continue-on-error: true
         uses: ./.github/actions/setup-android-cache
         with:
           key: tv
@@ -511,7 +515,7 @@ jobs:
         run: bun run build:android:local
 
       - name: 📊 ccache stats
-        run: ccache --show-stats
+        run: ccache --show-stats || true
 
       - name: 📅 Set date tag
         run: echo "DATE_TAG=$(date +%d-%m-%Y_%H-%M-%S)" >> $GITHUB_ENV
