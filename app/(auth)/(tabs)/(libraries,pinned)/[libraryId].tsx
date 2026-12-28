@@ -64,7 +64,6 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
-import { useSoftHeaderEdge } from "@/hooks/useSoftHeaderEdge";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   audioLanguageFilterAtom,
@@ -1005,8 +1004,7 @@ const LibraryPage = () => {
     isStarting,
   ]);
 
-  const isListShown = !isLibraryLoading && !!ownFilters;
-  useSoftHeaderEdge(isListShown);
+  const isReady = !isLibraryLoading && !!ownFilters;
 
   const posterOpacity = isJumpLanding ? OUTGOING_LIST_OPACITY : 1;
   if (Platform.isTV) {
@@ -1016,7 +1014,7 @@ const LibraryPage = () => {
         libraryId={libraryId}
         library={library}
         fromSeeAll={fromSeeAll}
-        ready={isListShown}
+        ready={isReady}
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
@@ -1041,21 +1039,16 @@ const LibraryPage = () => {
     );
   }
 
-  // Not while a list loads: the filter bar and the tabs stay mounted above the
-  // list's own loader. Without its own filters the query has not started,
-  // which is not an empty library.
-  if (!isListShown)
-    return (
-      <View className='w-full h-full flex items-center justify-center'>
-        <Loader />
-      </View>
-    );
-
+  // The list is there from the start, holding the loader: react-native-screens
+  // sets the soft blur under the header on the list it finds as the page opens,
+  // and one that came later would end in a hard line under the title. Its bars
+  // wait for the library and its filters, and stay mounted from then on, above
+  // the loader of each new list.
   return (
     <>
       <FloatingChips
         row={(blurTarget) =>
-          hasTabs ? (
+          isReady && hasTabs ? (
             <LibraryTabs
               tabs={tabs}
               activeTab={activeTab}
@@ -1068,12 +1061,16 @@ const LibraryPage = () => {
         <ResultsFlashList
           // A jump keeps the titles being left up until the new ones land.
           resultKey={
-            isPlaceholderData ? null : `${filterSignature}|${jumpSerial}`
+            isPlaceholderData || !isReady
+              ? null
+              : `${filterSignature}|${jumpSerial}`
           }
           style={{ opacity: posterOpacity }}
           ListEmptyComponent={
             <View className='flex flex-col items-center justify-center h-full'>
-              {isLoading ? (
+              {/* Without its own filters the query has not started, which is not
+                  an empty library. */}
+              {isLoading || !isReady ? (
                 <Loader />
               ) : (
                 <Text className='font-bold text-xl text-neutral-500'>
@@ -1096,19 +1093,21 @@ const LibraryPage = () => {
           }}
           onEndReachedThreshold={1}
           ListHeaderComponent={
-            <View
-              onLayout={(event) =>
-                setListHeaderHeight(event.nativeEvent.layout.height)
-              }
-            >
-              {/* Where the tabs float while the list is at its top. */}
-              {hasTabs && <View style={{ height: CHIP_ROW_HEIGHT }} />}
-              {hasFilterBar ? (
-                filterBar
-              ) : (
-                <View style={{ height: LIST_HEADER_GAP }} />
-              )}
-            </View>
+            isReady ? (
+              <View
+                onLayout={(event) =>
+                  setListHeaderHeight(event.nativeEvent.layout.height)
+                }
+              >
+                {/* Where the tabs float while the list is at its top. */}
+                {hasTabs && <View style={{ height: CHIP_ROW_HEIGHT }} />}
+                {hasFilterBar ? (
+                  filterBar
+                ) : (
+                  <View style={{ height: LIST_HEADER_GAP }} />
+                )}
+              </View>
+            ) : null
           }
           contentContainerStyle={{
             paddingBottom: 24,
@@ -1120,7 +1119,7 @@ const LibraryPage = () => {
           )}
         />
       </FloatingChips>
-      {canJumpToLetter && (
+      {isReady && canJumpToLetter && (
         <AlphabetRail
           active={jumpLetter}
           onSelect={jumpTo}
