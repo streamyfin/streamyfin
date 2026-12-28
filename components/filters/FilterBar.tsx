@@ -11,7 +11,7 @@ const PADDING_BELOW_TABS = 4;
 export interface FilterBarChip {
   key: string;
   component: ReactElement;
-  /** The filter is in use. Not set for a sort, which always has a choice. */
+  /** In use. A sort is once it is not the one the page opens on. */
   active?: boolean;
 }
 

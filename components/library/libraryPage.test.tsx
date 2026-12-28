@@ -827,6 +827,35 @@ test("offers the sort order on an ordinary library", async () => {
   expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
 });
 
+/** The filter chips from left to right, those in use marked. */
+const filterChips = () =>
+  screen.getAllByText(/^library\.filters\./).map((label) => {
+    const name = String(label.props.children).replace("library.filters.", "");
+    const isUsed = screen.queryByRole("button", {
+      name: label.props.children,
+      selected: true,
+    });
+    return isUsed ? `${name}*` : name;
+  });
+
+test("puts a sort first once it is not the one the library opens on", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderLibrary(LIBRARY_ID, shows(2));
+  await screen.findByText("Show 1");
+  expect(filterChips()).toEqual(
+    expect.arrayContaining(["sort_by", "sort_order"]),
+  );
+
+  await fireEvent.press(screen.getByText("library.filters.sort_order"));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () => list.set([SortOrderOption.Descending]));
+
+  const chips = filterChips();
+  expect(chips).toContain("sort_order*");
+  expect(chips.indexOf("sort_order*")).toBeLessThan(chips.indexOf("genres"));
+  expect(chips).toContain("sort_by");
+});
+
 describe("an opened playlist", () => {
   const FILM = { Id: "film", Name: "Film" };
   const OTHER = { Id: "other", Name: "Other" };

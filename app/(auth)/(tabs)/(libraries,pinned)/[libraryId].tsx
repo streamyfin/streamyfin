@@ -761,6 +761,8 @@ const LibraryPage = () => {
       t,
     ],
   );
+  const isSorted = activeSort.sortBy[0] !== defaultSortBy;
+  const isReordered = activeSort.sortOrder[0] !== SortOrderOption.Ascending;
   // An element, never a component, which would remount the row on every
   // render. Kept, so that the chips are not drawn again each time the page is.
   const filterBar = useMemo(
@@ -853,6 +855,7 @@ const LibraryPage = () => {
           })),
           {
             key: "sortBy",
+            active: isSorted,
             component: (
               <FilterButton
                 id={libraryId}
@@ -862,6 +865,7 @@ const LibraryPage = () => {
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
                 values={activeSort.sortBy}
+                active={isSorted}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -871,6 +875,7 @@ const LibraryPage = () => {
           },
           {
             key: "sortOrder",
+            active: isReordered,
             component: (
               <FilterButton
                 id={libraryId}
@@ -878,6 +883,7 @@ const LibraryPage = () => {
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
                 set={setSortOrder}
                 values={activeSort.sortOrder}
+                active={isReordered}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
                   sortOrderOptions.find((i) => i.key === item)?.value || ""
@@ -919,6 +925,8 @@ const LibraryPage = () => {
       setOfficialRatings,
       languageFilterEntries,
       activeSort,
+      isSorted,
+      isReordered,
       defaultSortBy,
       setSortBy,
       setSortOrder,

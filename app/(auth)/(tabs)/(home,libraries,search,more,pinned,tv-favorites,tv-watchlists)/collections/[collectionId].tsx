@@ -115,6 +115,14 @@ const page: React.FC = () => {
   // sends (serverSortBy) by utils/library/libraryItemsQuery.test.ts.
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
+  // What the collection opens on, and the reset goes back to.
+  const displayOrder = collection?.DisplayOrder as ItemSortBy | undefined;
+  const ownSortBy =
+    (displayOrder && SortByOption[displayOrder as keyof typeof SortByOption]) ||
+    SortByOption.PremiereDate;
+  const defaultSortBy = resolveSortKey(ownSortBy, sortOptions);
+  const isSorted = activeSortBy !== defaultSortBy;
+  const isReordered = sortOrder[0] !== SortOrderOption.Ascending;
   const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
 
   // Read by the focus effect, which must not run again for each change: it
@@ -159,14 +167,7 @@ const page: React.FC = () => {
 
       if (!collection) return;
 
-      // Convert the DisplayOrder to SortByOption
-      const displayOrder = collection.DisplayOrder as ItemSortBy;
-      const sortByOption = displayOrder
-        ? SortByOption[displayOrder as keyof typeof SortByOption] ||
-          SortByOption.PremiereDate
-        : SortByOption.PremiereDate;
-
-      setSortBy([sortByOption]);
+      setSortBy([ownSortBy]);
       setHasOwnFilters(true);
     }, [
       navigation,
@@ -181,6 +182,7 @@ const page: React.FC = () => {
       setSelectedSubtitleLanguages,
       setFilterOwner,
       collectionId,
+      ownSortBy,
       hasOwnFilters,
     ]),
   );
@@ -281,6 +283,7 @@ const page: React.FC = () => {
           <ResetFiltersButton
             libraryId={collectionId}
             sortOptions={sortOptions}
+            defaultSortBy={defaultSortBy}
           />
         }
         chips={[
@@ -331,6 +334,7 @@ const page: React.FC = () => {
           },
           {
             key: "sortBy",
+            active: isSorted,
             component: (
               <FilterButton
                 id={collectionId}
@@ -338,6 +342,7 @@ const page: React.FC = () => {
                 queryFn={async () => sortOptions.map((s) => s.key)}
                 set={setSortBy}
                 values={activeSortByValues}
+                active={isSorted}
                 title={t("library.filters.sort_by")}
                 renderItemLabel={(item) =>
                   sortOptions.find((i) => i.key === item)?.value || ""
@@ -347,6 +352,7 @@ const page: React.FC = () => {
           },
           {
             key: "sortOrder",
+            active: isReordered,
             component: (
               <FilterButton
                 id={collectionId}
@@ -354,6 +360,7 @@ const page: React.FC = () => {
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
                 set={setSortOrder}
                 values={sortOrder}
+                active={isReordered}
                 title={t("library.filters.sort_order")}
                 renderItemLabel={(item) =>
                   sortOrderOptions.find((i) => i.key === item)?.value || ""
@@ -378,6 +385,9 @@ const page: React.FC = () => {
       setSortBy,
       sortOptions,
       activeSortByValues,
+      defaultSortBy,
+      isSorted,
+      isReordered,
       sortOrder,
       setSortOrder,
       t,

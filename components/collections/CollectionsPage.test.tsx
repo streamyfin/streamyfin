@@ -698,6 +698,23 @@ test("opens again at the top after a sort was picked", async () => {
   expect(flashListOffset()).toBe(0);
 });
 
+test("counts a sort as in use once it is not the collection's own", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(4);
+  await screen.findByText("Movie 1");
+  const used = () =>
+    screen
+      .queryAllByRole("button", { selected: true })
+      .map((chip) => within(chip).getByText(/./).props.children);
+  expect(used()).toEqual([]);
+
+  await pick("sort_by", [SortByOption.Runtime]);
+  expect(used()).toEqual(["library.filters.sort_by"]);
+
+  await pick("sort_by", [SortByOption.PremiereDate]);
+  expect(used()).toEqual([]);
+});
+
 const picksIn = (store: Awaited<ReturnType<typeof renderPage>>["store"]) => ({
   genres: store.get(genreFilterAtom),
   sortBy: store.get(sortByAtom),

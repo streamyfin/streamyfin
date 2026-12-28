@@ -21,6 +21,8 @@ interface FilterButtonProps<T> extends ViewProps {
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
   icon?: "filter" | "sort";
+  /** In use. For a sort, which always has a value: not the one it opens on. */
+  active?: boolean;
 }
 
 // One or the other: a chip given neither would render and never open.
@@ -44,6 +46,7 @@ export const FilterButton = <T,>({
   renderItemLabel,
   multiple = false,
   icon = "filter",
+  active = values.length > 0,
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
@@ -92,14 +95,18 @@ export const FilterButton = <T,>({
   };
 
   return (
-    <TouchableOpacity onPress={openSheet}>
+    <TouchableOpacity
+      accessibilityRole='button'
+      accessibilityState={{ selected: active }}
+      onPress={openSheet}
+    >
       <View
         style={{
           height: CHIP_HEIGHT,
           paddingHorizontal: CHIP_PADDING_HORIZONTAL,
         }}
         className={`rounded-full flex-row items-center space-x-1.5 ${
-          values.length > 0 ? "bg-purple-600" : UNUSED_CHIP
+          active ? "bg-purple-600" : UNUSED_CHIP
         } ${filters?.length === 0 ? "opacity-50" : ""}`}
         {...props}
       >
