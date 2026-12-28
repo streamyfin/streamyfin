@@ -23,8 +23,6 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 const ARTWORK_RATIO = 0.55;
 /** The header under the status bar, with the back button. */
 const HEADER_HEIGHT = 56;
-/** iOS starts the list under the header by itself. */
-const HEADER_ADDS_INSET = Platform.OS === "ios";
 const COVER_MARGIN_TOP = 8;
 const LIST_PADDING_BOTTOM = 24;
 /**
@@ -50,13 +48,15 @@ export const useCoverPage = (item: BaseItemDto | null | undefined) => {
   const [isTopHidden, setIsTopHidden] = useState(false);
   const [isCoverUnderHeader, setIsCoverUnderHeader] = useState(false);
 
-  const paddingTop = HEADER_ADDS_INSET
+  // iOS starts the list under the header by itself.
+  const headerAddsInset = Platform.OS === "ios";
+  const paddingTop = headerAddsInset
     ? COVER_MARGIN_TOP
     : insets.top + HEADER_HEIGHT;
   // Where the header ends, from the top of the list. iOS insets the list by the
   // height it gives the header, so at rest its offset is minus exactly that.
   const nativeHeaderHeight = useHeaderHeight();
-  const headerBottom = HEADER_ADDS_INSET ? nativeHeaderHeight : paddingTop;
+  const headerBottom = headerAddsInset ? nativeHeaderHeight : paddingTop;
 
   const imageUrl = useMemo(
     () => getItemImageUrl(api, item, "primary", { width: artworkSize }),

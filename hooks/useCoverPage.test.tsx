@@ -48,15 +48,17 @@ const setup = async () => {
       nativeEvent: { layout: { height: TOP_HEIGHT } },
     } as Parameters<Page["topProps"]["onLayout"]>[0]),
   );
+  const scrollTo = (y: number) =>
+    act(async () =>
+      hook.result.current.listProps.onScroll({
+        nativeEvent: { contentOffset: { y } },
+      } as Parameters<Page["listProps"]["onScroll"]>[0]),
+    );
   return {
     ...hook,
-    /** Scrolls the list this far from where it rests under the header. */
-    scrollBy: (distance: number) =>
-      act(async () =>
-        hook.result.current.listProps.onScroll({
-          nativeEvent: { contentOffset: { y: distance - HEADER } },
-        } as Parameters<Page["listProps"]["onScroll"]>[0]),
-      ),
+    scrollTo,
+    /** Scrolls an iPhone's list this far from where it rests under the header. */
+    scrollBy: (distance: number) => scrollTo(distance - HEADER),
   };
 };
 
@@ -78,18 +80,21 @@ describe("useCoverPage", () => {
 
   // iOS blurs the cover under the clock and the buttons, Android has no such blur.
   test.each([
-    ["ios", "transparent"],
-    ["android", "black"],
-  ] as const)("on %s the header turns %s over the cover", async (OS, color) => {
-    stubReactNative({ OS });
-    const { result, scrollBy } = await setup();
-    const header = () => result.current.headerOptions.headerStyle;
-    await scrollBy(0);
-    expect(header().backgroundColor).toBe("transparent");
+    ["ios", "transparent", -HEADER],
+    ["android", "black", 0],
+  ] as const)(
+    "on %s the header turns %s over the cover",
+    async (OS, color, rest) => {
+      stubReactNative({ OS });
+      const { result, scrollTo } = await setup();
+      const header = () => result.current.headerOptions.headerStyle;
+      await scrollTo(rest);
+      expect(header().backgroundColor).toBe("transparent");
 
-    await scrollBy(40);
-    expect(header().backgroundColor).toBe(color);
-  });
+      await scrollTo(rest + 40);
+      expect(header().backgroundColor).toBe(color);
+    },
+  );
 
   test("reads the color from the same image when the page changes width", async () => {
     const { result, rerender } = await setup();
