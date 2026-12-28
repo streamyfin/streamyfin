@@ -20,7 +20,7 @@ export const useMusicLetters = (
   canJump: boolean,
   query: Pick<
     UseInfiniteQueryResult,
-    "data" | "isError" | "isFetching" | "isPlaceholderData"
+    "data" | "isError" | "isFetching" | "isPaused" | "isPlaceholderData"
   >,
 ): MusicLetters | undefined => {
   const { t } = useTranslation();
@@ -29,7 +29,11 @@ export const useMusicLetters = (
 
   // While rendering, not in an effect: React then starts over before it draws,
   // and the list never sees the empty result that would lose its place.
-  if (canJump && letter && query.isError && query.data === undefined) goBack();
+  // A connection lost between two tries pauses the query, which then never fails.
+  const hasFailed =
+    (query.isError && query.data === undefined) ||
+    (query.isPaused && isPlaceholderData);
+  if (canJump && letter && hasFailed) goBack();
 
   // Once for each: `t` changes with the app's language.
   const reported = useRef(failures);
@@ -41,6 +45,9 @@ export const useMusicLetters = (
 
   // The rail is there for a finger: a remote cannot focus it.
   if (!canJump || Platform.isTV) return undefined;
+  // What the screen shows then is another list, standing in for this one: a jump
+  // would have nothing to leave up, nor to come back to.
+  if (query.data === undefined) return undefined;
   return {
     active: letter,
     onSelect: (picked) => jumpTo(picked, isPlaceholderData),
