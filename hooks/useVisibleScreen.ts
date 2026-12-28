@@ -5,21 +5,22 @@ import { useIsVideoSessionOpen } from "@/utils/videoSession";
 
 /**
  * Native playback can cover a route without changing its navigation focus.
- * Use this for a query's refetchInterval, never its enabled flag: a covered
- * screen must still answer an invalidation. Pair it with
- * useRefetchStaleOnReturn.
+ * A polled query takes this through `useTVContentPolling`.
  */
 export function useVisibleScreen() {
   const focused = useIsFocused();
   const videoOpen = useIsVideoSessionOpen();
-  const [appState, setAppState] = useState(AppState.currentState);
+  // Only the boolean is stored: inactive to background must not re-render.
+  const [active, setActive] = useState(AppState.currentState === "active");
 
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", setAppState);
+    const subscription = AppState.addEventListener("change", (state) =>
+      setActive(state === "active"),
+    );
     // A native transition can land between render and this subscription.
-    setAppState(AppState.currentState);
+    setActive(AppState.currentState === "active");
     return () => subscription.remove();
   }, []);
 
-  return focused && appState === "active" && !videoOpen;
+  return focused && active && !videoOpen;
 }

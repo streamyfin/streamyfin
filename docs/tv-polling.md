@@ -13,12 +13,12 @@ Phones and downloaded content do not poll.
 app is active and no video session is open. The video session counts separately because
 the native player covers a route without taking its navigation focus.
 
-A polled query must follow three rules:
+A polled query must follow two rules:
 
-- Set `refetchInterval` to `visible ? TV_CONTENT_REFRESH_MS : false`.
-- Never put `visible` in `enabled`. A disabled query ignores invalidation and does not
-  load a new key.
-- Call `useRefetchStaleOnReturn(visible, queryKey)` with the same key.
+- Set `refetchInterval` to `useTVContentPolling(queryKey, isOffline)`
+  (`hooks/useTVContentPolling.ts`), with the query's own key.
+- Never put screen visibility in `enabled`. A disabled query ignores invalidation and does
+  not load a new key.
 
 A covered screen has to keep answering because other surfaces depend on it:
 
@@ -34,7 +34,7 @@ A covered screen has to keep answering because other surfaces depend on it:
 A hidden screen makes no timed requests. It does refetch once for each invalidation, for
 example when playback ends or the library changes.
 
-`useRefetchStaleOnReturn` refetches a query when its screen becomes visible again, if the
+The hook also refetches a query when its screen becomes visible again, if the
 data went stale in the meantime. Fresh data is left alone, and a request already in flight
 is shared. The hook starts after the navigator's focus event, so that
 `useRefreshLibraryOnFocus` does not cancel and repeat the same request.

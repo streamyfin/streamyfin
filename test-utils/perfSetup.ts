@@ -1,8 +1,5 @@
 import { AppState } from "react-native";
 
-// Screens start in the foreground; individual specs can drive app transitions.
-AppState.currentState = "active";
-
 /**
  * Jest `setupFilesAfterEnv` for the perf specs (`*.perf-test.tsx`), wired in
  * by `jest.perf.config.js`. The mocks are registered before the component
@@ -11,6 +8,10 @@ AppState.currentState = "active";
  * declares the mocks that are its own, and the app's own components render
  * for real so that their cost is measured.
  */
+
+// Screens start in the foreground; individual specs can drive app transitions.
+AppState.currentState = "active";
+
 import { configure } from "reassure";
 
 /** Measured iterations per Reassure scenario. */

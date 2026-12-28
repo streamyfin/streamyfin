@@ -32,7 +32,6 @@ beforeEach(() => {
   jest.useFakeTimers();
 });
 afterEach(() => {
-  AppState.currentState = "active";
   jest.useRealTimers();
 });
 

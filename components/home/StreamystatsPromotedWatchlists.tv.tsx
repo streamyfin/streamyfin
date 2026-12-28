@@ -16,9 +16,8 @@ import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -39,7 +38,6 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
   onItemFocus,
   ...props
 }) => {
-  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const posterSizes = useScaledTVPosterSizes();
   const sizes = useScaledTVSizes();
@@ -59,6 +57,7 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
     jellyfinServerId,
     settings?.streamyStatsServerUrl,
   ];
+  const itemsPolling = useTVContentPolling(itemsKey);
   const { data: items, isLoading } = useQuery({
     queryKey: itemsKey,
     queryFn: async (): Promise<BaseItemDto[]> => {
@@ -95,10 +94,9 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
       Boolean(api?.accessToken) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: itemsPolling,
     refetchOnWindowFocus: false,
   });
-  useRefetchStaleOnReturn(visible, itemsKey);
 
   const handleItemPress = useCallback(
     (item: BaseItemDto) => {
@@ -244,7 +242,6 @@ export const StreamystatsPromotedWatchlists: React.FC<
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { settings } = useSettings();
-  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
 
   const streamyStatsEnabled = useMemo(() => {
@@ -270,6 +267,7 @@ export const StreamystatsPromotedWatchlists: React.FC<
     jellyfinServerId,
     settings?.streamyStatsServerUrl,
   ];
+  const watchlistsPolling = useTVContentPolling(watchlistsKey);
   const {
     data: watchlists,
     isLoading,
@@ -304,10 +302,9 @@ export const StreamystatsPromotedWatchlists: React.FC<
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: watchlistsPolling,
     refetchOnWindowFocus: false,
   });
-  useRefetchStaleOnReturn(visible, watchlistsKey);
 
   if (!streamyStatsEnabled) return null;
   if (isError) return null;

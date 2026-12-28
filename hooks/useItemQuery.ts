@@ -5,10 +5,8 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { Platform } from "react-native";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -94,15 +92,11 @@ export const useItemQueryOptions = (
 export const useItemQuery = (
   ...args: Parameters<typeof useItemQueryOptions>
 ) => {
-  // Polling, and the refresh on return that stands in for it, are TV only.
-  const visible = useVisibleScreen() || !Platform.isTV;
   const options = useItemQueryOptions(...args);
   const [, isOffline] = args;
-  const query = useQuery({
+  const polling = useTVContentPolling(options.queryKey, isOffline);
+  return useQuery({
     ...options,
-    refetchInterval:
-      Platform.isTV && !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: polling,
   });
-  useRefetchStaleOnReturn(visible, options.queryKey);
-  return query;
 };

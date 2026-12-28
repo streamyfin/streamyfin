@@ -1,10 +1,8 @@
 import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { Platform } from "react-native";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -24,8 +22,6 @@ import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
  * Covered by useSeriesQueries.test.tsx.
  */
 export function useSeriesQueries(seriesId: string, isOffline: boolean) {
-  // Polling, and the refresh on return that stands in for it, are TV only.
-  const visible = useVisibleScreen() || !Platform.isTV;
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { getDownloadedItems, refreshKey } = useDownload();
@@ -36,6 +32,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const seriesPolling = useTVContentPolling(seriesKey, isOffline);
   const { data: item } = useQuery({
     queryKey: seriesKey,
     queryFn: async () => {
@@ -54,11 +51,9 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     select: (data) => (isJellyfinItem(data) ? data : null),
     refetchOnMount: refetchUnlessItem,
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval:
-      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: seriesPolling,
     enabled: isOffline || (!!api && !!user?.Id),
   });
-  useRefetchStaleOnReturn(visible, seriesKey);
 
   const episodesKey = [
     "AllEpisodes",
@@ -66,6 +61,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const episodesPolling = useTVContentPolling(episodesKey, isOffline);
   const { data: allEpisodes, isLoading } = useQuery({
     queryKey: episodesKey,
     queryFn: async () => {
@@ -90,11 +86,9 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
           (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0),
       ),
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval:
-      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: episodesPolling,
     enabled: isOffline || (!!api && !!user?.Id),
   });
-  useRefetchStaleOnReturn(visible, episodesKey);
 
   return { item, allEpisodes, isLoading };
 }

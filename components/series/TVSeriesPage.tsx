@@ -41,16 +41,15 @@ import {
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSeriesSeasonModal } from "@/hooks/useTVSeriesSeasonModal";
 import { useTVThemeMusic } from "@/hooks/useTVThemeMusic";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
@@ -89,7 +88,6 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   isLoading: _isLoading,
   initialSeasonIndex,
 }) => {
-  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -166,6 +164,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const seasonsPolling = useTVContentPolling(seasonsKey, isOffline);
   const seasonsQuery = useQuery({
     queryKey: seasonsKey,
     queryFn: async () => {
@@ -182,10 +181,9 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return response.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: seasonsPolling,
     enabled: isOffline || (!!api && !!user?.Id && !!item.Id),
   });
-  useRefetchStaleOnReturn(visible, seasonsKey);
   const { data: seasons = [] } = seasonsQuery;
 
   // Resolve which season is showing. A series may have no season 1 at all
@@ -243,6 +241,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const episodesPolling = useTVContentPolling(episodesKey, isOffline);
   const episodesQuery = useQuery({
     queryKey: episodesKey,
     queryFn: async () => {
@@ -265,12 +264,11 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return res.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: episodesPolling,
     enabled: isOffline
       ? !!item.Id && selectedSeasonNumber !== null
       : !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
   });
-  useRefetchStaleOnReturn(visible, episodesKey);
   const episodesForSeason = episodesQuery.data ?? [];
   const episodeRow = episodeRowState(seasonsQuery, episodesQuery);
 

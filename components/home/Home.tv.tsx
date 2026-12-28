@@ -41,13 +41,12 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import {
   apiAtom,
   cacheVersionAtom,
@@ -178,7 +177,6 @@ type HomeListItem =
   | { type: "streamystats"; key: "tv-streamystats" };
 
 export const Home = () => {
-  const visible = useVisibleScreen();
   const queryClient = useQueryClient();
   const typography = useScaledTVTypography();
   const _router = useRouter();
@@ -209,6 +207,7 @@ export const Home = () => {
   useRefreshLibraryOnFocus();
 
   const userViewsKey = ["home", "userViews", user?.Id];
+  const userViewsPolling = useTVContentPolling(userViewsKey);
   const {
     data,
     isError: e1,
@@ -228,13 +227,13 @@ export const Home = () => {
     },
     enabled: !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: userViewsPolling,
   });
-  useRefetchStaleOnReturn(visible, userViewsKey);
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
   const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
+  const heroPolling = useTVContentPolling(heroKey);
   const { data: heroData, isLoading: heroLoading } = useQuery({
     queryKey: heroKey,
     queryFn: async (): Promise<HeroQueryResult> => {
@@ -300,9 +299,8 @@ export const Home = () => {
     select: normalizeHeroData,
     enabled: !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: heroPolling,
   });
-  useRefetchStaleOnReturn(visible, heroKey);
   const heroItems = heroData?.items;
 
   // Leaving the app mid-film only pauses the player: nothing invalidates Home,

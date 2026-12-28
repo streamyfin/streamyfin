@@ -4,12 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, renderHook, screen } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactElement, ReactNode } from "react";
-import {
-  AppState,
-  Dimensions,
-  FlatList,
-  type FlatListProps,
-} from "react-native";
+import { Dimensions, FlatList, type FlatListProps } from "react-native";
 import { makeItems } from "@/test-utils/baseItems";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
@@ -244,10 +239,27 @@ describe("TV shelf polling visibility", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     stubReactNative({ isTV: true });
-    AppState.currentState = "active";
+    closeVideo = () => {};
     mockFocused = true;
   });
   afterEach(() => jest.useRealTimers());
+
+  let closeVideo = () => {};
+  const hide = (reason: string) =>
+    act(async () => {
+      if (reason === "blur") {
+        mockFocused = false;
+        for (const listener of mockFocusListeners) listener();
+      } else if (reason === "video") closeVideo = enterVideoSession();
+      else emitAppState(reason);
+    });
+  const comeBack = () =>
+    act(async () => {
+      mockFocused = true;
+      for (const listener of mockFocusListeners) listener();
+      emitAppState("active");
+      closeVideo();
+    });
 
   it.each(["blur", "background", "inactive", "video"])(
     "stops polling and its persistence writes while hidden by %s, but not an invalidation",
@@ -287,26 +299,12 @@ describe("TV shelf polling visibility", () => {
       for (let i = 0; i < 3; i++) await tick();
       expect(request.mock.calls.length - initialRequests).toBe(3);
       expect(persistClient.mock.calls.length - initialWrites).toBe(3);
-      let closeVideo = () => {};
-      await act(async () => {
-        if (reason === "blur") {
-          mockFocused = false;
-          for (const listener of mockFocusListeners) listener();
-        } else if (reason === "video") closeVideo = enterVideoSession();
-        else emitAppState(reason);
-      });
+      await hide(reason);
       const hiddenRequests = request.mock.calls.length;
       const hiddenWrites = persistClient.mock.calls.length;
       for (let i = 0; i < 3; i++) await tick();
       expect(request.mock.calls.length - hiddenRequests).toBe(0);
       expect(persistClient.mock.calls.length - hiddenWrites).toBe(0);
-      const comeBack = () =>
-        act(async () => {
-          mockFocused = true;
-          for (const listener of mockFocusListeners) listener();
-          emitAppState("active");
-          closeVideo();
-        });
       // The launcher and a track picked in a modal both need the answer while
       // the screen is still covered.
       await act(async () => {
@@ -343,31 +341,15 @@ describe("TV shelf polling visibility", () => {
         act(async () => {
           jest.advanceTimersByTime(ms);
         });
-      let closeVideo = () => {};
-      const hide = () =>
-        act(async () => {
-          if (reason === "blur") {
-            mockFocused = false;
-            for (const listener of mockFocusListeners) listener();
-          } else if (reason === "video") closeVideo = enterVideoSession();
-          else emitAppState(reason);
-        });
-      const comeBack = () =>
-        act(async () => {
-          mockFocused = true;
-          for (const listener of mockFocusListeners) listener();
-          emitAppState("active");
-          closeVideo();
-        });
       await wait(1);
       expect(request).toHaveBeenCalledTimes(1);
 
-      await hide();
+      await hide(reason);
       await wait(5_000);
       await comeBack();
       expect(request).toHaveBeenCalledTimes(1);
 
-      await hide();
+      await hide(reason);
       await wait(180_000);
       expect(request).toHaveBeenCalledTimes(1);
       await comeBack();

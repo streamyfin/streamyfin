@@ -222,10 +222,8 @@ describe("TVSeriesPage season change", () => {
 
   test("shows the new season loading while the season modal still covers the page", async () => {
     const api = makeApi();
-    let answerSeason2 = () => {};
-    const season2Answered = new Promise<void>((resolve) => {
-      answerSeason2 = resolve;
-    });
+    const { promise: season2Answered, resolve: answerSeason2 } =
+      Promise.withResolvers<void>();
     api.mock.onGet(/\/Seasons/).reply(200, { Items: SEASONS });
     api.mock.onGet(/seasonId=season-1/).reply(200, { Items: [EPISODES[0]] });
     api.mock.onGet(/seasonId=season-2/).reply(async () => {

@@ -29,9 +29,12 @@ jest.mock("@/utils/atoms/settings", () =>
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => "/items/page",
 }));
-jest.mock("@/hooks/useTVItemActionModal", () => ({
-  useTVItemActionModal: () => ({ showItemActions: jest.fn() }),
-}));
+jest.mock(
+  "@/hooks/useTVItemActionModal",
+  () =>
+    jest.requireActual("@/test-utils/tvItemActionModal")
+      .tvItemActionModalModule,
+);
 jest.mock("@/components/tv/TVPosterCard", () => {
   const { Text } = jest.requireActual("react-native");
   return {

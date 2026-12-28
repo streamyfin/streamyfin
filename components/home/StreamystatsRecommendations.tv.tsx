@@ -15,9 +15,8 @@ import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
-import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -39,7 +38,6 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
   onItemFocus,
   ...props
 }) => {
-  const visible = useVisibleScreen();
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const api = useAtomValue(apiAtom);
@@ -74,6 +72,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
     jellyfinServerId,
     settings?.streamyStatsServerUrl,
   ];
+  const recommendationsPolling = useTVContentPolling(recommendationsKey);
   const {
     data: recommendationIds,
     isLoading: isLoadingRecommendations,
@@ -109,10 +108,9 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: recommendationsPolling,
     refetchOnWindowFocus: false,
   });
-  useRefetchStaleOnReturn(visible, recommendationsKey);
 
   const itemsKey = [
     "streamystats",
@@ -121,6 +119,7 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
     type,
     recommendationIds,
   ];
+  const itemsPolling = useTVContentPolling(itemsKey);
   const {
     data: items,
     isLoading: isLoadingItems,
@@ -144,10 +143,9 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
     enabled:
       Boolean(recommendationIds?.length) && Boolean(api) && Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: itemsPolling,
     refetchOnWindowFocus: false,
   });
-  useRefetchStaleOnReturn(visible, itemsKey);
 
   const isLoading = isLoadingRecommendations || isLoadingItems;
   const isError = isRecommendationsError || isItemsError;
