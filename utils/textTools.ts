@@ -11,43 +11,44 @@ export const tc = (text: string | null | undefined, length = 20) => {
 const INLINE =
   "a|b|big|center|cite|code|del|em|font|i|img|ins|mark|s|small|span|strike|strong|sub|sup|tt|u";
 const BLOCKS =
-  "article|blockquote|dd|div|dl|dt|h[1-6]|hr|li|ol|p|pre|section|ul";
+  "article|blockquote|dd|div|dl|dt|h[1-6]|hr|li|ol|p|pre|section|table|tbody|td|tfoot|th|thead|tr|ul";
 // Those a tag can have without a value.
 const FLAGS = "compact|hidden|ismap|itemscope|noshade|nowrap|reversed";
 // What follows a tag's name. An attribute that is none of those has a value, so
 // that the "x<p and y>0" of a sentence is no tag, and a quoted ">" does not end
 // one.
 const REST = `(?:\\s+(?:${FLAGS}))*(?:\\s+[\\w:-]+\\s*=(?:"[^"]*"|'[^']*'|[^<>"'])*|\\s*/?)>`;
+const TAG = new RegExp(`</?(?:br|${INLINE}|${BLOCKS})${REST}`, "gi");
 // The spaces before a tag are only looked at from the first one on: from each of
 // them, a long run took seconds.
-const LINE_BREAK = new RegExp(`<br${REST}`, "gi");
-const LINE_BREAKS = new RegExp(
-  `(?<![ \\t])(?:[ \\t]*${LINE_BREAK.source}[ \\t]*(?:\\r?\\n)?)+`,
-  "gi",
-);
-const INLINE_TAG = new RegExp(`<(?:/br|/?(?:${INLINE}))${REST}`, "gi");
-const TAG = new RegExp(`</?(?:br|${INLINE}|${BLOCKS})${REST}`, "gi");
 const TAGS = new RegExp(`(?<!\\s)\\s*(?:${TAG.source}\\s*)+`, "gi");
-const isBreak = (tag: string) => /^<br/i.test(tag);
-const isItem = (tag: string) => /^<li/i.test(tag);
+const LINE_BREAKS = /(?<![ \t])(?:[ \t]*<br>[ \t]*(?:\r?\n)?)+/g;
 const BLOCK = new RegExp(`^</?(?:${BLOCKS})\\b`, "i");
 const isBlock = (tag: string) => BLOCK.test(tag);
+const isBreak = (tag: string) => /^<br/i.test(tag);
 
 // What the tags between two texts leave of themselves. Blocks that begin or end
 // there are one new line. So is a break right before them, as it ends the line
 // they would end; any other is a line of its own.
-const tagsAsText = (run: string) => {
+const tagsAsText = (run: string, start: number, text: string) => {
+  if (start + run.length === text.length) return "";
   const tags = run.match(TAG)!;
   const firstBlock = tags.findIndex(isBlock);
   if (firstBlock === -1)
     return run
-      .replace(INLINE_TAG, "")
+      .replace(TAG, (tag) => (isBreak(tag) ? "<br>" : ""))
       .replace(LINE_BREAKS, (some) =>
-        "\n".repeat(some.match(LINE_BREAK)!.length),
+        "\n".repeat(some.split("<br>").length - 1),
       );
   const breaks = tags.filter(isBreak).length;
   const empty = tags.slice(0, firstBlock).some(isBreak) ? breaks - 1 : breaks;
-  return "\n".repeat(1 + empty) + (tags.some(isItem) ? "• " : "");
+  // An item that ends before any text has nothing to put a bullet to.
+  const inItem = tags.reduce(
+    (open, tag) =>
+      /^<li/i.test(tag) || (open && !/^<\/(?:li|[ou]l)/i.test(tag)),
+    false,
+  );
+  return "\n".repeat(1 + empty) + (inItem ? "• " : "");
 };
 
 // The names of the characters from 160 on, in their order.

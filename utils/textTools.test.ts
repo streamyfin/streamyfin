@@ -56,6 +56,29 @@ describe("plainText", () => {
     expect(plainText("One<<b>p>Two")).toBe("One<p>Two");
   });
 
+  it.each([
+    ["<ul><li></li></ul>", ""],
+    ["<ul>\n<li>", ""],
+    ["<ul><li>Jin</li><li></li></ul>", "• Jin"],
+    ["<ul><li></li><li>Jin</li></ul>", "• Jin"],
+    ["<ul><li></li></ul>Awards", "Awards"],
+    ["<ul><li></ul>Awards", "Awards"],
+  ])("puts no bullet for the empty item of %s", (text, expected) => {
+    expect(plainText(text)).toBe(expected);
+  });
+
+  it("reads each tag once, whatever its attributes hold", () => {
+    expect(plainText(`One<br title="<b x='"><br title="'>">Two`)).toBe(
+      "One\n\nTwo",
+    );
+  });
+
+  it("puts the cells of a table on lines of their own", () => {
+    expect(
+      plainText("<table><tr><th>Role</th>\n<td>Jin</td></tr></table>"),
+    ).toBe("Role\nJin");
+  });
+
   it("does not count a break named inside of one", () => {
     expect(plainText('One<br title="<br>">Two')).toBe("One\nTwo");
   });
