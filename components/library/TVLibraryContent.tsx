@@ -80,6 +80,8 @@ const TV_HORIZONTAL_PADDING = 60;
 const TV_PLAYLIST_SQUARE_SIZE = 180;
 const TV_PLAYLIST_TITLE_GAP = 12;
 const TV_BOTTOM_PADDING = 60;
+/** No card is to take the focus. */
+const NO_LETTER = { serial: 0, place: -1 };
 /** What an empty place shows: the card of an item nothing is known of yet. */
 const NO_ITEM: BaseItemDto = {};
 type TVSheetKind = "filters" | "sort" | "letters";
@@ -760,7 +762,7 @@ export function TVLibraryContent({
   // The list stays mounted, and its toolbar with it, so it is sent to where
   // the next one opens: to the row of a letter, right below the tab bar, or to
   // its top.
-  const [letter, setLetter] = useState({ serial: 0, place: -1 });
+  const [letter, setLetter] = useState(NO_LETTER);
   const opened = useRef<{ list: string; serial: number }>(undefined);
   /** Where to go once the content that takes is there. */
   const offsetToCome = useRef<number>(undefined);
@@ -787,6 +789,7 @@ export function TVLibraryContent({
     const waits = isPastTop && previous?.list !== shown.list;
     offsetToCome.current = waits ? offset : undefined;
     if (!waits) listRef.current?.scrollToOffset({ offset, animated: false });
+    if (shown.serial === 0) setLetter(NO_LETTER);
     if (length === 0) return;
     // The list only reports rows it did not report before, by their numbers:
     // where it stays in its place, nothing tells what the new grid shows.
@@ -805,7 +808,7 @@ export function TVLibraryContent({
   const focusedLetter = useRef(0);
   useEffect(() => {
     if (openTVSheet || !letterCard) return;
-    if (focusedLetter.current === letter.serial) return;
+    if (letter === NO_LETTER || focusedLetter.current === letter.serial) return;
     const timer = setTimeout(() => {
       focusedLetter.current = letter.serial;
       requestTVFocus(letterCard);
@@ -940,11 +943,13 @@ export function TVLibraryContent({
         onContentSizeChange={() => {
           const { current: offset } = offsetToCome;
           if (offset === undefined) return;
-          offsetToCome.current = undefined;
           // The size is told as it is worked out, and mounted by the next frame.
-          requestAnimationFrame(() =>
-            listRef.current?.scrollToOffset({ offset, animated: false }),
-          );
+          requestAnimationFrame(() => {
+            // Another list can be there by then.
+            if (offsetToCome.current !== offset) return;
+            offsetToCome.current = undefined;
+            listRef.current?.scrollToOffset({ offset, animated: false });
+          });
         }}
         // Nothing is loaded at the end. React Native also goes by this to draw
         // the next rows at once while the list is scrolled fast, and then looks

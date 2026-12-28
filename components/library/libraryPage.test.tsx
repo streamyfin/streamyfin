@@ -1533,9 +1533,17 @@ describe("the letters on TV", () => {
       const { leave } = await pickOnly(letter);
       await leave();
     };
+    /** Another list of the same movies, which opens at its top. */
+    const sortByDate = async () => {
+      await fireEvent.press(screen.getByText("library.sort"));
+      const sheet = mockOpenSheet.mock.lastCall![0];
+      await act(async () => sheet.groups[0].onSelect("DateCreated"));
+      await act(async () => sheet.onClose?.());
+    };
     return {
       api,
       pick,
+      sortByDate,
       pickOnly,
       scrollToOffset,
       pressBack: () =>
@@ -1613,6 +1621,47 @@ describe("the letters on TV", () => {
     await scrollGrid(N_ROW);
     await screen.findByText("N1");
     await waitFor(() => expect(timesFocused("N1")).toBe(1));
+  });
+
+  test("lead nowhere once another list is there", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { pick, sortByDate, scrollToOffset } = await renderLetters(
+      () => pending,
+    );
+    await pick("N");
+    await act(async () => release());
+    await screen.findByText("A1");
+    const frames: FrameRequestCallback[] = [];
+    const requestFrame = jest
+      .spyOn(global, "requestAnimationFrame")
+      .mockImplementation((frame) => frames.push(frame));
+    await fireEvent(libraryList(), "contentSizeChange", 1920, 34 * ROW);
+    requestFrame.mockRestore();
+    expect(frames).not.toHaveLength(0);
+
+    await sortByDate();
+    const top = { offset: 0, animated: false };
+    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledWith(top));
+    await act(async () => {
+      for (const frame of frames) frame(0);
+    });
+    expect(scrollToOffset).toHaveBeenLastCalledWith(top);
+  });
+
+  test("leave the focus alone once another list is there", async () => {
+    const { pick, sortByDate, scrollToOffset } = await renderLetters();
+    // In the second row, which is on the screen at the top of any list.
+    await pick("B");
+    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(1));
+
+    await sortByDate();
+    await waitFor(() => expect(scrollToOffset).toHaveBeenCalledTimes(2));
+    // Longer than the focus takes.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(timesFocused("B1")).toBe(0);
   });
 
   test("keep the focus on the card when the sheet leaves after it", async () => {
