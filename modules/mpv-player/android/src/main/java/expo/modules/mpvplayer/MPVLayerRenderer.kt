@@ -1597,17 +1597,20 @@ class MPVLayerRenderer(
                 // Nor is the next file ready before it is open. Under the lock begin() takes, so a
                 // load cannot start between the check and what is noted here, and looked at again
                 // on delivery, as one may have started since.
+                val isStillWanted = { mpv === player && loadGenerations.isLatest(opened) }
                 loadGenerations.ifCurrent {
+                    // Another file may be current by now, in an mpv started since.
+                    if (isReplaced()) return@ifCurrent
                     tracksSelected = true
                     // The disable above can race a JS-side identity selection that
                     // landed before FILE_LOADED (JS no longer passes an initial sid).
                     // Re-emit tracksReady so the idempotent JS re-apply always runs
                     // after it — for embedded-only files this is the only
                     // post-FILE_LOADED fire.
-                    mainHandler.post { if (loadGenerations.isLatest(opened)) delegate?.onTracksReady() }
+                    mainHandler.post { if (isStillWanted()) delegate?.onTracksReady() }
                     if (!isReadyToSeek) {
                         isReadyToSeek = true
-                        mainHandler.post { if (loadGenerations.isLatest(opened)) delegate?.onReadyToSeek() }
+                        mainHandler.post { if (isStillWanted()) delegate?.onReadyToSeek() }
                     }
                 }
                 // The loading goes on: an open file has no image yet. Auto quality counts a load that

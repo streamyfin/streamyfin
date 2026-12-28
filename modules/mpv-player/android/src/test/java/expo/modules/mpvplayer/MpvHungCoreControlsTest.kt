@@ -841,6 +841,51 @@ class MpvHungCoreControlsTest {
         assertEquals(1, reports.readyToSeek)
     }
 
+    @Test fun aStoppedFilmDoesNotUseUpTheNextOnesReadiness() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one"))
+        mpvGotEverything()
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        val selecting = CountDownLatch(1)
+        val selected = CountDownLatch(1)
+        val events = thread(start = false) { renderer.event(MPVLib.MPV_EVENT_FILE_LOADED) }
+        mpv.whileWorkingOn = {
+            if (Thread.currentThread() === events && it.startsWith("sid=")) {
+                selecting.countDown()
+                selected.await()
+            }
+        }
+        events.start()
+        assertTrue(selecting.await(5, TimeUnit.SECONDS))
+        renderer.stop()
+        startMpv()
+        mpv.coreAnswers.countDown()
+        renderer.load(film("two"))
+        mpvGotEverything()
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        // The next film has started but is not open yet.
+        selected.countDown()
+        events.join(5_000)
+        assertFalse(events.isAlive)
+        idle()
+        assertEquals(0, reports.readyToSeek)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        idle()
+        assertEquals(1, reports.readyToSeek)
+    }
+
+    @Test fun readinessStillOnItsWayIsNotReportedAfterAStop() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one"))
+        mpvGotEverything()
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        renderer.stop()
+        startMpv()
+        idle()
+        assertEquals(0, reports.readyToSeek)
+    }
+
     @Test fun everySettingReachesItsOwnProperty() {
         playing("one")
         mpv.received.clear()
