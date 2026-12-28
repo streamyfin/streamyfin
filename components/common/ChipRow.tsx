@@ -1,3 +1,4 @@
+import { BlurView, type BlurViewProps } from "expo-blur";
 import { useCallback, useEffect, useRef } from "react";
 import {
   type LayoutChangeEvent,
@@ -7,6 +8,7 @@ import {
   type ScrollViewInstance,
   StyleSheet,
   TouchableOpacity,
+  View,
 } from "react-native";
 import { GlassSurface } from "@/components/common/GlassSurface";
 import { Text } from "@/components/common/Text";
@@ -22,6 +24,7 @@ const ROW_PADDING_HORIZONTAL = 16;
 /** Brings a chip's touch area to the 44 points a finger needs. */
 const CHIP_HIT_SLOP = { top: 5, bottom: 5 };
 const HAS_GLASS = Platform.OS === "ios" && !Platform.isTV;
+const BLUR_INTENSITY = 40;
 const NO_INSETS = { left: 0, right: 0 };
 
 interface Chip<Key extends string> {
@@ -37,12 +40,15 @@ interface Props<Key extends string> {
   insets?: { left: number; right: number };
   /** The page scrolls behind the row: its chips are glass on an iPhone. */
   floating?: boolean;
+  /** What scrolls behind a floating row, for Android to blur. */
+  blurTarget?: BlurViewProps["blurTarget"];
 }
 
 interface ChipButtonProps {
   label: string;
   selected: boolean;
-  isGlass: boolean;
+  floating: boolean;
+  blurTarget?: BlurViewProps["blurTarget"];
   onPress: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
 }
@@ -50,13 +56,14 @@ interface ChipButtonProps {
 const ChipButton: React.FC<ChipButtonProps> = ({
   label,
   selected,
-  isGlass,
+  floating,
+  blurTarget,
   ...props
 }) => {
   const text = <Text className='text-sm font-semibold'>{label}</Text>;
 
   // Glass answers a press by itself, and loses its effect when it is faded.
-  if (isGlass) {
+  if (floating && HAS_GLASS) {
     return (
       <Pressable
         accessibilityRole='tab'
@@ -75,6 +82,15 @@ const ChipButton: React.FC<ChipButtonProps> = ({
     );
   }
 
+  const isBlurred = floating && !!blurTarget;
+  // Floating, it is lighter than the tiles that pass behind it.
+  const unselected = isBlurred
+    ? "bg-neutral-500/50"
+    : floating
+      ? "bg-neutral-700"
+      : "bg-neutral-800";
+  const color = selected ? "bg-purple-600" : unselected;
+
   return (
     <TouchableOpacity
       accessibilityRole='tab'
@@ -82,8 +98,27 @@ const ChipButton: React.FC<ChipButtonProps> = ({
       hitSlop={CHIP_HIT_SLOP}
       {...props}
       style={styles.chip}
-      className={`rounded-full ${selected ? "bg-purple-600" : "bg-neutral-800"}`}
+      className={`rounded-full overflow-hidden ${isBlurred ? "" : color}`}
     >
+      {/* Under the selected chip too: a new blur is empty for its first frame. */}
+      {isBlurred && (
+        <>
+          <BlurView
+            blurTarget={blurTarget}
+            blurMethod='dimezisBlurViewSdk31Plus'
+            intensity={BLUR_INTENSITY}
+            tint='dark'
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={StyleSheet.absoluteFill} className={color} />
+        </>
+      )}
+      {floating && !selected && (
+        <View
+          style={StyleSheet.absoluteFill}
+          className='rounded-full border border-white/20'
+        />
+      )}
       {text}
     </TouchableOpacity>
   );
@@ -100,6 +135,7 @@ export const ChipRow = <Key extends string>({
   onSelect,
   insets = NO_INSETS,
   floating = false,
+  blurTarget,
 }: Props<Key>) => {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const rowWidth = useRef(0);
@@ -149,7 +185,8 @@ export const ChipRow = <Key extends string>({
           key={key}
           label={label}
           selected={key === selectedKey}
-          isGlass={floating && HAS_GLASS}
+          floating={floating}
+          blurTarget={blurTarget}
           onPress={() => onSelect(key)}
           onLayout={({ nativeEvent }) => {
             chipLayouts.current.set(key, nativeEvent.layout);
