@@ -28,6 +28,8 @@ import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
+import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
+import { FloatingChips } from "@/components/common/FloatingChips";
 import {
   HeaderButton,
   HeaderButtonGroup,
@@ -61,6 +63,7 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
+import { useSoftHeaderEdge } from "@/hooks/useSoftHeaderEdge";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   audioLanguageFilterAtom,
@@ -1015,6 +1018,9 @@ const LibraryPage = () => {
     isStarting,
   ]);
 
+  const isListShown = !isLibraryLoading && !!ownFilters;
+  useSoftHeaderEdge(isListShown);
+
   const posterOpacity = isJumpLanding ? OUTGOING_LIST_OPACITY : 1;
   if (Platform.isTV) {
     return (
@@ -1023,7 +1029,7 @@ const LibraryPage = () => {
         libraryId={libraryId}
         library={library}
         fromSeeAll={fromSeeAll}
-        ready={!isLibraryLoading && !!ownFilters}
+        ready={isListShown}
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
@@ -1051,7 +1057,7 @@ const LibraryPage = () => {
   // Not while a list loads: the filter bar and the tabs stay mounted above the
   // list's own loader. Without its own filters the query has not started,
   // which is not an empty library.
-  if (isLibraryLoading || !ownFilters)
+  if (!isListShown)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -1060,62 +1066,73 @@ const LibraryPage = () => {
 
   return (
     <>
-      <ResultsFlashList
-        // A jump keeps the titles being left up until the new ones land.
-        resultKey={
-          isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
+      <FloatingChips
+        row={(blurTarget) =>
+          hasTabs ? (
+            <LibraryTabs
+              tabs={tabs}
+              activeTab={activeTab}
+              onSelect={setActiveTab}
+              blurTarget={blurTarget}
+            />
+          ) : null
         }
-        style={{ opacity: posterOpacity }}
-        ListEmptyComponent={
-          <View className='flex flex-col items-center justify-center h-full'>
-            {isLoading ? (
-              <Loader />
-            ) : (
-              <Text className='font-bold text-xl text-neutral-500'>
-                {t("library.no_results")}
-              </Text>
-            )}
-          </View>
-        }
-        contentInsetAdjustmentBehavior='automatic'
-        data={grid.data}
-        renderItem={grid.renderItem}
-        extraData={[orientation, nrOfCols]}
-        keyExtractor={grid.keyExtractor}
-        numColumns={nrOfCols}
-        onEndReached={() => {
-          if (hasNextPage) {
-            fetchNextPage();
+      >
+        <ResultsFlashList
+          // A jump keeps the titles being left up until the new ones land.
+          resultKey={
+            isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
           }
-        }}
-        onEndReachedThreshold={1}
-        ListHeaderComponent={
-          <View
-            onLayout={(event) =>
-              setListHeaderHeight(event.nativeEvent.layout.height)
+          style={{ opacity: posterOpacity }}
+          ListEmptyComponent={
+            <View className='flex flex-col items-center justify-center h-full'>
+              {isLoading ? (
+                <Loader />
+              ) : (
+                <Text className='font-bold text-xl text-neutral-500'>
+                  {t("library.no_results")}
+                </Text>
+              )}
+            </View>
+          }
+          contentInsetAdjustmentBehavior='automatic'
+          scrollIndicatorInsets={{ top: hasTabs ? CHIP_ROW_HEIGHT : 0 }}
+          data={grid.data}
+          renderItem={grid.renderItem}
+          extraData={[orientation, nrOfCols]}
+          keyExtractor={grid.keyExtractor}
+          numColumns={nrOfCols}
+          onEndReached={() => {
+            if (hasNextPage) {
+              fetchNextPage();
             }
-          >
-            {hasTabs && (
-              <LibraryTabs
-                tabs={tabs}
-                activeTab={activeTab}
-                onSelect={setActiveTab}
-              />
-            )}
-            {hasFilterBar ? (
-              filterBar
-            ) : (
-              <View style={{ height: LIST_HEADER_GAP }} />
-            )}
-          </View>
-        }
-        contentContainerStyle={{
-          paddingBottom: 24,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
-      />
+          }}
+          onEndReachedThreshold={1}
+          ListHeaderComponent={
+            <View
+              onLayout={(event) =>
+                setListHeaderHeight(event.nativeEvent.layout.height)
+              }
+            >
+              {/* Where the tabs float while the list is at its top. */}
+              {hasTabs && <View style={{ height: CHIP_ROW_HEIGHT }} />}
+              {hasFilterBar ? (
+                filterBar
+              ) : (
+                <View style={{ height: LIST_HEADER_GAP }} />
+              )}
+            </View>
+          }
+          contentContainerStyle={{
+            paddingBottom: 24,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          }}
+          ItemSeparatorComponent={() => (
+            <View style={{ height: grid.rowGap }} />
+          )}
+        />
+      </FloatingChips>
       {canJumpToLetter && (
         <AlphabetRail
           active={jumpLetter}

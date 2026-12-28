@@ -10,7 +10,8 @@ import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { FilterSheetContent } from "./FilterSheetContent";
 
-const UNUSED_CHIP = "bg-neutral-800";
+/** Not filled, so the row that filters is not taken for the tabs above it. */
+const UNUSED_CHIP = "border border-neutral-700";
 
 interface FilterButtonProps<T> extends ViewProps {
   id: string;

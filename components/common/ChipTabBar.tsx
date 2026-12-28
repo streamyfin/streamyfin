@@ -1,8 +1,7 @@
 import type { BlurViewProps } from "expo-blur";
 import type { MaterialTopTabBarProps } from "expo-router/js-top-tabs";
-import { Platform, StyleSheet, View } from "react-native";
-import { ChipRow } from "@/components/common/ChipRow";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
+import { Platform } from "react-native";
+import { FloatingChipRow } from "@/components/common/FloatingChips";
 
 /** The header of a page with a `ChipTabBar`: iOS blurs what scrolls behind it. */
 export const chipTabsHeaderOptions = {
@@ -35,34 +34,23 @@ export const ChipTabBar: React.FC<Props> = ({
   jumpTo,
   insets,
   blurTarget,
-}) => {
-  const { top } = useChipTabsInset();
-
-  return (
-    <View pointerEvents='box-none' style={[styles.bar, { paddingTop: top }]}>
-      <ChipRow
-        floating
-        blurTarget={blurTarget}
-        chips={state.routes.map(({ key, name }) => ({
-          key,
-          label: descriptors[key].options.title ?? name,
-        }))}
-        selectedKey={state.routes[state.index].key}
-        onSelect={(key) => {
-          // What the built-in bar does: a screen can listen for the press, and stop it.
-          const event = emitter.emit({
-            type: "tabPress",
-            target: key,
-            canPreventDefault: true,
-          });
-          if (!event.defaultPrevented) jumpTo(key);
-        }}
-        insets={insets}
-      />
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  bar: { position: "absolute", top: 0, left: 0, right: 0 },
-});
+}) => (
+  <FloatingChipRow
+    blurTarget={blurTarget}
+    chips={state.routes.map(({ key, name }) => ({
+      key,
+      label: descriptors[key].options.title ?? name,
+    }))}
+    selectedKey={state.routes[state.index].key}
+    onSelect={(key) => {
+      // What the built-in bar does: a screen can listen for the press, and stop it.
+      const event = emitter.emit({
+        type: "tabPress",
+        target: key,
+        canPreventDefault: true,
+      });
+      if (!event.defaultPrevented) jumpTo(key);
+    }}
+    insets={insets}
+  />
+);
