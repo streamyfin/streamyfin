@@ -65,6 +65,7 @@ UI and headers:
 - `header-button-locations` | Defined in _layout.tsx, HeaderBackButton, OutputButton, RoundButton, etc.
 - `stack-screen-header-configuration` | Sub-pages need explicit Stack.Screen with headerTransparent + back button
 - `ios-list-top-is-above-zero` | under a transparent header the top of an iOS list is `-headerHeight`, and `scrollTo` stops at 0 without `scrollToOverflowEnabled`; FlashList then follows the old top item into new results unless `maintainVisibleContentPosition` is disabled. Use `ResultsFlashList` with a `resultKey`, not a `key` on the list
+- `android-scroll-runs-before-the-mount` | Android runs a scroll before it mounts what was committed with it and stops at the end of the content it finds, so a list that grows and is scrolled in one commit lands at the end of what it had; give it the height in the commit before
 - `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
 - `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
 - `view-flattening-change-crashes-leaving-screen` | a View whose pointerEvents turns to none while its screen is being removed crashes Android ("already has a parent"); give it collapsable={false}
