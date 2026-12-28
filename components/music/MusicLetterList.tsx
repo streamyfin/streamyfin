@@ -9,6 +9,7 @@ import { Platform } from "react-native";
 import { Text } from "@/components/common/Text";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
 import { OUTGOING_LIST_OPACITY } from "@/constants/Values";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 
 /** Extra space right of rows that end in a button, which else touch the letters. */
@@ -31,7 +32,7 @@ type Props<T> = Omit<FlashListProps<T>, "style"> & {
   /** The letters down the side. Left out where the list is not by name. */
   letters?: MusicLetters;
   ref?: RefObject<FlashListRef<T> | null>;
-  /** Space the bars that float over the top of the list take. */
+  /** Space the chips that float over the top of the list take, below the header. */
   topInset?: number;
 };
 
@@ -44,6 +45,7 @@ export const MusicLetterList = <T,>({
   ...props
 }: Props<T>) => {
   const insets = useSafeAreaInsets();
+  const headerInset = useChipTabsInset().top;
   const { t } = useTranslation();
   const ownRef = useRef<FlashListRef<T>>(null);
   const listRef = ref ?? ownRef;
@@ -56,8 +58,9 @@ export const MusicLetterList = <T,>({
     shownKey.current = resultKey;
     // The letters can come after the list, which then stays where it is.
     if (isFirst) return;
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
-  }, [resultKey, listRef]);
+    // iOS insets the list under its transparent header, so its top is above 0.
+    listRef.current?.scrollToOffset({ offset: -headerInset, animated: false });
+  }, [resultKey, listRef, headerInset]);
 
   return (
     <>
@@ -72,6 +75,8 @@ export const MusicLetterList = <T,>({
         }
         {...props}
         ref={listRef}
+        // Without it React Native stops a scroll at 0, behind the header.
+        scrollToOverflowEnabled
         // FlashList holds the row at the top in place when the data changes,
         // and would follow it into the rows at another letter.
         maintainVisibleContentPosition={
@@ -86,7 +91,7 @@ export const MusicLetterList = <T,>({
           active={letters.active}
           onSelect={letters.onSelect}
           style={{
-            top: topInset,
+            top: headerInset + topInset,
             // iOS draws its tab bar over the page, Android ends the page at it.
             bottom: Platform.OS === "ios" ? insets.bottom : 0,
             right: insets.right,

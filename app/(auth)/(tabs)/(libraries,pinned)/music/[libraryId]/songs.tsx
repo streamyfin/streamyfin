@@ -18,6 +18,7 @@ import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import { useMusicLetters } from "@/hooks/useMusicLetters";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
@@ -41,6 +42,7 @@ export default function SongsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { t } = useTranslation();
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
@@ -192,15 +194,19 @@ export default function SongsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <MusicLetterList
+        {...listProps}
         letters={letters}
+        topInset={paddingTop}
         data={songs}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 100,
+          paddingTop,
+          paddingBottom,
           paddingRight: letters ? insets.right + LETTERS_GAP : 0,
         }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}

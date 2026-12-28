@@ -21,11 +21,15 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
 import { MUSIC_FOLDER_LETTERS_MIN } from "@/constants/Music";
+import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   musicFolderLetterIndex,
@@ -42,7 +46,7 @@ const ITEMS_PER_PAGE = 100;
 interface Props {
   /** The music library itself for the Folders tab, or a folder inside it. */
   folderId: string | undefined;
-  /** Space a transparent header takes above the list. */
+  /** Space the chips take that float over the top of the list. */
   topInset?: number;
 }
 
@@ -53,7 +57,10 @@ export const MusicFolderContents: React.FC<Props> = ({
 }) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
+  const bottomInset = useAdjustedListBottomInset();
   const insets = useSafeAreaInsets();
+  // iOS insets the list under its transparent header, so its top is above 0.
+  const headerInset = useChipTabsInset().top;
   const { t } = useTranslation();
   const includeSubfolders = useIncludeSubfolders();
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
@@ -121,12 +128,15 @@ export const MusicFolderContents: React.FC<Props> = ({
     jumpTo(picked);
     const index = musicFolderLetterIndex(subfolders, picked);
     if (index === 0) {
-      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      listRef.current?.scrollToOffset({
+        offset: -headerInset,
+        animated: false,
+      });
     } else {
       listRef.current?.scrollToIndex({
         index,
         animated: false,
-        viewOffset: -topInset,
+        viewOffset: -(headerInset + topInset),
       });
     }
   };
@@ -209,14 +219,18 @@ export const MusicFolderContents: React.FC<Props> = ({
             : undefined
         }
         data={items}
+        // iOS places the list below the header, and blurs what scrolls under it.
+        contentInsetAdjustmentBehavior='automatic'
         contentContainerStyle={{
           paddingTop: topInset,
-          paddingBottom: insets.bottom + 100,
+          paddingBottom: bottomInset + 100,
           paddingRight: hasLetters ? insets.right + LETTERS_GAP : 0,
         }}
+        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={topInset}
             onRefresh={refetch}
             tintColor={Colors.primary}
           />

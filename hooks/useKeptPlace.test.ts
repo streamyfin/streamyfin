@@ -12,7 +12,7 @@ interface Screen {
   columns: number;
   rowHeight: number;
   width: number;
-  coveredByHeader: number;
+  coveredTop: number;
   serial?: number;
   place?: number;
   list?: string;
@@ -27,7 +27,7 @@ const PORTRAIT: Screen = {
   columns: 3,
   rowHeight: 184,
   width: 402,
-  coveredByHeader: 116,
+  coveredTop: 116,
 };
 const LANDSCAPE: Screen = {
   listKey: "3",
@@ -35,21 +35,21 @@ const LANDSCAPE: Screen = {
   columns: 6,
   rowHeight: 176.5,
   width: 874,
-  coveredByHeader: 78,
+  coveredTop: 78,
 };
 const turningTo = (from: Screen, to: Screen, rowHeight: number): Screen[] => [
   {
     ...to,
     listKey: "between",
     rowHeight,
-    coveredByHeader: from.coveredByHeader,
+    coveredTop: from.coveredTop,
   },
   to,
 ];
 
 const renderList = async (initial: Screen) => {
   let screen = initial;
-  let offset = -initial.coveredByHeader;
+  let offset = -initial.coveredTop;
   const list = {
     getLayout: () => ({ height: screen.rowHeight }),
     getFirstItemOffset: () => HEADER_HEIGHT,
@@ -68,7 +68,7 @@ const renderList = async (initial: Screen) => {
       useKeptPlace({
         isMeasured: props.isMeasured,
         columns: props.columns,
-        coveredByHeader: props.coveredByHeader,
+        coveredTop: props.coveredTop,
         listRef,
         rowGap: GAP,
         destination: { list: name, serial, place },
@@ -89,7 +89,7 @@ const renderList = async (initial: Screen) => {
     show: async (next: Partial<Screen>) => {
       const started = { ...screen, ...next };
       if (started.listKey !== screen.listKey) {
-        offset = -started.coveredByHeader;
+        offset = -started.coveredTop;
         screen = { ...started, isMeasured: false };
         await hook.rerender(screen);
       }
@@ -103,7 +103,7 @@ const renderList = async (initial: Screen) => {
         HEADER_HEIGHT +
         row * screen.rowHeight -
         GAP -
-        screen.coveredByHeader +
+        screen.coveredTop +
         hidden;
       hook.result.current.onScroll(event());
     },
@@ -117,7 +117,7 @@ const renderList = async (initial: Screen) => {
       } as Parameters<typeof hook.result.current.onScroll>[0]),
     /** The places of the first row that the header leaves free. */
     firstRow: () => {
-      const top = offset + screen.coveredByHeader - HEADER_HEIGHT;
+      const top = offset + screen.coveredTop - HEADER_HEIGHT;
       const row = Math.max(0, Math.ceil((top - GAP) / screen.rowHeight));
       return Array.from(
         { length: screen.columns },

@@ -10,6 +10,7 @@ import { MusicArtistCard } from "@/components/music/MusicArtistCard";
 import { MusicLetterList } from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import { useMusicLetters } from "@/hooks/useMusicLetters";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -26,6 +27,7 @@ export default function ArtistsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { t } = useTranslation();
 
   const isReady = Boolean(api && user?.Id && libraryId);
@@ -142,17 +144,20 @@ export default function ArtistsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <MusicLetterList
+        {...listProps}
         letters={letters}
+        topInset={paddingTop}
         data={artists}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 100,
-          paddingTop: 8,
+          paddingBottom,
+          paddingTop: paddingTop + 8,
           paddingLeft: 16,
           paddingRight: 16 + (letters ? insets.right : 0),
         }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}

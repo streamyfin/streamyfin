@@ -25,7 +25,7 @@ export const useKeptPlace = <T>({
   destination,
   columns,
   rowGap,
-  coveredByHeader,
+  coveredTop,
 }: {
   listRef: RefObject<FlashListRef<T> | null>;
   /** Whether the list knows where its rows stand: not as it starts over. */
@@ -34,8 +34,8 @@ export const useKeptPlace = <T>({
   destination: { list: string; serial: number; place: number };
   columns: number;
   rowGap: number;
-  /** How much of the top of the list the header is drawn over. */
-  coveredByHeader: number;
+  /** How much of the top of the list the bars over it cover. */
+  coveredTop: number;
 }) => {
   const head = useRef({ list: "", serial: 0, place: 0 });
   // How wide the list was as the user took hold of it. Turned, it reports other
@@ -56,12 +56,12 @@ export const useKeptPlace = <T>({
     if (place >= columns)
       void list?.scrollToIndex({
         index: place,
-        viewOffset: -coveredByHeader - rowGap,
+        viewOffset: -coveredTop - rowGap,
         animated: false,
       });
     // What it reported before it stood here was not listened to.
     list?.recomputeViewableItems();
-  }, [isMeasured, destination.list, destination.serial, coveredByHeader]);
+  }, [isMeasured, destination.list, destination.serial, coveredTop]);
 
   return {
     onScrollBeginDrag: ({ nativeEvent }: ScrollEvent) => {
@@ -74,7 +74,7 @@ export const useKeptPlace = <T>({
       if (layoutMeasurement.width !== scrolledWidth.current || !rowHeight)
         return;
       const top =
-        contentOffset.y + coveredByHeader - (list?.getFirstItemOffset() ?? 0);
+        contentOffset.y + coveredTop - (list?.getFirstItemOffset() ?? 0);
       const row = Math.max(0, Math.ceil((top - rowGap) / rowHeight));
       const first = row * columns;
       // Any place of the row will do. The one it was sent to is kept, or the

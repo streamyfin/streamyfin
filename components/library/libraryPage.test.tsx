@@ -19,6 +19,7 @@ import { createStore, Provider as JotaiProvider } from "jotai";
 import { BackHandler, FlatList } from "react-native";
 import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
+import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
 import { TVPadding } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
@@ -262,7 +263,7 @@ jest.mock("@/components/library/AlphabetRail", () => {
   const { Text } = jest.requireActual("react-native");
   return {
     AlphabetRail: ({ onSelect }: { onSelect: (letter: string) => void }) =>
-      ["C", "G", "N", "T"].map((letter) => (
+      ["#", "C", "G", "N", "T"].map((letter) => (
         <Text key={letter} onPress={() => onSelect(letter)}>
           {letter}
         </Text>
@@ -845,7 +846,8 @@ test("opens a tab at its top again after a letter in it", async () => {
   await renderLibrary(LIBRARY_ID, lettered());
   await waitFor(() => expect(listData()).toHaveLength(52));
   await fireEvent.press(screen.getByText("N"));
-  await expectOnTop("N1");
+  // N1 is the 27th, and stands clear of the tabs that float over the list.
+  await waitFor(() => expect(flashListOffset()).toBe(2600 - CHIP_ROW_HEIGHT));
 
   await fireEvent.press(screen.getByText("tab:playlists"));
   await expectOnTop("A1");
@@ -880,6 +882,9 @@ test.each([
   expect(listData()).toHaveLength(36);
   await callListHandler("onLoad");
   await expectOnTop("N1");
+
+  await fireEvent.press(screen.getByText("#"));
+  await expectOnTop("A1");
 });
 
 test("offers to try again when the phone list cannot read on", async () => {
@@ -1077,17 +1082,72 @@ test("mounts the playlist options sheet behind a video playlist's More button", 
   ).toBeTruthy();
 });
 
+/** The sort chip's words: what it is sorted by, and the direction if any. */
+const sortChip = () =>
+  screen.findByRole("button", { name: /^library\.filters\.sort_by/ });
+
 test("offers no sort order on a playlist that keeps its own order", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   await renderLibrary(LIBRARY_ID, [], { Type: "Playlist" });
-  expect(await screen.findByText("library.filters.sort_by")).toBeTruthy();
-  expect(screen.queryByText("library.filters.sort_order")).toBeNull();
+  const chip = await sortChip();
+  expect(chip).toHaveAccessibleName("library.filters.sort_by, Default");
+  expect(chip).not.toBeSelected();
 });
 
-test("offers the sort order on an ordinary library", async () => {
+test("saves both halves of a sort that is picked on the phone", async () => {
   stubReactNative({ OS: "ios", isTV: false });
-  await renderLibrary(LIBRARY_ID);
-  expect(await screen.findByText("library.filters.sort_order")).toBeTruthy();
+  await renderLibrary(LIBRARY_ID, shows(2));
+  await screen.findByText("Show 1");
+  expect(await sortChip()).toHaveAccessibleName(
+    "library.filters.sort_by, Name, library.filters.asc",
+  );
+  expect(await sortChip()).not.toBeSelected();
+
+  await fireEvent.press(await sortChip());
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () =>
+    list.onChange({
+      sortBy: SortByOption.Runtime,
+      sortOrder: SortOrderOption.Descending,
+    }),
+  );
+
+  expect(await sortChip()).toHaveAccessibleName(
+    "library.filters.sort_by, Runtime, library.filters.desc",
+  );
+  expect(await sortChip()).toBeSelected();
+  const saved = (key: string) =>
+    JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
+  expect(saved("sortByPreference")).toBe(SortByOption.Runtime);
+  expect(saved("sortOrderPreference")).toBe(SortOrderOption.Descending);
+});
+
+// The list keeps the onChange of the render that opened it, and stays open for
+// a moment after a press.
+test("saves the sort of the last press when the same one is pressed twice", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: "SortName" }));
+  storage.set(
+    "sortOrderPreference",
+    JSON.stringify({ [LIBRARY_ID]: "Ascending" }),
+  );
+  await renderLibrary(LIBRARY_ID, shows(2));
+  await screen.findByText("Show 1");
+
+  await fireEvent.press(await sortChip());
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  for (const sortOrder of ["Descending", "Ascending"]) {
+    await act(async () =>
+      list.onChange({ sortBy: SortByOption.SortName, sortOrder }),
+    );
+  }
+
+  expect(await sortChip()).toHaveAccessibleName(
+    "library.filters.sort_by, Name, library.filters.asc",
+  );
+  expect(
+    JSON.parse(storage.getString("sortOrderPreference") ?? "{}")[LIBRARY_ID],
+  ).toBe("Ascending");
 });
 
 describe("an opened playlist", () => {

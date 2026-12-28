@@ -19,9 +19,14 @@ jest.mock("expo-router/react-navigation", () => ({
 
 afterEach(() => jest.restoreAllMocks());
 
-const list = (resultKey: string | null, titles: string[]) => (
+const list = (
+  resultKey: string | null,
+  titles: string[],
+  opensFurtherDown = false,
+) => (
   <ResultsFlashList
     resultKey={resultKey}
+    opensFurtherDown={opensFurtherDown}
     data={titles}
     keyExtractor={(title) => title}
     renderItem={({ item }) => <Text>{item}</Text>}
@@ -40,6 +45,14 @@ describe.each([
   // A list that has just mounted has no inset yet to aim at.
   test("leaves a list that has just mounted where it is", async () => {
     await render(list("first", A_TO_E));
+
+    expect(flashListOffset()).toBe(0);
+  });
+
+  // Sent to its top before it has the inset, it would get the inset on top.
+  test("leaves a list that mounted before its first results where it is", async () => {
+    await render(list(null, []));
+    await screen.rerender(list("first", A_TO_E));
 
     expect(flashListOffset()).toBe(0);
   });
@@ -79,6 +92,16 @@ describe.each([
     expect(flashListOffset()).toBe(300);
     await screen.rerender(list("second", ["X", "Y", "Z"]));
 
+    expect(flashListOffset()).toBe(topOffset);
+  });
+
+  test("leaves results that open further down to who sends the list there", async () => {
+    await render(list("first", A_TO_E, true));
+    await scrollFlashList(300);
+    await screen.rerender(list("second", A_TO_E, true));
+    expect(flashListOffset()).toBe(300);
+
+    await screen.rerender(list("third", A_TO_E));
     expect(flashListOffset()).toBe(topOffset);
   });
 

@@ -20,8 +20,8 @@ import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { Colors } from "@/constants/Colors";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { useRecentPlaylists } from "@/hooks/useRecentPlaylists";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { writeDebugLog } from "@/utils/log";
 import { startShortcuts, wasPlayed } from "@/utils/music/startShortcuts";
@@ -37,7 +37,7 @@ export default function SuggestionsScreen() {
   const libraryId = useMusicLibraryId();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const insets = useSafeAreaInsets();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const navigation = useNavigation<{ navigate: (tab: string) => void }>();
   const { t } = useTranslation();
 
@@ -324,6 +324,7 @@ export default function SuggestionsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={sections}
         // By default the list stays with the rows it shows when others come in
         // above them, and opens scrolled down when those take longer to load.
@@ -341,12 +342,13 @@ export default function SuggestionsScreen() {
           ) : null
         }
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 100,
-          paddingTop: 8,
+          paddingBottom,
+          paddingTop: paddingTop + 8,
         }}
         refreshControl={
           <RefreshControl
             refreshing={false}
+            progressViewOffset={paddingTop}
             onRefresh={handleRefresh}
             tintColor={Colors.primary}
           />
