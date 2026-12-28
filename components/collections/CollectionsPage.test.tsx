@@ -224,12 +224,12 @@ const renderPage = async (
   };
 };
 
-const collectionServer = (total: number) => {
+const collectionServer = (total: number, pageSize?: number) => {
   const api = makeApi();
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const offset = Number(params.get("startIndex"));
-    const limit = Number(params.get("limit"));
+    const limit = pageSize ?? Number(params.get("limit"));
     const items = Array.from(
       { length: Math.min(limit, total - offset) },
       (_, index) => ({
@@ -243,8 +243,12 @@ const collectionServer = (total: number) => {
   return api;
 };
 
-const renderCollection = async (total: number, pageWidth?: number) => {
-  const api = collectionServer(total);
+const renderCollection = async (
+  total: number,
+  pageSize?: number,
+  pageWidth?: number,
+) => {
+  const api = collectionServer(total, pageSize);
   await renderPage(api, undefined, pageWidth);
   return api;
 };
@@ -418,62 +422,23 @@ test("sorts an opened box set by what its movies have", async () => {
   );
 });
 
-// Where all the genres picked must match, a page can add as little as one item.
 test("keeps paging when three pages fit the same unscrollable row", async () => {
   stubReactNative({ OS: "ios", isTV: true });
-  const server = makeItemsServer(
-    movies(900, (index) => ({
-      Genres: [10, 410, 810].includes(index)
-        ? ["Drama", "Crime"]
-        : [index % 2 ? "Drama" : "Crime"],
-    })),
-  );
-  const { store } = await renderPage(server.api);
-  await screen.findByText("Movie 0");
-  await act(async () => {
-    store.set(genreFilterAtom, ["Drama", "Crime"]);
-    store.set(matchAllAtom, ["genres"]);
-  });
-  const first = await screen.findByText("Movie 10");
-  expect(screen.queryByText("Movie 0")).toBeNull();
-
+  const api = await renderCollection(7, 3);
+  await screen.findByText("Movie 3");
+  api.mock.resetHistory();
   await measureList(800);
-  await screen.findByText("Movie 410");
+  await screen.findByText("Movie 6");
+  expect(api.mock.history.get).toHaveLength(1);
   // Jest has no native layout or measure response for the page that just arrived.
   await fireEvent(collectionList(), "contentSizeChange", mockWindowWidth, 800);
-  const last = await screen.findByText("Movie 810");
-  expect(screen.getByText("Movie 10")).toBe(first);
-  expect(last.parent?.parent).toBe(first.parent?.parent);
+  expect(await screen.findByText("Movie 7")).toBeTruthy();
+  expect(
+    api.mock.history.get.map(({ url }) =>
+      new URL(url!).searchParams.get("startIndex"),
+    ),
+  ).toEqual(["3", "6"]);
 });
-
-test.each([
-  ["10.11.11", false],
-  ["12.4.0", true],
-])(
-  "on Jellyfin %s, Sci-Fi finds what says Sci Fi: %s",
-  async (version, found) => {
-    stubReactNative({ OS: "ios", isTV: true });
-    mockVersion = version;
-    const spellings = ["Sci-Fi", "Sci Fi"];
-    const server = makeItemsServer(
-      movies(2, (index) => ({ Genres: ["Drama", spellings[index]] })),
-    );
-    const { store } = await renderPage(server.api);
-    await screen.findByText("Movie 1");
-    await act(async () => {
-      store.set(genreFilterAtom, ["Drama", "Sci-Fi"]);
-      store.set(matchAllAtom, ["genres"]);
-    });
-
-    await waitFor(() =>
-      expect(server.lists().at(-1)?.params.getAll("fields")).toContain(
-        "Genres",
-      ),
-    );
-    expect(await screen.findByText("Movie 0")).toBeTruthy();
-    expect(!!screen.queryByText("Movie 1")).toBe(found);
-  },
-);
 
 test("matches all the tags of a phone list that says so", async () => {
   mockWindowWidth = 430;
@@ -492,8 +457,6 @@ test("matches all the tags of a phone list that says so", async () => {
   const list = mockShowModal.mock.lastCall?.[0].props;
   expect(list.matchAll()).toBe(false);
 
-  await act(async () => list.onMatchAllDraft(["Family", "Space"]));
-  await waitFor(() => expect(server.counts()).toHaveLength(2));
   await act(async () => list.set(["Family", "Space"], true));
 
   await waitFor(() =>
@@ -503,11 +466,9 @@ test("matches all the tags of a phone list that says so", async () => {
         .mock.lastCall?.[0].data?.map((card) => card.id),
     ).toEqual(["item-0", "item-6"]),
   );
-  expect(server.counts()).toHaveLength(2);
 });
 
-// Looking for the first match can take seconds, and changing the picks is the
-// way out.
+// Changing the picks is the way out of a list that is slow to come.
 test("keeps the filters of a phone collection while it looks for a match", async () => {
   mockWindowWidth = 430;
   stubReactNative({ OS: "ios", isTV: false });
@@ -807,7 +768,7 @@ test("keeps the phone list and skips TV modal hooks on a phone", async () => {
 test("counts its columns on the page when the window is wider", async () => {
   mockWindowWidth = 1210;
   stubReactNative({ OS: "ios", isTV: false });
-  await renderCollection(4, 800);
+  await renderCollection(4, undefined, 800);
 
   expect(await screen.findByText("Movie 1")).toBeTruthy();
   expect(jest.mocked(FlashList<CardData>).mock.lastCall?.[0].numColumns).toBe(

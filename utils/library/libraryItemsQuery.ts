@@ -20,13 +20,10 @@ export type MatchList = (typeof MATCH_LISTS)[number];
 /**
  * An items request, and which of its lists must match with every pick. The
  * server reads each list as "any of these" and knows no other way, so this
- * part never reaches it: `fetchItemsPage` does the rest in the app, and every
- * request that can carry it goes through there.
+ * part never reaches it: send such a request through `fetchLibraryItems`.
  */
 export interface ItemsRequest extends LibraryApiGetItemsRequest {
   matchAll?: MatchList[];
-  /** Decides how the app compares names for `matchAll`. Not sent either. */
-  serverVersion?: string | null;
 }
 
 /**
@@ -177,7 +174,6 @@ export const buildLibraryItemsQuery = ({
     officialRatings,
     tags,
     matchAll,
-    serverVersion,
     years: years.map((year) => Number.parseInt(year, 10)),
     includeItemTypes: getLibraryItemTypes(collectionType),
   };

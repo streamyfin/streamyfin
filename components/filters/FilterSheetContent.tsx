@@ -27,8 +27,6 @@ interface Props<T> {
    * Undefined for a list that has no such choice. A function as above.
    */
   matchAll?: boolean | (() => boolean | undefined);
-  /** The values as they are picked while they must all match, to prepare for. */
-  onMatchAllDraft?: (value: T[]) => void;
   onClose: () => void;
 }
 
@@ -241,7 +239,6 @@ export const FilterSheetContent = <T,>({
   renderItemLabel,
   multiple = false,
   matchAll: initialMatchAll,
-  onMatchAllDraft,
   onClose,
 }: Props<T>) => {
   const { t } = useTranslation();
@@ -293,7 +290,6 @@ export const FilterSheetContent = <T,>({
     pending.current = { values: next, matchAll: nextMatchAll };
     setValues(next);
     setMatchAll(nextMatchAll);
-    if (nextMatchAll) onMatchAllDraft?.(next);
   };
 
   const select = (item: T) => {

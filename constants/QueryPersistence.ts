@@ -4,8 +4,7 @@
  * a connection reads it. A new query is not persisted until it is added here.
  *
  * Left out on purpose: `search`, `item` and the other per item detail pages,
- * `library-items` and `collection-items` (deep pages, one entry per filter, and
- * cursors that cannot be written, see `ItemsCursor`), `seerr`, `livetv`,
+ * `library-items` (deep pages, one entry per filter), `seerr`, `livetv`,
  * `sessions` and playback info. Downloaded video never needs the cache: its
  * queries answer from the downloads database.
  */

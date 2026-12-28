@@ -157,7 +157,6 @@ describe("the filter bar", () => {
       years: ["1999"],
       tags: ["4K", "HDR"],
       matchAll: ["tags"],
-      serverVersion: "12.4.0",
     });
 
     expect(getLibraryTabFilters("items", built)).toEqual({
@@ -168,8 +167,6 @@ describe("the filter bar", () => {
       officialRatings: ["PG-13"],
       tags: ["4K", "HDR"],
       matchAll: ["tags"],
-      // How "match all" compares names.
-      serverVersion: "12.4.0",
       years: [1999],
     });
   });

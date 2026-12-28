@@ -319,22 +319,6 @@ describe("FilterSheetContent", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
-  // The page counts them ahead of the list it asks for once this one closes.
-  test("tells of the picks as they are made while they must all match", async () => {
-    const onMatchAllDraft = jest.fn();
-    await renderList({ multiple: true, matchAll: false, onMatchAllDraft });
-
-    await press("Action");
-    expect(onMatchAllDraft).not.toHaveBeenCalled();
-    await press("library.filters.match_all");
-    await press("Drama");
-
-    expect(onMatchAllDraft.mock.calls).toEqual([
-      [["Action"]],
-      [["Action", "Drama"]],
-    ]);
-  });
-
   test("counts the entries, or the selected ones once there are any", async () => {
     await renderList({ multiple: true });
     expect(screen.getByText("3 search.x_items")).toBeTruthy();

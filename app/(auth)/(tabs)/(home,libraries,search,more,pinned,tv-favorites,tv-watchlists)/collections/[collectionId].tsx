@@ -1,9 +1,14 @@
 import type {
   BaseItemDto,
+  BaseItemDtoQueryResult,
   ItemSortBy,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -23,11 +28,6 @@ import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
 import { GridRetry } from "@/components/library/GridRetry";
-import {
-  type GridRequest,
-  useItemsPages,
-  usePrefetchPickCounts,
-} from "@/hooks/useItemsPages";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
@@ -48,6 +48,8 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
+import { nextStartIndex } from "@/utils/jellyfin/search";
+import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
 import { serverSortBy, withMatchAll } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey } from "@/utils/library/sortOption";
@@ -195,12 +197,27 @@ const page: React.FC = () => {
     ]),
   );
 
-  const request: GridRequest | null =
-    user?.Id && collection && hasOwnFilters
-      ? {
-          userId: user.Id,
+  const fetchItems = useCallback(
+    async ({
+      client,
+      pageParam,
+      signal,
+    }: {
+      client: QueryClient;
+      pageParam: number;
+      signal: AbortSignal;
+    }): Promise<BaseItemDtoQueryResult | null> => {
+      if (!api || !collection) return null;
+
+      return fetchLibraryItems({
+        api,
+        client,
+        signal,
+        request: {
+          userId: user?.Id,
           parentId: collectionId,
           limit: Platform.isTV ? 36 : 18,
+          startIndex: pageParam,
           // Set one ordering at a time. As collections do not work with correctly with multiple.
           sortBy: [
             serverSortBy(
@@ -221,12 +238,25 @@ const page: React.FC = () => {
           genres: selectedGenres,
           tags: selectedTags,
           matchAll,
-          serverVersion,
           years: selectedYears.map((year) => Number.parseInt(year, 10)),
           includeItemTypes: ["Movie", "Series", "Season"],
-        }
-      : null;
-  const prefetchPickCounts = usePrefetchPickCounts({ request });
+        },
+      });
+    },
+    [
+      api,
+      user?.Id,
+      collection,
+      collectionId,
+      selectedGenres,
+      selectedYears,
+      selectedTags,
+      matchAll,
+      activeSortBy,
+      sortOrder,
+      serverVersion,
+    ],
+  );
 
   // The phone's lists hand back how their picks combine together with them,
   // so that closing one asks the server once.
@@ -259,10 +289,16 @@ const page: React.FC = () => {
   const itemsQueryKey = [
     "collection-items",
     ...resultKey,
-    // The sort key sent and how "match all" compares names depend on it.
+    // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
-  const pagination = useItemsPages({ queryKey: itemsQueryKey, request });
+  const pagination = useInfiniteQuery({
+    queryKey: itemsQueryKey,
+    queryFn: fetchItems,
+    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
+    initialPageParam: 0,
+    enabled: !!api && !!user?.Id && !!collection && hasOwnFilters,
+  });
 
   const {
     data,
@@ -331,7 +367,6 @@ const page: React.FC = () => {
                 renderItemLabel={(item) => item.toString()}
                 multiple
                 matchAll={matchAllChosen.includes("genres")}
-                onMatchAllDraft={(picks) => prefetchPickCounts("genres", picks)}
               />
             ),
           },
@@ -363,7 +398,6 @@ const page: React.FC = () => {
                 renderItemLabel={(item) => item.toString()}
                 multiple
                 matchAll={matchAllChosen.includes("tags")}
-                onMatchAllDraft={(picks) => prefetchPickCounts("tags", picks)}
               />
             ),
           },
@@ -417,7 +451,6 @@ const page: React.FC = () => {
       selectedTags,
       setTags,
       matchAllChosen,
-      prefetchPickCounts,
       sortBy,
       setSortBy,
       sortOptions,
@@ -478,8 +511,7 @@ const page: React.FC = () => {
         keyExtractor={grid.keyExtractor}
         numColumns={nrOfCols}
         onEndReached={() => {
-          // Asked twice, it would start over what it is still looking for.
-          if (hasNextPage && !isFetchingNextPage) {
+          if (hasNextPage) {
             fetchNextPage();
           }
         }}

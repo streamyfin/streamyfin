@@ -1,10 +1,13 @@
 import type {
   BaseItemDto,
+  BaseItemDtoQueryResult,
   ItemFilter,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   keepPreviousData,
+  type QueryClient,
+  useInfiniteQuery,
   useIsFetching,
   useQuery,
 } from "@tanstack/react-query";
@@ -48,11 +51,6 @@ import {
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
-import {
-  type GridRequest,
-  useItemsPages,
-  usePrefetchPickCounts,
-} from "@/hooks/useItemsPages";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
@@ -103,7 +101,9 @@ import {
   getLanguageFilterLabel,
   withSelectedLanguages,
 } from "@/utils/jellyfin/languageFilters";
+import { nextStartIndex } from "@/utils/jellyfin/search";
 import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
+import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
@@ -661,35 +661,49 @@ const LibraryPage = () => {
     ],
   );
 
-  // The filter bar's part comes from the filter Play All queues from, so the
-  // two cannot drift apart. A collections or playlists tab swaps it, and the
-  // item type, for its own.
-  const itemsQuery = libraryFilter && buildLibraryItemsQuery(libraryFilter);
-  const listRequest: GridRequest | null =
-    user?.Id && library && itemsQuery
-      ? {
+  const fetchItems = useCallback(
+    async ({
+      client,
+      pageParam,
+      signal,
+    }: {
+      client: QueryClient;
+      pageParam: number;
+      signal: AbortSignal;
+    }): Promise<BaseItemDtoQueryResult | null> => {
+      if (!api || !library || !libraryFilter) return null;
+
+      // The filter bar's part comes from the filter Play All queues from, so
+      // the two cannot drift apart. A collections or playlists tab swaps it,
+      // and the item type, for its own.
+      const itemsQuery = buildLibraryItemsQuery(libraryFilter);
+      return fetchLibraryItems({
+        api,
+        client,
+        signal,
+        request: {
           userId: itemsQuery.userId,
           parentId: itemsQuery.parentId,
           recursive: itemsQuery.recursive,
           collapseBoxSetItems: itemsQuery.collapseBoxSetItems,
           ...getLibraryTabFilters(activeTab, itemsQuery),
           ...getLibraryTabQuery(activeTab, library, Platform.isTV),
+          ...jumpParams,
           limit: PAGE_SIZE,
+          startIndex: pageParam,
           enableImageTypes: ["Primary", "Backdrop", "Banner", "Thumb"],
           imageTypeLimit: 1,
           fields: ["PrimaryImageAspectRatio", "SortName"],
-        }
-      : null;
-  // The language filters are part of the filter bar: off the items tab they
-  // apply as little as its genres do.
-  const listOptions =
-    hasFilterBar && libraryFilter
-      ? libraryLanguageOptions(libraryFilter)
-      : undefined;
-  const prefetchPickCounts = usePrefetchPickCounts({
-    request: listRequest,
-    options: listOptions,
-  });
+        },
+        // The language filters are part of the filter bar: off the items tab
+        // they apply as little as its genres do.
+        options: hasFilterBar
+          ? libraryLanguageOptions(libraryFilter)
+          : undefined,
+      });
+    },
+    [api, library, libraryFilter, activeTab, hasFilterBar, jumpParams],
+  );
 
   const itemsQueryKey = [
     "library-items",
@@ -697,17 +711,19 @@ const LibraryPage = () => {
     activeTab,
     ...filterKey,
     jumpParams,
-    // The sort key sent and how "match all" compares names depend on it.
+    // Which sort key goes to the server can depend on its version.
     serverVersion,
   ];
-  const pagination = useItemsPages({
+  const pagination = useInfiniteQuery({
     queryKey: itemsQueryKey,
-    request: listRequest && { ...listRequest, ...jumpParams },
-    options: listOptions,
+    queryFn: fetchItems,
     // A jump moves within the list already on screen, so that list stays up
     // until the new page lands. Falling back to the loader would unmount the
     // page, and on TV take the focus off the letter that was just pressed.
     placeholderData: jumpLetter ? keepPreviousData : undefined,
+    getNextPageParam: (_lastPage, pages) => nextStartIndex(pages),
+    initialPageParam: 0,
+    enabled: !!api && !!user?.Id && !!library && !!libraryFilter,
   });
   const {
     data,
@@ -842,7 +858,6 @@ const LibraryPage = () => {
                 renderItemLabel={(item) => item.toString()}
                 multiple
                 matchAll={matchAll.includes("genres")}
-                onMatchAllDraft={(picks) => prefetchPickCounts("genres", picks)}
               />
             ),
           },
@@ -874,7 +889,6 @@ const LibraryPage = () => {
                 renderItemLabel={(item) => item.toString()}
                 multiple
                 matchAll={matchAll.includes("tags")}
-                onMatchAllDraft={(picks) => prefetchPickCounts("tags", picks)}
               />
             ),
           },
@@ -976,7 +990,6 @@ const LibraryPage = () => {
       selectedTags,
       setTags,
       matchAll,
-      prefetchPickCounts,
       library,
       selectedOfficialRatings,
       setOfficialRatings,
@@ -1101,8 +1114,7 @@ const LibraryPage = () => {
   }
 
   // Not while a list loads: the filter bar and the tabs stay mounted above the
-  // list's own loader. With "match all" that can take seconds, and the picks
-  // are what to change. Without its own filters the query has not started,
+  // list's own loader. Without its own filters the query has not started,
   // which is not an empty library.
   if (isLibraryLoading || !ownFilters)
     return (
@@ -1137,8 +1149,7 @@ const LibraryPage = () => {
         keyExtractor={grid.keyExtractor}
         numColumns={nrOfCols}
         onEndReached={() => {
-          // Asked twice, it would start over what it is still looking for.
-          if (hasNextPage && !isFetchingNextPage) {
+          if (hasNextPage) {
             fetchNextPage();
           }
         }}

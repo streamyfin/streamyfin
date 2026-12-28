@@ -9,38 +9,23 @@ export interface SeenItemsRequest {
   aborted: boolean;
 }
 
-const fold = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
 /** A filter the server reads as "any of these". */
 const hasAnyOf = (wanted: string[], own: string[] | null | undefined) =>
-  wanted.length === 0 ||
-  wanted.some((value) => own?.some((name) => fold(name) === fold(value)));
+  wanted.length === 0 || wanted.some((value) => own?.includes(value));
 
 /**
  * `makeApi()` with a `GET /Items` that filters, sorts and pages `library` the
- * way Jellyfin does: genres and tags each match any of the names given, an
+ * way Jellyfin does: genres, tags and years each match any of those given, an
  * optional field is only there when asked for, a random order is a new one on
- * every request, and an item in `unreadable` is dropped after the page was cut,
- * which leaves that page short. With a `pageSize` it does what Jellyfin does
- * not: its pages have that many items whatever the limit.
+ * every request, and items asked for by id come in an order of its own. The
+ * library is listed as given, which is its ascending order, and is read on
+ * every request, so a spec changes it by changing the array.
  *
  * `seen` lists the requests in order. After `hold()`, answers wait for the
  * function it returned (only those it is given a test for), and a request
  * cancelled meanwhile fails as one does.
  */
-export const makeItemsServer = (
-  library: BaseItemDto[],
-  {
-    unreadable = [],
-    pageSize,
-  }: { unreadable?: string[]; pageSize?: number } = {},
-) => {
+export const makeItemsServer = (library: BaseItemDto[]) => {
   const api = makeApi();
   const seen: SeenItemsRequest[] = [];
   let gate: Promise<void> | undefined;
@@ -48,29 +33,32 @@ export const makeItemsServer = (
   let fails: ((params: URLSearchParams) => boolean) | undefined;
 
   const answer = (params: URLSearchParams) => {
-    const ids = params.get("ids") ? params.getAll("ids") : [];
+    const ids = params.getAll("ids");
     const from = params.get("nameStartsWithOrGreater")?.toLowerCase();
-    const found = library.filter(
-      (item) =>
+    const below = params.get("nameLessThan")?.toLowerCase();
+    const found = library.filter((item) => {
+      const name = (item.Name ?? "").toLowerCase();
+      return (
         (ids.length === 0 || ids.includes(item.Id ?? "")) &&
         hasAnyOf(params.getAll("genres"), item.Genres) &&
         hasAnyOf(params.getAll("tags"), item.Tags) &&
         hasAnyOf(params.getAll("years"), [String(item.ProductionYear)]) &&
-        (!from || (item.Name ?? "").toLowerCase() >= from),
-    );
+        (!from || name >= from) &&
+        (!below || name < below)
+      );
+    });
     if (params.get("sortBy") === "Random") {
       const turn = (seen.length * 7) % Math.max(found.length, 1);
       found.push(...found.splice(0, turn));
-    } else if (params.get("sortOrder") === "Descending") {
+    } else if (ids.length > 0 || params.get("sortOrder") === "Descending") {
       found.reverse();
     }
 
     const start = Number(params.get("startIndex") ?? 0);
-    const limit = pageSize ?? Number(params.get("limit") ?? found.length);
+    const limit = Number(params.get("limit") ?? found.length);
     const fields = params.getAll("fields");
     const page = found
       .slice(start, start + limit)
-      .filter((item) => !unreadable.includes(item.Id ?? ""))
       .map(({ Genres, Tags, MediaSources, ...item }) => ({
         ...item,
         ...(fields.includes("Genres") ? { Genres } : {}),
@@ -88,10 +76,12 @@ export const makeItemsServer = (
   };
 
   api.mock.onGet(/\/Items\?/).reply(async (config) => {
-    const request: SeenItemsRequest = {
-      params: new URL(config.url ?? "").searchParams,
-      aborted: false,
-    };
+    const params = new URL(config.url ?? "").searchParams;
+    // The language filters travel beside the URL, see languageFilterRequestOptions.
+    for (const [name, value] of Object.entries(config.params ?? {})) {
+      params.append(name, String(value));
+    }
+    const request: SeenItemsRequest = { params, aborted: false };
     seen.push(request);
     if (gate && isHeld(request.params)) {
       let cancel = () => {};
@@ -116,10 +106,6 @@ export const makeItemsServer = (
   return {
     api,
     seen,
-    /** The requests for a list, without the counts. */
-    lists: () => seen.filter(({ params }) => params.get("limit") !== "0"),
-    /** The requests that only ask how many items there are. */
-    counts: () => seen.filter(({ params }) => params.get("limit") === "0"),
     /** Answers the next request like this one with an error, once. */
     failOnce: (matching: (params: URLSearchParams) => boolean) => {
       fails = matching;

@@ -1,6 +1,5 @@
 import {
   honoursExcludedPersonTypes,
-  ignoresNamePunctuation,
   sortsSeriesDatePlayedQuickly,
   supportsItemCollections,
   supportsLanguageFilters,
@@ -125,11 +124,4 @@ test("sorts by the series date played only where the server does it quickly", ()
   expect(sortsSeriesDatePlayedQuickly("12.2.0")).toBe(true);
   expect(sortsSeriesDatePlayedQuickly(undefined)).toBe(false);
   expect(sortsSeriesDatePlayedQuickly("")).toBe(false);
-});
-
-test("compares names without punctuation from Jellyfin 12 on", () => {
-  expect(ignoresNamePunctuation("10.11.11")).toBe(false);
-  expect(ignoresNamePunctuation("12.0")).toBe(true);
-  expect(ignoresNamePunctuation("12.4.0")).toBe(true);
-  expect(ignoresNamePunctuation()).toBe(false);
 });

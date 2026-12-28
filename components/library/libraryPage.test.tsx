@@ -307,7 +307,8 @@ const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
 let filterAnswer: object | Promise<never> = ALL_FILTERS;
 
 const libraryServer = (
-  items: { Id: string; Name: string }[] = [],
+  items: { Id: string; Name: string; Genres?: string[] }[] = [],
+  pageSize = 36,
   library: LibraryKind = MOVIES,
 ) => {
   const api = makeApi();
@@ -327,12 +328,22 @@ const libraryServer = (
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
-    const limit = Number(params.get("limit"));
+    const limit = Math.min(Number(params.get("limit") ?? pageSize), pageSize);
+    const genres = params.getAll("genres");
+    const ids = params.getAll("ids");
+    // As the server does for the items that name genres: any of those asked.
+    const found = items.filter(
+      (item) =>
+        (ids.length === 0 || ids.includes(item.Id)) &&
+        (genres.length === 0 ||
+          !item.Genres ||
+          genres.some((genre) => item.Genres?.includes(genre))),
+    );
     return [
       200,
       {
-        Items: items.slice(start, start + limit),
-        TotalRecordCount: items.length,
+        Items: found.slice(start, start + limit),
+        TotalRecordCount: found.length,
       },
     ];
   });
@@ -352,12 +363,13 @@ const leaveAndReturn = async () => {
 const renderLibrary = async (
   libraryId: unknown,
   items: { Id: string; Name: string }[] = [],
+  pageSize?: number,
   library?: LibraryKind,
   pageWidth?: number,
   params?: Record<string, string>,
 ) => {
   mockParams.current = { libraryId, ...params };
-  const api = libraryServer(items, library);
+  const api = libraryServer(items, pageSize, library);
   const errors: Error[] = [];
   // No retry, and nothing collected: either keeps Jest from exiting.
   const client = new QueryClient({
@@ -502,7 +514,7 @@ const shows = (total: number) =>
 test("counts its columns on the page when the window is wider", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   mockWindowWidth = 1210;
-  await renderLibrary(LIBRARY_ID, shows(1), undefined, 800);
+  await renderLibrary(LIBRARY_ID, shows(1), undefined, undefined, 800);
 
   await waitFor(() => expect(mockListColumns).toBe(posterGridColumns(800)));
 });
@@ -836,30 +848,23 @@ test("asks once for a phone list's picks and how they combine", async () => {
   await act(async () => store.set(matchAllPreferenceAtom, { other: ["tags"] }));
 
   api.mock.resetHistory();
-  await act(async () => list.onMatchAllDraft(["Drama", "Comedy"]));
-  await waitFor(() => expect(itemRequests(api)).toHaveLength(2));
-  expect(itemRequests(api).map((params) => params.get("limit"))).toEqual([
-    "0",
-    "0",
-  ]);
-
-  api.mock.resetHistory();
   await act(async () => list.set(["Drama", "Comedy"], true));
-  await waitFor(() => expect(itemRequests(api)).toHaveLength(1));
+  await waitFor(() => expect(itemRequests(api)).toHaveLength(3));
   await waitFor(() => expect(client.isFetching()).toBe(0));
 
-  expect(itemRequests(api)).toHaveLength(1);
-  const [request] = itemRequests(api);
-  expect(request.getAll("genres")).toHaveLength(1);
-  expect(request.getAll("fields")).toContain("Genres");
+  // Each pick by itself, then the cards. Nothing for the picks "match any".
+  expect(itemRequests(api).map((params) => params.getAll("genres"))).toEqual([
+    ["Drama"],
+    ["Comedy"],
+    [],
+  ]);
   expect(store.get(matchAllPreferenceAtom)).toEqual({
     other: ["tags"],
     [LIBRARY_ID]: ["genres"],
   });
 });
 
-// Looking for the first match can take seconds, and changing the picks is the
-// way out.
+// Changing the picks is the way out of a list that is slow to come.
 test("keeps the phone filters while a list is on its way", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   const { api, store } = await renderLibrary(LIBRARY_ID, genreShows());
@@ -962,44 +967,15 @@ test("opens a library the way its picks were last combined", async () => {
   saved.set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Comedy"] });
   saved.set(matchAllPreferenceAtom, { [LIBRARY_ID]: ["genres"] });
 
-  const { api } = await renderLibrary(LIBRARY_ID, genreShows());
+  await renderLibrary(LIBRARY_ID, genreShows());
 
-  await waitFor(() =>
-    expect(itemRequests(api).at(-1)?.getAll("fields")).toContain("Genres"),
-  );
   expect(await screen.findByText("Show 3")).toBeTruthy();
   expect(screen.queryByText("Show 2")).toBeNull();
 });
 
-test.each([
-  ["10.11.11", false],
-  ["12.4.0", true],
-])(
-  "on Jellyfin %s, Sci-Fi finds what says Sci Fi: %s",
-  async (version, found) => {
-    stubReactNative({ OS: "ios", isTV: true });
-    mockVersion = version;
-    const saved = createStore();
-    saved.set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Sci-Fi"] });
-    saved.set(matchAllPreferenceAtom, { [LIBRARY_ID]: ["genres"] });
-    const spellings = ["Sci-Fi", "Sci Fi"];
-
-    await renderLibrary(
-      LIBRARY_ID,
-      shows(2).map((show, index) => ({
-        ...show,
-        Genres: ["Drama", spellings[index]],
-      })),
-    );
-
-    expect(await screen.findByText("Show 1")).toBeTruthy();
-    expect(!!screen.queryByText("Show 2")).toBe(found);
-  },
-);
-
 test("mounts the playlist options sheet behind a video playlist's More button", async () => {
   stubReactNative({ OS: "ios", isTV: false });
-  await renderLibrary(LIBRARY_ID, [], { Type: "Playlist" });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
   expect(
     await screen.findByText(`playlist-options:${LIBRARY_ID}`),
   ).toBeTruthy();
@@ -1007,7 +983,7 @@ test("mounts the playlist options sheet behind a video playlist's More button", 
 
 test("offers no sort order on a playlist that keeps its own order", async () => {
   stubReactNative({ OS: "ios", isTV: false });
-  await renderLibrary(LIBRARY_ID, [], { Type: "Playlist" });
+  await renderLibrary(LIBRARY_ID, [], undefined, { Type: "Playlist" });
   expect(await screen.findByText("library.filters.sort_by")).toBeTruthy();
   expect(screen.queryByText("library.filters.sort_order")).toBeNull();
 });
@@ -1029,7 +1005,7 @@ describe("an opened playlist", () => {
 
   const openPlaylist = async (entries: typeof playlistEntries) => {
     playlistEntries = entries;
-    const { api } = await renderLibrary(LIBRARY_ID, [FILM, OTHER], {
+    const { api } = await renderLibrary(LIBRARY_ID, [FILM, OTHER], undefined, {
       Type: "Playlist",
     });
     await waitFor(() => expect(mockGrid.current.items).toHaveLength(2));
@@ -1246,14 +1222,14 @@ test("retries a failed TV append when scrolling away and back", async () => {
 
 test("offers a retry when an unscrollable TV grid fails to fill", async () => {
   stubReactNative({ OS: "ios", isTV: true });
-  const { api, errors } = await renderLibrary(LIBRARY_ID, shows(37));
-  await screen.findByText("Show 1");
+  const { api, errors } = await renderLibrary(LIBRARY_ID, shows(7), 3);
+  await screen.findByText("Show 3");
   const starts: number[] = [];
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     starts.push(Number(new URL(url!).searchParams.get("startIndex")));
     return starts.length === 1
       ? [503, {}]
-      : [200, { Items: shows(37).slice(36), TotalRecordCount: 37 }];
+      : [200, { Items: shows(7).slice(3), TotalRecordCount: 7 }];
   });
 
   await fireEvent(libraryList(), "layout", {
@@ -1262,10 +1238,10 @@ test("offers a retry when an unscrollable TV grid fails to fill", async () => {
   await fireEvent(libraryList(), "contentSizeChange", 1920, 620);
   const retry = await screen.findByText("home.retry");
   expect(errors).toHaveLength(1);
-  expect(starts).toEqual([36]);
+  expect(starts).toEqual([3]);
   await fireEvent.press(retry);
-  expect(await screen.findByText("Show 37")).toBeTruthy();
-  expect(starts).toEqual([36, 36]);
+  expect(await screen.findByText("Show 7")).toBeTruthy();
+  expect(starts).toEqual([3, 3]);
   expect(screen.queryByText("home.retry")).toBeNull();
 });
 
@@ -1464,7 +1440,7 @@ test.each([
 // their sorts and not those of a list of playlists.
 test("sorts an opened playlist by what its videos have", async () => {
   stubReactNative({ OS: "android", isTV: true });
-  await renderLibrary(LIBRARY_ID, shows(1), { Type: "Playlist" });
+  await renderLibrary(LIBRARY_ID, shows(1), undefined, { Type: "Playlist" });
   await screen.findByText("Show 1");
   await fireEvent.press(screen.getByText("library.sort"));
 
@@ -1488,6 +1464,7 @@ describe.each([
     const view = await renderLibrary(
       LIBRARY_ID,
       shows(1),
+      undefined,
       undefined,
       undefined,
       recentlyAddedSeeAllParams("movies"),
