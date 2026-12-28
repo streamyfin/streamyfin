@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import { toast } from "sonner-native";
+import { CHIP_GAP } from "@/components/common/ChipRow";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
@@ -121,7 +122,10 @@ export default function Page() {
       stickyHeaderIndices={[0]}
       contentContainerStyle={{ paddingBottom: bottomInset }}
     >
-      <View className='flex flex-row justify-end py-2 px-4 space-x-2 bg-black'>
+      <View
+        className='flex flex-row justify-end py-2 px-4 bg-black'
+        style={{ gap: CHIP_GAP }}
+      >
         <FilterButton
           id={orderFilterId}
           queryKey='log'

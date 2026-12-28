@@ -45,7 +45,10 @@ import {
   type RemotePlaybackQuality,
 } from "@/utils/cast/remoteQuality";
 import { isExpectedError, isPlainObject } from "@/utils/errors";
-import type { TabBarLibrary } from "@/utils/library/tabBarLibrary";
+import {
+  pluginTabBarLibrary,
+  type TabBarLibrary,
+} from "@/utils/library/tabBarLibrary";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -177,6 +180,8 @@ const normalizePluginValue = (
   if (settingsKey === "stillWatchingPreset") {
     return coerceStillWatchingPreset(value) ?? value;
   }
+
+  if (settingsKey === "tabBarLibrary") return pluginTabBarLibrary(value);
 
   // Not type-checked on the server: a locked quality missing a part or carrying
   // null/wrong-typed subfields reads them as empty, or the receiver's quality

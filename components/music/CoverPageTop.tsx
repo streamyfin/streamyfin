@@ -14,6 +14,10 @@ import { Colors } from "@/constants/Colors";
 
 const ARTWORK_RADIUS = 10;
 const BUTTON_SIZE = 48;
+/** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
+const BUTTON_ROW = { gap: 14 };
+/** The artist is one short line: make it easier to hit. */
+const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };
 const ROUND_BUTTON = {
   width: BUTTON_SIZE,
   height: BUTTON_SIZE,
@@ -24,6 +28,8 @@ interface Props {
   name: string;
   /** Under the name: who an album is by. */
   artist?: string | null;
+  /** Opens the artist. Without it the name is only text. */
+  onArtistPress?: () => void;
   /** The last line: how many songs, how long. */
   details: string;
   imageUrl: string | null;
@@ -32,33 +38,49 @@ interface Props {
   /** In place of a cover the item does not have. */
   placeholderIcon: ComponentProps<typeof Ionicons>["name"];
   artworkSize: number;
+  /** A person's picture is round, a cover is square. */
+  round?: boolean;
   paddingTop: number;
   onLayout: (event: LayoutChangeEvent) => void;
-  onPlay: () => void;
+  /** Without it Shuffle takes the place of Play. */
+  onPlay?: () => void;
+  /** What Play says when it does not play all of the page. */
+  playLabel?: string;
   onShuffle: () => void;
-  onDownload: () => void;
-  isDownloading: boolean;
-  isDownloaded: boolean;
+  /** The songs to shuffle are still on their way. */
+  isShuffling?: boolean;
+  /** Without it there is no download button. */
+  onDownload?: () => void;
+  isDownloading?: boolean;
+  isDownloaded?: boolean;
 }
 
-/** The top of an album's or a playlist's page. `useCoverPage` gives most of its props. */
+/** The top of an album's, a playlist's or an artist's page. `useCoverPage` gives most of its props. */
 export const CoverPageTop = ({
   name,
   artist,
+  onArtistPress,
   details,
   imageUrl,
   color,
   placeholderIcon,
   artworkSize,
+  round = false,
   paddingTop,
   onLayout,
   onPlay,
+  playLabel,
   onShuffle,
+  isShuffling = false,
   onDownload,
-  isDownloading,
-  isDownloaded,
+  isDownloading = false,
+  isDownloaded = false,
 }: Props) => {
   const { t } = useTranslation();
+  const mainLabel = onPlay
+    ? (playLabel ?? t("music.play"))
+    : t("music.shuffle");
+  const isMainBusy = !onPlay && isShuffling;
   return (
     <View
       className='items-center px-4 pb-6'
@@ -70,7 +92,7 @@ export const CoverPageTop = ({
         style={{
           width: artworkSize,
           height: artworkSize,
-          borderRadius: ARTWORK_RADIUS,
+          borderRadius: round ? artworkSize / 2 : ARTWORK_RADIUS,
           overflow: "hidden",
           backgroundColor: Colors.surface,
         }}
@@ -100,58 +122,91 @@ export const CoverPageTop = ({
         {name}
       </Text>
       {artist ? (
-        <Text className='text-foreground text-base font-medium mt-1 text-center'>
-          {artist}
-        </Text>
+        <TouchableOpacity
+          className='mt-1'
+          accessibilityRole={onArtistPress ? "button" : "text"}
+          accessibilityHint={
+            onArtistPress ? t("music.track_options.go_to_artist") : undefined
+          }
+          onPress={onArtistPress}
+          disabled={!onArtistPress}
+          hitSlop={ARTIST_HIT_SLOP}
+        >
+          <Text className='text-foreground text-base font-medium text-center'>
+            {artist}
+          </Text>
+        </TouchableOpacity>
       ) : null}
       <Text className='text-foreground-soft text-sm mt-1'>{details}</Text>
 
       {/* Play in the middle, the lesser actions beside it */}
-      <View className='flex-row mt-4 items-center'>
+      <View
+        testID='cover-buttons'
+        className='flex-row mt-4 items-center'
+        style={BUTTON_ROW}
+      >
+        {onPlay ? (
+          <TouchableOpacity
+            accessibilityRole='button'
+            accessibilityLabel={t("music.shuffle")}
+            accessibilityState={{ busy: isShuffling }}
+            onPress={onShuffle}
+            disabled={isShuffling}
+            style={ROUND_BUTTON}
+            className='items-center justify-center rounded-full'
+          >
+            {isShuffling ? (
+              <ActivityIndicator size={20} color={Colors.foreground} />
+            ) : (
+              <Ionicons name='shuffle' size={22} color={Colors.foreground} />
+            )}
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           accessibilityRole='button'
-          accessibilityLabel={t("music.shuffle")}
-          onPress={onShuffle}
-          style={ROUND_BUTTON}
-          className='items-center justify-center rounded-full'
-        >
-          <Ionicons name='shuffle' size={22} color={Colors.foreground} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole='button'
-          accessibilityLabel={t("music.play")}
-          onPress={onPlay}
+          accessibilityLabel={mainLabel}
+          accessibilityState={{ busy: isMainBusy }}
+          onPress={onPlay ?? onShuffle}
+          disabled={isMainBusy}
           style={{ height: BUTTON_SIZE }}
-          className='flex-row items-center bg-white px-9 rounded-full mx-3.5'
+          className='flex-row items-center bg-white px-9 rounded-full'
         >
-          <Ionicons name='play' size={20} color={Colors.black} />
-          <Text className='text-black font-semibold ml-2'>
-            {t("music.play")}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole='button'
-          accessibilityLabel={t(
-            isDownloaded
-              ? "music.track_options.downloaded"
-              : "music.track_options.download",
-          )}
-          accessibilityState={{ busy: isDownloading }}
-          onPress={onDownload}
-          disabled={isDownloaded || isDownloading}
-          style={ROUND_BUTTON}
-          className='items-center justify-center rounded-full'
-        >
-          {isDownloading ? (
-            <ActivityIndicator size={20} color={Colors.foreground} />
+          {isMainBusy ? (
+            <ActivityIndicator size={20} color={Colors.black} />
           ) : (
             <Ionicons
-              name={isDownloaded ? "checkmark-circle" : "download-outline"}
-              size={22}
-              color={isDownloaded ? Colors.success : Colors.foreground}
+              name={onPlay ? "play" : "shuffle"}
+              size={20}
+              color={Colors.black}
             />
           )}
+          <Text className='text-black font-semibold ml-2'>{mainLabel}</Text>
         </TouchableOpacity>
+        {onDownload ? (
+          <TouchableOpacity
+            accessibilityRole='button'
+            accessibilityLabel={t(
+              isDownloaded
+                ? "music.track_options.downloaded"
+                : "music.track_options.download",
+            )}
+            accessibilityState={{ busy: isDownloading }}
+            onPress={onDownload}
+            disabled={isDownloaded || isDownloading}
+            style={ROUND_BUTTON}
+            className='items-center justify-center rounded-full'
+          >
+            {isDownloading ? (
+              <ActivityIndicator size={20} color={Colors.foreground} />
+            ) : (
+              <Ionicons
+                name={isDownloaded ? "checkmark-circle" : "download-outline"}
+                size={22}
+                color={isDownloaded ? Colors.success : Colors.foreground}
+              />
+            )}
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   );

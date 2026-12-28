@@ -13,8 +13,8 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type AudiobookFilter,
   type AudiobookSort,
@@ -29,7 +29,7 @@ const GRID_GAP = 14;
 export default function AudiobookBooksScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t, i18n } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { width: windowWidth } = usePageDimensions();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
@@ -108,65 +108,80 @@ export default function AudiobookBooksScreen() {
 
   return (
     <View className='flex-1 bg-black'>
-      <View
-        className='flex-row items-center bg-black'
-        style={{
-          paddingHorizontal: GRID_PADDING,
-          paddingVertical: 10,
-          gap: 10,
-        }}
-      >
-        <View className='flex-1 flex-row items-center bg-surface rounded-xl px-3'>
-          <Ionicons name='search' size={16} color={Colors.foregroundDisabled} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder={t("audiobooks.search_placeholder")}
-            placeholderTextColor={Colors.foregroundMuted}
-            autoCorrect={false}
-            clearButtonMode='while-editing'
-            returnKeyType='search'
-            style={{
-              flex: 1,
-              color: Colors.foreground,
-              paddingVertical: 9,
-              marginLeft: 8,
-            }}
-          />
-        </View>
-        <PlatformDropdown
-          title={t("audiobooks.sort.title")}
-          groups={sortGroups}
-          trigger={
-            <View className='bg-surface rounded-xl p-2.5'>
-              <Ionicons
-                name='filter'
-                size={18}
-                color={filter === "all" ? Colors.foreground : Colors.accent}
-              />
-            </View>
-          }
-        />
-      </View>
       <FlashList
+        {...listProps}
         data={shown}
         numColumns={columns}
         keyExtractor={(book) => book.id}
         keyboardDismissMode='on-drag'
+        // The sort button is in the list: its first press would only close the
+        // keyboard.
+        keyboardShouldPersistTaps='handled'
+        // By default the list stays with the books it shows when others come in
+        // above them, and would scroll the search away while it is typed in.
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingHorizontal: GRID_PADDING - GRID_GAP / 2,
-          paddingBottom: insets.bottom + 100,
+          paddingTop,
+          paddingBottom,
         }}
         refreshControl={
           isOffline ? undefined : (
             <RefreshControl
               refreshing={isRefetching}
+              progressViewOffset={paddingTop}
               onRefresh={() => {
                 refetch();
               }}
               tintColor={Colors.primary}
             />
           )
+        }
+        ListHeaderComponent={
+          <View
+            className='flex-row items-center'
+            style={{
+              paddingHorizontal: GRID_GAP / 2,
+              paddingVertical: 10,
+              gap: 10,
+            }}
+          >
+            <View className='flex-1 flex-row items-center bg-surface rounded-xl px-3'>
+              <Ionicons
+                name='search'
+                size={16}
+                color={Colors.foregroundDisabled}
+              />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder={t("audiobooks.search_placeholder")}
+                placeholderTextColor={Colors.foregroundMuted}
+                autoCorrect={false}
+                clearButtonMode='while-editing'
+                returnKeyType='search'
+                style={{
+                  flex: 1,
+                  color: Colors.foreground,
+                  paddingVertical: 9,
+                  marginLeft: 8,
+                }}
+              />
+            </View>
+            <PlatformDropdown
+              title={t("audiobooks.sort.title")}
+              groups={sortGroups}
+              trigger={
+                <View className='bg-surface rounded-xl p-2.5'>
+                  <Ionicons
+                    name='filter'
+                    size={18}
+                    color={filter === "all" ? Colors.foreground : Colors.accent}
+                  />
+                </View>
+              }
+            />
+          </View>
         }
         ListEmptyComponent={
           <Text className='text-foreground-muted text-center mt-10'>

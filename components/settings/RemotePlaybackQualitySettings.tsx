@@ -1,13 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useStore } from "jotai";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import { AUTO_BITRATE_KEY } from "@/constants/Bitrate";
 import { CHROMECAST_STICK_AUTO_MAX_BITRATE } from "@/constants/Cast";
-import { Colors } from "@/constants/Colors";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import { megabitsLabel } from "@/utils/autoBitrateLabels";
 import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
@@ -24,11 +23,7 @@ import { LockNotice } from "./rows/RowFrame";
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
     <Text className='mr-1 text-foreground-muted'>{label}</Text>
-    <Ionicons
-      name='chevron-expand-sharp'
-      size={18}
-      color={Colors.foregroundDisabled}
-    />
+    <RowChevron kind='expand' />
   </View>
 );
 

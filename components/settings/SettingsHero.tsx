@@ -1,8 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Image } from "@/components/common/ServerImage";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
@@ -81,11 +81,7 @@ export const SettingsHero = () => {
             </RowText>
           </View>
         </View>
-        <Ionicons
-          name='chevron-forward'
-          size={18}
-          color={Colors.foregroundDisabled}
-        />
+        <RowChevron />
       </LinearGradient>
     </Pressable>
   );

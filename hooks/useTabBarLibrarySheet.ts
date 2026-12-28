@@ -7,15 +7,16 @@ import { toTabBarLibrary } from "@/utils/library/tabBarLibrary";
 
 /**
  * The sheet a long press on a library opens: gives it the tab bar's place for
- * a library, or takes it back. Spec: hooks/useTabBarLibrarySheet.test.tsx.
+ * a library, or takes it back. Undefined while an administrator holds that
+ * place: neither would do anything. Spec: hooks/useTabBarLibrarySheet.test.tsx.
  */
 export const useTabBarLibrarySheet = (library: BaseItemDto) => {
   const { t } = useTranslation();
   const { showActionSheetWithOptions } = useActionSheet();
-  const { settings, updateSettings } = useSettings();
+  const { settings, updateSettings, pluginSettings } = useSettings();
   const isShown = !!library.Id && settings?.tabBarLibrary?.Id === library.Id;
 
-  return useCallback(() => {
+  const showSheet = useCallback(() => {
     showActionSheetWithOptions(
       {
         title: library.Name ?? undefined,
@@ -35,4 +36,6 @@ export const useTabBarLibrarySheet = (library: BaseItemDto) => {
       },
     );
   }, [showActionSheetWithOptions, updateSettings, isShown, library, t]);
+
+  return pluginSettings?.tabBarLibrary?.locked ? undefined : showSheet;
 };

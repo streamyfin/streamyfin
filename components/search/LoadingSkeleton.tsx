@@ -26,7 +26,9 @@ export const LoadingSkeleton: React.FC<Props> = ({ isLoading }) => {
       if (loading) {
         opacity.value = withTiming(1, { duration: 200 });
       } else {
-        opacity.value = withTiming(0, { duration: 200 });
+        // At once: the results take its place, and a fade would show through
+        // them.
+        opacity.value = 0;
       }
     },
   );

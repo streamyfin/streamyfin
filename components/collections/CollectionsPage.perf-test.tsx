@@ -113,7 +113,9 @@ describe("CollectionsPage Performance", () => {
 
           // A different sort takes the same path.
           await act(async () => {
-            await fireEvent.press(screen.getByText("Sort by"));
+            await fireEvent.press(
+              screen.getByRole("button", { name: /^Sort by/ }),
+            );
           });
           await flushQueries();
         },

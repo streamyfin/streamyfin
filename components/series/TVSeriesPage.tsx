@@ -34,6 +34,7 @@ import { TVButton } from "@/components/tv/TVButton";
 import { TVCastCrewText } from "@/components/tv/TVCastCrewText";
 import { TVFavoriteButton } from "@/components/tv/TVFavoriteButton";
 import { Colors } from "@/constants/Colors";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
@@ -44,6 +45,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
@@ -157,13 +159,15 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   }, []);
 
   // Fetch seasons
+  const seasonsKey = [
+    "seasons",
+    item.Id,
+    isOffline,
+    downloadsKeyPart(isOffline, refreshKey),
+  ];
+  const seasonsPolling = useTVContentPolling(seasonsKey, isOffline);
   const seasonsQuery = useQuery({
-    queryKey: [
-      "seasons",
-      item.Id,
-      isOffline,
-      downloadsKeyPart(isOffline, refreshKey),
-    ],
+    queryKey: seasonsKey,
     queryFn: async () => {
       if (isOffline) {
         return buildOfflineSeasons(getDownloadedItems(), item.Id!);
@@ -177,8 +181,8 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       });
       return response.data.Items || [];
     },
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: seasonsPolling,
     enabled: isOffline || (!!api && !!user?.Id && !!item.Id),
   });
   const { data: seasons = [] } = seasonsQuery;
@@ -231,14 +235,16 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   }, [isOffline, seasons, selectedSeasonIndex]);
 
   // Fetch episodes for selected season
+  const episodesKey = [
+    "episodes",
+    item.Id,
+    isOffline ? selectedSeasonNumber : selectedSeasonId,
+    isOffline,
+    downloadsKeyPart(isOffline, refreshKey),
+  ];
+  const episodesPolling = useTVContentPolling(episodesKey, isOffline);
   const episodesQuery = useQuery({
-    queryKey: [
-      "episodes",
-      item.Id,
-      isOffline ? selectedSeasonNumber : selectedSeasonId,
-      isOffline,
-      downloadsKeyPart(isOffline, refreshKey),
-    ],
+    queryKey: episodesKey,
     queryFn: async () => {
       if (isOffline) {
         return getDownloadedEpisodesForSeason(
@@ -258,8 +264,8 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       });
       return res.data.Items || [];
     },
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: episodesPolling,
     enabled: isOffline
       ? !!item.Id && selectedSeasonNumber !== null
       : !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,

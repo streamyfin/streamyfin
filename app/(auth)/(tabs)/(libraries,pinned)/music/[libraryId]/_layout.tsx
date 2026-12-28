@@ -1,10 +1,10 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import TopTabs from "expo-router/js-top-tabs";
 import { useTranslation } from "react-i18next";
-import { ChipTabBar } from "@/components/common/ChipTabBar";
+import { chipTabsHeaderOptions } from "@/components/common/ChipTabBar";
+import { ChipTabs } from "@/components/common/ChipTabs";
 import { TopTabPage } from "@/components/common/TopTabPage";
 import { MusicLibraryIdContext } from "@/components/music/MusicLibraryContext";
-import { Colors } from "@/constants/Colors";
 
 // Opens on Suggestions. Expo Router 58 dropped initialRouteName; without an
 // anchor the tabs open on the first route by name, Albums.
@@ -19,47 +19,50 @@ const Layout = () => {
       <Stack.Screen
         options={{
           title: t("music.title"),
-          headerStyle: { backgroundColor: Colors.black },
-          headerShadowVisible: false,
+          ...chipTabsHeaderOptions,
         }}
       />
       <MusicLibraryIdContext value={libraryId}>
-        <TopTabs
-          keyboardDismissMode='none'
-          tabBar={(props) => <ChipTabBar {...props} />}
-          screenLayout={(page) => <TopTabPage {...page} />}
-          screenOptions={{
-            animationEnabled: true,
-            // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
-            lazy: false,
-            swipeEnabled: true,
-          }}
-        >
-          <TopTabs.Screen
-            name='suggestions'
-            options={{ title: t("music.tabs.suggestions") }}
-          />
-          <TopTabs.Screen
-            name='albums'
-            options={{ title: t("music.tabs.albums") }}
-          />
-          <TopTabs.Screen
-            name='artists'
-            options={{ title: t("music.tabs.artists") }}
-          />
-          <TopTabs.Screen
-            name='playlists'
-            options={{ title: t("music.tabs.playlists") }}
-          />
-          <TopTabs.Screen
-            name='songs'
-            options={{ title: t("music.tabs.tracks") }}
-          />
-          <TopTabs.Screen
-            name='folders'
-            options={{ title: t("music.tabs.folders") }}
-          />
-        </TopTabs>
+        <ChipTabs>
+          {(tabBar) => (
+            <TopTabs
+              keyboardDismissMode='none'
+              tabBar={tabBar}
+              screenLayout={(page) => <TopTabPage {...page} />}
+              screenOptions={{
+                animationEnabled: true,
+                // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
+                lazy: false,
+                swipeEnabled: true,
+              }}
+            >
+              <TopTabs.Screen
+                name='suggestions'
+                options={{ title: t("music.tabs.suggestions") }}
+              />
+              <TopTabs.Screen
+                name='albums'
+                options={{ title: t("music.tabs.albums") }}
+              />
+              <TopTabs.Screen
+                name='artists'
+                options={{ title: t("music.tabs.artists") }}
+              />
+              <TopTabs.Screen
+                name='playlists'
+                options={{ title: t("music.tabs.playlists") }}
+              />
+              <TopTabs.Screen
+                name='songs'
+                options={{ title: t("music.tabs.tracks") }}
+              />
+              <TopTabs.Screen
+                name='folders'
+                options={{ title: t("music.tabs.folders") }}
+              />
+            </TopTabs>
+          )}
+        </ChipTabs>
       </MusicLibraryIdContext>
     </>
   );

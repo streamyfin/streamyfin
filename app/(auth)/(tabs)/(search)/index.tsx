@@ -569,9 +569,12 @@ export default function SearchPage() {
     playlists,
   ]);
 
-  const loading = useMemo(() => {
-    return l1 || l2 || l3 || l7 || l8 || l9 || l10 || l11 || l12 || l13;
-  }, [l1, l2, l3, l7, l8, l9, l10, l11, l12, l13]);
+  const fetching = l1 || l2 || l3 || l7 || l8 || l9 || l10 || l11 || l12 || l13;
+  // The phone shows either the skeleton or the results, never both: the results
+  // once the movies and series on top are in and there is something to show, the
+  // slower rows joining as they answer.
+  // Covered by components/search/SearchPage.test.tsx.
+  const loading = l1 || l2 || (fetching && noResults);
 
   // TV item press handler
   const handleItemPress = useCallback(
@@ -791,7 +794,7 @@ export default function SearchPage() {
         albums={albums}
         songs={songs}
         playlists={playlists}
-        loading={loading}
+        loading={fetching}
         noResults={noResults}
         onItemPress={handleItemPress}
         onItemLongPress={showItemActions}
@@ -861,7 +864,7 @@ export default function SearchPage() {
         </View>
 
         {searchType === "Library" ? (
-          <View className={l1 || l2 ? "opacity-0" : "opacity-100"}>
+          <View className={loading ? "opacity-0" : "opacity-100"}>
             <CardRow
               enableActionSheet
               title={t("search.movies")}

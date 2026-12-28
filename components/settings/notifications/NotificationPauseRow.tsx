@@ -1,12 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
-import { Colors } from "@/constants/Colors";
 import { PAUSE_HOURS } from "@/constants/Notifications";
 import type { NotificationPause } from "@/utils/notificationPreferences";
 import { pauseState, pauseUntilText } from "./pause";
@@ -81,11 +80,7 @@ export const NotificationPauseRow: React.FC<Props> = ({
               >
                 {current}
               </Text>
-              <Ionicons
-                name='chevron-expand-sharp'
-                size={18}
-                color={Colors.foregroundDisabled}
-              />
+              <RowChevron kind='expand' />
             </View>
           }
         />

@@ -1,13 +1,12 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
-import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
+import { FilterChip } from "./FilterChip";
 import { FilterSheetContent } from "./FilterSheetContent";
 
-interface FilterButtonProps<T> extends ViewProps {
+interface FilterButtonProps<T> {
   id: string;
   values: T[];
   title: string;
@@ -38,7 +37,6 @@ export const FilterButton = <T,>({
   renderItemLabel,
   multiple = false,
   icon = "filter",
-  ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
   const chipId = useId();
@@ -88,26 +86,10 @@ export const FilterButton = <T,>({
   const active = values.length > 0;
 
   return (
-    <TouchableOpacity onPress={openSheet}>
-      <View
-        className={`
-          px-3 py-1.5 rounded-full flex flex-row items-center space-x-1
-          ${
-            values.length > 0
-              ? "bg-primary  border border-primary"
-              : "bg-surface border border-surface"
-          }
-          ${filters?.length === 0 ? "opacity-50" : ""}
-        `}
-        {...props}
-      >
-        <Text
-          className={`
-            ${active ? "text-white" : "text-foreground"} text-xs font-semibold`}
-        >
-          {title}
-        </Text>
-        {icon === "filter" ? (
+    <FilterChip
+      title={title}
+      icon={
+        icon === "filter" ? (
           <Ionicons
             name='filter'
             size={14}
@@ -121,8 +103,11 @@ export const FilterButton = <T,>({
             color={active ? Colors.white : Colors.foreground}
             style={{ opacity: 0.5 }}
           />
-        )}
-      </View>
-    </TouchableOpacity>
+        )
+      }
+      active={values.length > 0}
+      dimmed={filters?.length === 0}
+      onPress={openSheet}
+    />
   );
 };

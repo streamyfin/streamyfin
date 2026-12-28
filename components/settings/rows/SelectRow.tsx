@@ -1,5 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
 import { StyleSheet, View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import {
   type OptionGroup,
   PlatformDropdown,
@@ -13,11 +13,7 @@ import { RowFrame, RowText } from "./RowFrame";
 export const MenuTrigger = ({ label }: { readonly label: string }) => (
   <View style={styles.trigger}>
     <RowText style={styles.value}>{label}</RowText>
-    <Ionicons
-      name='chevron-expand-sharp'
-      size={18}
-      color={Colors.foregroundDisabled}
-    />
+    <RowChevron kind='expand' />
   </View>
 );
 
