@@ -49,7 +49,7 @@
     "@jellyfin/sdk": "1.0.2",
     "@react-native-community/netinfo": "12.0.1",
     "@react-navigation/native": "7.5.5",
-    "@sentry/react-native": "8.35.0",
+    "@sentry/react-native": "8.41.0",
     "@shopify/flash-list": "2.3.3",
     "@tanstack/query-sync-storage-persister": "5.108.9",
     "@tanstack/react-query": "5.108.9",
