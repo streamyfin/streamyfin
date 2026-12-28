@@ -6,11 +6,7 @@
  * viewer has been idle for that long or `episodes` have auto-played.
  */
 export type StillWatchingPreset =
-  | "disabled"
-  | "short"
-  | "default"
-  | "long"
-  | "veryLong";
+  "disabled" | "short" | "default" | "long" | "veryLong";
 
 export type StillWatchingThresholds = {
   episodes: number;
