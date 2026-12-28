@@ -326,6 +326,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         // Rule 3: nothing from before a seek, nor from the file a load replaced.
         if (!started || fileGone || seeking || pendingSeek != null || advancing) return
         positionSeconds = seconds
+        // Played past its last cut, the file does not end there: another end at that place is a new cut.
+        if (cutAt?.let { seconds > it + SAME_CUT_SECONDS } == true) cutAt = null
         val from = crossedFrom
         crossedFrom = seconds
         val at = stopAt ?: return

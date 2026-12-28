@@ -333,6 +333,8 @@ final class AudioCore {
 		// Rule 3: nothing from before a seek, nor from the file a load replaced.
 		guard started, !fileGone, !seeking, pendingSeek == nil, !advancing else { return }
 		positionSeconds = seconds
+		// Played past its last cut, the file does not end there: another end at that place is a new cut.
+		if let cut = cutAt, seconds > cut + Self.sameCutSeconds { cutAt = nil }
 		let from = crossedFrom
 		crossedFrom = seconds
 		guard let at = stopAt, let from, from < at, seconds >= at else { return }
