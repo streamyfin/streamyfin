@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-29
 **Category**: navigation
-**Key files**: `utils/tabRoutes.test.ts`, `app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/`, `node_modules/expo-router/build/fork/getStateFromPath-forks.js`
+**Key files**: `utils/tabRoutes.test.ts`, `app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/`, `node_modules/expo-router/build/fork/getStateFromPath-forks.js`
 
 ## Detail
 

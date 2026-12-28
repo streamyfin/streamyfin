@@ -33,7 +33,7 @@ export const MusicFolderRow: React.FC<Props> = ({ folder }) => {
       className='flex-row items-center py-3 px-4'
     >
       <View className='w-11 h-11 rounded-md bg-neutral-800 items-center justify-center'>
-        <Ionicons name='folder' size={22} color='#9334E9' />
+        <Ionicons name='folder' size={22} color='white' />
       </View>
       <Text className='flex-1 ml-3 text-white' numberOfLines={1}>
         {name}

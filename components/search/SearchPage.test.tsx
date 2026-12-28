@@ -78,7 +78,7 @@ jest.mock("@/components/search/LoadingSkeleton", () => {
   const { Text } = jest.requireActual("react-native");
   return {
     LoadingSkeleton: ({ isLoading }: { isLoading: boolean }) =>
-      isLoading ? <Text>library skeleton</Text> : null,
+      isLoading ? <Text>skeleton</Text> : null,
   };
 });
 jest.mock("@/components/search/SearchTabButtons", () => {
@@ -124,6 +124,43 @@ describe("SearchPage", () => {
     expect(mockSearchBar.placeholder).toBe("Rechercher...");
   });
 
+  // The skeleton lies under the results. It stayed until the slowest of the
+  // searches had answered, while the results showed once the movies and series
+  // had, so both were on screen.
+  test("takes the skeleton away when the first results show", async () => {
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    let answerArtists = () => {};
+    const artistsAnswer = new Promise<[number, object]>((resolve) => {
+      answerArtists = () =>
+        resolve([
+          200,
+          { Items: [{ Id: "a1", Name: "Sabrina", Type: "MusicArtist" }] },
+        ]);
+    });
+    api.mock.reset();
+    api.mock.onAny().reply((config) => {
+      const asked = `${config.url} ${JSON.stringify(config.params ?? {})}`;
+      if (/Movie|Series/.test(asked)) return [200, { Items: [] }];
+      if (/MusicArtist/.test(asked)) return artistsAnswer;
+      // The rest is still under way.
+      return new Promise(() => {});
+    });
+    await render(<SearchPage />, { wrapper: createPerfWrapper().Wrapper });
+
+    await act(async () =>
+      mockSearchBar.onChangeText?.({ nativeEvent: { text: "sabrina" } }),
+    );
+    // No movies or series, and nothing else yet: still loading, not empty.
+    await waitFor(() => screen.getByText("skeleton"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(screen.getByText("skeleton")).toBeTruthy();
+
+    await act(async () => answerArtists());
+
+    await waitFor(() => screen.getByText("Sabrina"));
+    expect(screen.queryByText("skeleton")).toBeNull();
+  });
+
   // The library requests still under way when the tab changes keep running:
   // their skeleton stayed on top of Seerr's results (#2250).
   test("shows the library's skeleton on the Library tab only", async () => {
@@ -136,12 +173,12 @@ describe("SearchPage", () => {
     await act(async () =>
       mockSearchBar.onChangeText?.({ nativeEvent: { text: "star" } }),
     );
-    await waitFor(() => screen.getByText("library skeleton"));
+    await waitFor(() => screen.getByText("skeleton"));
 
     await fireEvent.press(screen.getByText("Discover tab"));
-    expect(screen.queryByText("library skeleton")).toBeNull();
+    expect(screen.queryByText("skeleton")).toBeNull();
 
     await fireEvent.press(screen.getByText("Library tab"));
-    expect(screen.getByText("library skeleton")).toBeTruthy();
+    expect(screen.getByText("skeleton")).toBeTruthy();
   });
 });

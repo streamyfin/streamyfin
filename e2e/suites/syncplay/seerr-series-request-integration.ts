@@ -338,6 +338,7 @@ async function run() {
       "(libraries)",
       "(search)",
       "(more)",
+      "(pinned)",
       "(tv-favorites)",
       "(tv-watchlists)",
     ].every((group) => seerrTabGroup(["(auth)", "(tabs)", group]) === group) &&

@@ -37,7 +37,7 @@ export const CustomLinksGroup: React.FC = () => {
     return (
       <ListGroup title={t("tabs.custom_links")}>
         <ListItem
-          icon='refresh'
+          icon='refresh-outline'
           title={t("custom_links.load_failed")}
           value={t("home.retry")}
           disabled={isFetching}
@@ -56,7 +56,7 @@ export const CustomLinksGroup: React.FC = () => {
           // Names come from a file the admin edits by hand: nothing makes
           // them unique.
           key={`${index}-${link.name}`}
-          icon='link'
+          icon='link-outline'
           title={link.name}
           showArrow
           onPress={() => openLink(link.url)}
