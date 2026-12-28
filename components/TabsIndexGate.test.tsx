@@ -14,6 +14,7 @@ import {
   enableTVMenuKeyInterception,
 } from "@/hooks/useTVBackPress";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
 import type { TabBarLibrary } from "@/utils/library/tabBarLibrary";
 import { TabsIndexGate } from "./TabsIndexGate";
@@ -156,6 +157,7 @@ const Child = () => {
 beforeEach(() => {
   childRenders = 0;
   mockPinned = null;
+  getDefaultStore().set(userAtom, { Id: "user-1" });
   for (const name of Object.keys(mockTriggerRenders)) {
     delete mockTriggerRenders[name];
   }
@@ -227,6 +229,17 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  // A signed out launch opens on the tabs before the redirect to sign in. Native
+  // tabs that mount there queue a preload of each tab, which the redirect leaves
+  // with no navigator to handle it.
+  test("signed out, no tab mounts while the redirect to sign in is on its way", async () => {
+    getDefaultStore().set(userAtom, null);
+    await renderLayout(["(auth)", "(tabs)"]);
+
+    expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+    expect(screen.queryByText("redirect:/(auth)/(tabs)/(home)")).toBeNull();
   });
 
   test("a pinned library gets a tab under its own name", async () => {

@@ -1,8 +1,13 @@
 import { Redirect, useSegments } from "expo-router";
+import { useAtomValue } from "jotai";
 import type { ReactNode } from "react";
+import { userAtom } from "@/utils/atoms/api";
 
 /**
- * Sends "/" to Home and renders `children` everywhere else.
+ * Sends "/" to Home and renders `children` everywhere else, for a signed in
+ * user only. A signed out launch opens here before the redirect to sign in:
+ * native tabs that mounted queued a preload of each tab, which the redirect left
+ * with no navigator to handle it, a red box for each in development.
  *
  * "/" lands on the tabs group's index route, and native tabs render only their
  * tabs: the app launched on a black screen. The tabs layout cannot read the
@@ -13,6 +18,8 @@ import type { ReactNode } from "react";
  */
 export const TabsIndexGate = ({ children }: { children: ReactNode }) => {
   const segments = useSegments();
+  const user = useAtomValue(userAtom);
+  if (!user) return null;
   if (segments.at(-1) === "(tabs)") {
     return <Redirect href='/(auth)/(tabs)/(home)' />;
   }
