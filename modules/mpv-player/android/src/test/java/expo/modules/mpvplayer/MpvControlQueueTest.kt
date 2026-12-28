@@ -110,11 +110,13 @@ class MpvControlQueueTest {
     @Test(timeout = 10_000) fun aPatientReadStillWaitsAfterAnotherOneGaveUp() {
         hangTheCore()
         assertEquals("none", queue.ask(50, "none") { "answer" })
-        thread {
-            Thread.sleep(300)
-            coreAnswers.countDown()
-        }
-        assertEquals("answer", queue.ask(5_000, "none", patient = true) { "answer" })
+        var answer = ""
+        val reader = thread { answer = queue.ask(60_000, "none", patient = true) { "answer" } }
+        while (reader.isAlive && reader.state != Thread.State.TIMED_WAITING) Thread.sleep(5)
+        assertTrue("Gave up without waiting", reader.isAlive)
+        coreAnswers.countDown()
+        reader.join(5_000)
+        assertEquals("answer", answer)
     }
 
     // The thread that reads track lists serves the next player too.
@@ -147,23 +149,42 @@ class MpvControlQueueTest {
     }
 
     @Test(timeout = 10_000) fun closingDropsWhatWaitsAndReturnsWhileMpvHangs() {
-        val entered = CountDownLatch(1)
-        val finished = CountDownLatch(1)
-        queue.post {
-            entered.countDown()
-            // Native code does not see the interrupt of a shutdown.
-            while (coreAnswers.count > 0) runCatching { coreAnswers.await() }
-            finished.countDown()
-        }
-        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        val worker = hangTheCoreForGood()
         queue.post { sent += "pause" }
         queue.close { sent += "teardown" }
         queue.post { sent += "play" }
         assertEquals(emptyList<String>(), sent)
         coreAnswers.countDown()
-        assertTrue(finished.await(5, TimeUnit.SECONDS))
-        // Time for a task that was wrongly kept.
-        Thread.sleep(200)
-        assertEquals(listOf("teardown"), sent)
+        assertEndsWithOnly("teardown", worker)
+    }
+
+    // The embedded player is stopped by destroy() and again as its view goes away.
+    @Test(timeout = 10_000) fun closingAgainKeepsTheTeardown() {
+        val worker = hangTheCoreForGood()
+        queue.close { sent += "teardown" }
+        queue.close()
+        queue.close { sent += "another" }
+        coreAnswers.countDown()
+        assertEndsWithOnly("teardown", worker)
+    }
+
+    /** As [hangTheCore], in native code, which does not see the interrupt of a shutdown. */
+    private fun hangTheCoreForGood(): Thread {
+        val entered = CountDownLatch(1)
+        lateinit var worker: Thread
+        queue.post {
+            worker = Thread.currentThread()
+            entered.countDown()
+            while (coreAnswers.count > 0) runCatching { coreAnswers.await() }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        return worker
+    }
+
+    /** A closed queue's thread ends once nothing is left to run. */
+    private fun assertEndsWithOnly(call: String, worker: Thread) {
+        worker.join(5_000)
+        assertFalse(worker.isAlive)
+        assertEquals(listOf(call), sent)
     }
 }

@@ -327,6 +327,14 @@ class MpvHungCoreControlsTest {
         assertEquals("destroy", calls.last())
     }
 
+    @Test fun stoppingAgainStillEndsTheHungMpv() {
+        renderer.pause()
+        renderer.stop()
+        renderer.stop()
+        mpv.coreAnswers.countDown()
+        waitFor("destroy")
+    }
+
     @Test fun anOrdinaryTeardownHandsTheOwnershipOnAtOnceAndLeavesNoTimer() {
         mpv.coreAnswers.countDown()
         idle()
@@ -520,6 +528,8 @@ class MpvHungCoreControlsTest {
         val busy = busyWith("sub-pos=1")
         var tracks: List<Map<String, Any>>? = null
         val reader = thread { tracks = renderer.getSubtitleTracks() }
+        while (reader.isAlive && reader.state != Thread.State.TIMED_WAITING) Thread.sleep(5)
+        // Longer than the UI would wait.
         Thread.sleep(2_500)
         assertTrue(reader.isAlive)
         busy.countDown()
@@ -752,6 +762,35 @@ class MpvHungCoreControlsTest {
         mpv.received.clear()
         opensAndPlays()
         assertEquals(listOf("sub-add https://server/two.srt"), mpv.received.filter { it.startsWith("sub-add") })
+    }
+
+    // Stopped and started again while the old film's first subtitle still loads.
+    @Test fun aLateSubtitleOfAStoppedFilmLeavesTheNextOneAlone() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one", subtitles = listOf("https://server/one.srt", "https://server/one.en.srt")))
+        mpvGotEverything()
+        val adding = CountDownLatch(1)
+        val added = CountDownLatch(1)
+        mpv.whileWorkingOn = {
+            if (it == "sub-add https://server/one.srt") {
+                adding.countDown()
+                added.await()
+            }
+        }
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        val events = thread { renderer.event(MPVLib.MPV_EVENT_FILE_LOADED) }
+        assertTrue(adding.await(5, TimeUnit.SECONDS))
+        renderer.stop()
+        startMpv()
+        mpv.coreAnswers.countDown()
+        renderer.load(film("two", subtitles = listOf("https://server/two.srt")))
+        mpvGotEverything()
+        opensAndPlays()
+        mpv.received.clear()
+        added.countDown()
+        events.join(5_000)
+        assertFalse(events.isAlive)
+        assertEquals(emptyList<String>(), mpv.received.filter { it.startsWith("sub-add") || it.startsWith("sid=") })
     }
 
     @Test fun everySettingReachesItsOwnProperty() {

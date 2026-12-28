@@ -115,9 +115,11 @@ internal class MpvControlQueue {
 
     /**
      * Drops what is waiting and takes nothing more. [last], if any, runs after the call in progress,
-     * which is not waited for here. Whoever waits is let go.
+     * which is not waited for here. Whoever waits is let go. Only the first call counts: a second
+     * one would drop the first one's [last]. Called on one thread, the main one.
      */
     fun close(last: (() -> Unit)? = null) {
+        if (worker.isShutdown) return
         worker.queue.clear()
         last?.let(::post)
         worker.shutdown()

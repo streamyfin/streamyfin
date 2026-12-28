@@ -1566,19 +1566,23 @@ class MPVLayerRenderer(
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 didNotifyPlaybackEnd = false
                 // What follows is the next file's, if this one is being replaced.
-                if (loadGenerations.current == null) return
+                val opened = loadGenerations.current ?: return
+                val player = mpv ?: return
+                val isReplaced = { mpv !== player || loadGenerations.current != opened }
                 // Add external subtitles now that file is loaded
                 // Taken first: a load can put the next file's here while these are added.
                 val externalSubtitles = pendingExternalSubtitles
                 pendingExternalSubtitles = emptyList()
                 if (externalSubtitles.isNotEmpty()) {
                     externalSubtitles.forEachIndexed { index, subUrl ->
-                        if (loadGenerations.current == null) return
+                        if (isReplaced()) return
                         android.util.Log.d("MPVRenderer", "Adding external subtitle [$index]: ${redactCredentials(subUrl)}")
                         // "auto" flag = add without auto-selecting (order preserved, MPVLib.command is sync)
-                        mpv?.command(arrayOf("sub-add", subUrl, "auto"))
+                        player.command(arrayOf("sub-add", subUrl, "auto"))
                     }
                 }
+                // The next file selects its own tracks once it is open.
+                if (isReplaced()) return
 
                 // Apply the initial audio/subtitle selection now that the file's
                 // tracks are enumerated. Setting sid/aid before `loadfile` does not
@@ -1586,11 +1590,9 @@ class MPVLayerRenderer(
                 // dropped), so we (re)apply here for embedded and external alike.
                 // This is what makes a carried-over subtitle show up on the next
                 // episode without a manual re-selection.
-                mpv?.let { player ->
-                    initialAudioId?.let { if (it > 0) selectAudioTrack(player, it) }
-                    initialSubtitleId?.let { selectSubtitleTrack(player, it) } ?: deselectSubtitles(player)
-                }
-                if (loadGenerations.current != null) tracksSelected = true
+                initialAudioId?.let { if (it > 0) selectAudioTrack(player, it) }
+                initialSubtitleId?.let { selectSubtitleTrack(player, it) } ?: deselectSubtitles(player)
+                if (!isReplaced()) tracksSelected = true
 
                 // The disable above can race a JS-side identity selection that
                 // landed before FILE_LOADED (JS no longer passes an initial sid).
