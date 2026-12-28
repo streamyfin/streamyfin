@@ -13,6 +13,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { HeaderHeightContext } from "expo-router/react-navigation";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import AlbumsScreen from "@/app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/albums";
@@ -27,6 +28,9 @@ import { storage } from "@/utils/mmkv";
 import type { PlaylistSort } from "@/utils/music/playlistSort";
 import { queryDehydrateOptions } from "@/utils/queryPersistence";
 import { MusicFolderContents } from "./MusicFolderContents";
+
+/** iOS draws the lists under the header, which is where their top is then. */
+const HEADER_HEIGHT = 100;
 
 const mockPlayTrack = jest.fn<void, [BaseItemDto, BaseItemDto[]]>();
 const mockScrollToOffset = jest.fn();
@@ -59,6 +63,7 @@ jest.mock("sonner-native", () => ({
 jest.mock("@/utils/log", () => ({ writeInfoLog: () => undefined }));
 jest.mock("@/hooks/useSafeAreaInsets", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  useAdjustedListBottomInset: () => 0,
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
 jest.mock("@/components/common/HeaderButton", () => ({
@@ -175,7 +180,9 @@ const show = async (list: ReactNode, firstName = "A00") => {
   });
   await render(
     <QueryClientProvider client={client}>
-      <JotaiProvider store={store}>{list}</JotaiProvider>
+      <JotaiProvider store={store}>
+        <HeaderHeightContext value={HEADER_HEIGHT}>{list}</HeaderHeightContext>
+      </JotaiProvider>
     </QueryClientProvider>,
   );
   await screen.findByText(firstName);
@@ -226,7 +233,7 @@ describe.each([
     expect(screen.queryByText("R09")).toBeNull();
     expect(mockScrollToOffset).toHaveBeenCalledTimes(1);
     expect(mockScrollToOffset).toHaveBeenCalledWith({
-      offset: 0,
+      offset: -HEADER_HEIGHT,
       animated: false,
     });
   });
@@ -326,12 +333,12 @@ test("playlists in another order have no letters", async () => {
 });
 
 test("a folder scrolls to the letter below its floating header", async () => {
-  await show(<MusicFolderContents folderId='folder-1' topInset={90} />);
+  await show(<MusicFolderContents folderId='folder-1' topInset={50} />);
   await press("C");
   expect(mockScrollToIndex).toHaveBeenCalledWith({
     index: names.indexOf("C00"),
     animated: false,
-    viewOffset: -90,
+    viewOffset: -(HEADER_HEIGHT + 50),
   });
   await act(async () => {});
   expect(mockScrollToOffset).not.toHaveBeenCalled();
@@ -384,7 +391,7 @@ test("playlists open at the top on the way back to the order by name", async () 
   await act(async () => mockPickSort({ by: "SortName", order: "Ascending" }));
   expect(await screen.findByText("A00")).toBeOnTheScreen();
   expect(mockScrollToOffset).toHaveBeenCalledWith({
-    offset: 0,
+    offset: -HEADER_HEIGHT,
     animated: false,
   });
   expect(screen.getByLabelText(RAIL_LABEL).props.accessibilityValue).toEqual({
