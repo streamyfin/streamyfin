@@ -103,4 +103,34 @@ describe("extractImageColor", () => {
       ).resolves.toBe(expected);
     });
   });
+
+  // A swatch the image does not have comes back as the fallback, "#fff".
+  describe("vivid, on Android", () => {
+    test.each([
+      [
+        "keeps the most common color when it has one",
+        "#283818",
+        "#F08020",
+        "#283818",
+      ],
+      ["takes a vivid one over a grey", "#606060", "#F08020", "#F08020"],
+      ["leaves a cover in black and white grey", "#606060", "#fff", "#606060"],
+    ])("%s", async (_, dominant, vibrant, expected) => {
+      getColors.mockResolvedValue({
+        platform: "android",
+        dominant,
+        average: "#606060",
+        vibrant,
+        darkVibrant: "#fff",
+        lightVibrant: "#fff",
+        darkMuted: "#fff",
+        lightMuted: "#fff",
+        muted: "#fff",
+      });
+
+      await expect(
+        extractImageColor(POSTER, {}, { vivid: true }),
+      ).resolves.toBe(expected);
+    });
+  });
 });

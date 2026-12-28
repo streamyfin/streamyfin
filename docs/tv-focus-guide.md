@@ -283,7 +283,7 @@ target of these presses: while it does not hold the focus, Android exposes the
 guide as one rectangle, and a rectangle wider than the card on both sides is no
 left or right candidate (`FocusFinder.isCandidate`). The mechanism is in
 `.claude/learned-facts/tv-nav-tab-catches-short-grid-edge-press.md`. Reference
-implementation: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`.
+implementation: `app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx`.
 
 ## Tips and Gotchas
 

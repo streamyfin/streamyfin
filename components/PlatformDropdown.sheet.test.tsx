@@ -3,6 +3,7 @@ import { getDefaultStore } from "jotai";
 import type React from "react";
 import { Keyboard, StyleSheet, type ViewProps } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { Colors } from "@/constants/Colors";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -54,7 +55,7 @@ const { default: LibrariesLayout } =
 
 const store = getDefaultStore();
 // bg-purple-600, the track of a switch that is on.
-const ON = "#9333ea";
+const ON = Colors.primary;
 const ENV = {
   syncPlay: false,
   serverVersion: null,

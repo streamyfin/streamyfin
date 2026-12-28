@@ -2,6 +2,7 @@ import { BottomSheetTextInput } from "@gorhom/bottom-sheet";
 import React, { useCallback, useId, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Platform,
   Pressable,
   type StyleProp,
   StyleSheet,
@@ -33,6 +34,12 @@ export interface PinInputRef {
   focus: () => void;
 }
 
+const NO_AUTOFILL = {
+  autoComplete: "off",
+  importantForAutofill: "no",
+  textContentType: "none",
+} as const;
+
 /**
  * Six cells over a hidden number field, for a PIN or a Quick Connect code.
  *
@@ -63,6 +70,32 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
     const instanceId = useId();
     const toolbarId = `${NO_KEYBOARD_TOOLBAR}-${instanceId}`;
 
+    // iOS empties a password field on the first key after it gets the focus
+    // back, and reports that before the key itself. The digits already in are
+    // kept, and the key acts on them.
+    const isEmptiedByNextKey = useRef(false);
+    const emptied = useRef<string | null>(null);
+    const handleFocus: TextInputProps["onFocus"] = (event) => {
+      isEmptiedByNextKey.current =
+        Platform.OS === "ios" && secret && value.length > 0;
+      rest.onFocus?.(event);
+    };
+    const handleChangeText = (text: string) => {
+      const wasEmptied = isEmptiedByNextKey.current && text === "";
+      isEmptiedByNextKey.current = false;
+      const kept = emptied.current;
+      emptied.current = wasEmptied ? value : null;
+      if (wasEmptied) {
+        // All there is when that key was backspace.
+        onChangeText(value.slice(0, -1));
+      } else if (kept !== null && kept === value) {
+        // A digit follows before the field is drawn again.
+        onChangeText((kept + text).slice(0, length));
+      } else {
+        onChangeText(text);
+      }
+    };
+
     const handlePress = useCallback(() => {
       inputRef.current?.focus();
     }, []);
@@ -80,7 +113,7 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
         <Input
           ref={inputRef}
           value={value}
-          onChangeText={onChangeText}
+          onChangeText={handleChangeText}
           keyboardType='number-pad'
           // react-native-tvos adds a toolbar with a "Default" button above
           // every iOS number pad, which upstream React Native and native apps
@@ -89,9 +122,13 @@ const PinInputComponent = React.forwardRef<PinInputRef, PinInputProps>(
           inputAccessoryViewID={toolbarId}
           maxLength={length}
           secureTextEntry={secret}
+          // The PIN is the app's own. A password manager would offer the
+          // Jellyfin password in it, or to save the PIN as one.
+          {...(secret && NO_AUTOFILL)}
           style={styles.hiddenInput}
           autoFocus={autoFocus}
           {...rest}
+          onFocus={handleFocus}
         />
         {/* A press of its own, so a tap that opens the keyboard does not
             also reach an area that closes it. */}

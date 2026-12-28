@@ -1,7 +1,7 @@
 // Expo Router treats files under app/ as routes, so the item page spec lives here.
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
-import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/items/page";
+import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/items/page";
 import { useItemQuery } from "@/hooks/useItemQuery";
 
 jest.mock("@/hooks/useItemQuery", () => ({ useItemQuery: jest.fn() }));

@@ -1,7 +1,8 @@
 import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { Platform } from "react-native";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -31,6 +32,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const seriesPolling = useTVContentPolling(seriesKey, isOffline);
   const { data: item } = useQuery({
     queryKey: seriesKey,
     queryFn: async () => {
@@ -48,8 +50,8 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     // item: read as none, and fetched again on mount even while fresh.
     select: (data) => (isJellyfinItem(data) ? data : null),
     refetchOnMount: refetchUnlessItem,
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: seriesPolling,
     enabled: isOffline || (!!api && !!user?.Id),
   });
 
@@ -59,6 +61,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
+  const episodesPolling = useTVContentPolling(episodesKey, isOffline);
   const { data: allEpisodes, isLoading } = useQuery({
     queryKey: episodesKey,
     queryFn: async () => {
@@ -82,8 +85,8 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
           (a.ParentIndexNumber ?? 0) - (b.ParentIndexNumber ?? 0) ||
           (a.IndexNumber ?? 0) - (b.IndexNumber ?? 0),
       ),
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
+    refetchInterval: episodesPolling,
     enabled: isOffline || (!!api && !!user?.Id),
   });
 
