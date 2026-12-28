@@ -15,6 +15,7 @@ import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -60,24 +61,25 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       const response = await getSystemApi(api).getPublicSystemInfo();
       return response.data;
     },
-    enabled: visible && enabled && Boolean(api) && streamyStatsEnabled,
+    enabled: enabled && Boolean(api) && streamyStatsEnabled,
     staleTime: 60 * 60 * 1000,
   });
 
   const jellyfinServerId = serverInfo?.Id;
 
+  const recommendationsKey = [
+    "streamystats",
+    "recommendations",
+    type,
+    jellyfinServerId,
+    settings?.streamyStatsServerUrl,
+  ];
   const {
     data: recommendationIds,
     isLoading: isLoadingRecommendations,
     isError: isRecommendationsError,
   } = useQuery({
-    queryKey: [
-      "streamystats",
-      "recommendations",
-      type,
-      jellyfinServerId,
-      settings?.streamyStatsServerUrl,
-    ],
+    queryKey: recommendationsKey,
     queryFn: async (): Promise<string[]> => {
       if (
         !settings?.streamyStatsServerUrl ||
@@ -101,29 +103,30 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       return type === "Movie" ? response.data.movies : response.data.series;
     },
     enabled:
-      visible &&
       enabled &&
       streamyStatsEnabled &&
       Boolean(api?.accessToken) &&
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
+  useRefetchStaleOnReturn(visible, recommendationsKey);
 
+  const itemsKey = [
+    "streamystats",
+    "recommendations",
+    "items",
+    type,
+    recommendationIds,
+  ];
   const {
     data: items,
     isLoading: isLoadingItems,
     isError: isItemsError,
   } = useQuery({
-    queryKey: [
-      "streamystats",
-      "recommendations",
-      "items",
-      type,
-      recommendationIds,
-    ],
+    queryKey: itemsKey,
     queryFn: async (): Promise<BaseItemDto[]> => {
       if (!api || !user?.Id || !recommendationIds?.length) {
         return [];
@@ -139,14 +142,12 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       return response.data.Items || [];
     },
     enabled:
-      visible &&
-      Boolean(recommendationIds?.length) &&
-      Boolean(api) &&
-      Boolean(user?.Id),
+      Boolean(recommendationIds?.length) && Boolean(api) && Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
+  useRefetchStaleOnReturn(visible, itemsKey);
 
   const isLoading = isLoadingRecommendations || isLoadingItems;
   const isError = isRecommendationsError || isItemsError;

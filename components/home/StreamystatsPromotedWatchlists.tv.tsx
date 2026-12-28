@@ -16,6 +16,7 @@ import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -51,14 +52,15 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
   const segments = useSegments();
   const from = (segments as string[])[2] || "(home)";
 
+  const itemsKey = [
+    "streamystats",
+    "watchlist",
+    watchlist.id,
+    jellyfinServerId,
+    settings?.streamyStatsServerUrl,
+  ];
   const { data: items, isLoading } = useQuery({
-    queryKey: [
-      "streamystats",
-      "watchlist",
-      watchlist.id,
-      jellyfinServerId,
-      settings?.streamyStatsServerUrl,
-    ],
+    queryKey: itemsKey,
     queryFn: async (): Promise<BaseItemDto[]> => {
       if (!settings?.streamyStatsServerUrl || !api?.accessToken || !user?.Id) {
         return [];
@@ -89,14 +91,14 @@ const WatchlistSection: React.FC<WatchlistSectionProps> = ({
       return response.data.Items || [];
     },
     enabled:
-      visible &&
       Boolean(settings?.streamyStatsServerUrl) &&
       Boolean(api?.accessToken) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
+  useRefetchStaleOnReturn(visible, itemsKey);
 
   const handleItemPress = useCallback(
     (item: BaseItemDto) => {
@@ -256,23 +258,24 @@ export const StreamystatsPromotedWatchlists: React.FC<
       const response = await getSystemApi(api).getPublicSystemInfo();
       return response.data;
     },
-    enabled: visible && enabled && Boolean(api) && streamyStatsEnabled,
+    enabled: enabled && Boolean(api) && streamyStatsEnabled,
     staleTime: 60 * 60 * 1000,
   });
 
   const jellyfinServerId = serverInfo?.Id;
 
+  const watchlistsKey = [
+    "streamystats",
+    "promotedWatchlists",
+    jellyfinServerId,
+    settings?.streamyStatsServerUrl,
+  ];
   const {
     data: watchlists,
     isLoading,
     isError,
   } = useQuery({
-    queryKey: [
-      "streamystats",
-      "promotedWatchlists",
-      jellyfinServerId,
-      settings?.streamyStatsServerUrl,
-    ],
+    queryKey: watchlistsKey,
     queryFn: async (): Promise<StreamystatsWatchlist[]> => {
       if (
         !settings?.streamyStatsServerUrl ||
@@ -295,16 +298,16 @@ export const StreamystatsPromotedWatchlists: React.FC<
       return response.data || [];
     },
     enabled:
-      visible &&
       enabled &&
       streamyStatsEnabled &&
       Boolean(api?.accessToken) &&
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
     refetchOnWindowFocus: false,
   });
+  useRefetchStaleOnReturn(visible, watchlistsKey);
 
   if (!streamyStatsEnabled) return null;
   if (isError) return null;

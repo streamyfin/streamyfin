@@ -27,7 +27,7 @@ import {
 } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout, HomeSection } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -465,12 +465,6 @@ describe("Home.tv behaviours", () => {
     const close = enterVideoSession();
     try {
       await render(<Home />, { wrapper: Wrapper });
-      expect(api.mock.history.get).toHaveLength(0);
-      expect(hasPreferredFocus(screen.toJSON())).toBe(false);
-
-      await act(async () => {
-        close();
-      });
       await screen.findByText("Resume 0");
       expect(screen.queryByText("home.continue_watching")).toBeNull();
       const preferred = findNodesWithPreferredFocus(screen.toJSON());
@@ -483,7 +477,97 @@ describe("Home.tv behaviours", () => {
     }
   });
 
-  // With no signed-in user yet, the queries are pending but not fetching.
+  describe("under a video", () => {
+    let close = () => {};
+    let heroItems: BaseItemDto[] = [];
+
+    /** A loaded Home with a video over it, and a new answer for its hero. */
+    const openVideoOverHome = async () => {
+      withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+      heroItems = items("Before", "Movie");
+      // Only the hero's two requests ask for the overview.
+      stubServer((mock) =>
+        mock.onGet(/fields=Overview/).reply(() => [200, { Items: heroItems }]),
+      );
+      const client = makeQueryClient();
+      await render(
+        <QueryClientProvider client={client}>
+          <Home />
+        </QueryClientProvider>,
+      );
+      await screen.findByText("Before 0");
+      await screen.findByText("LatestMovie 0");
+      await act(async () => {
+        close = enterVideoSession();
+      });
+      heroItems = items("Played", "Movie");
+      api.mock.resetHistory();
+      jest.mocked(updateTVDiscovery).mockClear();
+      return client;
+    };
+
+    const launcherItemIds = () =>
+      jest
+        .mocked(updateTVDiscovery)
+        .mock.calls.at(-1)?.[0]
+        .sections?.[0]?.items?.map((item) => item.Id);
+
+    afterEach(async () => {
+      await act(async () => {
+        close();
+      });
+    });
+
+    // Only the hero's answer reaches the launcher. The invalidation at the end
+    // of a playback comes while Home can still be covered: by the item page the
+    // film was started from, or for good when the user then leaves the app.
+    test("updates the launcher as soon as playback invalidates Home", async () => {
+      const client = await openVideoOverHome();
+
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["home"] });
+      });
+
+      await waitFor(() => expect(launcherItemIds()).toContain("Played-0"));
+    });
+
+    // Leaving the app only pauses the player: no playback ends, so nothing
+    // invalidates Home and the launcher kept the row from before the film.
+    test("asks for the hero alone when the user leaves the app mid-film", async () => {
+      await openVideoOverHome();
+
+      await act(async () => {
+        emitAppState("inactive");
+      });
+      await act(async () => {
+        emitAppState("background");
+      });
+
+      const urls = api.mock.history.get.map(({ url }) => url);
+      expect(urls).toHaveLength(2);
+      expect(urls).toEqual([
+        expect.stringMatching(/\/UserItems\/Resume.*fields=Overview/),
+        expect.stringMatching(/\/Shows\/NextUp.*fields=Overview/),
+      ]);
+      await waitFor(() => expect(launcherItemIds()).toContain("Played-0"));
+    });
+  });
+
+  test("asks for nothing when the user leaves the app with no video open", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("LatestMovie 0");
+    api.mock.resetHistory();
+
+    await act(async () => {
+      emitAppState("background");
+    });
+
+    expect(api.mock.history.get).toHaveLength(0);
+  });
+
+  // With no signed-in user yet, the queries are disabled rather than loading:
+  // nothing is pending and nothing is fetching, so heroLoading is false.
   // Settling then would lock in "rows" before the hero ever starts, and the
   // hero that arrives with the user could never take the initial focus.
   test("initial focus does not settle before the user is ready", async () => {

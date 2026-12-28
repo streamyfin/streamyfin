@@ -10,11 +10,16 @@ import {
   getSuggestionApi,
   getUserViewApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
+import {
+  hashKey,
+  type QueryFunction,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, View } from "react-native";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
@@ -36,6 +41,7 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
 import useRouter from "@/hooks/useAppRouter";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
@@ -58,6 +64,7 @@ import { isJellyfinId } from "@/utils/jellyfin/itemId";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 
 const HORIZONTAL_PADDING = scaleSize(60);
 // Generous gap between sections for Apple TV+ aesthetic
@@ -172,6 +179,7 @@ type HomeListItem =
 
 export const Home = () => {
   const visible = useVisibleScreen();
+  const queryClient = useQueryClient();
   const typography = useScaledTVTypography();
   const _router = useRouter();
   const { t } = useTranslation();
@@ -200,13 +208,13 @@ export const Home = () => {
   // (primary path is the LibraryChanged WebSocket event).
   useRefreshLibraryOnFocus();
 
+  const userViewsKey = ["home", "userViews", user?.Id];
   const {
     data,
     isError: e1,
     isLoading: l1,
-    isSuccess: viewsReady,
   } = useQuery({
-    queryKey: ["home", "userViews", user?.Id],
+    queryKey: userViewsKey,
     queryFn: async () => {
       if (!api || !user?.Id) {
         return null;
@@ -218,15 +226,17 @@ export const Home = () => {
 
       return response.data.Items || null;
     },
-    enabled: visible && !!api && !!user?.Id,
+    enabled: !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
   });
+  useRefetchStaleOnReturn(visible, userViewsKey);
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
-  const { data: heroData, isPending: heroPending } = useQuery({
-    queryKey: ["home", "heroItems", user?.Id],
+  const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
+  const { data: heroData, isLoading: heroLoading } = useQuery({
+    queryKey: heroKey,
     queryFn: async (): Promise<HeroQueryResult> => {
       if (!api || !user?.Id) {
         return { items: [], hasResume: true, hasNextUp: true };
@@ -288,11 +298,27 @@ export const Home = () => {
       return { items, hasResume, hasNextUp };
     },
     select: normalizeHeroData,
-    enabled: visible && !!api && !!user?.Id,
+    enabled: !!api && !!user?.Id,
     staleTime: TV_CONTENT_REFRESH_MS,
-    refetchInterval: TV_CONTENT_REFRESH_MS,
+    refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
   });
+  useRefetchStaleOnReturn(visible, heroKey);
   const heroItems = heroData?.items;
+
+  // Leaving the app mid-film only pauses the player: nothing invalidates Home,
+  // and its polling is stopped. The launcher the user lands on still shows what
+  // the hero last answered.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "background" || !isVideoSessionOpen()) return;
+      void queryClient.refetchQueries({
+        queryKey: heroKey,
+        exact: true,
+        type: "active",
+      });
+    });
+    return () => subscription.remove();
+  }, [queryClient, heroKey]);
 
   useEffect(() => {
     if (!heroData) return;
@@ -573,7 +599,7 @@ export const Home = () => {
     heroItems && heroItems.length > 0 && settings.showHeroCarousel,
   );
   const showHeroSkeleton = Boolean(
-    !showHero && settings.showHeroCarousel && heroPending && api && user?.Id,
+    !showHero && settings.showHeroCarousel && heroLoading,
   );
   const heroSlotActive = showHero || showHeroSkeleton;
 
@@ -585,18 +611,16 @@ export const Home = () => {
   // hero nor the first row may steal focus afterward.
   const userFocusedDuringHeroWaitRef = useRef(false);
   const initialFocusOwner = useRef<"hero" | "rows" | "none" | null>(null);
-  // Disabled and paused cold queries have no answer even when isLoading
-  // is false. Keep the choice open until Home can actually take focus.
   const canSettleInitialFocus =
-    visible &&
     Boolean(isConnected) &&
     serverConnected === true &&
-    viewsReady &&
+    !e1 &&
+    !l1 &&
     Boolean(api && user?.Id);
   if (
     initialFocusOwner.current === null &&
     canSettleInitialFocus &&
-    (!settings.showHeroCarousel || !heroPending)
+    (!settings.showHeroCarousel || !heroLoading)
   ) {
     if (userFocusedDuringHeroWaitRef.current) {
       initialFocusOwner.current = "none";

@@ -24,6 +24,7 @@ import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useSettings } from "@/utils/atoms/settings";
@@ -167,11 +168,12 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
       },
       initialPageParam: 0,
       staleTime: TV_CONTENT_REFRESH_MS,
-      refetchInterval: TV_CONTENT_REFRESH_MS,
+      refetchInterval: visible ? TV_CONTENT_REFRESH_MS : false,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
-      enabled: enabled && visible,
+      enabled,
     });
+  useRefetchStaleOnReturn(visible, queryKey);
 
   const { t } = useTranslation();
   const { settings } = useSettings();
