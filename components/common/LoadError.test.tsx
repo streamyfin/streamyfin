@@ -45,6 +45,7 @@ jest.mock("@/components/music/MusicAlbumRowCard", () => ({
 }));
 jest.mock("@/hooks/useSafeAreaInsets", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  useAdjustedListBottomInset: () => 0,
 }));
 
 const SCREENS: [string, () => ReactElement, string][] = [

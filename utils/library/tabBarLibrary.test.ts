@@ -1,5 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { resolveTabBarLibrary, toTabBarLibrary } from "./tabBarLibrary";
+import {
+  pluginTabBarLibrary,
+  resolveTabBarLibrary,
+  toTabBarLibrary,
+} from "./tabBarLibrary";
 
 const view = (over: BaseItemDto = {}): BaseItemDto => ({
   Id: "music-1",
@@ -41,5 +45,29 @@ describe("resolveTabBarLibrary", () => {
       resolveTabBarLibrary(MUSIC, [view({ Id: "other" })], "server-a"),
     ).toBeNull();
     expect(resolveTabBarLibrary(MUSIC, [], "server-a")).toBeNull();
+  });
+});
+
+describe("pluginTabBarLibrary", () => {
+  const ID = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+
+  test("takes the id the plugin sends, dashes and capitals or not", () => {
+    expect(pluginTabBarLibrary(ID)).toEqual({ Id: ID });
+    expect(pluginTabBarLibrary("F137A2DD-21BB-C1B9-9AA5-C0F6BF02A805")).toEqual(
+      { Id: ID },
+    );
+  });
+
+  test.each([undefined, null, "", " ", 7, [ID], { Id: ID }])(
+    "reads %p as no library",
+    (value) => expect(pluginTabBarLibrary(value)).toBeNull(),
+  );
+
+  test("shows the tab once the server lists the library, under its name", () => {
+    const picked = pluginTabBarLibrary(ID);
+    expect(resolveTabBarLibrary(picked, undefined, "server-a")).toBeNull();
+    expect(
+      resolveTabBarLibrary(picked, [view({ Id: ID })], "server-a"),
+    ).toEqual({ ...MUSIC, Id: ID });
   });
 });

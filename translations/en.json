@@ -930,6 +930,7 @@
     "no_results": "No results",
     "no_libraries_found": "No libraries found",
     "jump_to_letter": "Jump to letter",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "Sort",
     "letters": "A–Z",
     "tabs": {
@@ -974,7 +975,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
       "asc": "Ascending",
-      "desc": "Descending"
+      "asc_short": "Asc",
+      "desc": "Descending",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {

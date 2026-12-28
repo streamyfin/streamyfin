@@ -26,9 +26,11 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
+import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
+import { FloatingChips } from "@/components/common/FloatingChips";
 import {
   HeaderButton,
   HeaderButtonGroup,
@@ -37,9 +39,11 @@ import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { LoadError } from "@/components/common/LoadError";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
+import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
+import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
 import { LibraryPlayButtons } from "@/components/library/LibraryPlayButtons";
@@ -49,9 +53,10 @@ import {
   TVLibraryNotFound,
 } from "@/components/library/TVLibraryContent";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
-import { TAB_HEIGHT } from "@/constants/Values";
+import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
@@ -83,7 +88,6 @@ import {
   sortByAtom,
   sortByPreferenceAtom,
   sortOrderAtom,
-  sortOrderOptions,
   sortOrderPreferenceAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
@@ -104,7 +108,6 @@ import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
-  keepsPlaylistOrder,
   type LibraryItemsFilter,
   libraryLanguageOptions,
 } from "@/utils/library/libraryItemsQuery";
@@ -118,6 +121,7 @@ import {
 import {
   defaultSortFor,
   resolveSort,
+  type Sort,
   shouldSelectPlaylistDefault,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
@@ -125,7 +129,7 @@ import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
 const PAGE_SIZE = 36;
-const OUTGOING_LIST_OPACITY = 0.4;
+
 /**
  * The room between the phone list's header and its first row. The filter bar
  * brings it as its own padding; a tab without one has to leave it itself.
@@ -323,15 +327,15 @@ const LibraryPage = () => {
     ]),
   );
 
+  // A functional update, here and in saveSortOrder: the list of sorts keeps the
+  // setter of the render that opened it, and can be pressed again before it
+  // closes.
   const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
-      const sop = getSortByPreference(libraryId, sortByPreference);
-      if (sortBy[0] !== sop) {
-        setSortByPreference({ ...sortByPreference, [libraryId]: sortBy[0] });
-      }
+      setSortByPreference((saved) => ({ ...saved, [libraryId]: sortBy[0] }));
       _setSortBy(sortBy);
     },
-    [libraryId, sortByPreference, setSortByPreference, _setSortBy],
+    [libraryId, setSortByPreference, _setSortBy],
   );
 
   const setFilter = useCallback(
@@ -350,10 +354,10 @@ const LibraryPage = () => {
 
   // Genres / years / tags: save the per-library memory then update the active
   // atom (mirrors saveSortBy, and avoids a save-effect that would write the
-  // outgoing library's selection onto the incoming one). A functional update,
-  // unlike saveSortBy: a multiple choice applies as its list closes, with the
-  // setter of the render that opened it, so nothing here or in the setters
-  // below may be read from that render.
+  // outgoing library's selection onto the incoming one). A functional update
+  // too: a multiple choice applies as its list closes, with the setter of the
+  // render that opened it, so nothing here or in the setters below may be read
+  // from that render.
   const setGenres = useCallback(
     (genres: string[]) => {
       setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
@@ -439,8 +443,6 @@ const LibraryPage = () => {
   // shared, so it is only touched while this screen owns them.
   const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
-  // Default keeps the playlist's own order, which has no direction to pick.
-  const playlistKeepsOrder = keepsPlaylistOrder(isPlaylistPage, sortBy[0]);
   const selectsPlaylistDefault = shouldSelectPlaylistDefault({
     isPlaylist: isPlaylistPage,
     urlSortBy: searchParams.sortBy,
@@ -500,16 +502,13 @@ const LibraryPage = () => {
 
   const saveSortOrder = useCallback(
     (sortOrder: SortOrderOption[]) => {
-      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-      if (sortOrder[0] !== sop) {
-        setOrderByPreference({
-          ...sortOrderPreference,
-          [libraryId]: sortOrder[0],
-        });
-      }
+      setOrderByPreference((saved) => ({
+        ...saved,
+        [libraryId]: sortOrder[0],
+      }));
       _setSortOrder(sortOrder);
     },
-    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
+    [libraryId, setOrderByPreference, _setSortOrder],
   );
 
   // While Name stands in for the saved sort, a pick of either half saves the
@@ -528,6 +527,14 @@ const LibraryPage = () => {
       saveSortOrder(sortOrder);
     },
     [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
+
+  const setSort = useCallback(
+    (sort: Sort) => {
+      saveSortBy([sort.sortBy]);
+      saveSortOrder([sort.sortOrder]);
+    },
+    [saveSortBy, saveSortOrder],
   );
 
   const navigation = useNavigation();
@@ -566,32 +573,18 @@ const LibraryPage = () => {
   ].join("|");
 
   // The alphabet picker. A letter is a place in the list the tab and the
-  // filters describe, so it is remembered with their signature and only
-  // applies while they match it: another tab, or a list under other filters,
-  // opens at its top. It belongs to the items tab, next to the sort it
+  // filters describe, so another tab, or a list under other filters, opens at
+  // its top. It belongs to the items tab, next to the sort it
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
     activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
-  // `serial` tells one jump from the next, the same letter again included:
-  // that is the way back to the first of its titles, so every jump shows the
-  // list from its top the way a filter change does.
-  const [jump, setJump] = useState<{
-    letter: string;
-    scope: string;
-    serial: number;
-  } | null>(null);
-  const jumpLetter = jump?.scope === filterSignature ? jump.letter : null;
-  const jumpTo = useCallback(
-    (letter: string) =>
-      setJump((previous) => ({
-        letter,
-        scope: filterSignature,
-        serial: (previous?.serial ?? 0) + 1,
-      })),
-    [filterSignature],
-  );
+  const {
+    letter: jumpLetter,
+    serial: jumpSerial,
+    jumpTo,
+  } = useLetterJump(filterSignature);
   const jumpParams = useMemo(
     () =>
       alphabetJumpParams(
@@ -795,31 +788,33 @@ const LibraryPage = () => {
   // render. Kept, so that the chips are not drawn again each time the page is.
   const filterBar = useMemo(
     () => (
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          display: "flex",
-          paddingHorizontal: 15,
-          paddingVertical: LIST_HEADER_GAP,
-          flexDirection: "row",
-        }}
-        data={[
-          {
-            key: "reset",
-            component: (
-              <ResetFiltersButton
-                libraryId={libraryId}
-                sortOptions={sortOptions}
-                defaultSortBy={defaultSortBy}
-              />
-            ),
-          },
+      <FilterBar
+        belowTabs={hasTabs}
+        reset={
+          <ResetFiltersButton
+            libraryId={libraryId}
+            sortOptions={sortOptions}
+            defaultSortBy={defaultSortBy}
+          />
+        }
+        sort={
+          <SortButton
+            sort={{
+              sortBy: activeSort.sortBy[0],
+              sortOrder: activeSort.sortOrder[0],
+            }}
+            options={sortOptions}
+            defaultSortBy={defaultSortBy}
+            isPlaylist={isPlaylistPage}
+            onChange={setSort}
+          />
+        }
+        chips={[
           {
             key: "genre",
+            active: selectedGenres.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.genres}
                 set={setGenres}
@@ -832,9 +827,9 @@ const LibraryPage = () => {
           },
           {
             key: "year",
+            active: selectedYears.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.years}
                 set={setYears}
@@ -847,9 +842,9 @@ const LibraryPage = () => {
           },
           {
             key: "tags",
+            active: selectedTags.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.tags}
                 set={setTags}
@@ -862,6 +857,7 @@ const LibraryPage = () => {
           },
           {
             key: "officialRatings",
+            active: selectedOfficialRatings.length > 0,
             component: (
               <OfficialRatingsFilterButton
                 libraryId={libraryId}
@@ -875,9 +871,9 @@ const LibraryPage = () => {
           },
           ...languageFilterEntries.map((filter) => ({
             key: filter.key,
+            active: filter.selected.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filter.options.map((option) => option.value)}
                 set={filter.set}
@@ -891,46 +887,10 @@ const LibraryPage = () => {
             ),
           })),
           {
-            key: "sortBy",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={libraryId}
-                // The options depend on the library's type, which can arrive
-                // after the button has cached the list for this id.
-                queryKey={`sortBy:${library?.CollectionType ?? ""}`}
-                queryFn={async () => sortOptions.map((s) => s.key)}
-                set={setSortBy}
-                values={activeSort.sortBy}
-                title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
-            key: "sortOrder",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={libraryId}
-                queryKey='sortOrder'
-                queryFn={async () => sortOrderOptions.map((s) => s.key)}
-                set={setSortOrder}
-                values={activeSort.sortOrder}
-                title={t("library.filters.sort_order")}
-                renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
             key: "filterOptions",
+            active: filterBy.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 queryKey='filters'
                 queryFn={async () => generalFilters.map((s) => s.key)}
@@ -943,9 +903,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
-        renderItem={({ item }) => item.component}
-        keyExtractor={(item) => item.key}
+        ]}
       />
     ),
     [
@@ -963,13 +921,13 @@ const LibraryPage = () => {
       languageFilterEntries,
       activeSort,
       defaultSortBy,
-      setSortBy,
-      setSortOrder,
+      setSort,
       filterBy,
       setFilter,
       generalFilters,
       sortOptions,
-      playlistKeepsOrder,
+      isPlaylistPage,
+      hasTabs,
       t,
     ],
   );
@@ -1046,6 +1004,8 @@ const LibraryPage = () => {
     isStarting,
   ]);
 
+  const isReady = !isLibraryLoading && !!ownFilters;
+
   const posterOpacity = isJumpLanding ? OUTGOING_LIST_OPACITY : 1;
   if (Platform.isTV) {
     return (
@@ -1054,12 +1014,12 @@ const LibraryPage = () => {
         libraryId={libraryId}
         library={library}
         fromSeeAll={fromSeeAll}
-        ready={!isLibraryLoading && !!ownFilters}
+        ready={isReady}
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
         retryLoad={retryLoad}
-        resultKey={JSON.stringify([...itemsQueryKey, jump?.serial ?? 0])}
+        resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -1080,77 +1040,89 @@ const LibraryPage = () => {
     );
   }
 
-  // Not while a list loads: the filter bar and the tabs stay mounted above the
-  // list's own loader. Without its own filters the query has not started,
-  // which is not an empty library.
-  if (isLibraryLoading || !ownFilters)
-    return (
-      <View className='w-full h-full flex items-center justify-center'>
-        <Loader />
-      </View>
-    );
-
+  // The list is there from the start, holding the loader: react-native-screens
+  // sets the soft blur under the header on the list it finds as the page opens,
+  // and one that came later would end in a hard line under the title. Its bars
+  // wait for the library and its filters, and stay mounted from then on, above
+  // the loader of each new list.
   return (
     <>
-      <ResultsFlashList
-        // A jump keeps the titles being left up until the new ones land.
-        resultKey={
-          isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
+      <FloatingChips
+        row={(blurTarget) =>
+          isReady && hasTabs ? (
+            <LibraryTabs
+              tabs={tabs}
+              activeTab={activeTab}
+              onSelect={setActiveTab}
+              blurTarget={blurTarget}
+            />
+          ) : null
         }
-        style={{ opacity: posterOpacity }}
-        ListEmptyComponent={
-          <View className='flex flex-col items-center justify-center h-full'>
-            {isLoading ? (
-              <Loader />
-            ) : retryLoad ? (
-              <LoadError onRetry={retryLoad} />
-            ) : (
-              <Text className='font-bold text-xl text-neutral-500'>
-                {t("library.no_results")}
-              </Text>
-            )}
-          </View>
-        }
-        contentInsetAdjustmentBehavior='automatic'
-        data={grid.data}
-        renderItem={grid.renderItem}
-        extraData={[orientation, nrOfCols]}
-        keyExtractor={grid.keyExtractor}
-        numColumns={nrOfCols}
-        onEndReached={() => {
-          if (hasNextPage) {
-            fetchNextPage();
+      >
+        <ResultsFlashList
+          // A jump keeps the titles being left up until the new ones land.
+          resultKey={
+            isPlaceholderData || !isReady
+              ? null
+              : `${filterSignature}|${jumpSerial}`
           }
-        }}
-        onEndReachedThreshold={1}
-        ListHeaderComponent={
-          <View
-            onLayout={(event) =>
-              setListHeaderHeight(event.nativeEvent.layout.height)
+          style={{ opacity: posterOpacity }}
+          ListEmptyComponent={
+            <View className='flex flex-col items-center justify-center h-full'>
+              {/* Without its own filters the query has not started, which is not
+                  an empty library. */}
+              {isLoading || !isReady ? (
+                <Loader />
+              ) : retryLoad ? (
+                <LoadError onRetry={retryLoad} />
+              ) : (
+                <Text className='font-bold text-xl text-neutral-500'>
+                  {t("library.no_results")}
+                </Text>
+              )}
+            </View>
+          }
+          contentInsetAdjustmentBehavior='automatic'
+          scrollIndicatorInsets={{ top: hasTabs ? CHIP_ROW_HEIGHT : 0 }}
+          data={grid.data}
+          renderItem={grid.renderItem}
+          extraData={[orientation, nrOfCols]}
+          keyExtractor={grid.keyExtractor}
+          numColumns={nrOfCols}
+          onEndReached={() => {
+            if (hasNextPage) {
+              fetchNextPage();
             }
-          >
-            {hasTabs && (
-              <LibraryTabs
-                tabs={tabs}
-                activeTab={activeTab}
-                onSelect={setActiveTab}
-              />
-            )}
-            {hasFilterBar ? (
-              filterBar
-            ) : (
-              <View style={{ height: LIST_HEADER_GAP }} />
-            )}
-          </View>
-        }
-        contentContainerStyle={{
-          paddingBottom: 24,
-          paddingLeft: insets.left,
-          paddingRight: insets.right,
-        }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
-      />
-      {canJumpToLetter && (
+          }}
+          onEndReachedThreshold={1}
+          ListHeaderComponent={
+            isReady ? (
+              <View
+                onLayout={(event) =>
+                  setListHeaderHeight(event.nativeEvent.layout.height)
+                }
+              >
+                {/* Where the tabs float while the list is at its top. */}
+                {hasTabs && <View style={{ height: CHIP_ROW_HEIGHT }} />}
+                {hasFilterBar ? (
+                  filterBar
+                ) : (
+                  <View style={{ height: LIST_HEADER_GAP }} />
+                )}
+              </View>
+            ) : null
+          }
+          contentContainerStyle={{
+            paddingBottom: 24,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          }}
+          ItemSeparatorComponent={() => (
+            <View style={{ height: grid.rowGap }} />
+          )}
+        />
+      </FloatingChips>
+      {isReady && canJumpToLetter && (
         <AlphabetRail
           active={jumpLetter}
           onSelect={jumpTo}

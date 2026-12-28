@@ -1,3 +1,5 @@
+import { AppState } from "react-native";
+
 /**
  * Jest `setupFilesAfterEnv` for the unit specs. Every module mocked here is a
  * boundary: it reaches native code, IO, the keychain, the network or Sentry,
@@ -7,6 +9,9 @@
  * `jest.perf.config.js` sets its own `setupFilesAfterEnv`, so the perf
  * scenarios measure the real modules.
  */
+
+// Screens start in the foreground; individual specs can drive app transitions.
+AppState.currentState = "active";
 
 // FlashList measures natively; the library's Jest setup stubs only that.
 require("@shopify/flash-list/jestSetup");

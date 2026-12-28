@@ -41,6 +41,9 @@ jest.mock("@/providers/MusicPlayerProvider", () => ({
 jest.mock("@/providers/NetworkStatusProvider", () => ({
   useNetworkStatus: () => ({ isConnected: true, serverConnected: true }),
 }));
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => "10.11.5",
+}));
 jest.mock("@/hooks/useMusicPlayQueue", () => ({
   useMusicPlayQueue: () => ({
     playAll: () => {},
