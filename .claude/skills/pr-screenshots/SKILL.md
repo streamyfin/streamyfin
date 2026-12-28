@@ -1,6 +1,6 @@
 ---
 name: pr-screenshots
-description: Make the before/after screenshots for a Streamyfin PR, on iOS and Android, with what changed outlined and labelled. Use when opening or updating a PR that changes the UI, or when asked for PR screenshots.
+description: Make the before/after screenshots for a Streamyfin PR, on iOS and Android, with arrows and labels on what changed. Use when opening or updating a PR that changes the UI, or when asked for PR screenshots.
 ---
 
 # PR screenshots
@@ -10,9 +10,10 @@ description: Make the before/after screenshots for a Streamyfin PR, on iOS and A
 - Every screen whose look changed gets a before and an after. A screen that looks the same
   gets no image.
 - One before/after pair per image, and one image each for iOS and Android.
-- Every image is marked: Before and After under the phones, and each change outlined
-  on the after, tagged New or Changed, with a label of a few words. Three marks at most,
-  and none on the before.
+- Every image is marked: Before and After under the phones, and an arrow to each change on
+  the after, tagged New or Changed, with a label of a few words. Three marks at most.
+- Draw nothing else on the screenshots, so they show how the app really looks. When a whole
+  row or section changed, the label says so.
 - Always draw the image with `scripts/pr-screenshot.ts`, so every PR looks the same.
 - Same device, account, data and scroll position on both sides.
 - Only the throwaway server's generated media: no real server, name, address or poster.
@@ -66,7 +67,8 @@ Look at each one: the right screen, fully loaded, with no dialog, keyboard or to
 ## 3. Draw the image
 
 Needs `rsvg-convert` (`brew install librsvg`). Write one JSON file per image, with paths
-relative to it. A mark's `rect` is x, y, width, height in pixels of the after screenshot:
+relative to it. A mark's `at` is where its arrow ends: x, y on the right edge of the
+change, in pixels of the after screenshot:
 
 ```json
 {
@@ -76,11 +78,11 @@ relative to it. A mark's `rect` is x, y, width, height in pixels of the after sc
   "marks": [
     {
       "change": "Changed",
-      "rect": [270, 372, 666, 664],
+      "at": [936, 704],
       "title": "Picture and color",
       "body": "Falls back to the newest album's cover."
     },
-    { "change": "New", "rect": [379, 1253, 448, 144], "title": "Shuffle" }
+    { "change": "New", "at": [827, 1325], "title": "Shuffle" }
   ],
   "out": "artist-ios.png"
 }
@@ -90,7 +92,7 @@ relative to it. A mark's `rect` is x, y, width, height in pixels of the after sc
 bun scripts/pr-screenshot.ts artist-ios.json
 ```
 
-Open the result: each outline sits around its change, and no label runs off the edge.
+Open the result: each arrow ends at its change, and no label runs off the edge.
 
 ## 4. Add them to the PR
 
