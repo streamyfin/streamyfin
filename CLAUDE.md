@@ -315,7 +315,8 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   what it plays. `currentCastSession()` and `onCastSessionEvent()` know Cast alone.
 - `services/playOn/` is the one place that follows such a client and sends it commands, through the
   server's sessions API. Native only shows what it publishes and hands each press back
-  (`onPlayOnAction`). What a client lacks in `SupportedCommands` is not offered.
+  (`onPlayOnAction`). What a client lacks in `SupportedCommands` is not offered, except that
+  Home and Menu come with the navigation pad, and Mute with the volume.
 
 **Offline mode**
 - Wrap pages that serve downloaded content in `OfflineModeProvider` from
