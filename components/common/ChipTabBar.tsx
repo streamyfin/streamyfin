@@ -11,8 +11,9 @@ export const chipTabsHeaderOptions = {
     backgroundColor: Platform.OS === "ios" ? "transparent" : "black",
   },
   headerShadowVisible: false,
-  headerBackground: undefined,
-  scrollEdgeEffects: { top: "soft" },
+  // Before iOS 26 the bar goes clear where its page is at the top. It asks the
+  // pager, which always is, so the rows would scroll behind a bare title.
+  headerLargeStyle: undefined,
 } as const;
 
 type Props = MaterialTopTabBarProps & {

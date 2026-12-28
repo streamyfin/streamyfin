@@ -14,12 +14,13 @@ import { useAtom, useSetAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
+import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { Loader } from "@/components/Loader";
@@ -275,37 +276,19 @@ const page: React.FC = () => {
   // drawn again each time the page is.
   const filterBar = useMemo(
     () => (
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          display: "flex",
-          paddingHorizontal: 15,
-          paddingVertical: 16,
-          flexDirection: "row",
-        }}
-        extraData={[
-          selectedGenres,
-          selectedYears,
-          selectedTags,
-          sortBy,
-          sortOrder,
-        ]}
-        data={[
-          {
-            key: "reset",
-            component: (
-              <ResetFiltersButton
-                libraryId={collectionId}
-                sortOptions={sortOptions}
-              />
-            ),
-          },
+      <FilterBar
+        reset={
+          <ResetFiltersButton
+            libraryId={collectionId}
+            sortOptions={sortOptions}
+          />
+        }
+        chips={[
           {
             key: "genre",
+            active: selectedGenres.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.genres}
                 set={setSelectedGenres}
@@ -318,9 +301,9 @@ const page: React.FC = () => {
           },
           {
             key: "year",
+            active: selectedYears.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.years}
                 set={setSelectedYears}
@@ -333,9 +316,9 @@ const page: React.FC = () => {
           },
           {
             key: "tags",
+            active: selectedTags.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.tags}
                 set={setSelectedTags}
@@ -350,7 +333,6 @@ const page: React.FC = () => {
             key: "sortBy",
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
                 queryFn={async () => sortOptions.map((s) => s.key)}
@@ -367,7 +349,6 @@ const page: React.FC = () => {
             key: "sortOrder",
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 queryKey='sortOrder'
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
@@ -381,8 +362,6 @@ const page: React.FC = () => {
             ),
           },
         ]}
-        renderItem={({ item }) => item.component}
-        keyExtractor={(item) => item.key}
       />
     ),
     [

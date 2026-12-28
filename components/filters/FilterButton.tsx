@@ -2,9 +2,15 @@ import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
+import {
+  CHIP_HEIGHT,
+  CHIP_PADDING_HORIZONTAL,
+} from "@/components/common/ChipRow";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { FilterSheetContent } from "./FilterSheetContent";
+
+const UNUSED_CHIP = "bg-neutral-800";
 
 interface FilterButtonProps<T> extends ViewProps {
   id: string;
@@ -87,24 +93,16 @@ export const FilterButton = <T,>({
   return (
     <TouchableOpacity onPress={openSheet}>
       <View
-        className={`
-          px-3 py-1.5 rounded-full flex flex-row items-center space-x-1
-          ${
-            values.length > 0
-              ? "bg-purple-600  border border-purple-600"
-              : "bg-neutral-900 border border-neutral-900"
-          }
-          ${filters?.length === 0 ? "opacity-50" : ""}
-        `}
+        style={{
+          height: CHIP_HEIGHT,
+          paddingHorizontal: CHIP_PADDING_HORIZONTAL,
+        }}
+        className={`rounded-full flex-row items-center space-x-1.5 ${
+          values.length > 0 ? "bg-purple-600" : UNUSED_CHIP
+        } ${filters?.length === 0 ? "opacity-50" : ""}`}
         {...props}
       >
-        <Text
-          className={`
-            ${values.length > 0 ? "text-white" : "text-neutral-100"}
-            text-xs font-semibold`}
-        >
-          {title}
-        </Text>
+        <Text className='text-sm font-semibold'>{title}</Text>
         {icon === "filter" ? (
           <Ionicons
             name='filter'

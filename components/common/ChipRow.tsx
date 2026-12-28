@@ -15,9 +15,9 @@ import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
-const CHIP_HEIGHT = 34;
-const CHIP_GAP = 8;
-const CHIP_PADDING_HORIZONTAL = 16;
+export const CHIP_HEIGHT = 34;
+export const CHIP_GAP = 8;
+export const CHIP_PADDING_HORIZONTAL = 16;
 /** The row with the space above and below its chips. */
 export const CHIP_ROW_HEIGHT = CHIP_HEIGHT + CHIP_GAP * 2;
 const ROW_PADDING_HORIZONTAL = 16;

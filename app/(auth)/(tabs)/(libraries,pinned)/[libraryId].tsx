@@ -25,7 +25,7 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -35,6 +35,7 @@ import {
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
+import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
@@ -775,31 +776,21 @@ const LibraryPage = () => {
   // render. Kept, so that the chips are not drawn again each time the page is.
   const filterBar = useMemo(
     () => (
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          display: "flex",
-          paddingHorizontal: 15,
-          paddingVertical: LIST_HEADER_GAP,
-          flexDirection: "row",
-        }}
-        data={[
-          {
-            key: "reset",
-            component: (
-              <ResetFiltersButton
-                libraryId={libraryId}
-                sortOptions={sortOptions}
-                defaultSortBy={defaultSortBy}
-              />
-            ),
-          },
+      <FilterBar
+        belowTabs={hasTabs}
+        reset={
+          <ResetFiltersButton
+            libraryId={libraryId}
+            sortOptions={sortOptions}
+            defaultSortBy={defaultSortBy}
+          />
+        }
+        chips={[
           {
             key: "genre",
+            active: selectedGenres.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.genres}
                 set={setGenres}
@@ -812,9 +803,9 @@ const LibraryPage = () => {
           },
           {
             key: "year",
+            active: selectedYears.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.years}
                 set={setYears}
@@ -827,9 +818,9 @@ const LibraryPage = () => {
           },
           {
             key: "tags",
+            active: selectedTags.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filterOptions.tags}
                 set={setTags}
@@ -842,6 +833,7 @@ const LibraryPage = () => {
           },
           {
             key: "officialRatings",
+            active: selectedOfficialRatings.length > 0,
             component: (
               <OfficialRatingsFilterButton
                 libraryId={libraryId}
@@ -855,9 +847,9 @@ const LibraryPage = () => {
           },
           ...languageFilterEntries.map((filter) => ({
             key: filter.key,
+            active: filter.selected.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 options={filter.options.map((option) => option.value)}
                 set={filter.set}
@@ -874,7 +866,6 @@ const LibraryPage = () => {
             key: "sortBy",
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 // The options depend on the library's type, which can arrive
                 // after the button has cached the list for this id.
@@ -893,7 +884,6 @@ const LibraryPage = () => {
             key: "sortOrder",
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 queryKey='sortOrder'
                 queryFn={async () => sortOrderOptions.map((s) => s.key)}
@@ -908,9 +898,9 @@ const LibraryPage = () => {
           },
           {
             key: "filterOptions",
+            active: filterBy.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={libraryId}
                 queryKey='filters'
                 queryFn={async () => generalFilters.map((s) => s.key)}
@@ -924,8 +914,6 @@ const LibraryPage = () => {
             ),
           },
         ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
-        renderItem={({ item }) => item.component}
-        keyExtractor={(item) => item.key}
       />
     ),
     [
@@ -950,6 +938,7 @@ const LibraryPage = () => {
       generalFilters,
       sortOptions,
       playlistKeepsOrder,
+      hasTabs,
       t,
     ],
   );
