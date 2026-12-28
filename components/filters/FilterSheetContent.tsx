@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
@@ -25,7 +31,10 @@ interface Props<T> {
   /** A single choice that means something when it is pressed again. */
   onPressSelected?: (item: T) => void;
   /** Marks what is selected, in place of the check mark. */
-  selectedBadge?: string;
+  selectedBadge?: {
+    label: string;
+    icon: ComponentProps<typeof Ionicons>["name"];
+  };
 }
 
 const SEARCH_THRESHOLD = 15;
@@ -367,15 +376,18 @@ export const FilterSheetContent = <T,>({
                 <View
                   style={{
                     height: MARK_SIZE,
-                    justifyContent: "center",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
                     paddingHorizontal: 10,
                     borderRadius: MARK_SIZE / 2,
                     backgroundColor: Colors.primary,
                   }}
                 >
                   <Text style={{ fontSize: 13, fontWeight: "600" }}>
-                    {selectedBadge}
+                    {selectedBadge.label}
                   </Text>
+                  <Ionicons name={selectedBadge.icon} size={13} color='white' />
                 </View>
               ) : (
                 <Ionicons
