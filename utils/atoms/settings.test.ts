@@ -1007,6 +1007,30 @@ describe("a setting the admin locked meanwhile", () => {
   });
 });
 
+describe("a tab bar library the admin picked", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+  const ID = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+  const served = (setting: object) => {
+    store.set(pluginSettingsAtom, { tabBarLibrary: setting } as never);
+    return store.get(effectiveSettingsAtom).tabBarLibrary;
+  };
+
+  test("locked, replaces the user's, or takes the tab away", () => {
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: true, value: ID })).toEqual({ Id: ID });
+    // Jellyfin leaves a null out of the plugin's JSON.
+    expect(served({ locked: true })).toBeNull();
+  });
+
+  test("unlocked, gives way to the user's", () => {
+    store.set(settingsAtom, { ...defaultValues });
+    expect(served({ locked: false, value: ID })).toEqual({ Id: ID });
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: false, value: ID })).toEqual({ Id: "own" });
+  });
+});
+
 describe("a remote quality the admin locked", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));
