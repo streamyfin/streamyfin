@@ -108,8 +108,9 @@ export const fetchLibraryItems = async ({
     queryFn: () => fetchCommonIds(api, requests, options),
     // Reading from the top starts the list over, later pages go on in it.
     staleTime: startIndex === 0 ? 0 : Number.POSITIVE_INFINITY,
-    // The page that waits for it is what gets tried again.
+    // The page that waits for it is what gets tried again, and reported.
     retry: false,
+    meta: { isStep: true },
   });
 
   const page = ids.slice(

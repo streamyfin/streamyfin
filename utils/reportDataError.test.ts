@@ -26,7 +26,7 @@ jest.mock("@sentry/react-native", () => ({
   },
 }));
 
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, QueryCache, QueryClient } from "@tanstack/react-query";
 import { AxiosError, type AxiosResponse } from "axios";
 import { clearMmkv } from "@/test-utils/mmkv";
 import {
@@ -35,7 +35,11 @@ import {
   markExpectedError,
 } from "./errors";
 import { logAndCaptureError, readFromLog } from "./log";
-import { reportDataError, shouldReportDataError } from "./reportDataError";
+import {
+  reportDataError,
+  reportQueryError,
+  shouldReportDataError,
+} from "./reportDataError";
 import { settleSeerrFailure } from "./seerr/errorReporting";
 
 // The session's memory outlives a test, so each one fails in its own place.
@@ -322,6 +326,46 @@ describe("reportDataError", () => {
 // earlier session saw. A library renamed or deleted has a new id or none, and
 // Jellyfin says so. That is not a bug of the app's; every other 400 and 404
 // still is.
+describe("a query that fetches another one as a step", () => {
+  const readPage = (failures: number) => {
+    const error = httpError(newServer(), "/Items", 500);
+    // No garbage collection timer: it keeps Jest from exiting.
+    const queries = { gcTime: Number.POSITIVE_INFINITY };
+    const client = new QueryClient({
+      queryCache: new QueryCache({ onError: reportQueryError }),
+      defaultOptions: { queries },
+    });
+    const ids = jest.fn(async () => {
+      if (ids.mock.calls.length <= failures) throw error;
+      return ["a"];
+    });
+    return client.fetchQuery({
+      queryKey: ["library-items"],
+      queryFn: () =>
+        client.fetchQuery({
+          queryKey: ["ids"],
+          queryFn: ids,
+          meta: { isStep: true },
+        }),
+      retry: 1,
+      retryDelay: 0,
+    });
+  };
+
+  test("reports nothing when its own next try helps", async () => {
+    await expect(readPage(1)).resolves.toEqual(["a"]);
+    expect(mockCaptured).toHaveLength(0);
+  });
+
+  test("is reported once, under its own name, when it does not", async () => {
+    await expect(readPage(2)).rejects.toThrow("500");
+    expect(mockCaptured).toHaveLength(1);
+    expect(mockCaptured[0].contexts.data_layer).toMatchObject({
+      key: "library-items",
+    });
+  });
+});
+
 describe("reportDataError for an id the server no longer has", () => {
   const STALE = "5e1c0f9d2b7a4c38a6e2d4f1b3c5a7e9";
   const OTHER_STALE = "9a8b7c6d5e4f40312a1b0c9d8e7f6a5b";
