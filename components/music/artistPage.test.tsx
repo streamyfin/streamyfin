@@ -7,6 +7,9 @@ import { userAtom } from "@/utils/atoms/api";
 
 const mockShuffle = jest.fn();
 const mockUseMusicPlayQueue = jest.fn();
+const mockUseCoverPage = jest.fn();
+let mockArtist: BaseItemDto;
+let mockAlbums: BaseItemDto[] = [];
 let mockTopTracks: BaseItemDto[] = [];
 
 jest.mock("expo-router", () => ({
@@ -24,10 +27,10 @@ jest.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: string[] }) => ({
     data:
       queryKey[0] === "music-artist"
-        ? { Id: "mira", Name: "Mira Sol" }
+        ? mockArtist
         : queryKey[0] === "music-artist-top-tracks"
           ? mockTopTracks
-          : [],
+          : mockAlbums,
     isLoading: false,
   }),
 }));
@@ -44,11 +47,22 @@ jest.mock("@/providers/MusicPlayerProvider", () => ({
 jest.mock("@/hooks/useHeaderHasButtons", () => ({
   useHeaderHasButtons: () => false,
 }));
-jest.mock("@/hooks/usePageDimensions", () => ({
-  usePageDimensions: () => ({ width: 400, height: 800 }),
-}));
-jest.mock("@/hooks/useSafeAreaInsets", () => ({
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+jest.mock("@/hooks/useCoverPage", () => ({
+  useCoverPage: (item: BaseItemDto, cover: BaseItemDto) => {
+    mockUseCoverPage(item, cover);
+    return {
+      headerOptions: {},
+      listProps: {},
+      topProps: {
+        name: item.Name,
+        imageUrl: null,
+        color: null,
+        artworkSize: 200,
+        paddingTop: 0,
+        onLayout: () => {},
+      },
+    };
+  },
 }));
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
@@ -80,17 +94,24 @@ jest.mock("@/components/music/CreatePlaylistModal", () => ({
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockArtist = { Id: "mira", Name: "Mira Sol" };
+  mockAlbums = [];
+  mockTopTracks = [];
   await act(async () => getDefaultStore().set(userAtom, { Id: "user" }));
 });
+
+const showArtist = () => {
+  const Artist: ComponentType =
+    require("@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/music/artist/[artistId]").default;
+  return render(<Artist />);
+};
 
 test.each<[string, BaseItemDto[]]>([
   ["beside the top songs", [{ Id: "song", Type: "Audio" }]],
   ["of an artist never played before", []],
 ])("Shuffle plays the artist's songs, %s", async (_, topTracks) => {
   mockTopTracks = topTracks;
-  const Artist: ComponentType =
-    require("@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/music/artist/[artistId]").default;
-  await render(<Artist />);
+  await showArtist();
 
   await fireEvent.press(screen.getByRole("button", { name: "music.shuffle" }));
 
@@ -102,4 +123,24 @@ test.each<[string, BaseItemDto[]]>([
   expect(
     screen.queryAllByRole("button", { name: "music.play_top_tracks" }),
   ).toHaveLength(topTracks.length);
+});
+
+const bare: BaseItemDto = { Id: "bare", Type: "MusicAlbum" };
+const newest: BaseItemDto = {
+  Id: "newest",
+  Type: "MusicAlbum",
+  ImageTags: { Primary: "cover" },
+};
+
+test("the page takes its color from the artist's own picture", async () => {
+  mockArtist = { ...mockArtist, ImageTags: { Primary: "portrait" } };
+  mockAlbums = [newest];
+  await showArtist();
+  expect(mockUseCoverPage).toHaveBeenLastCalledWith(mockArtist, mockArtist);
+});
+
+test("an artist without a picture gets the newest cover there is", async () => {
+  mockAlbums = [bare, newest];
+  await showArtist();
+  expect(mockUseCoverPage).toHaveBeenLastCalledWith(mockArtist, newest);
 });
