@@ -32,6 +32,7 @@ import { episodeCode } from "@/utils/episodeLabel";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 import { getItemNavigation } from "../common/TouchableItemRouter";
 
@@ -520,7 +521,7 @@ export const HomeHeroCarousel = () => {
       id: item.Id!,
       title: (isTvChild(item) ? item.SeriesName : item.Name) || item.Name || "",
       subtitle: buildSubtitle(item),
-      overview: item.Overview || "",
+      overview: plainText(item.Overview || ""),
       label: t(SECTION_LABEL_KEYS[section]),
       labelIcon: SECTION_ICONS[section],
       backdropUrl: buildBackdropUrl(api, item),
