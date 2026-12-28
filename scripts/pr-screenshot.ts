@@ -37,8 +37,10 @@ const TITLE = { size: 60, line: 72 };
 const TAG = { size: 36, height: 60, line: 84 };
 const BODY = { size: 44, line: 60 };
 const WIDTH = LABEL.x + LABEL.width + 60;
-/** The row under the phones: Before, After and the platform. */
+/** The row under the phones: Before and After. */
 const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 112 };
+/** The platform, in the top right corner, level with the top of the phones. */
+const PLATFORM = { margin: PHONE_Y - BEZEL, bottom: PHONE_Y + 90 };
 const HEIGHT = FOOTER.y + FOOTER.height + 80;
 
 const escapeXml = (text: string) =>
@@ -128,7 +130,7 @@ function draw(spec: Spec, folder: string): string {
     throw new Error("Take both screenshots on the same device");
   }
 
-  let free = PHONE_Y;
+  let free = PLATFORM.bottom;
   const marks = [...spec.marks]
     .sort((a, b) => a.rect[1] + a.rect[3] / 2 - (b.rect[1] + b.rect[3] / 2))
     .map((mark) => {
@@ -178,7 +180,7 @@ function draw(spec: Spec, folder: string): string {
       <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     </defs>
     <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#bg)"/>
-    <text x="${LABEL.x}" y="${FOOTER.y + 79}" font-size="64" font-weight="700" fill="#fff">${spec.platform}</text>${before.svg}${after.svg}${marks.join("")}
+    <text x="${WIDTH - PLATFORM.margin}" y="${PLATFORM.margin + 46}" text-anchor="end" font-size="64" font-weight="700" fill="#fff">${spec.platform}</text>${before.svg}${after.svg}${marks.join("")}
   </svg>`;
 }
 
