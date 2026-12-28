@@ -1,6 +1,6 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useMemo } from "react";
 import { View, type ViewProps } from "react-native";
+import { Colors, SeerrMediaBadgeColors } from "@/constants/Colors";
 import { MediaType } from "@/utils/seerr/types";
 
 const SeerrMediaIcon: React.FC<
@@ -9,28 +9,29 @@ const SeerrMediaIcon: React.FC<
     /** Drawn smaller, over a poster, so the poster shows. */
     small?: boolean;
   } & ViewProps
-> = ({ mediaType, small = false, className, ...props }) => {
-  const style = useMemo(
-    () =>
-      mediaType === MediaType.MOVIE
-        ? "bg-blue-600/90 border-blue-400/40"
-        : "bg-purple-600/90 border-purple-400/40",
-    [mediaType],
-  );
+> = ({ mediaType, small = false, style, ...props }) => {
+  const colors =
+    mediaType === MediaType.MOVIE
+      ? SeerrMediaBadgeColors.movie
+      : SeerrMediaBadgeColors.tv;
   return (
     mediaType && (
       <View
-        className={`${className} border ${style} rounded-full p-1`}
+        className='border rounded-full p-1'
+        style={[
+          { backgroundColor: colors.background, borderColor: colors.border },
+          style,
+        ]}
         {...props}
       >
         {mediaType === MediaType.MOVIE ? (
           <MaterialCommunityIcons
             name='movie-open'
             size={small ? 12 : 16}
-            color='white'
+            color={Colors.foreground}
           />
         ) : (
-          <Feather size={small ? 12 : 16} name='tv' color='white' />
+          <Feather size={small ? 12 : 16} name='tv' color={Colors.foreground} />
         )}
       </View>
     )

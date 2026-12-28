@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { RowFrame, RowText } from "./RowFrame";
 
 /** A row that only says something: a title, and its value on the right. */
@@ -26,5 +27,5 @@ export const InfoRow = ({
 );
 
 const styles = StyleSheet.create({
-  value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },
+  value: { color: Colors.foregroundMuted, flexShrink: 1, textAlign: "right" },
 });

@@ -1,13 +1,21 @@
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useMemo } from "react";
-import { Animated, Pressable, View, type ViewInstance } from "react-native";
+import {
+  Animated,
+  type ColorValue,
+  Pressable,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
+// biome-ignore-start lint/plugin: gradients that tell servers apart, not palette colors
 // Sci-fi gradient color pairs (from, to) - cyberpunk/neon vibes
-const SERVER_GRADIENTS: [string, string][] = [
+const SERVER_GRADIENTS: [ColorValue, ColorValue][] = [
   ["#00D4FF", "#0066FF"], // Cyan to Blue
   ["#FF00E5", "#7B00FF"], // Magenta to Purple
   ["#00FF94", "#00B4D8"], // Neon Green to Cyan
@@ -59,10 +67,11 @@ const SERVER_GRADIENTS: [string, string][] = [
   ["#F953C6", "#B91D73"], // Pink to Magenta
   ["#B24592", "#F15F79"], // Purple to Coral
 ];
+// biome-ignore-end lint/plugin: gradients that tell servers apart, not palette colors
 
 // Generate a consistent gradient index based on URL (deterministic hash)
 // Uses cyrb53 hash - fast and good distribution
-const getGradientForString = (str: string): [string, string] => {
+const getGradientForString = (str: string): [ColorValue, ColorValue] => {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < str.length; i++) {
@@ -148,7 +157,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
               overflow: "hidden",
               marginBottom: scaleSize(14),
               borderWidth: focused ? scaleSize(3) : 0,
-              borderColor: "#fff",
+              borderColor: Colors.white,
             }}
           >
             <LinearGradient
@@ -168,8 +177,8 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
                   // biome-ignore lint/plugin: glyph, not text
                   fontSize: scaleSize(48),
                   fontWeight: "bold",
-                  color: "#fff",
-                  textShadowColor: "rgba(0,0,0,0.3)",
+                  color: Colors.foreground,
+                  textShadowColor: Colors.black30,
                   textShadowOffset: { width: 0, height: 2 },
                   textShadowRadius: 4,
                 }}
@@ -183,7 +192,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             style={{
               fontSize: typography.body,
               fontWeight: "600",
-              color: focused ? "#fff" : "rgba(255,255,255,0.9)",
+              color: focused ? Colors.foreground : Colors.foregroundSoft,
               textAlign: "center",
               marginBottom: scaleSize(4),
             }}
@@ -196,9 +205,7 @@ export const TVServerIcon = React.forwardRef<ViewInstance, TVServerIconProps>(
             <Text
               style={{
                 fontSize: typography.callout,
-                color: focused
-                  ? "rgba(255,255,255,0.8)"
-                  : "rgba(255,255,255,0.5)",
+                color: focused ? Colors.foregroundSoft : Colors.white50,
                 textAlign: "center",
               }}
               numberOfLines={3}

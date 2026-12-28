@@ -32,7 +32,7 @@ const Layout = () => {
           tabBarItemStyle: {
             width: 100,
           },
-          tabBarStyle: { backgroundColor: "black" },
+          tabBarStyle: { backgroundColor: Colors.black },
           animationEnabled: true,
           // TopTabPage says why, and does the waiting. See TopTabPage.test.tsx.
           lazy: false,

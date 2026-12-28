@@ -180,14 +180,14 @@ export const Favorites = () => {
         <View className='flex-1 items-center justify-center py-12'>
           <Image
             className={"w-10 h-10 mb-4"}
-            style={{ tintColor: Colors.icon }}
+            style={{ tintColor: Colors.foregroundMuted }}
             contentFit='contain'
             source={heart}
           />
-          <Text className='text-xl font-semibold text-white mb-2'>
+          <Text className='text-xl font-semibold text-foreground mb-2'>
             {t("favorites.noDataTitle")}
           </Text>
-          <Text className='text-base text-white/70 text-center max-w-xs px-4'>
+          <Text className='text-base text-foreground-soft text-center max-w-xs px-4'>
             {t("favorites.noData")}
           </Text>
         </View>

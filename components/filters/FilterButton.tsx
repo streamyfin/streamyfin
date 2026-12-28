@@ -1,6 +1,7 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
+import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { FilterChip } from "./FilterChip";
 import { FilterSheetContent } from "./FilterSheetContent";
@@ -82,6 +83,8 @@ export const FilterButton = <T,>({
     );
   };
 
+  const active = values.length > 0;
+
   return (
     <FilterChip
       title={title}
@@ -90,14 +93,14 @@ export const FilterButton = <T,>({
           <Ionicons
             name='filter'
             size={14}
-            color='white'
+            color={active ? Colors.white : Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         ) : (
           <FontAwesome
             name='sort'
             size={14}
-            color='white'
+            color={active ? Colors.white : Colors.foreground}
             style={{ opacity: 0.5 }}
           />
         )

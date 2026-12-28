@@ -1,3 +1,4 @@
+import type { OpaqueColorValue } from "react-native";
 /**
  * The icon vocabulary for native headers.
  *
@@ -17,6 +18,7 @@
 
 import { Feather } from "@expo/vector-icons";
 import { SymbolView } from "expo-symbols";
+import { Colors } from "@/constants/Colors";
 import { HEADER_ICON_SIZE } from "./HeaderButton";
 
 /**
@@ -79,14 +81,14 @@ const FALLBACK_GLYPHS: Partial<
 interface Props {
   name: HeaderIconName;
   /** Defaults to white; pass a colour to signal a toggle's "on" state. */
-  tintColor?: string;
+  tintColor?: string | OpaqueColorValue;
   /** Only override for icons rendered outside a header. */
   size?: number;
 }
 
 export const HeaderIcon: React.FC<Props> = ({
   name,
-  tintColor = "white",
+  tintColor = Colors.foreground,
   size = HEADER_ICON_SIZE,
 }) => {
   const fallbackGlyph = FALLBACK_GLYPHS[name];

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { TVButton } from "@/components/tv/TVButton";
+import { Colors } from "@/constants/Colors";
 import { useSyncPlaySheet } from "@/hooks/useSyncPlaySheet";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -41,7 +42,7 @@ export function TVSyncPlayButton({ items, title }: Props) {
       <Ionicons
         name={group ? "people" : "people-outline"}
         size={scaleSize(28)}
-        color='#FFFFFF'
+        color={Colors.foreground}
       />
     </TVButton>
   );

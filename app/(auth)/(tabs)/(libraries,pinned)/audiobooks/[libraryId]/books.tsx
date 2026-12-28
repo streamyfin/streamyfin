@@ -146,19 +146,23 @@ export default function AudiobookBooksScreen() {
               gap: 10,
             }}
           >
-            <View className='flex-1 flex-row items-center bg-neutral-900 rounded-xl px-3'>
-              <Ionicons name='search' size={16} color='#737373' />
+            <View className='flex-1 flex-row items-center bg-surface rounded-xl px-3'>
+              <Ionicons
+                name='search'
+                size={16}
+                color={Colors.foregroundDisabled}
+              />
               <TextInput
                 value={search}
                 onChangeText={setSearch}
                 placeholder={t("audiobooks.search_placeholder")}
-                placeholderTextColor='#737373'
+                placeholderTextColor={Colors.foregroundMuted}
                 autoCorrect={false}
                 clearButtonMode='while-editing'
                 returnKeyType='search'
                 style={{
                   flex: 1,
-                  color: "white",
+                  color: Colors.foreground,
                   paddingVertical: 9,
                   marginLeft: 8,
                 }}
@@ -168,11 +172,11 @@ export default function AudiobookBooksScreen() {
               title={t("audiobooks.sort.title")}
               groups={sortGroups}
               trigger={
-                <View className='bg-neutral-900 rounded-xl p-2.5'>
+                <View className='bg-surface rounded-xl p-2.5'>
                   <Ionicons
                     name='filter'
                     size={18}
-                    color={filter === "all" ? "white" : Colors.primaryLightRGB}
+                    color={filter === "all" ? Colors.foreground : Colors.accent}
                   />
                 </View>
               }
@@ -180,7 +184,7 @@ export default function AudiobookBooksScreen() {
           </View>
         }
         ListEmptyComponent={
-          <Text className='text-neutral-500 text-center mt-10'>
+          <Text className='text-foreground-muted text-center mt-10'>
             {books.length === 0
               ? isError
                 ? t("audiobooks.failed_to_load_library")

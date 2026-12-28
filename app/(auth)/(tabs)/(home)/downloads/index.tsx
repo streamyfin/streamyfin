@@ -23,6 +23,7 @@ import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
 import { DownloadSize } from "@/components/downloads/DownloadSize";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
@@ -212,7 +213,7 @@ export default function DownloadsPage() {
 
   const countPill = useCallback(
     (count: number) => (
-      <View className='bg-neutral-700 rounded-full h-6 w-6 flex items-center justify-center'>
+      <View className='bg-surface-high rounded-full h-6 w-6 flex items-center justify-center'>
         <Text className='text-xs font-bold'>{count}</Text>
       </View>
     ),
@@ -387,10 +388,10 @@ export default function DownloadsPage() {
         ref={bottomSheetModalRef}
         enableDynamicSizing
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
-          backgroundColor: "#171717",
+          backgroundColor: Colors.surface,
         }}
         backdropComponent={(props: BottomSheetBackdropProps) => (
           <BottomSheetBackdrop

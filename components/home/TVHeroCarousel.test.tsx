@@ -8,9 +8,10 @@ import {
 } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { Animated, Dimensions } from "react-native";
+import { Animated, Dimensions, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
+import { Colors } from "@/constants/Colors";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
@@ -384,6 +385,30 @@ describe("TVHeroCarousel", () => {
     await unmount();
 
     expect(activeStop).toHaveBeenCalledTimes(1);
+  });
+
+  // The card's own border inset the thumb, and showed as a black edge around it
+  // while the card had no focus.
+  it("borders only the focused card, over its thumb", async () => {
+    await render(<TVHeroCarousel items={[movie("first"), movie("second")]} />, {
+      wrapper: Wrapper,
+    });
+    const borders = () =>
+      screen.container
+        .queryAll((node) => node.props.style !== undefined)
+        .map((node) => StyleSheet.flatten(node.props.style))
+        .filter((style) => style.borderWidth && style.borderRadius);
+
+    expect(borders()).toEqual([]);
+
+    await focusCard(1);
+
+    expect(borders()).toEqual([
+      expect.objectContaining({
+        position: "absolute",
+        borderColor: Colors.white,
+      }),
+    ]);
   });
 
   // An episode of a "Season Unknown" read "Sundefined E1100 · The Episode".

@@ -1,4 +1,5 @@
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -10,7 +11,7 @@ export const TVGroupHeader = ({ text }: { readonly text: string }) => {
       accessibilityRole='header'
       style={{
         fontSize: typography.callout,
-        color: "#8F8F9C",
+        color: Colors.foregroundMuted,
         marginTop: scaleSize(16),
         marginHorizontal: scaleSize(24),
       }}

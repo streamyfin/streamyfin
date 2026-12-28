@@ -396,7 +396,7 @@ const page: React.FC = () => {
             {isLoading ? (
               <Loader />
             ) : (
-              <Text className='font-bold text-xl text-neutral-500'>
+              <Text className='font-bold text-xl text-foreground-muted'>
                 {t("search.no_results")}
               </Text>
             )}

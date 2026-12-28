@@ -186,7 +186,7 @@ export default function SongsScreen() {
   if (songs.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.no_songs")}</Text>
+        <Text className='text-foreground-muted'>{t("music.no_songs")}</Text>
       </View>
     );
   }

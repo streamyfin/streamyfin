@@ -51,6 +51,7 @@ import {
   SeerrIndexPage,
   SeerrSearchSort,
 } from "@/components/seerr/SeerrIndexPage";
+import { Colors } from "@/constants/Colors";
 import { SEARCH_RESULT_LIMIT } from "@/constants/Search";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -344,10 +345,10 @@ export default function SearchPage() {
         hideWhenScrolling: false,
         autoFocus: false,
         // Android: color of the user-typed text (was dark and unreadable on the dark header)
-        textColor: "#fff",
+        textColor: Colors.foreground,
         // Android: placeholder and icon color
-        hintTextColor: "#fff",
-        headerIconColor: "#fff",
+        hintTextColor: Colors.foreground,
+        headerIconColor: Colors.foreground,
       },
     });
   }, [navigation, t]);
@@ -925,7 +926,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTIST_ARTWORK_SIZE,
                         borderRadius: SEARCH_ARTIST_ARTWORK_SIZE / 2,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -935,7 +936,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-xl'>👤</Text>
                         </View>
                       )}
@@ -966,7 +967,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -976,7 +977,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎵</Text>
                         </View>
                       )}
@@ -1010,7 +1011,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -1020,7 +1021,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎵</Text>
                         </View>
                       )}
@@ -1054,7 +1055,7 @@ export default function SearchPage() {
                         height: SEARCH_ARTWORK_SIZE,
                         borderRadius: 8,
                         overflow: "hidden",
-                        backgroundColor: "#1a1a1a",
+                        backgroundColor: Colors.surface,
                       }}
                     >
                       {imageUrl ? (
@@ -1064,7 +1065,7 @@ export default function SearchPage() {
                           contentFit='cover'
                         />
                       ) : (
-                        <View className='flex-1 items-center justify-center bg-neutral-800'>
+                        <View className='flex-1 items-center justify-center bg-surface-raised'>
                           <Text className='text-4xl'>🎶</Text>
                         </View>
                       )}
@@ -1094,7 +1095,7 @@ export default function SearchPage() {
               <Text className='text-center text-lg font-bold mt-4'>
                 {t("search.no_results_found_for")}
               </Text>
-              <Text className='text-xs text-neutral-400 text-center'>
+              <Text className='text-xs text-foreground-muted text-center'>
                 "{debouncedSearch}"
               </Text>
             </View>
@@ -1109,7 +1110,7 @@ export default function SearchPage() {
                   key={e}
                   className='mb-2'
                 >
-                  <Text className='text-purple-400'>{e}</Text>
+                  <Text className='text-accent'>{e}</Text>
                 </TouchableOpacity>
               ))}
             </View>

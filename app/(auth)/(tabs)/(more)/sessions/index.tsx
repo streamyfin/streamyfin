@@ -16,6 +16,7 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import Poster from "@/components/posters/Poster";
 import { SessionModeControls } from "@/components/sessions/SessionModeControls";
+import { Colors } from "@/constants/Colors";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
@@ -40,7 +41,7 @@ export default function SessionsPage() {
   if (!sessions || sessions.length === 0)
     return (
       <View className='h-full w-full flex justify-center items-center'>
-        <Text className='text-lg text-neutral-500'>
+        <Text className='text-lg text-foreground-muted'>
           {t("home.sessions.no_active_sessions")}
         </Text>
       </View>
@@ -176,7 +177,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
   useInterval(tick, 1000);
 
   return (
-    <View className='flex flex-col shadow-md bg-neutral-900 rounded-2xl mb-4'>
+    <View className='flex flex-col shadow-md bg-surface rounded-2xl mb-4'>
       <View className='flex flex-row p-4'>
         <View className='w-20 pr-4'>
           <Poster
@@ -230,18 +231,18 @@ const SessionCard = ({ session }: SessionCardProps) => {
             <View className='flex flex-row justify-between align-bottom mb-1'>
               <Text className='-ml-0.5 text-xs opacity-50 align-left text-left'>
                 {!session.PlayState?.IsPaused ? (
-                  <Ionicons name='play' size={14} color='white' />
+                  <Ionicons name='play' size={14} color={Colors.foreground} />
                 ) : (
-                  <Ionicons name='pause' size={14} color='white' />
+                  <Ionicons name='pause' size={14} color={Colors.foreground} />
                 )}
               </Text>
               <Text className='text-xs opacity-50 align-right text-right'>
                 {formatTimeString(remainingTicks, "tick")} left
               </Text>
             </View>
-            <View className='align-bottom bg-gray-800 h-1'>
+            <View className='align-bottom bg-surface-raised h-1'>
               <View
-                className={"bg-purple-600 h-full"}
+                className={"bg-primary h-full"}
                 style={{
                   width: `${getProgressPercentage()}%`,
                 }}
@@ -262,7 +263,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 <MaterialCommunityIcons
                   name='skip-previous'
                   size={24}
-                  color='white'
+                  color={Colors.foreground}
                 />
               </TouchableOpacity>
 
@@ -276,9 +277,9 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 }}
               >
                 {session.PlayState?.IsPaused ? (
-                  <Ionicons name='play' size={24} color='white' />
+                  <Ionicons name='play' size={24} color={Colors.foreground} />
                 ) : (
-                  <Ionicons name='pause' size={24} color='white' />
+                  <Ionicons name='pause' size={24} color={Colors.foreground} />
                 )}
               </TouchableOpacity>
 
@@ -289,7 +290,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                   opacity: isControlLoading[PlaystateCommand.Stop] ? 0.5 : 1,
                 }}
               >
-                <Ionicons name='stop' size={24} color='white' />
+                <Ionicons name='stop' size={24} color={Colors.foreground} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -304,7 +305,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 <MaterialCommunityIcons
                   name='skip-next'
                   size={24}
-                  color='white'
+                  color={Colors.foreground}
                 />
               </TouchableOpacity>
 
@@ -317,7 +318,11 @@ const SessionCard = ({ session }: SessionCardProps) => {
                     : 1,
                 }}
               >
-                <Ionicons name='volume-low' size={24} color='white' />
+                <Ionicons
+                  name='volume-low'
+                  size={24}
+                  color={Colors.foreground}
+                />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -332,7 +337,11 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 <Ionicons
                   name='volume-mute'
                   size={24}
-                  color={session.PlayState?.IsMuted ? "red" : "white"}
+                  color={
+                    session.PlayState?.IsMuted
+                      ? Colors.danger
+                      : Colors.foreground
+                  }
                 />
               </TouchableOpacity>
 
@@ -345,7 +354,11 @@ const SessionCard = ({ session }: SessionCardProps) => {
                     : 1,
                 }}
               >
-                <Ionicons name='volume-high' size={24} color='white' />
+                <Ionicons
+                  name='volume-high'
+                  size={24}
+                  color={Colors.foreground}
+                />
               </TouchableOpacity>
             </View>
 
@@ -367,27 +380,20 @@ interface TranscodingBadgesProps {
   properties: StreamProps;
 }
 
+const STREAM_ICONS: Record<
+  keyof StreamProps,
+  React.ComponentProps<typeof Ionicons>["name"]
+> = {
+  bitrate: "speedometer-outline",
+  codec: "layers-outline",
+  videoRange: "color-palette-outline",
+  resolution: "film-outline",
+  language: "language-outline",
+  audioChannels: "mic-outline",
+  hwType: "hardware-chip-outline",
+};
+
 const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
-  const iconMap = {
-    bitrate: <Ionicons name='speedometer-outline' size={12} color='white' />,
-    codec: <Ionicons name='layers-outline' size={12} color='white' />,
-    videoRange: (
-      <Ionicons name='color-palette-outline' size={12} color='white' />
-    ),
-    resolution: <Ionicons name='film-outline' size={12} color='white' />,
-    language: <Ionicons name='language-outline' size={12} color='white' />,
-    audioChannels: <Ionicons name='mic-outline' size={12} color='white' />,
-    hwType: <Ionicons name='hardware-chip-outline' size={12} color='white' />,
-  } as const;
-
-  const icon = (val: string) => {
-    return (
-      iconMap[val as keyof typeof iconMap] ?? (
-        <Ionicons name='layers-outline' size={12} color='white' />
-      )
-    );
-  };
-
   const formatVal = (key: string, val: any) => {
     switch (key) {
       case "bitrate":
@@ -407,7 +413,13 @@ const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
         variant='gray'
         className='m-0 p-0 pt-0.5 mr-1'
         text={formatVal(key, properties[key as keyof StreamProps])}
-        iconLeft={icon(key)}
+        iconLeft={
+          <Ionicons
+            name={STREAM_ICONS[key as keyof StreamProps] ?? "layers-outline"}
+            size={12}
+            color={Colors.foreground}
+          />
+        }
       />
     ));
 };
@@ -453,7 +465,7 @@ const TranscodingStreamView = ({
             <MaterialCommunityIcons
               name='arrow-right-bottom'
               size={14}
-              color='white'
+              color={Colors.foreground}
             />
           </Text>
           <Text className='flex-1 text-sm mt-1'>
@@ -491,7 +503,7 @@ const TranscodingView = ({ session }: SessionCardProps) => {
   };
 
   return (
-    <View className='flex flex-col bg-neutral-800 rounded-b-2xl p-4 pt-2'>
+    <View className='flex flex-col bg-surface-raised rounded-b-2xl p-4 pt-2'>
       <TranscodingStreamView
         title={t("common.video")}
         properties={{

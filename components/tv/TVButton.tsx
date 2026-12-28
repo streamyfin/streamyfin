@@ -6,7 +6,7 @@ import {
   type ViewInstance,
   type ViewStyle,
 } from "react-native";
-import { SeerrIssueColors } from "@/constants/Colors";
+import { Colors, SeerrIssueColors } from "@/constants/Colors";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -36,39 +36,26 @@ const getButtonStyles = (
           ? SeerrIssueColors.focused
           : SeerrIssueColors.background,
         borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : SeerrIssueColors.border,
+        borderColor: focused ? Colors.white : SeerrIssueColors.border,
       };
     case "glass":
+    case "secondary": {
+      const restingFill = variant === "glass" ? Colors.white10 : Colors.white20;
       return {
         // Constant border width, color swaps only — toggling width would
         // relayout the row on every focus move.
-        backgroundColor: focused
-          ? "rgba(255, 255, 255, 0.25)"
-          : "rgba(255, 255, 255, 0.1)",
+        backgroundColor: focused ? Colors.white30 : restingFill,
         borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : "rgba(255, 255, 255, 0)",
+        borderColor: focused ? Colors.white : "transparent",
       };
-    case "secondary":
-      return {
-        backgroundColor: focused
-          ? "rgba(255, 255, 255, 0.3)"
-          : "rgba(255, 255, 255, 0.15)",
-        borderWidth: scaleSize(2),
-        borderColor: focused
-          ? "rgba(255, 255, 255, 0.9)"
-          : "rgba(255, 255, 255, 0)",
-      };
+    }
     default:
       // The fill itself must signal focus: a white-on-white border ring is
       // invisible on this solid fill, and Android TV devices don't reliably
       // render the iOS glow, so dim the resting fill and go fully opaque +
       // glow when focused.
       return {
-        backgroundColor: focused ? "#ffffff" : "rgba(255, 255, 255, 0.7)",
+        backgroundColor: focused ? Colors.white : Colors.white60,
         borderWidth: 0,
         borderColor: "transparent",
       };
@@ -124,7 +111,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
             // detached glow blob), and shadowOpacity/shadowRadius are iOS
             // props. Android TV's focus signal is the fill/border swap plus
             // the scale animation, matching leanback conventions.
-            shadowColor: "#fff",
+            shadowColor: Colors.white,
             shadowOffset: { width: 0, height: 0 },
             shadowOpacity: focused ? 0.5 : 0,
             shadowRadius: focused ? scaleSize(15) : 0,

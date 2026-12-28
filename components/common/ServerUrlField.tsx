@@ -157,7 +157,9 @@ export function ServerUrlField({
   return (
     <View>
       {label ? <Text className='font-bold mb-1'>{label}</Text> : null}
-      {hint ? <Text className='text-xs text-gray-500 mb-2'>{hint}</Text> : null}
+      {hint ? (
+        <Text className='text-xs text-foreground-muted mb-2'>{hint}</Text>
+      ) : null}
 
       <Input
         value={value}
@@ -166,7 +168,7 @@ export function ServerUrlField({
         onSubmitEditing={handleSubmit}
         placeholder={placeholder}
         editable={editable}
-        extraClassName='border border-neutral-800'
+        extraClassName='border border-surface-raised'
         keyboardType='url'
         autoCapitalize='none'
         autoCorrect={false}

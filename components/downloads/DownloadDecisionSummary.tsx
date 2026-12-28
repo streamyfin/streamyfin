@@ -58,7 +58,7 @@ export function DownloadDecisionSummary({
     if (only.status === "failed") {
       return (
         <View style={style}>
-          <Text className='text-sm text-neutral-400'>
+          <Text className='text-sm text-foreground-muted'>
             {t("item_card.download.decision_failed")}
           </Text>
         </View>
@@ -67,7 +67,7 @@ export function DownloadDecisionSummary({
     if (only.decision?.kind === "direct") {
       return (
         <View style={style}>
-          <Text className='text-sm text-green-400'>
+          <Text className='text-sm text-success-light'>
             {t("item_card.download.decision_direct")}
           </Text>
         </View>
@@ -76,7 +76,7 @@ export function DownloadDecisionSummary({
     if (only.decision?.kind === "transcode") {
       return (
         <View style={style}>
-          <Text className='text-sm text-yellow-400'>
+          <Text className='text-sm text-warning-light'>
             {only.decision.reasons.length > 0
               ? t("item_card.download.decision_transcode", {
                   reasons: reasonsOf(t, only),
@@ -88,7 +88,7 @@ export function DownloadDecisionSummary({
     }
     return (
       <View style={style}>
-        <Text className='text-sm text-neutral-400'>
+        <Text className='text-sm text-foreground-muted'>
           {t("item_card.download.decision_checking")}
         </Text>
       </View>
@@ -98,7 +98,7 @@ export function DownloadDecisionSummary({
   if (decisions.checked < decisions.total) {
     return (
       <View style={style}>
-        <Text className='text-sm text-neutral-400'>
+        <Text className='text-sm text-foreground-muted'>
           {t("item_card.download.decisions_progress", {
             checked: decisions.checked,
             total: decisions.total,
@@ -115,10 +115,10 @@ export function DownloadDecisionSummary({
   // Neutral when every check failed: green would read as all original files.
   const countColor =
     decisions.transcode > 0
-      ? "text-yellow-400"
+      ? "text-warning-light"
       : decisions.direct > 0
-        ? "text-green-400"
-        : "text-neutral-400";
+        ? "text-success-light"
+        : "text-foreground-muted";
 
   return (
     <View style={style}>
@@ -136,13 +136,13 @@ export function DownloadDecisionSummary({
             })}
           </Text>
           {expandable && (
-            <Text className='text-sm text-neutral-400 ml-2'>
+            <Text className='text-sm text-foreground-muted ml-2'>
               {expanded ? "▾" : "›"}
             </Text>
           )}
         </View>
         {decisions.failed > 0 && (
-          <Text className='text-sm text-neutral-400'>
+          <Text className='text-sm text-foreground-muted'>
             {t("item_card.download.decisions_failed", {
               failed: decisions.failed,
             })}
@@ -158,7 +158,7 @@ export function DownloadDecisionSummary({
           {notDirect.map((item) => (
             <Text
               key={item.item.Id ?? itemLabel(item.item)}
-              className='text-xs text-neutral-300 mt-1'
+              className='text-xs text-foreground-soft mt-1'
             >
               {`${itemLabel(item.item)}  ${
                 item.status === "failed"

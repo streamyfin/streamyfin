@@ -10,10 +10,13 @@ import {
   Easing,
   Platform,
   Pressable,
+  type StyleProp,
   Text,
   TouchableOpacity,
   View,
+  type ViewStyle,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
 import { Loader } from "./Loader";
@@ -27,24 +30,22 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-transparent border-2 border-purple-400"
-          : "bg-transparent border-2 border-purple-600";
+          ? "bg-transparent border-2 border-accent"
+          : "bg-transparent border-2 border-primary";
       case "red":
         return focused
-          ? "bg-transparent border-2 border-red-400"
-          : "bg-transparent border-2 border-red-600";
+          ? "bg-transparent border-2 border-danger-light"
+          : "bg-transparent border-2 border-danger-dark";
       case "black":
         return focused
-          ? "bg-transparent border-2 border-neutral-700"
-          : "bg-transparent border-2 border-neutral-900";
+          ? "bg-transparent border-2 border-outline"
+          : "bg-transparent border-2 border-surface";
       case "white":
-        return focused
-          ? "bg-transparent border-2 border-gray-100"
-          : "bg-transparent border-2 border-white";
+        return "bg-transparent border-2 border-white";
       case "transparent":
         return focused
-          ? "bg-transparent border-2 border-gray-400"
-          : "bg-transparent border-2 border-gray-600";
+          ? "bg-transparent border-2 border-white/50"
+          : "bg-transparent border-2 border-outline";
       default:
         return "";
     }
@@ -52,16 +53,16 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-purple-600 border-2 border-white"
-          : "bg-purple-600 border border-purple-600";
+          ? "bg-primary border-2 border-white"
+          : "bg-primary border border-primary";
       case "red":
-        return "bg-red-600";
+        return "bg-danger-dark";
       case "black":
-        return "bg-neutral-900";
+        return "bg-surface";
       case "white":
         return focused
-          ? "bg-gray-100 border-2 border-gray-300"
-          : "bg-white border border-gray-200";
+          ? "bg-white border-2 border-black/10"
+          : "bg-white border border-black/10";
       case "transparent":
         return "bg-transparent";
       default:
@@ -70,10 +71,29 @@ const getColorClasses = (
   }
 };
 
+// On a color fill the text is white: `foreground` falls under 4.5:1 on red.
+const SOLID_TEXT_CLASSES = {
+  purple: "text-white",
+  red: "text-white",
+  black: "text-foreground",
+  transparent: "text-foreground",
+  white: "text-black",
+} as const;
+
+// Each side on its own, as NativeWind writes them: they win over borderColor.
+const FOCUSED_BORDER = {
+  borderTopColor: Colors.white,
+  borderRightColor: Colors.white,
+  borderBottomColor: Colors.white,
+  borderLeftColor: Colors.white,
+};
+
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
+  /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
+  style?: StyleProp<ViewStyle>;
   textClassName?: string;
   disabled?: boolean;
   children?: string | ReactNode;
@@ -87,7 +107,6 @@ export interface ButtonProps
 
 export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   onPress,
-  className = "",
   textClassName = "",
   disabled = false,
   loading = false,
@@ -111,16 +130,23 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     }).start();
 
   const colorClasses = getColorClasses(color, variant, focused);
+  const inactive = loading || disabled;
 
   const lightHapticFeedback = useHaptic("light");
 
   const textColorClass =
-    color === "white" && variant === "solid" ? "text-black" : "text-white";
+    variant === "solid" ? SOLID_TEXT_CLASSES[color] : "text-foreground";
 
   return Platform.isTV ? (
     <Pressable
       className='w-full'
-      onPress={onPress}
+      // Dimmed with a press guard, never `disabled`: see docs/conventions/tv.md.
+      onPress={() => {
+        if (!inactive) onPress?.();
+      }}
+      accessibilityState={
+        Platform.OS === "ios" ? { disabled: inactive } : undefined
+      }
       onFocus={() => {
         setFocused(true);
         animateTo(1.03);
@@ -133,7 +159,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
       <Animated.View
         style={{
           transform: [{ scale }],
-          shadowColor: "#ffffff",
+          shadowColor: Colors.white,
           shadowOffset: { width: 0, height: 0 },
           shadowOpacity: focused ? 0.5 : 0,
           shadowRadius: focused ? scaleSize(10) : 0,
@@ -141,13 +167,18 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         }}
       >
         <View
-          style={{
-            borderRadius: scaleSize(16),
-            paddingVertical: scaleSize(14),
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          className={`${colorClasses} ${className}`}
+          style={[
+            {
+              borderRadius: scaleSize(16),
+              paddingVertical: scaleSize(14),
+              alignItems: "center",
+              justifyContent: "center",
+            },
+            props.style,
+            // Over the caller's own border, which would hide the focus.
+            focused && props.style ? FOCUSED_BORDER : undefined,
+          ]}
+          className={`${colorClasses} ${inactive ? "opacity-50" : ""}`}
         >
           <Text
             style={{
@@ -165,17 +196,16 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     <TouchableOpacity
       className={`
         p-3 rounded-xl items-center justify-center
-        ${(loading || disabled) && "opacity-50"}
+        ${inactive && "opacity-50"}
         ${colorClasses}
-        ${className}
       `}
       onPress={() => {
-        if (!loading && !disabled && onPress) {
+        if (!inactive && onPress) {
           onPress();
           lightHapticFeedback();
         }
       }}
-      disabled={disabled || loading}
+      disabled={inactive}
       {...props}
     >
       {loading ? (
@@ -199,7 +229,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
           <Text
             className={`
           ${textColorClass} font-bold text-base
-          ${disabled ? "text-gray-300" : ""}
           ${textClassName}
           ${iconRight ? "mr-2" : ""}
           ${iconLeft ? "ml-2" : ""}

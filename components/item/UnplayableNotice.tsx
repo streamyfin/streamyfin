@@ -41,7 +41,7 @@ export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
         color={UnplayableNoticeColors.icon}
         style={{ marginRight: 8 }}
       />
-      <Text className='flex-1 text-white font-semibold'>
+      <Text className='flex-1 text-foreground font-semibold'>
         {t(unplayableReasonKey(item))}
       </Text>
     </View>

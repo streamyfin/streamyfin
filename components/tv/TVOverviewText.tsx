@@ -10,6 +10,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -57,7 +58,7 @@ export function TVOverviewText({
   };
 
   const textStyle = {
-    color: "#E5E7EB",
+    color: Colors.foreground,
     fontSize: typography.body,
     lineHeight: Math.max(typography.body, scaleSize(32)),
   };
@@ -85,10 +86,10 @@ export function TVOverviewText({
           onPress={truncated ? open : undefined}
           style={({ focused }) => ({
             padding: scaleSize(16),
-            backgroundColor: "rgba(0,0,0,0.3)",
+            backgroundColor: Colors.black30,
             borderRadius: scaleSize(8),
             borderWidth: scaleSize(2),
-            borderColor: focused ? "#fff" : "transparent",
+            borderColor: focused ? Colors.white : "transparent",
           })}
         >
           <View>

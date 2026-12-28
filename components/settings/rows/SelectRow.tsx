@@ -4,6 +4,7 @@ import {
   type OptionGroup,
   PlatformDropdown,
 } from "@/components/PlatformDropdown";
+import { Colors } from "@/constants/Colors";
 import { type RowLook, VALUE_AND_CHEVRON } from "./look";
 import { type ResolvedOption, sameChoice } from "./options";
 import { RowFrame, RowText } from "./RowFrame";
@@ -80,5 +81,5 @@ const styles = StyleSheet.create({
     minWidth: 44,
     paddingVertical: 6,
   },
-  value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },
+  value: { color: Colors.foregroundMuted, flexShrink: 1, textAlign: "right" },
 });

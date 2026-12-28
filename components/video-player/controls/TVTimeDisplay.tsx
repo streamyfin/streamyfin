@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { formatTimeString } from "@/utils/time";
 import { useFinishTime } from "./hooks/useFinishTime";
@@ -70,14 +71,14 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   timeText: {
-    color: "rgba(255,255,255,0.7)",
+    color: Colors.foregroundSoft,
   },
   timeRight: {
     flexDirection: "column",
     alignItems: "flex-end",
   },
   endsAtText: {
-    color: "rgba(255,255,255,0.5)",
+    color: Colors.white50,
     marginTop: 2,
   },
 });

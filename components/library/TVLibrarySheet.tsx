@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv/TVOptionCard";
-import { TV_PANEL_BACKING } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import type {
@@ -349,7 +349,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1 },
-  backdrop: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
+  backdrop: { backgroundColor: Colors.black50 },
   overlayBottom: { justifyContent: "flex-end" },
   overlayRight: { flexDirection: "row", justifyContent: "flex-end" },
   sheet: { width: "100%" },
@@ -374,16 +374,16 @@ const styles = StyleSheet.create({
     flex: 1,
     // Android TV does not blur what is behind a BlurView, it only tints it:
     // without a backing of its own the posters show through the rows.
-    backgroundColor: TV_PANEL_BACKING,
+    backgroundColor: Colors.surface,
     paddingTop: scaleSize(60),
     paddingBottom: scaleSize(40),
     overflow: "visible",
   },
   // Hides the groups a list lies over.
-  contentOver: { backgroundColor: TV_PANEL_BACKING },
+  contentOver: { backgroundColor: Colors.surface },
   title: {
     fontWeight: "500",
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
     marginBottom: scaleSize(16),
     paddingHorizontal: EDGE_PADDING,
     textTransform: "uppercase",

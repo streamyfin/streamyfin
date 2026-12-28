@@ -9,9 +9,11 @@ import {
 } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVSeriesSeasonCardProps {
   title: string;
@@ -63,7 +65,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
         <Animated.View
           style={{
             transform: [{ scale }],
-            shadowColor: "#ffffff",
+            shadowColor: Colors.white,
             shadowOffset: { width: 0, height: 0 },
             shadowOpacity: focused ? 0.3 : 0,
             shadowRadius: focused ? 12 : 0,
@@ -75,9 +77,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
               aspectRatio: 10 / 15,
               borderRadius: scaleSize(24),
               overflow: "hidden",
-              backgroundColor: "rgba(255,255,255,0.1)",
-              borderWidth: scaleSize(2),
-              borderColor: focused ? "#FFFFFF" : "transparent",
+              backgroundColor: Colors.white10,
             }}
           >
             {imageUrl ? (
@@ -97,10 +97,11 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
                 <Ionicons
                   name='film'
                   size={scaleSize(56)}
-                  color='rgba(255,255,255,0.4)'
+                  color={Colors.white50}
                 />
               </View>
             )}
+            <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
           </View>
         </Animated.View>
       </Pressable>
@@ -110,7 +111,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
           style={{
             fontSize: typography.callout,
             fontWeight: "500",
-            color: "#FFFFFF",
+            color: Colors.foreground,
           }}
           numberOfLines={2}
         >
@@ -121,7 +122,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: "#9CA3AF",
+              color: Colors.foregroundMuted,
               marginTop: scaleSize(4),
             }}
             numberOfLines={1}

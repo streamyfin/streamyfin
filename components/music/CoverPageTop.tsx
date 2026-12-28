@@ -10,6 +10,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CoverGradient } from "@/components/music/CoverGradient";
+import { Colors } from "@/constants/Colors";
 
 const ARTWORK_RADIUS = 10;
 const BUTTON_SIZE = 48;
@@ -20,7 +21,7 @@ const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };
 const ROUND_BUTTON = {
   width: BUTTON_SIZE,
   height: BUTTON_SIZE,
-  backgroundColor: "rgba(255, 255, 255, 0.15)",
+  backgroundColor: Colors.white20,
 };
 
 interface Props {
@@ -93,7 +94,7 @@ export const CoverPageTop = ({
           height: artworkSize,
           borderRadius: round ? artworkSize / 2 : ARTWORK_RADIUS,
           overflow: "hidden",
-          backgroundColor: "#1a1a1a",
+          backgroundColor: Colors.surface,
         }}
       >
         {imageUrl ? (
@@ -104,15 +105,19 @@ export const CoverPageTop = ({
             cachePolicy='memory-disk'
           />
         ) : (
-          <View className='flex-1 items-center justify-center bg-neutral-800'>
-            <Ionicons name={placeholderIcon} size={60} color='#666' />
+          <View className='flex-1 items-center justify-center bg-surface-raised'>
+            <Ionicons
+              name={placeholderIcon}
+              size={60}
+              color={Colors.foregroundDisabled}
+            />
           </View>
         )}
       </View>
 
       <Text
         accessibilityRole='header'
-        className='text-white text-2xl font-bold mt-4 text-center'
+        className='text-foreground text-2xl font-bold mt-4 text-center'
       >
         {name}
       </Text>
@@ -127,12 +132,12 @@ export const CoverPageTop = ({
           disabled={!onArtistPress}
           hitSlop={ARTIST_HIT_SLOP}
         >
-          <Text className='text-white text-base font-medium text-center'>
+          <Text className='text-foreground text-base font-medium text-center'>
             {artist}
           </Text>
         </TouchableOpacity>
       ) : null}
-      <Text className='text-white/70 text-sm mt-1'>{details}</Text>
+      <Text className='text-foreground-soft text-sm mt-1'>{details}</Text>
 
       {/* Play in the middle, the lesser actions beside it */}
       <View
@@ -151,9 +156,9 @@ export const CoverPageTop = ({
             className='items-center justify-center rounded-full'
           >
             {isShuffling ? (
-              <ActivityIndicator size={20} color='white' />
+              <ActivityIndicator size={20} color={Colors.foreground} />
             ) : (
-              <Ionicons name='shuffle' size={22} color='white' />
+              <Ionicons name='shuffle' size={22} color={Colors.foreground} />
             )}
           </TouchableOpacity>
         ) : null}
@@ -167,12 +172,12 @@ export const CoverPageTop = ({
           className='flex-row items-center bg-white px-9 rounded-full'
         >
           {isMainBusy ? (
-            <ActivityIndicator size={20} color='black' />
+            <ActivityIndicator size={20} color={Colors.black} />
           ) : (
             <Ionicons
               name={onPlay ? "play" : "shuffle"}
               size={20}
-              color='black'
+              color={Colors.black}
             />
           )}
           <Text className='text-black font-semibold ml-2'>{mainLabel}</Text>
@@ -192,12 +197,12 @@ export const CoverPageTop = ({
             className='items-center justify-center rounded-full'
           >
             {isDownloading ? (
-              <ActivityIndicator size={20} color='white' />
+              <ActivityIndicator size={20} color={Colors.foreground} />
             ) : (
               <Ionicons
                 name={isDownloaded ? "checkmark-circle" : "download-outline"}
                 size={22}
-                color={isDownloaded ? "#22c55e" : "white"}
+                color={isDownloaded ? Colors.success : Colors.foreground}
               />
             )}
           </TouchableOpacity>

@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import { StyleSheet } from "react-native";
+import { Colors } from "@/constants/Colors";
 import type {
   DownloadDecisions,
   ItemDecision,
@@ -178,8 +179,9 @@ describe("DownloadDecisionSummary", () => {
     );
 
     const count = screen.getByText("0 direct · 0 transcoded");
-    // What NativeWind makes of text-green-400.
-    expect(StyleSheet.flatten(count.props.style).color).not.toBe("#4ade80");
+    expect(StyleSheet.flatten(count.props.style).color).toBe(
+      Colors.foregroundMuted,
+    );
   });
 
   // A series lists every transcoded episode; on the phone 19 rows already

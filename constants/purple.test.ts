@@ -2,15 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Colors } from "@/constants/Colors";
 
-// The app has two purples: Colors.primary (purple-600) for what is filled, and
-// Colors.primaryLightRGB (purple-400) for text and thin icons, which the first
-// leaves hard to read on black. Eleven had crept in, two of them side by side in
+// The app has two purples: Colors.primary for what is filled, and Colors.accent
+// for text and thin icons, which the first leaves hard to read on black. Eleven had crept in, two of them side by side in
 // the menus.
 const ROOT = join(__dirname, "..");
 const FOLDERS = ["app", "components"];
 
-const OTHER_CLASS =
-  /\b(?:purple-(?!400\b|600\b)|violet-|fuchsia-)(?:50|[1-9]00|950)\b/g;
+// The palette's classes are primary and accent: none of Tailwind's.
+const OTHER_CLASS = /\b(?:purple|violet|fuchsia)-(?:50|[1-9]00|950)\b/g;
 // Tailwind's own purples as hex, and three that were written by hand.
 const { purple, violet, fuchsia } = require("tailwindcss/colors");
 const SHADES: string[] = [purple, violet, fuchsia]
@@ -19,7 +18,7 @@ const SHADES: string[] = [purple, violet, fuchsia]
 const HEX = new RegExp(`(?:${SHADES.join("|")})\\b`, "gi");
 // The same as rgb() or rgba(). The two of the app may be written so, for a tint
 // that lets the background through.
-const OWN = [Colors.primary.toLowerCase(), purple[400]];
+const OWN = [Colors.primary.toLowerCase(), Colors.accent];
 const RGB = new RegExp(
   `rgba?\\(\\s*(?:${SHADES.filter((hex) => !OWN.includes(hex.toLowerCase()))
     .map((hex) =>
@@ -34,6 +33,8 @@ const RGB = new RegExp(
 const sources = FOLDERS.flatMap((folder) =>
   readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/.test(file) && !/test\.tsx?$/.test(file))
+    // The lint specs write probes here and delete them while this one runs.
+    .filter((file) => !file.includes(".lint-probe-"))
     .map((file) => join(folder, file)),
 );
 
@@ -76,8 +77,11 @@ describe("the app's two purples", () => {
     expect([...found(HEX), ...found(RGB)]).toEqual([]);
   });
 
-  it("gives purple-600 the value of Colors.primary", () => {
-    const { theme } = require("../tailwind.config.js");
-    expect(theme.extend.colors.purple[600]).toBe(Colors.primary);
+  it("has just those two in the palette", () => {
+    const shades = SHADES.map((hex) => hex.toLowerCase());
+    const inPalette = Object.values(Colors).filter((color) =>
+      shades.includes(color.toLowerCase()),
+    );
+    expect(inPalette).toEqual([Colors.primary, Colors.accent]);
   });
 });

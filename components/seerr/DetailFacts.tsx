@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useSeerr } from "@/hooks/useSeerr";
 import { countryFlagEmoji } from "@/utils/seerr/countryFlag";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
@@ -50,7 +51,7 @@ const Fact: React.FC<{ title: string; fact?: string | null } & ViewProps> = ({
 
 const DetailFacts: React.FC<
   { details?: MovieDetails | TvDetails } & ViewProps
-> = ({ details, className, ...props }) => {
+> = ({ details, ...props }) => {
   const { seerrRegion: region, seerrLocale: locale } = useSeerr();
   const { t } = useTranslation();
   const tag = seerrLocaleTag(locale, region);
@@ -125,7 +126,7 @@ const DetailFacts: React.FC<
       <View className='px-4'>
         <Text className='text-lg font-bold mb-2'>{t("seerr.details")}</Text>
         <View
-          className={`${className} flex flex-col justify-center divide-y-2 divide-neutral-800`}
+          className='flex flex-col justify-center divide-y-2 divide-surface-raised'
           {...props}
         >
           <Fact title={t("seerr.status")} fact={details?.status} />
@@ -146,16 +147,16 @@ const DetailFacts: React.FC<
               >
                 {r.type === 3 ? (
                   // Theatrical
-                  <Ionicons name='ticket' size={16} color='white' />
+                  <Ionicons name='ticket' size={16} color={Colors.foreground} />
                 ) : r.type === 4 ? (
                   // Digital
-                  <Ionicons name='cloud' size={16} color='white' />
+                  <Ionicons name='cloud' size={16} color={Colors.foreground} />
                 ) : (
                   // Physical
                   <MaterialCommunityIcons
                     name='record-circle-outline'
                     size={16}
-                    color='white'
+                    color={Colors.foreground}
                   />
                 )}
                 <Text>{formatSeerrDate(r.release_date, tag)}</Text>

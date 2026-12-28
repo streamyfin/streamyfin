@@ -14,6 +14,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVUserSwitchEntry } from "@/components/login/TVUserSwitchEntry";
 import { TVUserCard } from "@/components/tv/TVUserCard";
+import { Colors } from "@/constants/Colors";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
@@ -207,7 +208,7 @@ export default function TVUserSwitchModalPage() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backgroundColor: Colors.black50,
     justifyContent: "flex-end",
   },
   sheetContainer: {
@@ -226,7 +227,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: "500",
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
     marginBottom: 4,
     paddingHorizontal: 48,
     textTransform: "uppercase",
@@ -234,7 +235,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.4)",
+    color: Colors.white50,
     marginBottom: 16,
     paddingHorizontal: 48,
   },

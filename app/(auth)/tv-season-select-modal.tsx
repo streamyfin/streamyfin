@@ -15,7 +15,7 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import { SeerrStatusColors } from "@/constants/Colors";
+import { Colors, SeerrStatusColors } from "@/constants/Colors";
 import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
@@ -25,21 +25,16 @@ import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { seasonQuotaText } from "@/utils/seerr/quota";
-import { type SeasonRow, seasonRowStatus } from "@/utils/seerr/seasons";
+import {
+  SEASON_STATUS_COLORS,
+  type SeasonRow,
+  seasonRowStatus,
+} from "@/utils/seerr/seasons";
 import { seerrStatusBadge } from "@/utils/seerr/statusBadge";
 import type { MediaRequestBody } from "@/utils/seerr/types";
-import { MediaStatus, MediaType } from "@/utils/seerr/types";
+import { MediaType } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
-
-// A season already asked for or in the library shows where it stands, in the
-// colours of the phone's season list (SeasonPicker).
-const STATUS_COLORS: Partial<Record<MediaStatus, string>> = {
-  [MediaStatus.PENDING]: SeerrStatusColors.pending,
-  [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
-  [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,
-  [MediaStatus.AVAILABLE]: SeerrStatusColors.available,
-};
 
 /** A season's card: chosen or not, or where it stands when it is settled. */
 const TVSeasonToggleCard: React.FC<{
@@ -74,14 +69,12 @@ const TVSeasonToggleCard: React.FC<{
           styles.seasonCard,
           {
             backgroundColor: focused
-              ? "#FFFFFF"
+              ? Colors.white
               : selected
-                ? "rgba(255,255,255,0.2)"
-                : "rgba(255,255,255,0.08)",
+                ? Colors.white20
+                : Colors.white10,
             borderWidth: focused ? 0 : 1,
-            borderColor: selected
-              ? "rgba(255,255,255,0.4)"
-              : "rgba(255,255,255,0.1)",
+            borderColor: selected ? Colors.white50 : Colors.white10,
             opacity: blocked ? SEERR_BLOCKED_OPACITY : 1,
           },
         ]}
@@ -91,20 +84,23 @@ const TVSeasonToggleCard: React.FC<{
             <Ionicons
               name='checkmark-circle'
               size={24}
-              color={focused ? "#22c55e" : "#FFFFFF"}
+              color={focused ? Colors.success : Colors.foreground}
             />
           )}
           {badge && (
             <View
               style={[
                 styles.statusBadge,
-                { backgroundColor: STATUS_COLORS[status] ?? "#6b7280" },
+                {
+                  backgroundColor:
+                    SEASON_STATUS_COLORS[status] ?? Colors.surfaceHigh,
+                },
               ]}
             >
               <MaterialCommunityIcons
                 name={badge.icon}
                 size={14}
-                color='#FFFFFF'
+                color={Colors.foreground}
               />
             </View>
           )}
@@ -112,7 +108,7 @@ const TVSeasonToggleCard: React.FC<{
         <Text
           style={[
             styles.seasonTitle,
-            { color: focused ? "#000000" : "#FFFFFF" },
+            { color: focused ? Colors.black : Colors.foreground },
           ]}
           numberOfLines={1}
         >
@@ -123,7 +119,7 @@ const TVSeasonToggleCard: React.FC<{
         <Text
           style={[
             styles.episodeCount,
-            { color: focused ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.6)" },
+            { color: focused ? Colors.black60 : Colors.white60 },
           ]}
         >
           {t("seerr.number_episodes", {
@@ -308,7 +304,9 @@ export default function TVSeasonSelectModalPage() {
                     styles.note,
                     {
                       fontSize: typography.callout,
-                      color: spent ? SeerrStatusColors.pending : "#FFFFFF",
+                      color: spent
+                        ? SeerrStatusColors.pending
+                        : Colors.foreground,
                     },
                   ]}
                 >
@@ -400,7 +398,7 @@ export default function TVSeasonSelectModalPage() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backgroundColor: Colors.black50,
     justifyContent: "flex-end",
   },
   sheetContainer: {
@@ -419,15 +417,15 @@ const styles = StyleSheet.create({
   },
   heading: {
     fontWeight: "bold",
-    color: "#FFFFFF",
+    color: Colors.foreground,
     marginBottom: 8,
   },
   subtitle: {
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
     marginBottom: 16,
   },
   note: {
-    color: "rgba(255,255,255,0.8)",
+    color: Colors.foregroundSoft,
     marginBottom: 8,
   },
   quota: {
@@ -447,7 +445,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderRadius: 12,
-    shadowColor: "#fff",
+    shadowColor: Colors.white,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
@@ -479,6 +477,6 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     fontWeight: "bold",
-    color: "#FFFFFF",
+    color: Colors.foreground,
   },
 });

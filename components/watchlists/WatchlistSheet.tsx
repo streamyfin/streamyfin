@@ -65,7 +65,7 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
       disabled={disabled || isLoading}
       accessibilityRole='button'
       accessibilityState={{ selected: isInWatchlist }}
-      className={`bg-neutral-800 px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
+      className={`bg-surface-raised px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
       activeOpacity={0.7}
     >
       <View className='flex-1 mr-4'>
@@ -74,19 +74,22 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
             {watchlist.name}
           </Text>
           {watchlist.allowedItemType && (
-            <View className='bg-neutral-700 px-1.5 py-0.5 rounded'>
-              <Text className='text-xs text-neutral-400'>
+            <View className='bg-surface-high px-1.5 py-0.5 rounded'>
+              <Text className='text-xs text-foreground-muted'>
                 {watchlistTypeLabel(t, watchlist.allowedItemType)}
               </Text>
             </View>
           )}
         </View>
         {watchlist.description && (
-          <Text className='text-sm text-neutral-400 mt-0.5' numberOfLines={2}>
+          <Text
+            className='text-sm text-foreground-muted mt-0.5'
+            numberOfLines={2}
+          >
             {watchlist.description}
           </Text>
         )}
-        <Text className='text-xs text-neutral-500 mt-1'>
+        <Text className='text-xs text-foreground-muted mt-1'>
           {t("watchlists.item_count", { count: watchlist.itemCount ?? 0 })}
         </Text>
       </View>
@@ -94,15 +97,19 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
         {isLoading ? (
           <ActivityIndicator size='small' color={Colors.primary} />
         ) : isInWatchlist ? (
-          <Ionicons
-            name='checkmark-circle'
-            size={26}
-            color={Colors.primaryLightRGB}
-          />
+          <Ionicons name='checkmark-circle' size={26} color={Colors.accent} />
         ) : isCompatible ? (
-          <Ionicons name='add-circle-outline' size={26} color='#9ca3af' />
+          <Ionicons
+            name='add-circle-outline'
+            size={26}
+            color={Colors.foregroundMuted}
+          />
         ) : (
-          <Ionicons name='ban-outline' size={22} color='#525252' />
+          <Ionicons
+            name='ban-outline'
+            size={22}
+            color={Colors.foregroundDisabled}
+          />
         )}
       </View>
     </TouchableOpacity>
@@ -196,8 +203,10 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   if (isLoading) {
     return (
       <View className='py-12 items-center justify-center'>
-        <ActivityIndicator size='large' color={Colors.primaryLightRGB} />
-        <Text className='text-neutral-400 mt-4'>{t("watchlists.loading")}</Text>
+        <ActivityIndicator size='large' color={Colors.accent} />
+        <Text className='text-foreground-muted mt-4'>
+          {t("watchlists.loading")}
+        </Text>
       </View>
     );
   }
@@ -215,7 +224,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
         <Text className='font-bold text-2xl'>
           {t("watchlists.select_watchlist")}
         </Text>
-        <Text className='text-neutral-400 mt-1' numberOfLines={1}>
+        <Text className='text-foreground-muted mt-1' numberOfLines={1}>
           {item.Name}
         </Text>
       </View>
@@ -223,11 +232,15 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       {/* Watchlist List */}
       {sortedWatchlists.length === 0 ? (
         <View className='py-8 items-center'>
-          <Ionicons name='list-outline' size={48} color='#4b5563' />
-          <Text className='text-neutral-400 text-center mt-4'>
+          <Ionicons
+            name='list-outline'
+            size={48}
+            color={Colors.foregroundDisabled}
+          />
+          <Text className='text-foreground-muted text-center mt-4'>
             {t("watchlists.empty_title")}
           </Text>
-          <Text className='text-neutral-500 text-center text-sm mt-1'>
+          <Text className='text-foreground-muted text-center text-sm mt-1'>
             {t("watchlists.empty_description")}
           </Text>
         </View>
@@ -249,7 +262,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
               {index < sortedWatchlists.length - 1 && (
                 <View
                   style={{ height: StyleSheet.hairlineWidth }}
-                  className='bg-neutral-700'
+                  className='bg-surface-high'
                 />
               )}
             </React.Fragment>
@@ -260,11 +273,11 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       {/* Create New Button */}
       <TouchableOpacity
         onPress={handleCreateNew}
-        className='flex-row items-center justify-center py-4 bg-neutral-800 rounded-xl'
+        className='flex-row items-center justify-center py-4 bg-surface-raised rounded-xl'
         activeOpacity={0.7}
       >
-        <Ionicons name='add' size={20} color={Colors.primaryLightRGB} />
-        <Text className='text-purple-400 font-medium'>
+        <Ionicons name='add' size={20} color={Colors.accent} />
+        <Text className='text-accent font-medium'>
           {t("watchlists.create_new")}
         </Text>
       </TouchableOpacity>
@@ -312,10 +325,10 @@ export const WatchlistSheet = forwardRef<WatchlistSheetRef, object>(
         maxDynamicContentSize={600}
         backdropComponent={renderBackdrop}
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
-          backgroundColor: "#171717",
+          backgroundColor: Colors.surface,
         }}
       >
         {/* Rows can outgrow the sheet's height, two lines of description

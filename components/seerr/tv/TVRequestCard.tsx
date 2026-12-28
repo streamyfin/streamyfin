@@ -5,7 +5,7 @@ import { View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
-import { SeerrBadgeColors, SeerrCardColors } from "@/constants/Colors";
+import { Colors, SeerrBadgeColors, SeerrCardColors } from "@/constants/Colors";
 import {
   SEERR_TV_REQUEST_CARD_POSTER,
   SEERR_TV_REQUEST_CARD_SEASONS,
@@ -171,7 +171,7 @@ export const TVRequestCard: React.FC<{
               style={{
                 fontSize: typography.heading,
                 fontWeight: "bold",
-                color: "white",
+                color: Colors.foreground,
               }}
             >
               {title}

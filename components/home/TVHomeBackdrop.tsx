@@ -12,6 +12,7 @@ import React, {
 } from "react";
 import { Animated, Easing, useWindowDimensions, View } from "react-native";
 import { Image, prefetchServerImage } from "@/components/common/ServerImage";
+import { Colors } from "@/constants/Colors";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
@@ -259,7 +260,7 @@ export const TVHomeBackdrop = React.memo(
         </Animated.View>
         {/* Gradient overlays for readability */}
         <LinearGradient
-          colors={["rgba(0,0,0,0.3)", "rgba(0,0,0,0.7)", "rgba(0,0,0,0.95)"]}
+          colors={[Colors.black30, Colors.black80, Colors.black]}
           locations={[0, 0.4, 1]}
           style={{
             position: "absolute",

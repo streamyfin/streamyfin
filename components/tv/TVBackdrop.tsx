@@ -3,6 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
 import { useWindowDimensions, View } from "react-native";
 import { ItemImage } from "@/components/common/ItemImage";
+import { Colors } from "@/constants/Colors";
 
 export interface TVBackdropProps {
   item: BaseItemDto;
@@ -32,7 +33,7 @@ export const TVBackdrop: React.FC<TVBackdropProps> = React.memo(({ item }) => {
       />
       {/* Gradient overlays for readability */}
       <LinearGradient
-        colors={["transparent", "rgba(0,0,0,0.7)", "rgba(0,0,0,0.95)"]}
+        colors={["transparent", Colors.black80, Colors.black]}
         locations={[0, 0.5, 1]}
         style={{
           position: "absolute",
@@ -43,7 +44,7 @@ export const TVBackdrop: React.FC<TVBackdropProps> = React.memo(({ item }) => {
         }}
       />
       <LinearGradient
-        colors={["rgba(0,0,0,0.8)", "transparent"]}
+        colors={[Colors.black80, "transparent"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 0.6, y: 0 }}
         style={{

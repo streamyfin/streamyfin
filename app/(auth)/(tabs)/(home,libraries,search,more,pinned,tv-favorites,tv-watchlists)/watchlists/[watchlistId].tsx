@@ -23,6 +23,7 @@ import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -101,7 +102,7 @@ export default function WatchlistDetailScreen() {
                 <HeaderIcon name='edit' />
               </HeaderButton>
               <HeaderButton onPress={handleDelete}>
-                <HeaderIcon name='delete' tintColor='#ef4444' />
+                <HeaderIcon name='delete' tintColor={Colors.danger} />
               </HeaderButton>
             </HeaderButtonGroup>
           )
@@ -195,16 +196,20 @@ export default function WatchlistDetailScreen() {
   const ListHeader = useMemo(
     () =>
       watchlist ? (
-        <View className='px-4 pt-4 pb-6 mb-4 border-b border-neutral-800'>
+        <View className='px-4 pt-4 pb-6 mb-4 border-b border-surface-raised'>
           {watchlist.description && (
-            <Text className='text-neutral-400 mb-2'>
+            <Text className='text-foreground-muted mb-2'>
               {watchlist.description}
             </Text>
           )}
           <View className='flex-row items-center gap-4'>
             <View className='flex-row items-center gap-1'>
-              <Ionicons name='film-outline' size={14} color='#9ca3af' />
-              <Text className='text-neutral-400 text-sm'>
+              <Ionicons
+                name='film-outline'
+                size={14}
+                color={Colors.foregroundMuted}
+              />
+              <Text className='text-foreground-muted text-sm'>
                 {t("watchlists.item_count", { count: items?.length ?? 0 })}
               </Text>
             </View>
@@ -214,16 +219,16 @@ export default function WatchlistDetailScreen() {
                   watchlist.isPublic ? "globe-outline" : "lock-closed-outline"
                 }
                 size={14}
-                color='#9ca3af'
+                color={Colors.foregroundMuted}
               />
-              <Text className='text-neutral-400 text-sm'>
+              <Text className='text-foreground-muted text-sm'>
                 {watchlist.isPublic
                   ? t("watchlists.public")
                   : t("watchlists.private")}
               </Text>
             </View>
             {!isOwner && (
-              <Text className='text-neutral-500 text-sm'>
+              <Text className='text-foreground-muted text-sm'>
                 {t("watchlists.by_owner")}
               </Text>
             )}
@@ -236,12 +241,16 @@ export default function WatchlistDetailScreen() {
   const EmptyComponent = useMemo(
     () => (
       <View className='flex-1 items-center justify-center px-8 py-16'>
-        <Ionicons name='film-outline' size={48} color='#4b5563' />
-        <Text className='text-neutral-400 text-center mt-4'>
+        <Ionicons
+          name='film-outline'
+          size={48}
+          color={Colors.foregroundDisabled}
+        />
+        <Text className='text-foreground-muted text-center mt-4'>
           {t("watchlists.empty_watchlist")}
         </Text>
         {isOwner && (
-          <Text className='text-neutral-500 text-center mt-2 text-sm'>
+          <Text className='text-foreground-muted text-center mt-2 text-sm'>
             {t("watchlists.empty_watchlist_hint")}
           </Text>
         )}
@@ -261,7 +270,7 @@ export default function WatchlistDetailScreen() {
   if (!watchlist) {
     return (
       <View className='flex-1 items-center justify-center px-8'>
-        <Text className='text-lg text-neutral-400'>
+        <Text className='text-lg text-foreground-muted'>
           {t("watchlists.not_found")}
         </Text>
       </View>
@@ -286,14 +295,14 @@ export default function WatchlistDetailScreen() {
             marginBottom: 32,
             paddingBottom: 24,
             borderBottomWidth: 1,
-            borderBottomColor: "rgba(255,255,255,0.1)",
+            borderBottomColor: Colors.white10,
           }}
         >
           {watchlist.description && (
             <Text
               style={{
                 fontSize: typography.body,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 marginBottom: 16,
                 textAlign: "center",
               }}
@@ -311,8 +320,17 @@ export default function WatchlistDetailScreen() {
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
-              <Ionicons name='film-outline' size={20} color='#9ca3af' />
-              <Text style={{ fontSize: typography.callout, color: "#9CA3AF" }}>
+              <Ionicons
+                name='film-outline'
+                size={20}
+                color={Colors.foregroundMuted}
+              />
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foregroundMuted,
+                }}
+              >
                 {t("watchlists.item_count", { count: items?.length ?? 0 })}
               </Text>
             </View>
@@ -324,16 +342,26 @@ export default function WatchlistDetailScreen() {
                   watchlist.isPublic ? "globe-outline" : "lock-closed-outline"
                 }
                 size={20}
-                color='#9ca3af'
+                color={Colors.foregroundMuted}
               />
-              <Text style={{ fontSize: typography.callout, color: "#9CA3AF" }}>
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foregroundMuted,
+                }}
+              >
                 {watchlist.isPublic
                   ? t("watchlists.public")
                   : t("watchlists.private")}
               </Text>
             </View>
             {!isOwner && (
-              <Text style={{ fontSize: typography.callout, color: "#737373" }}>
+              <Text
+                style={{
+                  fontSize: typography.callout,
+                  color: Colors.foregroundMuted,
+                }}
+              >
                 {t("watchlists.by_owner")}
               </Text>
             )}
@@ -350,11 +378,15 @@ export default function WatchlistDetailScreen() {
               paddingTop: 100,
             }}
           >
-            <Ionicons name='film-outline' size={48} color='#4b5563' />
+            <Ionicons
+              name='film-outline'
+              size={48}
+              color={Colors.foregroundDisabled}
+            />
             <Text
               style={{
                 fontSize: typography.body,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 textAlign: "center",
                 marginTop: 16,
               }}

@@ -194,10 +194,10 @@ const AndroidSearchSortMenu = <T extends string>({
                   icon sits in a line of their text, and the spaces around it
                   give that line their font's height, so the three share one
                   height. Grey: beside them, purple is the tab that is on. */}
-              <View className='bg-neutral-800 rounded-full px-2 py-1'>
+              <View className='bg-surface-raised rounded-full px-2 py-1'>
                 <RNText className='p-1'>
                   {" "}
-                  <Ionicons name='filter' size={14} color='white' />{" "}
+                  <Ionicons name='filter' size={14} color={Colors.white} />{" "}
                 </RNText>
               </View>
             </Pressable>

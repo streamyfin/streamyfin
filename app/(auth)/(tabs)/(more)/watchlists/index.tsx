@@ -8,6 +8,7 @@ import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -34,7 +35,7 @@ const WatchlistCard: React.FC<WatchlistCardProps> = ({
   return (
     <TouchableOpacity
       onPress={onPress}
-      className='bg-neutral-900 rounded-xl p-4 mx-4 mb-3'
+      className='bg-surface rounded-xl p-4 mx-4 mb-3'
       activeOpacity={0.7}
     >
       <View className='flex-row items-center justify-between mb-2'>
@@ -43,36 +44,38 @@ const WatchlistCard: React.FC<WatchlistCardProps> = ({
         </Text>
         <View className='flex-row items-center gap-2'>
           {isOwner && (
-            <View className='bg-purple-600/20 px-2 py-1 rounded'>
-              <Text className='text-purple-400 text-xs'>
-                {t("watchlists.you")}
-              </Text>
+            <View className='bg-primary-subtle px-2 py-1 rounded'>
+              <Text className='text-accent text-xs'>{t("watchlists.you")}</Text>
             </View>
           )}
           <Ionicons
             name={watchlist.isPublic ? "globe-outline" : "lock-closed-outline"}
             size={16}
-            color='#9ca3af'
+            color={Colors.foregroundMuted}
           />
         </View>
       </View>
 
       {watchlist.description && (
-        <Text className='text-neutral-400 text-sm mb-2' numberOfLines={2}>
+        <Text className='text-foreground-muted text-sm mb-2' numberOfLines={2}>
           {watchlist.description}
         </Text>
       )}
 
       <View className='flex-row items-center gap-4'>
         <View className='flex-row items-center gap-1'>
-          <Ionicons name='film-outline' size={14} color='#9ca3af' />
-          <Text className='text-neutral-400 text-sm'>
+          <Ionicons
+            name='film-outline'
+            size={14}
+            color={Colors.foregroundMuted}
+          />
+          <Text className='text-foreground-muted text-sm'>
             {t("watchlists.item_count", { count: watchlist.itemCount ?? 0 })}
           </Text>
         </View>
         {watchlist.allowedItemType && (
-          <View className='bg-neutral-800 px-2 py-0.5 rounded'>
-            <Text className='text-neutral-400 text-xs'>
+          <View className='bg-surface-raised px-2 py-0.5 rounded'>
+            <Text className='text-foreground-muted text-xs'>
               {watchlistTypeLabel(t, watchlist.allowedItemType)}
             </Text>
           </View>
@@ -89,11 +92,15 @@ const EmptyState: React.FC<{ onCreatePress: () => void }> = ({
 
   return (
     <View className='flex-1 items-center justify-center px-8'>
-      <Ionicons name='list-outline' size={64} color='#4b5563' />
+      <Ionicons
+        name='list-outline'
+        size={64}
+        color={Colors.foregroundDisabled}
+      />
       <Text className='text-xl font-semibold mt-4 text-center'>
         {t("watchlists.empty_title")}
       </Text>
-      <Text className='text-neutral-400 text-center mt-2 mb-6'>
+      <Text className='text-foreground-muted text-center mt-2 mb-6'>
         {t("watchlists.empty_description")}
       </Text>
     </View>
@@ -106,11 +113,15 @@ const NotConfiguredState: React.FC = () => {
 
   return (
     <View className='flex-1 items-center justify-center px-8'>
-      <Ionicons name='settings-outline' size={64} color='#4b5563' />
+      <Ionicons
+        name='settings-outline'
+        size={64}
+        color={Colors.foregroundDisabled}
+      />
       <Text className='text-xl font-semibold mt-4 text-center'>
         {t("watchlists.not_configured_title")}
       </Text>
-      <Text className='text-neutral-400 text-center mt-2 mb-6'>
+      <Text className='text-foreground-muted text-center mt-2 mb-6'>
         {t("watchlists.not_configured_description")}
       </Text>
       <Button
@@ -122,7 +133,9 @@ const NotConfiguredState: React.FC = () => {
         }
         className='px-6'
       >
-        <Text className='font-semibold'>{t("watchlists.go_to_settings")}</Text>
+        <Text className='text-white font-semibold'>
+          {t("watchlists.go_to_settings")}
+        </Text>
       </Button>
     </View>
   );
@@ -140,7 +153,11 @@ const LoadFailedState: React.FC<{
 
   return (
     <View className='flex-1 items-center justify-center px-8'>
-      <Ionicons name='cloud-offline-outline' size={64} color='#4b5563' />
+      <Ionicons
+        name='cloud-offline-outline'
+        size={64}
+        color={Colors.foregroundDisabled}
+      />
       <Text
         className='text-xl font-semibold mt-4 text-center'
         style={isTV ? { fontSize: typography.title } : undefined}
@@ -148,7 +165,7 @@ const LoadFailedState: React.FC<{
         {t("watchlists.load_failed_title")}
       </Text>
       <Text
-        className='text-neutral-400 text-center mt-2 mb-6'
+        className='text-foreground-muted text-center mt-2 mb-6'
         style={isTV ? { fontSize: typography.body } : undefined}
       >
         {t("watchlists.load_failed_description")}
@@ -164,7 +181,11 @@ const LoadFailedState: React.FC<{
         {isTV && retrying ? (
           <Loader />
         ) : (
-          <Text className='font-semibold'>{t("home.retry")}</Text>
+          <Text
+            className={`font-semibold ${isTV ? "text-foreground" : "text-white"}`}
+          >
+            {t("home.retry")}
+          </Text>
         )}
       </Button>
     </View>

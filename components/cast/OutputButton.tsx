@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
+  type OpaqueColorValue,
   Platform,
   Pressable,
   View,
@@ -31,7 +32,7 @@ type Props = Omit<HeaderButtonProps, "onPress" | "children" | "variant"> & {
   /** A header bar button, or a plain one among a screen's own controls, as the music player's. */
   variant?: "header" | "inline";
   /** The glyph's color while nothing is connected; white, as the header's icons. */
-  idleTint?: string;
+  idleTint?: string | OpaqueColorValue;
   /** A header renders outside its page's OfflineModeProvider: the page says whether it is offline. */
   offline?: boolean;
 };

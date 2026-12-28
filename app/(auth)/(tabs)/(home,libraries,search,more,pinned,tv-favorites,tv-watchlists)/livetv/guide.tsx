@@ -9,6 +9,7 @@ import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { HourHeader } from "@/components/livetv/HourHeader";
 import { LiveTVGuideRow } from "@/components/livetv/LiveTVGuideRow";
+import { Colors } from "@/constants/Colors";
 import { LIVE_TV_GUIDE_CHANNEL_COLUMN_WIDTH } from "@/constants/LiveTVGuide";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -131,7 +132,7 @@ export default function LiveTvGuidePage() {
             style={{
               height: HOUR_HEIGHT,
             }}
-            className='bg-neutral-800'
+            className='bg-surface-raised'
           />
           {channels?.Items?.map((c, i) => (
             <View className='h-16 w-16 mr-4 rounded-lg overflow-hidden' key={i}>
@@ -191,7 +192,7 @@ const PageButtons: React.FC<PageButtonsProps> = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <View className='flex flex-row justify-between items-center bg-neutral-800 w-full px-4 py-2'>
+    <View className='flex flex-row justify-between items-center bg-surface-raised w-full px-4 py-2'>
       <TouchableOpacity
         onPress={onPrevPage}
         disabled={currentPage === 1}
@@ -200,31 +201,33 @@ const PageButtons: React.FC<PageButtonsProps> = ({
         <Ionicons
           name='chevron-back'
           size={24}
-          color={currentPage === 1 ? "gray" : "white"}
+          color={
+            currentPage === 1 ? Colors.foregroundDisabled : Colors.foreground
+          }
         />
         <Text
           className={`ml-1 ${
-            currentPage === 1 ? "text-gray-500" : "text-white"
+            currentPage === 1 ? "text-foreground-disabled" : "text-foreground"
           }`}
         >
           {t("live_tv.previous")}
         </Text>
       </TouchableOpacity>
-      <Text className='text-white'>Page {currentPage}</Text>
+      <Text className='text-foreground'>Page {currentPage}</Text>
       <TouchableOpacity
         onPress={onNextPage}
         disabled={isNextDisabled}
         className='flex flex-row items-center'
       >
         <Text
-          className={`mr-1 ${isNextDisabled ? "text-gray-500" : "text-white"}`}
+          className={`mr-1 ${isNextDisabled ? "text-foreground-disabled" : "text-foreground"}`}
         >
           {t("live_tv.next")}
         </Text>
         <Ionicons
           name='chevron-forward'
           size={24}
-          color={isNextDisabled ? "gray" : "white"}
+          color={isNextDisabled ? Colors.foregroundDisabled : Colors.foreground}
         />
       </TouchableOpacity>
     </View>

@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -44,17 +45,13 @@ const TVNavBarTabItem: React.FC<{
       duration: 120,
     });
 
-  const bg = focused
-    ? "rgba(255, 255, 255, 0.95)"
-    : isActive
-      ? "rgba(255, 255, 255, 0.15)"
-      : "transparent";
+  const bg = focused ? Colors.white : isActive ? Colors.white20 : "transparent";
 
   const textColor = focused
-    ? "#000"
+    ? Colors.black
     : isActive
-      ? "#fff"
-      : "rgba(255, 255, 255, 0.7)";
+      ? Colors.foreground
+      : Colors.foregroundSoft;
 
   return (
     <Pressable
@@ -72,7 +69,7 @@ const TVNavBarTabItem: React.FC<{
             backgroundColor: bg,
             borderRadius: scaleSize(24),
             borderWidth: isActive && !focused ? 1 : 0,
-            borderColor: "rgba(255, 255, 255, 0.3)",
+            borderColor: Colors.white30,
             paddingHorizontal: scaleSize(28),
             paddingVertical: scaleSize(14),
           },

@@ -7,6 +7,7 @@ import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
 import { useChipTabsList } from "@/hooks/useChipTabsList";
@@ -45,7 +46,7 @@ export default function AudiobookAuthorsScreen() {
           paddingBottom,
         }}
         ListEmptyComponent={
-          <Text className='text-neutral-500 text-center mt-10 px-6'>
+          <Text className='text-foreground-muted text-center mt-10 px-6'>
             {isError
               ? t("audiobooks.failed_to_load_library")
               : t("audiobooks.no_authors")}
@@ -66,14 +67,18 @@ export default function AudiobookAuthorsScreen() {
           >
             <AudiobookCover book={entry.books[0]} size={COVER_SIZE} />
             <View className='flex-1 ml-3'>
-              <Text numberOfLines={1} className='text-white text-base'>
+              <Text numberOfLines={1} className='text-foreground text-base'>
                 {entry.name}
               </Text>
-              <Text className='text-neutral-500 text-xs mt-0.5'>
+              <Text className='text-foreground-muted text-xs mt-0.5'>
                 {t("audiobooks.book_count", { count: entry.books.length })}
               </Text>
             </View>
-            <Ionicons name='chevron-forward' size={18} color='#525252' />
+            <Ionicons
+              name='chevron-forward'
+              size={18}
+              color={Colors.foregroundDisabled}
+            />
           </TouchableOpacity>
         )}
       />

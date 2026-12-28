@@ -1,3 +1,4 @@
+import { type SeerrStatusColor, SeerrStatusColors } from "@/constants/Colors";
 import { MediaRequestStatus, MediaStatus, type TvDetails } from "./types";
 
 /** The status icon standing for each of Seerr's season badges. */
@@ -34,6 +35,19 @@ export const seasonsWithStatus = (details: TvDetails) => {
       status: row ? seasonRowStatus(row) : MediaStatus.UNKNOWN,
     };
   });
+};
+
+/**
+ * A season already asked for or in the library shows where it stands, in the
+ * phone's circle and on the TV's card alike.
+ */
+export const SEASON_STATUS_COLORS: Partial<
+  Record<MediaStatus, SeerrStatusColor>
+> = {
+  [MediaStatus.PENDING]: SeerrStatusColors.pending,
+  [MediaStatus.PROCESSING]: SeerrStatusColors.requested,
+  [MediaStatus.PARTIALLY_AVAILABLE]: SeerrStatusColors.available,
+  [MediaStatus.AVAILABLE]: SeerrStatusColors.available,
 };
 
 /**

@@ -4,6 +4,7 @@ import type React from "react";
 import { useCallback } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { musicFolderName } from "@/utils/music/musicFolders";
 
@@ -32,13 +33,17 @@ export const MusicFolderRow: React.FC<Props> = ({ folder }) => {
       accessibilityRole='button'
       className='flex-row items-center py-3 px-4'
     >
-      <View className='w-11 h-11 rounded-md bg-neutral-800 items-center justify-center'>
-        <Ionicons name='folder' size={22} color='white' />
+      <View className='w-11 h-11 rounded-md bg-surface-raised items-center justify-center'>
+        <Ionicons name='folder' size={22} color={Colors.foreground} />
       </View>
-      <Text className='flex-1 ml-3 text-white' numberOfLines={1}>
+      <Text className='flex-1 ml-3 text-foreground' numberOfLines={1}>
         {name}
       </Text>
-      <Ionicons name='chevron-forward' size={18} color='#737373' />
+      <Ionicons
+        name='chevron-forward'
+        size={18}
+        color={Colors.foregroundDisabled}
+      />
     </TouchableOpacity>
   );
 };

@@ -1,4 +1,5 @@
 import { Keyboard, Platform, TextInput, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { TvSearchView } from "@/modules/tv-search";
@@ -49,14 +50,14 @@ export const TVSearchField = ({
         style={{
           minHeight: 56,
           width: "100%",
-          backgroundColor: "#262626",
+          backgroundColor: Colors.surfaceRaised,
           borderRadius: 12,
           paddingHorizontal: 20,
           fontSize: typography.body,
-          color: "#fff",
+          color: Colors.foreground,
         }}
         placeholder={placeholder}
-        placeholderTextColor='rgba(255,255,255,0.4)'
+        placeholderTextColor={Colors.white50}
         onChangeText={onChangeText}
         defaultValue=''
         autoFocus={opensKeyboard}

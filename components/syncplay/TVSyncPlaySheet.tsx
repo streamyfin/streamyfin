@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv/TVOptionCard";
+import { Colors } from "@/constants/Colors";
 import { SYNCPLAY_TV_SHEET_DISMISS_MS } from "@/constants/SyncPlay";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import type { SyncPlayGroup } from "@/providers/SyncPlayProvider";
@@ -230,7 +231,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
   };
 
   const currentItem = current ? items[current.ItemId] : undefined;
-  const secondary = { fontSize: typography.callout, color: MUTED };
+  const secondary = { fontSize: typography.callout, color: Colors.white60 };
 
   return (
     <View testID='syncplay-tv-sheet'>
@@ -253,7 +254,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
         {!available && (
           <Text
             testID='syncplay-unavailable'
-            style={{ fontSize: typography.callout, color: WARNING }}
+            style={{ fontSize: typography.callout, color: Colors.warningLight }}
           >
             {sync.supported
               ? t("syncplay.disconnected")
@@ -263,7 +264,7 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
         {!!error && (
           <Text
             testID='syncplay-error'
-            style={{ fontSize: typography.callout, color: ERROR }}
+            style={{ fontSize: typography.callout, color: Colors.dangerLight }}
           >
             {error}
           </Text>
@@ -272,7 +273,9 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
           <Text numberOfLines={1} style={secondary}>
             {t("syncplay.now_playing")}
             {"  "}
-            <Text style={{ fontSize: typography.callout, color: "#fff" }}>
+            <Text
+              style={{ fontSize: typography.callout, color: Colors.foreground }}
+            >
               {currentItem?.Name || t("syncplay.unavailable_video")}
             </Text>
           </Text>
@@ -328,10 +331,6 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
   );
 }
 
-const MUTED = "rgba(255,255,255,0.6)";
-const WARNING = "#fde68a";
-const ERROR = "#f87171";
-
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: scaleSize(48),
@@ -344,7 +343,7 @@ const styles = StyleSheet.create({
     gap: scaleSize(16),
   },
   title: {
-    color: "#fff",
+    color: Colors.foreground,
     fontWeight: "600",
     flexShrink: 1,
   },

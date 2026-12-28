@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { View } from "react-native";
+import { type ColorValue, View } from "react-native";
 import Animated, {
   Easing,
   interpolate,
@@ -12,7 +12,7 @@ import Animated, {
 import { Colors } from "@/constants/Colors";
 
 interface Props {
-  color?: string;
+  color?: ColorValue;
   barWidth?: number;
   barCount?: number;
   height?: number;
@@ -25,7 +25,7 @@ const DURATIONS = [800, 650, 750];
 const DELAYS = [0, 200, 100];
 
 const Bar: React.FC<{
-  color: string;
+  color: ColorValue;
   barWidth: number;
   height: number;
   duration: number;
@@ -68,7 +68,7 @@ const Bar: React.FC<{
 };
 
 export const AnimatedEqualizer: React.FC<Props> = ({
-  color = Colors.primaryLightRGB,
+  color = Colors.accent,
   barWidth = 3,
   barCount = 3,
   height = 12,

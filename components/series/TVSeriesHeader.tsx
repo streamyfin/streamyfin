@@ -9,6 +9,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
 import { OverviewText } from "@/components/OverviewText";
+import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -64,7 +65,7 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
           style={{
             fontSize: typography.display,
             fontWeight: "bold",
-            color: "#FFFFFF",
+            color: Colors.foreground,
             marginBottom: scaleSize(16),
           }}
           numberOfLines={2}
@@ -84,7 +85,7 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
         }}
       >
         {yearString && (
-          <Text style={{ color: "white", fontSize: typography.body }}>
+          <Text style={{ color: Colors.foreground, fontSize: typography.body }}>
             {yearString}
           </Text>
         )}
@@ -95,7 +96,9 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
           <Badge
             text={item.CommunityRating.toFixed(1)}
             variant='gray'
-            iconLeft={<Ionicons name='star' size={16} color='gold' />}
+            iconLeft={
+              <Ionicons name='star' size={16} color={Colors.warningLight} />
+            }
           />
         )}
         <AwardsBadge item={item} />

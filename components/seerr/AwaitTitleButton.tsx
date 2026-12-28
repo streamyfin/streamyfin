@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { StyleProp, ViewStyle } from "react-native";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { AWAITED_TITLE_EVENT } from "@/constants/Notifications";
 import { useAwaitedTitles } from "@/hooks/useAwaitedTitles";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
@@ -21,10 +22,10 @@ export const AwaitTitleButton: React.FC<{
   mediaType: MediaType;
   /** The person's Seerr account, to tell a title they requested themselves. */
   seerrUserId: number | undefined;
+  /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
-  // NativeWind hands the classes a caller gives as this style.
   style?: StyleProp<ViewStyle>;
-}> = ({ details, mediaType, seerrUserId, className = "", style }) => {
+}> = ({ details, mediaType, seerrUserId, style }) => {
   const { t } = useTranslation();
   const { mine } = useMyNotifications();
   // Read only where the plugin offers the event: there is nothing to wait for otherwise.
@@ -58,7 +59,7 @@ export const AwaitTitleButton: React.FC<{
   );
   return (
     <Button
-      className={`bg-purple-600/50 border-purple-400 ring-purple-400 text-white ${className}`}
+      className='bg-primary/50 border-accent'
       style={[{ borderWidth: 1, borderStyle: "solid" }, style]}
       accessibilityLabel={label}
       accessibilityHint={waiting ? t("seerr.awaited.stop_hint") : undefined}
@@ -80,7 +81,7 @@ export const AwaitTitleButton: React.FC<{
         <Ionicons
           name={waiting ? "notifications" : "notifications-outline"}
           size={20}
-          color='white'
+          color={Colors.foreground}
         />
       }
     >

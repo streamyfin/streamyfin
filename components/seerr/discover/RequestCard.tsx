@@ -12,7 +12,7 @@ import Animated, {
 import { TouchableSeerrRouter } from "@/components/common/SeerrItemRouter";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
-import { SeerrBadgeColors, SeerrCardColors } from "@/constants/Colors";
+import { Colors, SeerrBadgeColors, SeerrCardColors } from "@/constants/Colors";
 import {
   SEERR_PILL_FADE_WIDTH,
   SEERR_PILL_PAN_SLOP,
@@ -266,7 +266,11 @@ export const RequestCard: React.FC<{ request: MediaRequest }> = ({
           <View style={{ flex: 1, minWidth: 0, paddingRight: 12, gap: 4 }}>
             <Text
               numberOfLines={1}
-              style={{ fontSize: 18, fontWeight: "bold", color: "white" }}
+              style={{
+                fontSize: 18,
+                fontWeight: "bold",
+                color: Colors.foreground,
+              }}
             >
               {title}
             </Text>

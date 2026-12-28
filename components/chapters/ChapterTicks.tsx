@@ -5,14 +5,20 @@
  */
 
 import { memo, useState } from "react";
-import { type LayoutChangeEvent, PixelRatio, View } from "react-native";
+import {
+  type ColorValue,
+  type LayoutChangeEvent,
+  PixelRatio,
+  View,
+} from "react-native";
+import { Colors } from "@/constants/Colors";
 import type { ChapterMarker } from "@/utils/chapters";
 
 interface ChapterTicksProps {
   /** Pre-computed markers (caller memoizes — avoids double-computing here). */
   markers: ChapterMarker[];
   /** Tick colour. */
-  color?: string;
+  color?: ColorValue;
   /** Tick height in px — slightly less than the slider track thickness. */
   height?: number;
   /** Tick width in px — integer to avoid sub-pixel anti-aliasing. */
@@ -24,7 +30,7 @@ function ChapterTicksComponent({
   // Semi-transparent black contrasts against both the filled progress
   // (#fff) and the unfilled track (rgba(255,255,255,0.2)) so the ticks
   // stay visible across the whole bar as playback advances.
-  color = "rgba(0,0,0,0.55)",
+  color = Colors.black60,
   height = 14,
   width = 2,
 }: ChapterTicksProps) {

@@ -4,6 +4,7 @@ import React, { useCallback, useMemo } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -41,7 +42,7 @@ export const MusicAlbumCard: React.FC<Props> = ({ album, width = 130 }) => {
           height: width,
           borderRadius: 8,
           overflow: "hidden",
-          backgroundColor: "#1a1a1a",
+          backgroundColor: Colors.surface,
         }}
       >
         {imageUrl ? (
@@ -52,15 +53,18 @@ export const MusicAlbumCard: React.FC<Props> = ({ album, width = 130 }) => {
             cachePolicy='memory-disk'
           />
         ) : (
-          <View className='flex-1 items-center justify-center bg-neutral-800'>
+          <View className='flex-1 items-center justify-center bg-surface-raised'>
             <Text className='text-4xl'>🎵</Text>
           </View>
         )}
       </View>
-      <Text numberOfLines={1} className='text-white text-sm font-medium mt-2'>
+      <Text
+        numberOfLines={1}
+        className='text-foreground text-sm font-medium mt-2'
+      >
         {album.Name}
       </Text>
-      <Text numberOfLines={1} className='text-neutral-400 text-xs'>
+      <Text numberOfLines={1} className='text-foreground-muted text-xs'>
         {album.AlbumArtist || album.Artists?.join(", ")}
       </Text>
     </TouchableOpacity>

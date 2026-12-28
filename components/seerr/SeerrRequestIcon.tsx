@@ -1,14 +1,16 @@
 import type React from "react";
+import type { ColorValue } from "react-native";
 import Svg, { Path } from "react-native-svg";
+import { Colors } from "@/constants/Colors";
 
 /**
  * The icon Seerr puts on its request buttons (RequestButton): Heroicons'
  * arrow-down-tray, 24 outline. Heroicons, MIT, Copyright (c) Tailwind Labs, Inc.
  */
-export const SeerrRequestIcon: React.FC<{ size?: number; color?: string }> = ({
-  size = 20,
-  color = "white",
-}) => (
+export const SeerrRequestIcon: React.FC<{
+  size?: number;
+  color?: ColorValue;
+}> = ({ size = 20, color = Colors.foreground }) => (
   <Svg
     width={size}
     height={size}

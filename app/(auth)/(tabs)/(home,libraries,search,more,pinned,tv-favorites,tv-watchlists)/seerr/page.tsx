@@ -35,7 +35,7 @@ import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
 import { ItemActions } from "@/components/series/SeriesActions";
-import { SeerrIssueColors, SheetColors } from "@/constants/Colors";
+import { Colors, SeerrIssueColors } from "@/constants/Colors";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
 import {
   BACKGROUND_IMAGE_TRANSITION,
@@ -350,12 +350,12 @@ const MobilePage: React.FC = () => {
                   width: "100%",
                   height: "100%",
                 }}
-                className='flex flex-col items-center justify-center border border-neutral-800 bg-neutral-900'
+                className='flex flex-col items-center justify-center border border-surface-raised bg-surface'
               >
                 <Ionicons
                   name='image-outline'
                   size={24}
-                  color='white'
+                  color={Colors.foreground}
                   style={{ opacity: 0.4 }}
                 />
               </View>
@@ -386,7 +386,7 @@ const MobilePage: React.FC = () => {
                   <Text className='opacity-50'>{releaseYear}</Text>
                 </View>
                 <Image
-                  className='absolute bottom-1 right-1 rounded-lg w-28 border-2 border-neutral-800/50 drop-shadow-2xl'
+                  className='absolute bottom-1 right-1 rounded-lg w-28 border-2 border-surface-raised/50 drop-shadow-2xl'
                   // As a style: a release build drops the aspect-[10/15] class
                   // from an image, and the poster came out as a thin bar.
                   style={{ aspectRatio: POSTER_ASPECT_RATIO }}
@@ -418,7 +418,7 @@ const MobilePage: React.FC = () => {
                   <View className='flex flex-row mt-4' style={{ gap: 8 }}>
                     {jellyfinMediaId && (
                       <Button
-                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-white'
+                        className='flex-1 bg-primary/50 border-accent'
                         onPress={() => {
                           router.push({
                             pathname:
@@ -432,7 +432,7 @@ const MobilePage: React.FC = () => {
                           <Ionicons
                             name='play-outline'
                             size={20}
-                            color='white'
+                            color={Colors.foreground}
                           />
                         }
                         style={{
@@ -448,10 +448,10 @@ const MobilePage: React.FC = () => {
                         color='purple'
                         className='flex-1'
                         onPress={request}
-                        iconLeft={<SeerrRequestIcon />}
+                        iconLeft={<SeerrRequestIcon color={Colors.white} />}
                       >
                         {/* Play's size, beside it. */}
-                        <Text className='text-sm'>
+                        <Text className='text-white text-sm'>
                           {requestMore
                             ? t("seerr.request_more")
                             : t("seerr.request_button")}
@@ -477,7 +477,7 @@ const MobilePage: React.FC = () => {
                         <Ionicons
                           name='warning-outline'
                           size={20}
-                          color='white'
+                          color={Colors.foreground}
                         />
                       </TouchableOpacity>
                     )}
@@ -500,8 +500,12 @@ const MobilePage: React.FC = () => {
                     className='flex flex-row items-center'
                     style={{ gap: 8 }}
                   >
-                    <Ionicons name='person-outline' size={16} color='#9CA3AF' />
-                    <Text className='text-sm text-neutral-400'>
+                    <Ionicons
+                      name='person-outline'
+                      size={16}
+                      color={Colors.foregroundMuted}
+                    />
+                    <Text className='text-sm text-foreground-muted'>
                       {t("seerr.requested_by", {
                         user:
                           pendingRequest.requestedBy?.displayName ||
@@ -513,14 +517,14 @@ const MobilePage: React.FC = () => {
                   </View>
                   <View className='flex flex-row' style={{ gap: 8 }}>
                     <Button
-                      className='flex-1 bg-green-600/50 border-green-400 ring-green-400 text-green-100'
+                      className='flex-1 bg-success/50 border-success-light'
                       color='transparent'
                       onPress={handleApproveRequest}
                       iconLeft={
                         <Ionicons
                           name='checkmark-outline'
                           size={20}
-                          color='white'
+                          color={Colors.foreground}
                         />
                       }
                       style={{
@@ -531,14 +535,14 @@ const MobilePage: React.FC = () => {
                       <Text className='text-sm'>{t("seerr.approve")}</Text>
                     </Button>
                     <Button
-                      className='flex-1 bg-red-600/50 border-red-400 ring-red-400 text-red-100'
+                      className='flex-1 bg-danger/50 border-danger-light'
                       color='transparent'
                       onPress={handleDeclineRequest}
                       iconLeft={
                         <Ionicons
                           name='close-outline'
                           size={20}
-                          color='white'
+                          color={Colors.foreground}
                         />
                       }
                       style={{
@@ -571,7 +575,7 @@ const MobilePage: React.FC = () => {
             )}
             <DetailFacts
               // The rows give the vertical rhythm, the box only the sides.
-              className='px-3 border border-neutral-800 bg-neutral-900 rounded-xl'
+              className='px-3 border border-surface-raised bg-surface rounded-xl'
               details={details}
             />
             <Cast details={details} />
@@ -602,10 +606,10 @@ const MobilePage: React.FC = () => {
           ref={bottomSheetModalRef}
           enableDynamicSizing
           handleIndicatorStyle={{
-            backgroundColor: "white",
+            backgroundColor: Colors.white,
           }}
           backgroundStyle={{
-            backgroundColor: SheetColors.background,
+            backgroundColor: Colors.surface,
           }}
           backdropComponent={renderBackdrop}
           stackBehavior='push'
@@ -614,7 +618,7 @@ const MobilePage: React.FC = () => {
           <BottomSheetView>
             <View className='flex flex-col px-4 pb-8 pt-2' style={{ gap: 16 }}>
               <View>
-                <Text className='font-bold text-2xl text-neutral-100'>
+                <Text className='font-bold text-2xl text-foreground'>
                   {t("seerr.whats_wrong")}
                 </Text>
               </View>
@@ -626,7 +630,7 @@ const MobilePage: React.FC = () => {
                   <PlatformDropdown
                     groups={issueTypeOptionGroups}
                     trigger={
-                      <View className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'>
+                      <View className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'>
                         <Text numberOfLines={1}>
                           {issueType
                             ? IssueTypeName[issueType]
@@ -640,14 +644,14 @@ const MobilePage: React.FC = () => {
                   />
                 </View>
 
-                <View className='p-4 border border-neutral-800 rounded-xl bg-neutral-900 w-full'>
+                <View className='p-4 border border-surface-raised rounded-xl bg-surface w-full'>
                   <BottomSheetTextInput
                     multiline
                     maxLength={254}
-                    style={{ color: "white" }}
+                    style={{ color: Colors.foreground }}
                     clearButtonMode='always'
                     placeholder={t("seerr.issue_details")}
-                    placeholderTextColor='#9CA3AF'
+                    placeholderTextColor={Colors.foregroundMuted}
                     // Issue with multiline + Textinput inside a portal
                     // https://github.com/callstack/react-native-paper/issues/1668
                     defaultValue={issueMessage}

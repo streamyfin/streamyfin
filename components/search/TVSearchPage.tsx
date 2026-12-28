@@ -6,7 +6,7 @@ import { ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVDiscover } from "@/components/seerr/discover/TVDiscover";
 import { TVSearchField } from "@/components/tv/TVSearchField";
-import { TV_SKELETON } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { getTVContentTop, useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -46,7 +46,7 @@ const TVLoadingSkeleton: React.FC = () => {
         style={{
           width: itemWidth,
           height: typography.heading,
-          backgroundColor: TV_SKELETON,
+          backgroundColor: Colors.surfaceRaised,
           borderRadius: 8,
           marginBottom: 20,
           marginLeft: sizes.padding.horizontal,
@@ -64,7 +64,7 @@ const TVLoadingSkeleton: React.FC = () => {
           <View key={i} style={{ width: itemWidth }}>
             <View
               style={{
-                backgroundColor: TV_SKELETON,
+                backgroundColor: Colors.surfaceRaised,
                 width: itemWidth,
                 aspectRatio: 10 / 15,
                 borderRadius: scaleSize(24),
@@ -80,8 +80,8 @@ const TVLoadingSkeleton: React.FC = () => {
             >
               <Text
                 style={{
-                  color: TV_SKELETON,
-                  backgroundColor: TV_SKELETON,
+                  color: Colors.surfaceRaised,
+                  backgroundColor: Colors.surfaceRaised,
                   borderRadius: 6,
                   fontSize: typography.callout,
                 }}
@@ -344,7 +344,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
               style={{
                 fontSize: typography.heading,
                 fontWeight: "bold",
-                color: "#FFFFFF",
+                color: Colors.foreground,
                 marginBottom: 8,
               }}
             >
@@ -353,7 +353,7 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
             <Text
               style={{
                 fontSize: typography.body,
-                color: "rgba(255,255,255,0.6)",
+                color: Colors.white60,
               }}
             >
               "{debouncedSearch}"

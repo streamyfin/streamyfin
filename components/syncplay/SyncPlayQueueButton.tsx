@@ -1,8 +1,14 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import {
+  type ColorValue,
+  type OpaqueColorValue,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { toast } from "sonner-native";
+import { Colors } from "@/constants/Colors";
 import { useActionSheet } from "@/hooks/useActionSheet";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -15,8 +21,8 @@ interface Props {
   /** Round like the buttons beside Play, or a bare icon for a toolbar row. */
   variant?: "round" | "icon";
   /** Tints the round button like its neighbours. */
-  color?: string;
-  iconColor?: string;
+  color?: ColorValue;
+  iconColor?: string | OpaqueColorValue;
   /**
    * Space to the next control. A prop and not a style: a row that spaces its
    * children (`space-x-*`) hands each of them a style with its margin, which
@@ -32,8 +38,8 @@ interface Props {
 export function SyncPlayQueueButton({
   items,
   variant = "round",
-  color = "#262626",
-  iconColor = "white",
+  color = Colors.surfaceRaised,
+  iconColor = Colors.foreground,
   trailingGap = 0,
 }: Props) {
   const { t } = useTranslation();

@@ -230,12 +230,8 @@ export const Login: React.FC = () => {
             }}
             style={{ flexDirection: "row", gap: 4 }}
           >
-            <HeaderIcon
-              name='back'
-              tintColor={Colors.primaryLightRGB}
-              size={18}
-            />
-            <Text className='text-purple-400'>{t("login.change_server")}</Text>
+            <HeaderIcon name='back' tintColor={Colors.accent} size={18} />
+            <Text className='text-accent'>{t("login.change_server")}</Text>
           </HeaderButton>
         ) : null,
     });
@@ -491,13 +487,13 @@ export const Login: React.FC = () => {
                   {serverName ? (
                     <>
                       {`${t("login.login_to_title")} `}
-                      <Text className='text-purple-400'>{serverName}</Text>
+                      <Text className='text-accent'>{serverName}</Text>
                     </>
                   ) : (
                     t("login.login_title")
                   )}
                 </Text>
-                <Text className='text-xs text-purple-400'>{api.basePath}</Text>
+                <Text className='text-xs text-accent'>{api.basePath}</Text>
                 <Input
                   testID='login-username'
                   placeholder={t("login.username_placeholder")}
@@ -555,10 +551,13 @@ export const Login: React.FC = () => {
                   <Switch
                     value={saveAccount}
                     onValueChange={setSaveAccount}
-                    trackColor={{ false: "#3f3f46", true: Colors.primary }}
-                    thumbColor='white'
+                    trackColor={{
+                      false: Colors.surfaceHigh,
+                      true: Colors.primary,
+                    }}
+                    thumbColor={Colors.white}
                   />
-                  <Text className='ml-3 text-neutral-300'>
+                  <Text className='ml-3 text-foreground-soft'>
                     {t("save_account.save_for_later")}
                   </Text>
                 </TouchableOpacity>
@@ -574,12 +573,12 @@ export const Login: React.FC = () => {
                   </Button>
                   <TouchableOpacity
                     onPress={() => handleQuickConnect("code")}
-                    className='p-2 bg-neutral-900 rounded-xl h-12 w-12 flex items-center justify-center'
+                    className='p-2 bg-surface rounded-xl h-12 w-12 flex items-center justify-center'
                   >
                     <MaterialCommunityIcons
                       name='cellphone-lock'
                       size={24}
-                      color='white'
+                      color={Colors.foreground}
                     />
                   </TouchableOpacity>
                 </View>
@@ -593,9 +592,9 @@ export const Login: React.FC = () => {
                     <MaterialCommunityIcons
                       name='web'
                       size={18}
-                      color={Colors.primaryLightRGB}
+                      color={Colors.accent}
                     />
-                    <Text className='ml-2 text-purple-400'>
+                    <Text className='ml-2 text-accent'>
                       {t("login.login_with_browser")}
                     </Text>
                   </TouchableOpacity>
@@ -609,16 +608,15 @@ export const Login: React.FC = () => {
           <View className='flex flex-col flex-1 items-center justify-center w-full'>
             <View className='flex flex-col gap-y-2 px-4 w-full -mt-36'>
               <Image
-                style={{
-                  width: 100,
-                  height: 100,
-                  marginLeft: -23,
-                  marginBottom: -20,
-                }}
-                source={require("@/assets/images/icon-ios-plain.png")}
+                accessible
+                accessibilityRole='image'
+                accessibilityLabel='Streamyfin'
+                style={{ height: 48, aspectRatio: 4.5, marginBottom: 8 }}
+                contentFit='contain'
+                contentPosition='left'
+                source={require("@/assets/images/streamyfin-horizontal--color-on-dark.svg")}
               />
-              <Text className='text-3xl font-bold'>Streamyfin</Text>
-              <Text className='text-neutral-500'>
+              <Text className='text-foreground-muted'>
                 {t("server.enter_url_to_jellyfin_server")}
               </Text>
               <Input
@@ -652,11 +650,11 @@ export const Login: React.FC = () => {
                 className='flex flex-row items-center justify-between py-3'
                 activeOpacity={0.7}
               >
-                <Text className='text-purple-400'>
+                <Text className='text-accent'>
                   {t("custom_headers.advanced_title")}
                 </Text>
                 <View className='flex flex-row items-center'>
-                  <Text className='text-xs text-neutral-400 mr-1'>
+                  <Text className='text-xs text-foreground-muted mr-1'>
                     {usableHeaders.length > 0
                       ? t("custom_headers.header_count", {
                           count: usableHeaders.length,
@@ -666,7 +664,7 @@ export const Login: React.FC = () => {
                   <Ionicons
                     name='chevron-forward'
                     size={18}
-                    color={Colors.primaryLightRGB}
+                    color={Colors.accent}
                   />
                 </View>
               </TouchableOpacity>

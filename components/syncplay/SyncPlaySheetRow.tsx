@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import {
+  type OpaqueColorValue,
+  StyleSheet,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 
 /**
  * The option group of the app's sheets: the lighter panel the music track
@@ -13,7 +19,7 @@ export function SyncPlaySheetGroup({ children }: { children: ReactNode }) {
   // ones that are there.
   const rows = Children.toArray(children);
   return (
-    <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
+    <View className='flex-col rounded-xl overflow-hidden bg-surface-raised'>
       {rows.map((row, index) => (
         <Fragment key={isValidElement(row) ? row.key : index}>
           {index > 0 && <View style={styles.separator} />}
@@ -32,7 +38,7 @@ interface RowProps {
   value?: string;
   /** A control at the trailing edge, such as a switch. */
   children?: ReactNode;
-  color?: string;
+  color?: string | OpaqueColorValue;
   disabled?: boolean;
   onPress?: () => void;
 }
@@ -43,7 +49,7 @@ export function SyncPlaySheetRow({
   title,
   value,
   children,
-  color = "white",
+  color = Colors.foreground,
   disabled = false,
   onPress,
 }: RowProps) {
@@ -53,7 +59,9 @@ export function SyncPlaySheetRow({
       <Text className='ml-4 text-base flex-1' style={{ color }}>
         {title}
       </Text>
-      {!!value && <Text className='text-[#9899A1] text-base'>{value}</Text>}
+      {!!value && (
+        <Text className='text-foreground-muted text-base'>{value}</Text>
+      )}
       {/* In a box of its own: the iOS Switch aligns itself to the top of its
           parent, whatever the row asks for. */}
       {!!children && <View>{children}</View>}
@@ -87,6 +95,6 @@ export function SyncPlaySheetRow({
 const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#404040",
+    backgroundColor: Colors.outline,
   },
 });

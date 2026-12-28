@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { TVFocusGuideView } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { TVButton } from "./TVButton";
 
@@ -14,7 +15,7 @@ export function TVGridRetry({ onRetry }: { onRetry: () => void }) {
       style={{ alignItems: "center", paddingVertical: 12 }}
     >
       <TVButton variant='secondary' onPress={onRetry}>
-        <Text style={{ color: "#FFFFFF", fontSize: body }}>
+        <Text style={{ color: Colors.foreground, fontSize: body }}>
           {t("home.retry")}
         </Text>
       </TVButton>

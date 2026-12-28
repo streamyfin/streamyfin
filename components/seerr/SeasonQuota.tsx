@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Text } from "@/components/common/Text";
-import { Colors, SeerrStatusColors, SheetColors } from "@/constants/Colors";
+import { Colors, SeerrStatusColors } from "@/constants/Colors";
 import { quotaFill, seasonQuotaText } from "@/utils/seerr/quota";
 
 interface Props {
@@ -55,7 +55,7 @@ export const SeasonQuota: React.FC<Props> = ({
           {words.status}
         </Text>
         {words.period && (
-          <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
+          <Text style={{ fontSize: 13, color: Colors.foregroundMuted }}>
             {words.period}
           </Text>
         )}
@@ -66,7 +66,7 @@ export const SeasonQuota: React.FC<Props> = ({
           borderRadius: 2,
           marginTop: 6,
           overflow: "hidden",
-          backgroundColor: SheetColors.group,
+          backgroundColor: Colors.surfaceRaised,
         }}
       >
         <View
@@ -83,7 +83,7 @@ export const SeasonQuota: React.FC<Props> = ({
           style={{
             marginTop: 6,
             fontSize: 13,
-            color: SheetColors.secondaryText,
+            color: Colors.foregroundMuted,
           }}
         >
           {words.required}

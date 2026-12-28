@@ -1,14 +1,15 @@
 import React from "react";
-import { View } from "react-native";
+import { type ColorValue, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { scaleSize } from "@/utils/scaleSize";
 
 export interface TVProgressBarProps {
   /** Progress value between 0 and 1 */
   progress: number;
   /** Background color of the track */
-  trackColor?: string;
+  trackColor?: ColorValue;
   /** Color of the progress fill */
-  fillColor?: string;
+  fillColor?: ColorValue;
   /** Maximum width of the progress bar */
   maxWidth?: number;
   /** Height of the progress bar */
@@ -18,8 +19,8 @@ export interface TVProgressBarProps {
 export const TVProgressBar: React.FC<TVProgressBarProps> = React.memo(
   ({
     progress,
-    trackColor = "rgba(255,255,255,0.2)",
-    fillColor = "#ffffff",
+    trackColor = Colors.white20,
+    fillColor = Colors.white,
     maxWidth = 400,
     height = 4,
   }) => {

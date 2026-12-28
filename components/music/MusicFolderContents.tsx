@@ -203,7 +203,7 @@ export const MusicFolderContents: React.FC<Props> = ({
   if (items.length === 0) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.folder_empty")}</Text>
+        <Text className='text-foreground-muted'>{t("music.folder_empty")}</Text>
       </View>
     );
   }

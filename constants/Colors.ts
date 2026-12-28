@@ -1,20 +1,88 @@
+import type { ColorValue } from "react-native";
 import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
 
+/**
+ * The palette. Which token to use for what is in docs/conventions/colors.md.
+ * `tailwind.config.js` holds the same colors under kebab-case names, and
+ * `constants/Colors.test.ts` fails when the two differ.
+ */
 export const Colors = {
-  // Purple says something: a state (on, selected, playing, progress) or a thing
-  // to press. An icon or a label that only decorates is white or grey.
-  // See docs/conventions/colors.md.
+  /**
+   * Brand color for fills: primary buttons, selection, progress, spinners. Never text.
+   * Purple says something, a state or a thing to press.
+   */
   primary: "#9334E9",
-  // The same, for text and thin icons, which the darker one leaves hard to read.
-  primaryLightRGB: "rgb(192 132 252)",
-  text: "#ECEDEE",
-  background: "#151718",
-  tint: "#fff",
-  icon: "#9BA1A6",
-  tabIconDefault: "#9BA1A6",
-  // The LIVE badge of a Live TV program, on the cards and in the TV guide.
-  live: "#EF4444",
-};
+  /** The same purple for text and the thin icons beside it, on a dark surface. */
+  accent: "#c084fc",
+
+  /** Text and icons on a dark surface. */
+  foreground: "#ECEDEE",
+  /**
+   * Text and icons a step under foreground: a TV control without the focus, text
+   * over artwork.
+   */
+  foregroundSoft: "rgba(255, 255, 255, 0.8)",
+  /** Secondary text, section headers, placeholders, inactive icons. */
+  foregroundMuted: "#9CA3AF",
+  /** Labels of disabled controls, chevrons, controls that are off, empty state icons. */
+  foregroundDisabled: "#737373",
+
+  /** Sheets, cards and panels. */
+  surface: "#171717",
+  /** Rows, inputs and anything sitting on a surface. */
+  surfaceRaised: "#262626",
+  /** A fill on a raised surface: a chip, an avatar, a selected segment. */
+  surfaceHigh: "#404040",
+  /** Separators and outlines. */
+  outline: "#404040",
+
+  /** Text and icons on a primary or danger fill. White fills, their borders and glows. */
+  white: "#FFFFFF",
+  /** Page background, text on white, shadows. */
+  black: "#000000",
+
+  /** Errors, destructive actions. */
+  danger: "#ef4444",
+  /** A danger fill with white text or an icon on it, such as a red button. */
+  dangerDark: "#dc2626",
+  /** Error text and icons on a dark surface, borders on a danger fill. */
+  dangerLight: "#f87171",
+  /** Success and available states. */
+  success: "#22c55e",
+  /** Success text on a dark surface, borders on a success fill. */
+  successLight: "#4ade80",
+  /** Warning fills and pending states. */
+  warning: "#f59e0b",
+  /** Warning text and icons, ratings, borders on a warning fill. */
+  warningLight: "#fbbf24",
+  /** Informational badges, processing states. */
+  info: "#3b82f6",
+  /** Info text on a dark surface, borders on an info fill. */
+  infoLight: "#60a5fa",
+  /** The favorite heart. */
+  favorite: "#ec4899",
+
+  white05: "rgba(255, 255, 255, 0.05)",
+  white10: "rgba(255, 255, 255, 0.1)",
+  white20: "rgba(255, 255, 255, 0.2)",
+  white30: "rgba(255, 255, 255, 0.3)",
+  white50: "rgba(255, 255, 255, 0.5)",
+  white60: "rgba(255, 255, 255, 0.6)",
+  white80: "rgba(255, 255, 255, 0.8)",
+  black10: "rgba(0, 0, 0, 0.1)",
+  black30: "rgba(0, 0, 0, 0.3)",
+  black50: "rgba(0, 0, 0, 0.5)",
+  black60: "rgba(0, 0, 0, 0.6)",
+  black80: "rgba(0, 0, 0, 0.8)",
+
+  primarySubtle: "rgba(147, 52, 233, 0.2)",
+  dangerSubtle: "rgba(239, 68, 68, 0.2)",
+  successSubtle: "rgba(34, 197, 94, 0.2)",
+  warningSubtle: "rgba(245, 158, 11, 0.2)",
+  infoSubtle: "rgba(59, 130, 246, 0.2)",
+  /** The backing of a sheet drawn over a page. */
+  surfaceTranslucent: "rgba(23, 23, 23, 0.9)",
+} as const satisfies Record<string, ColorValue>;
 
 /**
  * The settings switch: a white knob on the app's purple, on both platforms.
@@ -22,30 +90,23 @@ export const Colors = {
  * dark rows (#1017).
  */
 export const SwitchColors = {
-  thumb: "#FFFFFF",
+  thumb: Colors.white,
   trackOn: Colors.primary,
-  trackOff: "#3A3A44",
+  trackOff: Colors.surfaceHigh,
 };
-
-/**
- * Behind the content of a TV sheet or panel drawn over a page. Android TV does
- * not blur what is behind a BlurView, it only tints it: without a backing of
- * its own, the page shows through the sheet.
- */
-export const TV_PANEL_BACKING = "rgba(18, 18, 20, 0.96)";
-
-/** The placeholders a TV row or page draws in the shape of its content while it loads. */
-export const TV_SKELETON = "#262626";
 
 /**
  * What a Seerr status reads as wherever it is spelled out: available in
  * green, pending in amber, requested (approved and on its way) in indigo.
  */
 export const SeerrStatusColors = {
-  available: "#22c55e",
-  pending: "#f59e0b",
+  available: Colors.success,
+  pending: Colors.warning,
   requested: "#818cf8",
 } as const;
+
+export type SeerrStatusColor =
+  (typeof SeerrStatusColors)[keyof typeof SeerrStatusColors];
 
 /** Seerr's badges (its Badge): each tone's fill, edge and text. */
 export const SeerrBadgeColors = {
@@ -56,7 +117,7 @@ export const SeerrBadgeColors = {
   },
   success: {
     background: "rgba(34, 197, 94, 0.8)",
-    border: "#22c55e",
+    border: Colors.success,
     text: "#dcfce7",
   },
   warning: {
@@ -66,7 +127,7 @@ export const SeerrBadgeColors = {
   },
   danger: {
     background: "rgba(220, 38, 38, 0.8)",
-    border: "#ef4444",
+    border: Colors.danger,
     text: "#fee2e2",
   },
 } as const;
@@ -100,35 +161,20 @@ export const SeerrIssueColors = {
   focused: "rgba(234, 179, 8, 0.8)",
 } as const;
 
-/** A sheet: its background, a group of rows, their lines, a field, its text. */
-export const SheetColors = {
-  background: "#171717",
-  group: "#212121",
-  separator: "#303030",
-  field: "#262626",
-  text: "#dcdde0",
-  secondaryText: "#9ba1a6",
-  idle: "#5a5a5a",
-} as const;
-
 /** The background of a page drawn under a parallax header (ParallaxPage). */
 export const ParallaxPageColors = {
-  background: "black",
+  background: Colors.black,
   /** The background, see-through, for a fade into it. */
-  clear: "rgba(0, 0, 0, 0)",
+  clear: "transparent",
 } as const;
 
-/**
- * Seerr's status badge colours per tone (StatusBadgeMini), for the TV, which
- * draws with styles: the phone's badge (SeerrStatusIcon) has the same ones as
- * classes.
- */
-export const SeerrStatusBadgeColors: Record<SeerrStatusTone, string> = {
+/** Seerr's status badge colours per tone (StatusBadgeMini). */
+export const SeerrStatusBadgeColors: Record<SeerrStatusTone, ColorValue> = {
   pending: "#eab308",
   processing: "#6366f1",
-  partial: "#22c55e",
+  partial: Colors.success,
   available: Colors.primary,
-  blocklisted: "#ef4444",
+  blocklisted: Colors.danger,
   request: "#16a34a",
 };
 
