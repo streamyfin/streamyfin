@@ -32,6 +32,9 @@ export const queryDehydrateOptions: DehydrateOptions = {
     const persisted =
       query.state.status === "success" &&
       query.options.gcTime !== 0 &&
+      // How one query of a persisted family stays off disk, like a music list
+      // from a letter on: each letter would be another copy of the list.
+      query.meta?.persist !== false &&
       families.has(String(query.queryKey[0]));
     const data: unknown = query.state.data;
     if (

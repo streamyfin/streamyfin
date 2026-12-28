@@ -1,0 +1,108 @@
+import { act, renderHook } from "@testing-library/react-native";
+import { createStore, Provider } from "jotai";
+import type { ReactNode } from "react";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { apiAtom } from "@/utils/atoms/api";
+import { useCoverPage } from "./useCoverPage";
+
+const HEADER = 100;
+const TOP_HEIGHT = 400;
+
+jest.mock("@/utils/atoms/api", () => {
+  const { atom } = jest.requireActual("jotai");
+  return { apiAtom: atom(null), userAtom: atom(null) };
+});
+jest.mock("expo-router/react-navigation", () => ({
+  useHeaderHeight: () => 100,
+}));
+jest.mock("@/hooks/useSafeAreaInsets", () => ({
+  useSafeAreaInsets: () => ({ top: 50, bottom: 0, left: 0, right: 0 }),
+  useAdjustedListBottomInset: () => 0,
+}));
+let mockPage = { width: 400, height: 800 };
+jest.mock("@/hooks/usePageDimensions", () => ({
+  usePageDimensions: () => mockPage,
+}));
+const mockColorUrls: (string | null)[] = [];
+jest.mock("@/hooks/useMiniPlayerTint", () => ({
+  useArtworkColor: (url: string | null) => {
+    mockColorUrls.push(url);
+    return "#112233";
+  },
+}));
+
+const album = { Id: "a1", Name: "Golden Hour", ImageTags: { Primary: "t1" } };
+
+const setup = async () => {
+  const store = createStore();
+  store.set(apiAtom, makeApi());
+  const hook = await renderHook(() => useCoverPage(album), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <Provider store={store}>{children}</Provider>
+    ),
+  });
+  type Page = ReturnType<typeof useCoverPage>;
+  await act(async () =>
+    hook.result.current.topProps.onLayout({
+      nativeEvent: { layout: { height: TOP_HEIGHT } },
+    } as Parameters<Page["topProps"]["onLayout"]>[0]),
+  );
+  const scrollTo = (y: number) =>
+    act(async () =>
+      hook.result.current.listProps.onScroll({
+        nativeEvent: { contentOffset: { y } },
+      } as Parameters<Page["listProps"]["onScroll"]>[0]),
+    );
+  return {
+    ...hook,
+    scrollTo,
+    /** Scrolls an iPhone's list this far from where it rests under the header. */
+    scrollBy: (distance: number) => scrollTo(distance - HEADER),
+  };
+};
+
+beforeEach(() => {
+  stubReactNative();
+  mockPage = { width: 400, height: 800 };
+  mockColorUrls.length = 0;
+});
+
+describe("useCoverPage", () => {
+  test("names the page once its own title is under the header", async () => {
+    const { result, scrollBy } = await setup();
+    await scrollBy(40);
+    expect(result.current.headerOptions.title).toBe("");
+
+    await scrollBy(TOP_HEIGHT + 1);
+    expect(result.current.headerOptions.title).toBe("Golden Hour");
+  });
+
+  // iOS blurs the cover under the clock and the buttons, Android has no such blur.
+  test.each([
+    ["ios", "transparent", -HEADER],
+    ["android", "black", 0],
+  ] as const)(
+    "on %s the header turns %s over the cover",
+    async (OS, color, rest) => {
+      stubReactNative({ OS });
+      const { result, scrollTo } = await setup();
+      const header = () => result.current.headerOptions.headerStyle;
+      await scrollTo(rest);
+      expect(header().backgroundColor).toBe("transparent");
+
+      await scrollTo(rest + 40);
+      expect(header().backgroundColor).toBe(color);
+    },
+  );
+
+  test("reads the color from the same image when the page changes width", async () => {
+    const { result, rerender } = await setup();
+    const drawn = result.current.topProps.imageUrl;
+    mockPage = { width: 1000, height: 1200 };
+    await rerender({});
+
+    expect(result.current.topProps.imageUrl).not.toBe(drawn);
+    expect(new Set(mockColorUrls).size).toBe(1);
+  });
+});

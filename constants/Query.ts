@@ -11,3 +11,6 @@ export const MAX_QUERY_RETRIES = 3;
  * settled as an error and that one of its rows cannot open without.
  */
 export const UNANSWERED_READ_RETRY_MS = 15_000;
+
+/** Fallback refresh for visible TV content; playback events refresh it sooner. */
+export const TV_CONTENT_REFRESH_MS = 60_000;
