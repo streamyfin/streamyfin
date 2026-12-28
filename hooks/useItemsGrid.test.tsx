@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
-import type { PropsWithChildren } from "react";
+import { type PropsWithChildren, useEffect } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { beforeLetterParams } from "@/utils/jellyfin/alphabetJump";
@@ -138,7 +138,16 @@ const renderGrid = async (
 ) => {
   const store = createStore();
   store.set(apiAtom, server.api);
-  const grid = await renderHook(usePage, {
+  /** What each render was given to draw. */
+  const drawn: unknown[] = [];
+  const useWatchedPage = (selection: Selection) => {
+    const page = usePage(selection);
+    useEffect(() => {
+      drawn.push(page.shown?.places);
+    });
+    return page;
+  };
+  const grid = await renderHook(useWatchedPage, {
     initialProps: selection,
     wrapper: ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>
@@ -155,6 +164,7 @@ const renderGrid = async (
     ...grid,
     client,
     settled,
+    drawn,
     /** What every place shows, null when it is empty. */
     places: () => idsOf(grid.result.current.shown?.places ?? []),
     openAt: () => grid.result.current.shown?.openAt,
@@ -230,6 +240,20 @@ test("reads where the screen was scrolled to, and nothing in between", async () 
   expect(screenAt(grid, 0)).toEqual(all.slice(0, 12));
   expect(server.pages()).toEqual([0, 10, 11]);
   expectInPlace(grid, all);
+});
+
+// The page is a large one, and every card on it is drawn with it.
+test("renders the page for what is read, not for where the screen is", async () => {
+  const { grid } = await openMovies();
+  await grid.scrollTo(0);
+  grid.drawn.length = 0;
+
+  await grid.scrollTo(20);
+  expect(grid.drawn).toEqual([grid.result.current.shown?.places]);
+
+  for (const from of [30, 40, 20, 0]) await grid.scrollTo(from);
+  await grid.refresh();
+  expect(grid.drawn).toHaveLength(1);
 });
 
 test("opens at the place of a letter, with what is around it", async () => {
@@ -533,8 +557,10 @@ test("keeps the lists of two filters apart", async () => {
   await grid.scrollTo(100);
   const crimes = all.filter((_, index) => index % 2 === 0);
 
+  const release = server.hold();
   await grid.rerender({ genres: ["Crime"] });
   expect(grid.result.current.shown).toBeNull();
+  await release();
   await waitFor(() => expect(grid.places()).toHaveLength(260));
   expect(grid.openAt()).toBe(0);
   expectInPlace(grid, crimes);
@@ -547,6 +573,20 @@ test("keeps the lists of two filters apart", async () => {
   await grid.settled();
   // From its top, whatever was on the screen of the other one.
   expect(server.pages()).toEqual([0]);
+});
+
+test("goes on in a list that another one was only about to replace", async () => {
+  const { server, grid } = await openMovies();
+  const release = server.hold();
+  await grid.rerender({ genres: ["Crime"] });
+  await grid.rerender({ genres: [] });
+  expect(grid.places().slice(0, 36)).toEqual(all.slice(0, 36));
+  await release();
+
+  await grid.scrollTo(400);
+  expect(screenAt(grid, 400)).toEqual(all.slice(400, 412));
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
 });
 
 test("tells an empty list from one that is on its way", async () => {

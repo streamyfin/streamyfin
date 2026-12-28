@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useFocusEffect, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -101,6 +102,105 @@ interface LanguageFilterEntry {
 
 type FilterControl<T = string> = [T[], (selection: T[]) => void];
 
+type RefSetter = (ref: ViewInstance | null) => void;
+
+/**
+ * The card of one place. An empty place takes the focus too, and keeps it as
+ * its item arrives: it is the same card, named by its column. It only draws
+ * again for another item, not for every page that is read elsewhere.
+ */
+const TVGridPlace = memo(function TVGridPlace({
+  item,
+  place,
+  isSquare,
+  onPress,
+  onLongPress,
+  onFocus,
+  onBlur,
+  refSetter,
+}: {
+  item: BaseItemDto;
+  place: number;
+  isSquare: boolean;
+  onPress: (item: BaseItemDto) => void;
+  onLongPress: (item: BaseItemDto) => void;
+  onFocus: (place: number) => void;
+  onBlur: (place: number) => void;
+  refSetter?: RefSetter;
+}) {
+  const posterSizes = useScaledTVPosterSizes();
+  const handlers = {
+    onPress: () => onPress(item),
+    onLongPress: item.Id ? () => onLongPress(item) : undefined,
+    onFocus: () => onFocus(place),
+    onBlur: () => onBlur(place),
+    refSetter,
+  };
+  if (isSquare || item.Type === "Playlist")
+    return <TVPlaylistCard item={item} {...handlers} />;
+  return (
+    <TVPosterCard
+      item={item}
+      orientation='vertical'
+      width={posterSizes.poster}
+      {...handlers}
+    />
+  );
+});
+
+/** A playlist, which has a square thumbnail. */
+const TVPlaylistCard = ({
+  item,
+  ...handlers
+}: {
+  item: BaseItemDto;
+  onPress: () => void;
+  onLongPress?: () => void;
+  onFocus: () => void;
+  onBlur: () => void;
+  refSetter?: RefSetter;
+}) => {
+  const api = useAtomValue(apiAtom);
+  const typography = useScaledTVTypography();
+  const imageUrl = getItemImageUrl(api, item, "primary", {
+    width: TV_PLAYLIST_SQUARE_SIZE,
+  });
+  return (
+    <View style={{ width: TV_PLAYLIST_SQUARE_SIZE, alignItems: "center" }}>
+      <TVFocusablePoster {...handlers}>
+        <View
+          style={{
+            width: TV_PLAYLIST_SQUARE_SIZE,
+            aspectRatio: 1,
+            borderRadius: 16,
+            overflow: "hidden",
+            backgroundColor: "#1a1a1a",
+          }}
+        >
+          <Image
+            source={imageUrl ? { uri: imageUrl } : null}
+            style={{ width: "100%", height: "100%" }}
+            contentFit='cover'
+            cachePolicy='memory-disk'
+          />
+        </View>
+      </TVFocusablePoster>
+      <View style={{ marginTop: TV_PLAYLIST_TITLE_GAP, alignItems: "center" }}>
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: typography.callout,
+            color: "#FFFFFF",
+            textAlign: "center",
+          }}
+        >
+          {item.Name}
+        </Text>
+      </View>
+    </View>
+  );
+};
+
 interface Props {
   filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
@@ -159,7 +259,6 @@ export function TVLibraryContent({
     options: generalFilters,
   } = filters;
   const sortOptions = sortOptionsFor(library?.CollectionType);
-  const api = useAtomValue(apiAtom);
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const navigation = useNavigation();
@@ -240,120 +339,31 @@ export function TVLibraryContent({
   // width, and a place is always in the same column.
   const listsPlaylists =
     activeTab === "playlists" || library?.CollectionType === "playlists";
-  const renderTVItem = useCallback(
-    (
-      item: BaseItemDto,
-      place: number,
-      column: number,
-      refSetter?: (ref: ViewInstance | null) => void,
-    ) => {
-      // An empty place takes the focus too, and keeps it as its item arrives:
-      // it is the same card, named by its column.
-      const handlePress = () => {
-        if (!item.Id) {
-          retry();
-          return;
-        }
-        if (item.Type === "Playlist") {
-          router.push({
-            pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
-            params: { libraryId: item.Id! },
-          });
-          return;
-        }
-        const navTarget = getItemNavigation(item, "(libraries)");
-        router.push(navTarget as any);
-      };
-
-      const handleLongPress = item.Id ? () => showItemActions(item) : undefined;
-      const handleFocus = () => {
-        focusedPlace.current = place;
-      };
-      // The next card can have the focus before this one tells that it lost it.
-      const handleBlur = () => {
-        if (focusedPlace.current === place) focusedPlace.current = undefined;
-      };
-
-      // Special rendering for Playlist items (square thumbnails)
-      if (listsPlaylists || item.Type === "Playlist") {
-        const playlistImageUrl = getItemImageUrl(api, item, "primary", {
-          width: TV_PLAYLIST_SQUARE_SIZE,
-        });
-
-        return (
-          <View
-            key={column}
-            style={{
-              width: TV_PLAYLIST_SQUARE_SIZE,
-              alignItems: "center",
-            }}
-          >
-            <TVFocusablePoster
-              onPress={handlePress}
-              onLongPress={handleLongPress}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-              refSetter={refSetter}
-            >
-              <View
-                style={{
-                  width: TV_PLAYLIST_SQUARE_SIZE,
-                  aspectRatio: 1,
-                  borderRadius: 16,
-                  overflow: "hidden",
-                  backgroundColor: "#1a1a1a",
-                }}
-              >
-                <Image
-                  source={playlistImageUrl ? { uri: playlistImageUrl } : null}
-                  style={{ width: "100%", height: "100%" }}
-                  contentFit='cover'
-                  cachePolicy='memory-disk'
-                />
-              </View>
-            </TVFocusablePoster>
-            <View
-              style={{ marginTop: TV_PLAYLIST_TITLE_GAP, alignItems: "center" }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: typography.callout,
-                  color: "#FFFFFF",
-                  textAlign: "center",
-                }}
-              >
-                {item.Name}
-              </Text>
-            </View>
-          </View>
-        );
+  const openPlace = useCallback(
+    (item: BaseItemDto) => {
+      if (!item.Id) {
+        retry();
+        return;
       }
-
-      return (
-        <TVPosterCard
-          key={column}
-          item={item}
-          orientation='vertical'
-          onPress={handlePress}
-          onLongPress={handleLongPress}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          refSetter={refSetter}
-          width={posterSizes.poster}
-        />
-      );
+      if (item.Type === "Playlist") {
+        router.push({
+          pathname: "/(auth)/(tabs)/(libraries)/[libraryId]",
+          params: { libraryId: item.Id! },
+        });
+        return;
+      }
+      const navTarget = getItemNavigation(item, "(libraries)");
+      router.push(navTarget as any);
     },
-    [
-      router,
-      showItemActions,
-      api,
-      typography,
-      posterSizes.poster,
-      listsPlaylists,
-      retry,
-    ],
+    [router, retry],
   );
+  const focusPlace = useCallback((place: number) => {
+    focusedPlace.current = place;
+  }, []);
+  // The next card can have the focus before this one tells that it lost it.
+  const blurPlace = useCallback((place: number) => {
+    if (focusedPlace.current === place) focusedPlace.current = undefined;
+  }, []);
 
   // Filter bar reset and its visibility, shared with the mobile
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
@@ -867,11 +877,20 @@ export function TVLibraryContent({
             >
               {Array.from({ length: count }, (_, column) => {
                 const place = first + column;
-                return renderTVItem(
-                  shown?.places[place] ?? NO_ITEM,
-                  place,
-                  column,
-                  place === letter.place ? setLetterCard : undefined,
+                return (
+                  <TVGridPlace
+                    key={column}
+                    item={shown?.places[place] ?? NO_ITEM}
+                    place={place}
+                    isSquare={listsPlaylists}
+                    onPress={openPlace}
+                    onLongPress={showItemActions}
+                    onFocus={focusPlace}
+                    onBlur={blurPlace}
+                    refSetter={
+                      place === letter.place ? setLetterCard : undefined
+                    }
+                  />
                 );
               })}
             </TVFocusGuideView>

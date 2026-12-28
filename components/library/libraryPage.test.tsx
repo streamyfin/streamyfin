@@ -105,6 +105,7 @@ afterEach(() => {
   mockListColumns = undefined;
   mockFocused = true;
   mockVersion = undefined;
+  mockDrawnCards.length = 0;
   holdFlashListLoad(false);
   filterAnswer = ALL_FILTERS;
   storage.remove("sortByPreference");
@@ -148,10 +149,11 @@ jest.mock("expo-router", () => {
 jest.mock("expo-router/react-navigation", () => ({
   useHeaderHeight: () => 90,
 }));
-jest.mock("@/hooks/useAppRouter", () => ({
-  __esModule: true,
-  default: () => ({ push: () => {}, replace: () => {}, back: () => {} }),
-}));
+// The same with every render, as the real one: cards are drawn again otherwise.
+jest.mock("@/hooks/useAppRouter", () => {
+  const router = { push: () => {}, replace: () => {}, back: () => {} };
+  return { __esModule: true, default: () => router };
+});
 // The settings read the session from utils/atoms/api and the page from the
 // provider: one pair of atoms serves both, and the real api module would load
 // react-native-device-info.
@@ -198,9 +200,10 @@ jest.mock("@/hooks/useLibraryPlayQueue", () => ({
     isStarting: false,
   }),
 }));
-jest.mock("@/hooks/useTVItemActionModal", () => ({
-  useTVItemActionModal: jest.fn(() => ({ showItemActions: () => {} })),
-}));
+jest.mock("@/hooks/useTVItemActionModal", () => {
+  const showItemActions = () => {};
+  return { useTVItemActionModal: jest.fn(() => ({ showItemActions })) };
+});
 jest.mock("@/hooks/useTVLibrarySheet", () => ({
   useTVLibrarySheet: jest.fn(() => ({ openSheet: mockOpenSheet })),
 }));
@@ -290,6 +293,7 @@ jest.mock("@/components/tv/TVButton", () => ({
 jest.mock("@/components/tv", () => ({ TVFocusablePoster: () => null }));
 // A card that can take the focus, and is known by its title to who asks for it.
 const CARD_HEIGHT = 430;
+const mockDrawnCards: (string | undefined)[] = [];
 jest.mock("@/components/tv/TVPosterCard", () => {
   const { useEffect } = jest.requireActual("react");
   const { Text } = jest.requireActual("react-native");
@@ -306,6 +310,7 @@ jest.mock("@/components/tv/TVPosterCard", () => {
       onFocus: () => void;
       refSetter?: (card: unknown) => void;
     }) => {
+      mockDrawnCards.push(item.Name);
       useEffect(() => {
         refSetter?.(item.Name);
         return () => refSetter?.(null);
@@ -1287,6 +1292,8 @@ test.each([37, 42, 43])(
     expect(row?.props.autoFocus).toBe(total === 37);
     expect(last.parent?.props.autoFocus).toBe(total !== 42);
     expect(scrollToOffset).not.toHaveBeenCalled();
+    // What arrives is drawn in its places, and nothing else again.
+    expect(mockDrawnCards.filter((name) => name === "Show 1")).toHaveLength(1);
   },
 );
 
