@@ -1,0 +1,60 @@
+language js
+
+or {
+  or {
+    or {
+      JsStringLiteralExpression(),
+      JsxString()
+    } as $literal where {
+      $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
+    },
+    JsTemplateChunkElement() as $literal where {
+      $literal <: r"^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*)$"
+    }
+  } where {
+    register_diagnostic(span=$literal, message="Never write a color literal. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="warn")
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $classes where {
+    $classes <: r"(?s)^(?:.*[^A-Za-z0-9_-])?(?:bg|text|border|ring|divide|from|to|via|shadow|fill|stroke|outline|placeholder|decoration)(?:-[tblrxyse])?-(?:\[(?:#|rgb|hsl)|(?:neutral|gray|zinc|slate|stone|purple|red|green|yellow|amber|blue|indigo|violet|pink|orange|emerald|teal|cyan|sky|lime|rose|fuchsia)-[0-9]).*$",
+    register_diagnostic(span=$classes, message="Never use a color outside the palette. Use a class such as bg-surface or text-foreground-muted, see docs/conventions/colors.md.", severity="warn")
+  },
+  or {
+    `$key: $value` as $property where {
+      $key <: r"^(?:color|[A-Za-z]*Color|fill|stroke)$",
+      // Button's color takes names, spread onto it too.
+      not and {
+        $key <: r"^color$",
+        $property <: within JsxSpreadAttribute(),
+        $property <: within or {
+          JsxOpeningElement(name=r"^Button$"),
+          JsxSelfClosingElement(name=r"^Button$")
+        }
+      }
+    },
+    JsxAttribute(name=r"^(?:[A-Za-z]*Color|fill|stroke)$", initializer=$value) as $attribute where {
+      $attribute <: not r"(?s)^(?:text|subtitle)Color=.*"
+    },
+    or {
+      JsxOpeningElement(name=$element, attributes=$attributes),
+      JsxSelfClosingElement(name=$element, attributes=$attributes)
+    } where {
+      $element <: not r"^Button$",
+      $attributes <: some JsxAttribute(name=r"^color$", initializer=$value)
+    }
+  } where {
+    $value <: contains or {
+      JsStringLiteralExpression(),
+      JsxString(),
+      // A template literal's text, which has no quotes.
+      JsTemplateChunkElement()
+    } as $name where {
+      $name <: r"^[^A-Za-z0-9_-]?(?:white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|gold|brown|cyan|magenta|tomato)[^A-Za-z0-9_-]?$",
+      $name <: not within JsBinaryExpression()
+    },
+    register_diagnostic(span=$name, message="Never write a named color. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="warn")
+  }
+}

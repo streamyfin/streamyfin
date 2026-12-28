@@ -34,6 +34,8 @@ const RGB = new RegExp(
 const sources = FOLDERS.flatMap((folder) =>
   readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
     .filter((file) => /\.tsx?$/.test(file) && !/test\.tsx?$/.test(file))
+    // The lint specs write probes here and delete them while this one runs.
+    .filter((file) => !file.includes(".lint-probe-"))
     .map((file) => join(folder, file)),
 );
 
