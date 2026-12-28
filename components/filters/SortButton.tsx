@@ -111,7 +111,14 @@ const SortSheet: React.FC<
       initialValues={[opened.sortBy]}
       set={([sortBy]) => pick(sortBy)}
       onPressSelected={pick}
-      selectedIcon={arrow && `arrow-${arrow}-circle`}
+      selectedBadge={
+        arrow &&
+        t(
+          arrow === "down"
+            ? "library.filters.desc_short"
+            : "library.filters.asc_short",
+        )
+      }
       renderItemLabel={(key) =>
         options.find((option) => option.key === key)?.value ?? key
       }

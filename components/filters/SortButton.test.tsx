@@ -86,7 +86,9 @@ test("says how the list is sorted, and is in use once that changes", async () =>
 test("turns the sort around when it is pressed again", async () => {
   await open({ opensOn: SortByOption.SortName });
 
+  expect(screen.getByText("library.filters.asc_short")).toBeTruthy();
   await pick(CURRENT);
+  expect(screen.getByText("library.filters.desc_short")).toBeTruthy();
   expect(said()).toBe("Name, desc, in use");
   await pick(CURRENT);
   expect(said()).toBe("Name, asc, as opened");
@@ -96,6 +98,7 @@ test("has no direction for a shuffle", async () => {
   await open({ opensOn: SortByOption.SortName });
 
   await pick(RANDOM);
+  expect(screen.queryByText(/_short$/)).toBeNull();
   expect(said()).toBe("Random, no direction, in use");
   await pick(RANDOM);
   expect(said()).toBe("Random, no direction, in use");

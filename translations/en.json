@@ -975,7 +975,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
       "asc": "Ascending",
-      "desc": "Descending"
+      "asc_short": "Asc",
+      "desc": "Descending",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
