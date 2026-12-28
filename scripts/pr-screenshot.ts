@@ -12,6 +12,8 @@ type Mark = {
   change: "New" | "Changed";
   /** Where the arrow ends: x, y on the change's right edge, in pixels of the after screenshot. */
   at: [number, number];
+  /** Comes in from above, with `at` on the top edge, when it would cross other things. */
+  above?: boolean;
   title: string;
   body?: string;
 };
@@ -43,6 +45,8 @@ const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 48 };
 const PLATFORM = { margin: PHONE_Y - BEZEL, bottom: PHONE_Y + 90 };
 /** Between the arrow and what it points at. */
 const ARROW_GAP = 16;
+/** How far over its target an arrow from above runs. */
+const ARROW_RISE = 34;
 const HEIGHT = FOOTER.y + FOOTER.height + 80;
 
 const escapeXml = (text: string) =>
@@ -119,18 +123,21 @@ function draw(spec: Spec, folder: string): string {
     .sort((a, b) => a.at[1] - b.at[1])
     .map((mark) => {
       const to = {
-        x: after.x + mark.at[0] * after.scale + ARROW_GAP,
-        y: PHONE_Y + mark.at[1] * after.scale,
+        x: after.x + mark.at[0] * after.scale + (mark.above ? 0 : ARROW_GAP),
+        y: PHONE_Y + mark.at[1] * after.scale - (mark.above ? ARROW_GAP : 0),
       };
+      const level = to.y - (mark.above ? ARROW_RISE : 0);
       const titles = wrap(mark.title, TITLE.size);
       const bodies = mark.body ? wrap(mark.body, BODY.size) : [];
-      const top = Math.max(free, to.y - TAG.line - TITLE.line / 2);
+      const top = Math.max(free, level - TAG.line - TITLE.line / 2);
       const titleTop = top + TAG.line;
       const bodyTop = titleTop + titles.length * TITLE.line;
       free = bodyTop + bodies.length * BODY.line + LABEL.gap;
 
       const from = { x: LABEL.x - 28, y: titleTop + TITLE.line / 2 };
-      const bend = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 14 };
+      const bend = mark.above
+        ? { x: to.x, y: from.y }
+        : { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 14 };
       const tag = badge(
         mark.change.toUpperCase(),
         {

@@ -68,7 +68,8 @@ Look at each one: the right screen, fully loaded, with no dialog, keyboard or to
 
 Needs `rsvg-convert` (`brew install librsvg`). Write one JSON file per image, with paths
 relative to it. A mark's `at` is where its arrow ends: x, y on the right edge of the
-change, in pixels of the after screenshot:
+change, in pixels of the after screenshot. When the arrow would cross other things, add
+`"above": true` and put `at` on the top edge:
 
 ```json
 {
@@ -92,7 +93,7 @@ change, in pixels of the after screenshot:
 bun scripts/pr-screenshot.ts artist-ios.json
 ```
 
-Open the result: each arrow ends at its change, and no label runs off the edge.
+Open the result: each arrow ends at its change and crosses nothing, and no label runs off the edge.
 
 ## 4. Add them to the PR
 
