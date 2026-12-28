@@ -30,13 +30,14 @@ const renderPlaces = async (places: (BaseItemDto | undefined)[]) => {
     results: "movies",
     cardWidth: 120,
     ratio: POSTER,
+    openAt: 0,
   };
   const hook = await renderHook(
-    ({ places, results, cardWidth, ratio }: typeof initialProps) =>
+    ({ places, results, cardWidth, ratio, openAt }: typeof initialProps) =>
       usePlacedCards(
         { ...grid, cardWidth, tallestRatio: ratio },
         3,
-        places,
+        { places, openAt },
         results,
       ),
     { initialProps },
@@ -107,6 +108,9 @@ test("keeps the list for other results, but not for those of another shape", asy
   await show({ places, results: "crimes", ratio: SQUARE });
   expect(result.current.listKey).toBe(listKey);
   expect(result.current.data).toHaveLength(100);
+  // Nor for a letter in what it has.
+  await show({ places, results: "crimes", ratio: SQUARE, openAt: 50 });
+  expect(result.current.listKey).toBe(listKey);
 
   await show({ places: [], results: "playlists" });
   expect(result.current.listKey).toBe(listKey);

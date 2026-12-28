@@ -694,12 +694,7 @@ const LibraryPage = () => {
       isPlaylistPage && !Platform.isTV ? removePlaylistVideo : undefined,
     onPressItem: activeTab === "playlists" ? openPlaylistAsGrid : undefined,
   });
-  const placedCards = usePlacedCards(
-    grid,
-    nrOfCols,
-    shown.places,
-    filterSignature,
-  );
+  const placedCards = usePlacedCards(grid, nrOfCols, shown, filterSignature);
 
   const generalFilters = useFilterOptions();
   // The two language filters, described once for the mobile chips and the TV
@@ -1108,7 +1103,7 @@ const LibraryPage = () => {
           </View>
         }
         contentContainerStyle={{
-          paddingBottom: 24 - grid.rowGap,
+          paddingBottom: 24 - grid.rowGap + placedCards.roomBelow,
           paddingLeft: insets.left,
           paddingRight: insets.right,
         }}

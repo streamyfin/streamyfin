@@ -37,7 +37,14 @@ export const usePlacedCards = (
     | "tallestRatio"
   >,
   columns: number,
-  places: (BaseItemDto | undefined)[],
+  {
+    places,
+    openAt,
+  }: {
+    places: (BaseItemDto | undefined)[];
+    /** The place `results` open at. */
+    openAt: number;
+  },
   results: string,
 ) => {
   // FlashList works out where every row stands from those it has measured, and
@@ -46,6 +53,10 @@ export const usePlacedCards = (
   // them at a time. So it is mounted anew whenever the cards get another width,
   // as they do when the phone is turned, and for results that come in another
   // shape, squares after posters. For all others it stays, and its header.
+  //
+  // Unless they open further down, after a letter tapped while they loaded.
+  // Android runs a scroll before it mounts what was committed with it, and stops
+  // at the end of the content it finds: that of a list which had nothing.
   const [list, setList] = useState<{
     mount: number;
     width?: string;
@@ -58,7 +69,9 @@ export const usePlacedCards = (
   const areOthers = places.length > 0 && list.results !== results;
   const isAnew =
     list.width !== width ||
-    (areOthers && isMeasured && list.ratio !== tallestRatio);
+    (areOthers &&
+      isMeasured &&
+      (list.ratio !== tallestRatio || openAt >= columns));
   if (areOthers || isAnew)
     setList({
       mount: isAnew ? mount + 1 : mount,
@@ -76,6 +89,14 @@ export const usePlacedCards = (
       ),
     [mount],
   );
+  // The room for those is there from the start, for the scroll that comes with
+  // them. A point more for each row, as its height is rounded to whole pixels.
+  const rowsOf = (length: number) => Math.ceil(length / columns);
+  const rowsToCome = isMeasured
+    ? 0
+    : rowsOf(places.length) -
+      rowsOf(Math.min(places.length, PLACES_TO_MEASURE));
+  const roomBelow = rowsToCome * (cardWidth / tallestRatio + rowGap + 1);
 
   // An empty place is its own number: the list draws a cell again for another
   // place only when its item is another one, and the columns differ.
@@ -108,6 +129,8 @@ export const usePlacedCards = (
     renderItem,
     keyExtractor,
     onLoad,
+    /** How much room to leave below the list for the rows it gets later. */
+    roomBelow,
     /** Whether the list knows where its rows stand, and has all of them. */
     isMeasured,
   };

@@ -213,10 +213,12 @@ jest.mock("@/components/cards/useCardGrid", () => {
   return {
     useCardGrid: (options: Record<string, unknown>) => {
       mockGrid.current = options;
+      const cardWidth = mockWindowWidth / 10;
       return {
         data: options.items,
-        cardWidth: mockWindowWidth / 10,
-        tallestRatio: 2 / 3,
+        cardWidth,
+        // The list double has a row of 100 for every item of a row.
+        tallestRatio: cardWidth / (100 * Number(options.columns)),
         renderEmpty: () => null,
         renderItem: ({ item }: { item: BaseItemDto }) => (
           <Text>{item.Name}</Text>
@@ -779,6 +781,34 @@ test("opens the phone list at the letter after a jump back", async () => {
   await scrollFlashList(4000);
   await fireEvent.press(screen.getByText("N"));
   await expectOnTop("N1");
+});
+
+test.each([
+  ["the first list", false],
+  ["what a pick finds", true],
+])("opens at a letter tapped before %s is there", async (_, isPick) => {
+  stubReactNative({ OS: "android", isTV: false });
+  mockVersion = "10.11.3";
+  let land!: () => void;
+  const landing = new Promise<void>((resolve) => {
+    land = resolve;
+  });
+  const hold = (api: ReturnType<typeof libraryServer>) =>
+    answerPages(api, lettered(9), () => landing);
+  const { api } = await renderLibrary(LIBRARY_ID, lettered(9), undefined, {
+    prepare: isPick ? undefined : hold,
+  });
+  if (isPick) {
+    await waitFor(() => expect(listData()).toHaveLength(234));
+    hold(api);
+    await pickGenre("Drama");
+  }
+  await fireEvent.press(await screen.findByText("N"));
+  expect(listData()).toHaveLength(0);
+
+  await act(async () => land());
+  await expectOnTop("N1");
+  expect(listData()).toHaveLength(234);
 });
 
 // Below the header, which iOS draws over the list.

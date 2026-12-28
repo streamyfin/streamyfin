@@ -10,10 +10,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
 /** Every row of the double is this tall, and holds one item. */
 export const FLASH_LIST_ROW_HEIGHT = 100;
+/** Five rows fit on the screen. */
+const SCREEN_HEIGHT = 5 * FLASH_LIST_ROW_HEIGHT;
 
 const LIST_ID = "flash-list";
 const ROW_ID = "flash-list-row";
@@ -42,6 +44,8 @@ const drawn = (slot: Slot): ReactNode => {
  *   held there when the data changes and still has it, also once the list has
  *   been empty meanwhile. The correction comes after a scroll asked for in the
  *   commit that changed the data, so it moves the list away again.
+ * - On Android a scroll runs before what was committed with it is mounted, and
+ *   stops where the content ends that is there by then.
  * - `onLoad` comes once, when it has drawn its first rows: at once, or when a
  *   test calls it after `holdFlashListLoad()`.
  *
@@ -50,6 +54,7 @@ const drawn = (slot: Slot): ReactNode => {
 const FlashList = <T,>({
   data,
   onLoad,
+  contentContainerStyle,
   renderItem,
   keyExtractor,
   ListHeaderComponent,
@@ -66,11 +71,25 @@ const FlashList = <T,>({
   );
   const held = useRef<{ key: string; index: number } | null>(null);
 
+  const { paddingBottom = 0 } = StyleSheet.flatten(contentContainerStyle) ?? {};
+  const height = rows.length * FLASH_LIST_ROW_HEIGHT + Number(paddingBottom);
+  const mountedHeight = useRef(0);
+  // After the effects a page scrolls in: those still find the one before.
+  useEffect(() => {
+    mountedHeight.current = height;
+  });
+  const scrollTo = (target: number) =>
+    setOffset(
+      Platform.OS === "android"
+        ? Math.max(0, Math.min(target, mountedHeight.current - SCREEN_HEIGHT))
+        : scrollToOverflowEnabled
+          ? target
+          : Math.max(0, target),
+    );
   useImperativeHandle(ref, () => ({
-    scrollToOffset: ({ offset: target }) =>
-      setOffset(scrollToOverflowEnabled ? target : Math.max(0, target)),
+    scrollToOffset: ({ offset: target }) => scrollTo(target),
     scrollToIndex: async ({ index, viewOffset = 0 }) =>
-      setOffset(index * FLASH_LIST_ROW_HEIGHT + viewOffset),
+      scrollTo(index * FLASH_LIST_ROW_HEIGHT + viewOffset),
     recomputeViewableItems: () => {},
   }));
 
