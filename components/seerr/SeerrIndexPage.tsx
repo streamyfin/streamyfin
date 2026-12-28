@@ -137,7 +137,7 @@ export const SeerrIndexPage: React.FC<Props> = ({
             <Text className='text-center text-lg font-bold mt-4'>
               {t("search.no_results_found_for")}
             </Text>
-            <Text className='text-xs text-purple-600 text-center'>
+            <Text className='text-xs text-neutral-400 text-center'>
               "{searchQuery}"
             </Text>
           </View>

@@ -34,6 +34,17 @@ export const MUSIC_PLAY_QUEUE_MAX_ITEMS = 500;
  */
 export const MUSIC_TAP_QUEUE_TIMEOUT_MS = 1_500;
 
+/**
+ * How a jump to a letter looks for it in the Songs tab: this many single titles
+ * at a time, until the titles left to read are few enough for one request. Four
+ * rounds or less for 20,000 songs.
+ */
+export const MUSIC_LETTER_JUMP_PROBES = 3;
+export const MUSIC_LETTER_JUMP_WINDOW = 100;
+
+/** Fewest subfolders for which a music folder shows the letters beside them. */
+export const MUSIC_FOLDER_LETTERS_MIN = 20;
+
 /** Storage key: whether a music folder's Play all and Shuffle reach into its subfolders. */
 export const MUSIC_FOLDER_INCLUDE_SUBFOLDERS_KEY =
   "music_folder_include_subfolders";
@@ -63,3 +74,9 @@ export const PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS = 3;
  * receiver keeps the same margin, MUSIC_CAST_RESUME_END_MARGIN_SECONDS.
  */
 export const MUSIC_RESUME_END_MARGIN_SECONDS = 2;
+
+/**
+ * CIELAB lightness (L*) of a playlist page behind its cover, from the cover's
+ * color, on its way to black. White text keeps a contrast of 5 on the lightest.
+ */
+export const MUSIC_COVER_TINT_TONES = { top: 42, bottom: 18 } as const;

@@ -470,7 +470,7 @@ private fun QueueRow(
             Text(
                 item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp,
                 fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (current) PlayerAccentColor else Color.White
+                color = if (current) PlayerAccentTextColor else Color.White
             )
             item.subtitle?.takeIf { it.isNotBlank() }?.let {
                 Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, color = SecondaryText)
@@ -478,7 +478,7 @@ private fun QueueRow(
         }
         if (current) {
             Icon(
-                Icons.Default.Movie, contentDescription = nowPlaying, tint = PlayerAccentColor,
+                Icons.Default.Movie, contentDescription = nowPlaying, tint = PlayerAccentTextColor,
                 modifier = Modifier.size(22.dp)
             )
         }

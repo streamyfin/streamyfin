@@ -8,6 +8,7 @@ import { toast } from "sonner-native";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookDownload } from "@/hooks/useAudiobookDownload";
 import {
@@ -200,7 +201,7 @@ export default function AudiobookScreen() {
         <View className='mt-5'>
           <View className='h-1.5 rounded-full bg-neutral-800 overflow-hidden'>
             <View
-              className='h-full bg-purple-500'
+              className='h-full bg-purple-600'
               style={{
                 width: `${duration > 0 ? Math.min(position / duration, 1) * 100 : 0}%`,
               }}
@@ -318,7 +319,7 @@ export default function AudiobookScreen() {
                 player.playBook(book, { position: bookmark.position })
               }
             >
-              <Ionicons name='bookmark' size={16} color='#a78bfa' />
+              <Ionicons name='bookmark' size={16} color='white' />
               <Text className='text-white ml-3'>
                 {formatClock(bookmark.position)}
               </Text>
@@ -362,7 +363,7 @@ export default function AudiobookScreen() {
                 <Ionicons
                   name={isPlayingThis ? "volume-high" : "bookmark"}
                   size={15}
-                  color='#a78bfa'
+                  color={Colors.primaryLightRGB}
                 />
               ) : (
                 <Text className='text-neutral-500 text-sm'>{index + 1}</Text>
@@ -373,7 +374,7 @@ export default function AudiobookScreen() {
                 numberOfLines={1}
                 className={
                   isCurrentChapter
-                    ? "text-purple-300 font-medium"
+                    ? "text-purple-400 font-medium"
                     : "text-white"
                 }
               >

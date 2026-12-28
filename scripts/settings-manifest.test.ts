@@ -74,11 +74,10 @@ describe("the settings manifest", () => {
   const UNDECLARED = [
     "playbackSpeedPerMedia",
     "playbackSpeedPerShow",
-    "tabBarLibrary",
     "videoPlayer",
   ];
 
-  it("declares every setting but four", () => {
+  it("declares every setting but three", () => {
     expect(keysWhere((one) => !one.declared)).toEqual(UNDECLARED);
     expect(keysWhere((one) => one.notDeclaredReason !== null)).toEqual(
       UNDECLARED,

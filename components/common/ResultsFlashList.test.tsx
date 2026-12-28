@@ -44,6 +44,14 @@ describe.each([
     expect(flashListOffset()).toBe(0);
   });
 
+  // Sent to its top before it has the inset, it would get the inset on top.
+  test("leaves a list that mounted before its first results where it is", async () => {
+    await render(list(null, []));
+    await screen.rerender(list("first", A_TO_E));
+
+    expect(flashListOffset()).toBe(0);
+  });
+
   test("shows other results from their top, under the header", async () => {
     await render(list("first", A_TO_E));
     await scrollFlashList(300);

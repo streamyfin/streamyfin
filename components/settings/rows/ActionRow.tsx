@@ -1,4 +1,5 @@
 import { StyleSheet } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { RowFrame } from "./RowFrame";
 
 /** A row that does something at once: clear a cache, sign out. */
@@ -36,6 +37,6 @@ export const ActionRow = ({
 );
 
 const styles = StyleSheet.create({
-  action: { color: "#C9A3FF" },
+  action: { color: Colors.primaryLightRGB },
   destructive: { color: "#EF4444" },
 });
