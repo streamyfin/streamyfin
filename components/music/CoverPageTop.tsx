@@ -15,7 +15,8 @@ const ARTWORK_RADIUS = 10;
 const BUTTON_SIZE = 48;
 /** The artist is one short line: make it easier to hit. */
 const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };
-const ROUND_BUTTON = {
+/** The buttons beside Play, on an artist's page too. */
+export const ROUND_BUTTON = {
   width: BUTTON_SIZE,
   height: BUTTON_SIZE,
   backgroundColor: "rgba(255, 255, 255, 0.15)",

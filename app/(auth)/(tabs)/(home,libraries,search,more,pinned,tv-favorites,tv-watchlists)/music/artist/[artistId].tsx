@@ -7,19 +7,26 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { ROUND_BUTTON } from "@/components/music/CoverPageTop";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicAlbumCard } from "@/components/music/MusicAlbumCard";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
+import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -132,6 +139,13 @@ export default function ArtistDetailScreen() {
     }
   }, [playQueue, topTracks]);
 
+  // All of the artist's songs, not only the played ones among the top songs.
+  const queueSource = useMemo(
+    () => (user?.Id && artistId ? { userId: user.Id, artistId } : null),
+    [user?.Id, artistId],
+  );
+  const { shuffle, isStarting } = useMusicPlayQueue(queueSource);
+
   const isLoading = loadingArtist || loadingAlbums || loadingTracks;
 
   // Only show loading if we have no cached data to display
@@ -221,18 +235,37 @@ export default function ArtistDetailScreen() {
             {albums?.length || 0} {t("music.tabs.albums").toLowerCase()}
           </Text>
 
-          {/* Play button */}
-          {topTracks && topTracks.length > 0 && (
+          <View className='flex-row items-center mt-4'>
             <TouchableOpacity
-              onPress={handlePlayAllTracks}
-              className='flex flex-row items-center bg-purple-600 px-6 py-3 rounded-full mt-4'
+              accessibilityRole='button'
+              accessibilityLabel={t("music.shuffle")}
+              accessibilityState={{ busy: isStarting }}
+              onPress={shuffle}
+              disabled={isStarting}
+              style={ROUND_BUTTON}
+              className='items-center justify-center rounded-full'
             >
-              <Ionicons name='play' size={20} color='white' />
-              <Text className='text-white font-medium ml-2'>
-                {t("music.play_top_tracks")}
-              </Text>
+              {isStarting ? (
+                <ActivityIndicator size={20} color='white' />
+              ) : (
+                <Ionicons name='shuffle' size={22} color='white' />
+              )}
             </TouchableOpacity>
-          )}
+            {/* Only what was played before counts as a top song */}
+            {topTracks && topTracks.length > 0 && (
+              <TouchableOpacity
+                accessibilityRole='button'
+                onPress={handlePlayAllTracks}
+                style={{ height: ROUND_BUTTON.height }}
+                className='flex-row items-center bg-purple-600 px-6 rounded-full ml-3.5'
+              >
+                <Ionicons name='play' size={20} color='white' />
+                <Text className='text-white font-medium ml-2'>
+                  {t("music.play_top_tracks")}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
       }
       renderItem={({ item: section }) => (
