@@ -296,7 +296,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   // 401 spam + uncaught rejections, and the app lingers in a half-authenticated
   // state. A single response interceptor on the authenticated api clears the
   // session on the first 401 so the app drops cleanly to the login screen,
-  // except Quick Connect's own 401 (see endsSession).
+  // except one that only refuses its own request (see endsSession).
   const sessionExpiredRef = useRef(false);
   // Tokens a switch of account ends on purpose: once the end lands, the
   // requests they still had out answer 401, which expires nothing.
