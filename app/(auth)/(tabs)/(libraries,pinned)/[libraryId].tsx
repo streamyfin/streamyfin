@@ -45,11 +45,12 @@ import {
   TVLibraryNotFound,
 } from "@/components/library/TVLibraryContent";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
-import { TAB_HEIGHT } from "@/constants/Values";
+import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { type GridRequest, useItemsGrid } from "@/hooks/useItemsGrid";
 import { useKeptPlace } from "@/hooks/useKeptPlace";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
@@ -120,7 +121,7 @@ import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid, which are read as the screen comes near. */
 const PAGE_SIZE = 36;
-const OUTGOING_LIST_OPACITY = 0.4;
+
 /**
  * The room between the phone list's header and its first row. The filter bar
  * brings it as its own padding; a tab without one has to leave it itself.
@@ -558,31 +559,18 @@ const LibraryPage = () => {
   const filterSignature = JSON.stringify([activeTab, ...filterKey]);
 
   // The alphabet picker. A letter is a place in the list the tab and the
-  // filters describe, so it is remembered with their signature and only
-  // applies while they match it: another tab, or a list under other filters,
-  // opens at its top. It belongs to the items tab, next to the sort it
+  // filters describe, so another tab, or a list under other filters, opens at
+  // its top. It belongs to the items tab, next to the sort it
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
     activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
-  // `serial` tells one jump from the next, the same letter again included:
-  // that is the way back to the first of its titles.
-  const [jump, setJump] = useState<{
-    letter: string;
-    scope: string;
-    serial: number;
-  } | null>(null);
-  const jumpLetter = jump?.scope === filterSignature ? jump.letter : null;
-  const jumpTo = useCallback(
-    (letter: string) =>
-      setJump((previous) => ({
-        letter,
-        scope: filterSignature,
-        serial: (previous?.serial ?? 0) + 1,
-      })),
-    [filterSignature],
-  );
+  const {
+    letter: jumpLetter,
+    serial: jumpSerial,
+    jumpTo,
+  } = useLetterJump(filterSignature);
 
   // What the filter bar selects. The grid and the Play All / Shuffle queue
   // are both built from it, so they cannot drift apart. Null until the
@@ -652,16 +640,15 @@ const LibraryPage = () => {
       hasFilterBar && libraryFilter
         ? libraryLanguageOptions(libraryFilter)
         : undefined,
-    jump:
-      jump && jumpLetter
-        ? {
-            before: beforeLetterParams(
-              jumpLetter,
-              ownFilters?.sortOrder[0] === SortOrderOption.Descending,
-            ),
-            serial: jump.serial,
-          }
-        : null,
+    jump: jumpLetter
+      ? {
+          before: beforeLetterParams(
+            jumpLetter,
+            ownFilters?.sortOrder[0] === SortOrderOption.Descending,
+          ),
+          serial: jumpSerial,
+        }
+      : null,
   });
   const shown = itemsGrid.shown ?? NO_PLACES;
   // On TV the grid has a button for it. A phone tells when the grid is there to

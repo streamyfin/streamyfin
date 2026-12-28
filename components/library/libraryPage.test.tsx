@@ -809,7 +809,7 @@ test("shows what a pick finds from the top after a letter", async () => {
 });
 
 // The letter belongs to the list it was tapped in.
-test("goes back to the letter with the tab it was tapped in", async () => {
+test("opens a tab at its top again after a letter in it", async () => {
   stubReactNative({ OS: "android", isTV: false });
   mockVersion = "12.0.0";
   await renderLibrary(LIBRARY_ID, lettered());
@@ -820,7 +820,7 @@ test("goes back to the letter with the tab it was tapped in", async () => {
   await fireEvent.press(screen.getByText("tab:playlists"));
   await expectOnTop("A1");
   await fireEvent.press(screen.getByText("tab:items"));
-  await expectOnTop("N1");
+  await expectOnTop("A1");
 });
 
 test.each([

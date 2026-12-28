@@ -1,27 +1,36 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
+import type { FlashListRef } from "@shopify/flash-list";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, View } from "react-native";
+import { Platform, RefreshControl, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { MusicFolderRow } from "@/components/music/MusicFolderRow";
+import {
+  LETTERS_GAP,
+  MusicLetterList,
+} from "@/components/music/MusicLetterList";
 import { MusicListFooter } from "@/components/music/MusicListFooter";
 import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
+import { MUSIC_FOLDER_LETTERS_MIN } from "@/constants/Music";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { sortMusicFolders } from "@/utils/music/musicFolders";
+import {
+  musicFolderLetterIndex,
+  sortMusicFolders,
+} from "@/utils/music/musicFolders";
 import {
   buildFolderSongsPageQuery,
   buildSubfoldersQuery,
@@ -104,6 +113,25 @@ export const MusicFolderContents: React.FC<Props> = ({
     () => [...(subfoldersQuery.data ?? []), ...tracks],
     [subfoldersQuery.data, tracks],
   );
+  // Every folder is loaded, so a letter only scrolls to it. The songs below them
+  // are few in a folder with this many, and have no letters.
+  const listRef = useRef<FlashListRef<BaseItemDto>>(null);
+  const { letter, jumpTo } = useLetterJump(folderId);
+  const scrollToLetter = (picked: string) => {
+    jumpTo(picked);
+    const index = musicFolderLetterIndex(subfolders, picked);
+    if (index === 0) {
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    } else {
+      listRef.current?.scrollToIndex({
+        index,
+        animated: false,
+        viewOffset: -topInset,
+      });
+    }
+  };
+  const hasLetters =
+    subfolders.length >= MUSIC_FOLDER_LETTERS_MIN && !Platform.isTV;
   const hasSubfolders = subfolders.length > 0;
   const isLoading = subfoldersQuery.isLoading || songsLoading;
   // Either half missing would show a folder that looks complete but is not.
@@ -172,11 +200,19 @@ export const MusicFolderContents: React.FC<Props> = ({
 
   return (
     <View className='flex-1 bg-black'>
-      <FlashList
+      <MusicLetterList
+        ref={listRef}
+        topInset={topInset}
+        letters={
+          hasLetters
+            ? { active: letter, onSelect: scrollToLetter, resultKey: null }
+            : undefined
+        }
         data={items}
         contentContainerStyle={{
           paddingTop: topInset,
           paddingBottom: insets.bottom + 100,
+          paddingRight: hasLetters ? insets.right + LETTERS_GAP : 0,
         }}
         refreshControl={
           <RefreshControl

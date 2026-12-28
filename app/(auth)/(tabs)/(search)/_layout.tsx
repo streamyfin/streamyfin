@@ -18,7 +18,6 @@ export default function SearchLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("tabs.search"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -36,7 +35,6 @@ export default function SearchLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
