@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -17,15 +16,24 @@ import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
+import {
+  LETTERS_GAP,
+  MusicLetterList,
+} from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
+import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistSortSheet } from "@/components/music/PlaylistSortSheet";
 import { Colors } from "@/constants/Colors";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
+import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import { longestCachedList } from "@/utils/music/longestCachedList";
 import {
   hasDirection,
@@ -85,6 +93,28 @@ export default function PlaylistsScreen() {
   }, [navigation]);
 
   const queryClient = useQueryClient();
+  // The letters down the side, while the list is by name. Another order opens
+  // at its top.
+  const serverVersion = useServerVersion();
+  const canJump = sort.by === "SortName" && supportsNameBounds(serverVersion);
+  const {
+    letter: pickedLetter,
+    serial,
+    jumpTo,
+  } = useLetterJump(`${sort.by}|${sort.order}`);
+  const letter = canJump ? pickedLetter : null;
+  const bounds = useMemo(
+    () => alphabetJumpParams(letter, sort.order === "Descending"),
+    [letter, sort.order],
+  );
+  const wholeListKey = [
+    "music-playlists",
+    libraryId,
+    user?.Id,
+    sort.by,
+    sort.order,
+  ];
+  const queryKey = [...wholeListKey, ...Object.values(bounds)];
   const {
     data,
     isLoading,
@@ -92,17 +122,19 @@ export default function PlaylistsScreen() {
     error,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
     isPaused,
     isPlaceholderData,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
+    queryKey,
     queryFn: async ({ pageParam = 0 }) => {
       const response = await getLibraryApi(api!).getItems({
         userId: user?.Id,
         includeItemTypes: ["Playlist"],
         ...playlistSortParams(sort),
+        ...bounds,
         // The server draws a random order anew for each request: a second page
         // would repeat playlists of the first and skip others.
         limit: sort.by === "Random" ? undefined : ITEMS_PER_PAGE,
@@ -132,12 +164,18 @@ export default function PlaylistsScreen() {
   // that sort again.
   const shown =
     data ??
-    longestCachedList(
-      queryClient
-        .getQueryCache()
-        .findAll({ queryKey: ["music-playlists", libraryId, user?.Id] }),
-    );
-  const isStandIn = (!data || isPlaceholderData) && (isError || isPaused);
+    (letter
+      ? undefined
+      : longestCachedList(
+          queryClient.getQueryCache().findAll({
+            queryKey: ["music-playlists", libraryId, user?.Id],
+            // Not one that starts at a letter: it leaves out what is before.
+            predicate: ({ queryKey: { length } }) =>
+              length === wholeListKey.length,
+          }),
+        ));
+  const isStandIn =
+    !letter && (!data || isPlaceholderData) && (isError || isPaused);
   const playlists = useMemo(
     () => shown?.pages.flatMap((page) => page.items) || [],
     [shown],
@@ -150,10 +188,7 @@ export default function PlaylistsScreen() {
     // one would cancel that and leave these in their old order. The first call
     // then only waits for them, and the next page is asked for after: the list
     // says that its end was reached only once.
-    const isRefreshing =
-      queryClient.isFetching({
-        queryKey: ["music-playlists", libraryId, user?.Id, sort.by, sort.order],
-      }) > 0;
+    const isRefreshing = queryClient.isFetching({ queryKey, exact: true }) > 0;
     const loading = loadNext();
     if (isRefreshing) loading.then(loadNext);
   };
@@ -177,7 +212,7 @@ export default function PlaylistsScreen() {
   }
 
   // Only show loading if we have no cached data to display
-  if (isLoading && playlists.length === 0) {
+  if (isLoading && playlists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -187,7 +222,7 @@ export default function PlaylistsScreen() {
 
   // Only show error if we have no cached data to display
   // This allows offline access to previously cached playlists
-  if (isError && playlists.length === 0) {
+  if (isError && playlists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
         <Text className='text-neutral-500 text-center'>
@@ -198,7 +233,7 @@ export default function PlaylistsScreen() {
     );
   }
 
-  if (playlists.length === 0) {
+  if (playlists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Text className='text-neutral-500 mb-4'>{t("music.no_playlists")}</Text>
@@ -221,19 +256,30 @@ export default function PlaylistsScreen() {
 
   return (
     <View className='flex-1 bg-black'>
-      <FlashList
+      <MusicLetterList
+        letters={
+          canJump
+            ? {
+                active: letter,
+                onSelect: jumpTo,
+                resultKey: isPlaceholderData ? null : `${serial}`,
+                isLanding: letter !== null && isPlaceholderData && isFetching,
+              }
+            : undefined
+        }
         // A list does not change its number of columns once it is drawn.
         key={columns}
         numColumns={columns}
         data={playlists}
-        // By default the list stays with the rows it shows when others come in
-        // above them: a playlist just played would move to the top unseen.
-        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
           paddingTop: 8,
           paddingLeft: PAGE_PADDING - sideGap + insets.left,
-          paddingRight: PAGE_PADDING - sideGap + insets.right,
+          paddingRight:
+            PAGE_PADDING -
+            sideGap +
+            insets.right +
+            (canJump && !covers ? LETTERS_GAP : 0),
         }}
         refreshControl={
           <RefreshControl
@@ -326,6 +372,16 @@ export default function PlaylistsScreen() {
           </View>
         )}
         keyExtractor={(item) => item.Id!}
+        ListEmptyComponent={
+          // Only after a jump: a letter with nothing at or after it.
+          isError ? (
+            <MusicLoadError onRetry={refetch} />
+          ) : (
+            <Text className='text-neutral-500 text-center mt-10'>
+              {t("library.no_results")}
+            </Text>
+          )
+        }
         ListFooterComponent={
           isFetchingNextPage ? (
             <View className='py-4'>

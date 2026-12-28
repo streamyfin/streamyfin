@@ -50,6 +50,7 @@ import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
@@ -559,32 +560,18 @@ const LibraryPage = () => {
   ].join("|");
 
   // The alphabet picker. A letter is a place in the list the tab and the
-  // filters describe, so it is remembered with their signature and only
-  // applies while they match it: another tab, or a list under other filters,
-  // opens at its top. It belongs to the items tab, next to the sort it
+  // filters describe, so another tab, or a list under other filters, opens at
+  // its top. It belongs to the items tab, next to the sort it
   // depends on. The logic is covered by utils/jellyfin/alphabetJump.test.ts.
   const canJumpToLetter =
     hasFilterBar &&
     activeSort.sortBy[0] === SortByOption.SortName &&
     supportsNameBounds(serverVersion);
-  // `serial` tells one jump from the next, the same letter again included:
-  // that is the way back to the first of its titles, so every jump shows the
-  // list from its top the way a filter change does.
-  const [jump, setJump] = useState<{
-    letter: string;
-    scope: string;
-    serial: number;
-  } | null>(null);
-  const jumpLetter = jump?.scope === filterSignature ? jump.letter : null;
-  const jumpTo = useCallback(
-    (letter: string) =>
-      setJump((previous) => ({
-        letter,
-        scope: filterSignature,
-        serial: (previous?.serial ?? 0) + 1,
-      })),
-    [filterSignature],
-  );
+  const {
+    letter: jumpLetter,
+    serial: jumpSerial,
+    jumpTo,
+  } = useLetterJump(filterSignature);
   const jumpParams = useMemo(
     () =>
       alphabetJumpParams(
@@ -1038,7 +1025,7 @@ const LibraryPage = () => {
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
-        resultKey={JSON.stringify([...itemsQueryKey, jump?.serial ?? 0])}
+        resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -1074,7 +1061,7 @@ const LibraryPage = () => {
       <ResultsFlashList
         // A jump keeps the titles being left up until the new ones land.
         resultKey={
-          isPlaceholderData ? null : `${filterSignature}|${jump?.serial ?? 0}`
+          isPlaceholderData ? null : `${filterSignature}|${jumpSerial}`
         }
         style={{ opacity: posterOpacity }}
         ListEmptyComponent={

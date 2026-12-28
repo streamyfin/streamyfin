@@ -1,6 +1,5 @@
 import { getArtistApi } from "@jellyfin/sdk/lib/utils/api";
-import { FlashList } from "@shopify/flash-list";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,10 +7,16 @@ import { RefreshControl, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { MusicArtistCard } from "@/components/music/MusicArtistCard";
+import { MusicLetterList } from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
+import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { Colors } from "@/constants/Colors";
+import { useLetterJump } from "@/hooks/useLetterJump";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { alphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
+import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 
 // Web uses Limit=100
 const ITEMS_PER_PAGE = 100;
@@ -25,6 +30,13 @@ export default function ArtistsScreen() {
 
   const isReady = Boolean(api && user?.Id && libraryId);
 
+  // The letters down the side. Where the letter was not cut at, "#" included,
+  // the list is the one it opened with, and shares its cache.
+  const serverVersion = useServerVersion();
+  const canJump = supportsNameBounds(serverVersion);
+  const { letter, serial, jumpTo } = useLetterJump();
+  const bounds = useMemo(() => alphabetJumpParams(letter, false), [letter]);
+
   const {
     data,
     isLoading,
@@ -32,10 +44,12 @@ export default function ArtistsScreen() {
     error,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
+    isPlaceholderData,
     refetch,
   } = useInfiniteQuery({
-    queryKey: ["music-artists", libraryId, user?.Id],
+    queryKey: ["music-artists", libraryId, user?.Id, ...Object.values(bounds)],
     queryFn: async ({ pageParam = 0 }) => {
       const response = await getArtistApi(api!).getArtists({
         userId: user?.Id,
@@ -47,6 +61,7 @@ export default function ArtistsScreen() {
         enableImageTypes: ["Primary", "Backdrop", "Banner", "Thumb"],
         limit: ITEMS_PER_PAGE,
         startIndex: pageParam,
+        ...bounds,
       });
       return {
         items: response.data.Items || [],
@@ -59,6 +74,8 @@ export default function ArtistsScreen() {
       return nextStart < lastPage.totalCount ? nextStart : undefined;
     },
     initialPageParam: 0,
+    // The rows on screen stay up until the ones at the letter are here.
+    placeholderData: letter ? keepPreviousData : undefined,
     enabled: isReady,
   });
 
@@ -91,7 +108,7 @@ export default function ArtistsScreen() {
   }
 
   // Only show loading if we have no cached data to display
-  if (isLoading && artists.length === 0) {
+  if (isLoading && artists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -101,7 +118,7 @@ export default function ArtistsScreen() {
 
   // Only show error if we have no cached data to display
   // This allows offline access to previously cached artists
-  if (isError && artists.length === 0) {
+  if (isError && artists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
         <Text className='text-neutral-500 text-center'>
@@ -111,7 +128,7 @@ export default function ArtistsScreen() {
     );
   }
 
-  if (artists.length === 0) {
+  if (artists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Text className='text-neutral-500'>{t("music.no_artists")}</Text>
@@ -121,7 +138,17 @@ export default function ArtistsScreen() {
 
   return (
     <View className='flex-1 bg-black'>
-      <FlashList
+      <MusicLetterList
+        letters={
+          canJump
+            ? {
+                active: letter,
+                onSelect: jumpTo,
+                resultKey: isPlaceholderData ? null : `${serial}`,
+                isLanding: letter !== null && isPlaceholderData && isFetching,
+              }
+            : undefined
+        }
         data={artists}
         contentContainerStyle={{
           paddingBottom: insets.bottom + 100,
@@ -141,6 +168,16 @@ export default function ArtistsScreen() {
         onEndReachedThreshold={0.5}
         renderItem={({ item }) => <MusicArtistCard artist={item} />}
         keyExtractor={(item) => item.Id!}
+        ListEmptyComponent={
+          // Only after a jump: a letter with nothing at or after it.
+          isError ? (
+            <MusicLoadError onRetry={refetch} />
+          ) : (
+            <Text className='text-neutral-500 text-center mt-10'>
+              {t("library.no_results")}
+            </Text>
+          )
+        }
         ListFooterComponent={
           isFetchingNextPage ? (
             <View className='py-4'>

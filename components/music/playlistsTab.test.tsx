@@ -17,6 +17,9 @@ jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom(null) };
 });
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => "10.11.5",
+}));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
