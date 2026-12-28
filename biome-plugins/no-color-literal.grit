@@ -19,20 +19,22 @@ or {
     JsxString(),
     JsTemplateChunkElement()
   } as $classes where {
-    $classes <: r"(?s)^(?:.*[^A-Za-z0-9_-])?(?:bg|text|border|ring|divide|from|to|via|shadow|fill|stroke|outline|placeholder|decoration)(?:-[tblrxyse])?-(?:\[(?:#|rgb|hsl)|(?:neutral|gray|zinc|slate|stone|purple|red|green|yellow|amber|blue|indigo|violet|pink|orange|emerald|teal|cyan|sky|lime|rose|fuchsia)-[0-9]).*$",
+    $classes <: r"(?s)^(?:.*[^A-Za-z0-9_-])?(?:bg|text|border|ring(?:-offset)?|divide|from|to|via|shadow|fill|stroke|outline|placeholder|decoration)(?:-[tblrxyse])?-(?:\[(?:color:)?(?:#|rgb|hsl|(?:white|black|gr[ae]y|silver|red|green|blue|yellow|orange|purple|pink|gold|brown|cyan|magenta|tomato)\])|(?:neutral|gray|zinc|slate|stone|purple|red|green|yellow|amber|blue|indigo|violet|pink|orange|emerald|teal|cyan|sky|lime|rose|fuchsia)-[0-9]).*$",
     register_diagnostic(span=$classes, message="Never use a color outside the palette. Use a class such as bg-surface or text-foreground-muted, see docs/conventions/colors.md.", severity="warn")
   },
   or {
     `$key: $value` as $property where {
-      $key <: r"^(?:color|[A-Za-z]*Color|fill|stroke)$",
+      $key <: r"^['\"]?(?:color|[A-Za-z]*Color|fill|stroke)['\"]?$",
       // Button's color takes names, spread onto it too.
       not and {
-        $key <: r"^color$",
-        $property <: within JsxSpreadAttribute(),
-        $property <: within or {
-          JsxOpeningElement(name=r"^Button$"),
-          JsxSelfClosingElement(name=r"^Button$")
-        }
+        $key <: r"^['\"]?color['\"]?$",
+        $property <: within JsObjectExpression() as $object,
+        $object <: within JsxSpreadAttribute(argument=$object) as $spread,
+        $spread <: within or {
+          JsxOpeningElement(name=$tag),
+          JsxSelfClosingElement(name=$tag)
+        },
+        $tag <: r"^Button$"
       }
     },
     JsxAttribute(name=r"^(?:[A-Za-z]*Color|fill|stroke)$", initializer=$value) as $attribute where {
