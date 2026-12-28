@@ -27,6 +27,8 @@ const Layout = () => {
       <AudiobookLibraryIdContext value={libraryId}>
         <TopTabs
           keyboardDismissMode='on-drag'
+          // After the pages, see ChipTabBar. It stands at the top all the same.
+          tabBarPosition='bottom'
           tabBar={(props) => <ChipTabBar {...props} />}
           screenLayout={(page) => <TopTabPage {...page} />}
           screenOptions={{

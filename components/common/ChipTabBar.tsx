@@ -1,13 +1,9 @@
-import { LinearGradient } from "expo-linear-gradient";
 import type { MaterialTopTabBarProps } from "expo-router/js-top-tabs";
 import { Platform, StyleSheet, View } from "react-native";
 import { ChipRow } from "@/components/common/ChipRow";
 import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 
-/** How far below the chips the scrim takes to fade out. */
-const SCRIM_OVERHANG = 16;
-
-/** The header of a page with a `ChipTabBar`, which draws the scrim for both. */
+/** The header of a page with a `ChipTabBar`: iOS blurs what scrolls behind it. */
 export const chipTabsHeaderOptions = {
   headerTransparent: Platform.OS === "ios",
   headerStyle: {
@@ -15,14 +11,19 @@ export const chipTabsHeaderOptions = {
   },
   headerShadowVisible: false,
   headerBackground: undefined,
-};
+  scrollEdgeEffects: { top: "soft" },
+} as const;
 
 /**
  * The tabs of a top tabs layout as chips, given as its `tabBar`. Only the bar
  * is replaced: the pages, and the swipe between them, stay the navigator's.
  *
  * It floats: the pages take the whole screen and scroll behind it, so each
- * starts its content below it with `useChipTabsInset`.
+ * starts its content below it with `useChipTabsList`.
+ *
+ * Its layout sets `tabBarPosition='bottom'`, which draws it after the pages. iOS
+ * blurs the first scroll view it finds under the header, and that has to be the
+ * pager, not this row (patches/react-native-pager-view.test.ts).
  */
 export const ChipTabBar: React.FC<MaterialTopTabBarProps> = ({
   state,
@@ -31,23 +32,12 @@ export const ChipTabBar: React.FC<MaterialTopTabBarProps> = ({
   jumpTo,
   insets,
 }) => {
-  const { top, bottom } = useChipTabsInset();
+  const { top } = useChipTabsInset();
 
   return (
     <View pointerEvents='box-none' style={[styles.bar, { paddingTop: top }]}>
-      <LinearGradient
-        // Dark behind the title, and gone just below the chips. Without a header
-        // over the page it starts at full black, or the header's edge would show.
-        colors={[
-          "rgba(0,0,0,1)",
-          top > 0 ? "rgba(0,0,0,0.9)" : "rgba(0,0,0,1)",
-          "rgba(0,0,0,0)",
-        ]}
-        locations={[0, top / (bottom + SCRIM_OVERHANG), 1]}
-        style={styles.scrim}
-        pointerEvents='none'
-      />
       <ChipRow
+        floating
         chips={state.routes.map(({ key, name }) => ({
           key,
           label: descriptors[key].options.title ?? name,
@@ -69,13 +59,5 @@ export const ChipTabBar: React.FC<MaterialTopTabBarProps> = ({
 };
 
 const styles = StyleSheet.create({
-  // The navigator draws its bar before the pages, so it has to be lifted.
-  bar: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 1 },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: -SCRIM_OVERHANG,
-  },
+  bar: { position: "absolute", top: 0, left: 0, right: 0 },
 });

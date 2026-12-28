@@ -5,7 +5,8 @@ import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
 
 /**
  * Where the chips of a `ChipTabBar` start and end, from the top of the page.
- * They float over the pages, so a page's list starts its content at `bottom`.
+ * What stands on the page beside its list keeps clear of them with this; the
+ * list itself takes `useChipTabsList`.
  */
 export const useChipTabsInset = () => {
   // Not useHeaderHeight, which throws where there is no header.

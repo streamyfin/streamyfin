@@ -15,10 +15,9 @@ import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
 import { Colors } from "@/constants/Colors";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   buildSongsPageQuery,
@@ -32,8 +31,7 @@ export default function SongsScreen() {
   const libraryId = useMusicLibraryId();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const insets = useSafeAreaInsets();
-  const { bottom: topInset } = useChipTabsInset();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { t } = useTranslation();
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
@@ -132,16 +130,16 @@ export default function SongsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={songs}
         contentContainerStyle={{
-          paddingTop: topInset,
-          paddingBottom: insets.bottom + 100,
+          paddingTop,
+          paddingBottom,
         }}
-        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
-            progressViewOffset={topInset}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}

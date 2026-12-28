@@ -19,7 +19,7 @@ import { Colors } from "@/constants/Colors";
 import { useIncludeSubfolders } from "@/hooks/useIncludeSubfolders";
 import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { usePlayFromSongList } from "@/hooks/usePlayFromSongList";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { sortMusicFolders } from "@/utils/music/musicFolders";
 import {
@@ -33,7 +33,7 @@ const ITEMS_PER_PAGE = 100;
 interface Props {
   /** The music library itself for the Folders tab, or a folder inside it. */
   folderId: string | undefined;
-  /** Space the bars that float over the top of the list take. */
+  /** Space the chips take that float over the top of the list. */
   topInset?: number;
 }
 
@@ -44,7 +44,7 @@ export const MusicFolderContents: React.FC<Props> = ({
 }) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const { t } = useTranslation();
   const includeSubfolders = useIncludeSubfolders();
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
@@ -174,9 +174,11 @@ export const MusicFolderContents: React.FC<Props> = ({
     <View className='flex-1 bg-black'>
       <FlashList
         data={items}
+        // iOS places the list below the header, and blurs what scrolls under it.
+        contentInsetAdjustmentBehavior='automatic'
         contentContainerStyle={{
           paddingTop: topInset,
-          paddingBottom: insets.bottom + 100,
+          paddingBottom: bottomInset + 100,
         }}
         scrollIndicatorInsets={{ top: topInset }}
         refreshControl={

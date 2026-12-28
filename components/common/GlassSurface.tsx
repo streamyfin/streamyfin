@@ -1,6 +1,7 @@
 import { BlurView } from "expo-blur";
 import {
   GlassView,
+  type GlassViewProps,
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
@@ -18,14 +19,17 @@ const useLiquidGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
  *
  * Callers keep their platform gates (all current usages are iOS-phone only).
  */
-export const GlassSurface: React.FC<ViewProps> = ({
-  children,
-  style,
-  ...props
-}) => {
+export const GlassSurface: React.FC<
+  Pick<GlassViewProps, "tintColor" | "isInteractive"> & ViewProps
+> = ({ children, style, tintColor, isInteractive, ...props }) => {
   if (useLiquidGlass) {
     return (
-      <GlassView style={style} {...props}>
+      <GlassView
+        style={style}
+        tintColor={tintColor}
+        isInteractive={isInteractive}
+        {...props}
+      >
         {children}
       </GlassView>
     );
@@ -35,7 +39,7 @@ export const GlassSurface: React.FC<ViewProps> = ({
     <BlurView
       intensity={50}
       tint='default'
-      style={[{ overflow: "hidden" }, style]}
+      style={[{ overflow: "hidden", backgroundColor: tintColor }, style]}
       {...props}
     >
       {children}

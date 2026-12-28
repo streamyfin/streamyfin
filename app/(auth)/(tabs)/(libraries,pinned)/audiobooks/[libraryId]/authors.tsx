@@ -9,8 +9,7 @@ import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import useRouter from "@/hooks/useAppRouter";
 import { useAudiobookLibrary } from "@/hooks/useAudiobookLibrary";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { groupByAuthor } from "@/utils/audiobooks/listing";
 
 const COVER_SIZE = 52;
@@ -19,8 +18,7 @@ const COVER_SIZE = 52;
 export default function AudiobookAuthorsScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t, i18n } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const { bottom: topInset } = useChipTabsInset();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const router = useRouter();
   const { books, isLoading, isError } = useAudiobookLibrary(libraryId);
   const authors = useMemo(
@@ -39,12 +37,12 @@ export default function AudiobookAuthorsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={authors}
         keyExtractor={(entry) => entry.name}
-        scrollIndicatorInsets={{ top: topInset }}
         contentContainerStyle={{
-          paddingTop: topInset,
-          paddingBottom: insets.bottom + 100,
+          paddingTop,
+          paddingBottom,
         }}
         ListEmptyComponent={
           <Text className='text-neutral-500 text-center mt-10 px-6'>

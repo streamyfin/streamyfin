@@ -10,8 +10,7 @@ import { Loader } from "@/components/Loader";
 import { MusicAlbumRowCard } from "@/components/music/MusicAlbumRowCard";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { Colors } from "@/constants/Colors";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 const ITEMS_PER_PAGE = 40;
@@ -20,8 +19,7 @@ export default function AlbumsScreen() {
   const libraryId = useMusicLibraryId();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const insets = useSafeAreaInsets();
-  const { bottom: topInset } = useChipTabsInset();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { t } = useTranslation();
 
   const {
@@ -87,17 +85,17 @@ export default function AlbumsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={albums}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 100,
-          paddingTop: topInset + 8,
+          paddingBottom,
+          paddingTop: paddingTop + 8,
           paddingHorizontal: 16,
         }}
-        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
-            progressViewOffset={topInset}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}

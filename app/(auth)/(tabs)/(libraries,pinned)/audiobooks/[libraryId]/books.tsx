@@ -13,9 +13,8 @@ import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   type AudiobookFilter,
   type AudiobookSort,
@@ -30,8 +29,7 @@ const GRID_GAP = 14;
 export default function AudiobookBooksScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t, i18n } = useTranslation();
-  const insets = useSafeAreaInsets();
-  const { bottom: topInset } = useChipTabsInset();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { width: windowWidth } = usePageDimensions();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
@@ -111,6 +109,7 @@ export default function AudiobookBooksScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={shown}
         numColumns={columns}
         keyExtractor={(book) => book.id}
@@ -118,17 +117,16 @@ export default function AudiobookBooksScreen() {
         // By default the list stays with the books it shows when others come in
         // above them, and would scroll the search away while it is typed in.
         maintainVisibleContentPosition={{ disabled: true }}
-        scrollIndicatorInsets={{ top: topInset }}
         contentContainerStyle={{
           paddingHorizontal: GRID_PADDING - GRID_GAP / 2,
-          paddingTop: topInset,
-          paddingBottom: insets.bottom + 100,
+          paddingTop,
+          paddingBottom,
         }}
         refreshControl={
           isOffline ? undefined : (
             <RefreshControl
               refreshing={isRefetching}
-              progressViewOffset={topInset}
+              progressViewOffset={paddingTop}
               onRefresh={() => {
                 refetch();
               }}

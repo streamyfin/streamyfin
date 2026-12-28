@@ -22,7 +22,7 @@ import { MusicPlaylistCard } from "@/components/music/MusicPlaylistCard";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistSortSheet } from "@/components/music/PlaylistSortSheet";
 import { Colors } from "@/constants/Colors";
-import { useChipTabsInset } from "@/hooks/useChipTabsInset";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePlaylistsView } from "@/hooks/usePlaylistsView";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -46,7 +46,7 @@ export default function PlaylistsScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
-  const { bottom: topInset } = useChipTabsInset();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { t } = useTranslation();
 
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -224,6 +224,7 @@ export default function PlaylistsScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         // A list does not change its number of columns once it is drawn.
         key={columns}
         numColumns={columns}
@@ -232,16 +233,15 @@ export default function PlaylistsScreen() {
         // above them: a playlist just played would move to the top unseen.
         maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={{
-          paddingBottom: insets.bottom + 100,
-          paddingTop: topInset + 8,
+          paddingBottom,
+          paddingTop: paddingTop + 8,
           paddingLeft: PAGE_PADDING - sideGap + insets.left,
           paddingRight: PAGE_PADDING - sideGap + insets.right,
         }}
-        scrollIndicatorInsets={{ top: topInset }}
         refreshControl={
           <RefreshControl
             refreshing={false}
-            progressViewOffset={topInset}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}
