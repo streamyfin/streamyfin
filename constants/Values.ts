@@ -82,3 +82,6 @@ export const SLIDESHOW_IMAGE_TRANSITION: ImageTransition = {
  * poster row draws that has no poster.
  */
 export const SQUARE_ARTWORK_RATIO = 1;
+
+/** Fades a list being left until the one a letter jump asked for is here. */
+export const OUTGOING_LIST_OPACITY = 0.4;
