@@ -5,6 +5,7 @@ import {
   type ReactNode,
   Suspense,
   startTransition,
+  useEffect,
   useState,
 } from "react";
 import { Dimensions, Platform, StyleSheet, Text } from "react-native";
@@ -194,6 +195,28 @@ describe("TabsIndexGate", () => {
     expect(screen.queryByText("tabs")).toBeNull();
   });
 
+  test("another user taking over keeps its children mounted", async () => {
+    let mounts = 0;
+    const Mounted = () => {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return <Text>tabs</Text>;
+    };
+    await render(
+      <SegmentsProvider initial={["(auth)", "(tabs)", "(home)"]}>
+        <TabsIndexGate>
+          <Mounted />
+        </TabsIndexGate>
+      </SegmentsProvider>,
+    );
+
+    await act(async () => getDefaultStore().set(userAtom, { Id: "user-2" }));
+
+    expect(screen.getByText("tabs")).toBeTruthy();
+    expect(mounts).toBe(1);
+  });
+
   // The layout used to subscribe to the segments, so every tab switch rebuilt
   // the tab triggers. The gate re-renders on a navigation; its children do not.
   test("does not re-render its children when the segments change", async () => {
@@ -233,13 +256,46 @@ describe("TabLayout", () => {
 
   // A signed out launch opens on the tabs before the redirect to sign in. Native
   // tabs that mount there queue a preload of each tab, which the redirect leaves
-  // with no navigator to handle it.
-  test("signed out, no tab mounts while the redirect to sign in is on its way", async () => {
-    getDefaultStore().set(userAtom, null);
-    await renderLayout(["(auth)", "(tabs)"]);
+  // with no navigator to handle it. A user with no Id is signed out too, as
+  // redirectForAuth reads it.
+  test.each([
+    ["no user, on the index route", null, ["(auth)", "(tabs)"]],
+    ["no user, on a tab", null, ["(auth)", "(tabs)", "(home)"]],
+    [
+      "no user, on a page inside a tab",
+      null,
+      ["(auth)", "(tabs)", "(search)", "items", "page"],
+    ],
+    ["a user with no Id", {}, ["(auth)", "(tabs)", "(home)"]],
+  ])("mounts no tab for %s", async (_case, user, segments) => {
+    getDefaultStore().set(userAtom, user);
+    await renderLayout(segments);
 
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
     expect(screen.queryByText("redirect:/(auth)/(tabs)/(home)")).toBeNull();
+  });
+
+  test("signing out takes the tabs away and signing in brings them back", async () => {
+    await renderLayout();
+    expect(screen.getByText("tabs.home")).toBeTruthy();
+
+    await act(async () => getDefaultStore().set(userAtom, null));
+    expect(screen.queryByText("tabs.home")).toBeNull();
+
+    await act(async () => getDefaultStore().set(userAtom, { Id: "user-2" }));
+    expect(screen.getByText("tabs.home")).toBeTruthy();
+  });
+
+  test("on Android TV, signed out, neither the tab bar nor the Menu key handling mounts", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    getDefaultStore().set(userAtom, null);
+    jest.mocked(disableTVMenuKeyInterception).mockClear();
+    jest.mocked(enableTVMenuKeyInterception).mockClear();
+    await renderLayout();
+
+    expect(screen.queryByText("tv-nav-bar")).toBeNull();
+    expect(disableTVMenuKeyInterception).not.toHaveBeenCalled();
+    expect(enableTVMenuKeyInterception).not.toHaveBeenCalled();
   });
 
   test("a pinned library gets a tab under its own name", async () => {

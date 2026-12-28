@@ -19,7 +19,8 @@ import { userAtom } from "@/utils/atoms/api";
 export const TabsIndexGate = ({ children }: { children: ReactNode }) => {
   const segments = useSegments();
   const user = useAtomValue(userAtom);
-  if (!user) return null;
+  // Signed out as redirectForAuth reads it, or a user with no Id gets past here.
+  if (!user?.Id) return null;
   if (segments.at(-1) === "(tabs)") {
     return <Redirect href='/(auth)/(tabs)/(home)' />;
   }
