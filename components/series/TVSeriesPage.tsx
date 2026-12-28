@@ -41,6 +41,7 @@ import {
 import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
@@ -159,13 +160,14 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   }, []);
 
   // Fetch seasons
+  const seasonsKey = [
+    "seasons",
+    item.Id,
+    isOffline,
+    downloadsKeyPart(isOffline, refreshKey),
+  ];
   const seasonsQuery = useQuery({
-    queryKey: [
-      "seasons",
-      item.Id,
-      isOffline,
-      downloadsKeyPart(isOffline, refreshKey),
-    ],
+    queryKey: seasonsKey,
     queryFn: async () => {
       if (isOffline) {
         return buildOfflineSeasons(getDownloadedItems(), item.Id!);
@@ -180,9 +182,10 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return response.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: !isOffline ? TV_CONTENT_REFRESH_MS : false,
-    enabled: isOffline || (visible && !!api && !!user?.Id && !!item.Id),
+    refetchInterval: !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || (!!api && !!user?.Id && !!item.Id),
   });
+  useRefetchStaleOnReturn(visible, seasonsKey);
   const { data: seasons = [] } = seasonsQuery;
 
   // Resolve which season is showing. A series may have no season 1 at all
@@ -233,14 +236,15 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   }, [isOffline, seasons, selectedSeasonIndex]);
 
   // Fetch episodes for selected season
+  const episodesKey = [
+    "episodes",
+    item.Id,
+    isOffline ? selectedSeasonNumber : selectedSeasonId,
+    isOffline,
+    downloadsKeyPart(isOffline, refreshKey),
+  ];
   const episodesQuery = useQuery({
-    queryKey: [
-      "episodes",
-      item.Id,
-      isOffline ? selectedSeasonNumber : selectedSeasonId,
-      isOffline,
-      downloadsKeyPart(isOffline, refreshKey),
-    ],
+    queryKey: episodesKey,
     queryFn: async () => {
       if (isOffline) {
         return getDownloadedEpisodesForSeason(
@@ -261,11 +265,12 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
       return res.data.Items || [];
     },
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
-    refetchInterval: !isOffline ? TV_CONTENT_REFRESH_MS : false,
+    refetchInterval: !isOffline && visible ? TV_CONTENT_REFRESH_MS : false,
     enabled: isOffline
       ? !!item.Id && selectedSeasonNumber !== null
-      : visible && !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
+      : !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
   });
+  useRefetchStaleOnReturn(visible, episodesKey);
   const episodesForSeason = episodesQuery.data ?? [];
   const episodeRow = episodeRowState(seasonsQuery, episodesQuery);
 

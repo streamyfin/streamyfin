@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { Platform } from "react-native";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useRefetchStaleOnReturn } from "@/hooks/useRefetchStaleOnReturn";
 import { useVisibleScreen } from "@/hooks/useVisibleScreen";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
@@ -23,7 +24,8 @@ import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
  * Covered by useSeriesQueries.test.tsx.
  */
 export function useSeriesQueries(seriesId: string, isOffline: boolean) {
-  const visible = useVisibleScreen();
+  // Polling, and the refresh on return that stands in for it, are TV only.
+  const visible = useVisibleScreen() || !Platform.isTV;
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const { getDownloadedItems, refreshKey } = useDownload();
@@ -53,9 +55,10 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     refetchOnMount: refetchUnlessItem,
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchInterval:
-      !isOffline && Platform.isTV ? TV_CONTENT_REFRESH_MS : false,
-    enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
+      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || (!!api && !!user?.Id),
   });
+  useRefetchStaleOnReturn(visible, seriesKey);
 
   const episodesKey = [
     "AllEpisodes",
@@ -88,9 +91,10 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
       ),
     staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchInterval:
-      !isOffline && Platform.isTV ? TV_CONTENT_REFRESH_MS : false,
-    enabled: isOffline || ((!Platform.isTV || visible) && !!api && !!user?.Id),
+      !isOffline && Platform.isTV && visible ? TV_CONTENT_REFRESH_MS : false,
+    enabled: isOffline || (!!api && !!user?.Id),
   });
+  useRefetchStaleOnReturn(visible, episodesKey);
 
   return { item, allEpisodes, isLoading };
 }

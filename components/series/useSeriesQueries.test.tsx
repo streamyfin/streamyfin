@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import { enterVideoSession } from "@/utils/videoSession";
 import { useSeriesQueries } from "./useSeriesQueries";
 
 let mockDownloads: DownloadedItem[] = [];
@@ -72,7 +73,7 @@ const renderSeriesQueries = async (isOffline: boolean) => {
     },
     { wrapper },
   );
-  return { ...view, seen };
+  return { ...view, seen, client };
 };
 
 beforeEach(() => {
@@ -151,7 +152,7 @@ describe("useSeriesQueries background visibility", () => {
   afterEach(() => jest.useRealTimers());
 
   test.each([true, false])(
-    "background series queries respect the TV gate (TV: %s)",
+    "only TV refreshes stale series queries on return (TV: %s)",
     async (isTV) => {
       stubReactNative({ isTV });
       jest.useFakeTimers();
@@ -173,10 +174,42 @@ describe("useSeriesQueries background visibility", () => {
       await act(async () => {
         emitAppState("active");
       });
-      // Re-enabling a stale TV read refreshes immediately.
-      // Mobile kept its observer enabled.
       expect(mockGetEpisodes).toHaveBeenCalledTimes(isTV ? 2 : 1);
+      expect(mockGetUserItemData).toHaveBeenCalledTimes(isTV ? 2 : 1);
       await view.unmount();
     },
   );
+
+  // The Play target reads every episode, so it must already have moved on when
+  // the player uncovers the page.
+  test("a hidden TV series refreshes when playback invalidates it, and not again on return", async () => {
+    stubReactNative({ isTV: true });
+    jest.useFakeTimers();
+    mockGetUserItemData.mockResolvedValue({ Id: SERIES_ID, Name: "Show" });
+    mockGetEpisodes.mockResolvedValue({ data: { Items: [episode(1)] } });
+    const view = await renderSeriesQueries(false);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    let close = () => {};
+    await act(async () => {
+      close = enterVideoSession();
+    });
+    await act(async () => {
+      await Promise.all(
+        [["series"], ["AllEpisodes"]].map((queryKey) =>
+          view.client.invalidateQueries({ queryKey }),
+        ),
+      );
+    });
+    expect(mockGetEpisodes).toHaveBeenCalledTimes(2);
+    expect(mockGetUserItemData).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      close();
+    });
+    expect(mockGetEpisodes).toHaveBeenCalledTimes(2);
+    expect(mockGetUserItemData).toHaveBeenCalledTimes(2);
+    await view.unmount();
+  });
 });
