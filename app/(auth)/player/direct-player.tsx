@@ -79,6 +79,7 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getActivePlayerType, useSettings } from "@/utils/atoms/settings";
+import { autoQualityLabel } from "@/utils/autoBitrateLabels";
 import {
   type BitrateRequest,
   forcesOriginalFile,
@@ -88,6 +89,12 @@ import {
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
+import {
+  type AskedSeek,
+  askSeek,
+  remoteSkipOriginMs,
+  remoteSkipTargetMs,
+} from "@/utils/directPlayer/remoteCommands";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import {
   isPlaceholderTick,
@@ -113,6 +120,7 @@ import { closeLiveStream } from "@/utils/jellyfin/media/closeLiveStream";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import {
   getPlayMethod,
   type PlayMethod,
@@ -165,7 +173,7 @@ export default function DirectPlayerPage() {
   const videoRef = useRef<MpvPlayerViewRef>(null);
   const user = useAtomValue(userAtom);
   const api = useAtomValue(apiAtom);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const safeAreaInsets = useSafeAreaInsets();
   const { settings, updateSettings } = useSettings();
@@ -190,8 +198,6 @@ export default function DirectPlayerPage() {
   }, []);
   const [showControls, _setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
-  // What the native view last said, for stop(): isPipMode turns on before it.
-  const pictureInPictureActiveRef = useRef(false);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -207,6 +213,9 @@ export default function DirectPlayerPage() {
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
+  // What the player last said of its loading. A tick or a play event can come
+  // before the first image: neither ends the loader while this is true.
+  const nativeLoadingRef = useRef(false);
   const [isVideoLoaded, setIsVideoLoaded] = useState(false);
   const [tracksReady, setTracksReady] = useState(false);
   // A ready event names no stream, so one left over from the previous stream
@@ -238,6 +247,8 @@ export default function DirectPlayerPage() {
   // view that comes back loads from the start position again even when the
   // URL is the same (a downloaded file, a remote path).
   const livePositionStreamRef = useRef<Stream | null>(null);
+  // The last seek asked for: a remote skip that follows at once adds to it.
+  const askedSeekRef = useRef<AskedSeek | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -306,20 +317,12 @@ export default function DirectPlayerPage() {
     liveTvBitrateRequest(item, parseBitrateParam(bitrateValueStr)),
     settings.defaultBitrate,
   );
-  const initialSeekDoneRef = useRef(false);
 
   const routeStartTicks = resolveStartTicks(
     playbackPositionFromUrl,
     item?.UserData?.PlaybackPositionTicks,
     item,
   );
-
-  // Pinned on mount: the initial seek must not follow the position the player
-  // writes back into the URL every 30s. Zero here is not a missed resume:
-  // PlayButton always passes playbackPosition, and when it is absent the
-  // resume still happens through the stream offset and MPV's startPosition,
-  // which use the resume position after the item has loaded.
-  const initialPlaybackTicksRef = useRef<number>(routeStartTicks);
 
   // A subtitle refresh reuses the fetch callback and remounts the player.
   // Snapshot the latest route position per stream so 30s route writebacks
@@ -472,28 +475,6 @@ export default function DirectPlayerPage() {
     speedBeforeHoldRef.current = null;
   }, [item?.Id]);
 
-  /** Gets the initial playback position from the URL. */
-  // const getInitialPlaybackTicks = useCallback((): number => {
-  //   if (playbackPositionFromUrl) {
-  //     return Number.parseInt(playbackPositionFromUrl, 10);
-  //   }
-  //   return item?.UserData?.PlaybackPositionTicks ?? 0;
-  // }, [playbackPositionFromUrl, item?.UserData?.PlaybackPositionTicks]);
-
-  useEffect(() => {
-    if (!tracksReady || !videoRef.current) return;
-    if (initialSeekDoneRef.current) return;
-
-    initialSeekDoneRef.current = true;
-
-    const ticks = initialPlaybackTicksRef.current;
-
-    // A channel opens at its live edge, whatever position its route carries.
-    if (ticks > 0 && !isLiveTvItem(item)) {
-      videoRef.current.seekTo(ticksToSeconds(ticks));
-    }
-  }, [tracksReady]);
-
   useEffect(() => {
     const fetchItemData = async () => {
       setItemStatus({ isLoading: true, isError: false });
@@ -562,6 +543,9 @@ export default function DirectPlayerPage() {
     sessionId: string;
     url: string;
     requiredHttpHeaders?: Record<string, string>;
+    /** What the server was asked for; none for a download. */
+    bitrateValue?: BitrateRequest;
+    maxStreamingBitrate?: number;
   }
 
   const [stream, setStream] = useState<Stream | null>(null);
@@ -879,6 +863,8 @@ export default function DirectPlayerPage() {
             sessionId,
             url,
             requiredHttpHeaders,
+            bitrateValue: effectiveBitrateValue,
+            maxStreamingBitrate,
           };
         }
         setTracksReady(false);
@@ -1013,8 +999,8 @@ export default function DirectPlayerPage() {
     if (Platform.OS === "android" && AppState.currentState === "background") {
       reportQueue.cancelInFlight();
     }
-    const send = () =>
-      reportQueue.enqueue(
+    try {
+      await reportQueue.enqueue(
         stream,
         "stop",
         {
@@ -1032,12 +1018,8 @@ export default function DirectPlayerPage() {
             { playbackStopInfo },
             { signal },
           ),
+        () => stop.retry && reportedStopRef.current === stop,
       );
-    try {
-      await send().catch((error) => {
-        if (!stop.retry || reportedStopRef.current !== stop) throw error;
-        return send();
-      });
     } catch (error) {
       // Un-mark the session so a later teardown path can retry: e.g. a failed
       // report from a WebSocket remote-stop (player still mounted) must not
@@ -1073,16 +1055,17 @@ export default function DirectPlayerPage() {
     // A remote Stop leaves the page up when there is no screen to go back
     // to: the stream would otherwise stay held until the user leaves it.
     releaseStream(stream);
-    markPlaybackStopped();
     // On Android nothing else closes the picture in picture window: a remote
-    // Stop there left it up with the last frame once MPV was gone.
-    if (Platform.OS === "android" && pictureInPictureActiveRef.current) {
+    // Stop there left it up with the last frame once MPV was gone. Asked
+    // without waiting for the window's event, which can still be on its way;
+    // once only, or the page's removal could send the app back to Home.
+    if (Platform.OS === "android" && !isPlaybackStoppedRef.current) {
       videoRef.current?.stopPictureInPicture().catch(() => {});
       // The native side stops watching for the window once asked to close it,
       // so no event says it closed: a page left up would keep its controls hidden.
-      pictureInPictureActiveRef.current = false;
       setIsPipMode(false);
     }
+    markPlaybackStopped();
     // Synchronously destroy the mpv instance + decoder + surface buffers
     // BEFORE the screen unmounts. Otherwise the next screen (or the next
     // episode's player) mounts while the old 4K decoder is still alive,
@@ -1258,7 +1241,7 @@ export default function DirectPlayerPage() {
       // MPV reports position in seconds, convert to ms
       const currentTime = position * 1000;
 
-      if (isBuffering) {
+      if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
 
@@ -1497,10 +1480,11 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
+      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
 
       if (playing) {
         setPlaying(true);
-        setIsBuffering(false);
+        if (!nativeLoadingRef.current) setIsBuffering(false);
         setHasPlaybackStarted(true);
         // Pause inactivity timer during playback (TV only)
         pauseInactivityTimer();
@@ -1526,7 +1510,9 @@ export default function DirectPlayerPage() {
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
-      pictureInPictureActiveRef.current = isActive;
+      // Sent before the Stop that closed the window, and nothing follows it.
+      if (Platform.OS === "android" && isActive && isPlaybackStoppedRef.current)
+        return;
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);
@@ -1569,11 +1555,32 @@ export default function DirectPlayerPage() {
         progress.set(position);
         livePositionStreamRef.current = stream;
       }
+      if (stream) askedSeekRef.current = askSeek(stream, position);
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
     [stream, hasLivePosition, progress],
   );
+
+  const skipRemotely = (command: "Rewind" | "FastForward") => {
+    if (isLiveTvItem(item)) return;
+    const durationMs = ticksToMs(
+      getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource),
+    );
+    seek(
+      remoteSkipTargetMs(
+        command,
+        remoteSkipOriginMs(
+          askedSeekRef.current,
+          stream,
+          ticksToMs(getSessionPositionTicks()),
+          durationMs,
+        ),
+        durationMs,
+        settings,
+      ),
+    );
+  };
 
   useWebSocket({
     isPlaying: () => isPlayingRef.current,
@@ -1585,6 +1592,8 @@ export default function DirectPlayerPage() {
     seekPlayback: (ticks) => {
       if (!isLiveTvItem(item)) seek(ticksToMs(ticks));
     },
+    rewindPlayback: () => skipRemotely("Rewind"),
+    fastForwardPlayback: () => skipRemotely("FastForward"),
     toggleMute: toggleMuteCb,
     volumeUp: volumeUpCb,
     volumeDown: volumeDownCb,
@@ -1720,8 +1729,10 @@ export default function DirectPlayerPage() {
       audioIndex?: string;
       bitrateValue?: string;
     }) => {
-      // A remote mute can trigger automatic subtitles after the app leaves.
-      if (AppState.currentState !== "active") return;
+      // A remote mute can trigger automatic subtitles after the app leaves,
+      // or on a page a Stop is taking down: neither may start a stream.
+      if (AppState.currentState !== "active" || isPlaybackStoppedRef.current)
+        return;
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
@@ -1913,6 +1924,10 @@ export default function DirectPlayerPage() {
   const transcodeReasons = useMemo<string[]>(
     () => parseTranscodeReasons(stream?.mediaSource?.TranscodingUrl),
     [stream?.mediaSource?.TranscodingUrl],
+  );
+  const autoQuality = useMemo(
+    () => (stream ? autoQualityLabel(t, i18n.language, stream) : undefined),
+    [stream, t, i18n.language],
   );
 
   const handleZoomToggle = useCallback(async () => {
@@ -2375,6 +2390,7 @@ export default function DirectPlayerPage() {
                   getTechnicalInfo={getTechnicalInfo}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
+                  autoQuality={autoQuality}
                   downloadedFiles={downloadedFiles}
                 />
               ) : (
@@ -2410,6 +2426,7 @@ export default function DirectPlayerPage() {
                   getTechnicalInfo={getTechnicalInfo}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
+                  autoQuality={autoQuality}
                 />
               ))}
           </View>

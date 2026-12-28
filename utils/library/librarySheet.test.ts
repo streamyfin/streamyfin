@@ -1,13 +1,14 @@
 import {
+  ALL_OPTION,
   filterSummary,
-  toggled,
+  leadsFilterList,
   tvLibrarySheetPlacement,
 } from "./librarySheet";
 
 const labels = { all: "All", count: (count: number) => `${count} selected` };
-const option = (label: string, selected: boolean) => ({
+const option = (label: string, selected: boolean, value = label) => ({
   label,
-  value: label,
+  value,
   selected,
 });
 
@@ -18,23 +19,29 @@ describe("tvLibrarySheetPlacement", () => {
   });
 });
 
-test("a press adds a value to the picks, and the next one takes it out", () => {
-  const picks = toggled(["Drama"], "Comedy");
-
-  expect(picks).toEqual(["Drama", "Comedy"]);
-  expect(toggled(picks, "Drama")).toEqual(["Comedy"]);
+describe("leadsFilterList", () => {
+  test("all and the picks lead a filter's list", () => {
+    expect(leadsFilterList(option("All", false, ALL_OPTION))).toBe(true);
+    expect(leadsFilterList(option("Drama", true))).toBe(true);
+    expect(leadsFilterList(option("Comedy", false))).toBe(false);
+  });
 });
 
 describe("filterSummary", () => {
   test("nothing picked reads as all", () => {
-    expect(filterSummary([option("Drama", false)], labels)).toBe("All");
+    expect(
+      filterSummary(
+        [option("All", true, ALL_OPTION), option("Drama", false)],
+        labels,
+      ),
+    ).toBe("All");
     expect(filterSummary([], labels)).toBe("All");
   });
 
   test("one pick is named", () => {
     expect(
       filterSummary(
-        [option("Drama", false), option("Japanese (jpn)", true)],
+        [option("All", false, ALL_OPTION), option("Japanese (jpn)", true)],
         labels,
       ),
     ).toBe("Japanese (jpn)");

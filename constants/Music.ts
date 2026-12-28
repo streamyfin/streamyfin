@@ -19,11 +19,36 @@ export const DEFAULT_MUSIC_NORMALIZATION_MODE: MusicNormalizationMode = "off";
  */
 export const MUSIC_NORMALIZATION_MAX_VOLUME = 1;
 
+/**
+ * Most songs Play all, Shuffle and a tapped song queue from a music library or
+ * folder. Each one is a full item the request has to carry before playback can
+ * start, and a library can hold tens of thousands. Shuffle lets the server pick
+ * them, so the cap draws a random sample of everything below the folder instead
+ * of shuffling its first page. jellyfin-web stops at 300.
+ */
+export const MUSIC_PLAY_QUEUE_MAX_ITEMS = 500;
+
+/**
+ * How long a tapped song waits for the part of its list the screen has not
+ * loaded yet. Past it, the song plays on through the loaded part only.
+ */
+export const MUSIC_TAP_QUEUE_TIMEOUT_MS = 1_500;
+
+/** Storage key: whether a music folder's Play all and Shuffle reach into its subfolders. */
+export const MUSIC_FOLDER_INCLUDE_SUBFOLDERS_KEY =
+  "music_folder_include_subfolders";
+
+/** Storage key: how the Playlists tab is sorted, and whether it shows covers. */
+export const MUSIC_PLAYLISTS_VIEW_KEY = "music_playlists_view";
+
 /** MMKV key of the index of stored tracks: user downloads and the look-ahead cache. */
 export const AUDIO_STORAGE_INDEX_KEY = "audio_storage.v1.json";
 
 /** How many upcoming songs the music cache can fetch ahead, as its settings offer. */
 export const MUSIC_LOOKAHEAD_COUNTS = [1, 2, 3, 5] as const;
+
+/** The music cache's size limits its settings offer, in megabytes. */
+export const MUSIC_CACHE_SIZES_MB = [100, 250, 500, 1024, 2048] as const;
 
 /**
  * Seconds into a track past which Previous goes back to its start rather than
@@ -38,3 +63,9 @@ export const PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS = 3;
  * receiver keeps the same margin, MUSIC_CAST_RESUME_END_MARGIN_SECONDS.
  */
 export const MUSIC_RESUME_END_MARGIN_SECONDS = 2;
+
+/**
+ * CIELAB lightness (L*) of a playlist page behind its cover, from the cover's
+ * color, on its way to black. White text keeps a contrast of 5 on the lightest.
+ */
+export const MUSIC_COVER_TINT_TONES = { top: 42, bottom: 18 } as const;

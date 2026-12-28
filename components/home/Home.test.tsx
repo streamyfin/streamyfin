@@ -286,6 +286,28 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // A served layout replaces the app's own rows, and used to take this one away.
+  it("ends the server's layout with the upcoming row when the setting is on", async () => {
+    stubServer();
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: makeItems(2, "Airing", "Movie") });
+    setMockSettings({
+      showUpcomingOnHome: true,
+      home: { sections: [{ title: "Movies first", items: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+    const titles = screen.getAllByText(/^(Movies first|upcoming\.title)$/);
+    expect(titles.map((title) => title.props.children)).toEqual([
+      "Movies first",
+      "upcoming.title",
+    ]);
+    await flushQueryUpdates();
+  });
+
   // The plugin's limit is a page, not a total: a full page smaller than the
   // home's own must not read as the last one.
   it.each([

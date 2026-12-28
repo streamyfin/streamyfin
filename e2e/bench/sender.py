@@ -66,8 +66,20 @@ IDENTIFY_ANSWER_TYPES = frozenset({"playbackstart", "playbackstop"})
 # How long the summary waits for that answer once the status says one comes, polling every step.
 IDENTIFY_ANSWER_WAIT_SECONDS = 5.0
 IDENTIFY_ANSWER_POLL_SECONDS = 0.1
+# How the receiver begins its answer to a command it does not know, the command's name after it: a
+# receiver older than GetCapabilities answers it so (RECEIVER_UNKNOWN_COMMAND in constants/Cast.ts).
+UNKNOWN_COMMAND = "Unknown command: "
+# The features whose details this sender reads as they come; a newer receiver's others are left out,
+# and the speed range is checked on its own.
+DETAIL_FEATURES = ("queueEdit", "sleepTimer", "m4b")
+# How long an answer to GetCapabilities may take, as the app waits for it (RECEIVER_STATUS_TIMEOUT_MS),
+# polling every step.
+CAPABILITIES_TIMEOUT_SECONDS = 2.0
+CAPABILITIES_POLL_SECONDS = 0.1
 # What the receiver plays through children it picks itself when handed one first, as it does any folder.
 CONTAINER_TYPES = frozenset({"Playlist", "MusicArtist", "MusicGenre"})
+# The modes of SetSleepTimer and of the timer the receiver publishes.
+SLEEP_TIMER_MODES = frozenset({"duration", "endOfItem", "position", "off"})
 # The token each receiver was handed and the bitrate cap of its session, kept between runs. It holds
 # live tokens: git and Biome ignore it.
 TOKENS_PATH = Path(__file__).resolve().parent / "receiver-tokens.local.json"
@@ -126,6 +138,147 @@ def parse_bus_message(raw: str) -> BusMessage:
     if not isinstance(payload, dict):
         return BusMessage(type="invalid", message=raw)
     return BusMessage(type=str(payload.get("type", "unknown")), message=payload.get("message"), data=payload.get("data"))
+
+
+def _is_speed(value: Any) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:  # An integer past what a float holds: the app reads it as Infinity.
+        return False
+
+
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def read_capabilities(message: BusMessage) -> dict | None:
+    """What the receiver says it can do, as the app reads it: its capabilities answer with the features
+    this sender knows, no feature for its Unknown command answer to GetCapabilities, None for any other
+    message."""
+    if message.type == "error" and message.message == f"{UNKNOWN_COMMAND}GetCapabilities":
+        return {"version": None, "features": {}}
+    if message.type != "capabilities" or not isinstance(message.data, dict):
+        return None
+    given = message.data.get("features")
+    given = given if isinstance(given, dict) else {}
+    features = {name: given[name] for name in DETAIL_FEATURES if isinstance(given.get(name), dict)}
+    rate = given.get("playbackRate")
+    if isinstance(rate, dict) and _is_speed(rate.get("min")) and _is_speed(rate.get("max")) and rate["min"] <= rate["max"]:
+        features["playbackRate"] = {"min": rate["min"], "max": rate["max"]}
+    version = message.data.get("version")
+    return {"version": version if isinstance(version, str) else None, "features": features}
+
+
+def wait_for_capabilities(
+    bus: list[BusMessage], since: int, timeout: float = CAPABILITIES_TIMEOUT_SECONDS, every: float = CAPABILITIES_POLL_SECONDS
+) -> dict:
+    """The answer to a GetCapabilities sent when the bus held `since` messages; no feature once the wait
+    runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for message in bus[since:]:
+            read = read_capabilities(message)
+            if read is not None:
+                return read
+        if time.monotonic() >= deadline:
+            return {"version": None, "features": {}}
+        time.sleep(every)
+
+
+def read_queue(message: BusMessage) -> dict | None:
+    """The queue our receiver publishes, as the app reads it: the version of its items, the index of the
+    item playing (-1 for none) and the ids in order; None for any other message or one that does not
+    read."""
+    if message.type != "queue" or not isinstance(message.data, dict):
+        return None
+    data = message.data
+    version, index, items = data.get("version"), data.get("index"), data.get("items")
+    if not _is_integer(version) or not _is_integer(index) or not isinstance(items, list):
+        return None
+    ids = [item.get("id") if isinstance(item, dict) else None for item in items]
+    if any(not isinstance(item_id, str) for item_id in ids) or not -1 <= index < len(ids):
+        return None
+    return {"version": version, "index": index, "ids": ids}
+
+
+def read_queue_rejected(message: BusMessage) -> dict | None:
+    """The receiver's refusal of a queue edit, which the queue follows on the bus; None otherwise."""
+    if message.type != "queueRejected" or not isinstance(message.data, dict):
+        return None
+    version, reason = message.data.get("version"), message.data.get("reason")
+    if not _is_integer(version) or reason not in ("stale", "range"):
+        return None
+    return {"reason": reason, "version": version}
+
+
+def wait_for_queue(
+    bus: list[BusMessage], since: int, timeout: float = CAPABILITIES_TIMEOUT_SECONDS, every: float = CAPABILITIES_POLL_SECONDS
+) -> dict | None:
+    """The last queue published since the bus held `since` messages, once one came; None when none did
+    within the wait."""
+    deadline = time.monotonic() + timeout
+    while True:
+        published = [read for read in (read_queue(message) for message in bus[since:]) if read is not None]
+        if published:
+            return published[-1]
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(every)
+
+
+def queue_insert_next_options(items: list[dict], base_version: int) -> dict:
+    """QueueInsertNext's options: the items, slimmed, go right after the item playing."""
+    return {"items": [slim_item(item) for item in items], "baseVersion": base_version}
+
+
+def queue_remove_options(index: int, item_id: str, base_version: int) -> dict:
+    """QueueRemove's options: the item at `index`, refused unless `item_id` is the one there."""
+    return {"index": index, "id": item_id, "baseVersion": base_version}
+
+
+def queue_move_options(from_index: int, to_index: int, item_id: str, base_version: int) -> dict:
+    """QueueMove's options: the item at `from_index`, refused unless `item_id` is the one there, to `to_index`."""
+    return {"from": from_index, "to": to_index, "id": item_id, "baseVersion": base_version}
+
+
+def read_sleep_timer(message: BusMessage) -> dict | None:
+    """The sleep timer our receiver publishes, as the app reads it: a known mode, whether it ended, and the
+    time played a duration has left (None for the other modes); None for any other message or one that
+    does not read."""
+    if message.type != "sleepTimer" or not isinstance(message.data, dict):
+        return None
+    mode, remaining, expired = message.data.get("mode"), message.data.get("remainingSeconds"), message.data.get("expired")
+    if not isinstance(mode, str) or mode not in SLEEP_TIMER_MODES or not isinstance(expired, bool):
+        return None
+    if mode != "duration":
+        return {"mode": mode, "remainingSeconds": None, "expired": expired}
+    is_number = isinstance(remaining, (int, float)) and not isinstance(remaining, bool)
+    if not is_number or not math.isfinite(remaining) or remaining < 0:
+        return None
+    return {"mode": mode, "remainingSeconds": remaining, "expired": expired}
+
+
+def sleep_timer_options(mode: str, value: float | None = None) -> dict:
+    """SetSleepTimer's options: `value` is the seconds of a duration, or the position in the item playing."""
+    if mode == "duration":
+        return {"mode": mode, "seconds": value}
+    if mode == "position":
+        return {"mode": mode, "positionSeconds": value}
+    return {"mode": mode}
+
+
+def playback_rate_options(rate: float) -> dict:
+    """SetPlaybackRate's options: the TV plays `rate`, clamped to the range it announces, over the next items of
+    its queue; a new queue starts at 1."""
+    return {"rate": rate}
+
+
+def rate_on_receiver(rate: float, feature: dict) -> float:
+    """The speed the TV plays when asked for `rate`: clamped to the `playbackRate` range it announces, as the app
+    clamps what it sends."""
+    return min(max(rate, feature["min"]), feature["max"])
 
 
 def build_message(

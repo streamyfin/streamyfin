@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
+import { PixelRatio } from "react-native";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -27,7 +28,39 @@ beforeEach(() => {
   fakeFiles.clear();
 });
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 describe("the poster staged for the download Live Activity", () => {
+  // iOS draws a grey box in place of an image taller than this. Its log gives the limit in pixels:
+  // 384 on a 2x screen, 576 on a 3x one.
+  const IOS_MAX_IMAGE_HEIGHT_POINTS = 192;
+  // PosterView on the lock screen, in DownloadActivityWidget.swift.
+  const DRAWN_HEIGHT_POINTS = 90;
+
+  test.each([2, 3])(
+    "is sharp and no taller than iOS accepts on a %dx screen",
+    async (scale) => {
+      jest
+        .spyOn(PixelRatio, "getPixelSizeForLayoutSize")
+        .mockImplementation((size) => Math.round(size * scale));
+
+      await stage({
+        Id: "movie-1",
+        Type: "Movie",
+        ImageTags: { Primary: "tag-1" },
+      });
+
+      // Bound by its height alone, so a poster of any shape stays under the limit.
+      const { searchParams } = new URL(fakeFiles.downloads()[0].url);
+      expect(searchParams.has("fillWidth")).toBe(false);
+      const height = Number(searchParams.get("fillHeight"));
+      expect(height).toBeGreaterThanOrEqual(DRAWN_HEIGHT_POINTS * scale);
+      expect(height).toBeLessThanOrEqual(IOS_MAX_IMAGE_HEIGHT_POINTS * scale);
+    },
+  );
+
   // The widget extension loads the poster by the name it is handed, so a real id has to give
   // the name it always gave.
   test.each([
@@ -43,7 +76,7 @@ describe("the poster staged for the download Live Activity", () => {
 
     expect(fakeFiles.downloads()).toEqual([
       {
-        url: `https://jellyfin.example.com/Items/${id}/Images/Primary?fillWidth=300&quality=90&tag=tag-1`,
+        url: `https://jellyfin.example.com/Items/${id}/Images/Primary?fillHeight=300&quality=90&tag=tag-1`,
         destination: `file:///app-group/LiveActivity/${id}.jpg`,
       },
     ]);

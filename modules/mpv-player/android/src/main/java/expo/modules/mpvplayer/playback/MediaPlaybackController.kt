@@ -438,8 +438,12 @@ class MediaPlaybackController(
         // Android 13+ draws the controls from the session; these actions are
         // what older versions show.
         val canSeek = target.canSeek
+        val tracks = target.trackControls
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_rew, "Rewind", PlaybackService.ACTION_REWIND))
+            builder.addAction(
+                if (tracks) action(service, android.R.drawable.ic_media_previous, "Previous", PlaybackService.ACTION_PREVIOUS)
+                else action(service, android.R.drawable.ic_media_rew, "Rewind", PlaybackService.ACTION_REWIND)
+            )
         }
         if (playing) {
             builder.addAction(action(service, android.R.drawable.ic_media_pause, "Pause", PlaybackService.ACTION_PAUSE))
@@ -447,7 +451,10 @@ class MediaPlaybackController(
             builder.addAction(action(service, android.R.drawable.ic_media_play, "Play", PlaybackService.ACTION_PLAY))
         }
         if (canSeek) {
-            builder.addAction(action(service, android.R.drawable.ic_media_ff, "Fast forward", PlaybackService.ACTION_FORWARD))
+            builder.addAction(
+                if (tracks) action(service, android.R.drawable.ic_media_next, "Next", PlaybackService.ACTION_NEXT)
+                else action(service, android.R.drawable.ic_media_ff, "Fast forward", PlaybackService.ACTION_FORWARD)
+            )
         }
 
         val style = if (canSeek) {
@@ -471,6 +478,8 @@ class MediaPlaybackController(
             PlaybackService.ACTION_PAUSE -> target.pause()
             PlaybackService.ACTION_REWIND -> if (target.canSeek) target.seekBy(-target.seekBackSeconds)
             PlaybackService.ACTION_FORWARD -> if (target.canSeek) target.seekBy(target.seekForwardSeconds)
+            PlaybackService.ACTION_PREVIOUS -> if (target.canSkipToPrevious && target.canSeek) target.skipToPrevious()
+            PlaybackService.ACTION_NEXT -> if (target.canSkipToNext) target.skipToNext()
         }
     }
 

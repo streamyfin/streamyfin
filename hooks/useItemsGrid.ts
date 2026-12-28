@@ -1,69 +1,23 @@
+import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { hashKey, type QueryKey, useQueries } from "@tanstack/react-query";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import {
+  hashKey,
+  type Query,
+  type QueryKey,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import type { RawAxiosRequestConfig } from "axios";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MATCH_ALL_MAX_COUNTS } from "@/constants/Library";
-import { type GridSource, useItemsPages } from "@/hooks/useItemsPages";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { AlphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
-import {
-  countQuery,
-  itemCountTerms,
-  type ListStart,
-} from "@/utils/library/itemsPage";
-import type { ItemsRequest } from "@/utils/library/libraryItemsQuery";
 
-/**
- * Whether the server can tell how long a list is in a few counts. Worked out
- * without the counts themselves: twenty picks have a million.
- */
-export const isCountable = ({ matchAll = [], ...request }: ItemsRequest) =>
-  matchAll.reduce(
-    (counts, list) => counts * (2 ** (request[list]?.length ?? 0) - 1),
-    1,
-  ) <= MATCH_ALL_MAX_COUNTS;
-
-/** How many items a list has. Undefined until that is known. */
-const useItemCount = ({ request, options }: GridSource) => {
-  const api = useAtomValue(apiAtom);
-  const terms = request && isCountable(request) ? itemCountTerms(request) : [];
-  const { isSettled, ...counted } = useQueries({
-    queries: terms.map((term) => ({
-      ...countQuery({ api: api!, request: term.request, options }),
-      enabled: !!api,
-    })),
-    combine: (counts) => {
-      // One that is known and could not be refreshed is still known.
-      const failed = counts.filter(({ isLoadingError }) => isLoadingError);
-      return {
-        count:
-          counts.length > 0 && counts.every(({ data }) => data !== undefined)
-            ? counts.reduce(
-                (sum, { data = 0 }, index) => sum + terms[index].sign * data,
-                0,
-              )
-            : undefined,
-        isSettled: counts.every(
-          ({ isSuccess, isFetching }) => isSuccess && !isFetching,
-        ),
-        failedAt: Math.max(
-          0,
-          ...failed.map(({ errorUpdatedAt }) => errorUpdatedAt),
-        ),
-        retries: failed.map(({ refetch }) => refetch),
-      };
-    },
-  });
-  // Each count is refreshed by itself, and new ones do not add up with old
-  // ones: the grid would move and come back. So the last sum of counts that
-  // belong together stays until all of them are new.
-  const asked = hashKey([request, options?.params]);
-  const settled = useRef({ asked: "", count: counted.count });
-  if (isSettled) settled.current = { asked, count: counted.count };
-  return settled.current.asked === asked
-    ? { ...counted, count: settled.current.count }
-    : counted;
-};
+/** What a grid lists. `limit` is how many items one request reads of it. */
+export type GridRequest = LibraryApiGetItemsRequest &
+  Required<Pick<LibraryApiGetItemsRequest, "limit">>;
 
 /** A tap on a letter. */
 export interface GridJump {
@@ -73,200 +27,276 @@ export interface GridJump {
   serial: number;
 }
 
-/** What the grid shows of a list: the items it has, and where they stand. */
-interface Shown {
-  listKey: string;
-  serial: number;
-  /** Where reading started, which is where the grid opens: a place it has. */
-  openAt: number;
+/** A page of a list, and how long the list was as it was read. */
+interface ListPage {
   items: BaseItemDto[];
-  /** The place of the first of `items`. */
-  first: number;
-  length: number;
-  /** Whether `length` is that of the whole list, read or not. */
-  isWhole: boolean;
+  total: number;
 }
 
-/** A grid keeps its place on the screen for as long as this is the same. */
-const gridOf = ({ listKey, serial }: Pick<Shown, "listKey" | "serial">) =>
-  `${listKey}|${serial}`;
+/** The first and the last of the pages that hold some part of the list. */
+type Span = readonly [first: number, last: number];
 
-const itemsOf = (pages: ({ Items: BaseItemDto[] } | null | undefined)[]) =>
-  pages.flatMap((page) => page?.Items ?? []);
+const pagesIn = ([first, last]: Span) =>
+  Array.from({ length: last - first + 1 }, (_, offset) => first + offset);
+
+/** Where the grid stands in its list. */
+interface Standing {
+  /** The list, and the jump in it, that the grid was opened with last. */
+  list: string;
+  serial: number;
+  /** The place it was opened at. */
+  openAt: number;
+  /** The pages on the screen. */
+  seen: Span;
+  /** Those, and the ones a screenful further up and down. */
+  near: Span;
+  /** How many places the screen holds, once it has told. */
+  screenful?: number;
+}
+
+/**
+ * The places of a grid that is as long as its list: each has its item, or is
+ * empty until its page is read. How long the list is, the page read last knows
+ * best.
+ */
+const layOut = (pages: Query[], limit: number) => {
+  const read = new Map<number, BaseItemDto[]>();
+  let latest = { total: 0, at: 0 };
+  for (const { queryKey, state } of pages) {
+    const page = state.data as ListPage | undefined;
+    if (!page) continue;
+    read.set(queryKey.at(-1) as number, page.items);
+    if (state.dataUpdatedAt >= latest.at)
+      latest = { total: page.total, at: state.dataUpdatedAt };
+  }
+
+  const places: (BaseItemDto | undefined)[] = [];
+  /** The page each place belongs to. */
+  const pageOf: number[] = [];
+  for (let page = 0; page * limit < latest.total; page++) {
+    const items = read.get(page);
+    const size = Math.min(limit, latest.total - page * limit);
+    // A page can hold less than its share: the server drops the items it cannot
+    // read, and the list may have been shorter then. No place stands for those.
+    const filled = Math.min(items?.length ?? size, size);
+    for (let offset = 0; offset < filled; offset++) {
+      places.push(items?.[offset]);
+      pageOf.push(page);
+    }
+  }
+  return { read, places, pageOf };
+};
 
 /**
  * A grid as long as its list from the start, where every item has its place
- * and the places not read yet are empty. Reading starts at the top, at the
- * letter of a jump, or wherever the screen has been scrolled to, and goes on
- * from there both ways as the screen comes near what is still empty. Nothing
- * that is on the screen ever moves for it.
+ * and the places not read yet are empty. The list is read in pages, each a
+ * query of its own, and only those near the screen are asked for: at the top,
+ * at the letter of a jump, or wherever the screen was scrolled to. The others
+ * stay in the cache as they were read, and are asked again, if they have to be,
+ * once the screen comes back to them.
  */
 export const useItemsGrid = ({
   queryKey,
-  listKey,
   request,
   options,
   jump,
-}: GridSource & {
-  /** Names everything the request depends on, its `matchAll` as well. */
+}: {
+  /** Names the list: everything the request depends on. */
   queryKey: QueryKey;
-  /** Changes with the list: what is shown of another one is dropped. */
-  listKey: string;
+  /** Null while the page cannot tell yet: nothing is asked for before that. */
+  request: GridRequest | null;
+  /** The language filters, see `libraryLanguageOptions`. */
+  options?: RawAxiosRequestConfig;
   jump: GridJump | null;
 }) => {
+  const api = useAtomValue(apiAtom);
+  const client = useQueryClient();
+  const limit = request?.limit ?? 1;
+  const enabled = !!api && !!request;
+  /** Every request of the grid, for a page as for a count. */
+  const ask = async (
+    part: LibraryApiGetItemsRequest,
+    signal: AbortSignal,
+  ): Promise<ListPage> => {
+    const { data } = await getLibraryApi(api!).getItems(
+      { ...request, ...part },
+      { ...options, signal },
+    );
+    return { items: data.Items ?? [], total: data.TotalRecordCount ?? 0 };
+  };
+
+  const list = hashKey(queryKey);
+  // A key also matches those that have more in one of its arrays: without the
+  // hash, the list without a genre would find the pages of every genre's.
+  const listKey = [...queryKey, list];
+  // What was read since the list was opened is current until it is invalidated:
+  // scrolling back asks for nothing. What is left of an earlier visit is shown
+  // and read again.
+  const openedAt = useMemo(() => Date.now(), [list]);
+  const staleTime = () => Date.now() - openedAt + 1;
+
+  const [standing, setStanding] = useState<Standing>({
+    list: "",
+    serial: 0,
+    openAt: 0,
+    seen: [0, 0],
+    near: [0, 0],
+  });
+  const { screenful = limit } = standing;
+  const isShown = standing.list === list;
   const serial = jump?.serial ?? 0;
-  const scope = gridOf({ listKey, serial });
-  // Where the screen was scrolled to, far from everything read so far.
-  const [spot, setSpot] = useState<{ scope: string; index: number }>();
-  const index = spot?.scope === scope ? spot.index : 0;
-  const before =
-    spot?.scope !== scope && jump && Object.keys(jump.before).length > 0
-      ? jump.before
-      : undefined;
-  const start: ListStart = before ? { before } : { index };
+  const isOpening = enabled && (!isShown || standing.serial !== serial);
 
-  const jumpedTo = useItemCount({
-    request: request && before ? { ...request, ...before } : null,
-    options,
+  // How many items come before the letter is where its first one stands. No
+  // bounds: nothing does.
+  const before = jump?.before ?? {};
+  const isCounted = isOpening && Object.keys(before).length > 0;
+  const count = useQuery({
+    queryKey: [...listKey, "before", before],
+    // One item is enough, as only the total is read. Asked for none, a server
+    // that pages in memory answers with all of them.
+    queryFn: async ({ signal }) =>
+      (await ask({ ...before, limit: 1 }, signal)).total,
+    enabled: isCounted,
+    staleTime,
   });
-  const position = before ? jumpedTo.count : index;
+  // An outdated count is not gone by while the new one is on its way.
+  const counted = count.isFetching ? undefined : count.data;
+  const target = isCounted ? counted : 0;
+  const pageAt = (index: number) => Math.floor(Math.max(0, index) / limit);
+  // The grid is opened once it has a screenful from there on. What is above can
+  // still be on its way then.
+  const opening =
+    isOpening && target !== undefined
+      ? {
+          target,
+          seen: [pageAt(target), pageAt(target + screenful - 1)] as const,
+          near: [
+            pageAt(target - screenful),
+            pageAt(target + screenful - 1),
+          ] as const,
+        }
+      : null;
 
-  const below = useItemsPages({
-    queryKey: [...queryKey, start, "below"],
-    request,
-    options,
-    start,
+  const asked = [
+    ...new Set([
+      ...(isShown ? pagesIn(standing.near) : []),
+      ...(opening ? pagesIn(opening.near) : []),
+    ]),
+  ];
+  const pagesKey = [...listKey, "page"];
+  const pages = useQueries({
+    queries: asked.map((page) => ({
+      queryKey: [...pagesKey, page],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        ask({ startIndex: page * limit }, signal),
+      enabled,
+      staleTime,
+      // The list can have changed while the network was gone.
+      refetchOnReconnect: "always" as const,
+    })),
+    combine: (results) => ({
+      data: results.map(({ data }) => data),
+      isLoading: results.some(({ isLoading }) => isLoading),
+      failures: results.flatMap(
+        ({ isLoadingError, errorUpdatedAt, refetch }, index) =>
+          isLoadingError
+            ? [{ page: asked[index], at: errorUpdatedAt, refetch }]
+            : [],
+      ),
+    }),
   });
-  const above = useItemsPages({
-    queryKey: [...queryKey, start, "above"],
-    request: before || index > 0 ? request : null,
-    options,
-    start,
-    backwards: true,
-  });
 
-  // The first page of a list tells how long it is, unless the app has to find
-  // the items that have every pick. Without a page after it, that is known.
-  const isMatchAll = !!request?.matchAll?.length;
-  const counted = useItemCount({
-    request: isMatchAll ? request : null,
-    options,
-  }).count;
-  const total = isMatchAll ? counted : below.data?.pages[0]?.next?.total;
+  // The pages further away are in the cache only, and change there only while
+  // they are near.
+  const layout = useMemo(
+    () => layOut(client.getQueryCache().findAll({ queryKey: pagesKey }), limit),
+    [pages.data, list, limit],
+  );
 
-  const landed = useMemo((): Shown | null => {
-    if (!below.data || position === undefined) return null;
-    // Read backwards, the nearest page comes first.
-    const itemsAbove = itemsOf([...(above.data?.pages ?? [])].reverse());
-    const itemsBelow = itemsOf(below.data.pages);
-    // A count can be a few off: a server may tell apart two spellings of a
-    // genre that the app does not. Once an end is reached it is known better,
-    // and no empty place is left there.
-    const isTopRead = !!above.data && !above.hasNextPage;
-    const first = isTopRead ? 0 : Math.max(0, position - itemsAbove.length);
-    const seam = first + itemsAbove.length;
-    const end = seam + itemsBelow.length;
-    const length = below.hasNextPage ? Math.max(total ?? 0, end) : end;
-    return {
-      listKey,
-      serial,
-      // A letter behind the last item has nothing at its place.
-      openAt: Math.max(0, Math.min(seam, length - 1)),
-      items: [...itemsAbove, ...itemsBelow],
-      first,
-      length,
-      isWhole: !below.hasNextPage || total !== undefined,
-    };
-  }, [
-    above.data,
-    above.hasNextPage,
-    below.data,
-    below.hasNextPage,
-    position,
-    total,
-    listKey,
-    serial,
-  ]);
   // Until what was asked for is there, or when it failed, the grid stays as it
   // is.
-  const last = useRef(landed);
-  if (landed) last.current = landed;
-  const shown = last.current?.listKey === listKey ? last.current : null;
+  if (opening && pagesIn(opening.seen).every((page) => layout.read.has(page))) {
+    const { target, seen, near } = opening;
+    const last = layout.places.length - 1;
+    const first = layout.pageOf.indexOf(seen[0]);
+    // A letter behind the last item has nothing at its place.
+    const place = first < 0 ? last : first + (target % limit);
+    setStanding({
+      ...standing,
+      list,
+      serial,
+      openAt: Math.max(0, Math.min(place, last)),
+      seen,
+      near,
+    });
+  }
 
-  const screen = useRef<{ grid: string; from: number; to: number }>(undefined);
-  const fill = (isAsked: boolean) => {
-    // What failed is only asked for again as the grid is scrolled, or by hand.
-    if (isAsked) {
-      for (const countAgain of jumpedTo.retries) void countAgain();
-      for (const pages of [below, above])
-        if (pages.isLoadingError) void pages.refetch();
-    }
-    // The places on the screen are those of the grid that was there then.
-    if (!landed || !request || screen.current?.grid !== gridOf(landed)) return;
-    const { from, to } = screen.current;
-    const end = landed.first + landed.items.length;
-    // Too far to read everything in between. Any place of a list can be asked
-    // for, but of one whose picks must all match only its top.
-    const gap = Math.max(from - end, landed.first - to);
-    const nearest = isMatchAll ? 0 : from;
-    if (gap > request.limit && from - nearest < gap) {
-      setSpot({ scope, index: nearest });
-      return;
-    }
-    const screenful = to - from + 1;
-    for (const [pages, isNear] of [
-      [below, to + screenful >= end],
-      [above, from - screenful < landed.first],
-    ] as const) {
-      // A refresh is let through first: asked for more, it would be dropped.
-      if (!isNear || !pages.hasNextPage || pages.isFetching) continue;
-      if (!pages.isFetchNextPageError || isAsked) void pages.fetchNextPage();
-    }
+  const missing = [
+    ...(isShown ? pagesIn(standing.seen) : []),
+    ...(opening ? pagesIn(opening.seen) : []),
+  ];
+  const failedAt = Math.max(
+    count.isLoadingError ? count.errorUpdatedAt : 0,
+    ...pages.failures.map(({ page, at }) => (missing.includes(page) ? at : 0)),
+  );
+
+  const askAgain = () => {
+    if (count.isLoadingError) void count.refetch();
+    for (const { refetch } of pages.failures) void refetch();
   };
-  const latestFill = useRef(fill);
-  latestFill.current = fill;
-  // What has just been read may not reach the end of the screen yet.
-  const isReading = below.isFetching || above.isFetching;
-  useEffect(() => {
-    if (landed && !isReading) latestFill.current(false);
-  }, [landed, isReading]);
+  const latest = useRef({ askAgain, pageOf: layout.pageOf, isShown });
+  latest.current = { askAgain, pageOf: layout.pageOf, isShown };
 
-  const retry = useCallback(() => latestFill.current(true), []);
+  const retry = useCallback(() => latest.current.askAgain(), []);
   // The same letter tapped again asks again for what it did not get.
   useEffect(() => {
     if (serial > 0) retry();
   }, [serial, retry]);
+
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { index: number | null }[] }) => {
       const from = viewableItems[0]?.index;
       const to = viewableItems.at(-1)?.index;
-      if (from == null || to == null || !last.current) return;
-      screen.current = { grid: gridOf(last.current), from, to };
-      latestFill.current(true);
+      const { pageOf, isShown } = latest.current;
+      if (from == null || to == null || !isShown || pageOf.length === 0) return;
+      const screenful = to - from + 1;
+      const pageAt = (place: number) =>
+        pageOf[Math.max(0, Math.min(place, pageOf.length - 1))];
+      const seen: Span = [pageAt(from), pageAt(to)];
+      const near: Span = [pageAt(from - screenful), pageAt(to + screenful)];
+      // Most of the way is within the same pages.
+      setStanding((standing) =>
+        standing.screenful &&
+        String([standing.seen, standing.near]) === String([seen, near])
+          ? standing
+          : { ...standing, seen, near, screenful },
+      );
+      // What failed is only asked for again as the grid is scrolled, or by hand.
+      retry();
     },
-    [],
-  );
-
-  const failedAt = Math.max(
-    jumpedTo.failedAt,
-    ...[below, above].map((pages) =>
-      pages.isFetchNextPageError || pages.isLoadingError
-        ? pages.errorUpdatedAt
-        : 0,
-    ),
+    [retry],
   );
 
   return {
-    shown,
+    /** What the grid shows, and the place it was opened at. */
+    shown: isShown
+      ? {
+          list,
+          serial: standing.serial,
+          openAt: standing.openAt,
+          places: layout.places,
+        }
+      : null,
     /** Nothing to show yet: not the same as a list without items. */
-    isLoading: !shown && below.isLoading,
+    isLoading: !isShown && (count.isLoading || pages.isLoading),
     /** A letter was tapped, and the grid still shows what it leaves. */
-    isJumping: !!shown && shown.serial !== serial && failedAt === 0,
+    isJumping: isShown && isOpening && failedAt === 0,
     /**
-     * When something the grid is missing failed last, or 0. Scrolling asks for
-     * it again, as `retry` does.
+     * When something the grid is missing on the screen failed last, or 0.
+     * Scrolling asks for it again, as `retry` does.
      */
-    failedAt: shown ? failedAt : 0,
+    failedAt: isShown ? failedAt : 0,
     retry,
     onViewableItemsChanged,
   };

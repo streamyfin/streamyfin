@@ -22,7 +22,7 @@ const findListProp = <T>(prop: string): T => {
  * user scrolls or pulls it. Jest has no layout or touches, so what would
  * trigger it never happens.
  */
-const callListHandler = async (prop: string, ...args: unknown[]) => {
+export const callListHandler = async (prop: string, ...args: unknown[]) => {
   const handler = findListProp<(...args: unknown[]) => void>(prop);
   await act(async () => handler(...args));
 };

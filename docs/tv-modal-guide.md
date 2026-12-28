@@ -400,19 +400,22 @@ useEffect(() => {
 
 ### Reference Implementation
 
-`tv-user-switch-modal.tsx` keeps PIN and password entry in the picker route. On Android
-TV, back returns to the cards before closing the route. On tvOS the Menu press never
-reaches JavaScript inside a modal route and pops it natively in one press; see
-`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+On Android TV, `tv-user-switch-modal.tsx` keeps PIN and password entry in the picker
+route, and back returns to the cards before closing the route. On tvOS the Menu press never
+reaches JavaScript inside a modal route and pops it natively in one press, so the step
+is [a route of its own](#stepping-back-on-apple-tv) there, `tv-user-switch-entry-modal.tsx`.
+A switch closes both routes with `router.dismiss(2)`: it leaves a user signed in, so
+`useTVSheetEndsWithSession` does not run. Neither a PIN nor a password goes into an atom
+or a route parameter.
 
-While the picker is open, `settings.tv.tsx` blocks background focus with
+While the picker is open, `TVAccountPage` blocks background focus with
 `TVFocusGuideView`. Keep `autoFocus` on the guide on tvOS. Setting `focusable={false}`
 installs a native guide that can survive dismissal when the layout stays the same.
 Without `autoFocus`, restoring `focusable` leaves that guide nonselectable and blocks
-Select and directional navigation throughout Settings.
+Select and directional navigation throughout the page.
 
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
-it instead. Settings waits for both a cleared atom and navigation focus before
+it instead. The page waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row. Android TV also waits
 `TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
 
@@ -438,6 +441,40 @@ import { TVFocusGuideView } from "react-native";
 **Warning**: Don't use `autoFocus` on focus guide wrappers when you also have bidirectional focus guides - it can interfere with navigation.
 This warning applies to wrappers containing bidirectional guides, while a guide that
 toggles `focusable` at runtime [still needs `autoFocus` on tvOS](../.claude/learned-facts/tvfocusguideview-focusable-flip-needs-autofocus-on-tvos.md).
+
+---
+
+## Stepping Back on Apple TV
+
+Menu closes the top modal route on tvOS and never reaches JavaScript, so a modal that
+swaps its content in place (groups, then the options of one) closes whole. Give the
+second step a route of its own, pushed over the first with `router.push()`:
+
+- Menu closes the top route alone, and the focus returns to the card that opened it.
+- Keep that card as the lower route's preferred focus while the upper one is open.
+- To open the upper route on a card other than the first, make that card the only
+  `focusable` one until it has the focus. `hasTVPreferredFocus` and `requestTVFocus`
+  do nothing inside a modal route on tvOS.
+- Open the list scrolled so that card is in the window: `initialScrollIndex` on a
+  `FlatList`, `contentOffset` on a `ScrollView`. Outside it, nothing gets the focus.
+- Draw the dimmed backdrop in the lower route only.
+- When the session ends, the redirect replaces the top route only. The upper route pops
+  the lower one with `useTVSheetEndsWithSession`.
+
+A list of single choices needs no route of its own: call `useTVOptionModal` with `over`
+set to the route of the sheet it opens from, as `tv-request-modal.tsx` does. The shared
+list then follows every rule above. Sets with several picks have to stay open and live,
+so the library sheet keeps `tv-library-list-modal.tsx`.
+
+On Android TV, Back does reach JavaScript, and a closed modal route leaves nothing
+focused: the library and request sheets keep their lists in place there, and the user
+switch sheet its PIN and password. Do not use `usePreventRemove`
+to hold a modal route on tvOS: the screen goes away anyway. See
+`.claude/learned-facts/tvos-menu-never-reaches-js-in-modal-routes.md`.
+
+### Reference Implementation
+
+See `app/(auth)/tv-library-sheet-modal.tsx` and `app/(auth)/tv-library-list-modal.tsx`.
 
 ---
 

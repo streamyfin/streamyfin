@@ -6,6 +6,7 @@ const HEADER_HEIGHT = 62;
 const GAP = 10;
 
 interface Screen {
+  /** Another one when the list is started over. */
   listKey: string;
   isMeasured: boolean;
   columns: number;
@@ -65,7 +66,9 @@ const renderList = async (initial: Screen) => {
   const hook = await renderHook(
     ({ serial = 0, place = 0, list: name = "movies", ...props }: Screen) =>
       useKeptPlace({
-        ...props,
+        isMeasured: props.isMeasured,
+        columns: props.columns,
+        coveredByHeader: props.coveredByHeader,
         listRef,
         rowGap: GAP,
         destination: { list: name, serial, place },
@@ -199,12 +202,4 @@ test("starts another list at its top", async () => {
 
   await list.show({ list: "series", listKey: "2", serial: 0, place: 0 });
   expect(list.firstRow()).toContain(0);
-});
-
-test("does not take a list for the user's before it stands", async () => {
-  const list = await renderList({ ...PORTRAIT, isMeasured: false });
-  expect(list.result.current.isStanding()).toBe(false);
-
-  await list.show({ isMeasured: true });
-  expect(list.result.current.isStanding()).toBe(true);
 });

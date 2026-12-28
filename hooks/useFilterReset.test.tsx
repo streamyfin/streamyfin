@@ -4,9 +4,6 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import {
   audioLanguageFilterAtom,
   audioLanguagePreferenceAtom,
-  genreFilterAtom,
-  matchAllAtom,
-  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -17,7 +14,6 @@ import {
   subtitleLanguagePreferenceAtom,
 } from "@/utils/atoms/filters";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
-import { storage } from "@/utils/mmkv";
 import { useFilterReset } from "./useFilterReset";
 
 // settings.ts drags in the provider stack and the reset reads none of it.
@@ -30,9 +26,12 @@ const libraryStore = () => {
   return store;
 };
 
-const renderReset = async (store: ReturnType<typeof createStore>) => {
+const renderReset = async (
+  store: ReturnType<typeof createStore>,
+  defaultSortBy?: SortByOption,
+) => {
   const { result } = await renderHook(
-    () => useFilterReset("movies", sortOptionsFor("movies")),
+    () => useFilterReset("movies", sortOptionsFor("movies"), defaultSortBy),
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <JotaiProvider store={store}>{children}</JotaiProvider>
@@ -95,44 +94,61 @@ test("a reset clears the official ratings and forgets only this library's memory
   expect(result.current.hasActiveFilters).toBe(false);
 });
 
-test("a reset goes back to matching any genre or tag, in this library only", async () => {
-  const store = libraryStore();
-  store.set(genreFilterAtom, ["Drama", "Crime"]);
-  store.set(matchAllAtom, ["genres", "tags"]);
-  store.set(matchAllPreferenceAtom, {
-    movies: ["genres", "tags"],
-    shows: ["tags"],
+// A playlist opens on its own order, so that is the baseline for it: Name
+// would show a reset with nothing selected, and a reset that lands on Default
+// again would never clear it.
+describe("a playlist's baseline sort", () => {
+  const playlistStore = () => {
+    const store = createStore();
+    store.set(sortByAtom, [SortByOption.Default]);
+    return store;
+  };
+
+  test("shows no reset while the playlist sits on Default", async () => {
+    const result = await renderReset(playlistStore(), SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(false);
   });
-  const result = await renderReset(store);
 
-  await act(async () => result.current.resetAllFilters());
-
-  expect(store.get(matchAllAtom)).toEqual([]);
-  expect(store.get(matchAllPreferenceAtom)).toEqual({ shows: ["tags"] });
-});
-
-// A collection can be reset before any library page has read what is stored.
-test("a reset keeps the match modes other libraries have stored", async () => {
-  createStore().set(matchAllPreferenceAtom, {
-    movies: ["genres"],
-    shows: ["tags"],
+  test("a library baseline still counts Default as a changed sort", async () => {
+    const result = await renderReset(playlistStore());
+    expect(result.current.hasActiveFilters).toBe(true);
   });
-  const result = await renderReset(libraryStore());
 
-  await act(async () => result.current.resetAllFilters());
-
-  expect(JSON.parse(storage.getString("matchAllPreference") ?? "")).toEqual({
-    shows: ["tags"],
+  // Default sends no sort order, so a Descending saved earlier changes nothing
+  // there and must not light the reset up.
+  test("ignores a saved Descending while the playlist sits on Default", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(false);
   });
-});
 
-// Without picks it changes nothing on screen, so there is nothing to undo.
-test("offers no reset for a match mode without picks", async () => {
-  const store = libraryStore();
-  store.set(matchAllAtom, ["genres"]);
-  const result = await renderReset(store);
+  test("counts Descending again once the playlist is sorted by name", async () => {
+    const store = playlistStore();
+    store.set(sortOrderAtom, [SortOrderOption.Descending]);
+    const result = await renderReset(store, SortByOption.Default);
+    await act(async () => store.set(sortByAtom, [SortByOption.SortName]));
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
 
-  expect(result.current.hasActiveFilters).toBe(false);
+  test("shows the reset once the playlist is sorted by name", async () => {
+    const store = playlistStore();
+    const result = await renderReset(store, SortByOption.Default);
+    await act(async () => store.set(sortByAtom, [SortByOption.SortName]));
+    expect(result.current.hasActiveFilters).toBe(true);
+  });
+
+  test("a reset returns the playlist to Default and clears the button", async () => {
+    const store = playlistStore();
+    store.set(sortByAtom, [SortByOption.Runtime]);
+    const result = await renderReset(store, SortByOption.Default);
+    expect(result.current.hasActiveFilters).toBe(true);
+
+    await act(async () => result.current.resetAllFilters());
+
+    expect(store.get(sortByAtom)).toEqual([SortByOption.Default]);
+    expect(result.current.hasActiveFilters).toBe(false);
+  });
 });
 
 test.each([

@@ -254,7 +254,7 @@ const TVPosterCardContentComponent: React.FC<
     onBlurProp?.(item);
   }, [animateTo, onBlurProp, item]);
 
-  const shadowColor = glowColor === "white" ? "#ffffff" : "#a855f7";
+  const shadowColor = glowColor === "white" ? "#ffffff" : Colors.primary;
 
   // Text rendering helpers
   const renderSubtitle = () => {

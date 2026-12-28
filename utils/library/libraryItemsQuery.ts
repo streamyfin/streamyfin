@@ -13,48 +13,13 @@ import { sortsSeriesDatePlayedQuickly } from "@/utils/jellyfin/serverVersion";
 
 type CollectionType = BaseItemDto["CollectionType"];
 
-/** The lists of picks that can be asked to match all at once, in key order. */
-const MATCH_LISTS = ["genres", "tags"] as const;
-export type MatchList = (typeof MATCH_LISTS)[number];
-
-/**
- * An items request, and which of its lists must match with every pick. The
- * server reads each list as "any of these" and knows no other way, so this
- * part never reaches it: `fetchItemsPage` does the rest in the app, and every
- * request that can carry it goes through there.
- */
-export interface ItemsRequest extends LibraryApiGetItemsRequest {
-  matchAll?: MatchList[];
-}
-
-/**
- * The lists set to "match all" that have something to intersect. With fewer
- * than two picks both modes describe the same items, so they give the same
- * request and the same query key.
- */
-export const matchAllLists = (
-  matchAll: readonly MatchList[],
-  picks: Record<MatchList, string[]>,
-): MatchList[] =>
-  MATCH_LISTS.filter(
-    (list) => matchAll.includes(list) && picks[list].length > 1,
-  );
-
-/** The lists set to "match all", with one of them set or taken back. */
-export const withMatchAll = (
-  matchAll: readonly MatchList[],
-  list: MatchList,
-  all: boolean,
-): MatchList[] => {
-  const others = matchAll.filter((other) => other !== list);
-  return all ? [...others, list] : others;
-};
-
 /** What the filter bar of a library page currently selects. */
 export interface LibraryItemsFilter {
   userId?: string;
   libraryId: string;
   collectionType?: CollectionType;
+  /** The page lists the entries of one playlist, not a library. */
+  isPlaylist?: boolean;
   sortBy: ItemSortBy;
   sortOrder: SortOrder;
   filterBy: ItemFilter[];
@@ -62,8 +27,6 @@ export interface LibraryItemsFilter {
   officialRatings: string[];
   years: string[];
   tags: string[];
-  /** Which of genres and tags must all match, from `matchAllLists`. */
-  matchAll?: MatchList[];
   audioLanguages?: string[];
   subtitleLanguages?: string[];
   /** The Jellyfin server's version, for the keys only some versions handle well. */
@@ -117,6 +80,16 @@ export const serverSortBy = (
     : sortBy;
 
 /**
+ * Whether a request keeps the order the user arranged a playlist in. The
+ * Default sort of a playlist is that request: it carries no sort key and no
+ * sort order, so a page must not offer an order to choose there.
+ */
+export const keepsPlaylistOrder = (
+  isPlaylist: boolean | undefined,
+  sortBy: string | undefined,
+): boolean => !!isPlaylist && sortBy === "Default";
+
+/**
  * The part of the items request that decides which items a library page
  * lists and in what order. The grid and the play queue both start from it, so
  * Play All can never queue something the filters hide.
@@ -132,25 +105,35 @@ export const buildLibraryItemsQuery = ({
   officialRatings,
   years,
   tags,
-  matchAll,
   serverVersion,
-}: LibraryItemsFilter): ItemsRequest => {
+  isPlaylist,
+}: LibraryItemsFilter): LibraryApiGetItemsRequest => {
+  // The server answers in the order the user arranged a playlist only to a
+  // request that is not recursive and names no sort key: any key, a name
+  // tie-breaker included, or recursion gives name order. The Default sort of a
+  // playlist is that request, and Play All and Shuffle inherit it from here.
+  const keepsOrder = keepsPlaylistOrder(isPlaylist, sortBy);
+
   return {
     userId,
     parentId: libraryId,
-    sortBy: [
-      serverSortBy(sortBy, collectionType, serverVersion),
-      "SortName",
-      "ProductionYear",
-    ],
-    sortOrder: [sortOrder],
+    sortBy: keepsOrder
+      ? undefined
+      : [
+          serverSortBy(sortBy, collectionType, serverVersion),
+          "SortName",
+          "ProductionYear",
+        ],
+    sortOrder: keepsOrder ? undefined : [sortOrder],
     filters: filterBy,
     // true is needed for merged versions
-    recursive: true,
+    recursive: !keepsOrder,
+    // A server that groups movies into collections would list the collection in
+    // place of the movies the user put in the playlist.
+    collapseBoxSetItems: isPlaylist ? false : undefined,
     genres,
     officialRatings,
     tags,
-    matchAll,
     years: years.map((year) => Number.parseInt(year, 10)),
     includeItemTypes: getLibraryItemTypes(collectionType),
   };
@@ -189,7 +172,7 @@ export const isQueueableLibrary = (collectionType: CollectionType): boolean =>
 export const buildLibraryQueueQuery = (
   filter: LibraryItemsFilter,
   { shuffle }: { shuffle: boolean },
-): ItemsRequest => {
+): LibraryApiGetItemsRequest => {
   const query = buildLibraryItemsQuery(filter);
 
   return {

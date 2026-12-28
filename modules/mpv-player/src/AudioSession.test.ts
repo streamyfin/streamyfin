@@ -27,7 +27,9 @@ const withoutComments = (source: string) =>
 const rendererSource = withoutComments(sourceOf("MPVLayerRenderer.swift"));
 const engineSource = withoutComments(sourceOf("PlayerEngine.swift"));
 const sessionSource = withoutComments(sourceOf("PlayerAudioSession.swift"));
-const audioEngineSource = withoutComments(sourceOf("Audio/AudioEngine.swift"));
+const audioEngineSource = withoutComments(
+  sourceOf(join("Audio", "AudioEngine.swift")),
+);
 
 describe("withoutComments", () => {
   test.each([
@@ -114,10 +116,16 @@ describe("iOS audio session", () => {
   });
 
   test("PlayerAudioSession applies every request it is given", () => {
-    // Nothing to remember an earlier activation with.
-    expect(sessionSource).not.toMatch(/\bvar\b/);
-
     const activate = section(sessionSource, "\tfunc activate(", "\n\t}\n");
+
+    // What it remembers says who may tear down. An activation only writes it.
+    const wrapper = section(
+      sessionSource,
+      "final class PlayerAudioSession {",
+      "\n}\n",
+    );
+    expect(wrapper.match(/\bvar \w+/g)).toEqual(["var holder"]);
+    expect(activate.match(/holder\S*/g)).toEqual(["holder.take(for:"]);
 
     // Straight onto the queue, with no way out before the session calls.
     expect(activate).toMatch(/^[^\n]*\{\s*queue\.async \{/);
@@ -240,6 +248,76 @@ describe("iOS audio session", () => {
     expect(reconfig).toMatch(/guard core\.playWhenReady else \{ return \}/);
     expect(reconfig).toMatch(/PlayerAudioSession\.shared\.activate\(for: /);
     expect(reconfig).not.toMatch(/waitForPendingChanges/);
+  });
+
+  // The engine's queue can wait on a TLS handshake while a video starts. The
+  // stop behind it then cut the video's sound and cleared its lock screen.
+  // tests/native/PlayerAudioSessionTests.swift runs the rule; this pins that
+  // the engine says who is stopping.
+  test("the audio engine's stop names itself, so that a video keeps what it took", () => {
+    const stop = section(audioEngineSource, "\tfunc stop() {", "\n\t}\n");
+
+    expect(stop).toMatch(/cleanupRemoteCommands\(for: purpose\)/);
+    expect(stop).toMatch(/\.clear\(for: purpose\)/);
+    expect(stop).toMatch(/\.tearDown\(for: purpose\)/);
+  });
+
+  // Taken after the handshake, the lock screen was the video's by then: the
+  // stop behind it cleared the film's title and buttons as its own.
+  test("the audio engine takes the lock screen before it waits for the server", () => {
+    const load = section(audioEngineSource, "\tfunc load(", "\n\t}\n");
+    const setUp = load.indexOf("setUpRemoteCommands()");
+
+    expect(setUp).toBeGreaterThan(-1);
+    expect(setUp).toBeLessThan(load.indexOf("open(handle"));
+  });
+
+  // Active, the session stops the other apps' sound: a queue moved while
+  // paused did so without playing anything. play() asks for it by itself.
+  test("a load that stays paused leaves the other apps' sound alone", () => {
+    const load = section(audioEngineSource, "\tfunc load(", "\n\t}\n");
+    const setPaused = section(
+      audioEngineSource,
+      "\tfunc setPaused(",
+      "\n\t}\n",
+    );
+
+    expect(load.match(/activateSession\(\)/g)).toHaveLength(1);
+    expect(load).toMatch(/if !paused \{ activateSession\(\) \}/);
+    expect(setPaused).toMatch(/if !paused \{ activateSession\(\) \}/);
+  });
+
+  // A video that takes over from music kept the album's cover when it had no
+  // poster, or one that failed to load.
+  test("the lock screen drops a cover whose address is no longer the one shown", () => {
+    const setMetadata = section(
+      withoutComments(sourceOf("MPVNowPlayingManager.swift")),
+      "    func setMetadata(",
+      "\n    }\n",
+    );
+
+    expect(setMetadata).toMatch(
+      /if artworkUrl != self\.artworkUrl \{ cachedArtwork = nil \}/,
+    );
+    expect(setMetadata).toMatch(/self\.artworkUrl == urlString/);
+  });
+
+  test("new remote controls never take the lock screen from a video", () => {
+    const refresh = section(
+      audioEngineSource,
+      "\tfunc setRemoteControls(",
+      "\n\t}\n",
+    );
+    const setUp = section(
+      audioEngineSource,
+      "\tprivate func setUpRemoteCommands(",
+      "\n\t}\n",
+    );
+
+    expect(refresh).toMatch(/setUpRemoteCommands\(takingOver: false\)/);
+    expect(setUp).toMatch(
+      /guard takingOver \|\| manager\.belongs\(to: purpose\) else \{ return \}\s*manager\.cleanup/,
+    );
   });
 
   test("the route log reads the session off the main thread", () => {

@@ -9,7 +9,7 @@ import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // Baseline for the TV library grid (.scratchpad tv-performance ticket 01), on
-// app/(auth)/(tabs)/(libraries)/[libraryId].tsx: a spec under app/ would
+// app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx: a spec under app/ would
 // become a route. The screen, its queries and the poster cards are real.
 
 jest.mock("@/utils/atoms/settings", () => ({
@@ -74,13 +74,13 @@ let api: ReturnType<typeof makeApi>;
 beforeAll(() => {
   stubReactNative({ isTV: true });
   // Required after the stub: the screen reads Platform as it loads.
-  Page = require("@/app/(auth)/(tabs)/(libraries)/[libraryId]").default;
+  Page = require("@/app/(auth)/(tabs)/(libraries,pinned)/[libraryId]").default;
   api = getDefaultStore().get(
     require("@/providers/JellyfinProvider").apiAtom,
   ) as ReturnType<typeof makeApi>;
 });
 
-const stubServer = (pageSize: number) => {
+const stubServer = () => {
   api.mock.reset();
   api.mock.onGet().reply((config) => {
     const url = new URL(config.url!);
@@ -96,9 +96,7 @@ const stubServer = (pageSize: number) => {
       query.get("parentId") === mockLibraryId
     ) {
       const start = Number(query.get("startIndex") ?? 0);
-      // Tab counts ask for one item, and those of the grid for none.
-      const asked = Number(query.get("limit"));
-      const limit = asked <= 1 ? asked : pageSize;
+      const limit = Number(query.get("limit"));
       const end = Math.min(start + limit, TOTAL);
       return [
         200,
@@ -196,7 +194,7 @@ const requestedGridStarts = () =>
 
 describe("TV library grid", () => {
   test("loads ten pages with one jump to the end of each page", async () => {
-    stubServer(PAGE_SIZE);
+    stubServer();
     const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<Page />, {
@@ -219,8 +217,8 @@ describe("TV library grid", () => {
     });
   }, 120_000);
 
-  test("mounts and scrolls through 360 posters from one response", async () => {
-    stubServer(TOTAL);
+  test("mounts and scrolls through 360 posters, two rows at a time", async () => {
+    stubServer();
     const { Wrapper } = createPerfWrapper();
     let peak = 0;
     await measureRenders(<Page />, {
@@ -233,7 +231,7 @@ describe("TV library grid", () => {
         for (let offset = 0; offset < end; offset += step) {
           await driver.scrollTo(Math.min(offset + step, end));
         }
-        expect(requestedGridStarts()).toEqual([0]);
+        expect(requestedGridStarts()).toHaveLength(PAGES);
         expect(screen.getByText(`Movie ${TOTAL - 1}`)).toBeTruthy();
         peak = Math.max(peak, driver.peakPosters);
       },

@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useMemo } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { Card } from "./Card";
 import { CARD_LAYOUTS, type CardData, type CardKind } from "./CardData";
@@ -16,6 +17,8 @@ type Options = {
   /** Replaces the long-press action sheet. */
   onLongPressItem?: (item: BaseItemDto) => void;
   enableActionSheet?: boolean;
+  /** Adds "Remove from playlist" to the action sheet. */
+  onRemoveFromPlaylist?: (item: BaseItemDto) => void;
 };
 
 /**
@@ -33,8 +36,9 @@ export function useCardGrid({
   onPressItem,
   onLongPressItem,
   enableActionSheet,
+  onRemoveFromPlaylist,
 }: Options) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const insets = useSafeAreaInsets();
 
   const layout = CARD_LAYOUTS[kind];
@@ -58,6 +62,7 @@ export function useCardGrid({
       onPressItem,
       onLongPressItem,
       enableActionSheet,
+      onRemoveFromPlaylist,
     });
 
   // A library can mix poster art with square album art, and a grid row is as
@@ -65,15 +70,15 @@ export function useCardGrid({
   // leave ragged gaps. Reserve the tallest card's height for every cell and
   // let the shorter ones sit at the top of it. A grid of one shape (the usual
   // case) reserves exactly that shape and wastes nothing.
-  const cellHeight = useMemo(() => {
-    if (cards.length === 0) return cardWidth / layout.aspectRatio;
+  const tallestRatio = useMemo(() => {
+    if (cards.length === 0) return layout.aspectRatio;
     // A smaller ratio is a taller card.
-    const tallest = cards.reduce(
+    return cards.reduce(
       (min, card) => Math.min(min, card.aspectRatio ?? layout.aspectRatio),
       Number.POSITIVE_INFINITY,
     );
-    return cardWidth / tallest;
-  }, [cards, cardWidth, layout.aspectRatio]);
+  }, [cards, layout.aspectRatio]);
+  const cellHeight = cardWidth / tallestRatio;
 
   // A column is wider than the card it holds, so each card is nudged within
   // its column to land on the row inset and keep even gutters. Doing it here
@@ -142,8 +147,9 @@ export function useCardGrid({
     /** The place of a card that is not there yet, see `usePlacedCards`. */
     renderEmpty,
     keyExtractor,
-    /** Changes with the window, its insets and the columns, and the rows with it. */
+    /** What the height of every row comes from. */
     cardWidth,
+    tallestRatio,
     /** Vertical gap between rows. */
     rowGap: layout.spacing,
     /** Mount alongside the list; renders nothing until a long press. */

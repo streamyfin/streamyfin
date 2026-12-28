@@ -42,7 +42,7 @@ export const storeLogEntry = (
   level: LogLevel,
   message: string,
   data?: unknown,
-): void => {
+): LogEntry => {
   const newEntry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: level,
@@ -71,6 +71,8 @@ export const storeLogEntry = (
   } catch {
     // Drop the write rather than throw.
   }
+
+  return newEntry;
 };
 
 export const readFromLog = (): LogEntry[] => {

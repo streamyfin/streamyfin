@@ -1,82 +1,143 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { PropsWithChildren } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import { makeItemsServer } from "@/test-utils/itemsServer";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { beforeLetterParams } from "@/utils/jellyfin/alphabetJump";
-import {
-  buildLibraryItemsQuery,
-  type MatchList,
-  matchAllLists,
-} from "@/utils/library/libraryItemsQuery";
-import { isCountable, useItemsGrid } from "./useItemsGrid";
+import { type GridJump, useItemsGrid } from "./useItemsGrid";
 
 jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
 
-/** Movies for each letter; every other one is a crime film as well. */
-const makeMovies = (each: number): BaseItemDto[] =>
+const LIMIT = 36;
+
+const movie = (Name: string, ...Genres: string[]): BaseItemDto => ({
+  Id: Name,
+  Name,
+  Genres,
+});
+/** Twenty movies for each letter, A00 to Z19. Every other one is a crime film. */
+const makeMovies = () =>
   [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].flatMap((letter) =>
-    Array.from({ length: each }, (_, index) => {
-      const name = `${letter}${String(index).padStart(2, "0")}`;
-      const Genres = index % 2 === 0 ? ["Drama", "Crime"] : ["Drama"];
-      return { Id: name, Name: name, Genres };
-    }),
+    Array.from({ length: 20 }, (_, index) =>
+      movie(
+        `${letter}${String(index).padStart(2, "0")}`,
+        ...(index % 2 === 0 ? ["Crime"] : []),
+      ),
+    ),
   );
-const crimesOf = (library: BaseItemDto[]) =>
-  library.filter(({ Genres }) => Genres?.includes("Crime")).map(({ Id }) => Id);
-const movies = makeMovies(20);
-const all = movies.map(({ Id }) => Id);
-const crimes = crimesOf(movies);
+const idsOf = (items: (BaseItemDto | undefined)[]) =>
+  items.map((item) => item?.Id ?? null);
+const all = idsOf(makeMovies());
+
+/**
+ * A server that lists `library`, which a test can change. It counts the
+ * `unreadable` ones and leaves them out of what it answers, as Jellyfin does.
+ */
+const listServer = (library: BaseItemDto[], unreadable: string[] = []) => {
+  const api = makeApi();
+  const asked: URLSearchParams[] = [];
+  let gate: Promise<void> | undefined;
+  let isFailing = (_params: URLSearchParams) => false;
+  api.mock.onGet(/\/Items\?/).reply(async ({ url }) => {
+    const params = new URL(url!).searchParams;
+    asked.push(params);
+    const fails = isFailing(params);
+    await gate;
+    if (fails) return [503, {}];
+    const genres = params.getAll("genres");
+    const below = params.get("nameLessThan");
+    const found = library.filter(
+      ({ Name, Genres }) =>
+        (!below || Name! < below) &&
+        (genres.length === 0 || genres.some((name) => Genres?.includes(name))),
+    );
+    const start = Number(params.get("startIndex"));
+    return [
+      200,
+      {
+        Items: found
+          .slice(start, start + Number(params.get("limit")))
+          .filter(({ Id }) => !unreadable.includes(Id!)),
+        TotalRecordCount: found.length,
+      },
+    ];
+  });
+  const isPage = (params: URLSearchParams) =>
+    params.get("limit") === String(LIMIT);
+  return {
+    api,
+    /** The pages asked for, by their number. */
+    pages: () =>
+      asked
+        .filter(isPage)
+        .map((params) => Number(params.get("startIndex")) / LIMIT),
+    counts: () => asked.filter((params) => !isPage(params)).length,
+    forget: () => {
+      asked.length = 0;
+    },
+    /** Answers wait until the function it returns is called. */
+    hold: () => {
+      let release = () => {};
+      gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => act(async () => release());
+    },
+    /** Answers these pages, or the counts, with an error until recovered. */
+    fail: (part: number | "count") => {
+      isFailing = (params) =>
+        part === "count"
+          ? !isPage(params)
+          : isPage(params) && Number(params.get("startIndex")) === part * LIMIT;
+      return () => {
+        isFailing = () => false;
+      };
+    },
+  };
+};
 
 interface Selection {
   genres?: string[];
-  mode?: MatchList[];
   jump?: { letter: string; serial: number };
+  /** Whether the page knows what to ask for. */
+  isReady?: boolean;
 }
 
-const usePage = ({ genres = [], mode = [], jump }: Selection) => {
-  const matchAll = matchAllLists(mode, { genres, tags: [] });
-  return useItemsGrid({
-    queryKey: ["library-items", "library-1", genres, matchAll],
-    listKey: [...genres, ...matchAll].join(),
-    request: {
-      ...buildLibraryItemsQuery({
-        userId: "user-1",
-        libraryId: "library-1",
-        collectionType: "movies",
-        sortBy: "SortName",
-        sortOrder: "Ascending",
-        filterBy: [],
-        genres,
-        officialRatings: [],
-        years: [],
-        tags: [],
-        matchAll,
-      }),
-      limit: 36,
-    },
+const usePage = ({ genres = [], jump, isReady = true }: Selection) =>
+  useItemsGrid({
+    queryKey: ["library-items", "library-1", genres],
+    request: isReady ? { parentId: "library-1", genres, limit: LIMIT } : null,
     jump: jump
-      ? { before: beforeLetterParams(jump.letter, false), serial: jump.serial }
+      ? ({
+          before: beforeLetterParams(jump.letter, false),
+          serial: jump.serial,
+        } satisfies GridJump)
       : null,
   });
-};
 
-const renderGrid = async (
-  server: ReturnType<typeof makeItemsServer>,
-  selection: Selection = {},
-) => {
-  const store = createStore();
-  store.set(apiAtom, server.api);
+const makeClient = () =>
   // No garbage collection timer nor retry: either keeps Jest from exiting.
-  const client = new QueryClient({
+  new QueryClient({
     defaultOptions: {
       queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
     },
   });
+
+const renderGrid = async (
+  server: ReturnType<typeof listServer>,
+  selection: Selection = {},
+  client = makeClient(),
+) => {
+  const store = createStore();
+  store.set(apiAtom, server.api);
   const grid = await renderHook(usePage, {
     initialProps: selection,
     wrapper: ({ children }: PropsWithChildren) => (
@@ -85,34 +146,43 @@ const renderGrid = async (
       </QueryClientProvider>
     ),
   });
+  const settled = async () => {
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    // What has come is shown a turn later.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  };
   return {
     ...grid,
     client,
+    settled,
     /** What every place shows, null when it is empty. */
-    places: () => {
-      const {
-        items = [],
-        first = 0,
-        length = 0,
-      } = grid.result.current.shown ?? {};
-      return Array.from(
-        { length },
-        (_, index) => items[index - first]?.Id ?? null,
-      );
-    },
-    /** What the list reports once these places are on the screen. */
-    scrollTo: (from: number, to: number) =>
-      act(async () =>
+    places: () => idsOf(grid.result.current.shown?.places ?? []),
+    openAt: () => grid.result.current.shown?.openAt,
+    /** What the list reports once twelve places from this one are on screen. */
+    scrollTo: async (from: number) => {
+      await act(async () =>
         grid.result.current.onViewableItemsChanged({
-          viewableItems: Array.from({ length: to - from + 1 }, (_, index) => ({
+          viewableItems: Array.from({ length: 12 }, (_, index) => ({
             index: from + index,
           })),
         }),
-      ),
+      );
+      await settled();
+    },
+    refresh: async () => {
+      await act(async () => {
+        void client.invalidateQueries({ queryKey: ["library-items"] });
+      });
+      await settled();
+    },
   };
 };
 
 type Grid = Awaited<ReturnType<typeof renderGrid>>;
+
+/** What the screen shows from this place on. */
+const screenAt = (grid: Grid, from: number) =>
+  grid.places().slice(from, from + 12);
 
 /** Every place that shows something shows what the list has there. */
 const expectInPlace = ({ places }: Grid, list: unknown[]) =>
@@ -120,73 +190,94 @@ const expectInPlace = ({ places }: Grid, list: unknown[]) =>
     if (id !== null) expect(id).toBe(list[index]);
   });
 
-const both: Selection = { genres: ["Drama", "Crime"], mode: ["genres"] };
+const openMovies = async (server = listServer(makeMovies())) => {
+  const grid = await renderGrid(server);
+  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  return { server, grid };
+};
 
 test("is as long as the list before the rest of it is read", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server);
-
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  const { server, grid } = await openMovies();
 
   expect(grid.places().slice(0, 36)).toEqual(all.slice(0, 36));
   expect(grid.places().slice(36)).toEqual(Array(484).fill(null));
   // One request: the first page tells how long the list is.
-  expect(server.seen).toHaveLength(1);
+  expect(server.pages()).toEqual([0]);
+  expect(server.counts()).toBe(0);
 });
 
 test("reads on as the screen comes near what is empty", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server);
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  const { server, grid } = await openMovies();
 
-  await grid.scrollTo(0, 11);
-  expect(server.lists()).toHaveLength(1);
+  await grid.scrollTo(0);
+  expect(server.pages()).toEqual([0]);
 
-  await grid.scrollTo(15, 26);
-  await waitFor(() => expect(grid.places()[71]).toBe(all[71]));
+  await grid.scrollTo(15);
+  expect(server.pages()).toEqual([0, 1]);
+  expect(grid.places()[71]).toBe(all[71]);
   expectInPlace(grid, all);
 });
 
-test.each<[string, Selection, unknown[], number]>([
-  ["any list", {}, all, 260],
-  ["a list whose picks must all match", both, crimes, 130],
-])("opens %s at the place of a letter", async (_name, selection, list, at) => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server, selection);
-  await waitFor(() => expect(grid.places()).toHaveLength(list.length));
+test("reads where the screen was scrolled to, and nothing in between", async () => {
+  const { server, grid } = await openMovies();
 
-  await grid.rerender({ ...selection, jump: { letter: "N", serial: 1 } });
-  await waitFor(() => expect(grid.places()[at - 1]).toBe(list[at - 1]));
+  await grid.scrollTo(400);
+  expect(screenAt(grid, 400)).toEqual(all.slice(400, 412));
+  expect(server.pages()).toEqual([0, 10, 11]);
 
-  expect(grid.result.current.shown?.openAt).toBe(at);
-  expect(grid.places()[at]).toBe("N00");
-  expect(grid.places()).toHaveLength(list.length);
-  expectInPlace(grid, list);
+  // Back at the top, what was read is still there.
+  await grid.scrollTo(0);
+  expect(screenAt(grid, 0)).toEqual(all.slice(0, 12));
+  expect(server.pages()).toEqual([0, 10, 11]);
+  expectInPlace(grid, all);
+});
+
+test("opens at the place of a letter, with what is around it", async () => {
+  const { server, grid } = await openMovies();
+  await grid.scrollTo(0);
+
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+  await grid.settled();
+
+  // The titles before the letter as well: they share its row.
+  expect(grid.places().slice(252, 272)).toEqual(all.slice(252, 272));
+  expect(grid.places()).toHaveLength(520);
+  expect(server.pages()).toEqual([0, 6, 7]);
+  expect(server.counts()).toBe(1);
 
   // Up to the top, a screen at a time, nothing is missing or moves.
-  for (let from = at - 12; from >= 0; from -= 10) {
-    await grid.scrollTo(from, from + 11);
-    await waitFor(() => expect(grid.places()[from]).toBe(list[from]));
-    expectInPlace(grid, list);
+  for (let from = 248; from >= 0; from -= 10) {
+    await grid.scrollTo(from);
+    expect(screenAt(grid, from)).toEqual(all.slice(from, from + 12));
+    expectInPlace(grid, all);
   }
 });
 
 test("opens at the last item for a letter behind it", async () => {
-  const server = makeItemsServer(movies.slice(0, 300));
-  const grid = await renderGrid(server);
+  const grid = await renderGrid(listServer(makeMovies().slice(0, 300)));
   await waitFor(() => expect(grid.places()).toHaveLength(300));
 
   await grid.rerender({ jump: { letter: "Z", serial: 1 } });
-  await waitFor(() => expect(grid.places()[299]).toBe(all[299]));
+  await waitFor(() => expect(grid.openAt()).toBe(299));
 
-  expect(grid.result.current.shown?.openAt).toBe(299);
   expect(grid.places()).toHaveLength(300);
+  expect(grid.places()[299]).toBe(all[299]);
+});
+
+test("opens at the top for a letter that nothing comes before", async () => {
+  const { server, grid } = await openMovies();
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+  const counts = server.counts();
+
+  await grid.rerender({ jump: { letter: "#", serial: 2 } });
+  expect(grid.result.current.shown).toMatchObject({ openAt: 0, serial: 2 });
+  expect(server.counts()).toBe(counts);
 });
 
 test("keeps what a jump leaves until the letter is there", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server);
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  const { server, grid } = await openMovies();
   const release = server.hold();
 
   await grid.rerender({ jump: { letter: "N", serial: 1 } });
@@ -194,192 +285,278 @@ test("keeps what a jump leaves until the letter is there", async () => {
   expect(grid.result.current.isJumping).toBe(true);
   expect(grid.result.current.shown?.serial).toBe(0);
 
-  await act(async () => release());
+  await release();
   await waitFor(() => expect(grid.result.current.isJumping).toBe(false));
   expect(grid.places()[260]).toBe("N00");
 });
 
-test("stays as it is when the place of a letter cannot be told", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server, both);
-  await waitFor(() => expect(grid.places()).toHaveLength(260));
-  // The list itself arrives. Only the films of either genre are not counted.
-  const recover = server.fail(
-    (params) =>
-      params.has("nameLessThan") && params.getAll("genres").length > 1,
-  );
-
-  await grid.rerender({ ...both, jump: { letter: "N", serial: 1 } });
-  await waitFor(() => expect(grid.result.current.failedAt).toBeGreaterThan(0));
-  expect(grid.result.current.shown?.serial).toBe(0);
-  expect(grid.result.current.isJumping).toBe(false);
-  expectInPlace(grid, crimes);
-
-  recover();
-  await act(async () => grid.result.current.retry());
-  await waitFor(() => expect(grid.places()[130]).toBe("N00"));
-  expect(grid.result.current.failedAt).toBe(0);
-  expectInPlace(grid, crimes);
-});
-
-test("misses nothing when only a refresh of the counts failed", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server, { jump: { letter: "N", serial: 1 } });
-  await waitFor(() => expect(grid.places()[259]).toBe(all[259]));
-  server.fail((params) => params.get("limit") === "0");
-
-  await act(() =>
-    grid.client.invalidateQueries({ queryKey: ["library-items"] }),
-  );
-  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
-  const counted = server.counts().length;
-  expect(counted).toBeGreaterThan(1);
-
-  expect(grid.result.current.failedAt).toBe(0);
-  await grid.scrollTo(260, 271);
-  expect(server.counts()).toHaveLength(counted);
-});
-
-test("stays in its place while the counts are refreshed one by one", async () => {
-  // Too many to be read up to an end, which would tell their places anyway.
-  const library = makeMovies(60);
-  const server = makeItemsServer(library);
-  const grid = await renderGrid(server, {
-    ...both,
-    jump: { letter: "N", serial: 1 },
-  });
-  await waitFor(() => expect(grid.places()[390]).toBe("N00"));
-  await waitFor(() => expect(grid.places()).toHaveLength(780));
-  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
-
-  // Not in the list, but in the counts of Drama and of either genre.
-  library.unshift({ Id: "A", Name: "A", Genres: ["Drama"] });
-  const release = server.hold(
-    (params) =>
-      params.get("limit") === "0" && params.getAll("genres").length > 1,
-  );
-  await act(async () => {
-    void grid.client.invalidateQueries({ queryKey: ["library-items"] });
-  });
-  // Only those of either genre are left, in the list and before the letter.
-  await waitFor(() => expect(grid.client.isFetching()).toBe(2));
-  expect(grid.places()).toHaveLength(780);
-  expectInPlace(grid, crimesOf(library));
-
-  await act(async () => release());
-  await waitFor(() => expect(grid.client.isFetching()).toBe(0));
-  expect(grid.places()).toHaveLength(780);
-  expectInPlace(grid, crimesOf(library));
-});
-
-test("asks again when a letter that failed is tapped again", async () => {
-  const server = makeItemsServer(movies);
+test("opens at a letter tapped before anything was there", async () => {
+  const server = listServer(makeMovies());
+  const release = server.hold();
   const grid = await renderGrid(server);
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
-  const recover = server.fail((params) => params.get("startIndex") === "260");
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  expect(grid.result.current.shown).toBeNull();
+  expect(grid.result.current.isLoading).toBe(true);
+
+  await release();
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+  expect(grid.places()[260]).toBe("N00");
+  expect(grid.places()).toHaveLength(520);
+});
+
+test("goes back to the same letter without asking anything", async () => {
+  const { server, grid } = await openMovies();
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+  await grid.scrollTo(100);
+  server.forget();
+
+  await grid.rerender({ jump: { letter: "N", serial: 2 } });
+  expect(grid.result.current.shown).toMatchObject({ openAt: 260, serial: 2 });
+  expect(server.pages()).toEqual([]);
+  expect(server.counts()).toBe(0);
+});
+
+test("counts to a letter again when the list has changed", async () => {
+  const library = makeMovies();
+  const { grid } = await openMovies(listServer(library));
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+
+  library.unshift(movie("A"));
+  await grid.refresh();
+  // The letter was gone to already: the grid does not follow it.
+  expect(grid.openAt()).toBe(260);
+
+  await grid.rerender({ jump: { letter: "N", serial: 2 } });
+  await waitFor(() => expect(grid.openAt()).toBe(261));
+  await grid.settled();
+  expect(grid.places()[261]).toBe("N00");
+});
+
+test("stays as it is when the place of a letter cannot be told", async () => {
+  const { server, grid } = await openMovies();
+  const recover = server.fail("count");
 
   await grid.rerender({ jump: { letter: "N", serial: 1 } });
   await waitFor(() => expect(grid.result.current.failedAt).toBeGreaterThan(0));
+  expect(grid.result.current.shown?.serial).toBe(0);
+  expect(grid.result.current.isJumping).toBe(false);
   expect(grid.places()[0]).toBe("A00");
 
   recover();
-  await grid.rerender({ jump: { letter: "N", serial: 2 } });
+  await act(async () => grid.result.current.retry());
   await waitFor(() => expect(grid.places()[260]).toBe("N00"));
+  expect(grid.openAt()).toBe(260);
   expect(grid.result.current.failedAt).toBe(0);
 });
 
-test("starts over from a screen that is far from what was read", async () => {
-  const server = makeItemsServer(movies);
-  const grid = await renderGrid(server);
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
+test("asks again when a letter that failed is tapped again", async () => {
+  const { server, grid } = await openMovies();
+  const recover = server.fail(7);
 
-  await grid.scrollTo(400, 411);
-  await waitFor(() => expect(grid.places()[411]).toBe(all[411]));
-  await waitFor(() => expect(grid.places()[399]).toBe(all[399]));
+  await grid.rerender({ jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.result.current.failedAt).toBeGreaterThan(0));
+  expect(grid.result.current.shown?.serial).toBe(0);
 
-  expectInPlace(grid, all);
-  // One request each way, and none for the places in between.
-  expect(server.lists().map(({ params }) => params.get("startIndex"))).toEqual([
-    "0",
-    "400",
-    "364",
+  recover();
+  await grid.rerender({ jump: { letter: "N", serial: 2 } });
+  await waitFor(() => expect(grid.openAt()).toBe(260));
+  expect(grid.places()[260]).toBe("N00");
+  expect(grid.result.current.failedAt).toBe(0);
+});
+
+test("misses a page in the middle only while it is on the screen", async () => {
+  const { server, grid } = await openMovies();
+  const recover = server.fail(3);
+
+  // A screenful away: nothing is missing yet, but it is asked for.
+  await grid.scrollTo(85);
+  expect(server.pages()).toContain(3);
+  expect(grid.result.current.failedAt).toBe(0);
+
+  await grid.scrollTo(100);
+  expect(grid.result.current.failedAt).toBeGreaterThan(0);
+  expect(screenAt(grid, 100)).toEqual([
+    ...all.slice(100, 108),
+    ...Array(4).fill(null),
   ]);
+  // What is below was read all the same.
+  await grid.scrollTo(144);
+  expect(screenAt(grid, 144)).toEqual(all.slice(144, 156));
+  expect(grid.result.current.failedAt).toBe(0);
 
-  await grid.scrollTo(0, 11);
-  await waitFor(() => expect(grid.places()[11]).toBe(all[11]));
-  expectInPlace(grid, all);
+  await grid.scrollTo(110);
+  expect(grid.result.current.failedAt).toBeGreaterThan(0);
+  recover();
+  await act(async () => grid.result.current.retry());
+  await grid.settled();
+  expect(screenAt(grid, 110)).toEqual(all.slice(110, 122));
+  expect(grid.result.current.failedAt).toBe(0);
 });
 
-test("goes back to the top of a list whose picks must all match", async () => {
-  const server = makeItemsServer(
-    movies.concat(
-      Array.from({ length: 900 }, (_, index) => ({
-        Id: `Z${index + 100}`,
-        Name: `Z${index + 100}`,
-        Genres: ["Drama", "Crime"],
-      })),
-    ),
-  );
-  const grid = await renderGrid(server, {
-    ...both,
-    jump: { letter: "Z", serial: 1 },
-  });
-  await waitFor(() => expect(grid.places()[250]).toBe("Z00"));
+test("refreshes only what is near the screen, and the rest once it is", async () => {
+  const library = makeMovies();
+  const { server, grid } = await openMovies(listServer(library));
+  for (const from of [40, 80, 120, 400]) await grid.scrollTo(from);
+  server.forget();
 
-  await grid.scrollTo(0, 11);
-  await waitFor(() => expect(grid.places()[11]).toBe(crimes[11]));
-  expect(grid.places()).toHaveLength(1160);
+  library.unshift(movie("A"));
+  const now = idsOf(library);
+  await grid.refresh();
+  expect(server.pages()).toEqual([10, 11]);
+  expect(grid.places()).toHaveLength(521);
+  expect(screenAt(grid, 400)).toEqual(now.slice(400, 412));
+
+  await grid.scrollTo(0);
+  expect(server.pages()).toEqual([10, 11, 0]);
+  expect(screenAt(grid, 0)).toEqual(now.slice(0, 12));
 });
 
-test("leaves no empty place when there are fewer items than counted", async () => {
-  // Counted by the server, and dropped from its pages.
-  const unreadable = ["A03", "Z19"];
-  const server = makeItemsServer(movies, { unreadable });
-  const grid = await renderGrid(server, { jump: { letter: "N", serial: 1 } });
-  await waitFor(() => expect(grid.places()).toHaveLength(520));
+test.each<[string, (library: BaseItemDto[]) => void]>([
+  ["added", (library) => library.splice(30, 0, movie("B09a"))],
+  ["removed", (library) => library.splice(30, 1)],
+  ["added at the end", (library) => library.push(movie("Z99"))],
+])("leaves no gap for a title %s meanwhile", async (_, change) => {
+  const library = makeMovies();
+  const { grid } = await openMovies(listServer(library));
+  // Both ends are read, and the list changes without a word.
+  await grid.scrollTo(508);
+  await grid.scrollTo(0);
+  change(library);
 
-  // Up to the top, then down to the end, never faster than it is read.
-  const up = Array.from({ length: 27 }, (_, index) => 260 - index * 10);
-  const down = Array.from({ length: 51 }, (_, index) => index * 10);
-  for (const from of [...up, ...down]) {
-    await grid.scrollTo(from, from + 11);
-    await waitFor(() =>
-      expect(grid.places().slice(from, from + 12)).not.toContain(null),
-    );
+  const down = Array.from({ length: 52 }, (_, index) => index * 10);
+  for (const from of down) {
+    await grid.scrollTo(from);
+    expect(screenAt(grid, from)).not.toContain(null);
   }
 
-  await waitFor(() =>
-    expect(grid.places()).toEqual(
-      all.filter((id) => !unreadable.includes(id!)),
-    ),
-  );
+  await grid.refresh();
+  for (const from of down) await grid.scrollTo(from);
+  expect(grid.places()).toEqual(idsOf(library));
 });
 
-test("grows with what is read when the list takes too many counts", async () => {
-  const genres = ["Drama", "Crime", "1", "2", "3", "4"];
-  const request = { genres, matchAll: ["genres" as const] };
-  expect(isCountable({ ...request, genres: genres.slice(0, 5) })).toBe(true);
-  expect(isCountable(request)).toBe(false);
+test("gets shorter with its list", async () => {
+  const library = makeMovies();
+  const { grid } = await openMovies(listServer(library));
+  await grid.scrollTo(400);
 
-  const server = makeItemsServer(
-    movies.map((movie) => ({ ...movie, Genres: genres })),
-  );
-  const grid = await renderGrid(server, { genres, mode: ["genres"] });
-  await waitFor(() => expect(grid.places()).toEqual(all.slice(0, 200)));
+  library.length = 50;
+  await grid.refresh();
+  expect(grid.places()).toHaveLength(50);
 
-  await grid.scrollTo(180, 191);
-  await waitFor(() => expect(grid.places()).toEqual(all.slice(0, 400)));
-  // One count for each genre, to find the smallest.
-  expect(server.counts()).toHaveLength(6);
+  // The list on the screen ends there now, and reports it.
+  await grid.scrollTo(38);
+  await grid.scrollTo(0);
+  expect(grid.places()).toEqual(idsOf(library));
+
+  library.length = 0;
+  await grid.refresh();
+  expect(grid.places()).toEqual([]);
+  expect(grid.result.current.isLoading).toBe(false);
+});
+
+test("leaves no empty place for what the server cannot read", async () => {
+  const unreadable = ["A03", "Z19"];
+  const server = listServer(makeMovies(), unreadable);
+  const grid = await renderGrid(server, { jump: { letter: "N", serial: 1 } });
+  await waitFor(() => expect(grid.places().length).toBeGreaterThan(0));
+
+  const up = Array.from({ length: 27 }, (_, index) => 260 - index * 10);
+  const down = Array.from({ length: 51 }, (_, index) => index * 10);
+  for (const from of [...up, ...down]) await grid.scrollTo(from);
+
+  expect(grid.places()).toEqual(all.filter((id) => !unreadable.includes(id!)));
+});
+
+test("shows what was there before at once, and reads it again", async () => {
+  const library = makeMovies();
+  const server = listServer(library);
+  const client = makeClient();
+  const before = await renderGrid(server, {}, client);
+  await waitFor(() => expect(before.places()).toHaveLength(520));
+  await before.scrollTo(30);
+  await before.unmount();
+  server.forget();
+  // Time enough for the clock to tell the two visits apart.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+
+  library.unshift(movie("A"));
+  const release = server.hold();
+  const grid = await renderGrid(server, {}, client);
+  expect(screenAt(grid, 30)).toEqual(all.slice(30, 42));
+
+  await release();
+  await grid.settled();
+  expect(server.pages()).toEqual([0]);
+  expect(grid.places()[0]).toBe("A");
+  await grid.scrollTo(30);
+  expect(server.pages()).toEqual([0, 1]);
+  expect(screenAt(grid, 30)).toEqual(idsOf(library).slice(30, 42));
+});
+
+test("asks for nothing before it knows what to ask for", async () => {
+  const server = listServer(makeMovies());
+  const client = makeClient();
+  const before = await renderGrid(server, {}, client);
+  await waitFor(() => expect(before.places()).toHaveLength(520));
+  await before.unmount();
+  server.forget();
+
+  // What is left of an earlier visit does not count either.
+  const grid = await renderGrid(server, { isReady: false }, client);
+  expect(grid.result.current.shown).toBeNull();
+  expect(server.pages()).toEqual([]);
+
+  await grid.rerender({ isReady: true });
+  await grid.settled();
+  expect(grid.places().slice(0, 36)).toEqual(all.slice(0, 36));
+  expect(grid.places()).toHaveLength(520);
+});
+
+test("reads what is near the screen again once the network is back", async () => {
+  const { server, grid } = await openMovies();
+  await grid.scrollTo(400);
+  server.forget();
+
+  await act(async () => {
+    onlineManager.setOnline(false);
+    onlineManager.setOnline(true);
+  });
+  await grid.settled();
+  expect(server.pages()).toEqual([10, 11]);
+});
+
+// A key with an empty array also matches those that have something in it.
+test("keeps the lists of two filters apart", async () => {
+  const { server, grid } = await openMovies();
+  await grid.scrollTo(100);
+  const crimes = all.filter((_, index) => index % 2 === 0);
+
+  await grid.rerender({ genres: ["Crime"] });
+  expect(grid.result.current.shown).toBeNull();
+  await waitFor(() => expect(grid.places()).toHaveLength(260));
+  expect(grid.openAt()).toBe(0);
+  expectInPlace(grid, crimes);
+  await grid.scrollTo(200);
+  server.forget();
+
+  await grid.rerender({ genres: [] });
+  expect(grid.places()).toHaveLength(520);
+  expectInPlace(grid, all);
+  await grid.settled();
+  // From its top, whatever was on the screen of the other one.
+  expect(server.pages()).toEqual([0]);
 });
 
 test("tells an empty list from one that is on its way", async () => {
-  const server = makeItemsServer(movies);
+  const server = listServer(makeMovies());
   const release = server.hold();
   const grid = await renderGrid(server, { genres: ["War"] });
   expect(grid.result.current.isLoading).toBe(true);
+  expect(grid.result.current.shown).toBeNull();
 
-  await act(async () => release());
+  await release();
   await waitFor(() => expect(grid.result.current.isLoading).toBe(false));
-  expect(grid.places()).toEqual([]);
+  expect(grid.result.current.shown?.places).toEqual([]);
 });

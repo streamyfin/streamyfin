@@ -1,7 +1,6 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -19,6 +18,7 @@ import {
 } from "@/components/cards/adapters/downloads";
 import type { CardData } from "@/components/cards/CardData";
 import { CardRow } from "@/components/cards/CardRow";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import ActiveDownloads from "@/components/downloads/ActiveDownloads";
@@ -212,7 +212,7 @@ export default function DownloadsPage() {
 
   const countPill = useCallback(
     (count: number) => (
-      <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
+      <View className='bg-neutral-700 rounded-full h-6 w-6 flex items-center justify-center'>
         <Text className='text-xs font-bold'>{count}</Text>
       </View>
     ),

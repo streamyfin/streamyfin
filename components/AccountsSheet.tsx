@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type React from "react";
@@ -10,6 +9,7 @@ import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, TouchableOpacity, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Colors } from "@/constants/Colors";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
@@ -186,7 +186,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                   <Ionicons
                     name={getSecurityIcon(account.securityType)}
                     size={18}
-                    color={Colors.primary}
+                    color={Colors.icon}
                   />
                 </TouchableOpacity>
               </ReanimatedSwipeable>

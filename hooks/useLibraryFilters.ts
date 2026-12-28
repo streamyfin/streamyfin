@@ -12,7 +12,6 @@ import {
   filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
-  matchAllAtom,
   officialRatingFilterAtom,
   type SortByOption,
   type SortOrderOption,
@@ -22,18 +21,12 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
-import {
-  type MatchList,
-  matchAllLists,
-} from "@/utils/library/libraryItemsQuery";
 
 export interface LibraryFilters {
   genres: string[];
   officialRatings: string[];
   years: string[];
   tags: string[];
-  /** Which of genres and tags must match with every pick. */
-  matchAll: MatchList[];
   audioLanguages: string[];
   subtitleLanguages: string[];
   sortBy: SortByOption[];
@@ -90,7 +83,6 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   const officialRatings = useAtomValue(officialRatingFilterAtom);
   const years = useAtomValue(yearFilterAtom);
   const tags = useAtomValue(tagsFilterAtom);
-  const matchAll = useAtomValue(matchAllAtom);
   const audioLanguages = useAtomValue(audioLanguageFilterAtom);
   const subtitleLanguages = useAtomValue(subtitleLanguageFilterAtom);
   const sortBy = useAtomValue(sortByAtom);
@@ -103,7 +95,6 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
-      matchAll: matchAllLists(matchAll, { genres, tags }),
       audioLanguages,
       subtitleLanguages,
       sortBy,
@@ -115,7 +106,6 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
-      matchAll,
       audioLanguages,
       subtitleLanguages,
       sortBy,

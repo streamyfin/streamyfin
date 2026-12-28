@@ -21,6 +21,7 @@ import {
 } from "@/test-utils/nativePlayer";
 import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -159,9 +160,10 @@ describe("Remote on a connected TV", () => {
   });
   afterEach(() => {
     getDefaultStore().set(apiAtom, { basePath: "http://server" } as never);
+    getDefaultStore().set(audioPlayerOpenAtom, false);
   });
 
-  test("Remote on music opens the app's music player", async () => {
+  test("Remote on music opens the audio screen", async () => {
     const api = makeApi();
     api.mock
       .onGet(/\/Items\/track-1/)
@@ -177,7 +179,8 @@ describe("Remote on a connected TV", () => {
 
     await sheetAnswers("remote");
 
-    expect(appRouter.push).toHaveBeenCalledWith("/(auth)/now-playing");
+    expect(getDefaultStore().get(audioPlayerOpenAtom)).toBe(true);
+    expect(appRouter.push).not.toHaveBeenCalled();
     expect(mockPlayer.remotePresented).toEqual([]);
     expect(mockCast.dialogs).toEqual([]);
   });
@@ -250,6 +253,26 @@ describe("Remote on a connected TV", () => {
 
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(mockPlayer.remotePresented).toEqual([]);
+  });
+
+  // The audio screen is a native player too, but it gives way to the remote.
+  test("Remote over the audio screen opens the remote player", async () => {
+    mockPlayer.presentedAnswer = true;
+    getDefaultStore().set(audioPlayerOpenAtom, true);
+    mockCast.remotePlayback = {
+      ...NO_REMOTE_PLAYBACK,
+      connected: true,
+      phase: "playing",
+      foreign: true,
+      title: "Clip",
+    };
+    await render(<OutputPickerActions />);
+
+    await sheetAnswers("remote");
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getDefaultStore().get(audioPlayerOpenAtom)).toBe(false);
+    expect(mockPlayer.remotePresented).toHaveLength(1);
   });
 
   test("Remote on a TV that plays nothing says so", async () => {

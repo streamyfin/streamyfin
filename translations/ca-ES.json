@@ -7,7 +7,6 @@
     "invalid_url": "Introdueix una adreça vàlida"
   },
   "login": {
-    "username_required": "Nom d'usuari requerit",
     "error_title": "Error",
     "login_title": "Inicia sessió",
     "login_to_title": "Inicia sessió a",
@@ -18,29 +17,33 @@
     "password_placeholder": "Contrasenya",
     "login_button": "Inicia sessió",
     "quick_connect": "Connexió ràpida",
+    "login_with_browser": "Inicia sessió amb SSO / clau d'accés",
+    "browser_not_finished": "Encara no has iniciat la sessió? Continua al navegador",
     "quick_connect_instructions": "Introdueix aquest codi en un dispositiu amb la sessió iniciada. Iniciaràs sessió automàticament.",
     "tap_code_to_copy": "Toca el codi per copiar-lo",
     "code_copied": "Codi copiat",
     "failed_to_initiate_quick_connect": "No s'ha pogut iniciar la connexió ràpida",
     "got_it": "Entesos",
     "connection_failed": "Ha fallat la connexió",
-    "could_not_connect_to_server": "No s'ha pogut connectar amb el servidor. Comproveu l'URL i la connexió de xarxa.",
+    "could_not_connect_to_server": "No s'ha pogut connectar amb el servidor. Comprova l'URL i la connexió de xarxa.",
+    "https_answered_http_not_tried": "Aquesta adreça ha respost per https, però no com un servidor Jellyfin. Comprova l'adreça i les teves capçaleres personalitzades. Si el teu servidor només fa servir http, escriu http:// davant de l'adreça: les teves capçaleres personalitzades s'enviaran llavors sense xifrar.",
     "an_unexpected_error_occurred": "S'ha produït un error inesperat",
     "change_server": "Canvia el servidor",
+    "server_changed": "S'ha triat un altre servidor abans que acabés aquest inici de sessió. Torna a iniciar la sessió.",
     "invalid_username_or_password": "Nom d'usuari o contrasenya incorrectes",
     "user_does_not_have_permission_to_log_in": "L'usuari no té permís per iniciar sessió",
-    "server_is_taking_too_long_to_respond_try_again_later": "El servidor triga massa a respondre, torneu-ho a provar més tard",
-    "server_received_too_many_requests_try_again_later": "El servidor ha rebut massa sol·licituds, torneu-ho a provar més tard.",
+    "server_is_taking_too_long_to_respond_try_again_later": "El servidor triga massa a respondre, torna-ho a provar més tard",
+    "server_received_too_many_requests_try_again_later": "El servidor ha rebut massa sol·licituds, torna-ho a provar més tard.",
     "there_is_a_server_error": "Error del servidor",
-    "an_unexpected_error_occurred_did_you_enter_the_correct_url": "S'ha produït un error inesperat. Heu introduït correctament l'URL del servidor?",
+    "an_unexpected_error_occurred_did_you_enter_the_correct_url": "S'ha produït un error inesperat. Has introduït correctament l'URL del servidor?",
     "too_old_server_text": "S'ha detectat un servidor Jellyfin no compatible",
     "too_old_server_description": "Actualitza Jellyfin a la darrera versió"
   },
   "server": {
-    "enter_url_to_jellyfin_server": "Introdueix l'URL del vostre servidor Jellyfin",
-    "server_url_placeholder": "http(s)://el-vostre-servidor.com",
+    "enter_url_to_jellyfin_server": "Introdueix l'URL del teu servidor Jellyfin",
+    "server_url_placeholder": "http(s)://el-teu-servidor.com",
     "connect_button": "Connecta",
-    "previous_servers": "servidors anteriors",
+    "previous_servers": "Servidors anteriors",
     "clear_button": "Esborra",
     "server_url": "URL del servidor",
     "swipe_to_remove": "Llisca per eliminar",
@@ -62,7 +65,7 @@
     "add_server_to_get_started": "Afegeix un servidor per començar",
     "add_server": "Afegeix un servidor",
     "change_server": "Canvia de servidor",
-    "swipe_for_options": "Llisca un servidor per les opcions"
+    "swipe_for_options": "Llisca un servidor per veure'n les opcions"
   },
   "save_account": {
     "title": "Desa el compte",
@@ -82,6 +85,7 @@
     "enter_pin": "Introdueix el PIN",
     "enter_pin_for": "Introdueix el PIN de {{username}}",
     "enter_4_digits": "Introdueix 4 dígits",
+    "digits_entered": "{{count}} de {{total}} dígits introduïts",
     "invalid_pin": "PIN no vàlid",
     "setup_pin": "Configura el PIN",
     "confirm_pin": "Confirma el PIN",
@@ -98,15 +102,15 @@
     "checking_server_connection": "S'està comprovant la connexió amb el servidor...",
     "no_internet": "Sense internet",
     "no_items": "No hi ha elements",
-    "no_internet_message": "No us preocupeu, encara podeu veure\nel contingut descarregat.",
+    "no_internet_message": "No et preocupis, encara pots veure\nel contingut descarregat.",
     "checking_server_connection_message": "S'està comprovant la connexió amb el servidor",
     "go_to_downloads": "Anar a les descàrregues",
     "retry": "Torna-ho a provar",
     "server_unreachable": "No s'ha pogut arribar al servidor",
     "server_unreachable_message": "No s'ha pogut arribar al servidor.\nComprova la teva connexió de xarxa.",
     "oops": "Vaja!",
-    "error_message": "Alguna cosa ha anat malament.\nTanqueu la sessió i torneu-la a iniciar.",
-    "continue_watching": "Continua veient",
+    "error_message": "Alguna cosa ha anat malament.\nTanca la sessió i torna-la a iniciar.",
+    "continue_watching": "Continua mirant",
     "continue": "Continua",
     "next_up": "A continuació",
     "continue_and_next_up": "Continua mirant i A continuació",
@@ -117,21 +121,21 @@
     "hero": {
       "filter": "Filtre",
       "groups": "Grups",
-      "media": "Medis",
+      "media": "Contingut",
       "tv_shows": "Sèries de TV",
-      "disable": "Desactiva hero"
+      "disable": "Desactiva el carrusel"
     },
     "intro": {
       "welcome_to_streamyfin": "Benvingut a Streamyfin",
       "a_free_and_open_source_client_for_jellyfin": "Un client gratuït i de codi obert per a Jellyfin.",
       "features_title": "Funcionalitats",
-      "features_description": "Streamyfin té moltes funcionalitats i funciona amb altre programari. Les trobareu al menú de configuració:",
+      "features_description": "Streamyfin té moltes funcionalitats i funciona amb altre programari. Les trobaràs al menú de configuració:",
       "seerr_feature_description": "Connecta't a la teva instància de Seerr i sol·licita pel·lícules directament des de l'aplicació.",
       "downloads_feature_title": "Descàrregues",
-      "downloads_feature_description": "Descarregueu pel·lícules i sèries per veure-les sense connexió. Utilitzeu el mètode per defecte o instal·leu el servidor optimitzat per descarregar fitxers en segon pla.",
-      "chromecast_feature_description": "Envieu pel·lícules i sèries als vostres dispositius Chromecast.",
+      "downloads_feature_description": "Descarrega pel·lícules i sèries per veure-les sense connexió.",
+      "chromecast_feature_description": "Envia pel·lícules i sèries als teus dispositius Chromecast.",
       "centralised_settings_plugin_title": "Plugin de configuració centralitzada",
-      "centralised_settings_plugin_description": "Configureu els ajustos de manera centralitzada al vostre servidor Jellyfin. Els ajustos de client de cada usuari se sincronitzen automàticament.",
+      "centralised_settings_plugin_description": "Configura els ajustos de manera centralitzada al teu servidor Jellyfin. Els ajustos de client de cada usuari se sincronitzen automàticament.",
       "done_button": "Fet",
       "go_to_settings_button": "Ves a la configuració",
       "read_more": "Mostra més",
@@ -141,6 +145,25 @@
     "settings": {
       "settings_title": "Configuració",
       "disabled_by_admin": "Desactivat per l'administrador",
+      "disabled_reasons": {
+        "autoplay_off": "Activa l'opció «Reprodueix automàticament l'episodi següent» per canviar aquest ajust.",
+        "hold_to_speed_off": "Activa l'opció «Mantén premut per canviar la velocitat» per canviar aquest ajust.",
+        "subtitles_on_mute_off": "Activa l'opció «Activa els subtítols quan el so estigui silenciat» per canviar aquest ajust.",
+        "subtitle_background_off": "Activa l'opció «Fons dels subtítols» per canviar aquest ajust.",
+        "lookahead_off": "Activa l'opció «Activa la precàrrega» per canviar aquest ajust.",
+        "no_streamystats_url": "Introdueix l'URL del teu servidor Streamystats per canviar aquest ajust.",
+        "hero_carousel_off": "Activa l'opció «Carrusel destacat» per canviar aquest ajust.",
+        "needs_tvos_26": "Requereix tvOS 26. Actualitza el teu Apple TV per fer-lo servir."
+      },
+      "units": {
+        "seconds": "{{value}} s",
+        "minutes": "{{value}} min",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "{{value}} %",
+        "megabits": "{{value}} Mb/s",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Tanca sessió",
       "switch_user": {
         "title": "Canvia d'usuari",
@@ -151,8 +174,22 @@
       "categories": {
         "title": "Categories"
       },
-      "playback_controls": {
-        "title": "Reproducció i controls"
+      "remote_quality": {
+        "title": "Qualitat de reproducció remota",
+        "description": "La qualitat que fa servir un receptor. La qualitat triada a la pàgina d'un element només s'aplica a aquest dispositiu.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Igual que Chromecast",
+        "chromecast_stick_auto": "En un Chromecast de tipus stick, Automàtic no passa de {{bitrate}}: l'aparell s'encalla amb els fluxos més pesants que el servidor li enviaria sense conversió.",
+        "forget": "Oblida aquest dispositiu"
+      },
+      "cast_receiver": {
+        "title": "Receptor Cast",
+        "version": "Versió",
+        "stable": "Estable",
+        "beta": "Beta",
+        "beta_warning": "La beta rep cada canvi abans que ningú i pot fallar.",
+        "applies_next_launch": "S'aplicarà la pròxima vegada que obris Streamyfin.",
+        "ends_cast_in_progress": "Si canvies aquesta opció, s'atura l'emissió en curs."
       },
       "audio_subtitles": {
         "title": "Àudio i subtítols"
@@ -171,14 +208,16 @@
         "hide_remote_session_button_hint": "Amaga el botó de sessions remotes de la capçalera d'inici.",
         "show_home_backdrop": "Fons dinàmic a l'inici",
         "show_hero_carousel": "Carrusel destacat",
-        "show_hero_carousel_hint": "Mostra el carrusel gran lliscable a la part superior de la pantalla d'inici.",
+        "show_hero_carousel_hint": "Una fila gran i lliscable a la part superior de la pantalla d'inici, amb contingut de «Continua mirant», «A continuació» i «Afegit recentment».",
         "show_series_poster_on_episode": "Mostra el pòster de la sèrie als episodis",
         "theme_music": "Música del tema",
         "display_size": "Mida de visualització",
         "display_size_small": "Petit",
         "display_size_default": "Predeterminat",
         "display_size_large": "Gran",
-        "display_size_extra_large": "Molt gran"
+        "display_size_extra_large": "Molt gran",
+        "hero_sections": "Oculta seccions del carrusel destacat",
+        "hero_media_types": "Oculta contingut del carrusel destacat"
       },
       "network": {
         "title": "Xarxa",
@@ -223,7 +262,7 @@
       },
       "quick_connect": {
         "quick_connect_title": "Connexió ràpida",
-        "authorize_button": "Autoritza connexió ràpida",
+        "authorize_button": "Autoritza la connexió ràpida",
         "enter_the_quick_connect_code": "Introdueix el codi de connexió ràpida...",
         "success": "Èxit",
         "quick_connect_authorized": "Connexió ràpida autoritzada",
@@ -238,8 +277,7 @@
       "media_controls": {
         "media_controls_title": "Controls multimèdia",
         "forward_skip_length": "Durada del salt endavant",
-        "rewind_length": "Durada del rebobinat",
-        "seconds_unit": "s"
+        "rewind_length": "Durada del salt enrere"
       },
       "video_player": {
         "title": "Reproductor de vídeo",
@@ -252,7 +290,10 @@
         "mpv_note": "MPV a la TV actualment no transmet les metadades HDR a la pantalla, per la qual cosa el contingut HDR10/HDR10+ es converteix a SDR. Canvia a ExoPlayer per obtenir sortida HDR.",
         "native_tv": "Reproductor natiu (experimental)",
         "native_tv_note": "Utilitza el nou reproductor d'Apple TV totalment natiu. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
-        "native_android_tv_note": "Utilitza el nou reproductor d'Android TV totalment natiu amb el mateix motor MPV o ExoPlayer que has seleccionat a dalt. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció."
+        "native_android_tv_note": "Utilitza el nou reproductor d'Android TV totalment natiu amb el mateix motor MPV o ExoPlayer que has seleccionat a dalt. Desactiva'l per tornar al reproductor anterior si tens problemes de reproducció.",
+        "match_refresh_rate": "Adapta la freqüència de la pantalla",
+        "match_refresh_rate_note": "Posa el televisor a una freqüència d'actualització adequada a la del vídeo, per exemple 50 Hz per a 25 fps, perquè els moviments siguin fluids i sense sacsejades. La pantalla parpelleja breument quan canvia la freqüència. Només Android TV.",
+        "engine": "Motor de reproducció"
       },
       "buffer": {
         "title": "Configuració de la memòria intermèdia",
@@ -272,8 +313,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Control per gestos",
-        "horizontal_swipe_skip": "Llisca horitzontalment per avançar",
-        "horizontal_swipe_skip_description": "Llisca a esquerra/dreta quan els controls estiguin amagats per avançar",
+        "horizontal_swipe_skip": "Llisca horitzontalment per saltar",
+        "horizontal_swipe_skip_description": "Llisca a l'esquerra o a la dreta quan els controls estiguin amagats per saltar",
         "left_side_brightness": "Control de brillantor a l'esquerra",
         "left_side_brightness_description": "Llisca amunt/avall a la banda esquerra per ajustar la brillantor",
         "right_side_volume": "Control de volum a la dreta",
@@ -309,8 +350,6 @@
       },
       "subtitles": {
         "subtitle_title": "Subtítols",
-        "language_behavior_title": "Idioma i comportament",
-        "language_behavior_hint": "Tria les pistes d'àudio i de subtítols preferides i com es recorden les seleccions.",
         "subtitle_appearance_title": "Aparença dels subtítols",
         "subtitle_appearance_hint": "Personalitza el tipus de lletra, el color, la mida, la posició i el fons dels subtítols.",
         "subtitle_language": "Idioma dels subtítols",
@@ -331,8 +370,8 @@
         "subtitle_font": "Tipus de lletra dels subtítols",
         "subtitle_color": "Color dels subtítols",
         "unknown_language": "Desconegut",
+        "preview_title": "Previsualització dels subtítols",
         "preview_load_error": "No s'ha pogut carregar la previsualització",
-        "color_accessibility_label": "Color dels subtítols: {{color}}",
         "fonts": {
           "system": "Sistema",
           "sans_serif": "Sense serifa",
@@ -375,12 +414,12 @@
         "video_orientation": "Orientació del vídeo",
         "orientation": "Orientació",
         "orientations": {
-          "DEFAULT": "Per defecte",
+          "DEFAULT": "Segueix l'orientació del dispositiu",
           "ALL": "Totes",
-          "PORTRAIT": "Vertical",
+          "PORTRAIT": "Vertical automàtica",
           "PORTRAIT_UP": "Vertical amunt",
           "PORTRAIT_DOWN": "Vertical avall",
-          "LANDSCAPE": "Horitzontal",
+          "LANDSCAPE": "Horitzontal automàtica",
           "LANDSCAPE_LEFT": "Horitzontal esquerra",
           "LANDSCAPE_RIGHT": "Horitzontal dreta",
           "OTHER": "Altra",
@@ -391,7 +430,7 @@
         "show_custom_menu_links_hint": "Mostra els enllaços personalitzats que l'administrador del servidor ha afegit a la configuració web.",
         "show_large_home_carousel": "Mostra el carrusel gran a l'inici (beta)",
         "hide_libraries": "Oculta biblioteques",
-        "select_libraries_you_want_to_hide": "Seleccioneu les biblioteques que voleu ocultar de la pestanya Biblioteca i de les seccions de la pàgina d'inici.",
+        "select_libraries_you_want_to_hide": "Selecciona les biblioteques que vols ocultar de la pestanya Biblioteca i de les seccions de la pàgina d'inici.",
         "disable_haptic_feedback": "Desactiva la resposta hàptica",
         "resume_dialog": "Pregunta si reprendre o començar de nou",
         "confirm_before_stopping_playback": "Confirma abans d'aturar la reproducció",
@@ -437,6 +476,9 @@
         "caching_description": "Desa per endavant les properes cançons de la cua. Les més antigues s'eliminen quan s'arriba al límit de mida.",
         "lookahead_enabled": "Activa la precàrrega",
         "lookahead_count": "Cançons per precarregar",
+        "lookahead_songs_one": "{{count}} cançó",
+        "lookahead_songs_other": "{{count}} cançons",
+        "lookahead_songs": "{{count}} cançons",
         "max_cache_size": "Mida màxima de la memòria cau"
       },
       "plugins": {
@@ -476,25 +518,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Activa la cerca de Marlin",
           "url": "URL",
           "server_url_placeholder": "http(s)://domini.org:port",
           "marlin_search_hint": "Introdueix l'URL del servidor Marlin. L'URL ha d'incloure http o https i opcionalment el port.",
-          "read_more_about_marlin": "Mostra més sobre Marlin.",
-          "save_button": "Desa",
-          "toasts": {
-            "saved": "Desat"
-          }
+          "read_more_about_marlin": "Mostra més sobre Marlin."
         },
         "streamystats": {
           "disable_streamystats": "Desactiva Streamystats",
-          "enable_search": "Fes servir per a la cerca",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Introdueix l'URL del teu servidor Streamystats. L'URL ha d'incloure http o https i, opcionalment, el port.",
           "read_more_about_streamystats": "Més informació sobre Streamystats.",
-          "save": "Desa",
-          "features_title": "Funcions",
           "enable_movie_recommendations": "Recomanacions de pel·lícules",
           "enable_series_recommendations": "Recomanacions de sèries",
           "enable_promoted_watchlists": "Llistes de seguiment destacades",
@@ -503,7 +537,6 @@
           "recommended_movies": "Pel·lícules recomanades",
           "recommended_series": "Sèries recomanades",
           "toasts": {
-            "saved": "Desat",
             "refreshed": "Configuració actualitzada des del servidor",
             "refresh_failed": "No s'ha pogut actualitzar la configuració des del servidor",
             "disabled": "Streamystats desactivat"
@@ -512,24 +545,28 @@
         },
         "kefinTweaks": {
           "watchlist_enabler": "Activa la integració amb les llistes de seguiment"
-        }
+        },
+        "search_engine": "Motor de cerca"
       },
       "storage": {
         "storage_title": "Emmagatzematge",
         "app_usage": "Aplicació {{usedSpace}}%",
         "device_usage": "Dispositiu {{availableSpace}}%",
-        "size_used": "{{used}} de {{total}} utilitzat",
+        "size_used": "{{used}} utilitzats de {{total}}",
         "delete_all_downloaded_files": "Suprimeix tots els fitxers descarregats",
         "delete_all_downloaded_files_confirm": "Vols suprimir tots els fitxers descarregats?",
         "delete_all_downloaded_files_confirm_desc": "Segur que vols suprimir tots els fitxers descarregats? Aquesta acció no es pot desfer.",
         "music_cache_title": "Memòria cau de música",
-        "music_cache_description": "Les cançons es guarden automàticament a la memòria cau durant la reproducció. Buidar-la allibera espai sense afectar les vostres cançons descarregades.",
+        "music_cache_description": "Les cançons es guarden automàticament a la memòria cau durant la reproducció. Buidar-la allibera espai sense afectar les teves cançons descarregades.",
         "clear_music_cache": "Buida la memòria cau de música",
         "music_cache_size": "{{size}} a la memòria cau",
         "music_cache_cleared": "S'ha buidat la memòria cau de música",
         "delete_all_downloaded_songs": "Suprimeix totes les cançons descarregades",
         "downloaded_songs_size": "{{size}} descarregat",
         "downloaded_songs_deleted": "S'han suprimit les cançons descarregades",
+        "clear_cache": "Buida la memòria cau",
+        "clear_cache_description": "Els cartells, els fons i els colors que se n'extreuen es tornen a carregar des del servidor. Les descàrregues, els comptes, la configuració i l'historial es conserven.",
+        "cache_cleared": "S'ha buidat la memòria cau",
         "clear_all_cache": "Buida tota la memòria cau",
         "clear_all_cache_confirm": "Vols buidar tota la memòria cau?",
         "clear_all_cache_confirm_desc": "Segur que vols buidar totes les dades de la memòria cau? Se suprimiran les imatges, els fitxers de música, els subtítols i les consultes desades. La teva configuració i la sessió es mantindran.",
@@ -543,7 +580,7 @@
       "logs": {
         "logs_title": "Registres",
         "export_logs": "Exporta registres",
-        "click_for_more_info": "Feu clic per obtenir més informació",
+        "click_for_more_info": "Fes clic per obtenir més informació",
         "level": "Nivell",
         "no_logs_available": "No hi ha registres disponibles",
         "delete_all_logs": "Suprimeix tots els registres",
@@ -557,6 +594,23 @@
       },
       "toasts": {
         "error_deleting_files": "Error en suprimir fitxers"
+      },
+      "quality": {
+        "title": "Qualitat",
+        "description": "Automàtic mesura la connexió amb el servidor abans d'una reproducció i demana un flux que hi càpiga. Durant la reproducció, la qualitat baixa quan el flux s'encalla i torna a pujar tan bon punt la connexió ho permet. Les files de sota del primer interruptor defineixen com es mesura.",
+        "never_transcode_at_max": "No transcodifiquis mai en Max",
+        "never_transcode_at_max_hint": "Reprodueix el fitxer original. Pot ser que alguns no es reprodueixin.",
+        "share": "Part de la velocitat mesurada",
+        "remeasure_after": "Torna a mesurar després de",
+        "in_network_min": "Mínim a la xarxa del servidor",
+        "in_network_min_none": "Cap",
+        "adapt": "Adapta durant la reproducció",
+        "last_measure": "Automàtic transmet a",
+        "last_measure_none": "Encara no s'ha mesurat",
+        "last_measure_failed": "No s'ha pogut mesurar: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, l'última mesura ha fallat: {{cause}}",
+        "measure_now": "Mesura ara",
+        "measuring": "S'està mesurant…"
       },
       "security": {
         "title": "Seguretat",
@@ -595,7 +649,7 @@
           "seerr_requests": "Les teves sol·licituds",
           "seerr_requests_help": "Aprovades, rebutjades o disponibles",
           "awaited_title": "Arriba un títol que esperes",
-          "awaited_title_help": "Un dels quals has demanat que t'avisin des de la seva pàgina de Seerr",
+          "awaited_title_help": "Un títol per al qual has demanat un avís a la seva pàgina de Seerr",
           "user_locked_out": "El teu compte es bloqueja",
           "seerr_pending": "Noves sol·licituds",
           "seerr_pending_help": "Pendents d'aprovació, aprovades automàticament o fallides",
@@ -648,6 +702,24 @@
           "help": "Per a cada tipus de notificació, a la configuració d'Android"
         },
         "account_footer": "Aquestes preferències segueixen el teu compte a tots els dispositius."
+      },
+      "sections": {
+        "video_audio": "Vídeo i àudio",
+        "personalization": "Personalització",
+        "connections": "Connexions",
+        "advanced": "Avançat"
+      },
+      "pages": {
+        "playback": "Reproducció",
+        "gestures": "Gestos i controls",
+        "segment_skip": "Omissió de segments",
+        "home": "Inici",
+        "interface": "Interfície",
+        "downloads": "Descàrregues",
+        "integrations": "Integracions",
+        "storage": "Emmagatzematge i memòria cau",
+        "logs": "Registres i diagnòstic",
+        "about": "Quant a"
       }
     },
     "sessions": {
@@ -674,13 +746,14 @@
       "no_active_downloads": "No hi ha descàrregues actives",
       "active_downloads": "Descàrregues actives",
       "new_app_version_requires_re_download": "La nova versió de l'aplicació requereix tornar a descarregar",
-      "new_app_version_requires_re_download_description": "L'actualització nova requereix que el contingut es torni a descarregar. Suprimiu tot el contingut descarregat i torneu-ho a provar.",
+      "new_app_version_requires_re_download_description": "L'actualització nova requereix que el contingut es torni a descarregar. Suprimeix tot el contingut descarregat i torna-ho a provar.",
       "back": "Enrere",
       "delete": "Suprimeix",
       "delete_download": "Suprimeix la descàrrega",
       "something_went_wrong": "Alguna cosa ha anat malament",
       "could_not_get_stream_url_from_jellyfin": "No s'ha pogut obtenir l'URL del flux de Jellyfin",
       "eta": "Temps restant {{eta}}",
+      "stalled": "S'esperen dades",
       "live_activity": {
         "downloading": "S'està descarregant",
         "completed": "Descarregat",
@@ -688,7 +761,7 @@
         "queued": "A la cua"
       },
       "toasts": {
-        "you_are_not_allowed_to_download_files": "No teniu permís per descarregar fitxers.",
+        "you_are_not_allowed_to_download_files": "No tens permís per descarregar fitxers.",
         "deleted_all_movies_successfully": "S'han suprimit totes les pel·lícules correctament!",
         "failed_to_delete_all_movies": "No s'han pogut suprimir totes les pel·lícules",
         "deleted_all_series_successfully": "S'han suprimit totes les sèries correctament!",
@@ -699,7 +772,6 @@
         "could_not_delete_download": "No s'ha pogut suprimir la descàrrega",
         "download_completed": "Descàrrega completada",
         "download_failed": "Ha fallat la descàrrega",
-        "download_failed_for_item": "Ha fallat la descàrrega per a {{item}} - {{error}}",
         "download_completed_for_item": "S'ha completat la descàrrega per a {{item}}",
         "download_started_for_item": "S'ha iniciat la descàrrega de {{item}}",
         "failed_to_start_download": "No s'ha pogut iniciar la descàrrega",
@@ -709,6 +781,13 @@
         "could_not_get_download_url_for_item": "No s'ha pogut obtenir l'URL de descàrrega de {{itemName}}",
         "no_media_source_to_download": "Aquest element no es pot baixar",
         "file_deleted": "S'ha suprimit {{item}}"
+      },
+      "failure": {
+        "conversion": "El servidor no ha pogut convertir {{item}} per a la descàrrega. Torna-ho a provar o descarrega'l en qualitat Max.",
+        "refused": "El servidor s'ha negat a enviar {{item}} (HTTP {{status}}).",
+        "no_space": "No hi ha prou espai lliure en aquest dispositiu per a {{item}}.",
+        "connection": "La connexió amb el servidor s'ha tallat durant la descàrrega de {{item}}.",
+        "other": "Hi ha hagut un problema durant la descàrrega de {{item}}. Els registres de l'aplicació en contenen els detalls."
       }
     }
   },
@@ -724,6 +803,9 @@
     "none": "Cap",
     "track": "Pista",
     "original_audio": "Original",
+    "track_forced": "Forçat",
+    "track_default": "Per defecte",
+    "track_external": "Extern",
     "cancel": "Cancel·la",
     "stop": "Atura",
     "open_menu": "Obre el menú",
@@ -779,7 +861,14 @@
     "tmdb_studio": "Estudi TMDB",
     "tmdb_network": "Cadena TMDB",
     "tmdb_movie_streaming_services": "Serveis de reproducció de pel·lícules TMDB",
-    "tmdb_tv_streaming_services": "Serveis de reproducció de sèries TMDB"
+    "tmdb_tv_streaming_services": "Serveis de reproducció de sèries TMDB",
+    "library_sort": {
+      "Relevance": "Rellevància",
+      "Name": "Nom",
+      "CommunityRating": "Valoració",
+      "ProductionYear": "Any",
+      "DateCreated": "Data d'addició"
+    }
   },
   "library": {
     "no_results": "No hi ha resultats",
@@ -797,7 +886,7 @@
       "movies": "pel·lícules",
       "series": "sèries",
       "boxsets": "col·leccions",
-      "playlists": "Llistes de reproducció",
+      "playlists": "llistes de reproducció",
       "items": "elements"
     },
     "options": {
@@ -845,11 +934,11 @@
     "boxsets": "Col·leccions",
     "playlists": "Llistes de reproducció",
     "noDataTitle": "Encara no hi ha preferits",
-    "noData": "Els elements que marqueu com a preferits apareixen aquí."
+    "noData": "Els elements que marquis com a preferits apareixeran aquí."
   },
   "custom_links": {
-    "no_links": "No hi ha enllaços",
-    "could_not_open_link": "No s'ha pogut obrir aquest enllaç"
+    "could_not_open_link": "No s'ha pogut obrir aquest enllaç",
+    "load_failed": "No s'han pogut carregar els enllaços personalitzats"
   },
   "player": {
     "live": "EN DIRECTE",
@@ -867,7 +956,8 @@
       "speed": "Velocitat",
       "playback_options": "Opcions de reproducció",
       "show_technical_info": "Mostra informació tècnica",
-      "hide_technical_info": "Oculta informació tècnica"
+      "hide_technical_info": "Oculta informació tècnica",
+      "subtitle_burned_in": "{{subtitle}} (incrustat)"
     },
     "technical_info": {
       "video": "Vídeo:",
@@ -881,6 +971,13 @@
       "transcode_progress": "Transcodificat: {{percent}} %",
       "transcode_speed": "Velocitat de transcodificació: {{fps}} fps",
       "transcode_hardware": "Acceleració per maquinari: {{type}}",
+      "play_method": "Mètode de reproducció",
+      "container": "Contenidor",
+      "video_codec": "Còdec de vídeo",
+      "audio_codec": "Còdec d'àudio",
+      "stream_bitrate": "Taxa de bits",
+      "resolution": "Resolució",
+      "transcode_reasons": "Motius de la transcodificació",
       "loading": "Carregant..."
     },
     "mpv_player_title": "Reproductor MPV",
@@ -891,25 +988,37 @@
     "error": "Error",
     "failed_to_get_stream_url": "No s'ha pogut obtenir l'URL del flux",
     "unsupported_item_type": "Streamyfin no pot reproduir aquest tipus d'element",
-    "an_error_occurred_while_playing_the_video": "S'ha produït un error en reproduir el vídeo. Consulteu els registres a la configuració.",
+    "no_playable_source": "No hi ha cap font reproduïble per a aquest element",
+    "an_error_occurred_while_playing_the_video": "S'ha produït un error en reproduir el vídeo. Consulta els registres a la configuració.",
     "client_error": "Error del client",
     "could_not_create_stream_for_chromecast": "No s'ha pogut crear un flux per a Chromecast",
     "chromecast_playback_failed": "Chromecast no ha pogut reproduir aquest flux",
-    "chromecast_server_unreachable": "Chromecast no ha pogut connectar amb el teu servidor Jellyfin",
+    "chromecast_playback_request_failed": "La sol·licitud de reproducció del Chromecast al teu servidor Jellyfin ha fallat",
     "chromecast_did_not_start": "El Chromecast no ha començat a reproduir. Assegura't que pot connectar amb el teu servidor Jellyfin.",
+    "remote_did_not_start": "El Chromecast no ha començat a reproduir. Torna-t'hi a connectar o comprova que pugui accedir al teu servidor Jellyfin.",
+    "play_on": "Reprodueix a {{name}}",
+    "connecting_to": "S'està connectant a {{name}}…",
+    "play_here": "Reprodueix en aquest dispositiu",
+    "download_plays_here": "Les descàrregues es reprodueixen en aquest dispositiu",
     "message_from_server": "Missatge del servidor: {{message}}",
+    "untitled_message_from_server": "Missatge del servidor",
     "next_episode": "Episodi següent",
+    "previous_episode": "Episodi anterior",
     "up_next": "A continuació",
-    "continue_watching": "Continuar veient",
+    "continue_watching": "Continua mirant",
     "go_back": "Enrere",
     "downloaded_file_title": "Ja tens aquest fitxer descarregat",
     "downloaded_file_message": "Vols reproduir el fitxer descarregat?",
     "downloaded_file_yes": "Sí",
     "downloaded_file_no": "No",
+    "play_downloaded_file": "Reprodueix el fitxer descarregat",
+    "stream_file": "Reprodueix en línia",
     "downloaded_file_cancel": "Cancel·la",
     "swipe_down_settings": "Llisca cap avall per veure la configuració",
     "ends_at": "Acaba a les {{time}}",
     "zoom_to_fill": "Zoom per omplir",
+    "picture_in_picture": "Imatge sobre imatge",
+    "playing_on_external_display": "S'està reproduint a la pantalla externa",
     "subtitle_sync": "Sincronització de subtítols",
     "audio_sync": "Sincronització d'àudio",
     "volume_boost": "Augment del volum",
@@ -964,13 +1073,14 @@
     "cast_and_crew": "Repartiment i equip",
     "series": "Sèries",
     "seasons": "Temporades",
-    "season": "Temporada",
+    "episode_number": "Episodi {{episode_number}}",
     "from_this_series": "D'aquesta sèrie",
     "more_from_this_season": "Més d'aquesta temporada",
     "view_series": "Mostra la sèrie",
     "view_season": "Mostra la temporada",
     "select_season": "Selecciona una temporada",
     "no_episodes_for_this_season": "No hi ha episodis per a aquesta temporada",
+    "episodes_load_failed": "No s'han pogut carregar els episodis.",
     "missing": "Falta",
     "not_yet_aired": "Encara no emès",
     "overview": "Descripció general",
@@ -982,6 +1092,7 @@
     "more_details": "Més detalls",
     "media_options": "Opcions de contingut",
     "quality": "Qualitat",
+    "quality_auto": "Automàtic",
     "audio": "Àudio",
     "subtitles": {
       "label": "Subtítol",
@@ -1128,6 +1239,7 @@
     "advanced": "Avançat",
     "request_as": "Sol·licita com a",
     "tags": "Etiquetes",
+    "no_tags": "Cap etiqueta",
     "quality_profile": "Perfil de qualitat",
     "root_folder": "Carpeta arrel",
     "season_all": "Temporada (totes)",
@@ -1207,12 +1319,56 @@
   "accessibility": {
     "play_button": "Botó de reproducció",
     "play_hint": "Toca per reproduir el contingut",
+    "cast_button": "Botó Cast",
+    "cast_connected": "Connectat",
+    "cast_not_connected": "No connectat",
+    "playback_position": "Posició de reproducció",
     "toggle_orientation": "Canvia l'orientació de la pantalla",
     "toggle_orientation_hint": "Canvia l'orientació de la pantalla entre vertical i horitzontal"
   },
+  "cast": {
+    "output": {
+      "title": "Reprodueix a",
+      "this_phone": "Aquest telèfon",
+      "this_tablet": "Aquesta tauleta",
+      "this_iphone": "Aquest iPhone",
+      "this_ipad": "Aquest iPad",
+      "playing": "Reproduint",
+      "continue_here": "Continua aquí",
+      "continue_here_failed": "Aquest vídeo no ha pogut continuar aquí i, per tant, es continua reproduint al receptor.",
+      "continue_here_stopped": "Aquest vídeo s'ha aturat al receptor, però no ha pogut continuar aquí.",
+      "switch_failed_going_back": "No s'ha pogut canviar a aquell televisor i, per tant, la reproducció torna a {{name}}.",
+      "receiver_failed_title": "Reproducció aturada a {{name}}",
+      "receiver_failed": "No s'hi ha pogut reproduir {{title}}.",
+      "receiver_failed_play_here": "Pots reproduir-ho aquí des d'on s'ha aturat.",
+      "cast_caption": "Chromecast",
+      "searching": "S'estan cercant dispositius",
+      "no_devices": "No s'ha trobat cap dispositiu",
+      "play_services_missing": "L'emissió necessita els serveis de Google Play",
+      "play_services_update": "L'emissió necessita una actualització dels serveis de Google Play",
+      "play_services_action": "Obtén",
+      "connecting": "S'està connectant",
+      "connected": "Chromecast, connectat",
+      "reconnecting": "S'està reconnectant",
+      "change": "Canvia",
+      "mute": "Silencia",
+      "unmute": "Activa el so",
+      "volume": "Volum",
+      "remote": "Comandament",
+      "remote_player_busy": "El comandament no es pot obrir mentre hi ha un altre reproductor obert.",
+      "remote_nothing_playing": "No s'està reproduint res a {{name}}.",
+      "disconnect": "Desconnecta",
+      "device_gone": "Aquest dispositiu ja no és a la xarxa",
+      "receiver_unavailable": "El receptor de Streamyfin no s'ha pogut iniciar en aquest dispositiu",
+      "network": "S'ha perdut la connexió amb aquest dispositiu",
+      "failed": "La connexió ha fallat",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Només so per als vídeos. Fes servir la Duplicació de pantalla per a la imatge."
+    }
+  },
   "not_found": {
     "title": "Aquesta pantalla no existeix.",
-    "go_home": "Vés a la pantalla d'inici!"
+    "go_home": "Ves a la pantalla d'inici!"
   },
   "tabs": {
     "home": "Inici",
@@ -1220,7 +1376,11 @@
     "library": "Biblioteca",
     "custom_links": "Enllaços personalitzats",
     "favorites": "Preferits",
-    "settings": "Configuració"
+    "settings": "Configuració",
+    "more": "Més"
+  },
+  "more": {
+    "your_media": "El teu contingut"
   },
   "music": {
     "title": "Música",
@@ -1228,6 +1388,7 @@
     "queue_empty": "La cua és buida",
     "playing_from_queue": "Reproduint des de la cua",
     "up_next": "A continuació",
+    "next_track": "Pista següent",
     "now_playing": "Reproduint",
     "missing_library_id": "Falta l'identificador de la biblioteca de música.",
     "tabs": {
@@ -1242,6 +1403,7 @@
     "frequently_played": "Escoltades sovint",
     "top_tracks": "Cançons destacades",
     "play": "Reprodueix",
+    "pause": "Pausa",
     "shuffle": "Aleatori",
     "play_top_tracks": "Reprodueix les cançons destacades",
     "no_suggestions": "No hi ha suggeriments",
@@ -1283,6 +1445,7 @@
       "failed_to_remove": "No s'ha pogut eliminar de la llista",
       "failed_to_create": "No s'ha pogut crear la llista",
       "delete_playlist": "Suprimeix la llista de reproducció",
+      "playlist_options": "Opcions de la llista de reproducció",
       "delete_confirm": "Segur que vols suprimir «{{name}}»? Aquesta acció no es pot desfer.",
       "deleted": "Llista de reproducció suprimida",
       "failed_to_delete": "No s'ha pogut suprimir la llista"
@@ -1291,6 +1454,105 @@
       "title": "Ordena per",
       "alphabetical": "Alfabètic",
       "date_created": "Data de creació"
+    }
+  },
+  "audiobooks": {
+    "title": "Audiollibres",
+    "tabs": {
+      "listen_now": "Escolta ara",
+      "books": "Llibres",
+      "authors": "Autors"
+    },
+    "continue_listening": "Continua escoltant",
+    "recently_added": "Afegits recentment",
+    "downloaded": "Descarregats",
+    "no_books": "No hi ha cap audiollibre en aquesta biblioteca",
+    "no_downloaded_books": "No hi ha cap audiollibre descarregat. Descarrega un llibre per escoltar-lo sense connexió.",
+    "no_authors": "No s'ha trobat cap autor. Els autors provenen de l'etiqueta «artista de l'àlbum» dels fitxers.",
+    "failed_to_load_library": "No s'ha pogut carregar la biblioteca",
+    "failed_to_load": "No s'ha pogut carregar aquest llibre",
+    "not_downloaded": "Aquest llibre no està descarregat",
+    "book_not_found": "No s'ha trobat el llibre",
+    "search_placeholder": "Cerca títol, autor o narrador",
+    "sort": {
+      "title": "Ordena per",
+      "by_title": "Títol",
+      "by_author": "Autor",
+      "by_added": "Afegits recentment",
+      "by_listened": "Escoltats recentment"
+    },
+    "filter": {
+      "title": "Mostra",
+      "all": "Tots els llibres",
+      "unstarted": "No començats",
+      "started": "En curs",
+      "finished": "Acabats"
+    },
+    "book_count": "{{count}} llibres",
+    "book_count_one": "{{count}} llibre",
+    "book_count_other": "{{count}} llibres",
+    "chapter_count": "{{count}} capítols",
+    "chapter_count_one": "{{count}} capítol",
+    "chapter_count_other": "{{count}} capítols",
+    "chapter_of": "{{current}} de {{total}}",
+    "length_hours": "{{hours}} h {{minutes}} min",
+    "length_minutes": "{{minutes}} min",
+    "time_left_hours": "Queden {{hours}} h {{minutes}} min",
+    "time_left_minutes": "Queden {{minutes}} min",
+    "book_left_percent": "{{left}} · {{percent}} %",
+    "read_by": "Llegit per {{names}}",
+    "play": "Reprodueix",
+    "pause": "Pausa",
+    "resume": "Reprèn",
+    "listen_again": "Torna a escoltar",
+    "play_from_start": "Reprodueix des del principi",
+    "finished": "Acabat",
+    "mark_finished": "Marca com a acabat",
+    "mark_unfinished": "Marca com a no acabat",
+    "download": "Descarrega",
+    "cancel_download": "Cancel·la la descàrrega",
+    "delete_download": "Suprimeix la descàrrega",
+    "download_unavailable": "Algunes parts només es poden reproduir amb transcodificació i no s'han descarregat",
+    "go_to_author": "Ves a l'autor",
+    "more": "Més",
+    "less": "Menys",
+    "now_playing": "Reproduint",
+    "nothing_playing": "No s'està reproduint cap llibre",
+    "up_next": "A continuació",
+    "queue_empty": "No hi ha cap llibre a la cua. Afegeix-ne un des del seu menú.",
+    "previous_chapter": "Capítol anterior",
+    "next_chapter": "Capítol següent",
+    "skip_back_seconds": "Retrocedeix {{seconds}} segons",
+    "skip_forward_seconds": "Avança {{seconds}} segons",
+    "output": "Sortida",
+    "bookmark": "Punt de llibre",
+    "bookmarks": "Punts de llibre",
+    "add_bookmark": "Afegeix un punt de llibre aquí",
+    "bookmark_added": "Punt de llibre afegit a {{time}}",
+    "no_bookmarks": "Encara no hi ha cap punt de llibre",
+    "sleep": {
+      "title": "Temporitzador",
+      "off": "Desactivat",
+      "minutes": "{{count}} minuts",
+      "minutes_one": "{{count}} minut",
+      "minutes_other": "{{count}} minuts",
+      "end_of_chapter": "Final del capítol",
+      "chapter_short": "Capítol"
+    },
+    "settings": {
+      "playback_title": "Reproducció",
+      "playback_description": "Els botons de salt també defineixen el salt des de la pantalla de bloqueig i els auriculars.",
+      "skip_back": "Salt enrere",
+      "skip_forward": "Salt endavant",
+      "auto_rewind": "Rebobina en reprendre",
+      "auto_rewind_hint": "Retrocedeix uns segons després d'una pausa, més si ha estat llarga.",
+      "storage_title": "Descàrregues i memòria cau",
+      "storage_description": "La part següent d'un llibre de diversos fitxers es recupera per avançat a la memòria cau d'àudio compartida amb la música.",
+      "cache_next_part": "Desa la part següent a la memòria cau",
+      "delete_downloads": "Suprimeix els audiollibres descarregats",
+      "delete_downloads_confirm": "Vols suprimir tots els audiollibres descarregats d'aquest dispositiu?",
+      "downloads_deleted": "S'han suprimit els audiollibres descarregats",
+      "delete_downloads_failed": "No s'han pogut suprimir alguns audiollibres descarregats"
     }
   },
   "watchlists": {
@@ -1311,20 +1573,31 @@
     "is_public_label": "Llista de seguiment pública",
     "is_public_description": "Permet que altres vegin aquesta llista",
     "allowed_type_label": "Tipus de contingut",
+    "all_types": "Tots els tipus",
+    "movies_only": "Només pel·lícules",
+    "series_only": "Només sèries",
+    "episodes_only": "Només episodis",
     "sort_order_label": "Ordre per defecte",
+    "sort_custom": "Ordre personalitzat",
+    "sort_name": "Nom",
+    "sort_date_added": "Data d'addició",
+    "sort_release_date": "Data d'estrena",
     "empty_title": "Cap llista de seguiment",
-    "empty_description": "Creeu una llista de seguiment per agrupar allò que voleu veure",
+    "empty_description": "Crea una llista de seguiment per agrupar allò que vols veure",
     "empty_watchlist": "Aquesta llista de seguiment és buida",
     "empty_watchlist_hint": "Afegeix elements de la teva biblioteca a aquesta llista",
     "not_configured_title": "Streamystats no està configurat",
     "not_configured_description": "Configura Streamystats a la configuració per fer servir les llistes de seguiment",
     "go_to_settings": "Ves a la configuració",
+    "load_failed_title": "No s'han pogut carregar les teves llistes de seguiment",
+    "load_failed_description": "No s'ha pogut contactar amb el servidor de Streamystats o ha respost amb un error. Torna-ho a provar.",
     "add_to_watchlist": "Afegeix a la llista de seguiment",
     "remove_from_watchlist": "Treu de la llista de seguiment",
     "select_watchlist": "Selecciona una llista de seguiment",
     "create_new": "Crea una llista de seguiment",
-    "item": "element",
-    "items": "elements",
+    "item_count_one": "{{count}} element",
+    "item_count_other": "{{count}} elements",
+    "item_count": "{{count}} elements",
     "public": "Pública",
     "private": "Privada",
     "you": "Tu",
@@ -1336,7 +1609,21 @@
     "remove_item_message": "Vols eliminar «{{name}}» d'aquesta llista de seguiment?",
     "loading": "S'estan carregant les llistes de seguiment...",
     "no_compatible_watchlists": "No hi ha cap llista compatible",
-    "create_one_first": "Crea una llista que accepti aquest tipus de contingut"
+    "create_one_first": "Crea una llista que accepti aquest tipus de contingut",
+    "toasts": {
+      "created": "S'ha creat la llista de seguiment",
+      "updated": "S'ha actualitzat la llista de seguiment",
+      "deleted": "S'ha suprimit la llista de seguiment",
+      "added_to": "Afegit a {{name}}",
+      "added": "Afegit a la llista de seguiment",
+      "removed_from": "Eliminat de {{name}}",
+      "removed": "Eliminat de la llista de seguiment",
+      "create_failed": "No s'ha pogut crear la llista de seguiment",
+      "update_failed": "No s'ha pogut desar la llista de seguiment",
+      "delete_failed": "No s'ha pogut suprimir la llista de seguiment",
+      "add_failed": "No s'ha pogut afegir a la llista de seguiment",
+      "remove_failed": "No s'ha pogut eliminar de la llista de seguiment"
+    }
   },
   "playback_speed": {
     "title": "Velocitat de reproducció",

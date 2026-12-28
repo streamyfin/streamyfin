@@ -1,5 +1,6 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import { useId, useRef } from "react";
 import { TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -9,12 +10,9 @@ interface FilterButtonProps<T> extends ViewProps {
   id: string;
   values: T[];
   title: string;
-  set: (value: T[], matchAll?: boolean) => void;
+  set: (value: T[]) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
-  /** See FilterSheetContent: undefined offers no choice between the two. */
-  matchAll?: boolean;
-  onMatchAllDraft?: (value: T[]) => void;
   icon?: "filter" | "sort";
 }
 
@@ -38,12 +36,11 @@ export const FilterButton = <T,>({
   title,
   renderItemLabel,
   multiple = false,
-  matchAll,
-  onMatchAllDraft,
   icon = "filter",
   ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
+  const chipId = useId();
 
   const { data } = useQuery<T[]>({
     // Not the title, which is in the app's language: after a change of
@@ -57,18 +54,29 @@ export const FilterButton = <T,>({
   });
   const filters = options ?? data;
 
+  // Written by the list too, not only by a render: a chip that its page builds
+  // again on a choice never renders with it, and an opening list reads it here.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const apply = (next: T[]) => {
+    latestValues.current = next;
+    set(next);
+  };
+
   const openSheet = () => {
     if (!filters?.length) return;
     showModal(
       <FilterSheetContent<T>
+        // The modal swaps its content in place, and the list keeps the rows it
+        // opened with: another chip's list must not inherit them. Not keyed by
+        // the title, which two chips share in some languages.
+        key={chipId}
         title={title}
         data={filters}
-        initialValues={values}
-        set={set}
+        initialValues={() => latestValues.current}
+        set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
-        matchAll={matchAll}
-        onMatchAllDraft={onMatchAllDraft}
         onClose={hideModal}
       />,
       // No snap points: the sheet grows with its options and stops at the
@@ -83,7 +91,7 @@ export const FilterButton = <T,>({
           px-3 py-1.5 rounded-full flex flex-row items-center space-x-1
           ${
             values.length > 0
-              ? "bg-purple-600  border border-purple-700"
+              ? "bg-purple-600  border border-purple-600"
               : "bg-neutral-900 border border-neutral-900"
           }
           ${filters?.length === 0 ? "opacity-50" : ""}
@@ -92,7 +100,7 @@ export const FilterButton = <T,>({
       >
         <Text
           className={`
-            ${values.length > 0 ? "text-purple-100" : "text-neutral-100"}
+            ${values.length > 0 ? "text-white" : "text-neutral-100"}
             text-xs font-semibold`}
         >
           {title}

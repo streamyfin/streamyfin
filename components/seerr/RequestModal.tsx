@@ -1,7 +1,6 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BottomSheetModalMethods } from "@gorhom/bottom-sheet/lib/typescript/types";
@@ -9,13 +8,13 @@ import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Platform,
   Pressable,
   useWindowDimensions,
   View,
   type ViewProps,
 } from "react-native";
 import { Button } from "@/components/Button";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";
 import { SeasonPicker } from "@/components/seerr/SeasonPicker";
@@ -176,16 +175,17 @@ const RequestModal = forwardRef<
       refetchOnMount: "always",
     });
 
+    // As Seerr's own form: a server with no profile or folder set for anime
+    // gives an anime those of any other series.
     const defaultProfile: QualityProfile | undefined = useMemo(
       () =>
         defaultServiceDetails?.profiles.find(
           (p) =>
             p.id ===
-            (isAnime
-              ? defaultServiceDetails.server?.activeAnimeProfileId
-              : defaultServiceDetails.server?.activeProfileId),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeProfileId) ||
+              defaultServiceDetails.server?.activeProfileId),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultFolder: RootFolder | undefined = useMemo(
@@ -193,11 +193,10 @@ const RequestModal = forwardRef<
         defaultServiceDetails?.rootFolders.find(
           (f) =>
             f.path ===
-            (isAnime
-              ? defaultServiceDetails?.server.activeAnimeDirectory
-              : defaultServiceDetails.server?.activeDirectory),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeDirectory) ||
+              defaultServiceDetails.server?.activeDirectory),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultTags: Tag[] = useMemo(() => {
@@ -209,7 +208,7 @@ const RequestModal = forwardRef<
           )?.includes(t.id),
         ) ?? [];
       return tags;
-    }, [defaultServiceDetails]);
+    }, [defaultServiceDetails, isAnime]);
 
     const seasonTitle = useMemo(() => {
       if (!requestBody?.seasons || requestBody.seasons.length === 0) {
@@ -374,12 +373,9 @@ const RequestModal = forwardRef<
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
     const requestDisabled = isSeries && seriesBlocked;
 
-    // iOS groups the sheet by default, hiding its controls from the accessibility tree.
-    // https://reactnative.dev/docs/accessibility#accessible
     return (
       <BottomSheetModal
         ref={ref}
-        accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
         enableDynamicSizing
         enableDismissOnClose
         onDismiss={handleDismiss}
@@ -442,7 +438,9 @@ const RequestModal = forwardRef<
                   <Text
                     style={{
                       fontSize: 15,
-                      color: canToggleAll ? Colors.primary : SheetColors.idle,
+                      color: canToggleAll
+                        ? Colors.primaryLightRGB
+                        : SheetColors.idle,
                     }}
                   >
                     {selecting

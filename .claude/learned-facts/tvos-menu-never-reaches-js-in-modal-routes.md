@@ -2,7 +2,8 @@
 
 **Date**: 2026-12-15
 **Category**: tv
-**Key files**: `app/(auth)/tv-user-switch-modal.tsx`,
+**Key files**: `app/(auth)/tv-library-list-modal.tsx`,
+`app/(auth)/tv-user-switch-modal.tsx`,
 `hooks/useTVBackPress.ts`,
 `node_modules/react-native/React/Base/RCTTVRemoteHandler.m`
 
@@ -27,15 +28,48 @@ This means `useTVBackPress` in a tvOS modal route is inert, and always has
 been. Every existing route modal only appeared to work because the native
 pop and the JS close produce the same outcome. The flaw stayed invisible
 until a modal needed custom back behavior - stepping out of PIN entry to
-account selection before closing. That stepping cannot work on tvOS.
+account selection before closing. That stepping cannot work on tvOS inside
+one route.
 
-Design consequences, both verified on device:
+Design consequences:
 
-- Menu inside a modal route exits the whole route in one press. That is the
-  platform behavior and the right expectation to design for on tvOS: no
-  multi-level modal navigation relying on back stepping.
+- Menu inside a modal route exits the whole route in one press, whatever the
+  route draws. Steps kept in the state of one route are lost with it.
+- A step back takes a route of its own, pushed over the first: Menu then
+  closes the top one alone, and UIKit gives the focus back to the card that
+  opened it. The library sheet does this for its lists
+  (`tv-library-list-modal`, 2026-12-23), the Seerr request sheet through the
+  shared option list (`tv-option-modal`, its `over` field), the user switch
+  sheet for its PIN and password (`tv-user-switch-entry-modal`).
+- `usePreventRemove` is not a way around it: tried on the same sheet, the
+  native side took the sheet off the screen while JavaScript kept the route,
+  and the page under it stopped answering.
 - Focus restoration after the native pop still works, because it is driven
   by mount-time preferred focus and `requestTVFocus`, not by the back event.
+
+Inside a modal route, `requestTVFocus` and `hasTVPreferredFocus` do nothing on
+tvOS: both look for the React root view above the card
+(`RCTViewComponentView.mm`, `containingRootView`), and UIKit presents the modal
+outside it. The focus goes to the first card that can take it, so a list opened
+on "Default" instead of the current sort. To choose the card, make it the only
+`focusable` one until it has the focus, as `TVLibrarySheet` and `tv-option-modal`
+do for a list.
+
+That card must also be inside the window when the list mounts. UIKit does not
+scroll to it, and with nothing else focusable the list has no focus and no press
+moves it (app language list on "Magyar", simulator, tvOS 27.3, 2026-12-23). Open
+the list scrolled on the card: `initialScrollIndex` on a `FlatList`,
+`contentOffset` on a `ScrollView`, kept within the ends of the content.
+
+A route over a route needs two more things. Only the lower one draws the dimmed
+backdrop, or the page darkens twice. And a redirect (`router.replace`) takes
+the top route only, so the upper route pops the lower one when the session
+ends (`useTVSheetEndsWithSession`).
+
+A text field in such a route has a Menu press of its own: tvOS closes its full
+screen keyboard, then gives the focus back to the field. A field that opens the
+keyboard from `onFocus` opens it again there, and Menu never gets past it. Open
+it from the first focus only, then on Select (`TVPasswordEntryModal`).
 
 Android TV is unaffected: hardware back reaches `BackHandler` there, so the
 stepping logic does run, and the platforms legitimately differ.

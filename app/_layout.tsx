@@ -26,7 +26,6 @@ import { Appearance, LogBox, Platform } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { GlobalModal } from "@/components/GlobalModal";
-import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { ServerMessageNotice } from "@/components/ServerMessageNotice";
@@ -37,6 +36,7 @@ import { ActionSheetInsets } from "@/hooks/useActionSheet";
 import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
+import { useNativeQueryFocus } from "@/hooks/useNativeQueryFocus";
 import { useNotificationActions } from "@/hooks/useNotificationActions";
 import { useNotificationRegistration } from "@/hooks/useNotificationRegistration";
 import { useNotificationSettingsLink } from "@/hooks/useNotificationSettingsLink";
@@ -232,6 +232,7 @@ if (!Platform.isTV) {
 }
 
 function RootLayout() {
+  useNativeQueryFocus();
   Appearance.setColorScheme("dark");
 
   return (
@@ -290,7 +291,8 @@ const queryClient = new QueryClient({
       networkMode: "offlineFirst", // Return cache first, refetch if online
       refetchOnMount: true, // Refetch when component mounts
       refetchOnReconnect: true, // Refetch when network reconnects
-      refetchOnWindowFocus: false, // Not needed for mobile
+      // App foreground refresh is opt-in: item and Seerr details request it.
+      refetchOnWindowFocus: false,
       retry: shouldRetryQuery, // Never offline, nor for a stale id
     },
     mutations: {
@@ -406,15 +408,6 @@ function Layout() {
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
                                           />
-                                          <Stack.Screen {...nowPlayingScreen} />
-                                          <Stack.Screen
-                                            name='(auth)/audiobook-player'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
-                                          />
                                           <Stack.Screen
                                             name='login'
                                             options={{
@@ -443,6 +436,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-library-sheet-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-library-list-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",
@@ -515,6 +516,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-user-switch-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='(auth)/tv-user-switch-entry-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",
