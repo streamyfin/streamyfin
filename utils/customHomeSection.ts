@@ -4,6 +4,8 @@ import type {
   BaseItemDtoQueryResult,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
+import { hasPortraitArtwork } from "@/components/cards/CardData";
+import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import type {
   HomeSection,
   HomeSectionCustomEndpointResolver,
@@ -119,6 +121,26 @@ export const homeSectionPageSize = (section: HomeSection): number => {
   return section.upcoming?.limit || DEFAULT_PAGE_SIZE;
 };
 
+/**
+ * The shape of a section's placeholders, when the kinds of item it asks for
+ * all have square covers: albums, say. Undefined leaves the row's own shape,
+ * for a landscape row and for a section that names no kinds.
+ */
+export const homeSectionSkeletonRatio = ({
+  orientation,
+  items,
+  nextUp,
+  latest,
+}: HomeSection): number | undefined => {
+  if (orientation === "horizontal") return undefined;
+  // In the order fetchCustomHomeSection picks its request: next up, which is
+  // always episodes, goes before latest.
+  const kinds = (items ?? (nextUp ? undefined : latest))?.includeItemTypes;
+  return kinds?.length && !kinds.some(hasPortraitArtwork)
+    ? SQUARE_ARTWORK_RATIO
+    : undefined;
+};
+
 const drawsUpcoming = ({
   items,
   nextUp,
@@ -185,6 +207,7 @@ export const fetchCustomHomeSection = async (
       sortOrder: section.items?.sortOrder,
       filters: section.items?.filters,
       parentId: section.items?.parentId,
+      fields: ["PrimaryImageAspectRatio"],
     });
     return response.data.Items || [];
   }
@@ -217,6 +240,7 @@ export const fetchCustomHomeSection = async (
           limit: section.latest?.limit || 10,
           isPlayed: section.latest?.isPlayed,
           groupItems: groupsLatest(section.latest),
+          fields: ["PrimaryImageAspectRatio"],
         })
       ).data || [];
 

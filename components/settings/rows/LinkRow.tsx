@@ -40,7 +40,7 @@ export const LinkRow = ({
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityHint={notice?.text ?? description}
       leading={
-        icon ? <Ionicons name={icon} size={20} color={ICON_COLOR} /> : undefined
+        icon ? <Ionicons name={icon} size={20} color='white' /> : undefined
       }
       accessory={
         <View style={VALUE_AND_CHEVRON}>
@@ -51,9 +51,6 @@ export const LinkRow = ({
     />
   );
 };
-
-// The settings home's icons, in the light purple of the maquette (D1 A).
-const ICON_COLOR = "#C9A3FF";
 
 const styles = StyleSheet.create({
   value: { color: "#8E8D91", flexShrink: 1, textAlign: "right" },

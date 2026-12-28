@@ -6,6 +6,19 @@ internal data class ServiceNeed(
   val shown: QueueStatus.Shown?
 )
 
+/** Why the system stopped a job. */
+internal enum class StopCause {
+  /** The app asked for another job in its place. */
+  REPLACED,
+  LOST_NETWORK,
+  OTHER
+}
+
+internal class QueuePermission {
+  @Volatile
+  var interrupted = false
+}
+
 /**
  * Starts and stops the service as the downloads need it. One per process, free of Android types.
  * On Android 14 and later the service is a job, see [DownloadJobService].
@@ -24,6 +37,8 @@ internal class ServiceKeeper(
   private val cancel: () -> Unit = {},
   /** Whether the user lets the app have no job at all. Asked after a refusal. */
   private val isBarred: () -> Boolean = { false },
+  /** Whether the system still has the job that was asked for, waiting or running. */
+  private val isPending: () -> Boolean = { true },
   /** Context.startForegroundService() or JobScheduler.schedule(). False when the system refused. */
   private val start: (allowsMetered: Boolean) -> Boolean
 ) {
@@ -45,6 +60,7 @@ internal class ServiceKeeper(
   }
 
   private var service: Service? = null
+  private var permission = QueuePermission()
 
   /** Whether the one on its way allows mobile data, null when none is. */
   private var starting: Boolean? = null
@@ -64,14 +80,15 @@ internal class ServiceKeeper(
 
   /** Refused for good, so there is only the open app to keep the process alive. */
   private var needsApp = false
+  private var hasForegroundPermission = false
   private var queue = QueueStatus()
   private var direct = 0
 
-  /** @return false when the system does not let the app work now. */
+  /** @return permission for a transfer to start, or null while it must wait. */
   @Synchronized
-  fun onQueue(status: QueueStatus): Boolean {
+  fun onQueue(status: QueueStatus): QueuePermission? {
     queue = status
-    return sync()
+    return if (sync() && (!isJob || status.network != NetworkAccess.NONE)) permission else null
   }
 
   /** The number of transfers outside of the queue. */
@@ -92,13 +109,19 @@ internal class ServiceKeeper(
   fun onAppOpened() {
     isAppOpen = true
     isRefused = false
+    // Android can drop a job that does not start in time, and says nothing. Only a job that is
+    // gone is forgotten: replacing one that is starting would stop its transfer.
+    if (starting != null && !isPending()) starting = null
   }
 
   /** @return whether what runs has to stop: nothing keeps the process alive any more. */
   @Synchronized
   fun onAppLeft(): Boolean {
     isAppOpen = false
-    return needsApp
+    if (!hasForegroundPermission) return false
+    hasForegroundPermission = false
+    interruptPermission()
+    return true
   }
 
   /**
@@ -125,6 +148,7 @@ internal class ServiceKeeper(
     givenBack = null
     hasNewNetwork = false
     needsApp = false
+    hasForegroundPermission = false
     isRefused = !promoted
     service = if (promoted) started else null
     if (!promoted) started.stop()
@@ -140,19 +164,22 @@ internal class ServiceKeeper(
    * From onStopJob(). The system starts the job again when it sees fit: until then nothing may
    * run, unless the app comes to the front first.
    *
-   * @param lostNetwork whether that is why. The network can be back before the stop is heard of:
-   * with the app open, [onNetworkGained] then came too early to help.
-   * @return false when the downloads had already let go of that job: they were over, or another
-   * job takes its place. What runs then goes on.
+   * @param cause why. Only a replaced job leaves its transfer running, for the next one to keep.
+   * A lost network can be back before the stop is heard of: with the app open, [onNetworkGained]
+   * then came too early to help.
+   * @return whether Android should reschedule this job.
    */
   @Synchronized
-  fun onStopped(stopped: Service, lostNetwork: Boolean = false): Boolean {
+  fun onStopped(stopped: Service, cause: StopCause = StopCause.OTHER): Boolean {
     // This stop was on its way before [Service.handBack], so only this answer counts.
     if (givenBack === stopped) return true
     if (service !== stopped) return false
     service = null
     isScheduled = true
-    isRefused = !(lostNetwork && hasNewNetwork && isAppOpen)
+    if (starting != null && cause == StopCause.REPLACED) return false
+    interruptPermission()
+    if (starting != null) return false
+    isRefused = !(cause == StopCause.LOST_NETWORK && hasNewNetwork && isAppOpen)
     return true
   }
 
@@ -165,32 +192,49 @@ internal class ServiceKeeper(
       return true
     }
     // With the app in front the phone is awake anyway, and somebody may be waiting for it.
-    if (queue.isLongWait && direct == 0 && !isAppOpen && current?.handBack() == true) {
-      service = null
-      givenBack = current
-      isScheduled = true
-      isRefused = true
-      return false
-    }
+    if (queue.isLongWait && direct == 0 && !isAppOpen && starting == null &&
+      current != null && handBack(current)
+    ) return false
     current?.show(ServiceNeed(queue.needsAwake || direct > 0, queue.shown))
 
     val needsMetered = !isJob || queue.allowsMetered || direct > 0
-    val allowsMetered = current?.allowsMetered ?: starting
-    if (allowsMetered != null && (allowsMetered || !needsMetered)) return true
+    val waitsForUnmetered = !needsMetered && queue.network == NetworkAccess.METERED
+    val allowsMetered = starting ?: current?.allowsMetered
+    if (allowsMetered != null &&
+      (allowsMetered == needsMetered || (allowsMetered && !waitsForUnmetered))
+    ) return !isJob || starting == null
     if (!isRefused) {
       if (start(needsMetered)) {
-        service = null
         starting = needsMetered
         isScheduled = isJob
         givenBack = null
         needsApp = false
-        return true
+        return !isJob
       }
       isRefused = true
       needsApp = isBarred()
     }
+    if (waitsForUnmetered && current?.allowsMetered == true && handBack(current)) return false
     // The job that is there may do for a part of the work, but only once it runs.
-    return current != null || (needsApp && isAppOpen)
+    if (current != null) return starting == null
+    if (!needsApp || !isAppOpen) return false
+    hasForegroundPermission = true
+    return true
+  }
+
+  private fun handBack(current: Service): Boolean {
+    if (!current.handBack()) return false
+    interruptPermission()
+    service = null
+    givenBack = current
+    isScheduled = true
+    isRefused = true
+    return true
+  }
+
+  private fun interruptPermission() {
+    permission.interrupted = true
+    permission = QueuePermission()
   }
 
   /** Else the system would start the app for it, days later maybe, with nothing left to do. */

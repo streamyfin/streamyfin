@@ -52,8 +52,8 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-purple-500 border-2 border-white"
-          : "bg-purple-600 border border-purple-700";
+          ? "bg-purple-600 border-2 border-white"
+          : "bg-purple-600 border border-purple-600";
       case "red":
         return "bg-red-600";
       case "black":

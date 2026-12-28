@@ -55,6 +55,19 @@ export const buildSongsPageQuery = (
   ...page,
 });
 
+/** Only the titles of a part of the Songs tab, to find a letter in its order. */
+export const buildSongTitlesQuery = (
+  userId: string,
+  libraryId: string,
+  page: SongListPage,
+): LibraryApiGetItemsRequest => ({
+  ...buildSongsPageQuery(userId, libraryId, page),
+  enableImages: false,
+  enableUserData: false,
+  // Counting the library again for each title would cost more than the title.
+  enableTotalRecordCount: false,
+});
+
 /**
  * Every subfolder of a folder, with its path. A folder that holds songs is an
  * album to the server, which renames it after the album tag of its first song,
