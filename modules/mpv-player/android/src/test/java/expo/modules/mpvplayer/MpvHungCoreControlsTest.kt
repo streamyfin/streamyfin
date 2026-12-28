@@ -825,6 +825,22 @@ class MpvHungCoreControlsTest {
         assertEquals(1, reports.readyToSeek)
     }
 
+    @Test fun readinessStillOnItsWayIsNotTheNextFilms() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one"))
+        mpvGotEverything()
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        // The main thread has not delivered it yet.
+        renderer.load(film("two"))
+        idle()
+        assertEquals(0, reports.readyToSeek)
+        mpvGotEverything()
+        opensAndPlays()
+        idle()
+        assertEquals(1, reports.readyToSeek)
+    }
+
     @Test fun everySettingReachesItsOwnProperty() {
         playing("one")
         mpv.received.clear()

@@ -1594,20 +1594,21 @@ class MPVLayerRenderer(
                 // episode without a manual re-selection.
                 initialAudioId?.let { if (it > 0) selectAudioTrack(player, it) }
                 initialSubtitleId?.let { selectSubtitleTrack(player, it) } ?: deselectSubtitles(player)
-                // Nor is the next file ready before it is open.
-                if (isReplaced()) return
-                tracksSelected = true
-
-                // The disable above can race a JS-side identity selection that
-                // landed before FILE_LOADED (JS no longer passes an initial sid).
-                // Re-emit tracksReady so the idempotent JS re-apply always runs
-                // after it — for embedded-only files this is the only
-                // post-FILE_LOADED fire.
-                mainHandler.post { delegate?.onTracksReady() }
-
-                if (!isReadyToSeek) {
-                    isReadyToSeek = true
-                    mainHandler.post { delegate?.onReadyToSeek() }
+                // Nor is the next file ready before it is open. Under the lock begin() takes, so a
+                // load cannot start between the check and what is noted here, and looked at again
+                // on delivery, as one may have started since.
+                loadGenerations.ifCurrent {
+                    tracksSelected = true
+                    // The disable above can race a JS-side identity selection that
+                    // landed before FILE_LOADED (JS no longer passes an initial sid).
+                    // Re-emit tracksReady so the idempotent JS re-apply always runs
+                    // after it — for embedded-only files this is the only
+                    // post-FILE_LOADED fire.
+                    mainHandler.post { if (loadGenerations.isLatest(opened)) delegate?.onTracksReady() }
+                    if (!isReadyToSeek) {
+                        isReadyToSeek = true
+                        mainHandler.post { if (loadGenerations.isLatest(opened)) delegate?.onReadyToSeek() }
+                    }
                 }
                 // The loading goes on: an open file has no image yet. Auto quality counts a load that
                 // ended and came back as a stall. The first restart ends it.
