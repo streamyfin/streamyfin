@@ -9,7 +9,10 @@ import androidx.compose.ui.graphics.Color
 val PlayerDarkScrim = Color(0x99000000)
 val PlayerPillBackground = Color(0x8C000000)
 // Streamyfin primary purple — keep in sync with constants/Colors.ts `primary`.
+// For shapes: buttons, progress, filled icons that are on. See docs/conventions/colors.md.
 val PlayerAccentColor = Color(0xFF9334E9)
+// Its light version, for text and thin icons, `primaryLightRGB` there.
+val PlayerAccentTextColor = Color(0xFFC084FC)
 val PlayerTrackBackground = Color(0x40FFFFFF)
 
 /** What is active or chosen takes this color where a screen provides one (the remote screen does): the chosen

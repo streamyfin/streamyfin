@@ -6,6 +6,7 @@ import SwiftUI
 // sheet as OutputSheet.kt.
 
 private let accent = castConnectedTint
+private let accentText = accentTextTint
 private let sheetColor = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
 private let rowColor = Color.white.opacity(0.05)
 private let selectedRowColor = Color.white.opacity(0.12)
@@ -176,9 +177,9 @@ private struct DeviceRowView: View {
       case .connecting:
         ProgressView().tint(.white)
         Button(strings.get("cancel")) { controller.cancel() }
-          .foregroundStyle(accent)
+          .foregroundStyle(accentText)
       case .connected:
-        Image(systemName: "checkmark").foregroundStyle(accent)
+        Image(systemName: "checkmark").foregroundStyle(accentText)
       default:
         EmptyView()
       }
@@ -219,7 +220,7 @@ private struct StatusRowView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       if status == .playServicesMissing || status == .playServicesUpdate {
         Button(strings.get("playServicesAction")) { controller.tap(row) }
-          .foregroundStyle(accent)
+          .foregroundStyle(accentText)
       }
     }
     .padding(.horizontal, 4)
@@ -265,7 +266,7 @@ private struct ConnectedPanelView: View {
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       Button(strings.get("change")) { controller.change() }
-        .foregroundStyle(panel.canChange ? accent : captionColor)
+        .foregroundStyle(panel.canChange ? accentText : captionColor)
         .disabled(!panel.canChange)
         .fixedSize()
     }
@@ -442,7 +443,7 @@ private struct AirPlayButton: View {
         if let activeRoute {
           Text(activeRoute)
             .font(.footnote)
-            .foregroundStyle(accent)
+            .foregroundStyle(accentText)
         }
       }
       .lineLimit(nameLines(typeSize))

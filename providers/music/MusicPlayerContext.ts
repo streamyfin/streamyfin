@@ -39,8 +39,10 @@ export interface MusicPlayerState {
 
 export interface MusicPlayerContextType extends MusicPlayerState {
   // Playback control
-  playTrack: (track: BaseItemDto, queue?: BaseItemDto[]) => void;
-  playQueue: (queue: BaseItemDto[], startIndex?: number) => void;
+  /** Whether there was something to play: offline, only what is downloaded is. */
+  playTrack: (track: BaseItemDto, queue?: BaseItemDto[]) => boolean;
+  /** As `playTrack`. */
+  playQueue: (queue: BaseItemDto[], startIndex?: number) => boolean;
   playAlbum: (albumId: string, startIndex?: number) => void;
   playPlaylist: (playlistId: string, startIndex?: number) => void;
   /**

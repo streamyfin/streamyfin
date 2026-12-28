@@ -45,6 +45,10 @@ import {
   type RemotePlaybackQuality,
 } from "@/utils/cast/remoteQuality";
 import { isExpectedError, isPlainObject } from "@/utils/errors";
+import {
+  pluginTabBarLibrary,
+  type TabBarLibrary,
+} from "@/utils/library/tabBarLibrary";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -176,6 +180,8 @@ const normalizePluginValue = (
   if (settingsKey === "stillWatchingPreset") {
     return coerceStillWatchingPreset(value) ?? value;
   }
+
+  if (settingsKey === "tabBarLibrary") return pluginTabBarLibrary(value);
 
   // Not type-checked on the server: a locked quality missing a part or carrying
   // null/wrong-typed subfields reads them as empty, or the receiver's quality
@@ -512,6 +518,8 @@ export type Settings = {
   autoLoginSeerr: boolean;
   useKefinTweaks: boolean;
   hiddenLibraries?: string[];
+  /** The library with a tab of its own in the phone's tab bar. */
+  tabBarLibrary: TabBarLibrary | null;
   /** "Still watching?" prompt, see constants/StillWatching.ts. */
   stillWatchingPreset: StillWatchingPreset;
   autoPlayNextEpisode: boolean;
@@ -728,6 +736,7 @@ export const defaultValues: Settings = {
   autoLoginSeerr: true,
   useKefinTweaks: false,
   hiddenLibraries: [],
+  tabBarLibrary: null,
   stillWatchingPreset: DEFAULT_STILL_WATCHING_PRESET,
   autoPlayNextEpisode: true,
   confirmBeforeStoppingPlayback: false,

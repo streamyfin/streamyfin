@@ -87,4 +87,8 @@ struct TargetGlyph: View {
 /// The app's accent (#9334E9, Colors.primary): a connected receiver tints the glyph, and the output sheet draws
 /// with it.
 let castConnectedTint = Color(red: 147 / 255, green: 52 / 255, blue: 233 / 255)
+
+/// Its light version (Colors.primaryLightRGB), for text and thin icons: the accent reads poorly there on a dark
+/// sheet. See docs/conventions/colors.md.
+let accentTextTint = Color(red: 192 / 255, green: 132 / 255, blue: 252 / 255)
 #endif

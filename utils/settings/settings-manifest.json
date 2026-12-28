@@ -344,6 +344,7 @@
           "description": null,
           "settings": [
             "hiddenLibraries",
+            "tabBarLibrary",
             "hideWatchlistsTab"
           ]
         },
@@ -5352,6 +5353,44 @@
       },
       "internal": null,
       "scope": "device"
+    },
+    {
+      "key": "tabBarLibrary",
+      "type": "TabBarLibrary | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Library in the tab bar",
+      "description": "Give one library, such as your music or audiobooks, a tab of its own.",
+      "page": "interface",
+      "group": "libraries",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV bar has no tab for a library",
+        "androidtv": "The TV bar has no tab for a library"
+      },
+      "control": {
+        "kind": "select",
+        "source": "tabBarLibraries"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
     },
     {
       "key": "tvThemeMusicEnabled",

@@ -98,3 +98,31 @@ describe("a tap on a session", () => {
     expect(mockOpenRemote).not.toHaveBeenCalled();
   });
 });
+
+// Two items often play the same stream indexes, so the indexes alone do not
+// tell that the session moved on.
+test("a session that moves to another item shows that item's tracks", async () => {
+  const playing = (Id: string, audio: string, subtitle: string) => ({
+    Id,
+    MediaStreams: [
+      { Type: "Video" as const },
+      { Type: "Audio" as const, Language: audio },
+      { Type: "Subtitle" as const, Language: subtitle },
+    ],
+  });
+  mockNowPlaying.session = {
+    PlayState: { AudioStreamIndex: 1, SubtitleStreamIndex: 2 },
+  };
+  mockNowPlaying.item = playing("movie-1", "eng", "fre");
+  const { rerender } = await render(<SessionsPage />);
+  expect(screen.getByText("eng")).toBeOnTheScreen();
+  expect(screen.getByText("fre")).toBeOnTheScreen();
+
+  mockNowPlaying.item = playing("movie-2", "jpn", "ger");
+  await rerender(<SessionsPage />);
+
+  expect(screen.queryByText("eng")).toBeNull();
+  expect(screen.getByText("jpn")).toBeOnTheScreen();
+  expect(screen.queryByText("fre")).toBeNull();
+  expect(screen.getByText("ger")).toBeOnTheScreen();
+});

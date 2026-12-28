@@ -9,7 +9,7 @@ import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // Baseline for the TV library grid (.scratchpad tv-performance ticket 01), on
-// app/(auth)/(tabs)/(libraries)/[libraryId].tsx: a spec under app/ would
+// app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx: a spec under app/ would
 // become a route. The screen, its queries and the poster cards are real.
 
 jest.mock("@/utils/atoms/settings", () => ({
@@ -74,7 +74,7 @@ let api: ReturnType<typeof makeApi>;
 beforeAll(() => {
   stubReactNative({ isTV: true });
   // Required after the stub: the screen reads Platform as it loads.
-  Page = require("@/app/(auth)/(tabs)/(libraries)/[libraryId]").default;
+  Page = require("@/app/(auth)/(tabs)/(libraries,pinned)/[libraryId]").default;
   api = getDefaultStore().get(
     require("@/providers/JellyfinProvider").apiAtom,
   ) as ReturnType<typeof makeApi>;

@@ -73,6 +73,9 @@ export const HorizontalScroll = <T,>(
         extraData={extraData}
         renderItem={renderFlashListItem}
         horizontal
+        // A tap on the iPhone's status bar is for the page's own list. With two
+        // scroll views that listen, neither scrolls.
+        scrollsToTop={false}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: 16,

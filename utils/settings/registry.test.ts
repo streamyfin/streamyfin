@@ -81,7 +81,7 @@ const flatten = (tree: object, prefix = ""): string[] =>
 
 describe("the settings registry", () => {
   it("has one entry per setting, four of them internal", () => {
-    expect(keys).toHaveLength(105);
+    expect(keys).toHaveLength(106);
     // The compiler holds the registry to `Settings`; this holds it to the defaults.
     expect(
       Object.keys(settings.defaultValues).filter(
@@ -99,7 +99,7 @@ describe("the settings registry", () => {
       "playbackSpeedPerMedia",
       "playbackSpeedPerShow",
     ]);
-    expect(displayed).toHaveLength(101);
+    expect(displayed).toHaveLength(102);
   });
 
   describe.each(PLATFORM_FAMILIES)("on %s", (platform) => {

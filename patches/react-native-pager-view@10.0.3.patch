@@ -1,0 +1,17 @@
+diff --git a/ios/PagerView.swift b/ios/PagerView.swift
+index 23322728a5d7871653e7caca04799888a9e56b7b..9e2e539358d5c9965ab66bd8434e03a42172e8c0 100644
+--- a/ios/PagerView.swift
++++ b/ios/PagerView.swift
+@@ -101,8 +101,10 @@ struct PagerView: View {
+         collectionView.showsHorizontalScrollIndicator = false
+ 
+         if #available(iOS 26.0, *) {
+-          // The top edge effect can obscure pages beneath transparent headers.
+-          collectionView.topEdgeEffect.isHidden = true
++          // Blurs the pages where they scroll under a transparent header. UIKit
++          // only does that for the outermost scroll view, which is this one.
++          collectionView.topEdgeEffect.isHidden = isVertical
++          collectionView.topEdgeEffect.style = .soft
+ 
+           // The vertical pager rotates this horizontal scroll view by 90 degrees.
+           // Native edge effects would rotate with it and cover the page sideways.
