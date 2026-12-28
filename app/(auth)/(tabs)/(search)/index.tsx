@@ -860,7 +860,7 @@ export default function SearchPage() {
         )}
 
         <View className='mt-2'>
-          <LoadingSkeleton isLoading={loading} />
+          <LoadingSkeleton isLoading={searchType === "Library" && loading} />
         </View>
 
         {searchType === "Library" ? (
