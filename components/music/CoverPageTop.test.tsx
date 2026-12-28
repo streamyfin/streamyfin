@@ -57,5 +57,13 @@ describe("CoverPageTop", () => {
   test("an album says who it is by", async () => {
     await show({ artist: "Mira Sol" });
     expect(screen.getByText("Mira Sol")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Mira Sol" })).toBeNull();
+  });
+
+  test("the artist's name opens the artist", async () => {
+    const onArtistPress = jest.fn();
+    await show({ artist: "Mira Sol", onArtistPress });
+    await fireEvent.press(screen.getByRole("button", { name: "Mira Sol" }));
+    expect(onArtistPress).toHaveBeenCalledTimes(1);
   });
 });

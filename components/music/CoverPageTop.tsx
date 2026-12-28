@@ -13,6 +13,8 @@ import { CoverGradient } from "@/components/music/CoverGradient";
 
 const ARTWORK_RADIUS = 10;
 const BUTTON_SIZE = 48;
+/** The artist is one short line: make it easier to hit. */
+const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };
 const ROUND_BUTTON = {
   width: BUTTON_SIZE,
   height: BUTTON_SIZE,
@@ -23,6 +25,8 @@ interface Props {
   name: string;
   /** Under the name: who an album is by. */
   artist?: string | null;
+  /** Opens the artist. Without it the name is only text. */
+  onArtistPress?: () => void;
   /** The last line: how many songs, how long. */
   details: string;
   imageUrl: string | null;
@@ -44,6 +48,7 @@ interface Props {
 export const CoverPageTop = ({
   name,
   artist,
+  onArtistPress,
   details,
   imageUrl,
   color,
@@ -95,9 +100,20 @@ export const CoverPageTop = ({
         {name}
       </Text>
       {artist ? (
-        <Text className='text-white text-base font-medium mt-1 text-center'>
-          {artist}
-        </Text>
+        <TouchableOpacity
+          className='mt-1'
+          accessibilityRole={onArtistPress ? "button" : "text"}
+          accessibilityHint={
+            onArtistPress ? t("music.track_options.go_to_artist") : undefined
+          }
+          onPress={onArtistPress}
+          disabled={!onArtistPress}
+          hitSlop={ARTIST_HIT_SLOP}
+        >
+          <Text className='text-white text-base font-medium text-center'>
+            {artist}
+          </Text>
+        </TouchableOpacity>
       ) : null}
       <Text className='text-white/70 text-sm mt-1'>{details}</Text>
 
