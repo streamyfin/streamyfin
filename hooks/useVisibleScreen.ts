@@ -5,7 +5,9 @@ import { useIsVideoSessionOpen } from "@/utils/videoSession";
 
 /**
  * Native playback can cover a route without changing its navigation focus.
- * Use this in a query's enabled flag, which also stops its polling interval.
+ * Use this for a query's refetchInterval, never its enabled flag: a covered
+ * screen must still answer an invalidation. Pair it with
+ * useRefetchStaleOnReturn.
  */
 export function useVisibleScreen() {
   const focused = useIsFocused();
