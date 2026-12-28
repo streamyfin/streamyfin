@@ -729,7 +729,6 @@ const LibraryPage = () => {
     data,
     fetchNextPage,
     hasNextPage,
-    isFetchingNextPage,
     isFetchNextPageError,
     isLoading,
     isPlaceholderData,
@@ -1157,7 +1156,8 @@ const LibraryPage = () => {
         ListFooterComponent={
           isFetchNextPageError ? (
             <GridRetry
-              isRetrying={isFetchingNextPage}
+              // Read here only: the page is drawn again for whatever it reads.
+              isRetrying={pagination.isFetchingNextPage}
               onRetry={() => void fetchNextPage({ cancelRefetch: false })}
             />
           ) : undefined

@@ -300,14 +300,8 @@ const page: React.FC = () => {
     enabled: !!api && !!user?.Id && !!collection && hasOwnFilters,
   });
 
-  const {
-    data,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-    isLoading,
-  } = pagination;
+  const { data, fetchNextPage, hasNextPage, isFetchNextPageError, isLoading } =
+    pagination;
 
   const flatData = useMemo(() => {
     return (
@@ -519,7 +513,8 @@ const page: React.FC = () => {
         ListFooterComponent={
           isFetchNextPageError ? (
             <GridRetry
-              isRetrying={isFetchingNextPage}
+              // Read here only: the page is drawn again for whatever it reads.
+              isRetrying={pagination.isFetchingNextPage}
               onRetry={() => void fetchNextPage({ cancelRefetch: false })}
             />
           ) : undefined
