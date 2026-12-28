@@ -1,57 +1,71 @@
 # TV content polling
 
-TV home, collection rows, recommendations, watchlists, item details and series
-queries refresh every minute only while their route is focused, the app is active,
-and no video session is open. Native playback can cover a route without blurring it;
-`useVisibleScreen` therefore checks the existing video-session store too.
+TV content refreshes every `TV_CONTENT_REFRESH_MS` while its screen is visible. This
+covers Home and its rows, the Streamystats recommendations and watchlists, item pages and
+series pages. Playback, library and watched-state changes refresh it sooner, by
+invalidating its queries.
 
-Hidden online observers are disabled. Playback stop and watched-state changes still
-invalidate the cache, but hidden observers defer the request until visible again.
-Re-enabling an invalidated or stale observer refreshes immediately. Downloaded content
-remains available offline. The explicit full-item fetch used by Play remains available
-independently of the screen observer. Requests already in flight are not cancelled by
-this gate.
+Phones and downloaded content do not poll.
 
-The series Play target reads `AllEpisodes`, separately from the selected season's
-`episodes`. Both that query and `series` are invalidated after playback so returning
-quickly does not leave the Play target waiting for the next minute tick.
+## Pause the timer, not the query
 
-## Request and persistence evidence
+`useVisibleScreen` (`hooks/useVisibleScreen.ts`) is true while the route is focused, the
+app is active and no video session is open. The video session counts separately because
+the native player covers a route without taking its navigation focus.
 
-Run the deterministic fake-clock test:
+A polled query must follow three rules:
 
-```sh
-bun run test:unit components/home/InfiniteScrollingCollectionList.tv.test.tsx --runInBand
-```
+- Set `refetchInterval` to `visible ? TV_CONTENT_REFRESH_MS : false`.
+- Never put `visible` in `enabled`. A disabled query ignores invalidation and does not
+  load a new key.
+- Call `useRefetchStaleOnReturn(visible, queryKey)` with the same key.
 
-It mounts a real infinite collection query under a real QueryClient and the production
-persistence filter, with an in-memory persister and an unchanged empty API response.
-Over three visible minutes, it counts three fetches and three persistence saves. Over
-three hidden minutes, it counts zero of each, separately for route blur, inactive app,
-background app and video playback. The original implementation failed all four hidden
-cases with three extra fetches. Invalidating while hidden starts no request, and returning
-starts one immediately. This also shows why unchanged response data does not eliminate
-the persistence cost: a successful poll changes the persisted update timestamp.
+A covered screen has to keep answering because other surfaces depend on it:
 
-These are work counts, not measurements of serialization time, MMKV I/O latency,
-network bytes, CPU use or dropped frames. A real home query may make several HTTP
-requests, and an infinite query may refetch several loaded pages. The cost depends on
-the screen's mounted rows, loaded pages and persisted cache size.
+- The launcher row (Top Shelf, Android TV recommendations) is published from Home's hero
+  query, often while an item page or the player covers Home.
+- An item page must receive a downloaded subtitle's new track while the subtitle modal is
+  open. If it arrives after the modal closes, it resets the user's pick.
+- A series page changes season before the season modal closes. The new season must show as
+  loading, not as empty.
 
-## Apple TV HD playback comparison
+## When a hidden screen makes requests
 
-Compare the base and this branch on the same physical device, build configuration,
-server, clip, quality setting and resume point. Let Home finish loading, open a series
-and start playback, then watch at least five minutes without opening controls. Repeat
-with playback launched directly from Home. Include a background/foreground cycle and
-return to the series page to check watched state and the next Play target.
+A hidden screen makes no timed requests. It does refetch once for each invalidation, for
+example when playback ends or the library changes.
 
-Record dropped frames and their timestamps with the same player/device instrumentation
-on both builds. Correlate them with Jellyfin request timestamps; distinguish playback
-progress reports from the home/series/item GETs. Profile cache serialization and storage
-writes separately if those remain suspect. Compare repeated runs, since network buffering
-and decoding load can vary between runs. Keep tokens and private server details out of
-shared traces.
+`useRefetchStaleOnReturn` refetches a query when its screen becomes visible again, if the
+data went stale in the meantime. Fresh data is left alone, and a request already in flight
+is shared. The hook starts after the navigator's focus event, so that
+`useRefreshLibraryOnFocus` does not cancel and repeat the same request.
 
-No physical-device comparison has been performed for this change. Removing the hidden
-work does not establish that polling caused the Apple TV HD playback frame drops.
+Leaving the app during a video only pauses the player, so nothing is invalidated. Home
+refetches its hero query, and only that one, when the app goes to the background with a
+video session open. This keeps the launcher row current. The system can suspend the app
+before the answer arrives; the row then updates the next time Home refreshes.
+
+After playback, `PLAYBACK_PROGRESS_QUERY_KEYS` (`constants/Playback.ts`) must include every
+query that shows watched state. The series Play button reads `AllEpisodes`, not the
+selected season's `episodes`, so both are listed.
+
+## Cost of a poll
+
+Each successful poll of a persisted query rewrites the whole persisted cache, even when
+the response is unchanged. See
+[polling-query-rewrites-persisted-cache](../.claude/learned-facts/polling-query-rewrites-persisted-cache.md).
+`components/home/InfiniteScrollingCollectionList.tv.test.tsx` counts the requests and the
+cache writes of a visible and a hidden row.
+
+## Measuring playback on a device
+
+To check whether content requests affect playback, compare two builds on the same device,
+with the same build configuration, server, clip, quality and resume point.
+
+1. Let Home finish loading, open a series and start playback.
+2. Watch for at least five minutes without opening the controls.
+3. Repeat with playback started from Home.
+4. Record dropped frames with their timestamps, and the server's request log.
+5. Compare the two. Do not count playback progress reports as content requests.
+
+Repeat each run, because buffering and decoding load vary. Keep tokens and server details
+out of shared traces.
