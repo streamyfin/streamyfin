@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Instellingen",
       "disabled_by_admin": "Uitgeschakeld door beheerder",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Schakel \"Volgende aflevering automatisch afspelen\" in om dit te wijzigen.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Schakel \"Ingedrukt houden om de snelheid te wijzigen\" in om dit te wijzigen.",
         "subtitles_on_mute_off": "Schakel \"Ondertitels inschakelen bij gedempt geluid\" in om dit te wijzigen.",
         "subtitle_background_off": "Schakel \"Ondertitelachtergrond\" in om dit te wijzigen.",
         "lookahead_off": "Schakel \"Vooraf cachen inschakelen\" in om dit te wijzigen.",
         "no_streamystats_url": "Vul de URL van je Streamystats-server in om dit te wijzigen.",
         "hero_carousel_off": "Schakel \"Uitgelichte carrousel\" in om dit te wijzigen.",
-        "needs_tvos_26": "Vereist tvOS 26. Werk je Apple TV bij om dit te gebruiken."
+        "needs_tvos_26": "Vereist tvOS 26. Werk je Apple TV bij om dit te gebruiken.",
+        "needs_native_player": "Werkt alleen met de native speler."
+      },
+      "tv": {
+        "all_languages": "Alle talen",
+        "hint_choose": "Druk om te kiezen.",
+        "hint_keyboard": "Druk om het toetsenbord te openen.",
+        "hint_number": "Links en rechts wijzigen de waarde. Druk voor de lijst.",
+        "hint_turn_off": "Druk om uit te schakelen.",
+        "hint_turn_on": "Druk om in te schakelen.",
+        "phone_keyboard_android": "De Google TV-app op je telefoon kan als toetsenbord dienen.",
+        "phone_keyboard_apple": "Een iPhone in de buurt van je Apple TV kan als toetsenbord dienen.",
+        "waiting": "Wachten op het antwoord van je server."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +183,8 @@
         "title": "Wissel van gebruiker",
         "account": "Account",
         "switch_user": "Wissel van gebruiker op deze server",
+        "no_other_account": "Er is op deze tv geen ander account opgeslagen voor deze server.",
         "current": "huidige"
-      },
-      "categories": {
-        "title": "Categorieën"
       },
       "remote_quality": {
         "title": "Kwaliteit voor afspelen op afstand",
@@ -258,6 +270,10 @@
         "user": "Gebruiker",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Verborgen",
+        "copy_token": "Token kopiëren",
+        "token_copied": "Token gekopieerd",
+        "token_copy_failed": "Het token kon niet worden gekopieerd",
         "app_version": "App Versie"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Beide opties gebruiken dezelfde MPV-engine, alleen de bediening van de speler verandert. De native speler gebruikt de systeembediening van iOS en opent direct. Schakel terug als je afspeelproblemen hebt.",
         "exoplayer_note": "ExoPlayer ondersteunt geen geavanceerde ASS/SSA-ondertitelopmaak of horizontale ondertitelsuitlijning. Schakel over naar MPV als je dit nodig hebt.",
         "mpv_note": "MPV geeft op tv momenteel geen HDR-metadata door aan het scherm, waardoor HDR10/HDR10+-inhoud wordt omgezet naar SDR. Schakel over naar ExoPlayer voor HDR-uitvoer.",
+        "native_apple_tv": "Native speler",
         "native_tv": "Native speler (experimenteel)",
         "native_tv_note": "Gebruik de nieuwe volledig native Apple TV-speler. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
         "native_android_tv_note": "Gebruik de nieuwe volledig native Android TV-speler met dezelfde MPV- of ExoPlayer-engine die je hierboven hebt gekozen. Schakel deze uit om terug te vallen op de vorige speler als je afspeelproblemen hebt.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gebaar Bediening",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Horizontale Swipe om over te slaan",
         "horizontal_swipe_skip_description": "Veeg naar links/rechts wanneer de knoppen verborgen zijn om over te slaan",
         "left_side_brightness": "Linker Zijkant Helderheidscontrole",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Standaardaudiospoor afspelen",
         "set_audio_track": "Gebruik Audio Track Van Vorig Item",
         "audio_language": "Audio taal",
-        "none": "Geen",
         "original_language": "Oorspronkelijke taal",
-        "language": "Taal",
         "transcode_mode": {
           "title": "Audio-transcodering",
           "description": "Bepaalt hoe surround audio (7.1, TrueHD, DTS-HD) wordt behandeld",
@@ -387,8 +404,6 @@
           "magenta": "Magenta",
           "red": "Rood"
         },
-        "none": "Geen",
-        "language": "Taal",
         "modes": {
           "Default": "Standaard",
           "Smart": "Slim",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Andere",
         "video_orientation": "Video oriëntatie",
-        "orientation": "Oriëntatie",
         "orientations": {
           "DEFAULT": "Apparaatoriëntatie volgen",
           "ALL": "Alle",
@@ -431,6 +444,8 @@
         "show_large_home_carousel": "Toon grote carrousel op startpagina (bèta)",
         "hide_libraries": "Verberg Bibliotheken",
         "select_libraries_you_want_to_hide": "Selecteer de bibliotheken die je wilt verbergen op het tabblad Bibliotheek en in de onderdelen van de startpagina.",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "Haptische feedback uitschakelen",
         "resume_dialog": "Vragen om te hervatten of opnieuw te beginnen",
         "confirm_before_stopping_playback": "Bevestigen voor het stoppen van het afspelen",
@@ -445,8 +460,6 @@
           "long": "Lang",
           "veryLong": "Heel lang"
         },
-        "segment_skip_settings": "Segmenten overslaan",
-        "segment_skip_settings_description": "Stel in hoe intro's, outro's en andere segmenten worden overgeslagen",
         "skip_intro": "Intro overslaan",
         "skip_intro_description": "Actie wanneer de intro wordt gedetecteerd",
         "skip_outro": "Aftiteling overslaan",
@@ -583,7 +596,6 @@
         "click_for_more_info": "Klik voor meer info",
         "level": "Niveau",
         "no_logs_available": "Geen logs beschikbaar",
-        "delete_all_logs": "Alle logs verwijderen",
         "copy": "Kopiëren",
         "copied": "Gekopieerd naar klembord"
       },
@@ -639,7 +651,8 @@
           "pause": "8 uur pauzeren",
           "mute_show": "Uitzetten voor deze serie",
           "paused": "Meldingen 8 uur gepauzeerd",
-          "muted": "Meldingen voor deze serie uitgezet"
+          "muted": "Meldingen voor deze serie uitgezet",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "De Streamyfin-plug-in van je server biedt nog geen meldingskeuzes.",
         "load_failed": "Je meldingskeuzes konden niet worden geladen.",
@@ -702,6 +715,50 @@
           "help": "Per soort melding, in de instellingen van Android"
         },
         "account_footer": "Deze keuzes gelden voor je account op al je apparaten."
+      },
+      "search": {
+        "clear": "Zoekopdracht wissen",
+        "open_page": "{{page}} openen",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} resultaten",
+        "results_one": "{{count}} resultaat",
+        "results_other": "{{count}} resultaten",
+        "words": {
+          "auto_play": "autoplay, bingen, doorkijken",
+          "orientation": "draaien, rotatie, liggend, staand",
+          "hold_to_speed": "lang indrukken, vooruitspoelen, versnellen",
+          "haptics": "trillen, trilling, vibratie",
+          "safe_area": "notch, inkeping, uitsparing",
+          "bitrate": "bitrate, bandbreedte, resolutie",
+          "remote_quality": "Chromecast, cast, casten",
+          "language": "vertaling, talen, regio",
+          "seerr": "Jellyseerr, Overseerr, verzoeken, aanvragen",
+          "crash_reports": "telemetrie, privacy, statistieken, analyse",
+          "log_out": "uitloggen, verbinding verbreken",
+          "local_network": "wifi, thuisnetwerk, SSID",
+          "pair_tv": "televisie, aanmelden, inloggen, verbinden"
+        }
+      },
+      "reset": {
+        "page": "Instellingen op deze pagina herstellen",
+        "page_confirm_title": "Deze pagina herstellen?",
+        "erases_seerr_address": "Je Seerr-adres wordt gewist.",
+        "erases_seerr_key": "Je Seerr-API-sleutel wordt gewist.",
+        "erases_streamystats_address": "Je Streamystats-adres wordt gewist.",
+        "erases_marlin_address": "Je Marlin-adres wordt gewist.",
+        "erases_opensubtitles_key": "Je OpenSubtitles-API-sleutel wordt gewist.",
+        "seerr_sign_in_again": "Mogelijk moet je je opnieuw aanmelden bij Seerr.",
+        "all": "Alle instellingen herstellen",
+        "all_description": "Instellingen die je beheerder beheert, blijven ongewijzigd.",
+        "all_confirm_title": "Alle instellingen herstellen?",
+        "all_confirm_changes": "Elke instelling gaat terug naar de standaardwaarde van je server, of naar die van de app als de server er geen opgeeft.",
+        "all_confirm_integrations": "De adressen en sleutels van Seerr, Streamystats, Marlin en OpenSubtitles worden gewist als de server er geen opgeeft, en mogelijk moet je je opnieuw aanmelden bij Seerr.",
+        "all_confirm_integrations_tv": "De adressen en sleutels van Seerr, Streamystats, Marlin en OpenSubtitles worden gewist als de server er geen opgeeft. Aanmelden bij Seerr kan nog niet via de instellingen op de tv.",
+        "all_confirm_kept": "Instellingen die je beheerder beheert, crashrapporten, accounts, servers, aangepaste headers, het lokale netwerk en downloads blijven ongewijzigd.",
+        "all_done": "Instellingen hersteld",
+        "nothing_changed": "Er is niets gewijzigd op deze pagina.",
+        "profile_left": "De audio- en ondertitelinstellingen van je Jellyfin-profiel zijn niet hersteld, omdat de server niet antwoordde of ze weigerde. Probeer het later opnieuw.",
+        "changed": "Wijkt af van de standaardwaarde"
       },
       "sections": {
         "video_audio": "Video en audio",
@@ -874,6 +931,7 @@
     "no_results": "Geen resultaten",
     "no_libraries_found": "Geen bibliotheken gevonden",
     "jump_to_letter": "Naar letter springen",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "Sorteren",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +956,8 @@
       "cover": "Omslag",
       "show_titles": "Toon titels",
       "show_stats": "Toon statistieken",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "Opties"
     },
     "filters": {
@@ -916,7 +976,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Herstellen",
       "asc": "Oplopend",
-      "desc": "Aflopend"
+      "asc_short": "Asc",
+      "desc": "Aflopend",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -946,6 +1008,7 @@
     "auto_subtitles_restart_required": "Voor deze ondertitels moet het afspelen opnieuw worden gestart. Schakel dit in via Instellingen, Geluid & Ondertiteling.",
     "auto_subtitles_none": "Geen ondertitels beschikbaar voor dit item",
     "shuffle": "Willekeurig",
+    "stop_and_close": "Stop and close",
     "entire_series": "Hele serie",
     "episode_count": "{{count}} Afleveringen",
     "menu": {
@@ -977,7 +1040,12 @@
       "audio_codec": "Audiocodec",
       "stream_bitrate": "Bitrate",
       "resolution": "Resolutie",
+      "sample_rate": "Sample rate",
+      "size": "Size",
       "transcode_reasons": "Redenen voor transcodering",
+      "auto_up_to": "Auto, up to {{bitrate}}",
+      "auto_transcoded": "Auto, transcoded to fit {{bitrate}}",
+      "auto_no_limit": "Auto, no limit",
       "loading": "Laden…"
     },
     "mpv_player_title": "MPV-speler",
@@ -1001,6 +1069,7 @@
     "play_here": "Op dit apparaat afspelen",
     "download_plays_here": "Downloads worden op dit apparaat afgespeeld",
     "message_from_server": "Bericht van de server: {{message}}",
+    "full_screen": "Full screen",
     "untitled_message_from_server": "Bericht van de server",
     "next_episode": "Volgende Aflevering",
     "previous_episode": "Vorige aflevering",
@@ -1155,7 +1224,45 @@
       "download_movie": "Download Film",
       "download_x_item": "{{item_count}} items downloaden",
       "download_unwatched_only": "Alleen niet bekeken",
-      "download_button": "Downloaden"
+      "download_button": "Downloaden",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Markeer als bekeken",
     "mark_unplayed": "Markeer als niet bekeken",
@@ -1253,6 +1360,7 @@
     "decline": "Weigeren",
     "requested_by": "Aangevraagd door {{user}}",
     "unknown_user": "Onbekende gebruiker",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Selecteren",
     "select_seasons": "Seizoenen kiezen",
     "select_all": "Alles selecteren",
@@ -1363,7 +1471,9 @@
       "network": "De verbinding met dit apparaat is verbroken",
       "failed": "De verbinding is mislukt",
       "airplay": "AirPlay…",
-      "airplay_caption": "Alleen geluid bij video's. Gebruik Synchrone weergave voor het beeld."
+      "airplay_caption": "Alleen geluid bij video's. Gebruik Synchrone weergave voor het beeld.",
+      "book_stays_here_title": "Playing on this phone",
+      "book_stays_here": "This TV cannot play this audiobook's files yet, so it plays here."
     }
   },
   "not_found": {
@@ -1384,11 +1494,17 @@
   },
   "music": {
     "title": "Muziek",
-    "no_track_playing": "Er speelt geen nummer",
+    "queue": "Queue",
+    "queue_track_count": "{{count}} tracks",
+    "queue_track_count_one": "{{count}} track",
+    "queue_track_count_other": "{{count}} tracks",
+    "queue_read_only_on_tv": "The order can't be changed while this TV is playing.",
     "queue_empty": "Wachtrij is leeg",
-    "playing_from_queue": "Speelt vanuit de wachtrij",
     "up_next": "Volgende",
     "next_track": "Volgend nummer",
+    "previous_track": "Previous track",
+    "remove_from_queue": "Remove from queue",
+    "reorder": "Reorder",
     "now_playing": "Nu speelt",
     "missing_library_id": "Muziekbibliotheek-ID ontbreekt.",
     "tabs": {
@@ -1396,16 +1512,19 @@
       "albums": "Albums",
       "artists": "Artiesten",
       "playlists": "Afspeellijsten",
-      "tracks": "Nummers"
+      "tracks": "Nummers",
+      "folders": "Folders"
     },
     "recently_added": "Recent toegevoegd",
     "recently_played": "Onlangs afgespeeld",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "Vaak afgespeeld",
     "top_tracks": "Topnummers",
     "play": "Afspelen",
     "pause": "Pauzeren",
     "shuffle": "Willekeurig",
     "play_top_tracks": "Topnummers afspelen",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "Geen suggesties beschikbaar",
     "no_albums": "Geen albums gevonden",
     "no_artists": "Geen artiesten gevonden",
@@ -1413,6 +1532,15 @@
     "album_not_found": "Album niet gevonden",
     "artist_not_found": "Artiest niet gevonden",
     "playlist_not_found": "Afspeellijst niet gevonden",
+    "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
+    "song_count": "{{count}} songs",
+    "song_count_one": "{{count}} song",
+    "song_count_other": "{{count}} songs",
+    "folder_empty": "This folder is empty",
+    "include_subfolders": "Include subfolders",
     "track_options": {
       "play_next": "Speel volgende af",
       "add_to_queue": "Toevoegen aan wachtrij",
@@ -1446,6 +1574,11 @@
       "failed_to_create": "Het maken van de afspeellijst is mislukt",
       "delete_playlist": "Afspeellijst verwijderen",
       "playlist_options": "Opties voor afspeellijst",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Weet je zeker dat je \"{{name}}\" wilt verwijderen? Deze actie kan niet ongedaan worden gemaakt.",
       "deleted": "Afspeellijst verwijderd.",
       "failed_to_delete": "Verwijderen van afspeellijst mislukt"
@@ -1453,7 +1586,10 @@
     "sort": {
       "title": "Sorteren op",
       "alphabetical": "Alfabetisch",
-      "date_created": "Aanmaakdatum"
+      "date_created": "Aanmaakdatum",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
@@ -1494,6 +1630,9 @@
     "chapter_count": "{{count}} hoofdstukken",
     "chapter_count_one": "{{count}} hoofdstuk",
     "chapter_count_other": "{{count}} hoofdstukken",
+    "chapter_count_length": "{{count}} chapters, {{length}}",
+    "chapter_count_length_one": "{{count}} chapter, {{length}}",
+    "chapter_count_length_other": "{{count}} chapters, {{length}}",
     "chapter_of": "{{current}} van {{total}}",
     "length_hours": "{{hours}} u {{minutes}} min",
     "length_minutes": "{{minutes}} min",
@@ -1517,19 +1656,22 @@
     "more": "Meer",
     "less": "Minder",
     "now_playing": "Nu speelt",
-    "nothing_playing": "Er wordt geen boek afgespeeld",
     "up_next": "Hierna",
     "queue_empty": "Geen boeken in de wachtrij. Voeg er een toe via het menu van het boek.",
     "previous_chapter": "Vorig hoofdstuk",
     "next_chapter": "Volgend hoofdstuk",
     "skip_back_seconds": "{{seconds}} seconden terug",
     "skip_forward_seconds": "{{seconds}} seconden vooruit",
-    "output": "Uitvoer",
-    "bookmark": "Bladwijzer",
+    "open_panel": "Chapters, bookmarks and up next",
     "bookmarks": "Bladwijzers",
     "add_bookmark": "Hier een bladwijzer toevoegen",
-    "bookmark_added": "Bladwijzer toegevoegd op {{time}}",
+    "bookmark_added_short": "Bookmark added",
+    "bookmark_count": "{{count}} bookmarks",
+    "bookmark_count_one": "{{count}} bookmark",
+    "bookmark_count_other": "{{count}} bookmarks",
+    "bookmark_into_chapter": "{{time}} into chapter {{number}}",
     "no_bookmarks": "Nog geen bladwijzers",
+    "no_bookmarks_hint": "Mark a moment to come back to it later.",
     "sleep": {
       "title": "Slaaptimer",
       "off": "Uit",
@@ -1537,7 +1679,10 @@
       "minutes_one": "{{count}} minuut",
       "minutes_other": "{{count}} minuten",
       "end_of_chapter": "Einde van hoofdstuk",
-      "chapter_short": "Hoofdstuk"
+      "chapter_short": "Hoofdstuk",
+      "end_of_track": "End of track",
+      "track_short": "Track",
+      "title_minutes_left": "Sleep, {{count}} min left"
     },
     "settings": {
       "playback_title": "Afspelen",
@@ -1659,7 +1804,6 @@
     "open_settings": "Instellingen openen"
   },
   "pairing": {
-    "pair_with_phone": "Koppelen met telefoon",
     "pair_with_phone_title": "Inloggen op tv",
     "scan_quick_connect": "Scan de QR-code met de Streamyfin-app of de camera van je telefoon.",
     "code_expired": "Deze code is verlopen.",
