@@ -325,15 +325,15 @@ const LibraryPage = () => {
     ]),
   );
 
+  // A functional update, here and in saveSortOrder: the list of sorts keeps the
+  // setter of the render that opened it, and can be pressed again before it
+  // closes.
   const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
-      const sop = getSortByPreference(libraryId, sortByPreference);
-      if (sortBy[0] !== sop) {
-        setSortByPreference({ ...sortByPreference, [libraryId]: sortBy[0] });
-      }
+      setSortByPreference((saved) => ({ ...saved, [libraryId]: sortBy[0] }));
       _setSortBy(sortBy);
     },
-    [libraryId, sortByPreference, setSortByPreference, _setSortBy],
+    [libraryId, setSortByPreference, _setSortBy],
   );
 
   const setFilter = useCallback(
@@ -352,10 +352,10 @@ const LibraryPage = () => {
 
   // Genres / years / tags: save the per-library memory then update the active
   // atom (mirrors saveSortBy, and avoids a save-effect that would write the
-  // outgoing library's selection onto the incoming one). A functional update,
-  // unlike saveSortBy: a multiple choice applies as its list closes, with the
-  // setter of the render that opened it, so nothing here or in the setters
-  // below may be read from that render.
+  // outgoing library's selection onto the incoming one). A functional update
+  // too: a multiple choice applies as its list closes, with the setter of the
+  // render that opened it, so nothing here or in the setters below may be read
+  // from that render.
   const setGenres = useCallback(
     (genres: string[]) => {
       setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
@@ -436,7 +436,6 @@ const LibraryPage = () => {
   // shared, so it is only touched while this screen owns them.
   const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
-  // Default keeps the playlist's own order, which has no direction to pick.
   const selectsPlaylistDefault = shouldSelectPlaylistDefault({
     isPlaylist: isPlaylistPage,
     urlSortBy: searchParams.sortBy,
@@ -496,16 +495,13 @@ const LibraryPage = () => {
 
   const saveSortOrder = useCallback(
     (sortOrder: SortOrderOption[]) => {
-      const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-      if (sortOrder[0] !== sop) {
-        setOrderByPreference({
-          ...sortOrderPreference,
-          [libraryId]: sortOrder[0],
-        });
-      }
+      setOrderByPreference((saved) => ({
+        ...saved,
+        [libraryId]: sortOrder[0],
+      }));
       _setSortOrder(sortOrder);
     },
-    [libraryId, sortOrderPreference, setOrderByPreference, _setSortOrder],
+    [libraryId, setOrderByPreference, _setSortOrder],
   );
 
   // While Name stands in for the saved sort, a pick of either half saves the

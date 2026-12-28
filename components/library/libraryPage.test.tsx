@@ -854,6 +854,34 @@ test("saves both halves of a sort that is picked on the phone", async () => {
   expect(saved("sortOrderPreference")).toBe(SortOrderOption.Descending);
 });
 
+// The list keeps the onChange of the render that opened it, and stays open for
+// a moment after a press.
+test("saves the sort of the last press when the same one is pressed twice", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  storage.set("sortByPreference", JSON.stringify({ [LIBRARY_ID]: "SortName" }));
+  storage.set(
+    "sortOrderPreference",
+    JSON.stringify({ [LIBRARY_ID]: "Ascending" }),
+  );
+  await renderLibrary(LIBRARY_ID, shows(2));
+  await screen.findByText("Show 1");
+
+  await fireEvent.press(await sortChip());
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  for (const sortOrder of ["Descending", "Ascending"]) {
+    await act(async () =>
+      list.onChange({ sortBy: SortByOption.SortName, sortOrder }),
+    );
+  }
+
+  expect(await sortChip()).toHaveAccessibleName(
+    "library.filters.sort_by, Name, library.filters.asc",
+  );
+  expect(
+    JSON.parse(storage.getString("sortOrderPreference") ?? "{}")[LIBRARY_ID],
+  ).toBe("Ascending");
+});
+
 describe("an opened playlist", () => {
   const FILM = { Id: "film", Name: "Film" };
   const OTHER = { Id: "other", Name: "Other" };
