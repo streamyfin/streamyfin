@@ -380,9 +380,30 @@ test("playlists open at the top on the way back to the order by name", async () 
   await act(async () =>
     mockPickSort({ by: "DateCreated", order: "Ascending" }),
   );
+  mockScrollToOffset.mockClear();
   await act(async () => mockPickSort({ by: "SortName", order: "Ascending" }));
   expect(await screen.findByText("A00")).toBeOnTheScreen();
+  expect(mockScrollToOffset).toHaveBeenCalledWith({
+    offset: 0,
+    animated: false,
+  });
   expect(screen.getByLabelText(RAIL_LABEL).props.accessibilityValue).toEqual({
     text: undefined,
   });
 });
+
+// A list from a letter on leaves playlists out, or can be empty.
+test.each(["S", "Z"])(
+  "the whole list stands in for another order after a jump to %s",
+  async (letter) => {
+    const { server } = await show(<PlaylistsScreen />);
+    await press(letter);
+    await waitFor(() => expect(screen.queryByText("A00")).toBeNull());
+
+    server.answer = new Promise(() => {});
+    await act(async () =>
+      mockPickSort({ by: "DateCreated", order: "Ascending" }),
+    );
+    expect(screen.getByText("A00")).toBeOnTheScreen();
+  },
+);

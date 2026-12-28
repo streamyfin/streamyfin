@@ -1,5 +1,5 @@
 import type { UseInfiniteQueryResult } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { toast } from "sonner-native";
@@ -31,8 +31,12 @@ export const useMusicLetters = (
   // and the list never sees the empty result that would lose its place.
   if (canJump && letter && query.isError && query.data === undefined) goBack();
 
+  // Once for each: `t` changes with the app's language.
+  const reported = useRef(failures);
   useEffect(() => {
-    if (failures > 0) toast.error(t("library.jump_failed"));
+    if (failures === reported.current) return;
+    reported.current = failures;
+    toast.error(t("library.jump_failed"));
   }, [failures, t]);
 
   // The rail is there for a finger: a remote cannot focus it.

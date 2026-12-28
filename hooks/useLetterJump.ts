@@ -24,7 +24,7 @@ export const useLetterJump = (scope = "") => {
     failures: 0,
   });
   if (jump.scope !== scope) {
-    const top = { letter: null, serial: jump.here.serial };
+    const top = { letter: null, serial: jump.here.serial + 1 };
     setJump({ ...jump, scope, here: top, back: top });
   }
 

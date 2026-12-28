@@ -1,11 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
@@ -99,6 +95,8 @@ export default function PlaylistsScreen() {
   const canJump = sort.by === "SortName" && supportsNameBounds(serverVersion);
   const jump = useLetterJump(`${libraryId}|${sort.by}|${sort.order}`);
   const letter = canJump ? jump.letter : null;
+  // From Z to A, "#" is where the names without a letter are, at the end, and Z
+  // is the top: the film library's letters do the same.
   const bounds = useMemo(
     () => alphabetJumpParams(letter, sort.order === "Descending"),
     [letter, sort.order],
@@ -140,7 +138,12 @@ export default function PlaylistsScreen() {
     initialPageParam: 0,
     enabled: isReady,
     // Another sort is the same playlists: they stay on screen until it is here.
-    placeholderData: keepPreviousData,
+    // Not so a list from a letter on, which leaves some of them out: the whole
+    // list stands in for it below.
+    placeholderData: (previous, previousQuery) =>
+      letter || previousQuery?.queryKey.length === wholeListKey.length
+        ? previous
+        : undefined,
     // The whole list is what is kept for browsing offline, not each letter.
     meta: { persist: Object.keys(bounds).length === 0 },
   });
