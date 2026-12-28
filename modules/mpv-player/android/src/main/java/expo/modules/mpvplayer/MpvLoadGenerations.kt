@@ -19,18 +19,29 @@ internal class MpvLoadGenerations {
     // when it could not be read) to generation.
     private val pending = ArrayDeque<Pair<Long?, Long>>()
     @Volatile private var requested = 0L
-    // The load() between begin() and queue() on the main thread; 0 for none.
+    // The load between open() and queue(), on its way into mpv; 0 for none.
     private var underWay = 0L
+    // Loads up to this one went to an mpv instance that was torn down.
+    private var discarded = 0L
     @Volatile private var active = 0L
     // The generation whose file mpv started and has not dropped since; 0 for none.
     private var started = 0L
 
     /** Main thread, as load() starts. */
-    fun begin(): Long = synchronized(lock) { (++requested).also { underWay = it } }
+    fun begin(): Long = synchronized(lock) { ++requested }
 
-    /** Main thread, once loadfile has made the playlist entry of [generation]. */
+    /**
+     * As the load of [generation] is handed to mpv. Later than [begin], which may have run for a
+     * newer load already: a start in between must not count for that one.
+     */
+    fun open(generation: Long) {
+        synchronized(lock) { if (generation > discarded) underWay = generation }
+    }
+
+    /** Once loadfile has made the playlist entry of [generation]. */
     fun queue(generation: Long, entryId: Long?) {
         synchronized(lock) {
+            if (generation <= discarded) return@synchronized
             underWay = 0L
             // Its file already started, before this call (onStartFile).
             if (generation == active) return@synchronized
@@ -115,6 +126,7 @@ internal class MpvLoadGenerations {
     fun reset() {
         synchronized(lock) {
             pending.clear()
+            discarded = requested
             underWay = 0L
             active = 0
             started = 0L
