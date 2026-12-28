@@ -485,7 +485,6 @@ const TVPosterCardContentComponent: React.FC<
           {/* Here most of all: without artwork the badge is what says what
               the card is. */}
           {LiveBadge}
-          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
         </View>
       );
     }
@@ -512,7 +511,6 @@ const TVPosterCardContentComponent: React.FC<
         {overlay}
         {showWatchedIndicator && <WatchedIndicator item={item} />}
         {showProgress && <ProgressBar item={item} />}
-        <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
       </View>
     );
   };
@@ -607,6 +605,7 @@ const TVPosterCardContentComponent: React.FC<
           }}
         >
           {renderPosterImage()}
+          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
         </Animated.View>
       </Pressable>
 

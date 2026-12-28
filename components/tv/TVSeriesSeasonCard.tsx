@@ -100,8 +100,8 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
                 />
               </View>
             )}
-            <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
           </View>
+          <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
         </Animated.View>
       </Pressable>
 

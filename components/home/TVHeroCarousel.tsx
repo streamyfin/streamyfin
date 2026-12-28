@@ -122,7 +122,6 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             aspectRatio: 16 / 9,
             backgroundColor: "#1a1a1a",
             borderRadius: scaleSize(24),
-            overflow: "hidden",
             transform: [{ scale }],
             shadowColor: "#FFFFFF",
             shadowOffset: { width: 0, height: 0 },
@@ -130,38 +129,42 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             shadowRadius: focused ? scaleSize(20) : 0,
           }}
         >
-          {posterSource ? (
-            <Image
-              source={posterSource}
-              style={{ width: "100%", height: "100%" }}
-              contentFit='cover'
-              recyclingKey={item.Id}
-              cachePolicy='memory-disk'
-              priority='high'
-              placeholder={
-                poster?.ref.blurhash
-                  ? { blurhash: poster.ref.blurhash }
-                  : undefined
-              }
-            />
-          ) : (
-            <View
-              style={{
-                width: "100%",
-                height: "100%",
-                backgroundColor: "rgba(255,255,255,0.1)",
-                justifyContent: "center",
-                alignItems: "center",
-              }}
-            >
-              <Ionicons
-                name='film-outline'
-                size={scaleSize(48)}
-                color='rgba(255,255,255,0.3)'
+          <View
+            style={{ flex: 1, borderRadius: scaleSize(24), overflow: "hidden" }}
+          >
+            {posterSource ? (
+              <Image
+                source={posterSource}
+                style={{ width: "100%", height: "100%" }}
+                contentFit='cover'
+                recyclingKey={item.Id}
+                cachePolicy='memory-disk'
+                priority='high'
+                placeholder={
+                  poster?.ref.blurhash
+                    ? { blurhash: poster.ref.blurhash }
+                    : undefined
+                }
               />
-            </View>
-          )}
-          <ProgressBar item={item} />
+            ) : (
+              <View
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: "rgba(255,255,255,0.1)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons
+                  name='film-outline'
+                  size={scaleSize(48)}
+                  color='rgba(255,255,255,0.3)'
+                />
+              </View>
+            )}
+            <ProgressBar item={item} />
+          </View>
           <TVFocusBorder focused={focused} borderRadius={scaleSize(24)} />
         </Animated.View>
       </Pressable>

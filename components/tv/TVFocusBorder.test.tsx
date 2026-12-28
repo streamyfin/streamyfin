@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { PixelRatio, Platform, StyleSheet } from "react-native";
+import { scaleSize } from "@/utils/scaleSize";
 import { TVPosterCard } from "./TVPosterCard";
 import { TVSeriesSeasonCard } from "./TVSeriesSeasonCard";
 
@@ -62,6 +63,7 @@ describe.each(Object.entries(cards))("%s", (_, card) => {
     expect(borders()).toEqual([
       expect.objectContaining({
         position: "absolute",
+        top: -scaleSize(1),
         borderColor: "#FFFFFF",
       }),
     ]);
@@ -70,4 +72,35 @@ describe.each(Object.entries(cards))("%s", (_, card) => {
     expect(borders()).toEqual([]);
     expect(title).toBeOnTheScreen();
   });
+});
+
+test("draws the Android focus outline across the artwork's edge without clipping it", async () => {
+  const platform = jest.replaceProperty(Platform, "OS", "android");
+  try {
+    await render(cards.TVPosterCard);
+    const pressable = screen.container.queryAll(
+      (node) => typeof node.props.onFocus === "function",
+    )[0];
+    await fireEvent(pressable, "focus");
+    const outline = screen.container.queryAll(
+      (node) => !!StyleSheet.flatten(node.props.style)?.outlineWidth,
+    )[0];
+    expect(StyleSheet.flatten(outline.props.style)).toMatchObject({
+      position: "absolute",
+      top: -scaleSize(1),
+      right: -scaleSize(1),
+      bottom: -scaleSize(1),
+      left: -scaleSize(1),
+      borderRadius: scaleSize(25) - 0.8 / PixelRatio.get(),
+      outlineColor: "#FFFFFF",
+      outlineWidth: scaleSize(2),
+      outlineOffset: 0.8 / PixelRatio.get() - scaleSize(2),
+    });
+    expect(
+      StyleSheet.flatten(outline.parent?.props.style)?.overflow,
+    ).toBeUndefined();
+    expect(borders()).toEqual([]);
+  } finally {
+    platform.restore();
+  }
 });
