@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom } from "@/utils/atoms/api";
 import { useCoverPage } from "./useCoverPage";
 
@@ -14,9 +15,6 @@ jest.mock("@/utils/atoms/api", () => {
 });
 jest.mock("expo-router/react-navigation", () => ({
   useHeaderHeight: () => 100,
-}));
-jest.mock("@/components/common/HeaderGradient", () => ({
-  HeaderGradient: () => null,
 }));
 jest.mock("@/hooks/useSafeAreaInsets", () => ({
   useSafeAreaInsets: () => ({ top: 50, bottom: 0, left: 0, right: 0 }),
@@ -50,38 +48,53 @@ const setup = async () => {
       nativeEvent: { layout: { height: TOP_HEIGHT } },
     } as Parameters<Page["topProps"]["onLayout"]>[0]),
   );
+  const scrollTo = (y: number) =>
+    act(async () =>
+      hook.result.current.listProps.onScroll({
+        nativeEvent: { contentOffset: { y } },
+      } as Parameters<Page["listProps"]["onScroll"]>[0]),
+    );
   return {
     ...hook,
-    /** Scrolls the list this far from where it rests under the header. */
-    scrollBy: (distance: number) =>
-      act(async () =>
-        hook.result.current.listProps.onScroll({
-          nativeEvent: { contentOffset: { y: distance - HEADER } },
-        } as Parameters<Page["listProps"]["onScroll"]>[0]),
-      ),
+    scrollTo,
+    /** Scrolls an iPhone's list this far from where it rests under the header. */
+    scrollBy: (distance: number) => scrollTo(distance - HEADER),
   };
 };
 
 beforeEach(() => {
+  stubReactNative();
   mockPage = { width: 400, height: 800 };
   mockColorUrls.length = 0;
 });
 
 describe("useCoverPage", () => {
-  // The cover and the white Play button passed under the clock with no scrim,
-  // and a short playlist never scrolled far enough to bring it.
-  test("darkens the header once the cover reaches it, and names the page later", async () => {
+  test("names the page once its own title is under the header", async () => {
     const { result, scrollBy } = await setup();
-    await scrollBy(0);
-    expect(result.current.headerOptions.headerBackground).toBeUndefined();
-
     await scrollBy(40);
-    expect(result.current.headerOptions.headerBackground).toBeDefined();
     expect(result.current.headerOptions.title).toBe("");
 
     await scrollBy(TOP_HEIGHT + 1);
     expect(result.current.headerOptions.title).toBe("Golden Hour");
   });
+
+  // iOS blurs the cover under the clock and the buttons, Android has no such blur.
+  test.each([
+    ["ios", "transparent", -HEADER],
+    ["android", "black", 0],
+  ] as const)(
+    "on %s the header turns %s over the cover",
+    async (OS, color, rest) => {
+      stubReactNative({ OS });
+      const { result, scrollTo } = await setup();
+      const header = () => result.current.headerOptions.headerStyle;
+      await scrollTo(rest);
+      expect(header().backgroundColor).toBe("transparent");
+
+      await scrollTo(rest + 40);
+      expect(header().backgroundColor).toBe(color);
+    },
+  );
 
   test("reads the color from the same image when the page changes width", async () => {
     const { result, rerender } = await setup();
