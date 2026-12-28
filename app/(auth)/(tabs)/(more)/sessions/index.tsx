@@ -415,7 +415,7 @@ const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
         text={formatVal(key, properties[key as keyof StreamProps])}
         iconLeft={
           <Ionicons
-            name={STREAM_ICONS[key as keyof StreamProps]}
+            name={STREAM_ICONS[key as keyof StreamProps] ?? "layers-outline"}
             size={12}
             color={Colors.foreground}
           />
