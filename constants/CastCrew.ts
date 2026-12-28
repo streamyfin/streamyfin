@@ -1,4 +1,7 @@
-import type { PersonKind } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemKind,
+  PersonKind,
+} from "@jellyfin/sdk/lib/generated-client/models";
 
 /**
  * Limits for cast and crew on item detail pages. Count distinct people after
@@ -13,6 +16,15 @@ export const TV_CAST_CARD_LIMIT = 10;
 
 /** Keep actor-specific recommendation rows from overwhelming the item detail page. */
 export const MORE_MOVIES_ACTORS_LIMIT = 3;
+
+/** What a "More with" row shows of an actor. Each type is asked for by itself. */
+export const MORE_WITH_ACTOR_TYPES: readonly BaseItemKind[] = [
+  "Movie",
+  "Series",
+];
+
+/** How many titles a "More with" row holds, the types taken together. */
+export const MORE_WITH_ACTOR_LIMIT = 20;
 
 /**
  * Who counts as cast for the "More with" rows of an item page: actors, and an
