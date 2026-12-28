@@ -53,7 +53,11 @@ const setup = (library = movies()) => {
   const server = makeItemsServer(library);
   // No garbage collection timer: it keeps Jest from exiting.
   const client = new QueryClient({
-    defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
+    defaultOptions: {
+      // As in the app, which tries every query again. A fetch inside of one
+      // must not: the two would multiply.
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: 3, retryDelay: 0 },
+    },
   });
   const read = (
     request: ItemsRequest,
