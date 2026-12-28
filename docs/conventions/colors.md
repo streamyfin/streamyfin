@@ -154,6 +154,13 @@ The lint rule `biome-plugins/no-color-literal.grit` flags a hex, `rgb()` or name
 and a Tailwind color outside the palette. It warns, and fails nothing. Colors that are data carry a `biome-ignore lint/plugin` comment
 with the reason, or sit in a file that `biome.json` leaves out of the rule.
 
+`bun run check`, `bun run lint` and the commit hook print errors only, so a warning never
+pushes an error out of the log. To list the warnings:
+
+```bash
+bunx biome check . --max-diagnostics none
+```
+
 The rule leaves `color` on our `Button` alone, because it takes names such as `purple`.
 
 ## When nothing fits
