@@ -565,7 +565,7 @@ const HomeMobile = () => {
       <View className='flex flex-col items-center justify-center h-full -mt-6'>
         <Text className='text-3xl font-bold mb-2'>{t("home.oops")}</Text>
         <Text className='text-center opacity-70'>
-          {t("home.error_message")}
+          {t("companion_login.error_generic")}
         </Text>
         <View className='mt-4'>
           <Button

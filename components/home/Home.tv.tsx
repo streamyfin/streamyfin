@@ -906,7 +906,7 @@ export const Home = () => {
             color: "#FFFFFF",
           }}
         >
-          {t("home.error_message")}
+          {t("companion_login.error_generic")}
         </Text>
         <View style={{ marginTop: 24 }}>
           <TVGridRetry onRetry={() => refetchViews()} retrying={l1} />
