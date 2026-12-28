@@ -91,6 +91,8 @@ const listServer = (library: BaseItemDto[], unreadable: string[] = []) => {
       });
       return () => act(async () => release());
     },
+    /** Every request, whatever it asks for. */
+    asked: () => asked.map(String),
     /** Answers these pages, or the counts, with an error until recovered. */
     fail: (part: number | "count") => {
       isFailing = (params) =>
@@ -549,7 +551,8 @@ test("asks for nothing more once it no longer knows what to ask for", async () =
   server.forget();
 
   await grid.scrollTo(200);
-  expect(server.pages()).toEqual([]);
+  // Such a request has no limit either, so `pages` would not count it.
+  expect(server.asked()).toEqual([]);
 });
 
 test("reads what is near the screen again once the network is back", async () => {
