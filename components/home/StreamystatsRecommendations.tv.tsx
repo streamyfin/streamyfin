@@ -8,13 +8,14 @@ import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { FlatList, View, type ViewProps } from "react-native";
-
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -64,18 +65,20 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
 
   const jellyfinServerId = serverInfo?.Id;
 
+  const recommendationsKey = [
+    "streamystats",
+    "recommendations",
+    type,
+    jellyfinServerId,
+    settings?.streamyStatsServerUrl,
+  ];
+  const recommendationsPolling = useTVContentPolling(recommendationsKey);
   const {
     data: recommendationIds,
     isLoading: isLoadingRecommendations,
     isError: isRecommendationsError,
   } = useQuery({
-    queryKey: [
-      "streamystats",
-      "recommendations",
-      type,
-      jellyfinServerId,
-      settings?.streamyStatsServerUrl,
-    ],
+    queryKey: recommendationsKey,
     queryFn: async (): Promise<string[]> => {
       if (
         !settings?.streamyStatsServerUrl ||
@@ -104,23 +107,25 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
       Boolean(api?.accessToken) &&
       Boolean(jellyfinServerId) &&
       Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: recommendationsPolling,
     refetchOnWindowFocus: false,
   });
 
+  const itemsKey = [
+    "streamystats",
+    "recommendations",
+    "items",
+    type,
+    recommendationIds,
+  ];
+  const itemsPolling = useTVContentPolling(itemsKey);
   const {
     data: items,
     isLoading: isLoadingItems,
     isError: isItemsError,
   } = useQuery({
-    queryKey: [
-      "streamystats",
-      "recommendations",
-      "items",
-      type,
-      recommendationIds,
-    ],
+    queryKey: itemsKey,
     queryFn: async (): Promise<BaseItemDto[]> => {
       if (!api || !user?.Id || !recommendationIds?.length) {
         return [];
@@ -137,8 +142,8 @@ export const StreamystatsRecommendations: React.FC<Props> = ({
     },
     enabled:
       Boolean(recommendationIds?.length) && Boolean(api) && Boolean(user?.Id),
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: itemsPolling,
     refetchOnWindowFocus: false,
   });
 
