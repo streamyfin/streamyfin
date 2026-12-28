@@ -11,7 +11,6 @@ import { MoreMoviesWithActor } from "./MoreMoviesWithActor";
 
 interface ItemsRequest {
   includeItemTypes: BaseItemKind[];
-  excludeItemIds: string[];
 }
 
 const mockLibrary: Partial<Record<BaseItemKind, BaseItemDto[]>> = {};
@@ -89,7 +88,13 @@ test("asks for the movies and the series in a request each", async () => {
     ["Series"],
   ]);
   for (const request of requests) {
-    expect(request.excludeItemIds).toEqual(["show", "episode"]);
+    expect(request).toMatchObject({
+      personIds: ["actor"],
+      excludeItemIds: ["show", "episode"],
+      sortBy: ["PremiereDate"],
+      sortOrder: ["Descending"],
+      limit: MORE_WITH_ACTOR_LIMIT,
+    });
   }
 });
 
@@ -113,6 +118,27 @@ test("shows both types as one list, newest first and undated last", async () => 
       "Middle series",
       "Old movie",
       "Undated movie",
+    ]),
+  );
+});
+
+// The server puts it at the start of its year, and the merge has to as well.
+test("sorts a title that only has a year among that year's titles", async () => {
+  mockLibrary.Movie = [
+    title("Movie", "Dated 2024", "2024-05-01"),
+    { ...title("Movie", "Only 2024"), ProductionYear: 2024 },
+    title("Movie", "Dated 2010", "2010-07-16"),
+  ];
+  mockLibrary.Series = [title("Series", "Dated 2023", "2023-12-31")];
+
+  await renderRow();
+
+  await waitFor(() =>
+    expect(cardTitles()).toEqual([
+      "Dated 2024",
+      "Only 2024",
+      "Dated 2023",
+      "Dated 2010",
     ]),
   );
 });
