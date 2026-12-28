@@ -38,7 +38,7 @@ const TAG = { size: 36, height: 60, line: 84 };
 const BODY = { size: 44, line: 60 };
 const WIDTH = LABEL.x + LABEL.width + 60;
 /** The row under the phones: Before and After. */
-const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 112 };
+const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 48 };
 /** The platform, in the top right corner, level with the top of the phones. */
 const PLATFORM = { margin: PHONE_Y - BEZEL, bottom: PHONE_Y + 90 };
 const HEIGHT = FOOTER.y + FOOTER.height + 80;
@@ -89,7 +89,7 @@ function phone(
   const x = MARGIN + column * COLUMN + (COLUMN - width) / 2;
   const radius = CORNER[platform];
   const svg = `
-    ${badge(title, { x: x + width / 2 - 190, y: FOOTER.y, width: 380, height: FOOTER.height }, 64, title === "After" ? PURPLE : "#52525b")}
+    <text x="${x + width / 2}" y="${FOOTER.y + 48}" text-anchor="middle" font-size="64" font-weight="700" fill="#fff">${title}</text>
     <rect x="${x - BEZEL}" y="${PHONE_Y - BEZEL}" width="${width + 2 * BEZEL}" height="${PHONE_HEIGHT + 2 * BEZEL}" rx="${radius + BEZEL}" fill="#17161c" stroke="#3a3842" stroke-width="3"/>
     <clipPath id="screen${column}"><rect x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" rx="${radius}"/></clipPath>
     <image x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" clip-path="url(#screen${column})" xlink:href="data:image/png;base64,${png.toString("base64")}"/>`;

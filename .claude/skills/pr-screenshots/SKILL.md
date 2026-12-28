@@ -10,7 +10,7 @@ description: Make the before/after screenshots for a Streamyfin PR, on iOS and A
 - Every screen whose look changed gets a before and an after. A screen that looks the same
   gets no image.
 - One before/after pair per image, and one image each for iOS and Android.
-- Every image is marked: Before and After badges under the phones, and each change outlined
+- Every image is marked: Before and After under the phones, and each change outlined
   on the after, tagged New or Changed, with a label of a few words. Three marks at most,
   and none on the before.
 - Always draw the image with `scripts/pr-screenshot.ts`, so every PR looks the same.
