@@ -29,6 +29,7 @@ import {
   flashListOffset,
   flashListTopRow,
   holdFlashListLoad,
+  moveFlashList,
   scrollFlashList,
 } from "@/test-utils/flashList";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -887,6 +888,19 @@ test.each([
   await expectOnTop("A1");
 });
 
+test("goes back to the row the user scrolled to when the page is turned", async () => {
+  await openPhoneLetters(9);
+  await fireEvent.press(screen.getByText("N"));
+  await expectOnTop("N1");
+  await scrollFlashList(15000);
+  await expectOnTop("Q7");
+
+  // iOS moves the list with the bars over it before it tells of the turn.
+  await moveFlashList(15038);
+  await resizeTo(1080);
+  await expectOnTop("Q7");
+});
+
 test("offers to try again when the phone list cannot read on", async () => {
   const { api } = await openPhoneLetters(9);
   expect(toast.error).not.toHaveBeenCalled();
@@ -1424,7 +1438,7 @@ test("offers a retry when a TV grid that fits the screen fails to fill", async (
   expect(screen.queryByText("home.retry")).toBeNull();
 });
 
-test("goes on reading once a background refresh is done", async () => {
+test("reads on while a background refresh is running", async () => {
   stubReactNative({ OS: "android", isTV: true });
   const { api, client } = await renderLibrary(LIBRARY_ID, shows(37));
   await screen.findByText("Show 1");
@@ -1440,9 +1454,10 @@ test("goes on reading once a background refresh is done", async () => {
 
   await measureGrid();
   await scrollGrid(1500);
-  // As long as the list takes to report what is on the screen, and some more.
-  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
-  expect(starts).toEqual([0]);
+  // The rows from Show 29 on: without a layout the list reports none itself.
+  await scrollListTo(4, 5);
+  await waitFor(() => expect(starts).toEqual([0, 36]));
+  expect(screen.queryByText("Show 37")).toBeNull();
   await act(async () => release());
   expect(await screen.findByText("Show 37")).toBeTruthy();
   expect(starts).toEqual([0, 36]);

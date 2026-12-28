@@ -1061,9 +1061,7 @@ const LibraryPage = () => {
             // Until then it is not where the user went.
             if (placedCards.isMeasured) itemsGrid.onViewableItemsChanged(info);
           }}
-          onScrollBeginDrag={keptPlace.onScrollBeginDrag}
-          onScroll={keptPlace.onScroll}
-          onScrollToTop={keptPlace.onScrollToTop}
+          {...keptPlace}
           ListHeaderComponent={
             isReady ? (
               <View

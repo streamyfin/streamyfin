@@ -106,7 +106,16 @@ const renderList = async (initial: Screen) => {
         screen.coveredTop +
         hidden;
       hook.result.current.onScroll(event());
+      hook.result.current.onScrollEndDrag(event());
     },
+    /** Let go of, the list runs on to this row, where it stops if it `isThere`. */
+    runOnTo: (row: number, isThere = true) => {
+      hook.result.current.onMomentumScrollBegin(event());
+      offset = HEADER_HEIGHT + row * screen.rowHeight - GAP - screen.coveredTop;
+      hook.result.current.onScroll(event());
+      if (isThere) hook.result.current.onMomentumScrollEnd(event());
+    },
+    offset: () => offset,
     /** The list reports an offset that no one scrolled to. */
     report: (y: number, width: number) =>
       hook.result.current.onScroll({
@@ -136,6 +145,14 @@ const turn = async (list: List, from: Screen, to: Screen, between: number) => {
 test.each<[string, (list: List) => void | Promise<void>, number]>([
   ["a letter led to", (list) => list.show({ serial: 1, place: 230 }), 230],
   ["the user scrolled to", (list) => list.dragTo(50), 150],
+  [
+    "the list ran on to",
+    (list) => {
+      list.dragTo(20);
+      list.runOnTo(50);
+    },
+    150,
+  ],
   [
     "the user scrolled to after a letter",
     async (list) => {
@@ -178,11 +195,27 @@ test("takes the next row for the first when the header covers one", async () => 
 
 test("ignores what a turned list reports before the page knows", async () => {
   const list = await renderList(PORTRAIT);
-  list.dragTo(50);
+  list.dragTo(20);
+  list.runOnTo(50, false);
   list.report(200, LANDSCAPE.width);
 
   await turn(list, PORTRAIT, LANDSCAPE, 208);
   expect(list.firstRow()).toContain(150);
+});
+
+// Taken from a log of an iPhone: UIKit moves the list by what the header loses
+// in height, and reports that before the new width.
+test("ignores how far the list moves with the header as the phone is turned", async () => {
+  const list = await renderList(PORTRAIT);
+  // The next one is in another row when turned.
+  list.dragTo(51);
+  list.report(
+    list.offset() + PORTRAIT.coveredTop - LANDSCAPE.coveredTop,
+    PORTRAIT.width,
+  );
+
+  await turn(list, PORTRAIT, LANDSCAPE, 208);
+  expect(list.firstRow()).toContain(153);
 });
 
 test("stays at the top of a list that was not scrolled, or was left there", async () => {

@@ -38,8 +38,10 @@ export const useKeptPlace = <T>({
   coveredTop: number;
 }) => {
   const head = useRef({ list: "", serial: 0, place: 0 });
-  // How wide the list was as the user took hold of it. Turned, it reports other
-  // offsets before the page knows of the rotation.
+  // How wide the list was as the user took hold of it, and only for as long as
+  // it moves by their hand or runs on from there. A turned list reports other
+  // offsets before the page knows of the rotation: with another width, and on
+  // iOS once with the old one, moved by what the header loses in height.
   const scrolledWidth = useRef<number>(undefined);
 
   useLayoutEffect(() => {
@@ -63,26 +65,36 @@ export const useKeptPlace = <T>({
     list?.recomputeViewableItems();
   }, [isMeasured, destination.list, destination.serial, coveredTop]);
 
+  const takeHold = ({ nativeEvent }: ScrollEvent) => {
+    scrolledWidth.current = nativeEvent.layoutMeasurement.width;
+  };
+  const follow = ({ nativeEvent }: ScrollEvent) => {
+    const { contentOffset, layoutMeasurement } = nativeEvent;
+    const list = listRef.current;
+    const rowHeight = list?.getLayout(0)?.height;
+    if (layoutMeasurement.width !== scrolledWidth.current || !rowHeight) return;
+    const top =
+      contentOffset.y + coveredTop - (list?.getFirstItemOffset() ?? 0);
+    const row = Math.max(0, Math.ceil((top - rowGap) / rowHeight));
+    const first = row * columns;
+    // Any place of the row will do. The one it was sent to is kept, or the
+    // list would creep up with every rotation.
+    const { place } = head.current;
+    if (place < first || place >= first + columns)
+      head.current = { ...head.current, place: first };
+  };
+  const letGo = (event: ScrollEvent) => {
+    follow(event);
+    scrolledWidth.current = undefined;
+  };
+
+  /** The list takes all of these: a scroll counts from its begin to its end. */
   return {
-    onScrollBeginDrag: ({ nativeEvent }: ScrollEvent) => {
-      scrolledWidth.current = nativeEvent.layoutMeasurement.width;
-    },
-    onScroll: ({ nativeEvent }: ScrollEvent) => {
-      const { contentOffset, layoutMeasurement } = nativeEvent;
-      const list = listRef.current;
-      const rowHeight = list?.getLayout(0)?.height;
-      if (layoutMeasurement.width !== scrolledWidth.current || !rowHeight)
-        return;
-      const top =
-        contentOffset.y + coveredTop - (list?.getFirstItemOffset() ?? 0);
-      const row = Math.max(0, Math.ceil((top - rowGap) / rowHeight));
-      const first = row * columns;
-      // Any place of the row will do. The one it was sent to is kept, or the
-      // list would creep up with every rotation.
-      const { place } = head.current;
-      if (place < first || place >= first + columns)
-        head.current = { ...head.current, place: first };
-    },
+    onScrollBeginDrag: takeHold,
+    onScroll: follow,
+    onScrollEndDrag: letGo,
+    onMomentumScrollBegin: takeHold,
+    onMomentumScrollEnd: letGo,
     /** A tap on the status bar, which is no drag. */
     onScrollToTop: () => {
       head.current = { ...head.current, place: 0 };

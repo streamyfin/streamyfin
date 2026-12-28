@@ -16,6 +16,7 @@ import { Platform, ScrollView, StyleSheet, View } from "react-native";
 export const FLASH_LIST_ROW_HEIGHT = 100;
 /** Five rows fit on the screen. */
 const SCREEN_HEIGHT = 5 * FLASH_LIST_ROW_HEIGHT;
+const SCREEN_WIDTH = 400;
 
 const LIST_ID = "flash-list";
 const ROW_ID = "flash-list-row";
@@ -55,6 +56,10 @@ const FlashList = <T,>({
   data,
   onLoad,
   contentContainerStyle,
+  numColumns = 1,
+  onScrollBeginDrag,
+  onScroll,
+  onScrollEndDrag,
   renderItem,
   keyExtractor,
   ListHeaderComponent,
@@ -91,6 +96,14 @@ const FlashList = <T,>({
     scrollToIndex: async ({ index, viewOffset = 0 }) =>
       scrollTo(index * FLASH_LIST_ROW_HEIGHT + viewOffset),
     recomputeViewableItems: () => {},
+    getFirstItemOffset: () => 0,
+    // The items of one row of the real list stand below each other here.
+    getLayout: (index) => ({
+      x: 0,
+      y: index * FLASH_LIST_ROW_HEIGHT,
+      width: SCREEN_WIDTH,
+      height: numColumns * FLASH_LIST_ROW_HEIGHT,
+    }),
   }));
 
   const hasRows = rows.length > 0;
@@ -120,7 +133,12 @@ const FlashList = <T,>({
     <ScrollView
       testID={LIST_ID}
       contentOffset={{ x: 0, y: offset }}
-      onScroll={({ nativeEvent }) => setOffset(nativeEvent.contentOffset.y)}
+      onScrollBeginDrag={onScrollBeginDrag}
+      onScroll={(event) => {
+        setOffset(event.nativeEvent.contentOffset.y);
+        onScroll?.(event);
+      }}
+      onScrollEndDrag={onScrollEndDrag}
     >
       {drawn(ListHeaderComponent)}
       {rows.length === 0 ? drawn(ListEmptyComponent) : null}
@@ -146,8 +164,21 @@ export const flashListOffset = (): number =>
 /** The row at the top of the list. */
 export const flashListTopRow = () => screen.getAllByTestId(ROW_ID)[0];
 
+const scrollEvent = (y: number) => ({
+  nativeEvent: {
+    contentOffset: { x: 0, y },
+    layoutMeasurement: { width: SCREEN_WIDTH, height: SCREEN_HEIGHT },
+  },
+});
+
+/** Has the list stand somewhere else, and say so, with no finger on it. */
+export const moveFlashList = (y: number) =>
+  fireEvent.scroll(screen.getByTestId(LIST_ID), scrollEvent(y));
+
 /** Scrolls the list the way a finger does. */
-export const scrollFlashList = (y: number) =>
-  fireEvent.scroll(screen.getByTestId(LIST_ID), {
-    nativeEvent: { contentOffset: { x: 0, y } },
-  });
+export const scrollFlashList = async (y: number) => {
+  const list = screen.getByTestId(LIST_ID);
+  await fireEvent(list, "scrollBeginDrag", scrollEvent(flashListOffset()));
+  await moveFlashList(y);
+  await fireEvent(list, "scrollEndDrag", scrollEvent(y));
+};
