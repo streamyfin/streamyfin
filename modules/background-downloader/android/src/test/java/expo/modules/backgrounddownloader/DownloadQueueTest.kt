@@ -21,8 +21,10 @@ private class FakeTransfer(val request: TransferRequest, val progress: (Long, Lo
   var stopped = false
   var result: TransferResult? = null
   var crash: RuntimeException? = null
+  var beforeReturn: () -> Unit = {}
 
   override fun run(): TransferResult {
+    beforeReturn()
     crash?.let { throw it }
     return result!!
   }
@@ -36,6 +38,8 @@ private class FakeHost : QueueHost {
   var time = 1_000_000L
   var free = Long.MAX_VALUE
   var allows = true
+  var permission = QueuePermission()
+    private set
   var wake: Long? = null
   var status = QueueStatus()
   val log = mutableListOf<String>()
@@ -53,10 +57,15 @@ private class FakeHost : QueueHost {
   }
   override fun freeBytes(path: String) = free
   override fun nextTaskId() = ++lastTaskId
-  override fun onStatus(status: QueueStatus): Boolean {
+  override fun onStatus(status: QueueStatus): QueuePermission? {
     log += "status"
     this.status = status
-    return allows
+    return permission.takeIf { allows }
+  }
+
+  fun revokePermission() {
+    permission.interrupted = true
+    permission = QueuePermission()
   }
 }
 
@@ -558,15 +567,22 @@ class DownloadQueueTest {
 
   // The system takes the work back.
 
+  private fun interruptDuringTransfer(queue: DownloadQueue) {
+    transfers.last().beforeReturn = {
+      host.revokePermission()
+      queue.interruptRevoked()
+    }
+  }
+
   @Test
   fun `an interrupted transfer keeps its bytes and its place, and counts for nothing`() {
     val queue = open()
     queue.enqueue(title("a"))
     queue.enqueue(title("b"))
     host.allows = false
-    queue.interrupt()
-    assertTrue(transfers.single().stopped)
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
+    assertTrue(transfers.single().stopped)
 
     assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
     assertEquals(listOf("a 1 queued", "b -1 queued"), queue.states())
@@ -584,7 +600,7 @@ class DownloadQueueTest {
     val queue = open()
     queue.enqueue(title("a"))
     host.allows = false
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     fail(CUT, 40)
 
     assertEquals(listOf("a 1 queued"), queue.states())
@@ -592,13 +608,29 @@ class DownloadQueueTest {
   }
 
   @Test
+  fun `a failure before cancellation keeps the partial file and a late cancel leaves the retry alone`() {
+    val queue = open()
+    queue.enqueue(unmanaged("a"))
+    leavePart("a", 40)
+    transfers.single().beforeReturn = { host.revokePermission() }
+
+    fail(CUT, 40)
+    queue.interruptRevoked()
+
+    assertTrue(hasPart("a"))
+    assertEquals(emptyList<String>(), listener.take())
+    assertTrue(transfers.last().request.resume)
+    assertFalse(transfers.last().stopped)
+  }
+
+  @Test
   fun `without options an interrupted download goes on as well`() {
     val queue = open()
     queue.enqueue(unmanaged("a"))
     host.allows = false
-    queue.interrupt()
-    assertTrue(transfers.single().stopped)
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
+    assertTrue(transfers.single().stopped)
     assertEquals(emptyList<String>(), listener.take())
 
     host.allows = true
@@ -612,7 +644,7 @@ class DownloadQueueTest {
     queue.enqueue(title("a"))
     leavePart("a")
     queue.cancel(1)
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(10))
 
     assertFalse(hasPart("a"))
@@ -625,7 +657,7 @@ class DownloadQueueTest {
     queue.enqueue(title("a"))
     var paused: Long? = -1
     queue.pause(1) { paused = it }
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
 
     assertEquals(40L, paused)
@@ -636,7 +668,7 @@ class DownloadQueueTest {
     val queue = open()
     queue.enqueue(title("a"))
     host.allows = false
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Completed)
 
     assertEquals(listOf("completed 1 a"), listener.take())

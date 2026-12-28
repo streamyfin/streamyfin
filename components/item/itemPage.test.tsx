@@ -1,5 +1,9 @@
 // Expo Router treats files under app/ as routes, so the item page spec lives here.
-import { QueryClient, useQuery } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { StyleSheet, Text } from "react-native";
 import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/items/page";
@@ -26,7 +30,11 @@ const renderItemPage = async (isError: boolean, data?: null) => {
     isError,
     isLoading: !isError,
   } as ReturnType<typeof useItemQuery>);
-  await render(<ItemPage />);
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ItemPage />
+    </QueryClientProvider>,
+  );
   const root = screen.toJSON();
   if (!root || Array.isArray(root))
     throw new Error("Expected one item page root");
@@ -67,18 +75,19 @@ test("keeps the loaded item on screen when its refresh fails", async () => {
   client.setQueryData(queryKey, { Id: "item-1", Name: "Loaded movie" });
   mockUseItemQuery.mockImplementation(
     () =>
-      useQuery(
-        {
-          queryKey,
-          queryFn: () => Promise.reject(new Error("Network Error")),
-          networkMode: "always",
-          staleTime: Infinity,
-        },
-        client,
-      ) as ReturnType<typeof useItemQuery>,
+      useQuery({
+        queryKey,
+        queryFn: () => Promise.reject(new Error("Network Error")),
+        networkMode: "always",
+        staleTime: Infinity,
+      }) as ReturnType<typeof useItemQuery>,
   );
   mockItemContent.mockImplementation(({ item }) => <Text>{item?.Name}</Text>);
-  await render(<ItemPage />);
+  await render(
+    <QueryClientProvider client={client}>
+      <ItemPage />
+    </QueryClientProvider>,
+  );
 
   await act(() => client.refetchQueries({ queryKey }));
 

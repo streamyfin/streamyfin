@@ -146,7 +146,9 @@ function ChapterListComponent({
                   <Text
                     style={[
                       styles.rowText,
-                      { color: isActive ? Colors.primary : Colors.text },
+                      {
+                        color: isActive ? Colors.primaryLightRGB : Colors.text,
+                      },
                     ]}
                     numberOfLines={1}
                   >

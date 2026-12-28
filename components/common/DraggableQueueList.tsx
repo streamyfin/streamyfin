@@ -13,6 +13,7 @@ import {
 } from "react-native-drax";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 
 export interface QueueRow {
   /** Unique within the list, and stable while the row moves. */
@@ -41,7 +42,7 @@ interface Props {
   onDragActiveChange?: (active: boolean) => void;
 }
 
-const ACCENT = "#9334E9";
+const ACCENT = Colors.primaryLightRGB;
 /**
  * A drag starts on the handle at once: the rest of a row stays free to
  * scroll the sheet around the list and to be pressed.

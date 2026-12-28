@@ -1,6 +1,10 @@
+import type { Api } from "@jellyfin/sdk";
+import type { UserDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { toast } from "sonner-native";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
   type MyNotifications,
   myNotificationsKey,
@@ -29,20 +33,36 @@ jest.mock("expo-notifications", () => ({
   },
 }));
 jest.mock("@/utils/notificationActions", () => ({
+  ...jest.requireActual("@/utils/notificationActions"),
   handleNotificationAction: (...args: unknown[]) => mockHandle(...args),
 }));
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
   return {
-    apiAtom: atom({ basePath: "https://jellyfin.example.com" }),
-    userAtom: atom({ Id: "alice" }),
+    apiAtom: atom(null),
+    userAtom: atom(null),
   };
 });
 
-const response = (actionIdentifier: string) => ({
+const response = (
+  actionIdentifier: string,
+  from: { serverId?: string; userId?: string } = {},
+) => ({
   actionIdentifier,
-  notification: { request: { content: { data: { seriesId: "bear" } } } },
+  notification: {
+    request: { content: { data: { seriesId: "bear", ...from } } },
+  },
 });
+
+const signIn = (api: Partial<Api> | null, user: UserDto | null) => {
+  getDefaultStore().set(apiAtom, api as Api | null);
+  getDefaultStore().set(userAtom, user);
+};
+const signInAsAlice = () =>
+  signIn(
+    { basePath: "https://jellyfin.example.com", accessToken: "token" },
+    { Id: "alice", ServerId: "home" },
+  );
 
 const client = new QueryClient({
   defaultOptions: {
@@ -69,6 +89,7 @@ describe("the buttons on a notification", () => {
   beforeEach(() => {
     mockLast = null;
     mockListener = null;
+    signInAsAlice();
     client.clear();
     mockHandle.mockResolvedValue({ done: "paused", mine: answer({}) });
   });
@@ -154,6 +175,53 @@ describe("the buttons on a notification", () => {
 
     expect(mockHandle).not.toHaveBeenCalled();
     expect(mockClear).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["another server", { serverId: "work", userId: "alice" }],
+    ["another account of the server", { serverId: "home", userId: "bob" }],
+  ])("leave one from %s alone, and say so", async (_, from) => {
+    await renderHook(() => useNotificationActions(client));
+
+    await act(async () => {
+      mockListener?.(response("pause", from));
+    });
+
+    expect(mockHandle).not.toHaveBeenCalled();
+    expect(mockClear).toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalledWith(
+      "home.settings.notifications.actions.other_account",
+    );
+  });
+
+  test("carry out one that says it is for the account signed in", async () => {
+    await renderHook(() => useNotificationActions(client));
+
+    await act(async () => {
+      mockListener?.(response("pause", { serverId: "home", userId: "alice" }));
+    });
+
+    expect(mockHandle).toHaveBeenCalledTimes(1);
+  });
+
+  // Left as the last response, it was carried out on whoever signed in next. A server that
+  // is only chosen has an api too, without a token.
+  test.each([
+    ["nobody is signed in", null],
+    ["a server is only chosen", { basePath: "https://jellyfin.example.com" }],
+  ])("forget one pressed while %s", async (_, api) => {
+    signIn(api, null);
+    mockLast = response("pause");
+    await renderHook(() => useNotificationActions(client));
+    expect(mockLast).toBeNull();
+
+    mockLast = response("muteShow");
+    await act(async () => {
+      mockListener?.(mockLast);
+    });
+    await act(async () => signInAsAlice());
+
+    expect(mockHandle).not.toHaveBeenCalled();
   });
 
   test("say so when the server refuses", async () => {

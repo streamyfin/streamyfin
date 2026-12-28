@@ -33,6 +33,7 @@ import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
+import { useAppBadgeReset } from "@/hooks/useAppBadgeReset";
 import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
@@ -57,6 +58,7 @@ import { ServerUrlProvider } from "@/providers/ServerUrlProvider";
 import { SyncPlayProvider } from "@/providers/SyncPlayProvider";
 import { WebSocketProvider } from "@/providers/WebSocketProvider";
 import { WifiSsidProvider } from "@/providers/WifiSsidProvider";
+import { setAppBadge } from "@/utils/appBadge";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   BACKGROUND_FETCH_TASK,
@@ -219,7 +221,7 @@ if (!Platform.isTV) {
     });
 
     const result = response.data.filter((s) => s.NowPlayingItem);
-    Notifications?.setBadgeCountAsync(result.length);
+    await setAppBadge(result.length);
 
     return BackgroundTaskResult.Success;
   });
@@ -343,6 +345,7 @@ const settingsLoadedAtom = selectAtom(settingsAtom, (s) => s !== null);
 // so they live in a component that TV never mounts.
 function MobileNotificationEffects({ language }: { language: string }) {
   useNotificationObserver();
+  useAppBadgeReset();
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
   const expoPushToken = useNotificationRegistration();

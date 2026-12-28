@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
@@ -7,38 +6,32 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, View } from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
-import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { CoverPageTop } from "@/components/music/CoverPageTop";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicAlbumCard } from "@/components/music/MusicAlbumCard";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useCoverPage } from "@/hooks/useCoverPage";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
-import { usePageDimensions } from "@/hooks/usePageDimensions";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useMusicPlayQueue } from "@/hooks/useMusicPlayQueue";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
-import { squareArtworkSide } from "@/utils/artworkSize";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 export default function ArtistDetailScreen() {
   const { artistId } = useLocalSearchParams<{ artistId: string }>();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
-  const windowSize = usePageDimensions();
-  // The square follows the window's short side, see utils/artworkSize.ts.
-  const artworkSize = squareArtworkSide(windowSize, { ratio: 0.4 });
 
   const [selectedTrack, setSelectedTrack] = useState<BaseItemDto | null>(null);
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
@@ -104,12 +97,17 @@ export default function ArtistDetailScreen() {
     enabled: !!api && !!user?.Id && !!artistId,
   });
 
+  // Many artists have no picture: their newest album's cover stands in for it.
+  const hasPicture = !!artist?.ImageTags?.Primary;
+  const cover = hasPicture
+    ? artist
+    : albums?.find((album) => album.ImageTags?.Primary);
+  const isCoverPending = !hasPicture && loadingAlbums;
+  const { headerOptions, listProps, topProps } = useCoverPage(artist, cover);
+
   useEffect(() => {
     navigation.setOptions({
-      title: artist?.Name ?? "",
-      headerTransparent: true,
-      headerStyle: { backgroundColor: "transparent" },
-      headerShadowVisible: false,
+      ...headerOptions,
       headerRight:
         Platform.isTV || !headerHasButtons
           ? undefined
@@ -119,18 +117,20 @@ export default function ArtistDetailScreen() {
               </HeaderButtonGroup>
             ),
     });
-  }, [artist?.Name, headerHasButtons, navigation]);
-
-  const imageUrl = useMemo(
-    () => getItemImageUrl(api, artist, "primary", { width: artworkSize }),
-    [api, artist, artworkSize],
-  );
+  }, [headerOptions, headerHasButtons, navigation]);
 
   const handlePlayAllTracks = useCallback(() => {
     if (topTracks && topTracks.length > 0) {
       playQueue(topTracks, 0);
     }
   }, [playQueue, topTracks]);
+
+  // All of the artist's songs, not only the played ones among the top songs.
+  const queueSource = useMemo(
+    () => (user?.Id && artistId ? { userId: user.Id, artistId } : null),
+    [user?.Id, artistId],
+  );
+  const { shuffle, isStarting } = useMusicPlayQueue(queueSource);
 
   const isLoading = loadingArtist || loadingAlbums || loadingTracks;
 
@@ -176,64 +176,25 @@ export default function ArtistDetailScreen() {
   return (
     <FlashList
       data={sections}
-      contentContainerStyle={{
-        paddingBottom: insets.bottom + 100,
-      }}
+      {...listProps}
       ListHeaderComponent={
-        <View
-          className='items-center px-4 pb-6 bg-black'
-          style={{ paddingTop: insets.top + 50 }}
-        >
-          {/* Artist image */}
-          <View
-            style={{
-              width: artworkSize,
-              height: artworkSize,
-              borderRadius: artworkSize / 2,
-              overflow: "hidden",
-              backgroundColor: "#1a1a1a",
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 8 },
-              shadowOpacity: 0.3,
-              shadowRadius: 12,
-              elevation: 8,
-            }}
-          >
-            {imageUrl ? (
-              <ArtworkImage
-                source={{ uri: imageUrl }}
-                style={{ width: "100%", height: "100%" }}
-                contentFit='cover'
-                cachePolicy='memory-disk'
-              />
-            ) : (
-              <View className='flex-1 items-center justify-center bg-neutral-800'>
-                <Ionicons name='person' size={60} color='#666' />
-              </View>
-            )}
-          </View>
-
-          {/* Artist info */}
-          <Text className='text-white text-2xl font-bold mt-4 text-center'>
-            {artist.Name}
-          </Text>
-          <Text className='text-neutral-500 text-sm mt-1'>
-            {albums?.length || 0} {t("music.tabs.albums").toLowerCase()}
-          </Text>
-
-          {/* Play button */}
-          {topTracks && topTracks.length > 0 && (
-            <TouchableOpacity
-              onPress={handlePlayAllTracks}
-              className='flex flex-row items-center bg-purple-600 px-6 py-3 rounded-full mt-4'
-            >
-              <Ionicons name='play' size={20} color='white' />
-              <Text className='text-white font-medium ml-2'>
-                {t("music.play_top_tracks")}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        <CoverPageTop
+          {...topProps}
+          color={isCoverPending ? undefined : topProps.color}
+          round
+          placeholderIcon='person'
+          details={
+            albums ? t("music.album_count", { count: albums.length }) : ""
+          }
+          // Only what was played before counts as a top song. While they load,
+          // Play stays: most artists opened have some, and the button would turn.
+          onPlay={
+            loadingTracks || topTracks?.length ? handlePlayAllTracks : undefined
+          }
+          playLabel={t("music.play_top_tracks")}
+          onShuffle={shuffle}
+          isShuffling={isStarting}
+        />
       }
       renderItem={({ item: section }) => (
         <View className='mb-6'>

@@ -1,11 +1,15 @@
 import type { Api } from "@jellyfin/sdk";
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  ImageOrientation,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { getItemProgressPercentage } from "@/components/common/ProgressBar";
 import { MAX_CARD_IMAGE_WIDTH_PX } from "@/constants/Images";
 import { SQUARE_ARTWORK_RATIO } from "@/constants/Values";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { resolveItemImage } from "@/utils/jellyfin/image/resolveItemImage";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 
 /** One card. Everything is prebuilt here; the card view is presentational. */
@@ -220,6 +224,32 @@ export const hasPortraitArtwork = (type: BaseItemDto["Type"]) =>
   type === "Episode" ||
   type === "Person";
 
+/** Turned a quarter: the server measures these before it turns them upright. */
+const SIDEWAYS: readonly ImageOrientation[] = [
+  "LeftTop",
+  "RightTop",
+  "RightBottom",
+  "LeftBottom",
+];
+
+/**
+ * The shape of a photo, or an album of them, in a landscape row, which would
+ * cut most of a portrait one off. Its own between a square and the row's:
+ * narrower than a square leaves no room for the title.
+ */
+const photoRatio = (item: BaseItemDto, rowRatio: number) => {
+  const measured = item.PrimaryImageAspectRatio;
+  if ((item.Type !== "Photo" && item.Type !== "PhotoAlbum") || !measured) {
+    return undefined;
+  }
+  // The server measures the Primary image, and an album can show another.
+  if (resolveItemImage(item, "wide")?.type !== "Primary") return undefined;
+  const isSideways =
+    item.ImageOrientation != null && SIDEWAYS.includes(item.ImageOrientation);
+  const ratio = isSideways ? 1 / measured : measured;
+  return Math.min(Math.max(ratio, SQUARE_ARTWORK_RATIO), rowRatio);
+};
+
 /** Returns parent-first labels for latest season and episode cards. */
 const latestCardText = (item: BaseItemDto) => {
   if (!item.SeriesName) return null;
@@ -286,6 +316,11 @@ export function buildItemCards(
 
     // Only portrait rows and grids mix in items without a poster.
     const isSquare = kind === "portrait" && !hasPortraitArtwork(item.Type);
+    const aspectRatio = isSquare
+      ? SQUARE_ARTWORK_RATIO
+      : kind === "wide"
+        ? photoRatio(item, layout.aspectRatio)
+        : undefined;
 
     const unplayed = item.UserData?.UnplayedItemCount ?? 0;
     const imageUrl =
@@ -307,7 +342,6 @@ export function buildItemCards(
     const unplayedCount =
       isAggregate(item) && !item.UserData?.Played ? unplayed : 0;
     const dimmed = selectedId != null && item.Id !== selectedId;
-    const aspectRatio = isSquare ? SQUARE_ARTWORK_RATIO : undefined;
 
     return [
       {

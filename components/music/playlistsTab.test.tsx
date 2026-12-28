@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -12,25 +13,13 @@ import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv } from "@/test-utils/mmkv";
 import type { PlaylistSort } from "@/utils/music/playlistSort";
 
-jest.mock(
-  "react-native-mmkv",
-  () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
-);
-jest.mock("expo-router", () => ({
-  useNavigation: () => ({ setOptions: jest.fn() }),
-}));
-jest.mock("react-i18next", () => {
-  const t = (key: string) => key;
-  return { useTranslation: () => ({ t }) };
-});
-jest.mock("react-native-safe-area-context", () => ({
-  SafeAreaFrameContext: jest.requireActual("react").createContext(null),
-  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
-}));
 jest.mock("@/providers/JellyfinProvider", () => {
   const { atom } = jest.requireActual("jotai");
   return { apiAtom: atom(null), userAtom: atom(null) };
 });
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => "10.11.5",
+}));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
 jest.mock("@/components/common/HeaderButton", () => ({
   HeaderButton: () => null,
@@ -92,7 +81,11 @@ const all = Array.from({ length: PLAYLIST_COUNT }, (_, index) => ({
 
 const setup = async () => {
   const api = makeApi();
-  api.mock.onGet().reply((config) => {
+  let answer: Promise<void> | undefined;
+  let isDown = false;
+  api.mock.onGet().reply(async (config) => {
+    await answer;
+    if (isDown) return [503];
     const query = new URL(config.url ?? "", "https://x").searchParams;
     const start = Number(query.get("startIndex") ?? 0);
     const limit = Number(query.get("limit") ?? PLAYLIST_COUNT);
@@ -121,6 +114,18 @@ const setup = async () => {
   );
   await screen.findByText("row Playlist 0");
   return {
+    queryClient,
+    fail: () => {
+      isDown = true;
+    },
+    /** The server takes its time from here on, until what this returns is called. */
+    holdAnswers: () => {
+      let release = () => {};
+      answer = new Promise((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
     requests: () =>
       api.mock.history.get.map(
         ({ url }) => new URL(url ?? "", "https://x").searchParams,
@@ -147,6 +152,59 @@ describe("the Playlists tab", () => {
       "0",
       "40",
     ]);
+  });
+
+  // After a playlist was played the loaded pages are read again. The next page
+  // asked for meanwhile cancelled that, and they kept their old order.
+  test("does not ask for the next page while the list is refreshed", async () => {
+    const { requests, queryClient, holdAnswers } = await setup();
+    const release = holdAnswers();
+    await act(async () => {
+      queryClient.invalidateQueries({ queryKey: ["music-playlists"] });
+    });
+    await waitFor(() => expect(requests()).toHaveLength(2));
+
+    await fireEvent(screen.getByTestId("list"), "endReached");
+    expect(requests()).toHaveLength(2);
+    await act(async () => release());
+    // Then it is, as the list does not say again that its end was reached.
+    await screen.findByText("row Playlist 59");
+    expect(requests().map((query) => query.get("startIndex"))).toEqual([
+      "0",
+      "0",
+      "40",
+    ]);
+  });
+
+  // The pick is remembered: without the button it was the same after a restart.
+  test("a sort that cannot be loaded leaves the list, and the button to pick another", async () => {
+    const { fail } = await setup();
+    fail();
+    await act(async () => mockPickSort({ by: "Runtime", order: "Descending" }));
+
+    await screen.findByText("music.playlists.sort_not_loaded");
+    expect(screen.getByText("row Playlist 0")).toBeOnTheScreen();
+    expect(
+      screen.getByRole("button", { name: "music.sort.length" }),
+    ).toBeOnTheScreen();
+  });
+
+  // The first sort in the cache has one page, the one on screen has them all.
+  test("a sort that cannot be loaded takes no playlist off the list", async () => {
+    const { requests, fail } = await setup();
+    await act(async () => mockPickSort({ by: "SortName", order: "Ascending" }));
+    // The list goes on only once this sort is the one on screen.
+    await waitFor(async () => {
+      await fireEvent(screen.getByTestId("list"), "endReached");
+      expect(requests()).toHaveLength(3);
+    });
+    await screen.findByText("row Playlist 59");
+    expect(screen.queryByText("music.playlists.sort_not_loaded")).toBeNull();
+
+    fail();
+    await act(async () => mockPickSort({ by: "Runtime", order: "Descending" }));
+    await screen.findByText("music.playlists.sort_not_loaded");
+    expect(screen.getByText("row Playlist 59")).toBeOnTheScreen();
   });
 
   // Each page of a random order would be drawn anew.

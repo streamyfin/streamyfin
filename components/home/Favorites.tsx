@@ -14,12 +14,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { InfiniteScrollingCollectionList } from "./InfiniteScrollingCollectionList";
 
 type FavoriteTypes =
-  | "Series"
-  | "Movie"
-  | "Episode"
-  | "Video"
-  | "BoxSet"
-  | "Playlist";
+  "Series" | "Movie" | "Episode" | "Video" | "BoxSet" | "Playlist";
 type EmptyState = Record<FavoriteTypes, boolean>;
 
 export const Favorites = () => {
@@ -180,7 +175,7 @@ export const Favorites = () => {
         <View className='flex-1 items-center justify-center py-12'>
           <Image
             className={"w-10 h-10 mb-4"}
-            style={{ tintColor: Colors.primary }}
+            style={{ tintColor: Colors.icon }}
             contentFit='contain'
             source={heart}
           />
