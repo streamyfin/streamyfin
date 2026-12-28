@@ -8,7 +8,6 @@ import {
   type NativeSyntheticEvent,
   Platform,
 } from "react-native";
-import { HeaderGradient } from "@/components/common/HeaderGradient";
 import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
@@ -95,14 +94,14 @@ export const useCoverPage = (item: BaseItemDto | null | undefined) => {
     () => ({
       title: isTopHidden ? name : "",
       headerTransparent: true,
-      headerStyle: { backgroundColor: "transparent" },
+      // iOS blurs what scrolls under the header by itself, Android does not.
+      headerStyle: {
+        backgroundColor:
+          Platform.OS === "android" && isCoverUnderHeader
+            ? "black"
+            : "transparent",
+      },
       headerShadowVisible: false,
-      // The shared dark scrim, once the cover passes under the clock and the
-      // buttons. Before that it would only darken the cover's color.
-      headerBackground:
-        isCoverUnderHeader && !Platform.isTV
-          ? () => <HeaderGradient />
-          : undefined,
     }),
     [isTopHidden, isCoverUnderHeader, name],
   );
