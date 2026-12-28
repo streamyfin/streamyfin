@@ -8,6 +8,7 @@ export const SEERR_TAB_GROUPS = [
   "(libraries)",
   "(search)",
   "(more)",
+  "(pinned)",
   "(tv-favorites)",
   "(tv-watchlists)",
 ] as const;
@@ -16,7 +17,7 @@ export type SeerrTabGroup = (typeof SEERR_TAB_GROUPS)[number];
 
 /**
  * The tab group the current route sits in, read from expo-router's segments
- * (`["(auth)", "(tabs)", "(more)", ...]`). Undefined outside the six groups
+ * (`["(auth)", "(tabs)", "(more)", ...]`). Undefined outside the groups
  * that mount the Seerr routes: pushing there would hit a route that does not
  * exist, so the caller renders nothing rather than a dead link.
  */

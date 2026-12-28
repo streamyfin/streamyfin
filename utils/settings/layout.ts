@@ -505,7 +505,10 @@ export const SETTINGS_LAYOUT: {
               titleKey: "home.settings.languages.title",
               rows: ["preferedLanguage"],
             },
-            { id: "libraries", rows: ["hiddenLibraries", "hideWatchlistsTab"] },
+            {
+              id: "libraries",
+              rows: ["hiddenLibraries", "tabBarLibrary", "hideWatchlistsTab"],
+            },
             {
               id: "menus",
               rows: ["showCustomMenuLinks", "hideRemoteSessionButton"],

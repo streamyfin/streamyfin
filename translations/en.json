@@ -452,6 +452,8 @@
         "show_large_home_carousel": "Show large home carousel (beta)",
         "hide_libraries": "Hide libraries",
         "select_libraries_you_want_to_hide": "Select the libraries you want to hide from the Library tab and home page sections.",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "Disable haptic feedback",
         "resume_dialog": "Ask to resume or start over",
         "confirm_before_stopping_playback": "Confirm before stopping playback",
@@ -960,6 +962,8 @@
       "cover": "Cover",
       "show_titles": "Show titles",
       "show_stats": "Show stats",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "Options"
     },
     "filters": {
@@ -1516,12 +1520,14 @@
     },
     "recently_added": "Recently added",
     "recently_played": "Recently played",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "Frequently played",
     "top_tracks": "Top songs",
     "play": "Play",
     "pause": "Pause",
     "shuffle": "Shuffle",
     "play_top_tracks": "Play top songs",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "No suggestions available",
     "no_albums": "No albums found",
     "no_artists": "No artists found",
@@ -1568,6 +1574,11 @@
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
       "playlist_options": "Playlist options",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
       "deleted": "Playlist deleted",
       "failed_to_delete": "Failed to delete playlist"
@@ -1575,7 +1586,10 @@
     "sort": {
       "title": "Sort by",
       "alphabetical": "Alphabetical",
-      "date_created": "Date created"
+      "date_created": "Date created",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {

@@ -252,3 +252,9 @@ export const MPV_PCM_AUDIO_CODECS: readonly string[] = [
   "pcm_f32le",
   "pcm_bluray",
 ];
+
+/**
+ * How often, in ms, the player re-reads the clock for its "ends at" time, which
+ * moves on while playback is paused.
+ */
+export const FINISH_TIME_REFRESH_MS = 1_000;

@@ -19,8 +19,8 @@ const TVMusicPlayerProvider: React.FC<MusicPlayerProviderProps> = ({
 }) => {
   const value: MusicPlayerContextType = {
     ...defaultState,
-    playTrack: noop,
-    playQueue: noop,
+    playTrack: () => false,
+    playQueue: () => false,
     playAlbum: noop,
     playPlaylist: noop,
     claimPlay: () => () => false,

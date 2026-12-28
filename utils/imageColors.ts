@@ -1,10 +1,13 @@
 import { Platform } from "react-native";
 import type * as ImageColorsType from "react-native-image-colors";
-import { IOS_TINTED_GREY_MAX_SATURATION } from "@/constants/RemotePlayer";
+import {
+  IOS_TINTED_GREY_MAX_SATURATION,
+  REMOTE_TINT_MIN_CHROMA,
+} from "@/constants/RemotePlayer";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
 import { lchOf } from "@/utils/remotePlayer/remoteTint";
 
-// TV builds leave react-native-image-colors out (react-native.config.js).
+// TV builds exclude this module via plugins/withTVAutolinking.ts.
 const ImageColors = Platform.isTV
   ? null
   : (require("react-native-image-colors") as typeof ImageColorsType);
@@ -38,9 +41,27 @@ const mostVivid = ({
     );
 
 /**
+ * Android's dominant color, or a vivid one where that is too grey to tint with:
+ * of four covers in one image, the most common color is often a grey.
+ */
+const dominantOrVivid = ({
+  dominant,
+  vibrant,
+  darkVibrant,
+  lightVibrant,
+}: Record<
+  "dominant" | "vibrant" | "darkVibrant" | "lightVibrant",
+  string
+>): string =>
+  [dominant, vibrant, darkVibrant, lightVibrant].find(
+    (color) => chromaOf(color) >= REMOTE_TINT_MIN_CHROMA,
+  ) ?? dominant;
+
+/**
  * The color an image is themed from: Android's dominant color, iOS's detail
- * color, picked to contrast with the image's background. With `vivid`, iOS
- * gives its most vivid one instead, for a surface that takes the image's color.
+ * color, picked to contrast with the image's background. With `vivid`, for
+ * a surface that takes the image's color, iOS gives its most vivid one instead,
+ * and Android a vivid one in place of a grey.
  * The image may sit behind the user's access gateway, so the request carries
  * their headers; without them the download 403s. Null where the library is
  * absent; rejects when the image does not load.
@@ -55,7 +76,8 @@ export const extractImageColor = async (
     uri,
     optionsWithOptionalHeaders({ fallback: "#fff", cache: false }, headers),
   );
-  if (colors.platform === "android") return colors.dominant;
+  if (colors.platform === "android")
+    return vivid ? dominantOrVivid(colors) : colors.dominant;
   if (colors.platform === "ios")
     return vivid ? mostVivid(colors) : colors.detail;
   return null;

@@ -55,7 +55,7 @@ export const StorageUsage = () => {
               <View
                 style={{
                   width: `${(size.appSize / size.total) * 100}%`,
-                  backgroundColor: Colors.primaryRGB,
+                  backgroundColor: Colors.primary,
                 }}
               />
               <View

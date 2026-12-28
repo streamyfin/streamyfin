@@ -1,11 +1,18 @@
 import { View } from "react-native";
-import { CARD_LAYOUTS, type CardKind } from "./CardData";
+import {
+  CARD_LAYOUTS,
+  type CardKind,
+  rowCardHeight,
+  rowCardWidth,
+} from "./CardData";
 
 /** Placeholder cards shown while a row loads, sized like the real ones. */
-export const CardRowSkeleton: React.FC<{ kind: CardKind; count?: number }> = ({
-  kind,
-  count = 3,
-}) => {
+export const CardRowSkeleton: React.FC<{
+  kind: CardKind;
+  /** Shape of the artwork to come, when it isn't the kind's own. */
+  aspectRatio?: number;
+  count?: number;
+}> = ({ kind, aspectRatio, count = 3 }) => {
   const layout = CARD_LAYOUTS[kind];
 
   return (
@@ -21,8 +28,8 @@ export const CardRowSkeleton: React.FC<{ kind: CardKind; count?: number }> = ({
         <View
           key={i}
           style={{
-            width: layout.cardWidth,
-            height: layout.cardWidth / layout.aspectRatio,
+            width: rowCardWidth(kind, aspectRatio),
+            height: rowCardHeight(kind, aspectRatio),
             borderRadius: layout.cornerRadius,
             backgroundColor: "#171717",
           }}

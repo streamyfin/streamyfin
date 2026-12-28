@@ -48,9 +48,11 @@ import { useSettings } from "@/utils/atoms/settings";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
+  homeSectionSkeletonRatio,
   servedHomeSections,
 } from "@/utils/customHomeSection";
 import { eventBus } from "@/utils/eventBus";
+import { latestRowShape } from "@/utils/library/latestRowShape";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
 import { storage } from "@/utils/mmkv";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
@@ -64,6 +66,7 @@ type InfiniteScrollingCollectionListSection = {
   queryKey: (string | undefined | null)[];
   queryFn: QueryFunction<BaseItemDto[], any, number>;
   orientation?: "horizontal" | "vertical";
+  skeletonAspectRatio?: number;
   pageSize?: number;
   priority?: 1 | 2; // 1 = high priority (loads first), 2 = low priority
   parentId?: string; // Library ID for "See All" navigation
@@ -277,6 +280,7 @@ const HomeMobile = () => {
             pageSize: limit + 1,
             parentId: library.Id,
             collectionType: library.CollectionType,
+            ...latestRowShape(library.CollectionType),
             showParentTitle: true,
           };
         },
@@ -464,6 +468,7 @@ const HomeMobile = () => {
           }),
         type: "InfiniteScrollingCollectionList",
         orientation: section?.orientation || "vertical",
+        skeletonAspectRatio: homeSectionSkeletonRatio(section),
         pageSize,
         // First 2 custom sections are high priority
         priority: index < 2 ? 1 : 2,
@@ -660,6 +665,7 @@ const HomeMobile = () => {
                   queryKey={section.queryKey}
                   queryFn={section.queryFn}
                   orientation={section.orientation}
+                  skeletonAspectRatio={section.skeletonAspectRatio}
                   hideIfEmpty
                   pageSize={section.pageSize}
                   enabled={isHighPriority || allHighPriorityLoaded}
