@@ -215,6 +215,7 @@ export const useItemsGrid = ({
 
   /** Has the pages read that are near the screen, or will be. */
   const watch = () => {
+    if (!enabled) return;
     const { near, opening, shown } = standing.current;
     const asked = new Set([
       ...(shown ? pagesIn(near) : []),

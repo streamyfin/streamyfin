@@ -538,6 +538,20 @@ test("asks for nothing before it knows what to ask for", async () => {
   expect(grid.places()).toHaveLength(520);
 });
 
+// The list still reports its rows then: asked without a request, the server
+// would answer with everything it has.
+test("asks for nothing more once it no longer knows what to ask for", async () => {
+  const server = listServer(makeMovies());
+  const grid = await renderGrid(server);
+  await waitFor(() => expect(grid.places()).toHaveLength(520));
+  await grid.settled();
+  await grid.rerender({ isReady: false });
+  server.forget();
+
+  await grid.scrollTo(200);
+  expect(server.pages()).toEqual([]);
+});
+
 test("reads what is near the screen again once the network is back", async () => {
   const { server, grid } = await openMovies();
   await grid.scrollTo(400);
