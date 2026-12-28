@@ -20,8 +20,10 @@ description: Make the before/after screenshots for a Streamyfin PR, on iOS and A
 
 ## 1. Run both versions
 
-- Check out the PR's merge base and its head in two worktrees, and run
-  `bun i && bun run submodule-reload` in each.
+This runs the PR's code with your access. For someone else's PR, read the diff and get the
+user's yes first.
+
+- Check out the PR's merge base and its head in two worktrees, and run `bun i` in each.
 - Install a dev build on one iPhone simulator and one Android phone emulator. When the PR
   changes native code, each version needs its own build.
 - Start a bundler in each worktree. `--no-dev` keeps warnings off the screen:
@@ -54,12 +56,12 @@ SCREEN='streamyfin://music/artist/<id>'
 # iOS
 xcrun simctl openurl booted "$VERSION"
 xcrun simctl openurl booted "$SCREEN"
-xcrun simctl io booted screenshot before.png
+xcrun simctl io booted screenshot ios-before.png
 
 # Android
 adb shell "am start -a android.intent.action.VIEW -d '$VERSION'"
 adb shell "am start -a android.intent.action.VIEW -d '$SCREEN'"
-adb exec-out screencap -p > before.png
+adb exec-out screencap -p > android-before.png
 ```
 
 Look at each one: the right screen, fully loaded, with no dialog, keyboard or toast.
@@ -74,8 +76,8 @@ change, in pixels of the after screenshot. When the arrow would cross other thin
 ```json
 {
   "platform": "iOS",
-  "before": "before.png",
-  "after": "after.png",
+  "before": "ios-before.png",
+  "after": "ios-after.png",
   "marks": [
     {
       "change": "Changed",
@@ -104,6 +106,16 @@ images to the user first, and change the PR only on their yes:
 gh pr edit <PR> --body-file body.md --attach ./artist-ios.png --attach ./artist-android.png
 ```
 
-`body.md` is the PR's whole body, with each image as Markdown, by the same path, where it goes.
+`body.md` is the PR's whole body, fetched right before the edit so nobody's changes are lost,
+with each image as Markdown, by the same path, where it goes. Then read the PR back: an upload
+can fail on its own, and both images must be there.
 
-Then stop the bundlers, run `bun run e2e:down`, and remove the two worktrees.
+## 5. Clean up
+
+Stop the bundlers, run `bun run e2e:down`, remove the two worktrees, and reset the devices:
+
+```bash
+xcrun simctl status_bar booted clear
+adb shell am broadcast -a com.android.systemui.demo -e command exit
+for port in 8101 8102 18096; do adb reverse --remove tcp:$port; done
+```

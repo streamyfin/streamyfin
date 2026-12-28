@@ -28,6 +28,8 @@ type Spec = {
 
 const PURPLE = "#A855F7";
 const FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
+/** The most room a phone gets. A landscape one fills the width instead. */
+const PHONE_WIDTH = 960;
 const PHONE_HEIGHT = 2052;
 const PHONE_Y = 120;
 const COLUMN = 1060;
@@ -40,14 +42,14 @@ const TAG = { size: 36, height: 60, line: 84 };
 const BODY = { size: 44, line: 60 };
 const WIDTH = LABEL.x + LABEL.width + 60;
 /** The row under the phones: Before and After. */
-const FOOTER = { y: PHONE_Y + PHONE_HEIGHT + 76, height: 48 };
+const FOOTER = { gap: 76, height: 48 };
 /** The platform, in the top right corner, level with the top of the phones. */
 const PLATFORM = { margin: PHONE_Y - BEZEL, bottom: PHONE_Y + 90 };
 /** Between the arrow and what it points at. */
 const ARROW_GAP = 16;
 /** How far over its target an arrow from above runs. */
 const ARROW_RISE = 34;
-const HEIGHT = FOOTER.y + FOOTER.height + 80;
+const HEIGHT = PHONE_Y + PHONE_HEIGHT + FOOTER.gap + FOOTER.height + 80;
 
 const escapeXml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -90,16 +92,18 @@ function phone(
 ) {
   const png = readFileSync(file);
   const size = pngSize(png);
-  const scale = PHONE_HEIGHT / size.height;
+  const scale = Math.min(PHONE_HEIGHT / size.height, PHONE_WIDTH / size.width);
   const width = size.width * scale;
+  const height = size.height * scale;
   const x = MARGIN + column * COLUMN + (COLUMN - width) / 2;
+  const y = PHONE_Y + (PHONE_HEIGHT - height) / 2;
   const radius = CORNER[platform];
   const svg = `
-    <text x="${x + width / 2}" y="${FOOTER.y + 48}" text-anchor="middle" font-size="64" font-weight="700" fill="#fff">${title}</text>
-    <rect x="${x - BEZEL}" y="${PHONE_Y - BEZEL}" width="${width + 2 * BEZEL}" height="${PHONE_HEIGHT + 2 * BEZEL}" rx="${radius + BEZEL}" fill="#17161c" stroke="#3a3842" stroke-width="3"/>
-    <clipPath id="screen${column}"><rect x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" rx="${radius}"/></clipPath>
-    <image x="${x}" y="${PHONE_Y}" width="${width}" height="${PHONE_HEIGHT}" clip-path="url(#screen${column})" xlink:href="data:image/png;base64,${png.toString("base64")}"/>`;
-  return { svg, size, x, scale };
+    <text x="${x + width / 2}" y="${y + height + FOOTER.gap + FOOTER.height}" text-anchor="middle" font-size="64" font-weight="700" fill="#fff">${title}</text>
+    <rect x="${x - BEZEL}" y="${y - BEZEL}" width="${width + 2 * BEZEL}" height="${height + 2 * BEZEL}" rx="${radius + BEZEL}" fill="#17161c" stroke="#3a3842" stroke-width="3"/>
+    <clipPath id="screen${column}"><rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}"/></clipPath>
+    <image x="${x}" y="${y}" width="${width}" height="${height}" clip-path="url(#screen${column})" xlink:href="data:image/png;base64,${png.toString("base64")}"/>`;
+  return { svg, size, x, y, scale };
 }
 
 function draw(spec: Spec, folder: string): string {
@@ -119,51 +123,64 @@ function draw(spec: Spec, folder: string): string {
   }
 
   let free = PLATFORM.bottom;
-  const marks = [...spec.marks]
+  const placed = [...spec.marks]
     .sort((a, b) => a.at[1] - b.at[1])
     .map((mark) => {
       const to = {
         x: after.x + mark.at[0] * after.scale + (mark.above ? 0 : ARROW_GAP),
-        y: PHONE_Y + mark.at[1] * after.scale - (mark.above ? ARROW_GAP : 0),
+        y: after.y + mark.at[1] * after.scale - (mark.above ? ARROW_GAP : 0),
       };
       const level = to.y - (mark.above ? ARROW_RISE : 0);
       const titles = wrap(mark.title, TITLE.size);
       const bodies = mark.body ? wrap(mark.body, BODY.size) : [];
+      const height =
+        TAG.line + titles.length * TITLE.line + bodies.length * BODY.line;
       const top = Math.max(free, level - TAG.line - TITLE.line / 2);
-      const titleTop = top + TAG.line;
-      const bodyTop = titleTop + titles.length * TITLE.line;
-      free = bodyTop + bodies.length * BODY.line + LABEL.gap;
+      free = top + height + LABEL.gap;
+      return { mark, to, titles, bodies, height, top };
+    });
 
-      const from = { x: LABEL.x - 28, y: titleTop + TITLE.line / 2 };
-      const bend = mark.above
-        ? { x: to.x, y: from.y }
-        : { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 14 };
-      const tag = badge(
-        mark.change.toUpperCase(),
-        {
-          x: LABEL.x,
-          y: top,
-          width: mark.change === "New" ? 130 : 230,
-          height: TAG.height,
-        },
-        TAG.size,
-        PURPLE,
-      );
-      const lines = [
-        ...titles.map(
-          (line, i) =>
-            `<text x="${LABEL.x}" y="${titleTop + 54 + i * TITLE.line}" font-size="${TITLE.size}" font-weight="700" fill="#fff">${escapeXml(line)}</text>`,
-        ),
-        ...bodies.map(
-          (line, i) =>
-            `<text x="${LABEL.x}" y="${bodyTop + 48 + i * BODY.line}" font-size="${BODY.size}" fill="#b9b4c7">${escapeXml(line)}</text>`,
-        ),
-      ];
-      return `
+  // Labels pushed past the bottom move back up, the last one first.
+  let limit = HEIGHT - LABEL.gap;
+  for (const label of placed.toReversed()) {
+    label.top = Math.min(label.top, limit - label.height);
+    limit = label.top - LABEL.gap;
+  }
+  if (placed[0].top < PLATFORM.bottom) throw new Error("Too much label text");
+
+  const marks = placed.map(({ mark, to, titles, bodies, top }) => {
+    const titleTop = top + TAG.line;
+    const bodyTop = titleTop + titles.length * TITLE.line;
+    const from = { x: LABEL.x - 28, y: titleTop + TITLE.line / 2 };
+    const bend = mark.above
+      ? { x: to.x, y: Math.min(from.y, to.y - ARROW_RISE) }
+      : { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 14 };
+    const tag = badge(
+      mark.change.toUpperCase(),
+      {
+        x: LABEL.x,
+        y: top,
+        width: mark.change === "New" ? 130 : 230,
+        height: TAG.height,
+      },
+      TAG.size,
+      PURPLE,
+    );
+    const lines = [
+      ...titles.map(
+        (line, i) =>
+          `<text x="${LABEL.x}" y="${titleTop + 54 + i * TITLE.line}" font-size="${TITLE.size}" font-weight="700" fill="#fff">${escapeXml(line)}</text>`,
+      ),
+      ...bodies.map(
+        (line, i) =>
+          `<text x="${LABEL.x}" y="${bodyTop + 48 + i * BODY.line}" font-size="${BODY.size}" fill="#b9b4c7">${escapeXml(line)}</text>`,
+      ),
+    ];
+    return `
     <path d="M${from.x} ${from.y} Q${bend.x} ${bend.y} ${to.x} ${to.y}" fill="none" stroke="${PURPLE}" stroke-width="7" stroke-linecap="round" marker-end="url(#head)"/>
     ${tag}
     ${lines.join("\n    ")}`;
-    });
+  });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${WIDTH}" height="${HEIGHT}" font-family="${FONT}">
     <defs>
