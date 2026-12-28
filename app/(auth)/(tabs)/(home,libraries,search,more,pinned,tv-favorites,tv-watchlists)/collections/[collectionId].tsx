@@ -23,6 +23,7 @@ import { Text } from "@/components/common/Text";
 import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
+import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
@@ -38,7 +39,6 @@ import {
   SortOrderOption,
   sortByAtom,
   sortOrderAtom,
-  sortOrderOptions,
   subtitleLanguageFilterAtom,
   tagsFilterAtom,
   yearFilterAtom,
@@ -46,7 +46,7 @@ import {
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
-import { resolveSortKey } from "@/utils/library/sortOption";
+import { resolveSortKey, type Sort } from "@/utils/library/sortOption";
 
 // What a page shows before it holds the filter atoms for the first time.
 const NO_PICKS: never[] = [];
@@ -121,9 +121,13 @@ const page: React.FC = () => {
     (displayOrder && SortByOption[displayOrder as keyof typeof SortByOption]) ||
     SortByOption.PremiereDate;
   const defaultSortBy = resolveSortKey(ownSortBy, sortOptions);
-  const isSorted = activeSortBy !== defaultSortBy;
-  const isReordered = sortOrder[0] !== SortOrderOption.Ascending;
-  const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
+  const setSort = useCallback(
+    (sort: Sort) => {
+      setSortBy([sort.sortBy]);
+      setSortOrder([sort.sortOrder]);
+    },
+    [setSortBy, setSortOrder],
+  );
 
   // Read by the focus effect, which must not run again for each change: it
   // writes the atoms, so on a first open it would never settle.
@@ -286,6 +290,14 @@ const page: React.FC = () => {
             defaultSortBy={defaultSortBy}
           />
         }
+        sort={
+          <SortButton
+            sort={{ sortBy: activeSortBy, sortOrder: sortOrder[0] }}
+            options={sortOptions}
+            defaultSortBy={defaultSortBy}
+            onChange={setSort}
+          />
+        }
         chips={[
           {
             key: "genre",
@@ -332,48 +344,11 @@ const page: React.FC = () => {
               />
             ),
           },
-          {
-            key: "sortBy",
-            active: isSorted,
-            component: (
-              <FilterButton
-                id={collectionId}
-                queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
-                queryFn={async () => sortOptions.map((s) => s.key)}
-                set={setSortBy}
-                values={activeSortByValues}
-                active={isSorted}
-                title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
-            key: "sortOrder",
-            active: isReordered,
-            component: (
-              <FilterButton
-                id={collectionId}
-                queryKey='sortOrder'
-                queryFn={async () => sortOrderOptions.map((s) => s.key)}
-                set={setSortOrder}
-                values={sortOrder}
-                active={isReordered}
-                title={t("library.filters.sort_order")}
-                renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
         ]}
       />
     ),
     [
       collectionId,
-      collection?.CollectionType,
       filterOptions,
       selectedGenres,
       setSelectedGenres,
@@ -381,15 +356,11 @@ const page: React.FC = () => {
       setSelectedYears,
       selectedTags,
       setSelectedTags,
-      sortBy,
-      setSortBy,
-      sortOptions,
-      activeSortByValues,
-      defaultSortBy,
-      isSorted,
-      isReordered,
+      activeSortBy,
       sortOrder,
-      setSortOrder,
+      setSort,
+      sortOptions,
+      defaultSortBy,
       t,
     ],
   );

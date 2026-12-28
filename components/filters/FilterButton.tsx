@@ -1,19 +1,11 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
-import {
-  CHIP_HEIGHT,
-  CHIP_PADDING_HORIZONTAL,
-} from "@/components/common/ChipRow";
-import { Text } from "@/components/common/Text";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
+import { FilterChip } from "./FilterChip";
 import { FilterSheetContent } from "./FilterSheetContent";
 
-/** Not filled, so the row that filters is not taken for the tabs above it. */
-const UNUSED_CHIP = "border border-neutral-700";
-
-interface FilterButtonProps<T> extends ViewProps {
+interface FilterButtonProps<T> {
   id: string;
   values: T[];
   title: string;
@@ -21,8 +13,6 @@ interface FilterButtonProps<T> extends ViewProps {
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
   icon?: "filter" | "sort";
-  /** In use. For a sort, which always has a value: not the one it opens on. */
-  active?: boolean;
 }
 
 // One or the other: a chip given neither would render and never open.
@@ -46,8 +36,6 @@ export const FilterButton = <T,>({
   renderItemLabel,
   multiple = false,
   icon = "filter",
-  active = values.length > 0,
-  ...props
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
   const chipId = useId();
@@ -95,23 +83,10 @@ export const FilterButton = <T,>({
   };
 
   return (
-    <TouchableOpacity
-      accessibilityRole='button'
-      accessibilityState={{ selected: active }}
-      onPress={openSheet}
-    >
-      <View
-        style={{
-          height: CHIP_HEIGHT,
-          paddingHorizontal: CHIP_PADDING_HORIZONTAL,
-        }}
-        className={`rounded-full flex-row items-center space-x-1.5 ${
-          active ? "bg-purple-600" : UNUSED_CHIP
-        } ${filters?.length === 0 ? "opacity-50" : ""}`}
-        {...props}
-      >
-        <Text className='text-sm font-semibold'>{title}</Text>
-        {icon === "filter" ? (
+    <FilterChip
+      title={title}
+      icon={
+        icon === "filter" ? (
           <Ionicons
             name='filter'
             size={14}
@@ -125,8 +100,11 @@ export const FilterButton = <T,>({
             color='white'
             style={{ opacity: 0.5 }}
           />
-        )}
-      </View>
-    </TouchableOpacity>
+        )
+      }
+      active={values.length > 0}
+      dimmed={filters?.length === 0}
+      onPress={openSheet}
+    />
   );
 };

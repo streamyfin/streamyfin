@@ -11,20 +11,22 @@ const PADDING_BELOW_TABS = 4;
 export interface FilterBarChip {
   key: string;
   component: ReactElement;
-  /** In use. A sort is once it is not the one the page opens on. */
+  /** The filter is in use. */
   active?: boolean;
 }
 
 interface Props {
   /** Stands first, whatever is in use. */
   reset: ReactElement;
+  /** Comes next, and keeps its place: it says how the list is sorted. */
+  sort: ReactElement;
   chips: FilterBarChip[];
   /** The bar stands right under a `ChipRow`. */
   belowTabs?: boolean;
 }
 
 /** The row of filter chips above a grid. The filters in use come first. */
-export const FilterBar = ({ reset, chips, belowTabs = false }: Props) => {
+export const FilterBar = ({ reset, sort, chips, belowTabs = false }: Props) => {
   const listRef = useRef<FlatList<FilterBarChip>>(null);
   const ordered = selectedFirst(chips, ({ active }) => !!active);
   const activeKeys = chips
@@ -50,7 +52,12 @@ export const FilterBar = ({ reset, chips, belowTabs = false }: Props) => {
         paddingTop: belowTabs ? PADDING_BELOW_TABS : PADDING_VERTICAL,
         paddingBottom: PADDING_VERTICAL,
       }}
-      ListHeaderComponent={reset}
+      ListHeaderComponent={
+        <View style={{ flexDirection: "row", marginRight: CHIP_GAP }}>
+          {reset}
+          {sort}
+        </View>
+      }
       data={ordered}
       renderItem={({ item }) => (
         <View style={{ marginRight: CHIP_GAP }}>{item.component}</View>

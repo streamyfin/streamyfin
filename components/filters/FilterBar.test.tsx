@@ -5,7 +5,8 @@ import { FilterBar } from "./FilterBar";
 const bar = (...active: string[]) => (
   <FilterBar
     reset={<Text>Reset</Text>}
-    chips={["Genres", "Years", "Tags", "Sort by"].map((name) => ({
+    sort={<Text>Name</Text>}
+    chips={["Genres", "Years", "Tags"].map((name) => ({
       key: name,
       active: active.includes(name),
       component: <Text>{name}</Text>,
@@ -18,12 +19,12 @@ const shown = () =>
 
 test("keeps the filters in their order while none is in use", async () => {
   await render(bar());
-  expect(shown()).toEqual(["Reset", "Genres", "Years", "Tags", "Sort by"]);
+  expect(shown()).toEqual(["Reset", "Name", "Genres", "Years", "Tags"]);
 });
 
-test("puts the filters in use first, after the reset button", async () => {
+test("puts the filters in use first, after the reset button and the sort", async () => {
   await render(bar("Tags", "Years"));
-  expect(shown()).toEqual(["Reset", "Years", "Tags", "Genres", "Sort by"]);
+  expect(shown()).toEqual(["Reset", "Name", "Years", "Tags", "Genres"]);
 });
 
 // The chip that was pressed leaves for the start of the row.

@@ -1,7 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { TextInput, TouchableOpacity, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
@@ -22,6 +28,10 @@ interface Props<T> {
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
   onClose: () => void;
+  /** A single choice that means something when it is pressed again. */
+  onPressSelected?: (item: T) => void;
+  /** Marks what is selected. A check mark unless set. */
+  selectedIcon?: ComponentProps<typeof Ionicons>["name"];
 }
 
 const SEARCH_THRESHOLD = 15;
@@ -173,6 +183,8 @@ export const FilterSheetContent = <T,>({
   renderItemLabel,
   multiple = false,
   onClose,
+  onPressSelected,
+  selectedIcon = "checkmark-circle",
 }: Props<T>) => {
   const { t } = useTranslation();
   const padding = useSheetContentPadding();
@@ -228,7 +240,9 @@ export const FilterSheetContent = <T,>({
           : values.concat(item),
       );
     } else {
-      if (!selected) {
+      if (selected) {
+        onPressSelected?.(item);
+      } else {
         setValues([item]);
         set([item]);
       }
@@ -355,7 +369,7 @@ export const FilterSheetContent = <T,>({
                 {renderItemLabel(item)}
               </Text>
               <Ionicons
-                name={selected ? "checkmark-circle" : "ellipse-outline"}
+                name={selected ? selectedIcon : "ellipse-outline"}
                 size={26}
                 color={selected ? Colors.primary : SheetColors.idle}
               />

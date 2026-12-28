@@ -41,6 +41,7 @@ import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { OfficialRatingsFilterButton } from "@/components/filters/OfficialRatingsFilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
+import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { AlphabetRail } from "@/components/library/AlphabetRail";
 import { LibraryPlayButtons } from "@/components/library/LibraryPlayButtons";
@@ -85,7 +86,6 @@ import {
   sortByAtom,
   sortByPreferenceAtom,
   sortOrderAtom,
-  sortOrderOptions,
   sortOrderPreferenceAtom,
   subtitleLanguageFilterAtom,
   subtitleLanguagePreferenceAtom,
@@ -106,7 +106,6 @@ import { supportsNameBounds } from "@/utils/jellyfin/serverVersion";
 import {
   buildLibraryItemsQuery,
   isQueueableLibrary,
-  keepsPlaylistOrder,
   type LibraryItemsFilter,
   libraryLanguageOptions,
 } from "@/utils/library/libraryItemsQuery";
@@ -120,6 +119,7 @@ import {
 import {
   defaultSortFor,
   resolveSort,
+  type Sort,
   shouldSelectPlaylistDefault,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
@@ -437,7 +437,6 @@ const LibraryPage = () => {
   const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
   // Default keeps the playlist's own order, which has no direction to pick.
-  const playlistKeepsOrder = keepsPlaylistOrder(isPlaylistPage, sortBy[0]);
   const selectsPlaylistDefault = shouldSelectPlaylistDefault({
     isPlaylist: isPlaylistPage,
     urlSortBy: searchParams.sortBy,
@@ -525,6 +524,14 @@ const LibraryPage = () => {
       saveSortOrder(sortOrder);
     },
     [isFallbackSort, activeSort, saveSortBy, saveSortOrder],
+  );
+
+  const setSort = useCallback(
+    (sort: Sort) => {
+      saveSortBy([sort.sortBy]);
+      saveSortOrder([sort.sortOrder]);
+    },
+    [saveSortBy, saveSortOrder],
   );
 
   const navigation = useNavigation();
@@ -761,8 +768,6 @@ const LibraryPage = () => {
       t,
     ],
   );
-  const isSorted = activeSort.sortBy[0] !== defaultSortBy;
-  const isReordered = activeSort.sortOrder[0] !== SortOrderOption.Ascending;
   // An element, never a component, which would remount the row on every
   // render. Kept, so that the chips are not drawn again each time the page is.
   const filterBar = useMemo(
@@ -774,6 +779,18 @@ const LibraryPage = () => {
             libraryId={libraryId}
             sortOptions={sortOptions}
             defaultSortBy={defaultSortBy}
+          />
+        }
+        sort={
+          <SortButton
+            sort={{
+              sortBy: activeSort.sortBy[0],
+              sortOrder: activeSort.sortOrder[0],
+            }}
+            options={sortOptions}
+            defaultSortBy={defaultSortBy}
+            isPlaylist={isPlaylistPage}
+            onChange={setSort}
           />
         }
         chips={[
@@ -854,44 +871,6 @@ const LibraryPage = () => {
             ),
           })),
           {
-            key: "sortBy",
-            active: isSorted,
-            component: (
-              <FilterButton
-                id={libraryId}
-                // The options depend on the library's type, which can arrive
-                // after the button has cached the list for this id.
-                queryKey={`sortBy:${library?.CollectionType ?? ""}`}
-                queryFn={async () => sortOptions.map((s) => s.key)}
-                set={setSortBy}
-                values={activeSort.sortBy}
-                active={isSorted}
-                title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
-            key: "sortOrder",
-            active: isReordered,
-            component: (
-              <FilterButton
-                id={libraryId}
-                queryKey='sortOrder'
-                queryFn={async () => sortOrderOptions.map((s) => s.key)}
-                set={setSortOrder}
-                values={activeSort.sortOrder}
-                active={isReordered}
-                title={t("library.filters.sort_order")}
-                renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
             key: "filterOptions",
             active: filterBy.length > 0,
             component: (
@@ -908,7 +887,7 @@ const LibraryPage = () => {
               />
             ),
           },
-        ].filter((item) => item.key !== "sortOrder" || !playlistKeepsOrder)}
+        ]}
       />
     ),
     [
@@ -925,16 +904,13 @@ const LibraryPage = () => {
       setOfficialRatings,
       languageFilterEntries,
       activeSort,
-      isSorted,
-      isReordered,
       defaultSortBy,
-      setSortBy,
-      setSortOrder,
+      setSort,
       filterBy,
       setFilter,
       generalFilters,
       sortOptions,
-      playlistKeepsOrder,
+      isPlaylistPage,
       hasTabs,
       t,
     ],
