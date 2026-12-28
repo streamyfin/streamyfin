@@ -46,8 +46,14 @@ describe("plainText", () => {
       "Roles:\n• Jin\n• Garu",
     ],
     ['One<p title="<br>">Two</p>', "One\nTwo"],
+    ['<p title="<li>">One</p>', "One"],
+    ["One<br></br>Two", "One\nTwo"],
   ])("counts the breaks next to the blocks of %j", (text, expected) => {
     expect(plainText(text)).toBe(expected);
+  });
+
+  it("reads no tag that is only there once another one is gone", () => {
+    expect(plainText("One<<b>p>Two")).toBe("One<p>Two");
   });
 
   it("does not count a break named inside of one", () => {
@@ -132,6 +138,8 @@ describe("plainText", () => {
     "R&D; AT&T",
     "&unknown; &toString;",
     "a <b or c> d",
+    "One\vTwo",
+    "One\v\vTwo",
   ])("leaves %j alone", (text) => {
     expect(plainText(text)).toBe(text);
   });

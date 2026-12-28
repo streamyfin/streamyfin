@@ -9,7 +9,7 @@ export const tc = (text: string | null | undefined, length = 20) => {
 // The tags descriptions come with. Named one by one, so that a word somebody
 // put in angle brackets is left alone.
 const INLINE =
-  "a|b|big|br|center|cite|code|del|em|font|i|img|ins|mark|s|small|span|strike|strong|sub|sup|tt|u";
+  "a|b|big|center|cite|code|del|em|font|i|img|ins|mark|s|small|span|strike|strong|sub|sup|tt|u";
 const BLOCKS =
   "article|blockquote|dd|div|dl|dt|h[1-6]|hr|li|ol|p|pre|section|ul";
 // Those a tag can have without a value.
@@ -25,23 +25,31 @@ const LINE_BREAKS = new RegExp(
   `(?<![ \\t])(?:[ \\t]*${LINE_BREAK.source}[ \\t]*(?:\\r?\\n)?)+`,
   "gi",
 );
-const INLINE_TAG = new RegExp(`</?(?:${INLINE})${REST}`, "gi");
-const BLOCK_TAG = new RegExp(`</?(?:${BLOCKS})${REST}`, "gi");
-const BLOCK_RUN = new RegExp(`(?<!\\s)\\s*(?:${BLOCK_TAG.source}\\s*)+`, "gi");
-// A line break the text asks for. Kept apart from the new lines of the source,
-// which mean nothing next to a block, until the blocks are read.
-const BREAK = "\v";
-const countBreaks = (text: string) => text.split(BREAK).length - 1;
+const INLINE_TAG = new RegExp(`<(?:/br|/?(?:${INLINE}))${REST}`, "gi");
+const TAG = new RegExp(`</?(?:br|${INLINE}|${BLOCKS})${REST}`, "gi");
+const TAGS = new RegExp(`(?<!\\s)\\s*(?:${TAG.source}\\s*)+`, "gi");
+const isBreak = (tag: string) => /^<br/i.test(tag);
+const isItem = (tag: string) => /^<li/i.test(tag);
+const BLOCK = new RegExp(`^</?(?:${BLOCKS})\\b`, "i");
+const isBlock = (tag: string) => BLOCK.test(tag);
 
-// Blocks that begin or end at the same place are one new line. So is a break
-// right before them, as it ends the line they would end; any other is a line of
-// its own.
-const blockLines = (run: string) => {
-  const [before, ...after] = run.split(BLOCK_TAG);
-  const empty =
-    Math.max(0, countBreaks(before) - 1) + countBreaks(after.join(""));
-  return "\n".repeat(1 + empty) + (/<li\b/i.test(run) ? "• " : "");
+// What the tags between two texts leave of themselves. Blocks that begin or end
+// there are one new line. So is a break right before them, as it ends the line
+// they would end; any other is a line of its own.
+const tagsAsText = (run: string) => {
+  const tags = run.match(TAG)!;
+  const firstBlock = tags.findIndex(isBlock);
+  if (firstBlock === -1)
+    return run
+      .replace(INLINE_TAG, "")
+      .replace(LINE_BREAKS, (some) =>
+        "\n".repeat(some.match(LINE_BREAK)!.length),
+      );
+  const breaks = tags.filter(isBreak).length;
+  const empty = tags.slice(0, firstBlock).some(isBreak) ? breaks - 1 : breaks;
+  return "\n".repeat(1 + empty) + (tags.some(isItem) ? "• " : "");
 };
+
 // The names of the characters from 160 on, in their order.
 const LATIN =
   "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest " +
@@ -93,12 +101,7 @@ const character = (code: number, entity: string) =>
  */
 export const plainText = (text: string): string =>
   text
-    .replace(LINE_BREAKS, (tags) =>
-      BREAK.repeat(tags.match(LINE_BREAK)!.length),
-    )
-    .replace(INLINE_TAG, "")
-    .replace(BLOCK_RUN, blockLines)
-    .replaceAll(BREAK, "\n")
+    .replace(TAGS, tagsAsText)
     // After the tags, so that an escaped "<b>" stays the text it stands for.
     .replace(ENTITY, (entity, decimal, hex, name) => {
       if (name)
