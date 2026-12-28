@@ -93,18 +93,19 @@ export const fetchLibraryItems = async ({
       enableTotalRecordCount: false,
     }),
   );
+  // Beside the tab counts: a library change refreshes it with the grid, which
+  // does not take it for a page of its own.
+  const queryKey = [
+    "library-items",
+    filter.parentId,
+    LIBRARY_TAB_COUNT_KEY,
+    "ids",
+    requests,
+    options?.params,
+  ];
   // No signal: the ids belong to the list, not to the page that asked first.
   const ids = await client.fetchQuery({
-    // Beside the tab counts: a library change refreshes it with the grid, which
-    // does not take it for a page of its own.
-    queryKey: [
-      "library-items",
-      filter.parentId,
-      LIBRARY_TAB_COUNT_KEY,
-      "ids",
-      requests,
-      options?.params,
-    ],
+    queryKey,
     queryFn: () => fetchCommonIds(api, requests, options),
     // Reading from the top starts the list over, later pages go on in it.
     staleTime: startIndex === 0 ? 0 : Number.POSITIVE_INFINITY,
@@ -135,9 +136,17 @@ export const fetchLibraryItems = async ({
     { signal },
   );
   const byId = new Map(data.Items?.map((item) => [item.Id, item]));
+  const gone = page.filter((id) => !byId.has(id));
+  // Deleted since the ids were read. The next page starts after the items
+  // loaded, so an id without one goes as well, or that page repeats an item.
+  if (gone.length > 0) {
+    client.setQueryData<string[]>(queryKey, (current) =>
+      current?.filter((id) => !gone.includes(id)),
+    );
+  }
   return {
     Items: page.flatMap((id) => byId.get(id) ?? []),
-    TotalRecordCount: ids.length,
+    TotalRecordCount: ids.length - gone.length,
     StartIndex: startIndex,
   };
 };

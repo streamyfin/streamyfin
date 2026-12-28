@@ -531,6 +531,7 @@ test("offers a phone grid's next page again when it failed", async () => {
   await act(async () => footer().props.onRetry());
   await act(async () => held[0]());
   await waitFor(() => expect(list()?.data?.at(-1)?.id).toBe("item-18"));
+  expect(list()?.data?.[0].id).toBe("item-0");
   expect(held).toHaveLength(1);
   expect(list()?.ListFooterComponent).toBeUndefined();
 });

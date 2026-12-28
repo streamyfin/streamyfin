@@ -260,6 +260,27 @@ describe("a list whose genres must all match", () => {
     expect(names([await read(both())])).toEqual(["A", "G"]);
   });
 
+  // The next page starts after the items loaded, so an item missing from a page
+  // must leave the ids too, or the next one repeats the page's last item.
+  test("goes on without repeating when an item was deleted meanwhile", async () => {
+    const { library, read } = setup();
+    const request = cultDramas({ limit: 2 });
+    const pages = [await read({ ...request, startIndex: 0 })];
+    library.splice(
+      library.findIndex((item) => item.Name === "E"),
+      1,
+    );
+
+    let next = nextStartIndex(pages);
+    while (next !== undefined) {
+      pages.push(await read({ ...request, startIndex: next }));
+      next = nextStartIndex(pages);
+    }
+
+    expect(names(pages)).toEqual(["A", "C", "G", "I", "K"]);
+    expect(pages.at(-1)?.TotalRecordCount).toBe(5);
+  });
+
   test("reads the ids again for a later page once the library was refreshed", async () => {
     const { client, library, read } = setup();
     const request = cultDramas({ limit: 2 });
