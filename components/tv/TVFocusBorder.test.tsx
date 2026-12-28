@@ -1,6 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { createStore, Provider } from "jotai";
 import { PixelRatio, Platform, StyleSheet } from "react-native";
+import { apiAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { scaleSize } from "@/utils/scaleSize";
+import { TVActorCard } from "./TVActorCard";
 import { TVPosterCard } from "./TVPosterCard";
 import { TVSeriesSeasonCard } from "./TVSeriesSeasonCard";
 
@@ -19,17 +23,31 @@ const posterCard = (url?: string) => (
   />
 );
 
-const cards = {
-  TVPosterCard: posterCard(imageUrl),
-  "TVPosterCard without artwork": posterCard(),
-  TVSeriesSeasonCard: (
-    <TVSeriesSeasonCard
-      title='Arrival'
-      imageUrl={imageUrl}
-      onPress={() => {}}
-    />
-  ),
-};
+const cards = [
+  { name: "TVPosterCard", card: posterCard(imageUrl), radius: 24 },
+  { name: "TVPosterCard without artwork", card: posterCard(), radius: 24 },
+  {
+    name: "TVSeriesSeasonCard",
+    card: (
+      <TVSeriesSeasonCard
+        title='Arrival'
+        imageUrl={imageUrl}
+        onPress={() => {}}
+      />
+    ),
+    radius: 24,
+  },
+  {
+    name: "TVActorCard",
+    card: (
+      <TVActorCard
+        person={{ Id: "p1", Name: "Arrival", PrimaryImageTag: "portrait" }}
+        onPress={() => {}}
+      />
+    ),
+    radius: 70,
+  },
+];
 
 const cardPressable = () =>
   screen.container.queryAll(
@@ -51,10 +69,12 @@ const borderPosition = {
 
 // A transparent border kept its width without focus, and the card's dark
 // background showed through it as a black edge around the artwork.
-test.each(Object.entries(cards))(
-  "%s draws a white border over the artwork only while focused",
-  async (_, card) => {
-    await render(card);
+test.each(cards)(
+  "$name draws a white border over the artwork only while focused",
+  async ({ card, radius }) => {
+    const store = createStore();
+    store.set(apiAtom, makeApi());
+    await render(<Provider store={store}>{card}</Provider>);
     expect(borders()).toEqual([]);
     const title = screen.getByText("Arrival");
     const pressable = cardPressable();
@@ -64,7 +84,7 @@ test.each(Object.entries(cards))(
     expect(focusedBorders).toHaveLength(1);
     expect(focusedBorders[0]).toHaveStyle({
       ...borderPosition,
-      borderRadius: scaleSize(25),
+      borderRadius: scaleSize(radius + 1),
       overflow: "hidden",
       borderWidth: scaleSize(2),
       borderColor: "#FFFFFF",
@@ -79,7 +99,7 @@ test.each(Object.entries(cards))(
 test("draws the Android focus outline across the artwork's edge without clipping it", async () => {
   const platform = jest.replaceProperty(Platform, "OS", "android");
   try {
-    await render(cards.TVPosterCard);
+    await render(posterCard(imageUrl));
     await fireEvent(cardPressable(), "focus");
     const outline = screen.container.queryAll(
       (node) => !!StyleSheet.flatten(node.props.style)?.outlineWidth,
