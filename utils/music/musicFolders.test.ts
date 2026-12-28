@@ -1,4 +1,8 @@
-import { musicFolderName, sortMusicFolders } from "./musicFolders";
+import {
+  musicFolderLetterIndex,
+  musicFolderName,
+  sortMusicFolders,
+} from "./musicFolders";
 
 describe("musicFolderName", () => {
   // The server renamed the folder "3" after the album of its first song.
@@ -29,5 +33,31 @@ describe("sortMusicFolders", () => {
       "A",
       "b",
     ]);
+  });
+});
+
+describe("musicFolderLetterIndex", () => {
+  const folders = sortMusicFolders(
+    ["/m/1999", "/m/abba", "/m/Élan", "/m/Muse", "/m/Queen"].map((Path) => ({
+      Path,
+    })),
+  );
+  const nameAt = (letter: string) =>
+    musicFolderName(folders[musicFolderLetterIndex(folders, letter)]);
+
+  it("goes to the first folder of a letter, whatever its case or accents", () => {
+    expect(nameAt("A")).toBe("abba");
+    expect(nameAt("E")).toBe("Élan");
+    expect(nameAt("M")).toBe("Muse");
+  });
+
+  it("goes to the next folder for a letter without any", () => {
+    expect(nameAt("N")).toBe("Queen");
+  });
+
+  it("goes to the top for what is no letter, and to the last past the end", () => {
+    expect(nameAt("#")).toBe("1999");
+    expect(nameAt("Z")).toBe("Queen");
+    expect(musicFolderLetterIndex([], "Z")).toBe(0);
   });
 });

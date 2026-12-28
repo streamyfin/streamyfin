@@ -194,6 +194,21 @@ describe("an items section", () => {
   });
 });
 
+// The server leaves it out unless asked, and a portrait photo is then cut to the
+// row's 16:9.
+describe("a section that can hold photos", () => {
+  test.each([
+    { items: { parentId: LIBRARY_ID } },
+    { latest: { parentId: LIBRARY_ID } },
+  ] satisfies HomeSection[])("asks for their shape: %j", async (section) => {
+    const api = homeServer();
+    await fetchPage(api, section);
+
+    const { searchParams } = new URL(api.mock.history.get[0].url ?? "");
+    expect(searchParams.getAll("fields")).toContain("PrimaryImageAspectRatio");
+  });
+});
+
 describe("the page size of a section", () => {
   test.each<[string, HomeSection, number]>([
     ["an items section", { items: { limit: 5 } }, 5],

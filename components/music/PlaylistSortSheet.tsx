@@ -108,6 +108,8 @@ export const PlaylistSortSheet: React.FC<Props> = ({
                 <TouchableOpacity
                   onPress={() => handleSortSelect(option.key)}
                   accessibilityRole='button'
+                  // Android reads the value in place of the row's own text.
+                  accessibilityLabel={t(option.label)}
                   accessibilityState={{ selected: isSelected }}
                   accessibilityValue={{
                     text: showsDirection

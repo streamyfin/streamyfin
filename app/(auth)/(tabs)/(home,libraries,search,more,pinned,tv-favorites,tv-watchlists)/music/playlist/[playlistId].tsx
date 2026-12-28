@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
@@ -7,12 +6,7 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  Platform,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Platform, View } from "react-native";
 import { OutputButton } from "@/components/cast/OutputButton";
 import {
   HeaderButton,
@@ -21,30 +15,26 @@ import {
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
-import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { CoverPageTop } from "@/components/music/CoverPageTop";
 import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistOptionsSheet } from "@/components/music/PlaylistOptionsSheet";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import { useCoverPage } from "@/hooks/useCoverPage";
 import { useRemoveFromPlaylist } from "@/hooks/usePlaylistMutations";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useStampPlaylistPlayed } from "@/hooks/useStampPlaylistPlayed";
 import { downloadTrack, getLocalPath } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { runtimeTicksToMinutes } from "@/utils/time";
-
-const ARTWORK_SIZE = 120;
 
 export default function PlaylistDetailScreen() {
   const { playlistId } = useLocalSearchParams<{ playlistId: string }>();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
-  const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { t } = useTranslation();
   const { playQueue, playTrack } = useMusicPlayer();
@@ -105,12 +95,11 @@ export default function PlaylistDetailScreen() {
     enabled: !!api && !!user?.Id && !!playlistId,
   });
 
+  const { headerOptions, listProps, topProps } = useCoverPage(playlist);
+
   useEffect(() => {
     navigation.setOptions({
-      title: playlist?.Name ?? "",
-      headerTransparent: true,
-      headerStyle: { backgroundColor: "transparent" },
-      headerShadowVisible: false,
+      ...headerOptions,
       headerRight: () => (
         <HeaderButtonGroup>
           {!Platform.isTV && <OutputButton />}
@@ -120,12 +109,7 @@ export default function PlaylistDetailScreen() {
         </HeaderButtonGroup>
       ),
     });
-  }, [playlist?.Name, navigation]);
-
-  const imageUrl = useMemo(
-    () => getItemImageUrl(api, playlist, "primary", { width: ARTWORK_SIZE }),
-    [api, playlist],
-  );
+  }, [headerOptions, navigation]);
 
   const totalDuration = useMemo(() => {
     if (!tracks) return "";
@@ -138,15 +122,13 @@ export default function PlaylistDetailScreen() {
 
   const handlePlayAll = useCallback(() => {
     if (tracks && tracks.length > 0) {
-      playQueue(tracks, 0);
-      stampPlayed(playlistId);
+      if (playQueue(tracks, 0)) stampPlayed(playlistId);
     }
   }, [playQueue, tracks, stampPlayed, playlistId]);
 
   const handlePlayTrack = useCallback(
     (track: BaseItemDto) => {
-      playTrack(track, tracks);
-      stampPlayed(playlistId);
+      if (playTrack(track, tracks)) stampPlayed(playlistId);
     },
     [playTrack, tracks, stampPlayed, playlistId],
   );
@@ -154,8 +136,7 @@ export default function PlaylistDetailScreen() {
   const handleShuffle = useCallback(() => {
     if (tracks && tracks.length > 0) {
       const shuffled = [...tracks].sort(() => Math.random() - 0.5);
-      playQueue(shuffled, 0);
-      stampPlayed(playlistId);
+      if (playQueue(shuffled, 0)) stampPlayed(playlistId);
     }
   }, [playQueue, tracks, stampPlayed, playlistId]);
 
@@ -211,92 +192,22 @@ export default function PlaylistDetailScreen() {
   return (
     <FlashList
       data={tracks || []}
-      contentContainerStyle={{
-        paddingBottom: insets.bottom + 100,
-      }}
+      {...listProps}
       ListHeaderComponent={
-        <View
-          className='items-center px-4 pb-6 bg-black'
-          style={{ paddingTop: insets.top + 50 }}
-        >
-          {/* Playlist artwork */}
-          <View
-            style={{
-              width: ARTWORK_SIZE,
-              height: ARTWORK_SIZE,
-              borderRadius: 8,
-              overflow: "hidden",
-              backgroundColor: "#1a1a1a",
-              shadowColor: "#000",
-              shadowOffset: { width: 0, height: 8 },
-              shadowOpacity: 0.3,
-              shadowRadius: 12,
-              elevation: 8,
-            }}
-          >
-            {imageUrl ? (
-              <ArtworkImage
-                source={{ uri: imageUrl }}
-                style={{ width: "100%", height: "100%" }}
-                contentFit='cover'
-                cachePolicy='memory-disk'
-              />
-            ) : (
-              <View className='flex-1 items-center justify-center bg-neutral-800'>
-                <Ionicons name='list' size={60} color='#666' />
-              </View>
-            )}
-          </View>
-
-          {/* Playlist info */}
-          <Text className='text-white text-xl font-bold mt-4 text-center'>
-            {playlist.Name}
-          </Text>
-          <Text className='text-neutral-500 text-sm mt-1'>
-            {tracks?.length} tracks • {totalDuration}
-          </Text>
-
-          {/* Play buttons */}
-          <View className='flex flex-row mt-4 items-center'>
-            <TouchableOpacity
-              onPress={handlePlayAll}
-              className='flex flex-row items-center bg-purple-600 px-6 py-3 rounded-full mr-3'
-            >
-              <Ionicons name='play' size={20} color='white' />
-              <Text className='text-white font-medium ml-2'>
-                {t("music.play")}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleShuffle}
-              className='flex flex-row items-center bg-neutral-800 px-6 py-3 rounded-full mr-3'
-            >
-              <Ionicons name='shuffle' size={20} color='white' />
-              <Text className='text-white font-medium ml-2'>
-                {t("music.shuffle")}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleDownloadPlaylist}
-              disabled={allTracksDownloaded || isDownloading}
-              className='flex items-center justify-center bg-neutral-800 p-3 rounded-full'
-            >
-              {isDownloading ? (
-                <ActivityIndicator size={20} color='white' />
-              ) : (
-                <Ionicons
-                  name={
-                    allTracksDownloaded
-                      ? "checkmark-circle"
-                      : "download-outline"
-                  }
-                  size={20}
-                  color={allTracksDownloaded ? "#22c55e" : "white"}
-                />
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
+        <CoverPageTop
+          {...topProps}
+          placeholderIcon='list'
+          details={
+            tracks
+              ? `${t("music.song_count", { count: tracks.length })} · ${totalDuration}`
+              : ""
+          }
+          onPlay={handlePlayAll}
+          onShuffle={handleShuffle}
+          onDownload={handleDownloadPlaylist}
+          isDownloading={isDownloading}
+          isDownloaded={allTracksDownloaded}
+        />
       }
       renderItem={({ item, index }) => (
         <MusicTrackItem
