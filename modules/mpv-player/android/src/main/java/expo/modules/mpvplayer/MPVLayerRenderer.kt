@@ -218,7 +218,8 @@ class MPVLayerRenderer(
     // Current video config
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String>? = null
-    @Volatile private var pendingExternalSubtitles: List<String> = emptyList()
+    // With the load they belong to, so that no other file takes them.
+    private val pendingExternalSubtitles = AtomicReference<Pair<Long, List<String>>?>()
     // Persistent record of the external subtitle URLs attached to the
     // current item. pendingExternalSubtitles above is a one-shot staging
     // list: load() fills it and the FILE_LOADED handler drains it via
@@ -497,7 +498,7 @@ class MPVLayerRenderer(
         // (async) teardown below.
         currentUrl = null
         currentHeaders = null
-        pendingExternalSubtitles = emptyList()
+        pendingExternalSubtitles.set(null)
         activeExternalSubtitles = emptyList()
         initialSubtitleId = null
         initialAudioId = null
@@ -831,7 +832,7 @@ class MPVLayerRenderer(
         // Read at MPV_EVENT_FILE_LOADED. Set here and not in load(), so that the
         // file being replaced does not take them while this waits its turn.
         val externalSubtitles = config.externalSubtitles ?: emptyList()
-        pendingExternalSubtitles = externalSubtitles
+        pendingExternalSubtitles.set(generation to externalSubtitles)
         initialSubtitleId = config.initialSubtitleId
         initialAudioId = config.initialAudioId
         tracksSelected = false
@@ -1570,9 +1571,10 @@ class MPVLayerRenderer(
                 val player = mpv ?: return
                 val isReplaced = { mpv !== player || loadGenerations.current != opened }
                 // Add external subtitles now that file is loaded
-                // Taken first: a load can put the next file's here while these are added.
-                val externalSubtitles = pendingExternalSubtitles
-                pendingExternalSubtitles = emptyList()
+                val pending = pendingExternalSubtitles.get()?.takeIf { it.first == opened }
+                val externalSubtitles = pending?.second.orEmpty()
+                // Unless the next file's are here by now.
+                pendingExternalSubtitles.compareAndSet(pending, null)
                 if (externalSubtitles.isNotEmpty()) {
                     externalSubtitles.forEachIndexed { index, subUrl ->
                         if (isReplaced()) return
@@ -1592,7 +1594,9 @@ class MPVLayerRenderer(
                 // episode without a manual re-selection.
                 initialAudioId?.let { if (it > 0) selectAudioTrack(player, it) }
                 initialSubtitleId?.let { selectSubtitleTrack(player, it) } ?: deselectSubtitles(player)
-                if (!isReplaced()) tracksSelected = true
+                // Nor is the next file ready before it is open.
+                if (isReplaced()) return
+                tracksSelected = true
 
                 // The disable above can race a JS-side identity selection that
                 // landed before FILE_LOADED (JS no longer passes an initial sid).

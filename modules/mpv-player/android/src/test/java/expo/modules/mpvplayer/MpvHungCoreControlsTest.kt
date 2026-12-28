@@ -122,6 +122,7 @@ class MpvHungCoreControlsTest {
     private class Reports : PlayerEngine.Delegate {
         val completedSeeks = mutableListOf<Long>()
         val chapters = mutableListOf<Int>()
+        var readyToSeek = 0
         var loading: Boolean? = null
         var position: Double? = null
         override fun onLoadingChanged(isLoading: Boolean) {
@@ -137,7 +138,9 @@ class MpvHungCoreControlsTest {
             completedSeeks += requestId
         }
         override fun onPauseChanged(isPaused: Boolean) {}
-        override fun onReadyToSeek() {}
+        override fun onReadyToSeek() {
+            readyToSeek++
+        }
         override fun onTracksReady() {}
         override fun onError(message: String) {}
         override fun onVideoDimensionsChanged(width: Int, height: Int) {}
@@ -791,6 +794,35 @@ class MpvHungCoreControlsTest {
         events.join(5_000)
         assertFalse(events.isAlive)
         assertEquals(emptyList<String>(), mpv.received.filter { it.startsWith("sub-add") || it.startsWith("sid=") })
+    }
+
+    // The next film is asked for while the old one's tracks are being selected.
+    @Test fun aReplacedFilmDoesNotReportTheNextOneReady() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one"))
+        mpvGotEverything()
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        val selecting = CountDownLatch(1)
+        val selected = CountDownLatch(1)
+        val events = thread(start = false) { renderer.event(MPVLib.MPV_EVENT_FILE_LOADED) }
+        mpv.whileWorkingOn = {
+            if (Thread.currentThread() === events && it.startsWith("sid=")) {
+                selecting.countDown()
+                selected.await()
+            }
+        }
+        events.start()
+        assertTrue(selecting.await(5, TimeUnit.SECONDS))
+        renderer.load(film("two"))
+        selected.countDown()
+        events.join(5_000)
+        assertFalse(events.isAlive)
+        idle()
+        assertEquals(0, reports.readyToSeek)
+        mpvGotEverything()
+        opensAndPlays()
+        idle()
+        assertEquals(1, reports.readyToSeek)
     }
 
     @Test fun everySettingReachesItsOwnProperty() {
