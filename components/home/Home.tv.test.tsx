@@ -430,6 +430,46 @@ describe("Home.tv behaviours", () => {
     expect(screen.queryByText("home.oops")).toBeNull();
   });
 
+  // query-core puts a query with no data back to pending while it is asked for
+  // again: the loader took the screen, and the Retry a TV had focused with it.
+  test("keeps the focused retry button while the libraries are asked for again", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    const client = makeQueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    await render(<Home />, { wrapper });
+    await screen.findByText("home.oops");
+    const retry = screen.getByRole("button");
+
+    let fail = () => {};
+    api.mock.onGet(/\/UserViews\?/).reply(
+      () =>
+        new Promise((resolve) => {
+          fail = () => resolve([500]);
+        }),
+    );
+    // The poll asks again by itself, the same way.
+    await act(async () => {
+      void client.refetchQueries({ queryKey: ["home", "userViews"] });
+      jest.advanceTimersByTime(100);
+    });
+
+    expect(client.getQueryState(["home", "userViews", "user-1"])?.status).toBe(
+      "pending",
+    );
+    expect(screen.getByText("home.oops")).toBeTruthy();
+    expect(screen.getByRole("button")).toBe(retry);
+    expect(retry).toBeEnabled();
+    expect(screen.queryByText("home.retry")).toBeNull();
+    expect(screen.getByLabelText("home.retry")).toBeTruthy();
+
+    await act(async () => fail());
+    expect(await screen.findByText("home.retry")).toBeTruthy();
+    expect(screen.getByRole("button")).toBe(retry);
+  });
+
   test("reads a plain-array hero cache from before source coverage flags", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     const client = makeQueryClient();

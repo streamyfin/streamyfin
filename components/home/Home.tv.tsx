@@ -211,7 +211,7 @@ export const Home = () => {
   const userViewsPolling = useTVContentPolling(userViewsKey);
   const {
     data,
-    isError,
+    errorUpdateCount,
     isLoading: l1,
     refetch: refetchViews,
   } = useQuery({
@@ -232,8 +232,10 @@ export const Home = () => {
     refetchInterval: userViewsPolling,
   });
   useRemapHiddenLibraries(data, user?.Id);
-  // A refresh that fails keeps the libraries it had, and the home with them.
-  const e1 = isError && !data;
+  // A refresh that fails keeps the libraries it had, and the home with them. With none
+  // to keep, the error stays while they are asked for again: query-core goes back to
+  // pending meanwhile, and the loader would unmount the Retry that has the focus.
+  const e1 = data === undefined && errorUpdateCount > 0;
 
   // Fetch hero items (Continue Watching + Next Up combined)
   const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
@@ -907,7 +909,7 @@ export const Home = () => {
           {t("home.error_message")}
         </Text>
         <View style={{ marginTop: 24 }}>
-          <TVGridRetry onRetry={() => refetchViews()} />
+          <TVGridRetry onRetry={() => refetchViews()} retrying={l1} />
         </View>
       </View>
     );
