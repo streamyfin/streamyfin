@@ -146,6 +146,14 @@ internal class MpvLoadGenerations {
      */
     fun ifCurrent(action: () -> Unit): Long? = synchronized(lock) { current?.also { action() } }
 
+    /**
+     * As [ifCurrent], but only while [generation] is the current one: an event handler that waited
+     * for mpv may come back to another file, or to another mpv. Returns whether [action] ran.
+     */
+    fun ifStillCurrent(generation: Long, action: () -> Unit): Boolean = synchronized(lock) {
+        (current == generation).also { if (it) action() }
+    }
+
     /** Main thread: whether nothing was loaded since [generation] was current. */
     fun isLatest(generation: Long): Boolean = generation == requested
 }

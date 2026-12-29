@@ -125,6 +125,8 @@ class MpvHungCoreControlsTest {
         val chapters = mutableListOf<Int>()
         var readyToSeek = 0
         var tracksReady = 0
+        var ended = 0
+        val pauses = mutableListOf<Boolean>()
         var loading: Boolean? = null
         var position: Double? = null
         override fun onLoadingChanged(isLoading: Boolean) {
@@ -139,7 +141,12 @@ class MpvHungCoreControlsTest {
         override fun onSeekCompleted(requestId: Long, position: Double, duration: Double, cacheSeconds: Double) {
             completedSeeks += requestId
         }
-        override fun onPauseChanged(isPaused: Boolean) {}
+        override fun onPauseChanged(isPaused: Boolean) {
+            pauses += isPaused
+        }
+        override fun onPlaybackEnded() {
+            ended++
+        }
         override fun onReadyToSeek() {
             readyToSeek++
         }
@@ -984,6 +991,129 @@ class MpvHungCoreControlsTest {
         idle()
         assertEquals(0, reports.readyToSeek)
         assertEquals(0, reports.tracksReady)
+    }
+
+    /** Runs [event] on mpv's thread and holds it as mpv works on [call]; [meanwhile] runs before mpv answers. */
+    private fun whileMpvWorksOn(call: String, event: () -> Unit, meanwhile: () -> Unit) {
+        val asked = CountDownLatch(1)
+        val answered = heldLatch()
+        val events = thread(start = false) { event() }
+        mpv.whileWorkingOn = {
+            if (Thread.currentThread() === events && it == call) {
+                asked.countDown()
+                answered.await()
+            }
+        }
+        events.start()
+        assertTrue("mpv was never asked: $call", asked.await(5, TimeUnit.SECONDS))
+        meanwhile()
+        answered.countDown()
+        events.join(5_000)
+        assertFalse(events.isAlive)
+        idle()
+    }
+
+    private fun startsTheNextFilmInAnotherMpv() {
+        renderer.stop()
+        startMpv()
+        mpv.coreAnswers.countDown()
+        renderer.load(film("two"))
+        mpvGotEverything()
+    }
+
+    // The clock of the old film is read while the next one is asked for.
+    @Test fun aRestartOfTheReplacedFilmLeavesTheNextOneLoading() {
+        playing("one")
+        whileMpvWorksOn("get time-pos", { renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART) }) {
+            renderer.load(film("two"))
+            mpvGotEverything()
+        }
+        assertEquals(true, reports.loading)
+        // Without a seek, which would start the loading once more.
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART)
+        idle()
+        assertEquals("The spinner stayed", false, reports.loading)
+    }
+
+    // As above, but the old mpv hung there and wakes up once the next film plays in another one.
+    @Test fun aRestartOfAStoppedFilmLeavesTheNextOneLoading() {
+        playing("one")
+        mpv.properties["time-pos"] = 50.0
+        whileMpvWorksOn("get time-pos", { renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART) }) {
+            startsTheNextFilmInAnotherMpv()
+            renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        }
+        assertEquals(true, reports.loading)
+        assertEquals(0.0, renderer.currentPosition, 0.0)
+        renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
+        renderer.event(MPVLib.MPV_EVENT_PLAYBACK_RESTART)
+        idle()
+        assertEquals("The spinner stayed", false, reports.loading)
+    }
+
+    @Test fun theEndOfAStoppedFilmIsNotTheNextOnes() {
+        playing("one")
+        mpv.properties["eof-reached"] = true
+        whileMpvWorksOn("get eof-reached", { renderer.event(MPVLib.MPV_EVENT_END_FILE) }) {
+            startsTheNextFilmInAnotherMpv()
+            opensAndPlays()
+        }
+        assertEquals(0, reports.ended)
+    }
+
+    @Test fun thePauseAndTheChaptersOfAStoppedFilmAreNotTheNextOnes() {
+        playing("one")
+        renderer.eventProperty("pause", false)
+        idle()
+        reports.pauses.clear()
+        whileMpvWorksOn("get time-pos", { renderer.eventProperty("pause", true) }) { startsTheNextFilmInAnotherMpv() }
+        assertEquals(emptyList<Boolean>(), reports.pauses)
+        opensAndPlays()
+        whileMpvWorksOn("get chapter-list/count", { renderer.eventProperty("chapter-list/count", 2L) }) {
+            startsTheNextFilmInAnotherMpv()
+        }
+        assertEquals(emptyList<Int>(), reports.chapters)
+    }
+
+    // The next film's chapters may be shown already, from the server.
+    @Test fun theChaptersOfAReplacedFilmAreNotTheNextOnes() {
+        playing("one")
+        mpv.properties["chapter-list/count"] = 2
+        renderer.eventProperty("chapter-list/count", 2L)
+        renderer.load(film("two"))
+        // The old film goes on until mpv gets to the next one.
+        renderer.eventProperty("chapter-list/count", 0L)
+        idle()
+        assertEquals(emptyList<Int>(), reports.chapters)
+        mpvGotEverything()
+        opensAndPlays()
+        renderer.eventProperty("chapter-list/count", 2L)
+        idle()
+        assertEquals(1, reports.chapters.size)
+    }
+
+    // A pause outlasts the file: dropped with the old film, it would never be told.
+    @Test fun aPauseJustBeforeTheNextFilmIsStillReported() {
+        playing("one")
+        renderer.eventProperty("pause", false)
+        renderer.eventProperty("pause", true)
+        renderer.load(film("two"))
+        idle()
+        assertEquals(true, reports.pauses.last())
+    }
+
+    // Each mpv counts its playlist entries from 1, so the old one's id may name the next film.
+    @Test fun aStartInAStoppedMpvDoesNotStartTheNextFilm() {
+        mpv.coreAnswers.countDown()
+        renderer.load(film("one"))
+        mpvGotEverything()
+        whileMpvWorksOn("get playlist", { renderer.event(MPVLib.MPV_EVENT_START_FILE) }) {
+            startsTheNextFilmInAnotherMpv()
+        }
+        renderer.eventProperty("time-pos", 50.0)
+        assertEquals(0.0, renderer.currentPosition, 0.0)
     }
 
     @Test fun everySettingReachesItsOwnProperty() {

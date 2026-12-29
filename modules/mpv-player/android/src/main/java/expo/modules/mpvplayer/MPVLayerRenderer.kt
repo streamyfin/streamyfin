@@ -156,13 +156,13 @@ class MPVLayerRenderer(
     private var cachedDuration: Double = 0.0
     private var cachedCacheSeconds: Double = 0.0
     private var _isPaused: Boolean = true
-    private var _isLoading: Boolean = false
+    @Volatile private var _isLoading: Boolean = false
     // Whether playback was intended to be running when recovery kicked in.
     // Set by recoverVideoOutput's caller so the post-reload state follows the
     // user's intent (resume) instead of assuming paused.
     override var playbackResumeIntent: Boolean = false
     private var _playbackSpeed: Double = 1.0
-    private var isReadyToSeek: Boolean = false
+    @Volatile private var isReadyToSeek: Boolean = false
 
     // Progress update throttling - CRITICAL for performance!
     // DO NOT REMOVE THIS THROTTLE - it is essential for battery life and CPU efficiency.
@@ -898,8 +898,8 @@ class MPVLayerRenderer(
      * replacement, and the first positions of the file it replaced then count for it. Closing
      * that needs the binding to pass the event's playlist_entry_id.
      */
-    private fun playingEntryId(): Long? {
-        val playlist = mpv?.getPropertyString("playlist") ?: return null
+    private fun playingEntryId(player: MPVLib): Long? {
+        val playlist = player.getPropertyString("playlist") ?: return null
         return try {
             val entries = JSONArray(playlist)
             (0 until entries.length())
@@ -1460,8 +1460,12 @@ class MPVLayerRenderer(
             }
             "chapter-list/count" -> {
                 // On mpv's own thread, so read here: the list comes once per file.
-                val chapters = mpv?.let(::readChapters) ?: return
-                mainHandler.post { delegate?.onChaptersChanged(chapters) }
+                val player = mpv ?: return
+                val listed = loadGenerations.current ?: return
+                val chapters = readChapters(player)
+                mainHandler.post {
+                    if (mpv === player && loadGenerations.isLatest(listed)) delegate?.onChaptersChanged(chapters)
+                }
             }
             "video-params/dw" -> {
                 val width = value.toInt()
@@ -1503,13 +1507,17 @@ class MPVLayerRenderer(
                     // seekTo's cache is optimistic. Read the physical clock so
                     // an immediate pause report includes the stopped frame.
                     val generation = loadGenerations.current
+                    val player = mpv
                     val report = MpvPauseReport(
                         paused = value,
-                        position = if (value && generation != null) mpv?.getPropertyDouble("time-pos") else null,
+                        position = if (value && generation != null) player?.getPropertyDouble("time-pos") else null,
                         duration = cachedDuration,
                         cacheSeconds = cachedCacheSeconds,
                     )
                     mainHandler.post {
+                        // Another mpv plays by now, and this one was late to answer. In the same mpv a
+                        // pause outlasts the file, so it counts for the next one too.
+                        if (mpv != null && mpv !== player) return@post
                         report.deliver(
                             onProgress = { position, duration, cache ->
                                 if (generation != null && loadGenerations.isLatest(generation)) {
@@ -1522,20 +1530,27 @@ class MPVLayerRenderer(
                 }
             }
             "paused-for-cache" -> {
-                // Not waiting for the cache is no image yet: a seek still decodes to its target,
-                // and its restart ends the loading.
-                if (!value && _isSeeking) return
-                // Nor does the file being replaced end the loading of the next one.
-                if (!value && loadGenerations.current == null) return
-                if (value != _isLoading) {
-                    _isLoading = value
-                    mainHandler.post { delegate?.onLoadingChanged(value) }
+                if (value) {
+                    if (_isLoading) return
+                    _isLoading = true
+                    mainHandler.post { delegate?.onLoadingChanged(true) }
+                    return
                 }
+                // The file being replaced does not end the loading of the next one.
+                val opened = loadGenerations.current ?: return
+                var ended = false
+                loadGenerations.ifStillCurrent(opened) {
+                    // Not waiting for the cache is no image yet: a seek still decodes to its target,
+                    // and its restart ends the loading.
+                    ended = _isLoading && !_isSeeking
+                    if (ended) _isLoading = false
+                }
+                if (ended) mainHandler.post { if (loadGenerations.isLatest(opened)) delegate?.onLoadingChanged(false) }
             }
             "eof-reached" -> {
                 if (value) {
                     Log.i(TAG, "EOF reached (property)")
-                    notifyPlaybackEnd()
+                    notifyPlaybackEnd(loadGenerations.current)
                 } else {
                     didNotifyPlaybackEnd = false
                 }
@@ -1593,7 +1608,11 @@ class MPVLayerRenderer(
     override fun event(eventId: Int) {
         when (eventId) {
             MPVLib.MPV_EVENT_START_FILE -> {
-                if (!loadGenerations.onStartFile(playingEntryId()) && loadGenerations.current == null) {
+                val player = mpv
+                val entryId = player?.let(::playingEntryId)
+                // Each mpv counts its entries from 1: a late answer could name another one's file.
+                if (mpv !== player) return
+                if (!loadGenerations.onStartFile(entryId) && loadGenerations.current == null) {
                     Log.i(TAG, "A file started that no pending load names")
                 }
                 if (loadGenerations.current != null && skippedReplacedFileUpdates > 0) {
@@ -1654,50 +1673,58 @@ class MPVLayerRenderer(
                 // ended and came back as a stall. The first restart ends it.
             }
             MPVLib.MPV_EVENT_SEEK -> {
-                // Of the file being replaced, while the next one's load waits for mpv.
-                if (loadGenerations.current == null) return
-                // Seek started - show loading indicator and enable immediate progress updates
-                _isSeeking = true
-                activeSeekReportRequestId = sentSeekReportRequestId
-                // A seek of the film being replaced is not the new one's start. Under the lock
-                // begin() takes, so a load cannot arm its own start between the check and the call.
-                loadGenerations.ifCurrent { startFallback.onSeekStarted() }
-                if (!_isLoading) {
+                // None while the next file's load waits for mpv: the seek is of the one it replaces.
+                val opened = loadGenerations.current ?: return
+                var started = false
+                // Under the lock begin() takes, so that a load cannot start between the check and
+                // what is noted here, nor arm a start of its own that this seek would answer.
+                loadGenerations.ifStillCurrent(opened) {
+                    // Seek started - show loading indicator and enable immediate progress updates
+                    _isSeeking = true
+                    activeSeekReportRequestId = sentSeekReportRequestId
+                    startFallback.onSeekStarted()
+                    started = !_isLoading
                     _isLoading = true
-                    mainHandler.post { delegate?.onLoadingChanged(true) }
                 }
+                if (started) mainHandler.post { delegate?.onLoadingChanged(true) }
             }
             MPVLib.MPV_EVENT_PLAYBACK_RESTART -> {
                 // As above: the next file is still loading.
-                if (loadGenerations.current == null) return
+                val opened = loadGenerations.current ?: return
                 // Video playback has started/restarted (including after seek)
-                loadGenerations.ifCurrent { startFallback.cancel() }
+                loadGenerations.ifStillCurrent(opened) { startFallback.cancel() }
                 val generation = seekReportGeneration
                 val requestId = if (_isSeeking) activeSeekReportRequestId else null
                 val currentRequestId = seekReportRequestId
                 val clock = mpv?.getPropertyDouble("time-pos")?.takeIf { it.isFinite() && it >= 0 }
-                // A restart of the file being replaced (a seek just before a
-                // swap) does not give the new file's clock. ifCurrent writes
-                // the cache, under the lock begin() takes.
-                val position = if (clock != null && loadGenerations.ifCurrent { cachedPosition = clock } != null) clock else null
-                val duration = cachedDuration
-                val cache = cachedCacheSeconds
-                val wasLoading = _isLoading
-                _isSeeking = false
-                activeSeekReportRequestId = null
-                _isLoading = false
+                var duration = 0.0
+                var cache = 0.0
+                var wasLoading = false
+                // mpv may have taken its time over the clock. A restart of a file replaced since,
+                // or stopped, neither gives the next one its clock nor ends its loading.
+                val isStillPlaying = loadGenerations.ifStillCurrent(opened) {
+                    if (clock != null) cachedPosition = clock
+                    duration = cachedDuration
+                    cache = cachedCacheSeconds
+                    wasLoading = _isLoading
+                    _isSeeking = false
+                    activeSeekReportRequestId = null
+                    _isLoading = false
+                }
+                if (!isStillPlaying) return
                 // Paused seeks may have no further time-pos notification.
                 // Persist the decoder's final clock before releasing readiness.
                 mainHandler.post {
                     if (generation != seekReportGeneration || !isRunning) return@post
+                    if (!loadGenerations.isLatest(opened)) return@post
                     if (currentRequestId != seekReportRequestId) return@post
                     // An older seek cannot release the new seek's readiness.
                     if (requestId != null && requestId != currentRequestId) return@post
-                    if (position != null && position.isFinite() && position >= 0) {
+                    if (clock != null) {
                         if (requestId != null && requestId == seekReportRequestId) {
-                            delegate?.onSeekCompleted(requestId, position, duration, cache)
+                            delegate?.onSeekCompleted(requestId, clock, duration, cache)
                         } else if (requestId == null) {
-                            delegate?.onPositionChanged(position, duration, cache)
+                            delegate?.onPositionChanged(clock, duration, cache)
                         }
                     }
                     if (wasLoading) delegate?.onLoadingChanged(false)
@@ -1705,9 +1732,11 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_END_FILE -> {
                 Log.i(TAG, "File ended, stopped or failed (MPV_EVENT_END_FILE)")
+                // Before the read: by the time mpv answers, another film may play.
+                val ending = loadGenerations.current
                 val eof = mpv?.getPropertyBoolean("eof-reached") ?: false
                 if (eof) {
-                    notifyPlaybackEnd()
+                    notifyPlaybackEnd(ending)
                 }
             }
             MPVLib.MPV_EVENT_IDLE -> {
@@ -1730,14 +1759,19 @@ class MPVLayerRenderer(
         }
     }
 
-    private fun notifyPlaybackEnd() {
+    /** [generation] is the file that ended, or null for one being replaced. */
+    private fun notifyPlaybackEnd(generation: Long?) {
+        // Nor may the late end of a replaced film use up the one report of the next.
+        if (generation == null || loadGenerations.current != generation) {
+            Log.i(TAG, "Ignored the end of the file being replaced")
+            return
+        }
         if (didNotifyPlaybackEnd) return
         didNotifyPlaybackEnd = true
         // The next episode is asked for as this one ends, so its load() can land before this end
         // reaches the main thread: counted for the next episode, it would skip it or close the player.
-        val generation = loadGenerations.current
         mainHandler.post {
-            if (generation != null && loadGenerations.isLatest(generation)) {
+            if (loadGenerations.isLatest(generation)) {
                 delegate?.onPlaybackEnded()
             } else {
                 Log.i(TAG, "Ignored the end of the file being replaced")
