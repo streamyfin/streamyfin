@@ -143,6 +143,30 @@ class PlayerViewModelOpeningLengthTest {
         assertEquals(listOf("seekTo 3600.0", "seekTo 1800.0"), engine.seeks)
     }
 
+    // The drag paused the film: Auto then loads the new stream paused, and only the release starts it again.
+    @Test
+    fun aDragANewStreamTakesAwayPlaysOnWithoutASeek() {
+        val viewModel = opening(config("film", 7200.0))
+        viewModel.onPositionChanged(600.0, duration = 7200.0, cacheSeconds = 0.0)
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.startScrubbing()
+        viewModel.updateScrub(3600.0)
+        assertEquals(1, engine.pauses)
+
+        viewModel.swap(config("film", 7200.0, startAt = 600.0))
+        viewModel.updateScrub(3700.0)
+        viewModel.finishScrubbing(viewModel.scrubPosition)
+
+        assertEquals(1, engine.played)
+        assertEquals(emptyList<String>(), engine.seeks)
+        assertEquals(600.0, viewModel.displayPosition, 0.0)
+
+        // The next drag, refused, owes no play to the one before.
+        viewModel.startScrubbing()
+        viewModel.finishScrubbing(viewModel.scrubPosition)
+        assertEquals(1, engine.played)
+    }
+
     // A skip is not held to a length the server may have wrong.
     @Test
     fun aSkipWhileOpeningIsNotBoundByTheServersLength() {

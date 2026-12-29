@@ -982,8 +982,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun startScrubbing() {
-        // Only the server's length yet: the drag ends with nothing to seek.
-        if (streamDuration <= 0 && duration > 0) return
+        // Only the server's length yet: nothing to seek.
+        if (streamDuration <= 0 && duration > 0) {
+            wasPlayingBeforeScrub = false
+            return
+        }
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
@@ -1002,14 +1005,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun finishScrubbing(targetPosition: Double) {
-        // A drag startScrubbing refused, or one a new stream took away.
-        if (!isScrubbing) return
-        val clamped = max(0.0, targetPosition)
-        isScrubbing = false
-        releaseScrub(clamped)
+        // Not scrubbing: a drag startScrubbing refused, or one a new stream took away. It seeks nothing, but the film
+        // it paused plays on.
+        if (isScrubbing) {
+            isScrubbing = false
+            releaseScrub(max(0.0, targetPosition))
+        }
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
+        wasPlayingBeforeScrub = false
         scheduleAutoHide()
     }
 
