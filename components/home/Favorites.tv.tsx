@@ -18,12 +18,7 @@ const HORIZONTAL_PADDING = 60;
 const SECTION_GAP = 10;
 
 type FavoriteTypes =
-  | "Series"
-  | "Movie"
-  | "Episode"
-  | "Video"
-  | "BoxSet"
-  | "Playlist";
+  "Series" | "Movie" | "Episode" | "Video" | "BoxSet" | "Playlist";
 type EmptyState = Record<FavoriteTypes, boolean>;
 
 export const Favorites = () => {
@@ -151,7 +146,7 @@ export const Favorites = () => {
             width: 64,
             height: 64,
             marginBottom: 16,
-            tintColor: Colors.primary,
+            tintColor: Colors.icon,
           }}
           contentFit='contain'
           source={heart}

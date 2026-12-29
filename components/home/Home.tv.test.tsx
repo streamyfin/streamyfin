@@ -27,12 +27,13 @@ import {
 } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { SortByOption, SortOrderOption } from "@/utils/atoms/filters";
 import type { Home as HomeLayout, HomeSection } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 import { clearTopShelfCacheSafely } from "@/utils/topshelf/cache";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
+import { enterVideoSession } from "@/utils/videoSession";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
 
@@ -390,6 +391,90 @@ describe("Home.tv behaviours", () => {
     expect(hasPreferredFocus(screen.toJSON())).toBe(false);
   });
 
+  // A failed background refresh replaced the whole home with the error screen.
+  test("keeps the home on screen when refreshing the libraries fails", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    const client = makeQueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    await render(<Home />, { wrapper });
+    await screen.findByText("Resume 0");
+
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await act(() => client.refetchQueries({ queryKey: ["home", "userViews"] }));
+
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["home", "userViews", "user-1"])?.status,
+      ).toBe("error"),
+    );
+    // The query tells the screen on a timer.
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(screen.queryByText("home.oops")).toBeNull();
+    expect(screen.getByText("Resume 0")).toBeTruthy();
+  });
+
+  test("loads the home from the error screen's retry button", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("home.oops");
+
+    stubServer();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.oops")).toBeNull();
+  });
+
+  // query-core puts a query with no data back to pending while it is asked for
+  // again: the loader took the screen, and the Retry a TV had focused with it.
+  test("keeps the focused retry button while the libraries are asked for again", async () => {
+    withSettings({ showHeroCarousel: false, showHomeBackdrop: true });
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    const client = makeQueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    await render(<Home />, { wrapper });
+    await screen.findByText("home.oops");
+    const retry = screen.getByRole("button");
+
+    let fail = () => {};
+    api.mock.onGet(/\/UserViews\?/).reply(
+      () =>
+        new Promise((resolve) => {
+          fail = () => resolve([500]);
+        }),
+    );
+    // The poll asks again by itself, the same way.
+    await act(async () => {
+      void client.refetchQueries({ queryKey: ["home", "userViews"] });
+      jest.advanceTimersByTime(100);
+    });
+
+    expect(client.getQueryState(["home", "userViews", "user-1"])?.status).toBe(
+      "pending",
+    );
+    expect(screen.getByText("home.oops")).toBeTruthy();
+    expect(screen.getByRole("button")).toBe(retry);
+    expect(retry).toBeEnabled();
+    // Out of sight but still there: the spinner in its place made the button
+    // taller and moved the text above it.
+    expect(screen.getByText("home.retry")).toHaveStyle({ opacity: 0 });
+    expect(JSON.stringify(screen.toJSON())).toContain("ActivityIndicator");
+
+    await act(async () => fail());
+    await waitFor(() =>
+      expect(screen.getByText("home.retry")).toHaveStyle({ opacity: 1 }),
+    );
+    expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
+    expect(screen.getByRole("button")).toBe(retry);
+  });
+
   test("reads a plain-array hero cache from before source coverage flags", async () => {
     withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
     const client = makeQueryClient();
@@ -457,6 +542,125 @@ describe("Home.tv behaviours", () => {
     );
     expect(screen.queryByText("Resume 0")).toBeNull();
     expect(hasPreferredFocus(screen.toJSON())).toBe(true);
+  });
+
+  test("a cold Home mounted under video gives the first focus to its hero", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    const close = enterVideoSession();
+    try {
+      await render(<Home />, { wrapper: Wrapper });
+      await screen.findByText("Resume 0");
+      expect(screen.queryByText("home.continue_watching")).toBeNull();
+      const preferred = findNodesWithPreferredFocus(screen.toJSON());
+      expect(preferred).toHaveLength(1);
+      expect(testIds(preferred[0]).join(" ")).toMatch(/\/Items\/Resume-0\//);
+    } finally {
+      await act(async () => {
+        close();
+      });
+    }
+  });
+
+  describe("under a video", () => {
+    let close = () => {};
+    let heroItems: BaseItemDto[] = [];
+
+    /** A loaded Home with a video over it, and a new answer for its hero. */
+    const openVideoOverHome = async (homes = 1) => {
+      withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+      heroItems = items("Before", "Movie");
+      // Only the hero's two requests ask for the overview.
+      stubServer((mock) =>
+        mock.onGet(/fields=Overview/).reply(() => [200, { Items: heroItems }]),
+      );
+      const client = makeQueryClient();
+      await render(
+        <QueryClientProvider client={client}>
+          {Array.from({ length: homes }, (_, index) => (
+            <Home key={index} />
+          ))}
+        </QueryClientProvider>,
+      );
+      await screen.findAllByText("Before 0");
+      await screen.findAllByText("LatestMovie 0");
+      await act(async () => {
+        close = enterVideoSession();
+      });
+      heroItems = items("Played", "Movie");
+      api.mock.resetHistory();
+      jest.mocked(updateTVDiscovery).mockClear();
+      return client;
+    };
+
+    const launcherItemIds = () =>
+      jest
+        .mocked(updateTVDiscovery)
+        .mock.calls.at(-1)?.[0]
+        .sections?.[0]?.items?.map((item) => item.Id);
+
+    afterEach(async () => {
+      await act(async () => {
+        close();
+      });
+    });
+
+    // Only the hero's answer reaches the launcher. The invalidation at the end
+    // of a playback comes while Home can still be covered: by the item page the
+    // film was started from, or for good when the user then leaves the app.
+    test("updates the launcher as soon as playback invalidates Home", async () => {
+      const client = await openVideoOverHome();
+
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: ["home"] });
+      });
+
+      await waitFor(() => expect(launcherItemIds()).toContain("Played-0"));
+    });
+
+    // Leaving the app only pauses the player: no playback ends, so nothing
+    // invalidates Home and the launcher kept the row from before the film.
+    test("asks for the hero alone when the user leaves the app mid-film", async () => {
+      await openVideoOverHome();
+
+      await act(async () => {
+        emitAppState("inactive");
+      });
+      await act(async () => {
+        emitAppState("background");
+      });
+
+      const urls = api.mock.history.get.map(({ url }) => url);
+      expect(urls).toHaveLength(2);
+      expect(urls).toEqual([
+        expect.stringMatching(/\/UserItems\/Resume.*fields=Overview/),
+        expect.stringMatching(/\/Shows\/NextUp.*fields=Overview/),
+      ]);
+      await waitFor(() => expect(launcherItemIds()).toContain("Played-0"));
+    });
+
+    // A link into the app can stack a second Home, and both hear the app leave.
+    test("shares one hero request between two mounted Home screens", async () => {
+      await openVideoOverHome(2);
+
+      await act(async () => {
+        emitAppState("background");
+      });
+
+      expect(api.mock.history.get).toHaveLength(2);
+    });
+  });
+
+  test("asks for nothing when the user leaves the app with no video open", async () => {
+    withSettings({ showHeroCarousel: true, showHomeBackdrop: true });
+    await render(<Home />, { wrapper: Wrapper });
+    await screen.findByText("LatestMovie 0");
+    api.mock.resetHistory();
+
+    await act(async () => {
+      emitAppState("background");
+    });
+
+    expect(api.mock.history.get).toHaveLength(0);
   });
 
   // With no signed-in user yet, the queries are disabled rather than loading:
@@ -1053,6 +1257,27 @@ describe("Home.tv behaviours", () => {
 
     expect(await screen.findByText("Airing soon")).toBeTruthy();
     expect(await screen.findByText("Airing 0")).toBeTruthy();
+  });
+
+  // A served layout replaces the app's own rows, and used to take this one away.
+  test("the server's layout ends with the upcoming row when the setting is on", async () => {
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: items("Airing", "Episode") });
+    withSettings({
+      showHeroCarousel: false,
+      showUpcomingOnHome: true,
+      home: { sections: [{ title: "Movies first", items: {} }] },
+    });
+
+    await render(<Home />, { wrapper: Wrapper });
+
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+    const titles = screen.getAllByText(/^(Movies first|upcoming\.title)$/);
+    expect(titles.map((title) => title.props.children)).toEqual([
+      "Movies first",
+      "upcoming.title",
+    ]);
   });
 
   // The plugin's limit is a page, not a total: a full page smaller than the

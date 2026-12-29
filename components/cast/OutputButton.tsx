@@ -21,6 +21,7 @@ import {
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { playerPanelShownAtom } from "@/utils/atoms/playerPanel";
 import { measureInWindow, nativeTagOf } from "@/utils/cast/measureInWindow";
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import { musicPlayingHere } from "@/utils/cast/playingHere";
@@ -54,10 +55,13 @@ export function OutputButton({
   const store = useStore();
   const syncPlay = useSyncPlay();
   const anchor = useRef<ViewInstance>(null);
+  const panelShown = useAtomValue(playerPanelShownAtom);
 
   // No sheet on a TV or a Mac, nothing to cast offline, and nothing to play without a server.
   const mac = Platform.OS === "ios" && Platform.isMacCatalyst;
   if (Platform.isTV || mac || offline || !api || !user) return null;
+  // The player's panel stands beside the page with a button of its own.
+  if (variant === "header" && panelShown) return null;
 
   const connected = target.state === "connected";
   // What the sheet answers goes to OutputPickerActions, mounted once for the whole app.

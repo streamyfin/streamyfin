@@ -24,6 +24,28 @@ Each integration picks one of three sources:
 - **Custom** — its own set of headers.
 - **None** — send nothing (the default).
 
+### Where an integration's headers may go
+
+The headers are kept for the whole device, while the address of an integration
+changes with the account and with the plugin's settings. So each integration
+also keeps the origins (scheme, host, port) the user agreed to, under
+`custom_headers_origins_<key>` in MMKV, and `getIntegrationHeaders(key, url)`
+answers nothing for any other one.
+
+- Saving the headers agrees to the address in force, and to no other.
+- Typing an address of another origin asks first, naming it, before anything is
+  sent (`useIntegrationHeaders().askBeforeTrial`). A no keeps the old address.
+- An address that came from the plugin or with another account asks nothing:
+  its headers are held back, and the integration's settings say so, with a way
+  to send them (`useHeldBackHeaders`).
+- The Jellyfin headers are those of the server connected, so they are agreed to
+  for that server, by its whole address, path included: with an account of
+  another one, the question comes again.
+- `http://` is another origin than `https://`: an address typed without a scheme
+  asks about https, and http is then tried without the headers.
+- The update that brought this agreed to the addresses then in force
+  (migration 6).
+
 ## Storage
 
 Header **values are secrets** and go to `expo-secure-store` (Keychain /
@@ -72,8 +94,8 @@ them.
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
-| Music streams and artwork | `itemToTrack` (TrackPlayer) |
-| Seerr / Streamystats / Marlin | `getIntegrationHeaders(key)` |
+| Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
+| Seerr / Streamystats / Marlin | `getIntegrationHeaders(key, url)` |
 
 ## Rules worth knowing
 
@@ -96,6 +118,9 @@ them.
   session WebSocket (`utils/jellyfin/acceptLanguage.ts`), which is what a
   Jellyfin 12 server localizes track names from. A custom header of that name
   wins, whatever its case, and the header is never sent twice.
+- **A custom `User-Agent` replaces the app's on the session WebSocket.** iOS
+  and tvOS send none with a WebSocket handshake, so the app names itself there
+  (`utils/jellyfin/userAgent.ts`). Android sends OkHttp's.
 - **Nothing is attached when nothing is configured.** The helpers in
   `optionalHeaders.ts` leave request options byte-for-byte unchanged rather
   than adding an empty `headers` object — several native APIs behave
@@ -107,18 +132,33 @@ them.
 
 ## Known limitations
 
+- **A redirect is followed with the headers.** The platforms' HTTP clients
+  resend custom headers to wherever a server they were meant for redirects.
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load
   without headers and fail. Fixing that needs a prefetch-to-local-file path for
   protected subtitle URLs.
-- **Headers are not persisted natively for downloads.** The iOS background
-  downloader persists its queue to an App Group container, which is not
-  encrypted; writing credentials there would undo the SecureStore protection.
-  `useDownloadReconciliation` supplies them again on startup — a download still
-  waiting in the native queue is cancelled and re-queued with its headers. A
-  transfer that native already restarted keeps the request URLSession stored
-  for it, so it is unaffected.
+- **Android keeps them with the download queue**, so that it can go on without
+  the app. Address and headers are encrypted with an Android Keystore key that
+  never leaves the device, in a private file kept out of backups, and removed
+  when the download ends or is cancelled. If the phone cannot write that file
+  at that moment, a full disk for instance, they stay in it until the next
+  time it is written. A redirect to another host does not get them.
+- **Headers are not persisted with the iOS download queue.** The background
+  downloader saves it to an App Group container, which is not encrypted;
+  writing credentials there would undo the SecureStore protection. The queue
+  only notes that a title needs them, and that title waits until the app is
+  opened: `useDownloadReconciliation` cancels it and re-queues it with its
+  headers. A transfer already running keeps the request URLSession stored for
+  it, so it is unaffected.
+- **iOS puts them in what it needs to resume a transfer**, and gives no way to
+  take them out. That file is encrypted with a Keychain key that never leaves
+  the device, kept out of backups, and deleted when it is used, when the
+  download completes or is cancelled, or the first time the app is opened after
+  seven days. A download that is paused, or that failed for good with
+  `keptBytes` above 0, is in no native queue: giving one up takes
+  `forgetPausedDownload`.
 - **The system browser sends none.** *Log in with SSO / Passkey* opens
   Jellyfin Web in it, so behind a gateway that needs headers Quick Connect
   starts but the page answers `403`. Log in with a password there, or enter the

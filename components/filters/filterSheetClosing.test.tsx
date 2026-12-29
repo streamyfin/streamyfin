@@ -1,6 +1,5 @@
 // How a filter list leaves the screen: the chip, the modal and the list
 // together, with only gorhom's sheet stood in for.
-import type { BottomSheetModalProps } from "@gorhom/bottom-sheet";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -9,41 +8,22 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { type ReactNode, StrictMode, useState } from "react";
+import { StrictMode, useState } from "react";
 import { BackHandler, Text } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  reportingSheet as mockSheet,
+  sheetClosed,
+  sheetGone,
+} from "@/test-utils/reportingSheet";
 import { FilterButton } from "./FilterButton";
 
-const mockSheet: { props?: BottomSheetModalProps; closing?: boolean } = {};
-jest.mock("@gorhom/bottom-sheet", () => {
-  const actual = jest.requireActual("@gorhom/bottom-sheet/mock");
-  const { forwardRef, useImperativeHandle, useState } =
-    jest.requireActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    // Mounts its content once presented, and keeps it until it is gone.
-    BottomSheetModal: forwardRef<unknown, BottomSheetModalProps>(
-      (props, ref) => {
-        const [presented, setPresented] = useState(false);
-        mockSheet.props = props;
-        useImperativeHandle(ref, () => ({
-          present: () => {
-            mockSheet.closing = false;
-            setPresented(true);
-            props.onAnimate?.(-1, 0, 0, 0);
-          },
-          dismiss: () => {
-            mockSheet.closing = true;
-            props.onAnimate?.(0, -1, 0, 0);
-          },
-        }));
-        return presented ? (props.children as ReactNode) : null;
-      },
-    ),
-  };
-});
+jest.mock(
+  "@gorhom/bottom-sheet",
+  () => jest.requireActual("@/test-utils/reportingSheet").reportingSheetModule,
+);
 
 let leavePage: () => void;
 let nameSortLikeGenres: () => void;
@@ -57,7 +37,7 @@ const Page = () => {
   return (
     <>
       <FilterButton
-        // The library page builds its chips again when a choice is applied.
+        // The harder case: a page that builds its chip again on a choice.
         key={genres.join()}
         id='movies'
         title='Genres'
@@ -91,19 +71,6 @@ const App = () => {
       <GlobalModal />
     </GlobalModalProvider>
   );
-};
-
-// What gorhom reports once the sheet has left the screen.
-const sheetGone = async () => {
-  expect(mockSheet.closing).toBe(true);
-  await act(async () => mockSheet.props?.onDismiss?.());
-};
-
-// A swipe down or a tap on the backdrop, which the app only hears about.
-const sheetClosed = async () => {
-  mockSheet.closing = true;
-  await act(async () => mockSheet.props?.onAnimate?.(0, -1, 0, 0));
-  await sheetGone();
 };
 
 const pressDone = () =>

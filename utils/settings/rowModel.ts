@@ -17,6 +17,7 @@ import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
 } from "@/utils/jellyfin/serverVersion";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
 import type {
   DisplayedEntry,
@@ -85,6 +86,7 @@ export interface RowState<K extends SettingKey> {
  */
 const WAITS_ON: Partial<Record<SettingKey, string>> = {
   autoPlayNextEpisode: "home.settings.disabled_reasons.autoplay_off",
+  enablePlayerGestures: "home.settings.disabled_reasons.player_gestures_off",
   enableHoldToSpeed: "home.settings.disabled_reasons.hold_to_speed_off",
   subtitlesOnMute: "home.settings.disabled_reasons.subtitles_on_mute_off",
   subtitleBackground: "home.settings.disabled_reasons.subtitle_background_off",
@@ -123,7 +125,8 @@ const waitsOnNativePlayer = (
 /**
  * A key the app resolves itself when unset, or set outside what the platform
  * offers: videoPlayer follows the platform's player (getActiveVideoPlayer), and
- * its row names the one that plays, as the old picker did.
+ * its row names the one that plays, as the old picker did. searchEngine is the
+ * device's pick: an account without its address is answered by Jellyfin.
  */
 const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
   videoPlayer: (context) =>
@@ -134,6 +137,7 @@ const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
       : context.player === "native"
         ? 2
         : 0,
+  searchEngine: ({ settings }) => searchEngineInUse(settings),
 };
 
 /** The Android TV engine row says what the engine in use does not do. */
@@ -181,6 +185,23 @@ const holds = (condition: SettingCondition, context: RowContext): boolean => {
         context.tvosVersion !== null && context.tvosVersion >= condition.atLeast
       );
   }
+};
+
+/**
+ * The condition a row waits on, or undefined. A setting that waits itself
+ * holds back the rows that wait on it, and its own condition comes first: the
+ * row names the one switch that can be turned on.
+ */
+const waitedOn = (
+  condition: SettingCondition | undefined,
+  context: RowContext,
+): SettingCondition | undefined => {
+  if (!condition) return undefined;
+  const on =
+    condition.kind === "setting" ? SETTINGS_REGISTRY[condition.key] : undefined;
+  const above =
+    on && !isInternal(on) ? waitedOn(on.enabledWhen, context) : undefined;
+  return above ?? (holds(condition, context) ? undefined : condition);
 };
 
 const closedChoicesOf = (
@@ -290,15 +311,14 @@ export const resolveRow = <K extends SettingKey>(
       (lockedWith !== undefined &&
         context.plugin?.[lockedWith]?.locked === true));
   const needsNativePlayer = waitsOnNativePlayer(key, context);
-  const waiting =
-    needsNativePlayer ||
-    (!!entry.enabledWhen && !holds(entry.enabledWhen, context));
+  const waitingOn = waitedOn(entry.enabledWhen, context);
+  const waiting = needsNativePlayer || waitingOn !== undefined;
   const disabledReason = locked
     ? DISABLED_BY_ADMIN
     : needsNativePlayer
       ? "home.settings.disabled_reasons.needs_native_player"
-      : waiting && entry.enabledWhen
-        ? (disabledReasonFor(entry.enabledWhen) ?? null)
+      : waitingOn
+        ? (disabledReasonFor(waitingOn) ?? null)
         : null;
 
   const control = variant?.control ?? entry.control;

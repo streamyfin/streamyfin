@@ -22,8 +22,9 @@ bun run test    # typecheck + unit tests + e2e bench tests + lint + format + i18
 bun run check   # the read-only Biome pass CI runs as its own job
 ```
 
-CI runs those commands as separate jobs rather than through `bun run test`, and its Expo
-Doctor step is `continue-on-error`, so a doctor warning will not fail your PR.
+CI runs those commands itself rather than through `bun run test`: lint, check, format and
+typecheck as a job each, the others together in `🔍 Lint & Test (tests)`. Its Expo Doctor step
+is `continue-on-error`, so a doctor warning will not fail your PR.
 
 Then check the change itself:
 
@@ -54,6 +55,7 @@ trusts it, so every sentence in it has to survive a look at the diff.
 - **Ticket**: `Fixes #123` when an issue exists. Search the tracker before deciding none
   does.
 - **Screenshots**: any UI change ships before and after images, for iOS and Android both.
+  Make them with the [pr-screenshots skill](../../.claude/skills/pr-screenshots/SKILL.md).
   A video is better than a screenshot for anything animated.
 - **Checklist**: tick only what is true. "Verified that changes behave as expected for
   all platforms" left unticked on a PR that edits Swift and Kotlin tells the reviewer

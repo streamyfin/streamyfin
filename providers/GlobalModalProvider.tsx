@@ -1,4 +1,3 @@
-import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import React, {
   createContext,
   type ReactNode,
@@ -9,8 +8,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-
 import { BackHandler, Platform } from "react-native";
+import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 
 interface ModalOptions {
   enableDynamicSizing?: boolean;
@@ -43,7 +42,8 @@ interface GlobalModalState {
 type SheetPhase = "down" | "rising" | "up" | "closing";
 
 interface GlobalModalContextType {
-  showModal: (content: ReactNode, options?: ModalOptions) => void;
+  /** Returns what closes this sheet, and does nothing once another took over. */
+  showModal: (content: ReactNode, options?: ModalOptions) => () => void;
   hideModal: () => void;
   isVisible: boolean;
   modalState: GlobalModalState;
@@ -76,7 +76,7 @@ interface GlobalModalProviderProps {
 // On TV <GlobalModal> is never mounted and TV consumers open modals via
 // navigation: a pass-through with no-ops keeps useGlobalModal total.
 const TV_VALUE: GlobalModalContextType = {
-  showModal: () => {},
+  showModal: () => () => {},
   hideModal: () => {},
   isVisible: false,
   modalState: { content: null, sheetKey: 0 },
@@ -116,6 +116,8 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
   // Moves on each time a request ends, so what React still has to run and what
   // the library still has to say for that one can be told apart.
   const sheetKey = useRef(0);
+  // Which showModal came last: the sheet up, or the one waiting, is its own.
+  const lastRequest = useRef(0);
 
   // Safe on a sheet already leaving. A finger can catch that one and put it
   // back up without a word from the library, so it is asked again each time.
@@ -123,20 +125,6 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
     phase.current = "closing";
     modalRef.current?.dismiss();
   }, []);
-
-  const showModal = useCallback(
-    (content: ReactNode, options?: ModalOptions) => {
-      setIsVisible(true);
-      closeOnceUp.current = false;
-      if (phase.current === "closing") {
-        waiting.current = { content, options };
-        dismissSheet();
-        return;
-      }
-      setModalState({ content, options, sheetKey: sheetKey.current });
-    },
-    [dismissSheet],
-  );
 
   const hideModal = useCallback(() => {
     setIsVisible(false);
@@ -155,6 +143,25 @@ const GlobalModalProviderMobile: React.FC<GlobalModalProviderProps> = ({
       dismissSheet();
     }
   }, [dismissSheet]);
+
+  const showModal = useCallback(
+    (content: ReactNode, options?: ModalOptions) => {
+      const request = ++lastRequest.current;
+      const close = () => {
+        if (request === lastRequest.current) hideModal();
+      };
+      setIsVisible(true);
+      closeOnceUp.current = false;
+      if (phase.current === "closing") {
+        waiting.current = { content, options };
+        dismissSheet();
+        return close;
+      }
+      setModalState({ content, options, sheetKey: sheetKey.current });
+      return close;
+    },
+    [dismissSheet, hideModal],
+  );
 
   useEffect(() => {
     if (!modalState.content || !modalRef.current) return;

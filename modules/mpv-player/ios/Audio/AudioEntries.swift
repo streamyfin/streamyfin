@@ -7,6 +7,7 @@ struct AudioEntries {
 	private var tracks: [Int64: String] = [:]
 	// mpv gives each entry an id unique for the life of its core: a dropped one never comes back.
 	private var dropped: Set<Int64> = []
+	private var lastStarted: Int64?
 
 	subscript(entry: Int64) -> String? { tracks[entry] }
 
@@ -32,4 +33,13 @@ struct AudioEntries {
 	func isDropped(_ entry: Int64) -> Bool {
 		dropped.contains(entry)
 	}
+
+	/// mpv started a file, whether it is a track's or not.
+	mutating func fileStarted(_ entry: Int64?) {
+		lastStarted = entry
+	}
+
+	/// Whether the last file mpv started was dropped since. A load done or a position names no entry: until another file
+	/// starts, those are no track's either.
+	var droppedFileOpen: Bool { lastStarted.map(isDropped) ?? false }
 }

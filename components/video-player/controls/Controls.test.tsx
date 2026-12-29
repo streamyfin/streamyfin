@@ -205,6 +205,8 @@ const episode = (Id: string): BaseItemDto => ({
   MediaSources: [release(`${Id}-source`)],
 });
 
+const mockGoToItem = jest.fn();
+
 const advanceFrom = async (
   route: Record<string, string>,
   played: MediaSourceInfo = release("ep1-source"),
@@ -228,6 +230,7 @@ const advanceFrom = async (
       play={() => {}}
       pause={() => {}}
       seek={() => {}}
+      onGoToItem={mockGoToItem}
       progress={makeSharedValue(60_000) as any}
       isSeeking={makeSharedValue(false) as any}
       cacheProgress={makeSharedValue(0) as any}
@@ -315,6 +318,38 @@ describe("TV arrows with a sheet over the player", () => {
   );
 });
 
+test.each([
+  ["phone", Controls],
+  ["TV", TVControls],
+])(
+  "the technical info says what Auto asked for, on the %s",
+  async (_, Player) => {
+    await render(
+      <Player
+        item={episode("ep1")}
+        mediaSource={release("ep1-source")}
+        isPlaying={true}
+        isBuffering={false}
+        showControls={true}
+        setShowControls={() => {}}
+        togglePlay={() => {}}
+        play={() => {}}
+        pause={() => {}}
+        seek={() => {}}
+        progress={makeSharedValue(60_000) as unknown as SharedValue<number>}
+        isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+        cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+        showTechnicalInfo
+        getTechnicalInfo={async () => ({})}
+        autoQuality='Auto, up to 4 Mb/s'
+      />,
+      { wrapper: JotaiQueryWrapper },
+    );
+
+    expect(await screen.findByText("Auto, up to 4 Mb/s")).toBeTruthy();
+  },
+);
+
 test("TV can turn off subtitles before the track list is ready", async () => {
   const onSubtitleIndexChange = jest.fn();
   await render(
@@ -376,6 +411,17 @@ test("TV's subtitle list is on off when the stream does not list the pick", asyn
 });
 
 describe("Controls, moving to the next episode", () => {
+  // The page writes the position into the same route: told after the router, it
+  // could still write the outgoing episode's over the next one's.
+  test("tells the page which one before the router", async () => {
+    await advanceFrom({});
+
+    expect(mockGoToItem.mock.calls).toEqual([["ep2"]]);
+    expect(mockGoToItem.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSetParams.mock.invocationCallOrder[0],
+    );
+  });
+
   test("carries a pick the stream does not list", async () => {
     mockOffline = false;
 

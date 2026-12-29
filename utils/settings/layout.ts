@@ -314,6 +314,7 @@ export const SETTINGS_LAYOUT: {
               id: "gestures",
               titleKey: "home.settings.gesture_controls.gesture_controls_title",
               rows: [
+                "enablePlayerGestures",
                 "enableHorizontalSwipeSkip",
                 "enableLeftSideBrightnessSwipe",
                 "enableRightSideVolumeSwipe",
@@ -504,7 +505,10 @@ export const SETTINGS_LAYOUT: {
               titleKey: "home.settings.languages.title",
               rows: ["preferedLanguage"],
             },
-            { id: "libraries", rows: ["hiddenLibraries", "hideWatchlistsTab"] },
+            {
+              id: "libraries",
+              rows: ["hiddenLibraries", "tabBarLibrary", "hideWatchlistsTab"],
+            },
             {
               id: "menus",
               rows: ["showCustomMenuLinks", "hideRemoteSessionButton"],

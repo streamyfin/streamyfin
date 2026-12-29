@@ -19,13 +19,15 @@ import { showActionSheetWithOptions } from "@/test-utils/actionSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  clearSecureStore,
+  refuseSecureStoreDeletes,
+} from "@/test-utils/secureStore";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
-import {
-  PLUGIN_APPLIED_DEFAULTS_KEY,
-  SETTINGS_KEY,
-} from "@/utils/storedSettings";
+import { PLUGIN_APPLIED_DEFAULTS_KEY } from "@/utils/storedSettings";
 
 jest.mock("react-i18next", () =>
   jest.requireActual("@/test-utils/realI18next"),
@@ -111,8 +113,7 @@ const PROFILE = {
   HidePlayedInLatest: true,
 };
 
-const stored = (): Partial<Settings> & Record<string, unknown> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const set = (values: Partial<Record<keyof Settings, unknown>>) =>
   store.set(settingsAtom, { ...defaultValues, ...values } as Settings);
 const serve = (
@@ -172,6 +173,7 @@ beforeAll(() =>
 
 beforeEach(() => {
   clearMmkv();
+  clearSecureStore();
   jest.clearAllMocks();
   set({});
   serve(undefined);
@@ -377,6 +379,43 @@ describe("a reset the server refuses", () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
 
+  // Left at its default on the device, there was nothing to send: the reset said
+  // done over a server that still held the other value.
+  it("still has a setting to send after its default, set by hand, was refused", async () => {
+    mock.onGet(/\/Users\/Me$/).reply(200, {
+      Id: "user-1",
+      Configuration: { RememberSubtitleSelections: false },
+    });
+    await show(
+      <>
+        <SettingsHome />
+        <AudioSubtitlesSettingsPage />
+      </>,
+    );
+    await waitFor(() =>
+      expect(stored().rememberSubtitleSelections).toBe(false),
+    );
+    mock.onPost(/\/Configuration/).reply(403);
+    await fireEvent.press(
+      screen.getByTestId("setting-rememberSubtitleSelections"),
+    );
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        en.home.settings.profile_not_saved,
+        expect.anything(),
+      ),
+    );
+    expect(stored().rememberSubtitleSelections).toBe(false);
+
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    await answer("Reset");
+    await waitFor(() => expect(profileWrites()).toHaveLength(2));
+    expect(profileWrites()[1]).toMatchObject({
+      RememberSubtitleSelections: true,
+    });
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it("keeps what the user picked before the answer", async () => {
     await refuse();
     mock.onPost(/\/Configuration/).reply(() => {
@@ -465,6 +504,20 @@ describe("Seerr, in the integrations' reset", () => {
     expect(seerr.seerrUser).toEqual({ id: 7 });
   });
 
+  it("says when the password could not be erased", async () => {
+    set(MINE);
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+    refuseSecureStoreDeletes();
+
+    await fireEvent.press(link());
+    await answer("Reset");
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
+  });
+
   it("stays signed in when only another integration was changed", async () => {
     set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
     serve({
@@ -499,6 +552,54 @@ describe("Seerr, in the integrations' reset", () => {
     expect(stored()).toMatchObject({ ...MINE, autoLoginSeerr: false });
     expect(seerr.seerrUser).toEqual({ id: 7 });
     expect(await getSeerrPassword(JELLYFIN, "user-1")).toBe("hunter2");
+  });
+});
+
+describe("the password, in Seerr's own form", () => {
+  const SEERR_TEXTS = en.home.settings.plugins.seerr;
+  const showSignedIn = async () => {
+    serve({
+      seerrServerUrl: { locked: true, value: "https://seerr.example" },
+    });
+    await show(<IntegrationsSettingsPage />);
+    await signInToSeerr();
+  };
+  // The form is above the page's rows, and its one switch has no label.
+  const turnAutoLoginOff = () =>
+    fireEvent(screen.getAllByRole("switch")[0], "valueChange", false);
+
+  // It cleared the session alone: the next launch signed in again.
+  it("goes with the form's reset", async () => {
+    await showSignedIn();
+
+    await fireEvent.press(
+      screen.getByText(SEERR_TEXTS.reset_seerr_config_button),
+    );
+
+    await waitFor(async () =>
+      expect(await getSeerrPassword(JELLYFIN, "user-1")).toBeNull(),
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the form's reset",
+      () =>
+        fireEvent.press(
+          screen.getByText(SEERR_TEXTS.reset_seerr_config_button),
+        ),
+    ],
+    ["turning the automatic sign-in off", turnAutoLoginOff],
+  ])("is said to have stayed after %s", async (_what, press) => {
+    await showSignedIn();
+    refuseSecureStoreDeletes();
+
+    await press();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
   });
 });
 
@@ -742,6 +843,38 @@ describe("the reset of every setting", () => {
     );
   });
 
+  it("does not say it is done over a Seerr password still there", async () => {
+    set({ seerrServerUrl: "https://mine.example" });
+    await ask();
+    await signInToSeerr();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    refuseSecureStoreDeletes();
+
+    await answer("Reset");
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.seerr_password_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // The first reset brought the settings back: nothing of Seerr's is left to
+  // change, and the password is still there.
+  it("tries the Seerr password again at the next reset", async () => {
+    set({ seerrServerUrl: "https://mine.example" });
+    await ask();
+    await signInToSeerr();
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    refuseSecureStoreDeletes();
+    await answer("Reset");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    await answer("Reset");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(2));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   // The search tab stays mounted, and its queries do not name their engine.
   it("asks the searches again, away from the integrations' page", async () => {
     set({ marlinServerUrl: "https://marlin.example", searchEngine: "Marlin" });
@@ -795,6 +928,42 @@ describe("the reset of every setting", () => {
     expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
   });
 
+  // The same over the reset of one page, still waiting for its answer.
+  it("waits for a page's reset too", async () => {
+    let refuse = () => {};
+    const answered = new Promise<void>((resolve) => {
+      refuse = resolve;
+    });
+    await show(
+      <>
+        <SettingsHome />
+        <AudioSubtitlesSettingsPage />
+      </>,
+    );
+    await waitFor(() => expect(stored().subtitleMode).toBe("Always"));
+    // Its question open already when the page's reset starts.
+    await fireEvent.press(screen.getByTestId("setting-reset-all"));
+    mock.onPost(/\/Configuration/).reply(async () => {
+      await answered;
+      return [403];
+    });
+    await act(async () => {
+      fireEvent.press(link());
+    });
+    await waitFor(() => expect(profileWrites()).toHaveLength(1));
+
+    expect(screen.getByTestId("setting-reset-all")).toBeDisabled();
+    await answer("Reset");
+    expect(toast.success).not.toHaveBeenCalled();
+
+    await act(async () => refuse());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId("setting-reset-all")).toBeEnabled();
+  });
+
   // A screen opened meanwhile reads the profile with the reset in it, and
   // writes "no language" its own way: undefined where the reset wrote null.
   it.each([
@@ -816,8 +985,9 @@ describe("the reset of every setting", () => {
         refuse = resolve;
       });
       mock.onPost(/\/Configuration/).reply(async () => {
+        const status = profileWrites().length > 1 ? 204 : 500;
         await answered;
-        return [500];
+        return [status];
       });
       let openAudio = () => {};
       const Screens = () => {
@@ -860,9 +1030,16 @@ describe("the reset of every setting", () => {
       await act(async () => refuse());
 
       await waitFor(() =>
-        expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
+        picked
+          ? expect(toast.success).toHaveBeenCalledWith(TEXTS.all_done)
+          : expect(toast.error).toHaveBeenCalledWith(TEXTS.profile_left),
       );
-      expect(languages()).toEqual([language("fre"), language(subtitles)]);
+      expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(picked ? 0 : 1);
+      expect(languages()).toEqual([
+        // The accepted write carried the reset along: the server has none.
+        picked ? undefined : language("fre"),
+        language(subtitles),
+      ]);
     },
   );
 

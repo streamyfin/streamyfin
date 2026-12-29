@@ -17,12 +17,7 @@ import type { TransferFailure } from "./types";
  * - "fail": trying again would get the same answer.
  */
 export type FailureRule =
-  | "wait"
-  | "count"
-  | "space"
-  | "refresh"
-  | "restart"
-  | "fail";
+  "wait" | "count" | "space" | "refresh" | "restart" | "fail";
 
 /** Request Timeout, Too Early, Too Many Requests: answers that change by themselves. */
 const TRY_LATER_STATUSES = new Set([408, 425, 429]);
@@ -32,6 +27,8 @@ function statusRule(status: number): FailureRule {
   // Range Not Satisfiable: the file is now shorter than what is already here.
   if (status === 416) return "restart";
   if (TRY_LATER_STATUSES.has(status) || isGatewayStatus(status)) return "wait";
+  // A success is a web page in place of the file: gone once the user signed in to the network.
+  if (status >= 200 && status < 300) return "count";
   return status >= 500 ? "count" : "fail";
 }
 

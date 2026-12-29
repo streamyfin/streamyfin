@@ -259,6 +259,21 @@ describe("a row that depends on another setting", () => {
       { autoPlayNextEpisode: true },
       reason("autoplay_off"),
     ],
+    ...(
+      [
+        "enableHorizontalSwipeSkip",
+        "enableLeftSideBrightnessSwipe",
+        "enableRightSideVolumeSwipe",
+        "enableHoldToSpeed",
+        "enablePinchToZoom",
+        "enableDoubleTapToSeek",
+      ] as const
+    ).map((key): [SettingKey, Scene["stored"], Scene["stored"], string] => [
+      key,
+      { enablePlayerGestures: false },
+      { enablePlayerGestures: true },
+      reason("player_gestures_off"),
+    ]),
     [
       "holdToSpeedRate",
       { enableHoldToSpeed: false },
@@ -327,6 +342,21 @@ describe("a row that depends on another setting", () => {
         disabled: false,
         disabledReason: null,
         canOpen: true,
+      });
+    },
+  );
+
+  it.each([true, false])(
+    "greys the hold speed for the gestures switch, with hold to speed at %s",
+    (enableHoldToSpeed) => {
+      const row = rowOf("holdToSpeedRate", {
+        stored: { enablePlayerGestures: false, enableHoldToSpeed },
+      });
+
+      expect(row).toMatchObject({
+        disabled: true,
+        canOpen: false,
+        disabledReason: reason("player_gestures_off"),
       });
     },
   );
@@ -519,6 +549,29 @@ describe("the player section", () => {
       const row = rowOf("videoPlayer", scene);
 
       expect(row.value).toBe(value);
+      expect(row.appliedValue).toBe(applied);
+    },
+  );
+
+  // The engine is the device's pick, its address the account's.
+  it.each<[string, Partial<Settings>, Settings["searchEngine"]]>([
+    ["has no address for it", { searchEngine: "Streamystats" }, "Jellyfin"],
+    [
+      "has the address of another",
+      { searchEngine: "Marlin", streamyStatsServerUrl: "https://s.example" },
+      "Jellyfin",
+    ],
+    [
+      "has its address",
+      { searchEngine: "Marlin", marlinServerUrl: "https://m.example" },
+      "Marlin",
+    ],
+  ])(
+    "shows the engine that answers when the account %s",
+    (_, stored, applied) => {
+      const row = rowOf("searchEngine", { stored });
+
+      expect(row.value).toBe(stored.searchEngine);
       expect(row.appliedValue).toBe(applied);
     },
   );

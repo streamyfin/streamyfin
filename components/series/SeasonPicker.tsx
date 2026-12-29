@@ -26,6 +26,7 @@ import {
   findRememberedSeason,
   replacementSeason,
 } from "@/utils/seasonSelection";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToSeconds } from "@/utils/time";
 import { buildItemCards, type CardData } from "../cards/CardData";
 import { CardListRow } from "../cards/CardListRow";
@@ -230,7 +231,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         if (!overview) return null;
         return (
           <Text numberOfLines={3} className='text-xs text-neutral-500 mt-2'>
-            {overview}
+            {plainText(overview)}
           </Text>
         );
       },

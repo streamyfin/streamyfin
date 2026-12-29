@@ -363,6 +363,24 @@ describe("receiver channel", () => {
     ]);
   });
 
+  test("says which Cast session a message came from, once another one is current too", async () => {
+    const from: unknown[] = [];
+    const unsubscribe = subscribeToJellyfinReceiverMessages((_, id) =>
+      from.push(id),
+    );
+    await sendJellyfinCastCommand("Pause", {
+      api: makeApi(),
+      userId: "user-1",
+    });
+    const own = mockCast.session?.id;
+    receiveOnChannel(mockCast, lastChannel(), { type: "error" });
+    setCastSession(mockCast, "the-next-tv");
+    receiveOnChannel(mockCast, lastChannel(), { type: "error" });
+    unsubscribe();
+
+    expect(from).toEqual([own, own]);
+  });
+
   test("passes receiver messages to subscribers until they unsubscribe", async () => {
     const received: unknown[] = [];
     const unsubscribe = subscribeToJellyfinReceiverMessages((message) =>
@@ -470,6 +488,27 @@ describe("watchReceiverLoadErrors", () => {
     });
 
     expect(errors).toEqual([]);
+  });
+
+  // A receiver from before GetCapabilities answers it so, while the load sent
+  // right after it is on its way: that load still plays.
+  test("an Unknown command answer to GetCapabilities is never a load error", async () => {
+    await openChannel();
+    const errors: string[] = [];
+    watchReceiverLoadErrors((error) => errors.push(error), 1_000);
+
+    receiveOnChannel(mockCast, lastChannel(), {
+      type: "error",
+      message: "Unknown command: GetCapabilities",
+    });
+    expect(errors).toEqual([]);
+
+    // Still watching: a rejected message after it fails the load.
+    receiveOnChannel(mockCast, lastChannel(), {
+      type: "error",
+      message: "Missing params",
+    });
+    expect(errors).toEqual(["rejected"]);
   });
 
   test("stops listening when the command could not be sent", async () => {
@@ -655,12 +694,14 @@ describe("castToJellyfinReceiver", () => {
       release = resolve;
     });
 
+    const onSending = jest.fn();
     const outcome = castToJellyfinReceiver(
       client as never,
       session(),
       { items: [movie] },
       1_000,
       () => stale,
+      onSending,
     );
     await sent();
     stale = true;
@@ -668,6 +709,33 @@ describe("castToJellyfinReceiver", () => {
 
     expect(await outcome).toEqual({ status: "superseded" });
     expect(lastChannel()?.sent ?? []).toEqual([]);
+    expect(onSending).not.toHaveBeenCalled();
+  });
+
+  test("says it sends once the channel is open, before the message goes", async () => {
+    const client = makeClient();
+    let release = () => {};
+    mockCast.holdAdd = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const before = mockCast.sent.length;
+    const sentAt: number[] = [];
+
+    void castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      1_000,
+      undefined,
+      () => sentAt.push(mockCast.sent.length - before),
+    );
+    await sent();
+    expect(sentAt).toEqual([]);
+    release();
+    await sent();
+
+    expect(sentAt).toEqual([0]);
+    expect(mockCast.sent).toHaveLength(before + 1);
   });
 
   // The JS check passed, then another session became current before the native main queue ran

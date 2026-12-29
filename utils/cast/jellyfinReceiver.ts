@@ -6,6 +6,7 @@ import {
   RECEIVER_FALLBACK_ID_LENGTH,
   RECEIVER_FALLBACK_NAME,
   RECEIVER_UNCAPPED_BITRATE,
+  RECEIVER_UNKNOWN_COMMAND,
 } from "@/constants/Cast";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
@@ -54,7 +55,20 @@ export type JellyfinCastCommand =
   | "Shuffle"
   | "InstantMix"
   | "DisplayContent"
-  | "Identify";
+  | "Identify"
+  // Asks what the receiver can do: see receiverCapabilities.ts.
+  | "GetCapabilities"
+  // The queue the receiver holds, and edits of it made on a version of it:
+  // see receiverQueue.ts.
+  | "GetQueue"
+  | "QueueInsertNext"
+  | "QueueRemove"
+  | "QueueMove"
+  // A sleep timer the receiver keeps itself: see receiverSleepTimer.ts.
+  | "SetSleepTimer"
+  // Its options.rate is clamped to the range the receiver announces, and holds
+  // over the next items of its queue; a new queue starts at 1.
+  | "SetPlaybackRate";
 
 /**
  * The receiver only reads Id/Name/Type/MediaType/IsFolder off the items it is
@@ -62,7 +76,7 @@ export type JellyfinCastCommand =
  * whole BaseItemDto objects would blow past the 64 KB Cast message limit on a
  * long queue.
  */
-const slimItem = (item: BaseItemDto) => ({
+export const slimItem = (item: BaseItemDto) => ({
   Id: item.Id,
   Name: item.Name,
   Type: item.Type,
@@ -117,7 +131,12 @@ interface OpenChannel {
 }
 
 let open: OpenChannel | null = null;
-const listeners = new Set<(message: ReceiverMessage) => void>();
+/** Hears a message with the Cast session its channel was opened for, which may no longer be the current one. */
+type ReceiverMessageListener = (
+  message: ReceiverMessage,
+  castSessionId: string | undefined,
+) => void;
+const listeners = new Set<ReceiverMessageListener>();
 
 /**
  * The receiver sends JSON, but both native modules hand the payload to JS as
@@ -141,7 +160,7 @@ const parseReceiverMessage = (message: ReceiverMessage): ReceiverMessage => {
  * on the idle screen.
  */
 export const subscribeToJellyfinReceiverMessages = (
-  listener: (message: ReceiverMessage) => void,
+  listener: ReceiverMessageListener,
 ): (() => void) => {
   listeners.add(listener);
   return () => {
@@ -185,7 +204,7 @@ const openChannel = async (
   await closeChannel();
   const channel = await addCastChannel(JELLYFIN_CAST_NAMESPACE, (message) => {
     const parsed = parseReceiverMessage(message);
-    for (const listener of listeners) listener(parsed);
+    for (const listener of listeners) listener(parsed, sessionId);
   });
 
   if (!channel.connected) {
@@ -303,10 +322,13 @@ export const sendJellyfinCastCommand = async (
   options: Record<string, unknown> = {},
   /** True once the caller moved on: nothing is sent. */
   isStale?: () => boolean,
+  /** The message goes out now. */
+  onSending?: () => void,
 ): Promise<boolean> => {
   const target = await getChannel();
   // Opening the channel is a native round trip: the account may have switched.
   if (isStale?.()) return false;
+  onSending?.();
 
   // The receiver takes the Cast device's own id as its DeviceId. Read here, at
   // send time, so every send carries it, the music ones too: a message without
@@ -402,6 +424,7 @@ export const playOnJellyfinReceiver = async (
   session: JellyfinCastSession,
   request: JellyfinCastPlayRequest,
   isStale?: () => boolean,
+  onSending?: () => void,
 ): Promise<boolean> => {
   refuseContainers(request.items);
   const { items, ...rest } = toReceiverRequest(request);
@@ -411,6 +434,7 @@ export const playOnJellyfinReceiver = async (
     session,
     { ...rest, items: items.map(slimItem) },
     isStale,
+    onSending,
   );
 };
 
@@ -461,18 +485,36 @@ export const queueWindow = <T>(
  * - `playback_failed`: a playbackerror, carrying the PlaybackInfo error code
  *   (NotAllowed, NoCompatibleStream, RateLimitExceeded).
  * - `rejected`: an error, the receiver's answer to a message missing one of
- *   the fields it requires, or naming a command it does not know.
+ *   the fields it requires. Its answer to a command it does not know is no
+ *   load error: see `isUnknownCommandAnswer`.
  */
 export type ReceiverLoadError =
-  | "playback_info_failed"
-  | "playback_failed"
-  | "rejected";
+  "playback_info_failed" | "playback_failed" | "rejected";
+
+/**
+ * The receiver's answer to `command` when it does not know it, or to any
+ * command when none is named.
+ */
+export const isUnknownCommandAnswer = (
+  message: ReceiverMessage,
+  command?: JellyfinCastCommand,
+): boolean => {
+  if (typeof message !== "object" || message?.type !== "error") return false;
+  const text = typeof message.message === "string" ? message.message : "";
+  return command
+    ? text === `${RECEIVER_UNKNOWN_COMMAND}${command}`
+    : text.startsWith(RECEIVER_UNKNOWN_COMMAND);
+};
 
 const loadErrorOf = (message: ReceiverMessage): ReceiverLoadError | null => {
   const type = typeof message === "object" ? message?.type : undefined;
   if (type === "connectionerror") return "playback_info_failed";
   if (type === "playbackerror") return "playback_failed";
-  if (type === "error") return "rejected";
+  // A receiver older than a command answers it so, maybe while a load is on
+  // its way: that load still plays.
+  if (type === "error") {
+    return isUnknownCommandAnswer(message) ? null : "rejected";
+  }
   return null;
 };
 
@@ -747,6 +789,8 @@ export const castToJellyfinReceiver = async (
   timeoutMs: number,
   /** True once the caller moved on, an account switch say: nothing is sent. */
   isStale?: () => boolean,
+  /** The PlayNow goes out now: what the receiver reported until then is no word on this load. */
+  onSending?: () => void,
 ): Promise<ReceiverLoadOutcome> => {
   // Refused before it counts as a cast: nothing reaches the TV, so the cast
   // still loading there is not replaced.
@@ -877,6 +921,7 @@ export const castToJellyfinReceiver = async (
       loadSession,
       request,
       () => abandoned || cast !== castCount || movedOn(),
+      onSending,
     )
       .then((sent) => {
         sentOut = sent;

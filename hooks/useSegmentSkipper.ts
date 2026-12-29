@@ -4,11 +4,7 @@ import { SegmentSkipMode, useSettings } from "@/utils/atoms/settings";
 import { useHaptic } from "./useHaptic";
 
 export type SegmentType =
-  | "Intro"
-  | "Outro"
-  | "Recap"
-  | "Commercial"
-  | "Preview";
+  "Intro" | "Outro" | "Recap" | "Commercial" | "Preview";
 
 const SEGMENT_TO_SETTING: Record<
   SegmentType,
