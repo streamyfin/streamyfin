@@ -14,12 +14,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { InfiniteScrollingCollectionList } from "./InfiniteScrollingCollectionList";
 
 type FavoriteTypes =
-  | "Series"
-  | "Movie"
-  | "Episode"
-  | "Video"
-  | "BoxSet"
-  | "Playlist";
+  "Series" | "Movie" | "Episode" | "Video" | "BoxSet" | "Playlist";
 type EmptyState = Record<FavoriteTypes, boolean>;
 
 export const Favorites = () => {

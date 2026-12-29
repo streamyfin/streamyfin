@@ -3,6 +3,7 @@ import {
   type SortOption,
   SortOrderOption,
 } from "@/utils/atoms/filters";
+import { keepsPlaylistOrder } from "@/utils/library/libraryItemsQuery";
 
 /**
  * The sort key a screen should act on: the selected one when the shown list
@@ -78,4 +79,62 @@ export const resolveSort = <
         sortBy: [sortBy],
         sortOrder: [SortOrderOption.Ascending],
       };
+};
+
+export interface Sort {
+  sortBy: SortByOption;
+  sortOrder: SortOrderOption;
+}
+
+/** Sorts that are asked for from the top: the newest, the best, the most. */
+const DESCENDING_FIRST = new Set<SortByOption>([
+  SortByOption.CommunityRating,
+  SortByOption.CriticRating,
+  SortByOption.DateCreated,
+  SortByOption.DateLastContentAdded,
+  SortByOption.DatePlayed,
+  SortByOption.PlayCount,
+  SortByOption.ProductionYear,
+  SortByOption.PremiereDate,
+]);
+
+/** Whether a sort has a direction: a shuffle and a playlist's own order do not. */
+export const hasSortOrder = (
+  sortBy: SortByOption,
+  isPlaylist: boolean,
+): boolean =>
+  sortBy !== SortByOption.Random && !keepsPlaylistOrder(isPlaylist, sortBy);
+
+/** Whether a page is sorted the way it opens. */
+export const isDefaultSort = (
+  { sortBy, sortOrder }: Sort,
+  defaultSortBy: SortByOption,
+  isPlaylist: boolean,
+): boolean =>
+  sortBy === defaultSortBy &&
+  (sortOrder === SortOrderOption.Ascending ||
+    !hasSortOrder(sortBy, isPlaylist));
+
+/**
+ * What a press in the list of sorts gives: the other direction for the sort
+ * that is on, else that sort in the direction it is usually wanted in. The
+ * page's own sort comes back as the page opens on it.
+ */
+export const pickSort = (
+  current: Sort,
+  picked: SortByOption,
+  defaultSortBy: SortByOption,
+  isPlaylist: boolean,
+): Sort => {
+  const flips =
+    picked === current.sortBy
+      ? current.sortOrder === SortOrderOption.Ascending
+      : picked !== defaultSortBy && DESCENDING_FIRST.has(picked);
+  return {
+    sortBy: picked,
+    sortOrder:
+      flips && hasSortOrder(picked, isPlaylist)
+        ? SortOrderOption.Descending
+        : SortOrderOption.Ascending,
+  };
 };

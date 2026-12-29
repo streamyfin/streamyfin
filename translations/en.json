@@ -650,7 +650,8 @@
           "pause": "Pause for 8 hours",
           "mute_show": "Turn off for this show",
           "paused": "Notifications paused for 8 hours",
-          "muted": "Notifications for this show turned off"
+          "muted": "Notifications for this show turned off",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "Your server's Streamyfin plugin does not offer notification choices yet.",
         "load_failed": "Couldn't load your notification choices.",
@@ -974,7 +975,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
       "asc": "Ascending",
-      "desc": "Descending"
+      "asc_short": "Asc",
+      "desc": "Descending",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -1356,6 +1359,7 @@
     "decline": "Decline",
     "requested_by": "Requested by {{user}}",
     "unknown_user": "Unknown user",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Select",
     "select_seasons": "Select seasons",
     "select_all": "Select all",
@@ -1528,6 +1532,9 @@
     "artist_not_found": "Artist not found",
     "playlist_not_found": "Playlist not found",
     "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
     "song_count": "{{count}} songs",
     "song_count_one": "{{count}} song",
     "song_count_other": "{{count}} songs",

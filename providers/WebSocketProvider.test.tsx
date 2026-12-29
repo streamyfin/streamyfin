@@ -36,8 +36,8 @@ jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSessionApi: () => ({ postFullCapabilities: mockCapabilities }),
 }));
 jest.mock("@/utils/customHeaders", () => ({
+  ...jest.requireActual("@/utils/customHeaders/optionalHeaders"),
   getJellyfinHeaders: () => ({}),
-  hasHeaders: () => false,
 }));
 jest.mock("@/utils/errors", () => ({ describeHttpResponse: () => undefined }));
 jest.mock("@/utils/jellyfin/socketFailure", () => ({
@@ -59,7 +59,11 @@ class TestSocket {
     this.onclose?.({ code: 1000 });
   });
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    _protocols?: string[],
+    readonly options?: { headers: Record<string, string> },
+  ) {
     TestSocket.instances.push(this);
   }
   open() {
@@ -148,6 +152,16 @@ function Player() {
   });
   return null;
 }
+
+// iOS sends no User-Agent with a WebSocket handshake unless the app gives one,
+// and a gateway can take a request without it for a bot (#1428).
+test("says which app opens the socket", async () => {
+  await render(<View />, { wrapper });
+
+  expect(latestSocket().options?.headers["User-Agent"]).toMatch(
+    /^Streamyfin\//,
+  );
+});
 
 test.each(["Playstate", "GeneralCommand"])(
   "delivers a %s Stop during launch once when the player mounts",

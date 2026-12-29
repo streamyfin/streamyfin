@@ -11,9 +11,7 @@ import type { AudioPlayerPress } from "./AudioPlayerPresentation.types";
 import type { OutputPickerStrings } from "./cast/Cast.types";
 
 export type NativePlayerPlayMethod =
-  | "DirectPlay"
-  | "DirectStream"
-  | "Transcode";
+  "DirectPlay" | "DirectStream" | "Transcode";
 
 export type NativePlayerStreamConfig = {
   url: string;
@@ -82,11 +80,7 @@ export type NativePlayerChapter = {
 };
 
 export type NativePlayerSegmentType =
-  | "Intro"
-  | "Outro"
-  | "Recap"
-  | "Commercial"
-  | "Preview";
+  "Intro" | "Outro" | "Recap" | "Commercial" | "Preview";
 
 /**
  * What the player does with a segment. Resolved on the JS side from the
