@@ -278,24 +278,33 @@ describe("localResumePlaylist", () => {
   });
 
   // Its addresses carry the token, and nothing would ever open it.
-  test("leaves no half-written playlist on a full disk", async () => {
-    const { File } = fileSystemModule;
-    const write = File.prototype.write;
-    const full = jest
-      .spyOn(File.prototype, "write")
-      .mockImplementation(function (this: InstanceType<typeof File>, content) {
-        if (this.uri.endsWith("master.m3u8")) throw new Error("ENOSPC");
-        write.call(this, content);
-      });
+  test.each([
+    { refused: "main.m3u8", writes: 1 },
+    { refused: "master.m3u8", writes: 2 },
+  ])(
+    "leaves nothing behind when a full disk refuses $refused",
+    async ({ refused, writes }) => {
+      const { File } = fileSystemModule;
+      const write = File.prototype.write;
+      const full = jest
+        .spyOn(File.prototype, "write")
+        .mockImplementation(function (
+          this: InstanceType<typeof File>,
+          content,
+        ) {
+          if (this.uri.endsWith(refused)) throw new Error("ENOSPC");
+          write.call(this, content);
+        });
 
-    try {
-      expect(await open(serve(media()))).toBeNull();
-      expect(full).toHaveBeenCalledTimes(2);
-      expect(fakeFiles.remaining()).toEqual([]);
-    } finally {
-      full.mockRestore();
-    }
-  });
+      try {
+        expect(await open(serve(media()))).toBeNull();
+        expect(full).toHaveBeenCalledTimes(writes);
+        expect(fakeFiles.remaining()).toEqual([]);
+      } finally {
+        full.mockRestore();
+      }
+    },
+  );
 
   // FFmpeg waits for more segments when the film ends before it has read enough,
   // and nothing closes the playlist until the file has loaded.
