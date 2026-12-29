@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import { createContext, useContext } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -56,6 +57,9 @@ jest.mock("react-i18next", () => {
 // Whether the page is the one in front, which a spec can take from it and give
 // back: a screen under another one stays mounted.
 let mockFocused = true;
+/** Inside, the page is another tab's: in front while the first one is not. */
+const mockOtherTab = createContext(false);
+const mockUseOtherTab = () => useContext(mockOtherTab);
 const mockFocusListeners = new Set<() => void>();
 jest.mock("expo-router", () => {
   const { useEffect, useSyncExternalStore } = jest.requireActual("react");
@@ -63,12 +67,13 @@ jest.mock("expo-router", () => {
     ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
     useLocalSearchParams: () => ({ collectionId: "collection-1" }),
     useFocusEffect: (callback: () => undefined | (() => void)) => {
+      const otherTab = mockUseOtherTab();
       const focused = useSyncExternalStore(
         (listener: () => void) => {
           mockFocusListeners.add(listener);
           return () => mockFocusListeners.delete(listener);
         },
-        () => mockFocused,
+        () => mockFocused !== otherTab,
       );
       useEffect(() => (focused ? callback() : undefined), [callback, focused]);
     },
@@ -165,6 +170,7 @@ const setFocused = (focused: boolean) =>
 const renderPage = async (
   api: ReturnType<typeof makeApi>,
   pageWidth?: number,
+  alsoInOtherTab = false,
 ) => {
   const { Wrapper, getStore } = createPerfWrapper((store) => {
     store.set(apiAtom, api);
@@ -185,6 +191,11 @@ const renderPage = async (
         </PageFrame>
       ) : (
         <CollectionsPage />
+      )}
+      {alsoInOtherTab && (
+        <mockOtherTab.Provider value>
+          <CollectionsPage />
+        </mockOtherTab.Provider>
       )}
     </UnderNativeTabs>
   );
@@ -751,6 +762,7 @@ test("keeps its picks while another screen is on top and after", async () => {
   const api = collectionServer(9);
   const { store } = await renderPage(api);
   await pickOwn();
+  const owner = store.get(filterOwnerAtom);
   const asked = api.mock.history.get.length;
 
   // A library opened on top writes its own selection into the shared atoms.
@@ -765,8 +777,37 @@ test("keeps its picks while another screen is on top and after", async () => {
 
   await setFocused(true);
   expect(picksIn(store)).toEqual(OWN_PICKS);
-  expect(store.get(filterOwnerAtom)).toBe("collection-1");
+  expect(store.get(filterOwnerAtom)).toBe(owner);
   expect(api.mock.history.get).toHaveLength(asked);
+});
+
+test("keeps its picks after the same collection was opened in another tab", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const api = collectionServer(9);
+  const { store } = await renderPage(api, undefined, true);
+  // The chips of the tab in front come first.
+  const press = async (chip: RegExp) => {
+    const [first] = await screen.findAllByRole("button", { name: chip });
+    await fireEvent.press(first);
+    return mockShowModal.mock.lastCall?.[0].props;
+  };
+  await screen.findByText("Movie 1");
+  const genres = await press(/^library\.filters\.genres/);
+  await act(async () => genres.set(OWN_PICKS.genres));
+  const sorts = await press(/^library\.filters\.sort_by/);
+  await act(async () =>
+    sorts.onChange({
+      sortBy: OWN_PICKS.sortBy[0],
+      sortOrder: OWN_PICKS.sortOrder[0],
+    }),
+  );
+  expect(picksIn(store)).toEqual(OWN_PICKS);
+
+  await setFocused(false);
+  expect(picksIn(store).genres).toEqual([]);
+
+  await setFocused(true);
+  expect(picksIn(store)).toEqual(OWN_PICKS);
 });
 
 test("keeps its picks when the collection is fetched again", async () => {

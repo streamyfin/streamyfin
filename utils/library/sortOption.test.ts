@@ -56,7 +56,7 @@ describe("shouldSelectPlaylistDefault", () => {
     urlSortBy: undefined,
     savedSort: null,
     owner: "playlist-1",
-    libraryId: "playlist-1",
+    screenId: "playlist-1",
     current: SortByOption.SortName,
   };
 

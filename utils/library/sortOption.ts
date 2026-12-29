@@ -44,20 +44,20 @@ export const shouldSelectPlaylistDefault = ({
   urlSortBy,
   savedSort,
   owner,
-  libraryId,
+  screenId,
   current,
 }: {
   isPlaylist: boolean;
   urlSortBy: string | undefined;
   savedSort: string | null;
   owner: string | null;
-  libraryId: string;
+  screenId: string;
   current: SortByOption | undefined;
 }): boolean =>
   isPlaylist &&
   !isSortByOption(urlSortBy) &&
   !savedSort &&
-  owner === libraryId &&
+  owner === screenId &&
   current === SortByOption.SortName;
 
 /**

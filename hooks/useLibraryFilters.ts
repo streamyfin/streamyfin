@@ -3,6 +3,7 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useState,
 } from "react";
@@ -33,6 +34,13 @@ export interface LibraryFilters {
   sortOrder: SortOrderOption[];
   filterBy: FilterByOption[];
 }
+
+/**
+ * The name a screen puts in filterOwnerAtom. The id of its library or
+ * collection is not enough: two tabs can keep the same one mounted, and each
+ * has its own selection.
+ */
+export const useFilterScreenId = (id: string): string => `${id}:${useId()}`;
 
 /**
  * One of the shared filter atoms, as useAtom gives it to the screen `screenId`.
@@ -73,8 +81,8 @@ export const useScreenFilter = <T>(
  *
  * The screen puts its name there itself, in the focus effect that writes its
  * selection. It comes off again here when the screen unmounts: a later visit
- * to the same library is a new screen with the same id, and has to wait for
- * its own focus effect like any other.
+ * to the same library is a new screen, and has to wait for its own focus
+ * effect like any other.
  */
 export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   const owner = useAtomValue(filterOwnerAtom);

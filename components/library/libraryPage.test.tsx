@@ -16,6 +16,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { createContext, useContext } from "react";
 import { FlatList } from "react-native";
 import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -58,6 +59,9 @@ let mockWindowWidth = 1920;
 let mockListColumns: number | undefined;
 let mockFocused = true;
 const mockFocusListeners = new Set<() => void>();
+/** Inside, the page is the pinned tab's: in front while the other one is not. */
+const mockPinnedTab = createContext(false);
+const mockUsePinnedTab = () => useContext(mockPinnedTab);
 let mockVersion: string | undefined;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -105,7 +109,10 @@ const mockWriteToLog = jest.mocked(writeToLog);
 jest.mock("expo-router", () => {
   const { useEffect, useSyncExternalStore } = jest.requireActual("react");
   return {
-    useLocalSearchParams: () => mockParams.current,
+    useLocalSearchParams: () => {
+      const { libraryId } = mockParams.current;
+      return mockUsePinnedTab() ? { libraryId } : mockParams.current;
+    },
     useNavigation: () => ({
       setOptions: () => {},
       getState: () => ({ routes: [] }),
@@ -113,12 +120,13 @@ jest.mock("expo-router", () => {
     }),
     // Focused on mount, and until a test puts another screen in front.
     useFocusEffect: (effect: () => undefined | (() => void)) => {
+      const pinned = mockUsePinnedTab();
       const focused = useSyncExternalStore(
         (listener: () => void) => {
           mockFocusListeners.add(listener);
           return () => mockFocusListeners.delete(listener);
         },
-        () => mockFocused,
+        () => mockFocused !== pinned,
       );
       useEffect(() => (focused ? effect() : undefined), [effect, focused]);
     },
@@ -334,14 +342,16 @@ const libraryServer = (
   return api;
 };
 
+const setFocused = (focused: boolean) =>
+  act(async () => {
+    mockFocused = focused;
+    for (const listener of mockFocusListeners) listener();
+  });
+
 /** Opens a title over the library, and comes back to it. */
 const leaveAndReturn = async () => {
-  for (const focused of [false, true]) {
-    await act(async () => {
-      mockFocused = focused;
-      for (const listener of mockFocusListeners) listener();
-    });
-  }
+  await setFocused(false);
+  await setFocused(true);
 };
 
 const renderLibrary = async (
@@ -351,6 +361,7 @@ const renderLibrary = async (
   library?: LibraryKind,
   pageWidth?: number,
   params?: Record<string, string>,
+  alsoPinned = false,
 ) => {
   mockParams.current = { libraryId, ...params };
   const api = libraryServer(items, pageSize, library);
@@ -377,6 +388,11 @@ const renderLibrary = async (
           </PageFrame>
         ) : (
           <LibraryPage />
+        )}
+        {alsoPinned && (
+          <mockPinnedTab.Provider value>
+            <LibraryPage />
+          </mockPinnedTab.Provider>
         )}
       </JotaiProvider>
     </QueryClientProvider>,
@@ -1347,7 +1363,7 @@ describe.each([
   ["phone", false],
   ["TV", true],
 ])("a library opened from See all, on a %s", (_platform, isTV) => {
-  const openFromSeeAll = async () => {
+  const openFromSeeAll = async (alsoPinned = false) => {
     stubReactNative({ OS: "android", isTV });
     const view = await renderLibrary(
       LIBRARY_ID,
@@ -1356,8 +1372,9 @@ describe.each([
       undefined,
       undefined,
       recentlyAddedSeeAllParams("movies"),
+      alsoPinned,
     );
-    await screen.findByText(isTV ? "Show 1" : "library.filters.genres");
+    await screen.findAllByText(isTV ? "Show 1" : "library.filters.genres");
     return view;
   };
   const sortIn = (store: ReturnType<typeof createStore>) => [
@@ -1373,6 +1390,22 @@ describe.each([
     await leaveAndReturn();
 
     expect(sortIn(store)).toEqual(opened);
+  });
+
+  // Both tabs keep their page mounted, on the same library.
+  test("keeps that sort after the library's own tab was opened", async () => {
+    const { store } = await openFromSeeAll(true);
+    const opened = sortIn(store);
+
+    await setFocused(false);
+    expect(sortIn(store)).toEqual([
+      [SortByOption.SortName],
+      [SortOrderOption.Ascending],
+    ]);
+
+    await setFocused(true);
+    expect(sortIn(store)).toEqual(opened);
+    expect(opened[0]).toEqual([SortByOption.DateCreated]);
   });
 
   test("keeps what was picked over it since", async () => {

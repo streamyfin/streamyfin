@@ -55,7 +55,11 @@ import { OUTGOING_LIST_OPACITY, TAB_HEIGHT } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLetterJump } from "@/hooks/useLetterJump";
-import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
+import {
+  useFilterScreenId,
+  useLibraryFilters,
+  useScreenFilter,
+} from "@/hooks/useLibraryFilters";
 import { useLibraryPlayQueue } from "@/hooks/useLibraryPlayQueue";
 import { useLibraryTabs } from "@/hooks/useLibraryTabs";
 import { useOrientation } from "@/hooks/useOrientation";
@@ -149,28 +153,29 @@ const LibraryPage = () => {
   const serverOptions = useQueryFilterOptions(libraryId);
   const { width: windowWidth } = usePageDimensions();
 
+  const screenId = useFilterScreenId(libraryId);
   const [selectedGenres, setSelectedGenres] = useScreenFilter(
     genreFilterAtom,
-    libraryId,
+    screenId,
   );
   const [selectedOfficialRatings, setSelectedOfficialRatings] = useScreenFilter(
     officialRatingFilterAtom,
-    libraryId,
+    screenId,
   );
   const [selectedYears, setSelectedYears] = useScreenFilter(
     yearFilterAtom,
-    libraryId,
+    screenId,
   );
   const [selectedTags, setSelectedTags] = useScreenFilter(
     tagsFilterAtom,
-    libraryId,
+    screenId,
   );
   const [selectedAudioLanguages, setSelectedAudioLanguages] = useScreenFilter(
     audioLanguageFilterAtom,
-    libraryId,
+    screenId,
   );
   const [selectedSubtitleLanguages, setSelectedSubtitleLanguages] =
-    useScreenFilter(subtitleLanguageFilterAtom, libraryId);
+    useScreenFilter(subtitleLanguageFilterAtom, screenId);
   const filterOptions = useMemo(() => {
     // None while they load: a phone list keeps the entries it opened with.
     const offer = (options: string[], selected: string[]) =>
@@ -181,16 +186,16 @@ const LibraryPage = () => {
       tags: offer(serverOptions.tags, selectedTags),
     };
   }, [serverOptions, selectedGenres, selectedYears, selectedTags]);
-  const [sortBy, _setSortBy] = useScreenFilter(sortByAtom, libraryId);
-  const [filterBy, _setFilterBy] = useScreenFilter(filterByAtom, libraryId);
-  const [sortOrder, _setSortOrder] = useScreenFilter(sortOrderAtom, libraryId);
+  const [sortBy, _setSortBy] = useScreenFilter(sortByAtom, screenId);
+  const [filterBy, _setFilterBy] = useScreenFilter(filterByAtom, screenId);
+  const [sortOrder, _setSortOrder] = useScreenFilter(sortOrderAtom, screenId);
   const [filterOwner, setFilterOwner] = useAtom(filterOwnerAtom);
   // What the item query runs on. The atoms above are shared with every other
   // library screen and only hold this library's selection once the focus
   // effect below has written it, so the query waits for that instead of
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
-  const heldFilters = useLibraryFilters(libraryId);
+  const heldFilters = useLibraryFilters(screenId);
   const [sortByPreference, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [filterByPreference, setFilterByPreference] = useAtom(
     FilterByPreferenceAtom,
@@ -242,7 +247,7 @@ const LibraryPage = () => {
     useCallback(() => {
       // First, since the setters below only write what is this library's, and
       // in the same batch: no render sees its name on another one's filters.
-      setFilterOwner(libraryId);
+      setFilterOwner(screenId);
 
       const urlParamsKey = `${searchParams.sortBy ?? ""}|${
         searchParams.sortOrder ?? ""
@@ -300,6 +305,7 @@ const LibraryPage = () => {
       );
     }, [
       libraryId,
+      screenId,
       sortOrderPreference,
       sortByPreference,
       _setSortOrder,
@@ -441,7 +447,7 @@ const LibraryPage = () => {
     urlSortBy: searchParams.sortBy,
     savedSort: getSortByPreference(libraryId, sortByPreference),
     owner: filterOwner,
-    libraryId,
+    screenId,
     current: sortBy[0],
   });
   useEffect(() => {
