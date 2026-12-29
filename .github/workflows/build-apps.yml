@@ -68,11 +68,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -168,11 +176,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
         # The repack needs Java for the apktool that repack-app runs.
@@ -244,6 +260,14 @@ jobs:
           fetch-depth: 0
           show-progress: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - parallel:
           - name: 🗑️ Free Disk Space
             uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
@@ -261,7 +285,7 @@ jobs:
             uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
             with:
               # renovate: datasource=npm depName=bun
-              bun-version: "1.4.5"
+              bun-version: "1.5.0"
 
           - name: ☕ Set up JDK 17
             # ubuntu-26.04 defaults to JDK 25, which breaks the RN/AGP native build
@@ -364,11 +388,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
         # The repack needs Java for the apktool that repack-app runs.
@@ -437,6 +469,14 @@ jobs:
           fetch-depth: 0
           show-progress: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - parallel:
           - name: 🗑️ Free Disk Space
             uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
@@ -454,7 +494,7 @@ jobs:
             uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
             with:
               # renovate: datasource=npm depName=bun
-              bun-version: "1.4.5"
+              bun-version: "1.5.0"
 
           - name: ☕ Set up JDK 17
             # ubuntu-26.04 defaults to JDK 25, which breaks the RN/AGP native build
@@ -558,11 +598,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -637,11 +685,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -735,11 +791,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -802,11 +866,19 @@ jobs:
           fetch-depth: 0
           show-progress: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -880,11 +952,19 @@ jobs:
           show-progress: false
           persist-credentials: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop
@@ -948,11 +1028,19 @@ jobs:
           fetch-depth: 0
           show-progress: false
 
+      - name: 🧩 Take the shared actions of this workflow's commit
+        # A pull request's workflow comes from its merge with develop, its files
+        # from its own head: one behind develop would lack an action added since.
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
+          git restore --source=FETCH_HEAD --worktree -- .github/actions
+
       - name: 🍞 Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: ./.github/actions/cache-on-develop

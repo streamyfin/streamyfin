@@ -1,4 +1,8 @@
-import { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  type BaseItemDto,
+  ItemFields,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import type React from "react";
 import { useEffect } from "react";
@@ -11,7 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Text } from "@/components/common/Text";
 import { ItemContent } from "@/components/ItemContent";
-import { useItemQuery } from "@/hooks/useItemQuery";
+import { seasonEpisodesKey, useItemQuery } from "@/hooks/useItemQuery";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 
 const ItemContentSkeletonTV = Platform.isTV
@@ -24,6 +28,16 @@ const Page: React.FC = () => {
 
   const { offline } = useLocalSearchParams() as { offline?: string };
   const isOffline = offline === "true";
+  const queryClient = useQueryClient();
+
+  // An episode picked in the season's row takes the place of the one shown. The row has most of
+  // it already: shown until the rest is in, it keeps the page, and the row where it was scrolled.
+  const pickedFromSeason = (previousItem: BaseItemDto | null | undefined) =>
+    queryClient
+      .getQueryData<BaseItemDto[]>(
+        seasonEpisodesKey(previousItem?.SeasonId, isOffline),
+      )
+      ?.find((episode) => episode.Id === id);
 
   // Exclude MediaSources/MediaStreams from initial fetch for faster loading
   // (especially important for plugins like Gelato)
@@ -31,11 +45,18 @@ const Page: React.FC = () => {
     data: item,
     isError,
     isLoading,
-  } = useItemQuery(id, isOffline, undefined, [
-    ItemFields.MediaSources,
-    ItemFields.MediaSourceCount,
-    ItemFields.MediaStreams,
-  ]);
+    isPlaceholderData,
+  } = useItemQuery(
+    id,
+    isOffline,
+    undefined,
+    [
+      ItemFields.MediaSources,
+      ItemFields.MediaSourceCount,
+      ItemFields.MediaStreams,
+    ],
+    { placeholderData: pickedFromSeason },
+  );
 
   // Lazily preload item with full media sources in background — never cache
   const { data: itemWithSources } = useItemQuery(id, isOffline, undefined, [], {
@@ -73,6 +94,7 @@ const Page: React.FC = () => {
           item={item}
           itemWithSources={itemWithSources}
           isLoading={isLoading}
+          isItemProvisional={isPlaceholderData}
         />
 
         {/* Skeleton overlay - fades out when content loads */}

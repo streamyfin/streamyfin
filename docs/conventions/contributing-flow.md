@@ -55,6 +55,7 @@ trusts it, so every sentence in it has to survive a look at the diff.
 - **Ticket**: `Fixes #123` when an issue exists. Search the tracker before deciding none
   does.
 - **Screenshots**: any UI change ships before and after images, for iOS and Android both.
+  Make them with the [pr-screenshots skill](../../.claude/skills/pr-screenshots/SKILL.md).
   A video is better than a screenshot for anything animated.
 - **Checklist**: tick only what is true. "Verified that changes behave as expected for
   all platforms" left unticked on a PR that edits Swift and Kotlin tells the reviewer

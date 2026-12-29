@@ -14,14 +14,16 @@ import { useAtom, useSetAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
+import { FilterBar } from "@/components/filters/FilterBar";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
+import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
 import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
@@ -37,7 +39,6 @@ import {
   SortOrderOption,
   sortByAtom,
   sortOrderAtom,
-  sortOrderOptions,
   subtitleLanguageFilterAtom,
   tagsFilterAtom,
   yearFilterAtom,
@@ -45,7 +46,7 @@ import {
 import { nextStartIndex } from "@/utils/jellyfin/search";
 import { serverSortBy } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
-import { resolveSortKey } from "@/utils/library/sortOption";
+import { resolveSortKey, type Sort } from "@/utils/library/sortOption";
 
 // What a page shows before it holds the filter atoms for the first time.
 const NO_PICKS: never[] = [];
@@ -114,7 +115,19 @@ const page: React.FC = () => {
   // sends (serverSortBy) by utils/library/libraryItemsQuery.test.ts.
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
-  const activeSortByValues = useMemo(() => [activeSortBy], [activeSortBy]);
+  // What the collection opens on, and the reset goes back to.
+  const displayOrder = collection?.DisplayOrder as ItemSortBy | undefined;
+  const ownSortBy =
+    (displayOrder && SortByOption[displayOrder as keyof typeof SortByOption]) ||
+    SortByOption.PremiereDate;
+  const defaultSortBy = resolveSortKey(ownSortBy, sortOptions);
+  const setSort = useCallback(
+    (sort: Sort) => {
+      setSortBy([sort.sortBy]);
+      setSortOrder([sort.sortOrder]);
+    },
+    [setSortBy, setSortOrder],
+  );
 
   // Read by the focus effect, which must not run again for each change: it
   // writes the atoms, so on a first open it would never settle.
@@ -158,14 +171,7 @@ const page: React.FC = () => {
 
       if (!collection) return;
 
-      // Convert the DisplayOrder to SortByOption
-      const displayOrder = collection.DisplayOrder as ItemSortBy;
-      const sortByOption = displayOrder
-        ? SortByOption[displayOrder as keyof typeof SortByOption] ||
-          SortByOption.PremiereDate
-        : SortByOption.PremiereDate;
-
-      setSortBy([sortByOption]);
+      setSortBy([ownSortBy]);
       setHasOwnFilters(true);
     }, [
       navigation,
@@ -180,6 +186,7 @@ const page: React.FC = () => {
       setSelectedSubtitleLanguages,
       setFilterOwner,
       collectionId,
+      ownSortBy,
       hasOwnFilters,
     ]),
   );
@@ -275,37 +282,28 @@ const page: React.FC = () => {
   // drawn again each time the page is.
   const filterBar = useMemo(
     () => (
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          display: "flex",
-          paddingHorizontal: 15,
-          paddingVertical: 16,
-          flexDirection: "row",
-        }}
-        extraData={[
-          selectedGenres,
-          selectedYears,
-          selectedTags,
-          sortBy,
-          sortOrder,
-        ]}
-        data={[
-          {
-            key: "reset",
-            component: (
-              <ResetFiltersButton
-                libraryId={collectionId}
-                sortOptions={sortOptions}
-              />
-            ),
-          },
+      <FilterBar
+        reset={
+          <ResetFiltersButton
+            libraryId={collectionId}
+            sortOptions={sortOptions}
+            defaultSortBy={defaultSortBy}
+          />
+        }
+        sort={
+          <SortButton
+            sort={{ sortBy: activeSortBy, sortOrder: sortOrder[0] }}
+            options={sortOptions}
+            defaultSortBy={defaultSortBy}
+            onChange={setSort}
+          />
+        }
+        chips={[
           {
             key: "genre",
+            active: selectedGenres.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.genres}
                 set={setSelectedGenres}
@@ -318,9 +316,9 @@ const page: React.FC = () => {
           },
           {
             key: "year",
+            active: selectedYears.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.years}
                 set={setSelectedYears}
@@ -333,9 +331,9 @@ const page: React.FC = () => {
           },
           {
             key: "tags",
+            active: selectedTags.length > 0,
             component: (
               <FilterButton
-                className='mr-1'
                 id={collectionId}
                 options={filterOptions.tags}
                 set={setSelectedTags}
@@ -346,48 +344,11 @@ const page: React.FC = () => {
               />
             ),
           },
-          {
-            key: "sortBy",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                queryKey={`sortBy:${collection?.CollectionType ?? ""}`}
-                queryFn={async () => sortOptions.map((s) => s.key)}
-                set={setSortBy}
-                values={activeSortByValues}
-                title={t("library.filters.sort_by")}
-                renderItemLabel={(item) =>
-                  sortOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
-          {
-            key: "sortOrder",
-            component: (
-              <FilterButton
-                className='mr-1'
-                id={collectionId}
-                queryKey='sortOrder'
-                queryFn={async () => sortOrderOptions.map((s) => s.key)}
-                set={setSortOrder}
-                values={sortOrder}
-                title={t("library.filters.sort_order")}
-                renderItemLabel={(item) =>
-                  sortOrderOptions.find((i) => i.key === item)?.value || ""
-                }
-              />
-            ),
-          },
         ]}
-        renderItem={({ item }) => item.component}
-        keyExtractor={(item) => item.key}
       />
     ),
     [
       collectionId,
-      collection?.CollectionType,
       filterOptions,
       selectedGenres,
       setSelectedGenres,
@@ -395,12 +356,11 @@ const page: React.FC = () => {
       setSelectedYears,
       selectedTags,
       setSelectedTags,
-      sortBy,
-      setSortBy,
-      sortOptions,
-      activeSortByValues,
+      activeSortBy,
       sortOrder,
-      setSortOrder,
+      setSort,
+      sortOptions,
+      defaultSortBy,
       t,
     ],
   );

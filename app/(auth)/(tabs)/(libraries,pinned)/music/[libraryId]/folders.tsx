@@ -1,3 +1,4 @@
+import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
 import { MusicFolderContents } from "@/components/music/MusicFolderContents";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 
@@ -5,5 +6,7 @@ import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 export default function FoldersScreen() {
   const libraryId = useMusicLibraryId();
 
-  return <MusicFolderContents folderId={libraryId} />;
+  return (
+    <MusicFolderContents folderId={libraryId} topInset={CHIP_ROW_HEIGHT} />
+  );
 }

@@ -159,12 +159,25 @@ export const PlayButton: React.FC<Props> = ({
   const inGroupRef = useRef(inSyncPlayGroup);
   inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
-  // The press waiting for a connection: one at a time, dropped with the button.
+  // The press waiting for a connection: one at a time, dropped with the button and with another episode picked on
+  // the page, which keeps this button.
   const pendingWait = useRef<AbortController | null>(null);
-  useEffect(() => () => pendingWait.current?.abort(), []);
+  useEffect(
+    () => () => {
+      pendingWait.current?.abort();
+      pendingWait.current = null;
+    },
+    [item?.Id],
+  );
   // The send on its way to the receiver: nothing shows it until the receiver's first status, and a second press
-  // would load the item again on the TV.
-  const sending = useRef(false);
+  // would load the item again on the TV. Another episode picked on the page can be sent over it.
+  const sending = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      sending.current = null;
+    },
+    [item?.Id],
+  );
   // A play here is the last choice: the press still waiting for the receiver goes, and so does a load that has
   // not sent yet, from this page or one left under it.
   const dropReceiverPress = useCallback(() => {
@@ -250,7 +263,8 @@ export const PlayButton: React.FC<Props> = ({
   const playOnTarget = useCallback(
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
-      sending.current = true;
+      const send = {};
+      sending.current = send;
       const run = beginStarting(choice, true);
       try {
         if (!api || !user?.Id || !item?.Id) {
@@ -294,7 +308,7 @@ export const PlayButton: React.FC<Props> = ({
           Alert.alert(t("player.client_error"), result.message);
         }
       } finally {
-        sending.current = false;
+        if (sending.current === send) sending.current = null;
         endStarting(run);
       }
     },
@@ -501,7 +515,7 @@ export const PlayButton: React.FC<Props> = ({
 
   const play = useCallback(
     (longPress: boolean) => {
-      if (!item) return;
+      if (!item || disabled) return;
       const { where } = resolvePlay({ target, offline: isOffline, longPress });
       const running = startingRun.current;
       if (running && !(running.toTarget && where === "here")) return;
@@ -579,6 +593,7 @@ export const PlayButton: React.FC<Props> = ({
     },
     [
       item,
+      disabled,
       lightHapticFeedback,
       receiverPlaysItem,
       target,
@@ -608,7 +623,8 @@ export const PlayButton: React.FC<Props> = ({
   // With a target the long press offers this device; without one there is
   // nothing else to offer.
   const onLongPress = useCallback(() => {
-    if (destination.where === "here") return;
+    // A screen reader's action comes through on a button that is off.
+    if (disabled || destination.where === "here") return;
     showActionSheetWithOptions(
       {
         options: [t("player.play_here"), t("common.cancel")],
@@ -618,7 +634,7 @@ export const PlayButton: React.FC<Props> = ({
         if (selectedIndex === 0) play(true);
       },
     );
-  }, [destination.where, showActionSheetWithOptions, play, t]);
+  }, [disabled, destination.where, showActionSheetWithOptions, play, t]);
 
   const targetLabel =
     destination.where === "target"

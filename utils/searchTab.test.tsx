@@ -1,7 +1,9 @@
 import { render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { ReactNode } from "react";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
 // The unit config maps expo-router to a stub with no navigators. The layout
@@ -54,6 +56,7 @@ const renderTabs = async () => {
 beforeEach(() => {
   for (const name of Object.keys(mockTriggers)) delete mockTriggers[name];
   stubReactNative();
+  getDefaultStore().set(userAtom, { Id: "user-1" });
 });
 
 describe("the Search tab", () => {
