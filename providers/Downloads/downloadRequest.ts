@@ -5,7 +5,10 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import type { Bitrate } from "@/constants/Playback";
 import type { Settings } from "@/utils/atoms/settings";
-import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
+import {
+  getDefaultPlaySettings,
+  type LanguagePicks,
+} from "@/utils/jellyfin/getDefaultPlaySettings";
 import type { DownloadRequestParams } from "@/utils/jellyfin/media/getStreamUrl";
 
 /** What the download sheet has selected. */
@@ -41,11 +44,14 @@ export function downloadTracksFor({
   item,
   batch,
   selected,
+  languages,
   settings,
 }: {
   item: BaseItemDto;
   batch: boolean;
   selected: SelectedOptions | undefined;
+  /** What the sheet picked for a batch. */
+  languages?: LanguagePicks;
   settings: Settings | null;
 }): {
   mediaSource: MediaSourceInfo | undefined;
@@ -53,7 +59,7 @@ export function downloadTracksFor({
   subtitleIndex: number | undefined;
 } {
   if (batch) {
-    const defaults = getDefaultPlaySettings(item, settings);
+    const defaults = getDefaultPlaySettings(item, settings, { languages });
     return {
       mediaSource: defaults.mediaSource ?? undefined,
       audioIndex: defaults.audioIndex,
@@ -69,8 +75,8 @@ export function downloadTracksFor({
 
 /**
  * The request one item of a download is made with. A single item takes the
- * sheet's choices; a batch (a season, a series) takes each episode's own
- * defaults, since the sheet offers no version or track for several items.
+ * sheet's choices; a batch (a season, a series) takes the languages picked in
+ * the sheet, and each episode's own defaults where it lacks them.
  * The download and the sheet's direct-or-transcode check both build it here,
  * so the check asks about the download that will be made.
  */
@@ -80,6 +86,7 @@ export function buildDownloadRequest({
   item,
   batch,
   selected,
+  languages,
   defaultBitrate,
   settings,
 }: {
@@ -88,6 +95,7 @@ export function buildDownloadRequest({
   item: BaseItemDto;
   batch: boolean;
   selected: SelectedOptions | undefined;
+  languages?: LanguagePicks;
   defaultBitrate: Bitrate;
   settings: Settings | null;
 }): DownloadRequestParams {
@@ -95,6 +103,7 @@ export function buildDownloadRequest({
     item,
     batch,
     selected,
+    languages,
     settings,
   });
 

@@ -81,6 +81,16 @@
     "audiobooks.sleep.minutes_one",
     "audiobooks.sleep.minutes_other",
     "audiobooks.settings.seconds_one",
-    "audiobooks.settings.seconds_other"
+    "audiobooks.settings.seconds_other",
+    "item_card.download.missing_audio_one",
+    "item_card.download.missing_audio_other",
+    "item_card.download.missing_audio_default_one",
+    "item_card.download.missing_audio_default_other",
+    "item_card.download.missing_subtitles_one",
+    "item_card.download.missing_subtitles_other",
+    "item_card.download.missing_subtitles_none_one",
+    "item_card.download.missing_subtitles_none_other",
+    "item_card.download.missing_subtitles_default_one",
+    "item_card.download.missing_subtitles_default_other"
   ]
 }

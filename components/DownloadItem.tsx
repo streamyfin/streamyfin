@@ -33,7 +33,10 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { queueAtom } from "@/utils/atoms/queue";
 import { type Settings, useSettings } from "@/utils/atoms/settings";
 import { toDownloadBitrate } from "@/utils/bitrate";
-import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
+import {
+  getDefaultPlaySettings,
+  type LanguagePicks,
+} from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
@@ -46,6 +49,10 @@ import {
 } from "./common/DownloadIcons";
 import { Text } from "./common/Text";
 import { DownloadDecisionSummary } from "./downloads/DownloadDecisionSummary";
+import {
+  DownloadLanguageNotes,
+  DownloadLanguagePickers,
+} from "./downloads/DownloadLanguages";
 import { Loader } from "./Loader";
 import { MediaSourceSelector } from "./MediaSourceSelector";
 import ProgressCircle from "./ProgressCircle";
@@ -72,6 +79,9 @@ const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
 const PROGRESS_RING_WIDTH = 2.5;
 
 export type { SelectedOptions };
+
+/** A style, not a class: NativeWind makes `gap-*` of margins. */
+const PICKER_ROW = { gap: 10 };
 
 /** A track picked in the sheet, with the version it was picked on. */
 interface TrackPick {
@@ -139,6 +149,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   >(undefined);
   // A default is not a choice, so only a picked track follows a version change.
   const [picks, setPicks] = useState<TrackPicks>({});
+  // Several episodes share no track, so for them a language is picked.
+  const [languages, setLanguages] = useState<LanguagePicks>({});
 
   const userCanDownload = useMemo(
     () => user?.Policy?.EnableContentDownloading,
@@ -229,6 +241,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         item,
         batch: itemsNotDownloaded.length > 1,
         selected: selectedOptions,
+        languages,
         defaultBitrate,
         settings,
       }),
@@ -241,6 +254,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     selectedOptions,
     itemsNotDownloaded.length,
     itemsToDownload,
+    languages,
     defaultBitrate,
     settings,
   ]);
@@ -353,6 +367,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           item: itemForDownload,
           batch: itemsNotDownloaded.length > 1,
           selected: selectedOptions,
+          languages,
           settings,
         };
         const request = buildDownloadRequest({
@@ -421,6 +436,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       user?.Id,
       itemsNotDownloaded,
       selectedOptions,
+      languages,
       settings,
       defaultBitrate,
       startBackgroundDownload,
@@ -541,7 +557,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
               </Text>
             </View>
             <View className='flex flex-col space-y-2 w-full'>
-              <View className='items-start'>
+              <View
+                className='flex-row flex-wrap items-start'
+                style={PICKER_ROW}
+              >
                 <BitrateSelector
                   onChange={(val) =>
                     setSelectedOptions(
@@ -550,6 +569,14 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                   }
                   selected={selectedOptions?.bitrate}
                 />
+                {itemsNotDownloaded.length > 1 && (
+                  <DownloadLanguagePickers
+                    items={itemsToDownload}
+                    settings={settings}
+                    picks={languages}
+                    onChange={setLanguages}
+                  />
+                )}
               </View>
               {itemsNotDownloaded.length > 1 && (
                 <View className='flex flex-row items-center justify-between w-full py-2'>
@@ -630,6 +657,14 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 </View>
               )}
             </View>
+
+            {itemsNotDownloaded.length > 1 && (
+              <DownloadLanguageNotes
+                items={itemsToDownload}
+                settings={settings}
+                picks={languages}
+              />
+            )}
 
             <DownloadDecisionSummary decisions={decisions} />
 

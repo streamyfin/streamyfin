@@ -44,6 +44,20 @@ export interface PreviousIndexes {
   subtitleIndex?: number;
 }
 
+/** A track asked for by its language: several items share no stream index. */
+export interface LanguagePick {
+  /** As the stream it was picked from spells it. */
+  language: string;
+  /** Subtitles: the forced track, not the full one. */
+  forced?: boolean;
+}
+
+/** What was picked for several items at once. Unset is each item's own default. */
+export interface LanguagePicks {
+  audio?: LanguagePick;
+  subtitle?: LanguagePick | "off";
+}
+
 /**
  * Find a track by language code.
  *
@@ -59,19 +73,22 @@ export interface PreviousIndexes {
  * default-track rule then applies within that set.
  *
  * @param forced - "only" matches forced tracks alone; "last" keeps them as the
- * last resort, since a forced track only covers foreign-language lines; "any"
- * lets the default flag decide, forced or not.
+ * last resort, since a forced track only covers foreign-language lines; "never"
+ * leaves them out; "any" lets the default flag decide, forced or not.
  */
 function findTrackByLanguage(
   streams: MediaStream[],
   languageCode: string | undefined,
   streamType: "Audio" | "Subtitle",
-  forced: "only" | "last" | "any" = "any",
+  forced: "only" | "last" | "never" | "any" = "any",
 ): number | undefined {
   if (!languageCode) return undefined;
 
   const ofType = streams.filter(
-    (s) => s.Type === streamType && (forced !== "only" || s.IsForced),
+    (s) =>
+      s.Type === streamType &&
+      (forced !== "only" || s.IsForced) &&
+      (forced !== "never" || !s.IsForced),
   );
   const match = (pool: MediaStream[]) =>
     closestLanguageMatches(pool, languageCode, (s) => s.Language);
@@ -224,6 +241,8 @@ export function getAdjacentStartTicks(
  * @param previous - Optional previous track selections to carry over (for sequential play)
  *   and, online, the version to keep. With `pickedOn`, the indexes are picks made
  *   for this same item on another of its versions, each on the version named.
+ *   `languages` are picks made for several items at once: an item without the
+ *   language falls through to what it would have played without the pick.
  */
 export function getDefaultPlaySettings(
   item: BaseItemDto | null | undefined,
@@ -237,6 +256,7 @@ export function getDefaultPlaySettings(
     // which carry a track to the next item, and from the version each was
     // picked on. The series memory still follows the remember settings.
     pickedOn?: { audio?: MediaSourceInfo; subtitle?: MediaSourceInfo };
+    languages?: LanguagePicks;
   },
 ): PlaySettings {
   const bitrate = settings?.defaultBitrate ?? AUTO_BITRATE;
@@ -311,6 +331,31 @@ export function getDefaultPlaySettings(
         audioIndex = result.DefaultAudioStreamIndex;
         matchedPreviousAudio = true;
       }
+    }
+  }
+
+  const { audio: audioPick, subtitle: subtitlePick } =
+    previous?.languages ?? {};
+  if (audioPick) {
+    const match = findTrackByLanguage(streams, audioPick.language, "Audio");
+    if (match !== undefined) {
+      audioIndex = match;
+      matchedPreviousAudio = true;
+    }
+  }
+  if (subtitlePick === "off") {
+    subtitleIndex = -1;
+    matchedPreviousSubtitle = true;
+  } else if (subtitlePick) {
+    const match = findTrackByLanguage(
+      streams,
+      subtitlePick.language,
+      "Subtitle",
+      subtitlePick.forced ? "only" : "never",
+    );
+    if (match !== undefined) {
+      subtitleIndex = match;
+      matchedPreviousSubtitle = true;
     }
   }
 

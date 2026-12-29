@@ -1295,3 +1295,124 @@ describe("direct or transcode", () => {
     });
   });
 });
+
+describe("DownloadItems, picking languages for a season", () => {
+  /** English first and by default; German and Swedish where they are named. */
+  const inLanguages = (
+    number: number,
+    audio: string[],
+    subtitles: string[],
+  ): BaseItemDto => ({
+    ...episode(number),
+    ParentIndexNumber: 1,
+    IndexNumber: number,
+    MediaSources: [
+      {
+        Id: `source-${number}`,
+        DefaultAudioStreamIndex: 1,
+        DefaultSubtitleStreamIndex: -1,
+        MediaStreams: [
+          ...audio.map((LocalizedLanguage, i) => ({
+            Type: "Audio" as const,
+            Index: i + 1,
+            Language: LocalizedLanguage.slice(0, 3).toLowerCase(),
+            LocalizedLanguage,
+          })),
+          ...subtitles.map((LocalizedLanguage, i) => ({
+            Type: "Subtitle" as const,
+            Index: i + 11,
+            Language: LocalizedLanguage.slice(0, 3).toLowerCase(),
+            LocalizedLanguage,
+          })),
+        ],
+      },
+    ],
+  });
+  const SEASON = [
+    inLanguages(1, ["English", "German"], ["Swedish"]),
+    inLanguages(2, ["English"], ["Swedish"]),
+    inLanguages(3, ["English"], ["Danish"]),
+  ];
+
+  /** The tracks each episode was asked for with, in the order of the list. */
+  const requested = () =>
+    jest
+      .mocked(getDownloadStreamUrl)
+      .mock.calls.map(([{ audioStreamIndex, subtitleStreamIndex }]) => [
+        audioStreamIndex,
+        subtitleStreamIndex,
+      ]);
+
+  beforeEach(() => {
+    jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+      url: "http://server/download",
+      sessionId: null,
+      mediaSource: MEDIA_SOURCE,
+    });
+  });
+
+  test("downloads each episode's own track in the language, or its default", async () => {
+    await renderSeasonDownload(SEASON);
+    await fireEvent.press(
+      screen.getAllByText("item_card.download.language_in_some")[0],
+    );
+    await confirmDownload();
+
+    expect(requested()).toEqual([
+      [2, -1],
+      [1, -1],
+      [1, -1],
+    ]);
+    // What the download records is what it was asked for with.
+    expect(
+      mockStartBackgroundDownload.mock.calls.map((call) => call[4]),
+    ).toEqual([2, 1, 1]);
+  });
+
+  test("leaves every episode its default when nothing is picked", async () => {
+    await renderSeasonDownload(SEASON);
+    expect(screen.queryByText(/item_card\.download\.missing_/)).toBeNull();
+    await confirmDownload();
+    expect(requested()).toEqual([
+      [1, -1],
+      [1, -1],
+      [1, -1],
+    ]);
+  });
+
+  test("says which episodes lack the language", async () => {
+    await renderSeasonDownload(SEASON);
+    await fireEvent.press(
+      screen.getAllByText("item_card.download.language_in_some")[0],
+    );
+    expect(
+      screen.getByText("item_card.download.missing_audio"),
+    ).toBeOnTheScreen();
+  });
+
+  // The check answers for the download that will be made, tracks included.
+  test("checks the download again with the language picked", async () => {
+    await renderSeasonDownload(SEASON);
+    await openSheet();
+    jest.mocked(getDownloadDecision).mockClear();
+    await fireEvent.press(
+      screen.getAllByText("item_card.download.language_in_some")[0],
+    );
+    expect(
+      jest
+        .mocked(getDownloadDecision)
+        .mock.calls.map(([{ item, audioStreamIndex }]) => [
+          item?.Id,
+          audioStreamIndex,
+        ]),
+    ).toEqual([["episode-1", 2]]);
+  });
+
+  test("keeps the track pickers when one episode is left to download", async () => {
+    mockDownloadedItems = [{ item: SEASON[1] }, { item: SEASON[2] }];
+    await renderSeasonDownload(SEASON);
+    expect(
+      screen.queryByText("item_card.download.language_in_some"),
+    ).toBeNull();
+  });
+});
