@@ -98,3 +98,29 @@ test("keeps the loaded item on screen when its refresh fails", async () => {
   expect(screen.getByText("Loaded movie")).toBeOnTheScreen();
   expect(screen.queryByText("item_card.could_not_load_item")).toBeNull();
 });
+
+test.each([
+  ["nothing to show for it", undefined, true],
+  ["the one it had", { Id: "item-1" }, false],
+])(
+  "tells the page's content the full item failed only with %s",
+  async (_, full, failed) => {
+    mockUseItemQuery.mockImplementation((...args) => {
+      const isFullItem = args[3]?.length === 0;
+      return {
+        data: isFullItem ? full : { Id: "item-1" },
+        isError: isFullItem,
+        isLoading: false,
+      } as ReturnType<typeof useItemQuery>;
+    });
+    await render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ItemPage />
+      </QueryClientProvider>,
+    );
+
+    expect(mockItemContent).toHaveBeenLastCalledWith(
+      expect.objectContaining({ itemWithSourcesFailed: failed }),
+    );
+  },
+);
