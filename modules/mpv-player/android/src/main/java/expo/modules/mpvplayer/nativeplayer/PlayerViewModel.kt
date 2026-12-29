@@ -1024,11 +1024,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
      * the drag away: nothing is sought, and the bar goes back to where the playback is.
      */
     fun endScrubDrag(seeks: Boolean) {
-        if (seeks) {
+        // With no scrub left there is nothing to put back: finishScrubbing seeks nothing then.
+        if (seeks || !isScrubbing) {
             finishScrubbing(scrubPosition)
             return
         }
-        if (!isScrubbing) return
         displayPosition = authoritativePosition
         cancelScrub()
     }

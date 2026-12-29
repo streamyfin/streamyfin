@@ -168,6 +168,21 @@ class PlayerViewModelOpeningLengthTest {
         assertEquals(1, engine.played)
     }
 
+    // The system takes the gesture away instead of a finger lifting: same thing.
+    @Test
+    fun aDragCancelledAfterANewStreamPlaysOnToo() {
+        val viewModel = opening(config("film", 7200.0))
+        viewModel.onPositionChanged(600.0, duration = 7200.0, cacheSeconds = 0.0)
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.startScrubbing()
+
+        viewModel.swap(config("film", 7200.0, startAt = 600.0))
+        viewModel.endScrubDrag(seeks = false)
+
+        assertEquals(1, engine.played)
+        assertEquals(emptyList<String>(), engine.seeks)
+    }
+
     // The remote screen closes on a drag down that scrubs nothing, and a Cast engine refuses its own early seeks.
     @Test
     fun aRemoteBarTakesADragWhileTheTvLoads() {

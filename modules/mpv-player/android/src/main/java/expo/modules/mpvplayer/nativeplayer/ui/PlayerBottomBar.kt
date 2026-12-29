@@ -351,25 +351,27 @@ private fun ScrubberBar(
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(PlayerTrackBackground)
-                .pointerInput(duration) {
+                // Neither is keyed on the length: a key that changes under the finger drops the gesture with no end
+                // and no cancel, and the film the drag paused stayed paused.
+                .pointerInput(viewModel) {
                     detectTapGestures { offset ->
-                        viewModel.seekToFraction((offset.x / totalWidthPx).coerceIn(0f, 1f))
+                        viewModel.seekToFraction((offset.x / size.width).coerceIn(0f, 1f))
                     }
                 }
-                .pointerInput(duration) {
+                .pointerInput(viewModel) {
                     detectDragGestures(
                         onDragStart = { offset ->
                             viewModel.startScrubbing()
-                            if (duration > 0) {
-                                val fraction = (offset.x / totalWidthPx).coerceIn(0f, 1f)
-                                viewModel.updateScrub(fraction * duration)
+                            if (viewModel.duration > 0) {
+                                val fraction = (offset.x / size.width).coerceIn(0f, 1f)
+                                viewModel.updateScrub(fraction * viewModel.duration)
                             }
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            if (duration > 0) {
-                                val fraction = (change.position.x / totalWidthPx).coerceIn(0f, 1f)
-                                viewModel.updateScrub(fraction * duration)
+                            if (viewModel.duration > 0) {
+                                val fraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                viewModel.updateScrub(fraction * viewModel.duration)
                             }
                         },
                         onDragEnd = { viewModel.endScrubDrag(seeks = dragSeeks) },
