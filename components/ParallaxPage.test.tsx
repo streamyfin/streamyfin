@@ -88,6 +88,15 @@ describe("ParallaxScrollView", () => {
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
   });
 
+  test("the black fade makes way for the picture's color", async () => {
+    await show();
+    expect(screen.getByTestId("parallax-fade")).toBeTruthy();
+    await screen.unmount();
+    await show({ tint: { top: "#336655", bottom: "#112211" } });
+    expect(screen.queryByTestId("parallax-fade")).toBeNull();
+    expect(screen.getByTestId("parallax-tint")).toBeTruthy();
+  });
+
   test("Android has no inset to make up for", async () => {
     stubReactNative({ OS: "android" });
     await show();

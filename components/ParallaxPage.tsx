@@ -22,6 +22,7 @@ import {
 import Animated, {
   type AnimatedRef,
   FadeIn,
+  FadeOut,
   interpolate,
   type SharedValue,
   useAnimatedRef,
@@ -216,17 +217,27 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           }}
           className='relative flex-1 bg-transparent'
         >
-          <LinearGradient
-            // Background Linear Gradient
-            colors={["transparent", "rgba(0,0,0,1)"]}
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: -150,
-              height: 200,
-            }}
-          />
+          {/* Black under the tint would show as a dark band where a bright
+              picture fades, so it leaves as the tint comes. */}
+          {!tint && (
+            <Animated.View
+              testID='parallax-fade'
+              exiting={FadeOut.duration(TINT_FADE_MS)}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            >
+              <LinearGradient
+                colors={["transparent", "rgba(0,0,0,1)"]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: -150,
+                  height: 200,
+                }}
+              />
+            </Animated.View>
+          )}
           <View
             // Background Linear Gradient
             style={{
