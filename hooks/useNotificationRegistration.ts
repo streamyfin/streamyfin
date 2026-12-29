@@ -131,8 +131,9 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
             return;
           }
           // Currently the notifications supported by the plugin will send data for deep links.
-          const { title, data } = response.notification.request.content;
-          writeInfoLog(`Notification ${title} opened`, data);
+          const { data } = response.notification.request.content;
+          // Without its title: a log message goes out with crash reports.
+          writeInfoLog("Notification opened", data);
 
           const url = notificationRoute(data);
 
