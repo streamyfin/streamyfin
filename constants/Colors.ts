@@ -3,7 +3,7 @@ import type { SeerrStatusTone } from "@/utils/seerr/statusBadge";
 
 /**
  * The palette. Which token to use for what is in docs/conventions/colors.md.
- * `tailwind.config.js` holds the same colors under kebab-case names, and
+ * `global.css` holds the same colors under kebab-case names, and
  * `constants/Colors.test.ts` fails when the two differ.
  */
 export const Colors = {

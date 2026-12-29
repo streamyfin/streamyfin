@@ -1,0 +1,30 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Each release candidate of NativeWind pins one build of its engine. A mismatch
+// installs without a word and only shows as classes that stop applying.
+const ROOT = join(__dirname, "..");
+const manifest = (path: string) =>
+  JSON.parse(readFileSync(join(ROOT, path, "package.json"), "utf8"));
+
+const app = manifest(".");
+
+describe("the styling packages", () => {
+  it("runs the engine NativeWind asks for", () => {
+    const { peerDependencies } = manifest("node_modules/nativewind");
+    expect(app.dependencies["react-native-css"]).toBe(
+      peerDependencies["react-native-css"],
+    );
+  });
+
+  it.each(["nativewind", "react-native-css"])("pins %s exactly", (name) => {
+    expect(app.dependencies[name]).toMatch(/^\d/);
+  });
+
+  it("compiles with the PostCSS plugin of the same Tailwind", () => {
+    expect(app.devDependencies.tailwindcss).toMatch(/^\d/);
+    expect(app.devDependencies["@tailwindcss/postcss"]).toBe(
+      app.devDependencies.tailwindcss,
+    );
+  });
+});

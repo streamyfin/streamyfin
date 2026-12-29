@@ -1,9 +1,12 @@
-import resolveConfig from "tailwindcss/resolveConfig";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { contrastRatio } from "@/utils/remotePlayer/remoteTint";
-import tailwindConfig from "../tailwind.config";
 import { Colors } from "./Colors";
 
-/** Tailwind writes these as an opacity: `white/10` for `white10`. */
+/**
+ * Tailwind writes these as an opacity: `white/10` for `white10`. It takes any
+ * whole number, so they need nothing in the theme.
+ */
 const TRANSLUCENT = /^(?:white|black)(\d\d)$/;
 const NO_CLASS = new Set([
   "primaryLightRGB",
@@ -17,28 +20,36 @@ const NO_CLASS = new Set([
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+/** The colors of the theme in global.css, by class name. */
+const themeColors = Object.fromEntries(
+  Array.from(
+    readFileSync(join(__dirname, "../global.css"), "utf8").matchAll(
+      /^\s*--color-([\w-]+):\s*([^;]+);/gm,
+    ),
+    ([, name, value]) => [name, value.toLowerCase()],
+  ),
+);
+
 describe("the palette", () => {
   test("Tailwind has every token, with the same value", () => {
     const expected = Object.fromEntries(
       Object.entries(Colors)
         // The translucent ones are opacities, and the old names have no class.
         .filter(([name]) => !TRANSLUCENT.test(name) && !NO_CLASS.has(name))
-        .map(([name, value]) => [kebab(name), value]),
+        .map(([name, value]) => [kebab(name), value.toLowerCase()]),
     );
 
-    expect(tailwindConfig.theme?.extend?.colors).toMatchObject(expected);
+    expect(themeColors).toMatchObject(expected);
   });
 
-  test("every translucent white and black has its Tailwind opacity", () => {
-    const { opacity } = resolveConfig(tailwindConfig).theme as {
-      opacity: Record<string, string>;
-    };
-    const steps = Object.keys(Colors)
-      .map((name) => TRANSLUCENT.exec(name)?.[1])
-      .filter((step) => step !== undefined)
-      .map((step) => String(Number(step)));
+  // The class says the opacity in its name: white10 has to be 10%.
+  test("every translucent white and black has the opacity of its name", () => {
+    const wrong = Object.entries(Colors).filter(([name, value]) => {
+      const step = TRANSLUCENT.exec(name)?.[1];
+      return step && !value.endsWith(`, ${Number(step) / 100})`);
+    });
 
-    expect(steps.filter((step) => !(step in opacity))).toEqual([]);
+    expect(wrong).toEqual([]);
   });
 });
 

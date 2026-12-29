@@ -2,6 +2,7 @@
 // getSentryExpoConfig wraps expo/metro-config's getDefaultConfig and adds
 // debug-ID injection so uploaded source maps match released bundles.
 const { getSentryExpoConfig } = require("@sentry/react-native/metro");
+const { withNativewind } = require("nativewind/metro");
 
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getSentryExpoConfig(__dirname);
@@ -45,4 +46,6 @@ if (process.env?.EXPO_TV === "1") {
 
 // config.resolver.unstable_enablePackageExports = false;
 
-module.exports = config;
+// NativeWind wraps last: it adds the CSS transformer and the className resolver
+// on top of the config above. Left to itself it rewrites tsconfig.json each run.
+module.exports = withNativewind(config, { disableTypeScriptGeneration: true });
