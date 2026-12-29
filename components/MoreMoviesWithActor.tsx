@@ -11,6 +11,7 @@ import {
   MORE_WITH_ACTOR_TYPES,
 } from "@/constants/CastCrew";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   actorId: string;
@@ -31,7 +32,7 @@ const premiereKey = ({ PremiereDate, ProductionYear }: BaseItemDto) =>
 const byNewestPremiere = (a: BaseItemDto, b: BaseItemDto) =>
   premiereKey(b).localeCompare(premiereKey(a));
 
-export const MoreMoviesWithActor: React.FC<Props> = ({
+const BaseMoreMoviesWithActor: React.FC<Props> = ({
   actorId,
   actorName,
   currentItem,
@@ -89,3 +90,5 @@ export const MoreMoviesWithActor: React.FC<Props> = ({
     />
   );
 };
+
+export const MoreMoviesWithActor = withClassName(BaseMoreMoviesWithActor);

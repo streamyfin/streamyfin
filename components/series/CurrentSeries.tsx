@@ -9,12 +9,13 @@ import { CardRow } from "@/components/cards/CardRow";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getRelatedPosterUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   item?: BaseItemDto | null;
 }
 
-export const CurrentSeries: React.FC<Props> = ({ item, ...props }) => {
+const BaseCurrentSeries: React.FC<Props> = ({ item, ...props }) => {
   const [api] = useAtom(apiAtom);
   const { t } = useTranslation();
   const router = useRouter();
@@ -49,3 +50,5 @@ export const CurrentSeries: React.FC<Props> = ({ item, ...props }) => {
     />
   );
 };
+
+export const CurrentSeries = withClassName(BaseCurrentSeries);

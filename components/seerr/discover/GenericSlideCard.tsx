@@ -5,6 +5,7 @@ import { StyleSheet, View, type ViewProps } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { withClassName } from "@/utils/withClassName";
 
 export const textShadowStyle = StyleSheet.create({
   shadow: {
@@ -69,4 +70,4 @@ const GenericSlideCard: React.FC<
   </>
 );
 
-export default GenericSlideCard;
+export default withClassName(GenericSlideCard);

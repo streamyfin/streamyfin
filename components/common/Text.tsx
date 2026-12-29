@@ -1,5 +1,7 @@
 import { Platform, Text as RNText, type TextProps } from "react-native";
-export function Text(props: TextProps) {
+import { withClassName } from "@/utils/withClassName";
+
+function BaseText(props: TextProps) {
   const { style, ...otherProps } = props;
   if (Platform.isTV)
     return (
@@ -18,3 +20,5 @@ export function Text(props: TextProps) {
     />
   );
 }
+
+export const Text = withClassName(BaseText);

@@ -37,6 +37,7 @@ import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings"
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
+import { withClassName } from "@/utils/withClassName";
 import { AudioTrackSelector } from "./AudioTrackSelector";
 import { BitrateSelector } from "./BitrateSelector";
 import { Button } from "./Button";
@@ -115,7 +116,7 @@ interface DownloadProps extends ViewProps {
   size?: "default" | "large";
 }
 
-export const DownloadItems: React.FC<DownloadProps> = ({
+const BaseDownloadItems: React.FC<DownloadProps> = ({
   items,
   MissingDownloadIconComponent,
   DownloadedIconComponent,
@@ -642,6 +643,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     </View>
   );
 };
+
+export const DownloadItems = withClassName(BaseDownloadItems);
 
 export const DownloadSingleItem: React.FC<{
   size?: "default" | "large";

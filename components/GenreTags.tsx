@@ -10,6 +10,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { withClassName } from "@/utils/withClassName";
 import { GlassSurface } from "./common/GlassSurface";
 import { Text } from "./common/Text";
 
@@ -18,7 +19,7 @@ interface TagProps {
   textClass?: ViewProps["className"];
 }
 
-export const Tag: React.FC<
+const BaseTag: React.FC<
   {
     text: string;
     textClass?: ViewProps["className"];
@@ -80,6 +81,8 @@ export const Tag: React.FC<
   );
 };
 
+export const Tag = withClassName(BaseTag);
+
 const styles = StyleSheet.create({
   container: {
     overflow: "hidden",
@@ -97,7 +100,7 @@ export const Tags: React.FC<
 
   return (
     <View
-      className={`flex flex-row flex-wrap ${props.className}`}
+      className='flex flex-row flex-wrap'
       style={{ gap: Platform.isTV ? 12 : 4 }}
       {...props}
     >

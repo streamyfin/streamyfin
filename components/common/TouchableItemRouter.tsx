@@ -9,6 +9,7 @@ import {
   isAudiobookLibrary,
   itemRouter,
 } from "@/utils/itemNavigation";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends TouchableOpacityProps {
   item: BaseItemDto;
@@ -16,7 +17,7 @@ interface Props extends TouchableOpacityProps {
 
 export { getItemNavigation, itemRouter };
 
-export const TouchableItemRouter: React.FC<PropsWithChildren<Props>> = ({
+const BaseTouchableItemRouter: React.FC<PropsWithChildren<Props>> = ({
   item,
   children,
   ...props
@@ -63,3 +64,5 @@ export const TouchableItemRouter: React.FC<PropsWithChildren<Props>> = ({
 
   return null;
 };
+
+export const TouchableItemRouter = withClassName(BaseTouchableItemRouter);

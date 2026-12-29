@@ -405,7 +405,7 @@ const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
       <Badge
         key={key}
         variant='gray'
-        className='m-0 p-0 pt-0.5 mr-1'
+        className='m-0 px-0 pt-0.5 pb-0 mr-1'
         text={formatVal(key, properties[key as keyof StreamProps])}
         iconLeft={icon(key)}
       />

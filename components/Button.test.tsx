@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
+import { registerCSS } from "react-native-css/jest";
 import { Button } from "./Button";
 
 // The row a button lays its icon and label out in: the label's parent.
@@ -28,14 +29,30 @@ describe("Button", () => {
     expect(row.children).toHaveLength(3);
   });
 
+  // They come as a style, which wins over the button's own classes.
+  test("takes the classes of its caller", async () => {
+    registerCSS(".mt-4 { margin-top: 16px; } .p-1 { padding: 4px; }");
+    await render(
+      <Button testID='button' className='mt-4 p-1'>
+        Play
+      </Button>,
+    );
+
+    expect(
+      StyleSheet.flatten(screen.getByTestId("button").props.style),
+    ).toMatchObject({ marginTop: 16, padding: 4 });
+  });
+
   // The label held both colors, and which one showed was up to the order the
   // styling engine reads them in.
   test.each([
-    ["on a dark fill", "purple", "#fff"],
-    ["on white", "white", "#000"],
+    ["on a dark fill", "purple", "text-white"],
+    ["on white", "white", "text-black"],
   ] as const)("greys the label %s once disabled", async (_, color, enabled) => {
     const colorOf = (label: string) =>
-      StyleSheet.flatten(screen.getByText(label).props.style).color;
+      screen
+        .getByText(label)
+        .props.className.match(/text-(?:white|black|gray-\d+)/g);
     await render(
       <>
         <Button color={color}>Ready</Button>
@@ -45,24 +62,28 @@ describe("Button", () => {
       </>,
     );
 
-    expect(colorOf("Ready")).toBe(enabled);
-    expect(colorOf("Not yet")).toBe("#d1d5db");
+    expect(colorOf("Ready")).toEqual([enabled]);
+    expect(colorOf("Not yet")).toEqual(["text-gray-300"]);
   });
 });
 
 describe("Button on TV", () => {
-  const boxOf = (label: string) =>
-    StyleSheet.flatten(screen.getByText(label).parent!.props.style);
+  const propsOf = (label: string) => screen.getByText(label).parent!.props;
+  const boxOf = (label: string) => StyleSheet.flatten(propsOf(label).style);
 
   beforeEach(() => {
+    registerCSS(`
+      .bg-neutral-800 { background-color: #262626; }
+      .border { border-width: 1px; }
+      .border-neutral-700 { border-color: #404040; }
+    `);
     jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
   });
   afterEach(() => {
     jest.restoreAllMocks();
   });
 
-  // NativeWind hands a caller's className over as a style. The TV button never
-  // used it, so Quick Connect and the custom headers button lost their outline.
+  // A caller's className comes as a style. The TV button never used it, so Quick Connect and the custom headers button lost their outline.
   test("takes the look its caller gives it", async () => {
     await render(
       <Button className='bg-neutral-800 border border-neutral-700'>
@@ -72,8 +93,8 @@ describe("Button on TV", () => {
 
     expect(boxOf("Quick Connect")).toMatchObject({
       backgroundColor: "#262626",
-      borderTopWidth: 1,
-      borderTopColor: "#404040",
+      borderWidth: 1,
+      borderColor: "#404040",
     });
   });
 
@@ -87,7 +108,7 @@ describe("Button on TV", () => {
     await fireEvent(screen.getByText("Quick Connect"), "focus");
 
     expect(boxOf("Quick Connect")).toMatchObject({
-      borderTopWidth: 1,
+      borderWidth: 1,
       borderTopColor: "#FFFFFF",
       borderBottomColor: "#FFFFFF",
     });
@@ -112,10 +133,9 @@ describe("Button on TV", () => {
       await fireEvent.press(label);
 
       expect(onPress).not.toHaveBeenCalled();
-      expect(boxOf("Connect")).toMatchObject({
-        opacity: 0.5,
-        borderTopColor: expect.stringMatching(/^#(fff){1,2}$/i),
-      });
+      expect(propsOf("Connect").className.split(/\s+/)).toEqual(
+        expect.arrayContaining(["opacity-50", "border-white"]),
+      );
     },
   );
 
@@ -126,6 +146,6 @@ describe("Button on TV", () => {
     await fireEvent.press(screen.getByText("Connect"));
 
     expect(onPress).toHaveBeenCalledTimes(1);
-    expect(boxOf("Connect").opacity).toBeUndefined();
+    expect(propsOf("Connect").className).not.toMatch(/opacity/);
   });
 });

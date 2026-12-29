@@ -5,11 +5,10 @@ import { type StyleProp, View, type ViewStyle } from "react-native";
 import { Text } from "@/components/common/Text";
 import { UnplayableNoticeColors } from "@/constants/Colors";
 import { unplayableReasonKey } from "@/utils/jellyfin/media/isPlayableItem";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props {
   item: BaseItemDto;
-  /** Typed for callers only: NativeWind hands it over as `style`. */
-  className?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -18,7 +17,7 @@ interface Props {
  * has nothing to play. Grey text there read as one more line of metadata, so
  * the missing button went unexplained.
  */
-export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
+const BaseUnplayableNotice: React.FC<Props> = ({ item, style }) => {
   const { t } = useTranslation();
 
   return (
@@ -47,3 +46,5 @@ export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
     </View>
   );
 };
+
+export const UnplayableNotice = withClassName(BaseUnplayableNotice);

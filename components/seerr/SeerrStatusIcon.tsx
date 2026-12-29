@@ -5,6 +5,7 @@ import {
   seerrStatusBadge,
 } from "@/utils/seerr/statusBadge";
 import { MediaStatus } from "@/utils/seerr/types";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props {
   mediaStatus?: MediaStatus;
@@ -40,7 +41,7 @@ const SeerrStatusIcon: React.FC<Props & ViewProps> = ({
     badge && (
       <TouchableOpacity onPress={onPress} disabled={onPress === undefined}>
         <View
-          className={`${TONE_CLASSES[badge.tone]} rounded-full ${small ? "h-5 w-5" : "h-6 w-6"} flex items-center justify-center ${props.className}`}
+          className={`${TONE_CLASSES[badge.tone]} rounded-full ${small ? "h-5 w-5" : "h-6 w-6"} flex items-center justify-center`}
           {...props}
         >
           <MaterialCommunityIcons
@@ -54,4 +55,4 @@ const SeerrStatusIcon: React.FC<Props & ViewProps> = ({
   );
 };
 
-export default SeerrStatusIcon;
+export default withClassName(SeerrStatusIcon);

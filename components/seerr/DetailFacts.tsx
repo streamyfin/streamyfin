@@ -9,6 +9,7 @@ import { countryFlagEmoji } from "@/utils/seerr/countryFlag";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { formatSeerrDate, seerrLocaleTag } from "@/utils/seerr/dates";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";
+import { withClassName } from "@/utils/withClassName";
 
 interface Release {
   certification: string;
@@ -50,7 +51,7 @@ const Fact: React.FC<{ title: string; fact?: string | null } & ViewProps> = ({
 
 const DetailFacts: React.FC<
   { details?: MovieDetails | TvDetails } & ViewProps
-> = ({ details, className, ...props }) => {
+> = ({ details, ...props }) => {
   const { seerrRegion: region, seerrLocale: locale } = useSeerr();
   const { t } = useTranslation();
   const tag = seerrLocaleTag(locale, region);
@@ -125,7 +126,7 @@ const DetailFacts: React.FC<
       <View className='px-4'>
         <Text className='text-lg font-bold mb-2'>{t("seerr.details")}</Text>
         <View
-          className={`${className} flex flex-col justify-center divide-y-2 divide-neutral-800`}
+          className='flex flex-col justify-center divide-y-2 divide-neutral-800'
           {...props}
         >
           <Fact title={t("seerr.status")} fact={details?.status} />
@@ -203,4 +204,4 @@ const DetailFacts: React.FC<
   );
 };
 
-export default DetailFacts;
+export default withClassName(DetailFacts);

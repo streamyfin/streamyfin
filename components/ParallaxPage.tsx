@@ -17,6 +17,7 @@ import Animated, {
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { withClassName } from "@/utils/withClassName";
 
 /**
  * The page's scroll, for content that follows it, such as a header that stays
@@ -48,7 +49,7 @@ interface Props extends ViewProps {
   onEndReached?: (() => void) | null | undefined;
 }
 
-export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
+const BaseParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   children,
   headerImage,
   episodePoster,
@@ -172,3 +173,5 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     </View>
   );
 };
+
+export const ParallaxScrollView = withClassName(BaseParallaxScrollView);

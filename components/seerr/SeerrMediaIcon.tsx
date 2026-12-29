@@ -2,6 +2,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useMemo } from "react";
 import { View, type ViewProps } from "react-native";
 import { MediaType } from "@/utils/seerr/types";
+import { withClassName } from "@/utils/withClassName";
 
 const SeerrMediaIcon: React.FC<
   {
@@ -9,7 +10,7 @@ const SeerrMediaIcon: React.FC<
     /** Drawn smaller, over a poster, so the poster shows. */
     small?: boolean;
   } & ViewProps
-> = ({ mediaType, small = false, className, ...props }) => {
+> = ({ mediaType, small = false, ...props }) => {
   const style = useMemo(
     () =>
       mediaType === MediaType.MOVIE
@@ -19,10 +20,7 @@ const SeerrMediaIcon: React.FC<
   );
   return (
     mediaType && (
-      <View
-        className={`${className} border ${style} rounded-full p-1`}
-        {...props}
-      >
+      <View className={`border ${style} rounded-full p-1`} {...props}>
         {mediaType === MediaType.MOVIE ? (
           <MaterialCommunityIcons
             name='movie-open'
@@ -37,4 +35,4 @@ const SeerrMediaIcon: React.FC<
   );
 };
 
-export default SeerrMediaIcon;
+export default withClassName(SeerrMediaIcon);

@@ -11,6 +11,7 @@ import {
   getJellyfinHeadersForUrl,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
+import { withClassName } from "@/utils/withClassName";
 
 function ServerImage({ source, ...props }: ImageProps) {
   const objectSource =
@@ -66,7 +67,7 @@ export async function prefetchServerImage(
  * `prefetch` is the one that behaves differently: it resolves the headers for
  * each URL, which the plain expo-image one cannot do.
  */
-export const Image = Object.assign(ServerImage, {
+export const Image = Object.assign(withClassName(ServerImage), {
   Image: ExpoImage.Image,
   clearDiskCache: ExpoImage.clearDiskCache,
   clearMemoryCache: ExpoImage.clearMemoryCache,

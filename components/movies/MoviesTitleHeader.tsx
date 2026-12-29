@@ -1,12 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   item: BaseItemDto;
 }
 
-export const MoviesTitleHeader: React.FC<Props> = ({ item, ...props }) => {
+const BaseMoviesTitleHeader: React.FC<Props> = ({ item, ...props }) => {
   return (
     <View {...props}>
       <Text selectable className='font-bold text-2xl mb-1'>
@@ -16,3 +17,5 @@ export const MoviesTitleHeader: React.FC<Props> = ({ item, ...props }) => {
     </View>
   );
 };
+
+export const MoviesTitleHeader = withClassName(BaseMoviesTitleHeader);

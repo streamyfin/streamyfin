@@ -12,12 +12,13 @@ import {
   View,
 } from "react-native";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { withClassName } from "@/utils/withClassName";
 
 interface InputProps extends TextInputProps {
   extraClassName?: string;
 }
 
-export function Input(props: InputProps) {
+function BaseInput(props: InputProps) {
   const { style, extraClassName = "", ...otherProps } = props;
   const inputRef = useRef<TextInputInstance>(null);
   const [isFocused, setIsFocused] = useState(false);
@@ -150,3 +151,5 @@ export function Input(props: InputProps) {
     />
   );
 }
+
+export const Input = withClassName(BaseInput);

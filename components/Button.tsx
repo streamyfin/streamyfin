@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
+import { withClassName } from "@/utils/withClassName";
 import { Loader } from "./Loader";
 
 const getColorClasses = (
@@ -72,7 +73,8 @@ const getColorClasses = (
   }
 };
 
-// Each side on its own, as NativeWind writes them: they win over borderColor.
+// Each side on its own: they win over the border color of the caller, however it
+// is written.
 const FOCUSED_BORDER = {
   borderTopColor: "#FFFFFF",
   borderRightColor: "#FFFFFF",
@@ -83,7 +85,6 @@ const FOCUSED_BORDER = {
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
-  className?: string;
   style?: StyleProp<ViewStyle>;
   textClassName?: string;
   disabled?: boolean;
@@ -96,9 +97,8 @@ export interface ButtonProps
   justify?: "center" | "between";
 }
 
-export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
+const BaseButton: React.FC<PropsWithChildren<ButtonProps>> = ({
   onPress,
-  className = "",
   textClassName = "",
   disabled = false,
   loading = false,
@@ -190,7 +190,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         p-3 rounded-xl items-center justify-center
         ${inactive && "opacity-50"}
         ${colorClasses}
-        ${className}
       `}
       onPress={() => {
         if (!inactive && onPress) {
@@ -235,3 +234,5 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     </TouchableOpacity>
   );
 };
+
+export const Button = withClassName(BaseButton);

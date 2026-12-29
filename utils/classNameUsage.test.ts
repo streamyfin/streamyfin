@@ -1,0 +1,161 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import ts from "typescript";
+
+// NativeWind only styles what it wraps: a className anywhere else does nothing,
+// and nothing says so. See docs/conventions/styling.md.
+const ROOT = join(__dirname, "..");
+
+/** React Native's components that the engine wraps, one file each. */
+const STYLED = new Set(
+  readdirSync(join(ROOT, "node_modules/react-native-css/src/components"))
+    .filter((file) => /^[A-Z]\w+\.tsx$/.test(file))
+    .map((file) => file.replace(".tsx", "")),
+);
+
+const parse = (path: string, source = readFileSync(path, "utf8")) =>
+  ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+
+/** Each local name of an import, with where it comes from and what it is there. */
+const importsOf = (file: ts.SourceFile) => {
+  const imports = new Map<string, { from: string; name: string }>();
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement)) continue;
+    const from = (statement.moduleSpecifier as ts.StringLiteral).text;
+    const clause = statement.importClause;
+    if (clause?.name) imports.set(clause.name.text, { from, name: "default" });
+    const named = clause?.namedBindings;
+    if (named && ts.isNamedImports(named)) {
+      for (const { name, propertyName } of named.elements) {
+        imports.set(name.text, {
+          from,
+          name: (propertyName ?? name).text,
+        });
+      }
+    }
+  }
+  return imports;
+};
+
+const isWrapped = (node: ts.Node | undefined) =>
+  !!node && /\bwithClassName(?:<.*>)?\(/s.test(node.getText());
+
+/** Whether a file makes this name, or its default export, with withClassName. */
+const makes = (file: ts.SourceFile, name: string): boolean =>
+  file.statements.some((statement) => {
+    if (ts.isExportAssignment(statement) && name === "default") {
+      return (
+        isWrapped(statement.expression) ||
+        (ts.isIdentifier(statement.expression) &&
+          makes(file, statement.expression.text))
+      );
+    }
+    return (
+      ts.isVariableStatement(statement) &&
+      statement.declarationList.declarations.some(
+        (declaration) =>
+          declaration.name.getText() === name &&
+          isWrapped(declaration.initializer),
+      )
+    );
+  });
+
+/** The file a path of ours points at, and its TV variant when it has one. */
+const filesOf = (path: string, from: string) => {
+  const base = from.startsWith("@/")
+    ? join(ROOT, from.slice(2))
+    : join(dirname(path), from);
+  return [".tsx", ".tv.tsx", "/index.tsx"]
+    .map((extension) => base + extension)
+    .filter(existsSync);
+};
+
+const problemWith = (tag: string, file: ts.SourceFile) => {
+  const [root, member] = tag.split(".");
+  const imported = importsOf(file).get(root);
+  if (!imported) {
+    return makes(file, root) ? undefined : "wrap it in withClassName";
+  }
+  const { from, name } = imported;
+  if (from === "react-native") {
+    return !member && STYLED.has(name) ? undefined : "use style";
+  }
+  if (!/^(?:@\/|\.)/.test(from)) return "use style";
+  const files = filesOf(file.fileName, from);
+  return files.length > 0 && files.every((path) => makes(parse(path), name))
+    ? undefined
+    : `wrap it in withClassName, in ${from}`;
+};
+
+const check = (path: string, source?: string) => {
+  const file = parse(path, source);
+  const problems: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const carries = node.attributes.properties.some(
+        (attribute) =>
+          ts.isJsxAttribute(attribute) &&
+          attribute.name.getText() === "className",
+      );
+      const tag = node.tagName.getText();
+      const problem = carries && problemWith(tag, file);
+      if (problem) {
+        const { line } = file.getLineAndCharacterOfPosition(node.getStart());
+        const where = path.replace(`${ROOT}/`, "");
+        problems.push(`${where}:${line + 1} <${tag}>: ${problem}`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return problems;
+};
+
+const sources = ["app", "components"].flatMap((folder) =>
+  readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".tsx") && !/test\.tsx$/.test(file))
+    .map((file) => join(ROOT, folder, file)),
+);
+
+describe("className", () => {
+  it("only sits on components that read it", () => {
+    expect(sources.length).toBeGreaterThan(100);
+    expect(sources.flatMap((path) => check(path))).toEqual([]);
+  });
+
+  const inApp = (source: string) => check(join(ROOT, "app/probe.tsx"), source);
+
+  it.each([
+    [
+      "a component of ours that is not wrapped",
+      'import { Loader } from "@/components/Loader"; <Loader className="p-4" />',
+      "wrap it in withClassName, in @/components/Loader",
+    ],
+    [
+      "one of the same file",
+      'const Row = () => null; <Row className="p-4" />',
+      "wrap it in withClassName",
+    ],
+    [
+      "a third-party component",
+      'import { BlurView } from "expo-blur"; <BlurView className="p-4" />',
+      "use style",
+    ],
+    [
+      "a React Native component the engine leaves alone",
+      'import { Animated } from "react-native"; <Animated.View className="p-4" />',
+      "use style",
+    ],
+  ])("is reported on %s", (_, source, problem) => {
+    expect(inApp(source)).toEqual([expect.stringMatching(`: ${problem}$`)]);
+  });
+
+  it.each([
+    'import { View } from "react-native"; <View className="p-4" />',
+    'import { Text as Label } from "@/components/common/Text"; <Label className="p-4" />',
+    'import Card from "@/components/seerr/PersonPoster"; <Card className="p-4" />',
+    'import { Loader } from "@/components/Loader"; <Loader />',
+  ])("is fine in %s", (source) => {
+    expect(inApp(source)).toEqual([]);
+  });
+});

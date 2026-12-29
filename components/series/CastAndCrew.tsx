@@ -11,13 +11,14 @@ import useRouter from "@/hooks/useAppRouter";
 import { useCastCrew } from "@/hooks/useCastCrew";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   item?: BaseItemDto | null;
   loading?: boolean;
 }
 
-export const CastAndCrew: React.FC<Props> = ({ item, loading, ...props }) => {
+const BaseCastAndCrew: React.FC<Props> = ({ item, loading, ...props }) => {
   const [api] = useAtom(apiAtom);
   const segments = useSegments();
   const { t } = useTranslation();
@@ -64,3 +65,5 @@ export const CastAndCrew: React.FC<Props> = ({ item, loading, ...props }) => {
     />
   );
 };
+
+export const CastAndCrew = withClassName(BaseCastAndCrew);

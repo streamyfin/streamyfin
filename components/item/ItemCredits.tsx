@@ -7,6 +7,7 @@ import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { useCreditLines } from "@/hooks/useCastCrew";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
+import { withClassName } from "@/utils/withClassName";
 
 // Wide enough for the English labels, so the names of every line start at the
 // same column.
@@ -17,7 +18,7 @@ interface Props extends ViewProps {
 }
 
 /** Labelled credits lines (directors, writers, ...), each name a link. */
-export const ItemCredits: React.FC<Props> = ({ people, ...props }) => {
+const BaseItemCredits: React.FC<Props> = ({ people, ...props }) => {
   const { t } = useTranslation();
   const router = useRouter();
   const isOffline = useOfflineMode();
@@ -70,3 +71,5 @@ export const ItemCredits: React.FC<Props> = ({ people, ...props }) => {
     </View>
   );
 };
+
+export const ItemCredits = withClassName(BaseItemCredits);

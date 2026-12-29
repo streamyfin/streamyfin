@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type React from "react";
 import { View, type ViewProps } from "react-native";
+import { withClassName } from "@/utils/withClassName";
 import { GenreTags } from "./GenreTags";
 import { MoviesTitleHeader } from "./movies/MoviesTitleHeader";
 import { Ratings } from "./Ratings";
@@ -11,7 +12,7 @@ interface Props extends ViewProps {
   item?: BaseItemDto | null;
 }
 
-export const ItemHeader: React.FC<Props> = ({ item, ...props }) => {
+const BaseItemHeader: React.FC<Props> = ({ item, ...props }) => {
   if (!item)
     return (
       <View
@@ -48,3 +49,5 @@ export const ItemHeader: React.FC<Props> = ({ item, ...props }) => {
     </View>
   );
 };
+
+export const ItemHeader = withClassName(BaseItemHeader);
