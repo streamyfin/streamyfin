@@ -48,6 +48,26 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 /** Whether an animation is over as soon as it starts: the TV's countdown is one. */
 let mockAnimationsFinish = false;
+/** Ends the last animation started, as its time running out does. */
+let mockEndAnimation: () => void = () => {};
+/**
+ * The end of an animation runs on the UI thread, on copies made as it starts:
+ * a ref it reads there still holds what it held then.
+ */
+const mockOnTheUIThread = (onEnd: (finished: boolean) => void) => {
+  const { __closure } = onEnd as unknown as { __closure: object };
+  const copies = Object.values(__closure)
+    .filter((held) => held && typeof held === "object" && "current" in held)
+    .map((ref) => ({ ref, current: ref.current }));
+  return () => {
+    const live = copies.map(({ ref }) => ref.current);
+    for (const { ref, current } of copies) ref.current = current;
+    onEnd(true);
+    copies.forEach(({ ref }, index) => {
+      ref.current = live[index];
+    });
+  };
+};
 /** Whether useAppRouter drops a push: the last one has not come back yet. */
 let mockPushLocked = false;
 const mockHoldInactivity = jest.fn();
@@ -78,6 +98,7 @@ jest.mock("react-native-reanimated", () => ({
     _config: unknown,
     onEnd?: (finished: boolean) => void,
   ) => {
+    if (onEnd) mockEndAnimation = mockOnTheUIThread(onEnd);
     if (mockAnimationsFinish) onEnd?.(true);
     return toValue;
   },
@@ -1126,6 +1147,19 @@ describe("at the end of an episode", () => {
     const player = await start(TVControls);
     await player.focus(false);
     await player.to(RUNTIME_MS - 9_000);
+    await player.to(RUNTIME_MS - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.focus(true);
+
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+  });
+
+  // The replace then took the sheet, and left this player under the next one.
+  test("waits for a sheet opened during the countdown as well", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 9_000);
+    await player.focus(false);
+    await act(async () => mockEndAnimation());
     await player.to(RUNTIME_MS - 1_000);
     expect(mockReplace).not.toHaveBeenCalled();
     await player.focus(true);
