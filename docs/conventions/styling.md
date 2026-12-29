@@ -53,8 +53,10 @@ Renovate opens one pull request for `nativewind` and `tailwindcss`. In it:
 
 1. Set `react-native-css` to the exact version `nativewind` asks for, and
    `@tailwindcss/postcss` to the version of `tailwindcss`. `utils/stylingPackages.test.ts`
-   fails until both match.
-2. Read the engine's changelog, compare the compiled classes before and after, and look at
+   fails until it is done, and says why the engine is one version ahead today.
+2. Make `patches/react-native-css` again for that version. It hands over the names that
+   only react-native-tvos exports; `patches/react-native-css.test.ts` says when it can go.
+3. Read the engine's changelog, compare the compiled classes before and after, and look at
    the app on a phone and on a TV. A release candidate has changed rules before.
-3. See whether the `lightningcss` override can go: the learned fact
-   `nativewind-engine-reads-expo-lightningcss` says how.
+4. Time a page opening on a real TV. The engine wraps every component of `react-native`,
+   with or without a class, and rc.1 made each page 130 to 220 ms later there.
