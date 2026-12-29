@@ -1,10 +1,6 @@
 /** What beginSession does after present() or load() rejected. */
 export type FailedPresentationOutcome =
-  | "closed"
-  | "restore"
-  | "player-gone"
-  | "unpresented"
-  | "cancelled";
+  "closed" | "restore" | "player-gone" | "unpresented" | "cancelled";
 
 /**
  * "closed": the session ref no longer points at the failed session, because

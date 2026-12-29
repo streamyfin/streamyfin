@@ -1,9 +1,11 @@
 import { render, renderHook } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { createElement } from "react";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 import { scaleSize } from "@/utils/scaleSize";
 import {
   useAdjustedListBottomInset,
@@ -39,6 +41,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
 let mockTabScreenTop: number | undefined;
 jest.mock("expo-router/native-tabs", () => {
@@ -124,6 +127,7 @@ test.each([
 test("floors a tab screen of the real tabs layout on Apple TV", async () => {
   stubReactNative({ OS: "ios", isTV: true });
   mockTopInset = 60;
+  getDefaultStore().set(userAtom, { Id: "user-1" });
   const TabsLayout = jest.requireActual("@/app/(auth)/(tabs)/_layout").default;
   await render(createElement(TabsLayout), { wrapper: QueryWrapper });
 

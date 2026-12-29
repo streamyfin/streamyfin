@@ -273,8 +273,11 @@ const collectionList = () => {
   return lists[0];
 };
 
-const renderTVCollection = async (total: number) => {
-  stubReactNative({ OS: "ios", isTV: true });
+const renderTVCollection = async (
+  total: number,
+  OS: "ios" | "android" = "ios",
+) => {
+  stubReactNative({ OS, isTV: true });
   await renderCollection(total);
   await screen.findByText("Movie 1");
   return collectionList();
@@ -314,6 +317,13 @@ test("virtualizes collection rows below a scrolling filter header", async () => 
   expect(screen.root?.props.trapFocusDown).toBeFalsy();
 });
 
+// Jest's stand-in for the native view has no commands. Apple TV needs this one
+// to apply an autoFocus that changes on a mounted row.
+const mockSetDestinations = jest.fn();
+jest.requireMock(
+  "react-native/Libraries/Components/View/ViewNativeComponent",
+).Commands = { setDestinations: mockSetDestinations };
+
 // Seven 200pt posters with 16pt right margins exactly fill 1552pt minus 40pt padding.
 test.each([37, 42, 43])(
   "keeps the TV collection poster mounted when appending to %i items",
@@ -342,9 +352,27 @@ test.each([37, 42, 43])(
     expect(screen.getByText("Movie 37").parent?.parent).toBe(row);
     expect(row?.props.autoFocus).toBe(total === 37);
     expect(lastRow?.props.autoFocus).toBe(total !== 42);
+    expect(mockSetDestinations).toHaveBeenCalledTimes(total === 37 ? 1 : 0);
     expect(lastRow).toHaveStyle({ width: "100%" });
   },
 );
+
+test("leaves the row a new page fills to Android TV's own focus search", async () => {
+  const list = await renderTVCollection(37, "android");
+  await measureList(2400);
+  await screen.findByText("Movie 36");
+  await fireEvent.scroll(list, {
+    nativeEvent: {
+      layoutMeasurement: { width: 1552, height: 800 },
+      contentOffset: { x: 0, y: 1200 },
+      contentSize: { width: 1552, height: 2400 },
+    },
+  });
+
+  const row = (await screen.findByText("Movie 37")).parent?.parent;
+  expect(row?.props.autoFocus).toBe(false);
+  expect(mockSetDestinations).not.toHaveBeenCalled();
+});
 
 test("counts the trailing margin when wrapping the last Apple TV poster", async () => {
   mockWindowWidth = 1551;

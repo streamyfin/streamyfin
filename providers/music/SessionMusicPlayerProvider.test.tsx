@@ -614,6 +614,38 @@ describe("SessionMusicPlayerProvider", () => {
     }
   });
 
+  it.each(["loading", "buffering"] as const)(
+    "the sleep countdown stands still while the music is %s, as the engine's timer does",
+    async (state) => {
+      jest.useFakeTimers();
+      try {
+        const { result } = await render();
+        await act(async () => result.current.playQueue(items("a", "b"), 0));
+        await flush();
+        await emit(playing("k0"));
+        await act(async () =>
+          result.current.setSleepTimer({
+            mode: "duration",
+            remainingMs: 600_000,
+            totalMs: 600_000,
+          }),
+        );
+        await flush();
+        await act(async () => jest.advanceTimersByTime(5_000));
+        await emit({ ...playing("k0", 5), state });
+        await act(async () => jest.advanceTimersByTime(20_000));
+        await emit(playing("k0", 5));
+        await act(async () => jest.advanceTimersByTime(2_000));
+
+        expect(result.current.sleepTimer).toMatchObject({
+          remainingMs: 593_000,
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   // In the background the app's timers stop while the music plays on.
   it("the sleep countdown follows the clock, not the ticks the app missed", async () => {
     jest.useFakeTimers();
@@ -638,6 +670,39 @@ describe("SessionMusicPlayerProvider", () => {
       await act(async () => jest.advanceTimersByTime(1_000));
 
       expect(result.current.sleepTimer).toMatchObject({ remainingMs: 569_000 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // Android, the app swiped away: the screens go, the music and its timer do not.
+  it("the sleep countdown goes on while the screens are gone, and stands still in a pause", async () => {
+    jest.useFakeTimers();
+    try {
+      const first = await render();
+      await act(async () => first.result.current.playQueue(items("a", "b"), 0));
+      await flush();
+      await emit(playing("k0"));
+      await act(async () =>
+        first.result.current.setSleepTimer({
+          mode: "duration",
+          remainingMs: 600_000,
+          totalMs: 600_000,
+        }),
+      );
+      await flush();
+      await act(async () => jest.advanceTimersByTime(120_000));
+      await act(async () => first.unmount());
+      jest.setSystemTime(Date.now() + 60_000);
+      test$().output.emit({
+        ...playing("k0", 180),
+        state: "paused",
+        playWhenReady: false,
+      });
+      jest.setSystemTime(Date.now() + 30_000);
+
+      const { result } = await render();
+      expect(result.current.sleepTimer).toMatchObject({ remainingMs: 420_000 });
     } finally {
       jest.useRealTimers();
     }

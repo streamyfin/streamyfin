@@ -4,15 +4,25 @@ import { MUSIC_PLAY_QUEUE_MAX_ITEMS } from "@/constants/Music";
 type SongOrder = Pick<LibraryApiGetItemsRequest, "sortBy" | "sortOrder">;
 
 /** Where Play all and Shuffle take their songs from. */
-export interface MusicQueueSource {
+export type MusicQueueSource = {
   userId: string;
-  /** A music library, or a folder inside one. */
-  parentId: string;
-  /** Every song below `parentId`, or only the ones directly in it. */
-  recursive: boolean;
   /** The order of the list Play all belongs to, a folder's when left out. */
   order?: SongOrder;
-}
+} & (
+  | {
+      /** A music library, or a folder inside one. */
+      parentId: string;
+      /** Every song below `parentId`, or only the ones directly in it. */
+      recursive: boolean;
+      artistId?: never;
+    }
+  | {
+      /** Every song an artist is on, in any library. */
+      artistId: string;
+      parentId?: never;
+      recursive?: never;
+    }
+);
 
 /** Which part of a song list to ask for. */
 export interface SongListPage {
@@ -101,15 +111,22 @@ export const buildFolderSongsPageQuery = (
 
 /**
  * The request behind Play all and Shuffle. Shuffle lets the server pick the
- * order, so the cap draws a random sample of every song below the folder.
+ * order, so the cap draws a random sample of every song of the source.
  */
 export const buildMusicQueueQuery = (
-  { userId, parentId, recursive, order = FOLDER_SONG_ORDER }: MusicQueueSource,
+  {
+    userId,
+    parentId,
+    recursive,
+    artistId,
+    order = FOLDER_SONG_ORDER,
+  }: MusicQueueSource,
   { shuffle }: { shuffle: boolean },
 ): LibraryApiGetItemsRequest => ({
   userId,
-  parentId,
-  recursive,
+  ...(artistId
+    ? { artistIds: [artistId], recursive: true }
+    : { parentId, recursive }),
   includeItemTypes: ["Audio"],
   ...(shuffle ? { sortBy: ["Random"] } : order),
   limit: MUSIC_PLAY_QUEUE_MAX_ITEMS,

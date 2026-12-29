@@ -7,11 +7,14 @@ final class ArtworkServer: URLProtocol {
   static var sizes: [String: Int] = [:]
   static var held: [String: ArtworkServer] = [:]
   static var holds: Set<String> = []
+  /// How many requests each address answered, a failure included, since its last `set`.
+  static var answers: [String: Int] = [:]
 
   static func set(_ name: String, size: Int?, hold: Bool = false) {
     lock.lock()
     defer { lock.unlock() }
     sizes[name] = size
+    answers[name] = 0
     if hold { holds.insert(name) } else { holds.remove(name) }
   }
 
@@ -28,6 +31,12 @@ final class ArtworkServer: URLProtocol {
     return held[name] != nil
   }
 
+  static func hasAnswered(_ name: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return answers[name, default: 0] > 0
+  }
+
   override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "artwork.test" }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func stopLoading() {}
@@ -42,9 +51,15 @@ final class ArtworkServer: URLProtocol {
   }
 
   private func answer() {
+    let name = request.url!.lastPathComponent
     Self.lock.lock()
-    let size = Self.sizes[request.url!.lastPathComponent]
+    let size = Self.sizes[name]
     Self.lock.unlock()
+    defer {
+      Self.lock.lock()
+      Self.answers[name, default: 0] += 1
+      Self.lock.unlock()
+    }
     guard let size else {
       client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
       return
@@ -92,10 +107,25 @@ enum NowPlayingArtworkTests {
   /// Lets the answers under way reach the main queue and run there.
   static func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
 
+  /// The image shown once it is the one expected, or whatever is there after 10 seconds: a busy Mac is slow to load it.
+  static func shown(waitingFor expected: Int) -> Int? {
+    let deadline = Date().addingTimeInterval(10)
+    while shown() != expected, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    return shown()
+  }
+
   static func waitUntilHeld(_ name: String) {
-    let deadline = Date().addingTimeInterval(5)
+    let deadline = Date().addingTimeInterval(10)
     while !ArtworkServer.isHolding(name), Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
     precondition(ArtworkServer.isHolding(name), "the request for \(name) never started")
+  }
+
+  /// The address answered since its last `set`, and the manager heard it.
+  static func waitUntilAnswered(_ name: String) {
+    let deadline = Date().addingTimeInterval(10)
+    while !ArtworkServer.hasAnswered(name), Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+    precondition(ArtworkServer.hasAnswered(name), "the request for \(name) was never answered")
+    settle()
   }
 
   /// A track with its artwork on the lock screen, from a clean manager.
@@ -104,8 +134,7 @@ enum NowPlayingArtworkTests {
     ArtworkServer.set("track", size: 10)
     ArtworkServer.set("cover", size: 20)
     play("Track", "track")
-    settle()
-    precondition(shown() == 10, "the track's artwork never showed")
+    precondition(shown(waitingFor: 10) == 10, "the track's artwork never showed")
   }
 
   static func main() {
@@ -119,29 +148,28 @@ enum NowPlayingArtworkTests {
 
     startMusic()
     play("Book", "cover")
-    settle()
-    check("aBookWithACoverShowsIt", shown(), 20)
+    check("aBookWithACoverShowsIt", shown(waitingFor: 20), 20)
 
     // Each chapter sends the same address again.
+    ArtworkServer.set("cover", size: 20)
     play("Chapter 2", "cover")
     check("theCoverStaysOnAChapterChange", shown(), 20)
-    settle()
+    waitUntilAnswered("cover")
     check("andAfterIt", shown(), 20)
     ArtworkServer.set("cover", size: nil)
     play("Chapter 3", "cover")
-    settle()
+    waitUntilAnswered("cover")
     check("theCoverStaysWithTheServerGone", shown(), 20)
 
     // As the library this engine replaced did for music and books.
     startMusic()
     ArtworkServer.set("cover", size: nil)
     play("Book", "cover")
-    settle()
+    waitUntilAnswered("cover")
     check("aCoverThatFailsLeavesNoImage", shown(), nil)
     ArtworkServer.set("cover", size: 20)
     play("Chapter 2", "cover")
-    settle()
-    check("andIsAskedForAgain", shown(), 20)
+    check("andIsAskedForAgain", shown(waitingFor: 20), 20)
 
     // The track's image arrived, and waits for the main queue, when the book takes over.
     manager.clear()
@@ -171,6 +199,7 @@ enum NowPlayingArtworkTests {
     play("Book", "cover")
     waitUntilHeld("cover")
     play("Track", "track")
+    _ = shown(waitingFor: 10)
     settle()
     check("aCancelledRequestLeavesTheImageShown", shown(), 10)
 

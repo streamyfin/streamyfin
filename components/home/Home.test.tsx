@@ -493,6 +493,39 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // A refresh during a short server outage replaced the whole home with the
+  // error screen, which had no way out but restarting the app.
+  it("keeps the home on screen when refreshing the libraries fails", async () => {
+    stubServer();
+    const client = createClient();
+    await render(<Home />, { wrapper: makeWrapper(client) });
+    await screen.findByText("Resume 0");
+
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await act(() => client.refetchQueries({ queryKey: ["home", "userViews"] }));
+    await flushQueryUpdates();
+
+    expect(client.getQueryState(["home", "userViews", "user-1"])?.status).toBe(
+      "error",
+    );
+    expect(screen.queryByText("home.oops")).toBeNull();
+    expect(screen.getByText("Resume 0")).toBeTruthy();
+  });
+
+  it("loads the home from the error screen's retry button", async () => {
+    stubServer();
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await render(<Home />, { wrapper: QueryWrapper });
+    await screen.findByText("home.oops");
+
+    stubServer();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.oops")).toBeNull();
+    await flushQueryUpdates();
+  });
+
   describe("when the Home tab is pressed", () => {
     afterEach(() => jest.restoreAllMocks());
 

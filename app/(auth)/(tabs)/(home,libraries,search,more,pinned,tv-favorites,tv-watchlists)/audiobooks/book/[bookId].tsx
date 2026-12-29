@@ -35,6 +35,7 @@ import {
   formatClock,
   formatTimeLeft,
 } from "@/utils/audiobooks/format";
+import { plainText } from "@/utils/textTools";
 
 const OVERVIEW_LINES = 4;
 
@@ -70,6 +71,8 @@ export default function AudiobookScreen() {
   const books = useMemo(() => (book ? [book] : []), [book]);
   const entry = useAudiobookProgressMap(books).get(book?.id ?? "");
   const chapters = useMemo(() => (book ? buildChapters(book) : []), [book]);
+
+  const overview = book?.overview ? plainText(book.overview) : "";
 
   const isCurrent = !!book && player.book?.id === book.id;
   const isPlayingThis = isCurrent && player.isPlaying;
@@ -285,7 +288,7 @@ export default function AudiobookScreen() {
         </TouchableOpacity>
       </View>
 
-      {!!book.overview && (
+      {!!overview && (
         <TouchableOpacity
           className='mt-5'
           activeOpacity={0.8}
@@ -295,7 +298,7 @@ export default function AudiobookScreen() {
             className='text-neutral-300 text-sm leading-5'
             numberOfLines={overviewOpen ? undefined : OVERVIEW_LINES}
           >
-            {book.overview}
+            {overview}
           </Text>
           <Text className='text-purple-400 text-xs mt-1'>
             {overviewOpen ? t("audiobooks.less") : t("audiobooks.more")}

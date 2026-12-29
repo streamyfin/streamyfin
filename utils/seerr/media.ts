@@ -9,11 +9,7 @@ import {
 
 /** What the app shows a poster, a title and a year for. */
 type Media =
-  | MovieResult
-  | TvResult
-  | MovieDetails
-  | TvDetails
-  | PersonCreditCast;
+  MovieResult | TvResult | MovieDetails | TvDetails | PersonCreditCast;
 
 /**
  * Whether an item says what it is.

@@ -135,7 +135,7 @@ export const MiniPlayerTabContent = phone
       const added = useRef(0);
       const tabBottomInset = useTabBottomInset(added);
       const { width: windowWidth } = useWindowDimensions();
-      const panelFits = usePlayerPanelFits();
+      const besideTabs = usePlayerPanelFits() && tabsAreCapsule;
       const onLabelsFit = useLabelsFit(windowWidth);
       const placement = miniPlayerPlacement({
         isPad: Platform.OS === "ios" && Platform.isPad,
@@ -144,7 +144,7 @@ export const MiniPlayerTabContent = phone
         // inset read here is the window's and would count that bar again.
         bottomInset: Platform.OS === "android" ? 0 : tabBottomInset,
         windowBottomInset,
-        besideTabs: tabsAreCapsule && panelFits,
+        besideTabs,
       });
       // The app holds the tabs at the bottom: a floating bar only means that iOS
       // has not counted them yet, and it would jump from there to its place.
@@ -181,7 +181,7 @@ export const MiniPlayerTabContent = phone
           {TabBarPlacement ? (
             <TabBarPlacement
               testID='tab-bar-placement'
-              reserve={panelFits ? PLAYER_PANEL_RESERVE : 0}
+              reserve={besideTabs ? PLAYER_PANEL_RESERVE : 0}
               onLabelsFit={onLabelsFit}
               pointerEvents='none'
               style={StyleSheet.absoluteFill}

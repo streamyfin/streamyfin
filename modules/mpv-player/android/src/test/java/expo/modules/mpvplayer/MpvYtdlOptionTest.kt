@@ -3,6 +3,7 @@ package expo.modules.mpvplayer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MpvYtdlOptionTest {
     private val set = mutableListOf<Pair<String, String>>()
@@ -25,5 +26,17 @@ class MpvYtdlOptionTest {
 
         assertEquals(1, warnings.size)
         assertTrue(warnings[0], warnings[0].contains("ytdl"))
+    }
+
+    // The audio engine once left the hook on: set where every handle is made, no engine can.
+    @Test
+    fun everyHandleIsMadeWithTheHookOff() {
+        val creators = File("src/main/java").walk().filter { it.extension == "kt" }.filter { file ->
+            file.readLines().any { "LibMPV.create(" in it && !it.trimStart().startsWith("*") }
+        }.toList()
+
+        assertEquals(listOf("MPVLib.kt"), creators.map { it.name })
+        val create = creators.single().readText().substringAfter("fun create(").substringBefore("return wrapper")
+        assertTrue("MPVLib.create leaves mpv's ytdl hook on", "applyMpvYtdlOption(" in create)
     }
 }

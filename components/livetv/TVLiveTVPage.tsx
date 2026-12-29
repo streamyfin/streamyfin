@@ -18,12 +18,7 @@ const HORIZONTAL_PADDING = 60;
 const SECTION_GAP = 24;
 
 type TabId =
-  | "programs"
-  | "guide"
-  | "channels"
-  | "recordings"
-  | "schedule"
-  | "series";
+  "programs" | "guide" | "channels" | "recordings" | "schedule" | "series";
 
 interface Tab {
   id: TabId;
