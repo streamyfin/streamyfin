@@ -50,13 +50,22 @@ const pickLabel = (
 interface PickerProps {
   /** The episodes that will be downloaded: the counts are of these. */
   items: BaseItemDto[];
+  /**
+   * Every episode the sheet is for, to name the languages by: "Unwatched only"
+   * can leave a picked one without an episode.
+   */
+  allItems: BaseItemDto[];
   settings: Settings | null;
   picks: LanguagePicks;
   onChange: (picks: LanguagePicks) => void;
 }
 
 const LanguagePicker: React.FC<
-  PickerProps & { kind: TrackKind; nameOf: NameOf; title: string }
+  Omit<PickerProps, "allItems"> & {
+    kind: TrackKind;
+    nameOf: NameOf;
+    title: string;
+  }
 > = ({ items, settings, picks, onChange, kind, nameOf, title }) => {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -147,7 +156,7 @@ const LanguagePicker: React.FC<
  */
 export const DownloadLanguagePickers: React.FC<PickerProps> = (props) => {
   const { t } = useTranslation();
-  const nameOf = useLanguageNames(props.items);
+  const nameOf = useLanguageNames(props.allItems);
   if (Platform.isTV) return null;
   return (
     <>
@@ -198,9 +207,9 @@ const missingText = (
 /** Which episodes lack a picked language, and what they get instead. */
 export const DownloadLanguageNotes: React.FC<
   Omit<PickerProps, "onChange"> & { style?: StyleProp<ViewStyle> }
-> = ({ items, settings, picks, style }) => {
+> = ({ items, allItems, settings, picks, style }) => {
   const { t } = useTranslation();
-  const nameOf = useLanguageNames(items);
+  const nameOf = useLanguageNames(allItems);
   const notes = useMemo(
     () =>
       (["audio", "subtitle"] as const).flatMap((kind) => {

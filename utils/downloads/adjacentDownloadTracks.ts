@@ -6,7 +6,7 @@ import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { recordedTracks } from "./recordedTracks";
 
 /**
- * The tracks to go on to `download` with, from what getDefaultPlaySettings
+ * The tracks to play `download` with, from what getDefaultPlaySettings
  * resolved for it: what carries over from the episode before it does, and what
  * does not is what the download recorded, the language it was made in.
  * Without a download, online, that is what was resolved.

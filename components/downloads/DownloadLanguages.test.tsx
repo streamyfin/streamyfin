@@ -86,18 +86,30 @@ const episode = (
 });
 
 let picked: LanguagePicks;
-const Sheet = ({ items }: { items: BaseItemDto[] }) => {
+const Sheet = ({
+  items,
+  allItems = items,
+}: {
+  items: BaseItemDto[];
+  allItems?: BaseItemDto[];
+}) => {
   const [picks, setPicks] = useState<LanguagePicks>({});
   picked = picks;
   return (
     <>
       <DownloadLanguagePickers
         items={items}
+        allItems={allItems}
         settings={null}
         picks={picks}
         onChange={setPicks}
       />
-      <DownloadLanguageNotes items={items} settings={null} picks={picks} />
+      <DownloadLanguageNotes
+        items={items}
+        allItems={allItems}
+        settings={null}
+        picks={picks}
+      />
     </>
   );
 };
@@ -164,6 +176,19 @@ test("names the episode without the language, or counts several", async () => {
   ).toBeOnTheScreen();
   expect(
     screen.getByText("2 episodes have no Swedish subtitles and get none"),
+  ).toBeOnTheScreen();
+});
+
+// CodeRabbit on #2958: "Unwatched only" left the sheet saying "ger".
+test("still names a picked language no episode is left with", async () => {
+  const all = [episode(1, [ENGLISH, GERMAN]), episode(2, [ENGLISH])];
+  await open(all);
+  await fireEvent.press(screen.getByText("German · 1 of 2"));
+  await screen.rerender(<Sheet items={[all[1]]} allItems={all} />);
+
+  expect(value("Audio")).toBe("German");
+  expect(
+    screen.getByText("S1 E2 has no German audio and gets English"),
   ).toBeOnTheScreen();
 });
 

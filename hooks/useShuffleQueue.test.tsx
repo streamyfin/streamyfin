@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import { useShuffleQueue } from "./useShuffleQueue";
 
 const mockPlayMedia = jest.fn();
@@ -14,6 +15,10 @@ jest.mock("@/hooks/usePlayMedia", () => ({
 jest.mock("jotai", () => ({
   ...jest.requireActual("jotai"),
   useSetAtom: () => mockSetShuffleQueue,
+}));
+let mockDownload: Partial<DownloadedItem> | undefined;
+jest.mock("@/providers/Downloads/database", () => ({
+  getDownloadedItemById: () => mockDownload,
 }));
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "12.0.0",
@@ -86,25 +91,37 @@ describe("useShuffleQueue", () => {
     expect(mockSetShuffleQueue).not.toHaveBeenCalled();
   });
 
-  // Named, the defaults would win over the tracks the download was made with.
-  test("leaves the tracks of a download to its record", async () => {
-    const { result } = await renderHook(() => useShuffleQueue());
-    await act(async () => {
-      result.current.startShuffle([{ Id: "episode-1", Type: "Episode" }], {
-        isOffline: true,
+  // The mocked defaults are track 0 without subtitles. Records written by 0.51
+  // and older name no tracks: those start on the defaults, as they always did.
+  test.each([
+    ["the languages it was made in", { isTranscoded: false }, [2, -1]],
+    ["its defaults when the record is too old to name any", {}, [0, -1]],
+  ])(
+    "starts a download on %s",
+    async (_, made, [audioIndex, subtitleIndex]) => {
+      mockDownload = {
+        mediaSource: { Id: "source" },
+        userData: { audioStreamIndex: 2, subtitleStreamIndex: -1, ...made },
+      } as Partial<DownloadedItem>;
+      const { result } = await renderHook(() => useShuffleQueue());
+      await act(async () => {
+        result.current.startShuffle([{ Id: "episode-1", Type: "Episode" }], {
+          isOffline: true,
+        });
       });
-    });
+      mockDownload = undefined;
 
-    expect(mockPlayMedia).toHaveBeenCalledWith(
-      expect.objectContaining({
-        itemId: "episode-1",
-        offline: true,
-        audioIndex: undefined,
-        subtitleIndex: undefined,
-      }),
-      expect.anything(),
-    );
-  });
+      expect(mockPlayMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "episode-1",
+          offline: true,
+          audioIndex,
+          subtitleIndex,
+        }),
+        expect.anything(),
+      );
+    },
+  );
 
   // Read as its value, Auto had none and the queue played without a cap.
   test("starts the queue at the default quality, Auto included", async () => {

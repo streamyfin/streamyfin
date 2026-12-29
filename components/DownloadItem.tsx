@@ -572,6 +572,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 {itemsNotDownloaded.length > 1 && (
                   <DownloadLanguagePickers
                     items={itemsToDownload}
+                    allItems={itemsNotDownloaded}
                     settings={settings}
                     picks={languages}
                     onChange={setLanguages}
@@ -661,6 +662,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             {itemsNotDownloaded.length > 1 && (
               <DownloadLanguageNotes
                 items={itemsToDownload}
+                allItems={itemsNotDownloaded}
                 settings={settings}
                 picks={languages}
               />

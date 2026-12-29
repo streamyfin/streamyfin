@@ -3,9 +3,11 @@ import { useSetAtom } from "jotai";
 import { useCallback, useRef } from "react";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { useServerVersion } from "@/hooks/useServerVersion";
+import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useSettings } from "@/utils/atoms/settings";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import { toBitrateRequest } from "@/utils/bitrate";
+import { adjacentDownloadTracks } from "@/utils/downloads/adjacentDownloadTracks";
 import {
   getAdjacentStartTicks,
   getDefaultPlaySettings,
@@ -66,15 +68,18 @@ export const useShuffleQueue = () => {
       const first = items[0];
       const { mediaSource, audioIndex, subtitleIndex, bitrate } =
         getDefaultPlaySettings(first, settings);
+      // A download plays in the languages it was made in, as from its page.
+      // Nothing carries over to the first of a queue.
+      const tracks = adjacentDownloadTracks(
+        options.isOffline ? getDownloadedItemById(first.Id!) : undefined,
+        { mediaSource, audioIndex, subtitleIndex },
+      );
 
       // The queue was just set — the chooser must not clear it.
       void playMedia(
         {
           itemId: first.Id ?? "",
-          // A download plays the tracks it was made with, which only its
-          // record knows: named here, the defaults would win over them.
-          audioIndex: options.isOffline ? undefined : audioIndex,
-          subtitleIndex: options.isOffline ? undefined : subtitleIndex,
+          ...tracks,
           mediaSourceId: mediaSource?.Id ?? undefined,
           bitrateValue: toBitrateRequest(bitrate),
           offline: options.isOffline ?? false,
