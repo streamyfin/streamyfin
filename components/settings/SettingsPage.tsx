@@ -192,7 +192,9 @@ const PageBody = ({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const bottomInset = useAdjustedListBottomInset();
-  const { scrollRef, onScroll, room } = useKeyboardRoom();
+  const { scrollRef, onScroll, room, keyboardPadding } = useKeyboardRoom(
+    insets.bottom - bottomInset,
+  );
   const { available: syncPlay } = useSyncPlay();
   const platform = platformFamilyOf(Platform);
   const env: SettingRowEnv = useMemo(
@@ -298,7 +300,7 @@ const PageBody = ({
         contentContainerStyle={{
           paddingLeft: insets.left + 16,
           paddingRight: insets.right + 16,
-          paddingBottom: bottomInset + 16 + room.keyboardHeight,
+          paddingBottom: bottomInset + 16 + keyboardPadding,
           paddingTop: Platform.OS === "android" ? 10 : 0,
           gap: SETTINGS_GROUP_GAP,
         }}

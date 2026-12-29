@@ -30,24 +30,42 @@ export const KeyboardRoomContext = createContext<KeyboardRoom>({
   show: () => {},
 });
 
+const KEYBOARD_DOWN = { height: 0, covered: 0 };
+
 /**
  * The app draws edge to edge, so nothing resizes for the keyboard: the page
- * adds `keyboardHeight` under its content, or its last fields could not be
+ * adds `keyboardPadding` under its content, or its last fields could not be
  * scrolled above it.
+ *
+ * It is what the keyboard covers of the page, and not the keyboard's height:
+ * the tabs under the page are behind the keyboard too. iOS draws the page
+ * under them, and keeps their room by itself: `systemBottomInset`.
  */
-export function useKeyboardRoom() {
+export function useKeyboardRoom(systemBottomInset = 0) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const offsetRef = useRef(0);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [keyboard, setKeyboard] = useState(KEYBOARD_DOWN);
+  const keyboardHeight = keyboard.height;
 
   useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", (event) =>
-      setKeyboardHeight(event.endCoordinates.height),
-    );
-    const hidden = Keyboard.addListener("keyboardDidHide", () =>
-      setKeyboardHeight(0),
-    );
+    // The keyboard can go, or change, while the page is measured.
+    let latest = 0;
+    const shown = Keyboard.addListener("keyboardDidShow", async (event) => {
+      const { height, screenY } = event.endCoordinates;
+      const change = ++latest;
+      const page = await measureInWindow(
+        scrollRef.current?.getNativeScrollRef() ?? null,
+      );
+      if (change !== latest) return;
+      const covered = page ? page.y + page.height - screenY : height;
+      setKeyboard({ height, covered });
+    });
+    const hidden = Keyboard.addListener("keyboardDidHide", () => {
+      latest++;
+      setKeyboard(KEYBOARD_DOWN);
+    });
     return () => {
+      latest++;
       shown.remove();
       hidden.remove();
     };
@@ -85,5 +103,6 @@ export function useKeyboardRoom() {
     () => ({ keyboardHeight, show }),
     [keyboardHeight, show],
   );
-  return { scrollRef, onScroll, room };
+  const keyboardPadding = Math.max(0, keyboard.covered - systemBottomInset);
+  return { scrollRef, onScroll, room, keyboardPadding };
 }
