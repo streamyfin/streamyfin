@@ -17,8 +17,8 @@
     "ios:unsigned-build:tv": "cross-env EXPO_TV=1 bun scripts/ios/build-ios.ts --production",
     "prepare": "husky",
     "typecheck": "bun scripts/typecheck.ts",
-    "check": "biome check . --max-diagnostics 1000",
-    "lint": "biome check --write --unsafe --max-diagnostics 1000",
+    "check": "biome check . --diagnostic-level=error --max-diagnostics=none",
+    "lint": "biome check --write --unsafe --diagnostic-level=error --max-diagnostics=none",
     "format": "biome format --write .",
     "doctor": "expo-doctor",
     "i18n:check": "bun scripts/check-i18n-keys.ts",
@@ -178,7 +178,7 @@
   "private": true,
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
-      "biome check --write --unsafe --no-errors-on-unmatched"
+      "biome check --write --unsafe --no-errors-on-unmatched --diagnostic-level=error --max-diagnostics=none"
     ],
     "*.json": [
       "biome format --write --no-errors-on-unmatched"
