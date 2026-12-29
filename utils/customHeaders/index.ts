@@ -5,7 +5,14 @@ export {
   resolveIntegrationHeaders,
   updateIntegrationHeaderConfig,
 } from "./integrations";
-export { normalizeCustomHeaders, usableCustomHeaders } from "./normalize";
+export {
+  normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
+  usableCustomHeaders,
+} from "./normalize";
 export {
   hasHeaders,
   optionsWithOptionalHeaders,

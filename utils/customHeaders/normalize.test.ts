@@ -1,4 +1,11 @@
-import { normalizeCustomHeaders, usableCustomHeaders } from "./normalize";
+import {
+  normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
+  usableCustomHeaders,
+} from "./normalize";
 
 describe("normalizeCustomHeaders", () => {
   test("keeps enabled headers and trims them", () => {
@@ -85,5 +92,70 @@ describe("usableCustomHeaders", () => {
   test("returns nothing for an empty editor", () => {
     expect(usableCustomHeaders([])).toEqual([]);
     expect(usableCustomHeaders(undefined)).toEqual([]);
+  });
+});
+
+// OkHttp takes a tab and printable ASCII in a value, and throws on the rest.
+describe("the first character a header cannot carry", () => {
+  test.each([
+    ["clé", "é"],
+    ["10 €", "€"],
+    ["key 🔑", "🔑"],
+    ["it’s", "’"],
+    // Nothing to see on screen: said by its code.
+    ["a\u00a0b", "U+00A0"],
+    ["a\nb", "U+000A"],
+    ["a\u200bb", "U+200B"],
+  ])("in the value %j", (value, refused) => {
+    expect(refusedInHeaderValue(value)).toBe(refused);
+  });
+
+  test.each(["", "Bearer abc.DEF-123=", "a\tb ~!", "\u00a0abc\n"])(
+    "none in %j, as it is sent",
+    (value) => {
+      expect(refusedInHeaderValue(value)).toBeUndefined();
+    },
+  );
+
+  test("in a name, where a space is one too", () => {
+    expect(refusedInHeaderName("X-Clé")).toBe("é");
+    expect(refusedInHeaderName("X Key")).toBe("U+0020");
+    expect(refusedInHeaderName(" X-Api-Key ")).toBeUndefined();
+  });
+
+  test("names the header left out of the requests for it", () => {
+    const plain = { key: "X-Plain", value: "abc", enabled: true };
+    const accent = { key: "X-Accent", value: "clé", enabled: true };
+
+    expect(normalizeCustomHeaders([plain, accent])).toEqual({
+      "X-Plain": "abc",
+    });
+    expect(refusedHeaderName([plain, accent])).toBe("X-Accent");
+    expect(refusedHeaderName([plain])).toBeUndefined();
+    expect(refusedHeaderName([{ ...accent, enabled: false }])).toBeUndefined();
+    expect(refusedHeaderName(undefined)).toBeUndefined();
+    // Half filled in: there is no header to name yet.
+    expect(refusedHeaderName([{ ...accent, key: " " }, accent])).toBe(
+      "X-Accent",
+    );
+  });
+});
+
+describe("typedHeaders", () => {
+  const plain = { key: "X-Plain", value: "abc", enabled: true };
+  const accent = { key: "X-Accent", value: "clé", enabled: true };
+  const blank = { key: "X-Blank", value: "", enabled: true };
+
+  test("leaves the saved ones alone when nothing typed can be used", () => {
+    expect(typedHeaders([])).toBeUndefined();
+    expect(typedHeaders([blank])).toBeUndefined();
+  });
+
+  test("leaves out a row half filled in", () => {
+    expect(typedHeaders([plain, blank])).toEqual([plain]);
+  });
+
+  test("keeps the one that cannot be sent, for the check to name it", () => {
+    expect(typedHeaders([plain, blank, accent])).toEqual([plain, accent]);
   });
 });

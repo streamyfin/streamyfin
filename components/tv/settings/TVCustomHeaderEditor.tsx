@@ -43,12 +43,18 @@ export function TVCustomHeaderEditor({
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
   const typography = useScaledTVTypography();
-  const { updateRow, removeRow, appendRows, replaceRows, commitIfEdited } =
-    useCustomHeaderRows({
-      headers,
-      onChange: onHeadersChange,
-      onCommit,
-    });
+  const {
+    updateRow,
+    removeRow,
+    appendRows,
+    replaceRows,
+    commitIfEdited,
+    problemOf,
+  } = useCustomHeaderRows({
+    headers,
+    onChange: onHeadersChange,
+    onCommit,
+  });
   const { addRef, headerRef, leaveHeader } = useTVHeaderFocus(headers.length);
 
   const addPreset = () => {
@@ -100,6 +106,7 @@ export function TVCustomHeaderEditor({
             <TVSettingsTextInput
               label={t("custom_headers.header_key")}
               value={header.key}
+              problem={problemOf(index, "key")}
               placeholder={t("custom_headers.header_name_placeholder")}
               disabled={disabled}
               onChangeText={(key) => updateRow(index, { key })}
@@ -108,6 +115,7 @@ export function TVCustomHeaderEditor({
             <TVSettingsTextInput
               label={t("custom_headers.header_value")}
               value={header.value}
+              problem={problemOf(index, "value")}
               placeholder={t("custom_headers.header_value_placeholder")}
               disabled={disabled}
               onChangeText={(value) => updateRow(index, { value })}

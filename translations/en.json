@@ -1838,6 +1838,8 @@
     "send": "Send",
     "held_back": "The custom headers are not sent to {{address}}: they were set for another address.",
     "send_to": "Send them to {{address}}",
+    "not_sent": "The custom header {{name}} was not sent: it contains a character headers can't use. Fix it in this server's custom headers.",
+    "refused_character": "Headers can't contain “{{character}}”: change it to save this header.",
     "integration_none": "No custom headers are sent to this service.",
     "security_note": "Header values are stored in the device keychain, not in the app's own storage.",
     "done": "Done",

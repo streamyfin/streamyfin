@@ -60,9 +60,8 @@ const HeaderRows = ({
 }) => {
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
-  const { updateRow, removeRow, appendRows, replaceRows } = useCustomHeaderRows(
-    { headers, onChange, onCommit },
-  );
+  const { updateRow, removeRow, appendRows, replaceRows, problemOf } =
+    useCustomHeaderRows({ headers, onChange, onCommit });
   const { addRef, headerRef, leaveHeader } = useTVHeaderFocus(headers.length);
 
   const action = (
@@ -120,6 +119,7 @@ const HeaderRows = ({
               look={freeLook(`${row}-name`, t("custom_headers.header_key"))}
               about={about}
               value={header.key}
+              problem={problemOf(index, "key")}
               secret={false}
               placeholder={t("custom_headers.header_name_placeholder")}
               onChange={(key) => updateRow(index, { key }, true)}
@@ -128,6 +128,7 @@ const HeaderRows = ({
               look={freeLook(`${row}-value`, t("custom_headers.header_value"))}
               about={t("custom_headers.security_note")}
               value={header.value}
+              problem={problemOf(index, "value")}
               secret
               placeholder={t("custom_headers.header_value_placeholder")}
               onChange={(value) => updateRow(index, { value }, true)}

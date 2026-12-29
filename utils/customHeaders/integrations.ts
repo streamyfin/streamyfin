@@ -2,7 +2,7 @@ import { LEGACY_SEERR_HEADERS_NAME } from "@/constants/Seerr";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { recordOrigin } from "./acceptedOrigins";
-import { normalizeCustomHeaders } from "./normalize";
+import { normalizeCustomHeaders, savableHeaders } from "./normalize";
 import { originOf } from "./origins";
 import {
   bumpCustomHeadersVersion,
@@ -96,7 +96,9 @@ export function updateIntegrationHeaderConfig(
   // would hand back the previous secret and silently discard the edit.
   const customHeaders = secureCustomHeaderMetadata(
     `integration:${integrationKey}`,
-    config.customHeaders,
+    savableHeaders(config.customHeaders, () =>
+      resolveCustomHeaderValues(previousConfig.customHeaders),
+    ),
     previousConfig.customHeaders,
   );
 

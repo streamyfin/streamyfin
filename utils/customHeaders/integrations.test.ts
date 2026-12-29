@@ -153,3 +153,21 @@ describe("makeIntegrationHeadersReadableWhileLocked", () => {
     expect(storage.getString("custom_headers_config_marlin")).toBe(config);
   });
 });
+
+// The same rule as for the server's own headers.
+test("an integration does not save a header that cannot be sent", () => {
+  clearMmkv();
+  clearSecureStore();
+  updateIntegrationHeaderConfig(
+    "marlin",
+    {
+      source: "custom",
+      customHeaders: [header("X-Accent", "clé"), header("X-Plain", "abc")],
+    },
+    "https://marlin.example.com",
+  );
+
+  expect(getIntegrationHeaderConfig("marlin").customHeaders).toEqual([
+    expect.objectContaining(header("X-Plain", "abc")),
+  ]);
+});

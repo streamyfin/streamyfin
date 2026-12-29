@@ -36,6 +36,17 @@ interface HeaderGroup {
   preset?: (typeof HEADER_PRESETS)[number];
 }
 
+/** Under the field it is about, for as long as the field is wrong. */
+const FieldProblem = ({ text }: { text?: string }) =>
+  text ? (
+    <Text
+      accessibilityLiveRegion='polite'
+      className='text-xs text-danger-light mt-2'
+    >
+      {text}
+    </Text>
+  ) : null;
+
 /**
  * Rows that came from the same preset, in the order they were added. A
  * gateway's headers only work as a set, so they are drawn as one block.
@@ -81,6 +92,7 @@ export function CustomHeaderList({
     removeRows,
     appendRows,
     commitIfEdited,
+    problemOf,
   } = useCustomHeaderRows({ headers, onChange, onCommit });
 
   // Values are masked by default, but they are typed by hand and easy to get
@@ -210,6 +222,7 @@ export function CustomHeaderList({
                       {headers[index].key}
                     </Text>
                     {valueField(index)}
+                    <FieldProblem text={problemOf(index, "value")} />
                   </View>
                 ))}
               </>
@@ -233,12 +246,14 @@ export function CustomHeaderList({
                     importantForAutofill='no'
                     extraClassName='border border-neutral-700'
                   />
+                  <FieldProblem text={problemOf(group.indices[0], "key")} />
                 </View>
                 <View className='mb-4'>
                   <Text className='text-xs text-neutral-400 mb-2'>
                     {t("custom_headers.header_value")}
                   </Text>
                   {valueField(group.indices[0])}
+                  <FieldProblem text={problemOf(group.indices[0], "value")} />
                 </View>
               </>
             )}

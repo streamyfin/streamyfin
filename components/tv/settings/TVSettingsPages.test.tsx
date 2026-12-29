@@ -699,6 +699,53 @@ describe("network", () => {
     ).toBeOnTheScreen();
   });
 
+  // The row grows under its own focus: it must stay the same view, and no other
+  // may be asked to take the focus.
+  it("says on the row which character cannot be sent, and keeps the focus there", async () => {
+    mockServerHeaders = [{ key: "X-Auth", value: "abc", enabled: true }];
+    const says = en.custom_headers.refused_character.replace(
+      "{{character}}",
+      "é",
+    );
+    await open();
+    const VALUE = "setting-row-jellyfin-header-0-value";
+    const before = screen.getByTestId(VALUE);
+    expect(within(before).queryByText(says)).toBeNull();
+    mockRequestTVFocus.mockClear();
+
+    await type("jellyfin-header-0-value", "clé");
+
+    expect(screen.getByTestId(VALUE)).toBe(before);
+    expect(within(before).getByText(says)).toBeOnTheScreen();
+    expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+    expect(mockRequestTVFocus.mock.lastCall?.[0].props.testID).toBe(
+      "setting-jellyfin-header-0-value",
+    );
+
+    await type("jellyfin-header-0-value", "cle");
+    expect(within(screen.getByTestId(VALUE)).queryByText(says)).toBeNull();
+  });
+
+  it("points at a header saved before the rule, in its name as in its value", async () => {
+    mockServerHeaders = [{ key: "X-Clé", value: "10 €", enabled: true }];
+    await open();
+    for (const [part, character] of [
+      ["name", "é"],
+      ["value", "€"],
+    ]) {
+      expect(
+        within(
+          screen.getByTestId(`setting-row-jellyfin-header-0-${part}`),
+        ).getByText(
+          en.custom_headers.refused_character.replace(
+            "{{character}}",
+            character,
+          ),
+        ),
+      ).toBeOnTheScreen();
+    }
+  });
+
   it("turns a header off, removes one, and clears them all", async () => {
     mockServerHeaders = [
       { key: "X-One", value: "1", enabled: true },

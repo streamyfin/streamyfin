@@ -137,10 +137,21 @@ them.
   rule: `fetchCustomHomeSection` remembers them when it sends them, and
   anything logged under a `headers` key keeps the names only, since the
   plugin's settings are logged at every launch.
-- **Android cannot send a value outside ASCII everywhere.** OkHttp refuses it
-  for `fetch` (the sign-in check, the reachability probe), file downloads and
-  images. The session WebSocket goes without that header
-  (`withoutValuesRefusedBySocket`): the refusal would stop the app there.
+- **A header holds printable ASCII and tabs, on every platform.** OkHttp
+  throws on the rest, which stops the app when it is the session WebSocket, and
+  iOS does not send the same bytes for a request and for a video.
+  `refusedInHeaderValue` and `refusedInHeaderName` are the one rule:
+  - Every editor says which character is refused, under the field that holds it
+    (`useCustomHeaderRows`), and `savableHeaders` keeps such a row out of
+    storage: a row already saved keeps what it had.
+  - Typed with a server's address, it stops the check before anything is sent.
+  - One an earlier build saved goes on no request (`normalizeCustomHeaders`)
+    and is marked in the editors. Wherever its gateway can be the one that
+    refuses the app, the header is named (`getUnsentHeaderName`): at the
+    sign-in, when a saved account is refused, and on Home. Until it is
+    corrected, a 401 neither signs the user out nor forgets a saved account.
+  - The log says that a header was not sent (`headerNotSent`), never which one:
+    a secret can have been pasted into the name.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 

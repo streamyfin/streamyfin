@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { refusedHeaderName, savableHeaders } from "./customHeaders/normalize";
 import {
   bumpCustomHeadersVersion,
   deleteSecureCustomHeaderValues,
@@ -436,7 +437,7 @@ export function updateServerCustomHeaders(
   // here would hand back the previous secret and silently discard the edit.
   const customHeaders = secureCustomHeaderMetadata(
     `server:${serverUrl}`,
-    headers,
+    savableHeaders(headers, () => resolveCustomHeaderValues(previousHeaders)),
     previousHeaders,
   );
 
@@ -463,6 +464,14 @@ export function getServerCustomHeaders(serverUrl: string): CustomHeader[] {
   // <Image> resolves its headers through it).
   return resolveCustomHeaderValues(server?.customHeaders ?? []);
 }
+
+/**
+ * The saved header the server goes without, for a character no request can
+ * carry. A gateway that wants it then refuses the app: neither the token nor
+ * the network is to blame.
+ */
+export const getUnsentHeaderName = (serverUrl: string): string | undefined =>
+  refusedHeaderName(getServerCustomHeaders(serverUrl));
 
 /**
  * The one credential an account keeps when it is saved under both addresses:

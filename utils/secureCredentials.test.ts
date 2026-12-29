@@ -510,3 +510,60 @@ describe("makeServerHeadersReadableWhileLocked", () => {
     expect(secureStoreValues.size).toBe(2);
   });
 });
+
+describe("a header holding a character that cannot be sent", () => {
+  const OLD = "https://jellyfin.example.com/emby";
+  const NEW = "https://jellyfin.example.com";
+
+  const plain = { key: "X-Plain", value: "abc", enabled: true };
+  const accent = { key: "X-Accent", value: "clé", enabled: true };
+  const saved = () =>
+    getServerCustomHeaders(OLD).map(({ key, value, enabled }) => ({
+      key,
+      value,
+      enabled,
+    }));
+  /** What a build that took any character left on the device. */
+  const storeAccent = () => {
+    updateServerCustomHeaders(OLD, [plain, { ...accent, value: "cle" }]);
+    const [, { secureValueKey }] = getServerCustomHeaders(OLD);
+    secureStoreValues.set(secureValueKey as string, "clé");
+  };
+
+  test("is not saved, and the others are", () => {
+    updateServerCustomHeaders(OLD, [accent, plain]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("leaves the value saved before it", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const [row] = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [{ ...row, value: "clé" }]);
+    expect(saved()).toEqual([plain]);
+
+    // An editor still open holds the row as it was typed, without its key.
+    updateServerCustomHeaders(OLD, [{ ...plain, value: "clé" }]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("stays listed when an earlier build saved it, and can be turned off", () => {
+    storeAccent();
+    const rows = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, rows);
+    expect(saved()).toEqual([plain, accent]);
+
+    updateServerCustomHeaders(OLD, [rows[0], { ...rows[1], enabled: false }]);
+    expect(saved()).toEqual([plain, { ...accent, enabled: false }]);
+  });
+
+  test("follows its server to a new address, to be corrected there", async () => {
+    storeAccent();
+    await renameSavedServer(OLD, NEW);
+    expect(getServerCustomHeaders(NEW)).toEqual([
+      expect.objectContaining(plain),
+      expect.objectContaining(accent),
+    ]);
+  });
+});

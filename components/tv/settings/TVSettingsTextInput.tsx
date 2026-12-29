@@ -7,6 +7,7 @@ import {
   type TextInputInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "../hooks/useTVFocusAnimation";
@@ -15,6 +16,8 @@ export interface TVSettingsTextInputProps {
   label: string;
   value: string;
   placeholder?: string;
+  /** What is wrong with the text, said under it. */
+  problem?: string;
   onChangeText: (text: string) => void;
   onBlur?: () => void;
   secureTextEntry?: boolean;
@@ -27,6 +30,7 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
   label,
   value,
   placeholder,
+  problem,
   onChangeText,
   onBlur,
   secureTextEntry,
@@ -109,6 +113,18 @@ export const TVSettingsTextInput: React.FC<TVSettingsTextInputProps> = ({
             borderColor: focused ? "#FFFFFF" : "#4B5563",
           }}
         />
+        {problem ? (
+          <Text
+            accessibilityLiveRegion='polite'
+            style={{
+              fontSize: typography.callout,
+              color: Colors.dangerLight,
+              marginTop: scaleSize(8),
+            }}
+          >
+            {problem}
+          </Text>
+        ) : null}
       </Animated.View>
     </Pressable>
   );

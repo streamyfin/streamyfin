@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { TV_SETTINGS_FOCUS_SCALE } from "@/constants/Settings";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
@@ -42,6 +43,8 @@ export interface TVRowProps
   readonly title: string;
   /** How many lines its title takes at most; all of them without it. */
   readonly titleLines?: number;
+  /** What is wrong with its value, under the title. */
+  readonly problem?: string;
   /** What the left of the screen says while it has the focus. */
   readonly panel: TVPanelContent;
   readonly accessibilityHint?: string;
@@ -79,6 +82,7 @@ export const TVRow = ({
   testID,
   title,
   titleLines,
+  problem,
   panel,
   locked = false,
   dimmed = false,
@@ -135,7 +139,11 @@ export const TVRow = ({
         accessibilityLabel={place ? `${title}, ${place}` : title}
         // One element, which hides its dot.
         accessibilityHint={
-          [accessibilityHint, changed && t("home.settings.reset.changed")]
+          [
+            problem,
+            accessibilityHint,
+            changed && t("home.settings.reset.changed"),
+          ]
             .filter(Boolean)
             .join(", ") || undefined
         }
@@ -196,6 +204,16 @@ export const TVRow = ({
               {title}
             </Text>
             {place ? <Text style={ink}>{place}</Text> : null}
+            {problem ? (
+              <Text
+                style={{
+                  fontSize: ink.fontSize,
+                  color: lit ? Colors.dangerDark : Colors.dangerLight,
+                }}
+              >
+                {problem}
+              </Text>
+            ) : null}
           </View>
           <View
             style={[

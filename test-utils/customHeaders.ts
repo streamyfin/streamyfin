@@ -1,6 +1,10 @@
 import { atom } from "jotai";
 import {
   normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
   usableCustomHeaders,
 } from "@/utils/customHeaders/normalize";
 import {
@@ -57,6 +61,10 @@ const configuredForServer = (serverUrl?: string | null): boolean =>
 export const customHeadersModule = () => ({
   // Pure, so the specs exercise the real thing.
   normalizeCustomHeaders,
+  refusedHeaderName,
+  refusedInHeaderName,
+  refusedInHeaderValue,
+  typedHeaders,
   usableCustomHeaders,
   hasHeaders,
   optionsWithOptionalHeaders,
