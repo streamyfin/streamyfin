@@ -2,6 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import i18n from "i18next";
 import { useState } from "react";
 import { initReactI18next } from "react-i18next";
+import {
+  type KeyboardRoom,
+  KeyboardRoomContext,
+} from "@/hooks/useKeyboardRoom";
 import en from "@/translations/en.json";
 import type { CustomHeader } from "@/utils/customHeaders";
 import { CustomHeaderList } from "./CustomHeaderList";
@@ -77,4 +81,50 @@ test("says it for a preset's value", async () => {
     />,
   );
   expect(screen.getByText(says("é"))).toBeOnTheScreen();
+});
+
+describe("above the keyboard", () => {
+  const show = jest.fn();
+  const page = (initial: CustomHeader[], keyboardHeight: number) => {
+    const room: KeyboardRoom = { keyboardHeight, show };
+    return (
+      <KeyboardRoomContext.Provider value={room}>
+        <Form initial={initial} />
+      </KeyboardRoomContext.Provider>
+    );
+  };
+  const value = () =>
+    screen.getByPlaceholderText(TEXTS.header_value_placeholder);
+  beforeEach(() => show.mockClear());
+
+  test("shows the message as it appears, not again at each letter", async () => {
+    await render(page(row("X-Gateway", ""), 300));
+    await fireEvent(value(), "focus");
+    await fireEvent.changeText(value(), "cl");
+    expect(show).not.toHaveBeenCalled();
+    await fireEvent.changeText(value(), "clé");
+    expect(show).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(value(), "cléa");
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  test("shows it once the keyboard is up for a field already wrong", async () => {
+    const { rerender } = await render(page(row("X-Gateway", "clé"), 0));
+    await fireEvent(value(), "focus");
+    expect(show).not.toHaveBeenCalled();
+    await rerender(page(row("X-Gateway", "clé"), 300));
+    expect(show).toHaveBeenCalledTimes(1);
+    // Another keyboard, taller.
+    await rerender(page(row("X-Gateway", "clé"), 340));
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
+  test("leaves the page alone for the message of another field", async () => {
+    await render(page(row("X-Gateway", "clé"), 300));
+    await fireEvent(
+      screen.getByPlaceholderText(TEXTS.header_name_placeholder),
+      "focus",
+    );
+    expect(show).not.toHaveBeenCalled();
+  });
 });

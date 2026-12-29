@@ -1,13 +1,21 @@
 import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, TouchableOpacity, View } from "react-native";
+import { Alert, TouchableOpacity, View, type ViewInstance } from "react-native";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/common/Input";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
+import { KeyboardRoomContext } from "@/hooks/useKeyboardRoom";
 import {
   type CustomHeader,
   HEADER_PRESETS,
@@ -37,15 +45,35 @@ interface HeaderGroup {
 }
 
 /** Under the field it is about, for as long as the field is wrong. */
-const FieldProblem = ({ text }: { text?: string }) =>
-  text ? (
-    <Text
-      accessibilityLiveRegion='polite'
-      className='text-xs text-danger-light mt-2'
-    >
-      {text}
-    </Text>
+const FieldProblem = ({
+  text,
+  typing,
+}: {
+  text?: string;
+  /** Its field has the focus. */
+  typing: boolean;
+}) => {
+  const { keyboardHeight, show } = useContext(KeyboardRoomContext);
+  const ref = useRef<ViewInstance>(null);
+
+  // Under its field, it would be behind the keyboard. Once as it appears, not
+  // at each letter: the page would move under the user's finger.
+  const shown = Boolean(text) && typing;
+  useEffect(() => {
+    if (shown && keyboardHeight > 0) show(ref.current);
+  }, [shown, keyboardHeight, show]);
+
+  return text ? (
+    <View ref={ref} collapsable={false}>
+      <Text
+        accessibilityLiveRegion='polite'
+        className='text-xs text-danger-light mt-2'
+      >
+        {text}
+      </Text>
+    </View>
   ) : null;
+};
 
 /**
  * Rows that came from the same preset, in the order they were added. A
@@ -106,6 +134,22 @@ export function CustomHeaderList({
     });
   }, []);
 
+  // The field with the focus: only its message is worth moving the page for.
+  const [typedField, setTypedField] = useState<string | null>(null);
+  const isTyped = (index: number, field: "key" | "value") =>
+    typedField === `${rowIds[index]}-${field}`;
+  const focusProps = (index: number, field: "key" | "value") => {
+    const id = `${rowIds[index]}-${field}`;
+    return {
+      onFocus: () => setTypedField(id),
+      onBlur: () => {
+        // The next field can take the focus before this one says it lost it.
+        setTypedField((current) => (current === id ? null : current));
+        commitIfEdited();
+      },
+    };
+  };
+
   const groups = useMemo(() => groupHeaders(headers), [headers]);
 
   const addPreset = useCallback(() => {
@@ -129,7 +173,7 @@ export function CustomHeaderList({
         placeholder={t("custom_headers.header_value_placeholder")}
         value={headers[index].value}
         onChangeText={(value) => updateRow(index, { value })}
-        onBlur={commitIfEdited}
+        {...focusProps(index, "value")}
         editable={!disabled}
         secureTextEntry={!revealedRows.has(rowIds[index])}
         autoCapitalize='none'
@@ -222,7 +266,10 @@ export function CustomHeaderList({
                       {headers[index].key}
                     </Text>
                     {valueField(index)}
-                    <FieldProblem text={problemOf(index, "value")} />
+                    <FieldProblem
+                      text={problemOf(index, "value")}
+                      typing={isTyped(index, "value")}
+                    />
                   </View>
                 ))}
               </>
@@ -238,7 +285,7 @@ export function CustomHeaderList({
                     placeholder={t("custom_headers.header_name_placeholder")}
                     value={headers[group.indices[0]].key}
                     onChangeText={(key) => updateRow(group.indices[0], { key })}
-                    onBlur={commitIfEdited}
+                    {...focusProps(group.indices[0], "key")}
                     editable={!disabled}
                     autoCapitalize='none'
                     autoCorrect={false}
@@ -246,14 +293,20 @@ export function CustomHeaderList({
                     importantForAutofill='no'
                     extraClassName='border border-neutral-700'
                   />
-                  <FieldProblem text={problemOf(group.indices[0], "key")} />
+                  <FieldProblem
+                    text={problemOf(group.indices[0], "key")}
+                    typing={isTyped(group.indices[0], "key")}
+                  />
                 </View>
                 <View className='mb-4'>
                   <Text className='text-xs text-neutral-400 mb-2'>
                     {t("custom_headers.header_value")}
                   </Text>
                   {valueField(group.indices[0])}
-                  <FieldProblem text={problemOf(group.indices[0], "value")} />
+                  <FieldProblem
+                    text={problemOf(group.indices[0], "value")}
+                    typing={isTyped(group.indices[0], "value")}
+                  />
                 </View>
               </>
             )}
