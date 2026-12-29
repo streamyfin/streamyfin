@@ -25,7 +25,7 @@ jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
 }));
 
 const tracks: BaseItemDto[] = [{ Id: "a" }, { Id: "b" }];
-const show = async (list: BaseItemDto[] | undefined = tracks) =>
+const show = async (list: BaseItemDto[] | undefined) =>
   (await renderHook(() => useTracksDownload(list))).result;
 
 /** The storage says so once a file is there. */
@@ -57,7 +57,7 @@ beforeEach(() => {
 
 // The files arrive one by one, long after the button was pressed.
 test("says downloaded once the last song has arrived, and not after one is removed", async () => {
-  const result = await show();
+  const result = await show(tracks);
   expect(result.current.isDownloaded).toBe(false);
 
   await arrives("a");
@@ -81,7 +81,7 @@ test("a list with no song, or still loading, is not downloaded", async () => {
 test("downloads a song the look-ahead cached, and leaves one already downloaded", async () => {
   mockCached.add("a");
   mockDownloaded.add("b");
-  const result = await show();
+  const result = await show(tracks);
   expect(result.current.isDownloaded).toBe(false);
 
   await act(async () => {

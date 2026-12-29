@@ -778,6 +778,23 @@ describe("music on the audio session", () => {
       expect(cachedIds()).toEqual(["b"]);
     });
 
+    // The files still on their way fill the cache too, whichever queue asked for them.
+    it("counts the songs a queue before it is still fetching, until they are there", async () => {
+      serve({ b: 200, d: 100 });
+      const { content } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      jest.mocked(isDownloading).mockImplementation((id) => id === "b");
+      await content.start(items("c", "d"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual(["b"]);
+
+      jest.mocked(isDownloading).mockReturnValue(false);
+      content.triggerLookahead();
+      await flush();
+      expect(cachedIds()).toEqual(["b", "d"]);
+    });
+
     it("counts one already cached further on before it takes a nearer one", async () => {
       serve({ b: 240 });
       jest

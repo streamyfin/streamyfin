@@ -133,8 +133,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const isHere = (itemId: string) =>
       !!audioStorage.getLocalPath(itemId) || audioStorage.isDownloading(itemId);
     let bytesLeft = lookaheadBudgetBytes(settings);
+    // The songs a queue before this one still fetches end in the cache as well.
+    const fetching = [...aheadBytes.keys()].filter(audioStorage.isDownloading);
     // The cache's own copies have their share already, not what the user downloaded.
-    for (const itemId of upcoming.filter(isHere)) {
+    for (const itemId of new Set([...upcoming.filter(isHere), ...fetching])) {
       if (
         !audioStorage.isPermanentlyDownloaded(itemId) &&
         !audioStorage.isPermanentDownloading(itemId)
