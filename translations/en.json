@@ -109,7 +109,6 @@
     "server_unreachable": "Server unreachable",
     "server_unreachable_message": "Could not reach the server.\nPlease check your network connection.",
     "oops": "Oops!",
-    "error_message": "Something went wrong.\nPlease log out and in again.",
     "continue_watching": "Continue watching",
     "continue": "Continue",
     "next_up": "Next up",
