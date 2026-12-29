@@ -260,7 +260,7 @@ const ReportIssueModal = forwardRef<BottomSheetModalMethods, Props>(
                     onPress={() => setSelectedIssueType(issueType)}
                     className={`flex-row items-center px-3 py-2 rounded-lg border ${
                       selected
-                        ? "bg-purple-600 border-purple-500"
+                        ? "bg-purple-600 border-purple-400"
                         : "bg-neutral-900 border-neutral-800"
                     }`}
                   >
