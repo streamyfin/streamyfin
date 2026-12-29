@@ -10,6 +10,7 @@ import type { TFunction } from "i18next";
 import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
 import { MUSIC_CACHE_SIZES_MB } from "@/constants/Music";
 import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
+import { toTabBarLibrary } from "@/utils/library/tabBarLibrary";
 import { formatUnit, type ResolvedOption } from "./rows/options";
 
 export const playbackSpeedChoices = (
@@ -91,3 +92,16 @@ export const libraryChoices = (
   views.flatMap((view) =>
     view.Id ? [{ value: view.Id, label: view.Name ?? view.Id }] : [],
   );
+
+/** No tab first, then the user's libraries, as the setting keeps one. */
+export const tabBarLibraryChoices = (
+  views: readonly BaseItemDto[],
+  t: TFunction,
+): ResolvedOption[] => [
+  { value: null, label: t("common.none") },
+  ...views.flatMap((view) =>
+    view.Id
+      ? [{ value: toTabBarLibrary(view), label: view.Name ?? view.Id }]
+      : [],
+  ),
+];

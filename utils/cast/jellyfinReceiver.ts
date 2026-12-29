@@ -484,9 +484,7 @@ export const queueWindow = <T>(
  *   load error: see `isUnknownCommandAnswer`.
  */
 export type ReceiverLoadError =
-  | "playback_info_failed"
-  | "playback_failed"
-  | "rejected";
+  "playback_info_failed" | "playback_failed" | "rejected";
 
 /**
  * The receiver's answer to `command` when it does not know it, or to any

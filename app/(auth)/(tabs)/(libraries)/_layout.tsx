@@ -175,7 +175,6 @@ export default function IndexLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("tabs.library"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
             headerRight: () =>
@@ -205,7 +204,6 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -215,7 +213,6 @@ export default function IndexLayout() {
           options={{
             title: t("upcoming.title"),
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -233,7 +230,6 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}

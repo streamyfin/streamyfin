@@ -23,6 +23,7 @@ import {
 } from "@/utils/downloads/offline-series";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { findRememberedSeason, seasonOfEpisode } from "@/utils/seasonSelection";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToSeconds } from "@/utils/time";
 import { HEADER_LAYOUT, ICON_SIZES } from "./constants";
 
@@ -166,7 +167,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
         if (!overview) return null;
         return (
           <Text numberOfLines={7} className='text-xs text-neutral-500 mt-1'>
-            {overview}
+            {plainText(overview)}
           </Text>
         );
       },

@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
+import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.core.content.ContextCompat
 import okhttp3.OkHttpClient
 import java.io.File
@@ -34,11 +35,16 @@ internal class DownloadRuntime private constructor(private val context: Context)
     .readTimeout(60, TimeUnit.SECONDS)
     .build()
 
-  private val keeper = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+  @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  private val usesJobs: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+  private val keeper = if (usesJobs) {
     ServiceKeeper(
       isJob = true,
       cancel = { DownloadJobService.cancel(context) },
-      isBarred = { DownloadJobService.isBarred(context) }
+      isBarred = { DownloadJobService.isBarred(context) },
+      isPending = { DownloadJobService.isPending(context) }
     ) { DownloadJobService.schedule(context, it) }
   } else {
     ServiceKeeper { startService() }
@@ -79,6 +85,12 @@ internal class DownloadRuntime private constructor(private val context: Context)
   /** For a request of the app: the system may let the service start again. */
   fun allow() = keeper.allow()
 
+  fun startDirect(download: QueuedDownload, listener: QueueListener, userInitiated: Boolean): Int {
+    val keepsService = userInitiated || !usesJobs
+    if (keepsService) allow()
+    return direct.start(download, listener, keepsService)
+  }
+
   /** The app is loaded, maybe by a background task: that alone does not put it in front. */
   fun load() {
     keeper.allow()
@@ -93,7 +105,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
 
   /** The app is no longer in front. */
   fun leave() {
-    if (keeper.onAppLeft()) threads.execute { queue.interrupt() }
+    if (keeper.onAppLeft()) threads.execute { queue.interruptRevoked() }
   }
 
   /** From onStartCommand() or onStartJob(), see [ServiceKeeper.onStarted]. */
@@ -106,10 +118,10 @@ internal class DownloadRuntime private constructor(private val context: Context)
   fun onServiceDestroyed(service: ServiceKeeper.Service) = keeper.onDestroyed(service)
 
   /** From onStopJob(), see [ServiceKeeper.onStopped]. */
-  fun onJobStopped(job: ServiceKeeper.Service, lostNetwork: Boolean): Boolean {
-    val isNeeded = keeper.onStopped(job, lostNetwork)
+  fun onJobStopped(job: ServiceKeeper.Service, cause: StopCause): Boolean {
+    val isNeeded = keeper.onStopped(job, cause)
     // Not here: the main thread would wait for a queue that is being written to disk.
-    if (isNeeded) threads.execute { queue.interrupt() }
+    threads.execute { queue.interruptRevoked() }
     return isNeeded
   }
 

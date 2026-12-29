@@ -2,7 +2,7 @@
 
 **Date**: 2026-10-20
 **Category**: navigation
-**Key files**: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`, `app/+native-intent.ts`, `utils/nativeIntent.ts`, `utils/appLinking.test.ts`
+**Key files**: `app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx`, `app/+native-intent.ts`, `utils/nativeIntent.ts`, `utils/appLinking.test.ts`
 
 ## Detail
 

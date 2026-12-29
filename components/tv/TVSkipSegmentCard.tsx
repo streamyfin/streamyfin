@@ -22,12 +22,7 @@ import { SEGMENT_SKIP_KEY, type SegmentTypeName } from "@/utils/segments";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
 export type TVSkipSegmentType =
-  | "intro"
-  | "credits"
-  | "outro"
-  | "recap"
-  | "commercial"
-  | "preview";
+  "intro" | "credits" | "outro" | "recap" | "commercial" | "preview";
 
 // `credits` is the historical name for Jellyfin's `Outro` type; both resolve to
 // the same display name so the card never disagrees with the other players.

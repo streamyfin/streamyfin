@@ -11,12 +11,7 @@ export type SeerrStatusTone =
 
 /** An icon of MaterialCommunityIcons, the set Seerr's badges map onto. */
 export type SeerrStatusIconName =
-  | "bell"
-  | "clock"
-  | "minus"
-  | "check"
-  | "eye-off"
-  | "plus";
+  "bell" | "clock" | "minus" | "check" | "eye-off" | "plus";
 
 const BADGES: Partial<
   Record<MediaStatus, { icon: SeerrStatusIconName; tone: SeerrStatusTone }>

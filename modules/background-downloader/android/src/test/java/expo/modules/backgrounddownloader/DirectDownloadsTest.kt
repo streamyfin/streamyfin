@@ -79,6 +79,26 @@ class DirectDownloadsTest {
   }
 
   @Test
+  fun `a cache transfer neither requests nor keeps the service`() {
+    direct.start(
+      QueuedDownload(
+        File(folder.root, "cached.flac").path,
+        DownloadAccess("https://jellyfin.example/cache", emptyMap())
+      ),
+      app,
+      keepsService = false
+    )
+    assertTrue(counts.isEmpty())
+    start()
+    end(1, TransferResult.Completed)
+
+    assertEquals(listOf(1, 0), counts)
+    assertEquals(1, direct.active().size)
+    end(0, TransferResult.Completed)
+    assertEquals(listOf(1, 0), counts)
+  }
+
+  @Test
   fun `the app hears of it from the first byte to the last`() {
     start()
     tries[0].progress(0, 10)
