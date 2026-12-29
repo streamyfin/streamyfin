@@ -1,0 +1,217 @@
+// The TV's Classic controls and the sheets they open, on real routes: what is
+// left in the stack is the router's answer.
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { Stack } from "expo-router";
+import {
+  act,
+  fireEvent,
+  renderRouter,
+  screen,
+} from "expo-router/testing-library";
+import { Provider } from "jotai";
+import { useRef } from "react";
+import { Text } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
+import TVOptionModal from "@/app/(auth)/tv-option-modal";
+import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { makeSharedValue } from "@/test-utils/reanimated";
+import { openRoutes, pressMenu } from "@/test-utils/tvModalRoutes";
+import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
+import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
+import {
+  recordStillWatchingAutoplay,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
+import { store } from "@/utils/store";
+
+// The unit config maps expo-router to a stub with no navigators, and this
+// spec renders real routes: it takes the package itself, which loads in Jest.
+jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+// The router's testing library puts this one in for react-native-reanimated.
+jest.mock(
+  "react-native-reanimated/mock",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest.requireActual("@/test-utils/realSessionAtoms"),
+);
+jest.mock("@/constants/TVTypography", () => ({
+  useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+}));
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({
+    pauseInactivityTimer: () => {},
+    resumeInactivityTimer: () => {},
+    resetInactivityTimer: () => {},
+  }),
+}));
+jest.mock("@/providers/OfflineModeProvider", () => ({
+  useOfflineMode: () => false,
+}));
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
+jest.mock(
+  "@/providers/NetworkStatusProvider",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => undefined,
+}));
+jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
+  useVideoContext: () => ({ subtitleTracks: [], audioTracks: [] }),
+}));
+jest.mock("@/modules", () => ({}));
+jest.mock("@expo/vector-icons", () => ({
+  Ionicons: ({ name }: { name: string }) =>
+    jest
+      .requireActual("react")
+      .createElement(jest.requireActual("react-native").Text, null, name),
+}));
+
+const PLAYER = "(auth)/player";
+const SHEET = "(auth)/tv-option-modal";
+const RUNTIME_MS = 1_440_000;
+const MINUTE = 60_000;
+
+const audio = { Type: "Audio" as const, Index: 1, DisplayTitle: "English" };
+const episode = (Id: string): BaseItemDto => ({
+  Id,
+  Name: Id,
+  Type: "Episode",
+  SeriesId: "series-1",
+  RunTimeTicks: (RUNTIME_MS / 1000) * JELLYFIN_TICKS_PER_SECOND,
+  MediaSources: [{ Id: `${Id}-source`, MediaStreams: [audio] }],
+});
+
+const progress = makeSharedValue(0);
+
+/** The player page (app/(auth)/player/direct-player.tsx), down to its controls. */
+function PlayerPage() {
+  useStopBeforeLeaving(
+    useRef(() => {}),
+    useRef(false),
+  );
+  return (
+    <TVControls
+      item={episode("ep1")}
+      nextItem={episode("ep2")}
+      mediaSource={episode("ep1").MediaSources?.[0]}
+      isPlaying
+      showControls
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={progress as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />
+  );
+}
+
+const renderApp = () =>
+  renderRouter({
+    _layout: () => (
+      <QueryWrapper>
+        <Provider store={store}>
+          <Stack>
+            <Stack.Screen
+              name={SHEET}
+              options={{ presentation: "transparentModal" }}
+            />
+          </Stack>
+        </Provider>
+      </QueryWrapper>
+    ),
+    index: () => {
+      const { router } = require("expo-router");
+      return (
+        <Text onPress={() => router.push("/player/direct-player?itemId=ep1")}>
+          Play
+        </Text>
+      );
+    },
+    [`${PLAYER}/_layout`]: () => <Stack />,
+    [`${PLAYER}/direct-player`]: PlayerPage,
+    [SHEET]: TVOptionModal,
+  });
+
+/** The router's testing library runs on fake timers. */
+const settle = () => act(async () => jest.advanceTimersByTime(0));
+
+/**
+ * Menu as a sheet comes up: UIKit still has the player on top, and takes it
+ * away from under the sheet.
+ */
+const pressMenuUnderTheSheet = async () => {
+  const player = screen.container.queryAll(
+    (node) => typeof node.props.onNativeDismissCancelled === "function",
+  )[1];
+  await act(async () => {
+    player.props.onNativeDismissCancelled({ nativeEvent: { dismissCount: 1 } });
+  });
+  await settle();
+};
+
+const play = async () => {
+  store.set(settingsAtom, defaultValues);
+  progress.value = 0;
+  const app = await renderApp();
+  await fireEvent.press(screen.getByText("Play"));
+  await settle();
+  return app;
+};
+const to = (ms: number) =>
+  act(async () => {
+    progress.value = ms;
+  });
+/** The question at the end of an episode, up over the player. */
+const ask = async () => {
+  resetStillWatchingSession(Date.now() - 91 * MINUTE);
+  for (let i = 0; i < 3; i++) recordStillWatchingAutoplay();
+  const app = await play();
+  await to(MINUTE);
+  await to(RUNTIME_MS - 9_000);
+  await to(RUNTIME_MS - 1_000);
+  await settle();
+  expect(openRoutes(app)).toEqual(["index", PLAYER, SHEET]);
+  return app;
+};
+
+afterEach(() => {
+  store.set(settingsAtom, null);
+  store.set(tvOptionModalAtom, null);
+});
+
+test("a track sheet leaves with the player Menu took from under it", async () => {
+  const app = await play();
+  await fireEvent.press(screen.getByText("volume-high"));
+  await settle();
+  expect(openRoutes(app)).toEqual(["index", PLAYER, SHEET]);
+  await pressMenuUnderTheSheet();
+
+  expect(openRoutes(app)).toEqual(["index"]);
+});
+
+test("so does the Still watching? question", async () => {
+  const app = await ask();
+  await pressMenuUnderTheSheet();
+
+  expect(openRoutes(app)).toEqual(["index"]);
+});
+
+test("Menu on a sheet leaves the player under it", async () => {
+  const app = await play();
+  await fireEvent.press(screen.getByText("volume-high"));
+  await settle();
+  await pressMenu();
+  await settle();
+
+  expect(openRoutes(app)).toEqual(["index", PLAYER]);
+});
