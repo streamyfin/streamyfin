@@ -7,3 +7,10 @@ func markRemote(_ body: [String: Any]) -> [String: Any] {
 	marked["remote"] = true
 	return marked
 }
+
+/// The same for the audio screen: only the audio player's listeners hear it.
+func markAudio(_ body: [String: Any]) -> [String: Any] {
+	var marked = body
+	marked["audio"] = true
+	return marked
+}

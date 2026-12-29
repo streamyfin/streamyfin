@@ -6,7 +6,10 @@ import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
 import { useMyNotifications } from "@/hooks/useMyNotifications";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 import { useSettingsQuery } from "@/hooks/useSettingsSearch";
 import { pagesFor, SETTINGS_LAYOUT } from "@/utils/settings/layout";
 import { settingsPageRoute } from "@/utils/settings/routes";
@@ -53,6 +56,7 @@ const NO_NOTIFICATIONS: ReadonlySet<PageId> = new Set(["notifications"]);
 export const SettingsHome = () => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const { supported, mine } = useMyNotifications();
   // Only once the server's plugin answered: an older one has no such screen.
   const hidden = supported && mine !== undefined ? NONE : NO_NOTIFICATIONS;
@@ -79,7 +83,7 @@ export const SettingsHome = () => {
       contentContainerStyle={{
         paddingLeft: insets.left + 16,
         paddingRight: insets.right + 16,
-        paddingBottom: Math.max(insets.bottom, keyboardHeight) + 16,
+        paddingBottom: Math.max(bottomInset, keyboardHeight) + 16,
         paddingTop: Platform.OS === "android" ? 10 : 0,
         gap: SETTINGS_GROUP_GAP,
       }}

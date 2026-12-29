@@ -231,6 +231,11 @@ export const TVSeerrPage: React.FC = () => {
     },
   });
 
+  // Read from the details rather than isError: a query whose connection went
+  // between two tries waits for it and has not failed. Cached details stay on
+  // the page when a refetch fails.
+  const detailsUnavailable = !!seerrApi && !details && !isFetching;
+
   // The title and year come with the route from search, not from Discover's
   // rows: Seerr's details give them either way.
   const mediaTitle = getTitle(details) || titleParam;
@@ -643,6 +648,33 @@ export const TVSeerrPage: React.FC = () => {
               text={details?.overview || result.overview}
               style={{ marginBottom: 32 }}
             />
+
+            {/* In place of the action row, which has nothing to offer without
+                the details, and gives the page something to focus. */}
+            {detailsUnavailable && (
+              <View
+                style={{ alignItems: "flex-start", gap: 16, marginBottom: 24 }}
+              >
+                <Text style={{ fontSize: typography.body, color: "#9CA3AF" }}>
+                  {t("seerr.details_unavailable")}
+                </Text>
+                <TVButton
+                  variant='secondary'
+                  onPress={() => void refetch()}
+                  hasTVPreferredFocus
+                >
+                  <Text
+                    style={{
+                      fontSize: typography.callout,
+                      fontWeight: "bold",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    {t("home.retry")}
+                  </Text>
+                </TVButton>
+              </View>
+            )}
 
             {/* Action buttons. Keyed by focusEpoch so a closed modal can
                 remount the row and let preferred focus land natively. */}

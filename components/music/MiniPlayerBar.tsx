@@ -1,426 +1,534 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useAtom } from "jotai";
-import React, { useCallback, useMemo } from "react";
+import { LinearGradient } from "expo-linear-gradient";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
-  Platform,
   StyleSheet,
   TouchableOpacity,
   View,
 } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
-  Easing,
-  Extrapolation,
-  interpolate,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { GlassSurface } from "@/components/common/GlassSurface";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
-import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
-import useRouter from "@/hooks/useAppRouter";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { MiniPlayerProgress } from "@/components/music/MiniPlayerProgress";
 import {
-  useAudiobookPlayer,
-  useAudiobookProgress,
-} from "@/providers/AudiobookPlayerProvider";
-import { apiAtom } from "@/providers/JellyfinProvider";
-import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
-import { useSettings } from "@/utils/atoms/settings";
-import { authorLine, chapterDisplayTitle } from "@/utils/audiobooks/books";
-import { audiobookCoverUrl } from "@/utils/audiobooks/images";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+  MINI_PLAYER_ARTWORK_RADIUS,
+  MINI_PLAYER_ARTWORK_SIZE,
+  MINI_PLAYER_BUTTON_SIZE,
+  MINI_PLAYER_CLOSE_ARTWORK_MARGIN,
+  MINI_PLAYER_CLOSE_GAP,
+  MINI_PLAYER_CLOSE_PADDING_LEFT,
+  MINI_PLAYER_GAP,
+  MINI_PLAYER_MAX_FONT_SCALE,
+  MINI_PLAYER_PADDING_LEFT,
+  MINI_PLAYER_PADDING_RIGHT,
+  MINI_PLAYER_POSTER_RADIUS,
+  MINI_PLAYER_POSTER_WIDTH,
+  MINI_PLAYER_ROW_HEIGHT,
+  MINI_PLAYER_SWIPE_DISTANCE,
+  MINI_PLAYER_SWIPE_VELOCITY,
+  MINI_PLAYER_TRACK_SWIPE_DISTANCE,
+  MINI_PLAYER_TRACK_SWIPE_RESIST,
+  MINI_PLAYER_TRACK_SWIPE_SETTLE_MS,
+} from "@/constants/MiniPlayer";
+import { PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS } from "@/constants/Music";
+import {
+  type MiniPlayerTitle,
+  type MiniPlayerView,
+  useMiniPlayerSource,
+} from "@/hooks/useMiniPlayerSource";
+import { useMiniPlayerTint } from "@/hooks/useMiniPlayerTint";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSpokenPlaying } from "@/hooks/useSpokenPlaying";
+import { audioSession } from "@/services/audio/AudioSession";
 
-const HORIZONTAL_MARGIN = Platform.OS === "android" ? 12 : 20;
-const BOTTOM_TAB_HEIGHT = Platform.OS === "android" ? 56 : 52;
-const BAR_HEIGHT = Platform.OS === "android" ? 58 : 50;
+/** Ionicons draws its cross in half of its box: 13 points of ink. */
+const CLOSE_GLYPH_SIZE = 26;
 
-// Layout points, shared by the box and the image request sized from it.
-const ARTWORK_SIZE = 32;
+const PLACEHOLDERS = {
+  book: "book",
+  music: "musical-note",
+  remoteVideo: "film",
+} as const;
 
-// Gesture thresholds
-const VELOCITY_THRESHOLD = 1000;
+/** The bar over the tabs. It fills the box `MiniPlayerTabContent` gives it. */
+export function MiniPlayerBar({
+  rowHeight = MINI_PLAYER_ROW_HEIGHT,
+}: {
+  rowHeight?: number;
+}) {
+  const view = useMiniPlayerSource();
+  return view ? <Bar view={view} rowHeight={rowHeight} /> : null;
+}
 
-// Logarithmic slowdown - never stops, just gets progressively slower
-const rubberBand = (distance: number, scale: number = 8): number => {
-  "worklet";
-  const absDistance = Math.abs(distance);
-  const sign = distance < 0 ? -1 : 1;
-  // Logarithmic: keeps growing but slower and slower
-  return sign * scale * Math.log(1 + absDistance / scale);
-};
-
-export const MiniPlayerBar: React.FC = () => {
-  const [api] = useAtom(apiAtom);
-  const insets = useSafeAreaInsets();
-  const router = useRouter();
-  const music = useMusicPlayer();
-  const audiobook = useAudiobookPlayer();
-  const { chapterIndex } = useAudiobookProgress();
-  const { settings } = useSettings();
+// Memoized: the players' contexts change with the position, each second, and
+// the view does not.
+const Bar = memo((props: { view: MiniPlayerView; rowHeight: number }) => {
+  const { view, rowHeight } = props;
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const { showsClose } = view;
+  const tint = useMiniPlayerTint(view.imageUrl, view.imageHeaders);
 
-  // The bar shows whichever player has something loaded: one book or one
-  // queue at a time, since they share the native player. A book wins when
-  // both have restored something after a restart.
-  const book = audiobook.book;
-  const currentTrack = book ? null : music.currentTrack;
-  const isPlaying = book ? audiobook.isPlaying : music.isPlaying;
-  const isLoading = book ? audiobook.isLoading : music.isLoading;
-  const { progress, duration } = music;
-  const togglePlayPause = book
-    ? audiobook.togglePlayPause
-    : music.togglePlayPause;
-  const next = book ? audiobook.skipBackward : music.next;
-  const stop = book ? audiobook.stop : music.stop;
-  const skipBackSeconds =
-    settings?.audiobookSkipBackSeconds ?? DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS;
-
-  // Gesture state
-  const translateY = useSharedValue(0);
-
-  const imageUrl = useMemo(
-    () =>
-      book
-        ? audiobookCoverUrl(api, book, 120)
-        : getItemImageUrl(api, currentTrack, "album", {
-            width: ARTWORK_SIZE,
-            height: ARTWORK_SIZE,
-          }),
-    [api, currentTrack, book],
-  );
-
-  const _progressPercentage = useMemo(() => {
-    if (!duration || duration === 0) return 0;
-    return (progress / duration) * 100;
-  }, [progress, duration]);
-
-  const handlePress = useCallback(() => {
-    router.push(book ? "/(auth)/audiobook-player" : "/(auth)/now-playing");
-  }, [router, book]);
-
-  const handlePlayPause = useCallback(
-    (e: any) => {
-      e.stopPropagation();
-      togglePlayPause();
-    },
-    [togglePlayPause],
-  );
-
-  const handleNext = useCallback(
-    (e: any) => {
-      e.stopPropagation();
-      next();
-    },
-    [next],
-  );
-
-  const handleDismiss = useCallback(() => {
-    stop();
-  }, [stop]);
-
-  // Pan gesture for swipe up (open modal) and swipe down (dismiss)
-  const panGesture = Gesture.Pan()
+  // The bar is docked, so it does not follow the finger.
+  const swipe = Gesture.Pan()
+    .runOnJS(true)
     .activeOffsetY([-15, 15])
-    .onUpdate((event) => {
-      // Logarithmic slowdown - keeps moving but progressively slower
-      translateY.value = rubberBand(event.translationY, 6);
-    })
-    .onEnd((event) => {
-      const velocity = event.velocityY;
-      const currentPosition = translateY.value;
-
-      // Swipe up - open modal (check position OR velocity)
-      if (currentPosition < -16 || velocity < -VELOCITY_THRESHOLD) {
-        // Slow return animation - won't jank with navigation
-        translateY.value = withTiming(0, {
-          duration: 600,
-          easing: Easing.out(Easing.cubic),
-        });
-        runOnJS(handlePress)();
-        return;
+    .failOffsetX([-15, 15])
+    .onEnd(({ translationY, velocityY }) => {
+      if (
+        translationY < -MINI_PLAYER_SWIPE_DISTANCE ||
+        velocityY < -MINI_PLAYER_SWIPE_VELOCITY
+      ) {
+        view.open();
+      } else if (
+        view.swipeDownStops &&
+        (translationY > MINI_PLAYER_SWIPE_DISTANCE ||
+          velocityY > MINI_PLAYER_SWIPE_VELOCITY)
+      ) {
+        view.stop();
       }
-      // Swipe down - stop playback and dismiss (check position OR velocity)
-      if (currentPosition > 16 || velocity > VELOCITY_THRESHOLD) {
-        // No need to reset - component will unmount
-        runOnJS(handleDismiss)();
-        return;
-      }
-
-      // Only animate back if no action was triggered
-      translateY.value = withTiming(0, {
-        duration: 200,
-        easing: Easing.out(Easing.cubic),
-      });
     });
 
-  // Animated styles for the container
-  const animatedContainerStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+  return (
+    <GestureDetector gesture={swipe}>
+      <View style={styles.bar}>
+        <LinearGradient
+          testID='mini-player-surface'
+          colors={[tint.top, tint.bottom]}
+          style={StyleSheet.absoluteFill}
+        />
+        <MiniPlayerProgress kind={view.kind} />
+        <View
+          testID='mini-player-row'
+          style={[
+            styles.row,
+            {
+              height: rowHeight,
+              gap: showsClose ? MINI_PLAYER_CLOSE_GAP : MINI_PLAYER_GAP,
+              paddingLeft:
+                insets.left +
+                (showsClose
+                  ? MINI_PLAYER_CLOSE_PADDING_LEFT
+                  : MINI_PLAYER_PADDING_LEFT),
+              paddingRight: MINI_PLAYER_PADDING_RIGHT + insets.right,
+            },
+          ]}
+        >
+          {showsClose ? (
+            <BarButton label={t("player.stop_and_close")} onPress={view.stop}>
+              <Ionicons
+                name='close'
+                size={CLOSE_GLYPH_SIZE}
+                color='rgba(255, 255, 255, 0.66)'
+              />
+            </BarButton>
+          ) : null}
+          <Playing view={view} accent={tint.accent} />
+          <Buttons view={view} />
+        </View>
+      </View>
+    </GestureDetector>
+  );
+});
+
+/** Where the finger goes: 1 to the right, -1 to the left. */
+type Side = 1 | -1;
+const sideOf = (move: number): Side => (move < 0 ? -1 : 1);
+
+/** What the title shows from the start of a swipe until it stands still again. */
+interface TitleSlide {
+  leaving: MiniPlayerTitle;
+  /** Null when no other track is on its way. */
+  entering: MiniPlayerTitle | null;
+  side: Side;
+}
+
+/**
+ * The swipe on the title: to the right for the next track, to the left for the
+ * one before, in every language. The title follows the finger, the other one
+ * comes in behind it.
+ */
+function useTitleSwipe({ tracks, title, line }: MiniPlayerView) {
+  // Written from JS, so never read back here: the drag keeps its own state.
+  const offset = useSharedValue(0);
+  const width = useRef(0);
+  const drag = useRef<{
+    leaving: MiniPlayerTitle;
+    next: MiniPlayerTitle | null;
+    previous: MiniPlayerTitle | null;
+    side: Side | null;
+  } | null>(null);
+  const [slide, setSlide] = useState<TitleSlide | null>(null);
+
+  // Once the still title is drawn, which does not read it.
+  useEffect(() => {
+    if (!slide) offset.set(0);
+  }, [slide, offset]);
+
+  const follow = (translationX: number) => {
+    const held = drag.current;
+    // Android starts at 0: the finger has not taken a side yet.
+    if (!held || translationX === 0) return;
+    const side = sideOf(translationX);
+    if (side !== held.side) {
+      held.side = side;
+      setSlide({
+        leaving: held.leaving,
+        entering: side === 1 ? held.next : held.previous,
+        side,
+      });
+    }
+    const resists = side === 1 && !held.next;
+    const moved = resists
+      ? translationX / MINI_PLAYER_TRACK_SWIPE_RESIST
+      : translationX;
+    offset.set(Math.max(-width.current, Math.min(width.current, moved)));
+  };
+
+  // A new drag may have started while the last one's title was on its way.
+  const endSlide = () => {
+    if (!drag.current) setSlide(null);
+  };
+  const settle = (to: number) =>
+    offset.set(
+      withTiming(
+        to,
+        { duration: MINI_PLAYER_TRACK_SWIPE_SETTLE_MS },
+        (finished) => {
+          if (finished) runOnJS(endSlide)();
+        },
+      ),
+    );
+
+  const gesture = Gesture.Pan()
+    .runOnJS(true)
+    .activeOffsetX([-15, 15])
+    .failOffsetY([-15, 15])
+    .onStart(({ translationX }) => {
+      // A book stays put, and the swipe is still not a press.
+      if (!tracks) return;
+      // Later than that, Previous starts the track again: no other one comes.
+      const restarts =
+        audioSession.getPosition() > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS;
+      drag.current = {
+        leaving: { title, line },
+        next: tracks.nextTitle,
+        previous: restarts ? null : tracks.previousTitle,
+        side: null,
+      };
+      follow(translationX);
+    })
+    .onUpdate(({ translationX }) => follow(translationX))
+    .onEnd(({ translationX, velocityX }, success) => {
+      const held = drag.current;
+      drag.current = null;
+      if (!held) return;
+      // A flick can be over before it is measured: its speed tells its side.
+      const side = sideOf(translationX || velocityX);
+      const counts =
+        success &&
+        (Math.abs(translationX) >= MINI_PLAYER_TRACK_SWIPE_DISTANCE ||
+          velocityX * side >= MINI_PLAYER_SWIPE_VELOCITY);
+      if (!tracks || !counts || (side === 1 && !held.next)) {
+        settle(0);
+        return;
+      }
+      settle(side * width.current);
+      if (side === 1) tracks.next();
+      else tracks.previous();
+    });
+
+  const slidingStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: offset.get() }],
   }));
 
-  // Animated styles for the inner bar
-  const animatedBarStyle = useAnimatedStyle(() => ({
-    height: interpolate(
-      translateY.value,
-      [-50, 0, 50],
-      [BAR_HEIGHT + 12, BAR_HEIGHT, BAR_HEIGHT],
-      Extrapolation.EXTEND,
-    ),
-    opacity: interpolate(
-      translateY.value,
-      [0, 30],
-      [1, 0.6],
-      Extrapolation.CLAMP,
-    ),
-  }));
+  return {
+    gesture,
+    slide,
+    slidingStyle,
+    onWidth: (measured: number) => {
+      width.current = measured;
+    },
+  };
+}
 
-  if (!currentTrack && !book) return null;
+/** The artwork, the title and its line: one button, which opens the player. */
+function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
+  const { t } = useTranslation();
+  const { title, imageUrl, onTv, tvName, tracks } = view;
+  const tv = onTv ? tvName : null;
+  const line = tv ?? view.line;
+  const isFilm = view.kind === "remoteVideo";
+  const { gesture, slide, slidingStyle, onWidth } = useTitleSwipe(view);
 
-  const title = book ? book.title : currentTrack?.Name;
-  const chapter = book ? audiobook.chapters[chapterIndex] : undefined;
-  const subtitle = book
-    ? chapter && audiobook.chapters.length > 1
-      ? chapterDisplayTitle(chapter, chapterIndex, (number) =>
-          t("chapters.chapter_number", { number }),
-        )
-      : authorLine(book)
-    : currentTrack?.Artists?.join(", ") || currentTrack?.AlbumArtist;
-
-  const content = (
-    <>
-      {/* Tappable area: Album art + Track info */}
+  return (
+    <GestureDetector gesture={gesture}>
       <TouchableOpacity
-        onPress={handlePress}
+        onPress={view.open}
         activeOpacity={0.7}
-        style={styles.tappableArea}
+        style={[
+          styles.playing,
+          // 8 of the row's gap and 4 of the artwork's own, as with 12 without it.
+          view.showsClose && {
+            gap: MINI_PLAYER_CLOSE_GAP + MINI_PLAYER_CLOSE_ARTWORK_MARGIN,
+          },
+        ]}
+        accessibilityRole='button'
+        accessibilityLabel={[title, line].filter(Boolean).join(", ")}
+        // Emptied, not undefined: React Native Android keeps the old actions then.
+        accessibilityActions={
+          tracks
+            ? [
+                { name: "next", label: t("music.next_track") },
+                { name: "previous", label: t("music.previous_track") },
+              ]
+            : []
+        }
+        onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+          if (actionName === "next") tracks?.next();
+          else if (actionName === "previous") tracks?.previous();
+        }}
       >
-        {/* Album art */}
-        <View style={styles.albumArt}>
+        <View style={[styles.artwork, isFilm && styles.poster]}>
           {imageUrl ? (
             <ArtworkImage
               source={{ uri: imageUrl }}
-              style={styles.albumImage}
+              style={StyleSheet.absoluteFill}
               contentFit='cover'
               cachePolicy='memory-disk'
             />
           ) : (
-            <View style={styles.albumPlaceholder}>
-              <Ionicons
-                name={book ? "book" : "musical-note"}
-                size={20}
-                color='#888'
-              />
-            </View>
+            <Ionicons name={PLACEHOLDERS[view.kind]} size={20} color='#888' />
           )}
         </View>
-
-        {/* Track info */}
-        <View style={styles.trackInfo}>
-          <Text numberOfLines={1} style={styles.trackTitle}>
-            {title}
-          </Text>
-          <Text numberOfLines={1} style={styles.artistName}>
-            {subtitle}
-          </Text>
+        <View
+          style={[styles.texts, slide && styles.textsSliding]}
+          onLayout={({ nativeEvent }) => onWidth(nativeEvent.layout.width)}
+        >
+          {slide ? (
+            <Animated.View style={slidingStyle}>
+              <Titles {...slide.leaving} tv={tv} accent={accent} />
+              {slide.entering ? (
+                <View
+                  style={[
+                    styles.entering,
+                    // Not `left`, which changes sides with the language.
+                    {
+                      transform: [
+                        { translateX: slide.side === 1 ? "-100%" : "100%" },
+                      ],
+                    },
+                  ]}
+                >
+                  <Titles {...slide.entering} tv={tv} accent={accent} />
+                </View>
+              ) : null}
+            </Animated.View>
+          ) : (
+            <Titles title={title} line={view.line} tv={tv} accent={accent} />
+          )}
         </View>
       </TouchableOpacity>
-
-      {/* Controls */}
-      <View style={styles.controls}>
-        {isLoading ? (
-          <ActivityIndicator size='small' color='white' style={styles.loader} />
-        ) : (
-          <>
-            <TouchableOpacity
-              onPress={handlePlayPause}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              style={styles.controlButton}
-              accessibilityRole='button'
-              accessibilityLabel={
-                book
-                  ? t(isPlaying ? "audiobooks.pause" : "audiobooks.play")
-                  : t(isPlaying ? "music.pause" : "music.play")
-              }
-            >
-              <Ionicons
-                name={isPlaying ? "pause" : "play"}
-                size={26}
-                color='white'
-              />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={handleNext}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              style={styles.controlButton}
-              accessibilityRole='button'
-              accessibilityLabel={
-                book
-                  ? t("audiobooks.skip_back_seconds", {
-                      seconds: skipBackSeconds,
-                    })
-                  : t("music.next_track")
-              }
-            >
-              {book ? (
-                <MaterialCommunityIcons
-                  name={
-                    `rewind-${skipBackSeconds}` in
-                    MaterialCommunityIcons.glyphMap
-                      ? (`rewind-${skipBackSeconds}` as "rewind")
-                      : "rewind"
-                  }
-                  size={24}
-                  color='white'
-                />
-              ) : (
-                <Ionicons name='play-forward' size={22} color='white' />
-              )}
-            </TouchableOpacity>
-          </>
-        )}
-      </View>
-
-      {/* Progress bar at bottom */}
-      {/* <View style={styles.progressContainer}>
-        <View
-          style={[styles.progressFill, { width: `${progressPercentage}%` }]}
-        />
-      </View> */}
-    </>
-  );
-
-  return (
-    <GestureDetector gesture={panGesture}>
-      <Animated.View
-        style={[
-          styles.container,
-          {
-            bottom:
-              BOTTOM_TAB_HEIGHT +
-              insets.bottom +
-              (Platform.OS === "android" ? 32 : 4),
-          },
-          animatedContainerStyle,
-        ]}
-      >
-        <Animated.View style={[styles.touchable, animatedBarStyle]}>
-          {Platform.OS === "ios" && !Platform.isTV ? (
-            <GlassSurface style={styles.blurContainer}>
-              <View
-                style={{
-                  flex: 1,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  paddingRight: 10,
-                  paddingLeft: 20,
-                }}
-              >
-                {content}
-              </View>
-            </GlassSurface>
-          ) : (
-            <View style={styles.androidContainer}>{content}</View>
-          )}
-        </Animated.View>
-      </Animated.View>
     </GestureDetector>
   );
-};
+}
+
+/** A title and its line, which a TV's name takes. */
+function Titles({
+  title,
+  line: ownLine,
+  tv,
+  accent,
+}: MiniPlayerTitle & { tv: string | null; accent: string }) {
+  const line = tv ?? ownLine;
+  return (
+    <>
+      <Text
+        allowFontScaling
+        maxFontSizeMultiplier={MINI_PLAYER_MAX_FONT_SCALE}
+        numberOfLines={1}
+        style={styles.title}
+      >
+        {title}
+      </Text>
+      {line ? (
+        <View style={styles.lineRow}>
+          {tv ? (
+            <MaterialCommunityIcons
+              name='cast-connected'
+              size={14}
+              color={accent}
+            />
+          ) : null}
+          <Text
+            allowFontScaling
+            maxFontSizeMultiplier={MINI_PLAYER_MAX_FONT_SCALE}
+            numberOfLines={1}
+            style={[styles.line, tv && { color: accent, fontWeight: "600" }]}
+          >
+            {line}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+function Buttons({ view }: { view: MiniPlayerView }) {
+  const { t } = useTranslation();
+  const { isPlaying, skipBackSeconds } = view;
+  const { spoken, pauseAsked } = useSpokenPlaying(isPlaying);
+
+  if (view.isLoading) {
+    return (
+      <View testID='mini-player-loading' style={styles.loader}>
+        <ActivityIndicator size='small' color='white' />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.buttons}>
+      <BarButton
+        label={
+          view.kind === "book"
+            ? t(spoken ? "audiobooks.pause" : "audiobooks.play")
+            : t(spoken ? "music.pause" : "music.play")
+        }
+        onPress={() => {
+          if (isPlaying) pauseAsked();
+          view.togglePlayPause();
+        }}
+      >
+        <Ionicons name={isPlaying ? "pause" : "play"} size={26} color='white' />
+      </BarButton>
+      {view.secondButton === "skipBack" ? (
+        <BarButton
+          label={t("audiobooks.skip_back_seconds", {
+            seconds: skipBackSeconds,
+          })}
+          onPress={view.pressSecond}
+        >
+          <MaterialCommunityIcons
+            name={
+              `rewind-${skipBackSeconds}` in MaterialCommunityIcons.glyphMap
+                ? (`rewind-${skipBackSeconds}` as "rewind")
+                : "rewind"
+            }
+            size={24}
+            color='white'
+          />
+        </BarButton>
+      ) : (
+        <BarButton label={t("music.next_track")} onPress={view.pressSecond}>
+          <Ionicons name='play-forward' size={22} color='white' />
+        </BarButton>
+      )}
+    </View>
+  );
+}
+
+function BarButton({
+  label,
+  onPress,
+  children,
+}: {
+  label: string;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      style={styles.button}
+      accessibilityRole='button'
+      accessibilityLabel={label}
+    >
+      {children}
+    </TouchableOpacity>
+  );
+}
 
 const styles = StyleSheet.create({
-  container: {
-    position: "absolute",
-    left: HORIZONTAL_MARGIN,
-    right: HORIZONTAL_MARGIN,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  touchable: {
-    borderRadius: 50,
-    overflow: "hidden",
-  },
-  blurContainer: {
+  bar: {
     flex: 1,
   },
-  androidContainer: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: "rgba(28, 28, 30, 0.97)",
-    borderRadius: 14,
-    borderWidth: 0.5,
-    borderColor: "rgba(255, 255, 255, 0.1)",
-  },
-  tappableArea: {
-    flex: 1,
+  row: {
     flexDirection: "row",
     alignItems: "center",
   },
-  albumArt: {
-    width: ARTWORK_SIZE,
-    height: ARTWORK_SIZE,
-    borderRadius: 8,
-    overflow: "hidden",
-    backgroundColor: "#333",
-  },
-  albumImage: {
-    width: "100%",
+  playing: {
+    flex: 1,
     height: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: MINI_PLAYER_GAP,
   },
-  albumPlaceholder: {
-    flex: 1,
+  artwork: {
+    width: MINI_PLAYER_ARTWORK_SIZE,
+    height: MINI_PLAYER_ARTWORK_SIZE,
+    borderRadius: MINI_PLAYER_ARTWORK_RADIUS,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#2a2a2a",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
   },
-  trackInfo: {
+  poster: {
+    width: MINI_PLAYER_POSTER_WIDTH,
+    borderRadius: MINI_PLAYER_POSTER_RADIUS,
+  },
+  texts: {
     flex: 1,
-    marginLeft: 12,
-    marginRight: 8,
+  },
+  // As tall as the row, so only the sides cut what slides.
+  textsSliding: {
+    alignSelf: "stretch",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  entering: {
+    ...StyleSheet.absoluteFill,
     justifyContent: "center",
   },
-  trackTitle: {
-    color: "white",
-    fontSize: 14,
+  title: {
+    fontSize: 15,
+    lineHeight: 19,
     fontWeight: "600",
   },
-  artistName: {
-    color: "rgba(255, 255, 255, 0.6)",
-    fontSize: 12,
-  },
-  controls: {
+  lineRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 5,
   },
-  controlButton: {
-    padding: 8,
+  line: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 17,
+    color: "rgba(255, 255, 255, 0.7)",
   },
-  loader: {
-    marginHorizontal: 16,
-  },
-  progressContainer: {
-    position: "absolute",
-    bottom: 0,
-    left: 10,
-    right: 10,
-    height: 3,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
-    borderRadius: 1.5,
-  },
-  progressFill: {
+  buttons: {
     height: "100%",
-    backgroundColor: "white",
-    borderRadius: 1.5,
+    flexDirection: "row",
+  },
+  button: {
+    width: MINI_PLAYER_BUTTON_SIZE,
+    // As tall as the row: iOS reads what starts higher first, and the cross
+    // would come after the title.
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // As wide as both buttons, so the title does not move when they come back.
+  loader: {
+    width: 2 * MINI_PLAYER_BUTTON_SIZE,
+    alignItems: "center",
   },
 });

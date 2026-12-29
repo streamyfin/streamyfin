@@ -166,6 +166,10 @@ describe("downloading a track the cache is fetching", () => {
 
     expect(mockCancelDownload.mock.calls).toEqual([[41]]);
     expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(mockStartDownload.mock.calls.map((call) => call[4])).toEqual([
+      false,
+      true,
+    ]);
     expect(isPermanentDownloading("cache-starting")).toBe(true);
   });
 
@@ -398,6 +402,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
     });
 
     // The file is gone, so the entry leaves the index and its size leaves the total.
+    expect(audio.getStoredSize("track-2")).toBeUndefined();
     expect(audio.isCached("track-2")).toBe(false);
     expect(audio.getStorageStats().cacheSize).toBe(0);
   });
@@ -428,6 +433,60 @@ describe("a track stored before an iOS update moved the app's container", () => 
       permanentCount: 1,
       permanentSize: 1,
     });
+    expect(audio.getStoredSize("track-1")).toBe(1);
+  });
+
+  // The songs' figure of getStorageStats leaves the audiobooks out.
+  it("sizes the storage from downloads, audiobooks included, and the cache", () => {
+    storeIndex({
+      song: {
+        ...track("song", `${now}/Documents/streamyfin-audio/song.flac`, true),
+        size: 100,
+      },
+      book: {
+        ...track("book", `${now}/Documents/streamyfin-audio/book.m4b`, true),
+        kind: "audiobook",
+        size: 20,
+      },
+      cached: {
+        ...track(
+          "cached",
+          `${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`,
+          false,
+        ),
+        size: 3,
+      },
+      // Taken by the system, which may empty Caches at any time.
+      evicted: {
+        ...track(
+          "evicted",
+          `${now}/Library/Caches/streamyfin-audio-cache/evicted.mp3`,
+          false,
+        ),
+        size: 4000,
+      },
+    });
+    files.add(`file://${now}/Documents/streamyfin-audio/song.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/book.m4b`);
+    files.add(`file://${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`);
+
+    expect(audio.getAudioStorageSize()).toBe(123);
+  });
+
+  it("counts a track once whose file went missing and was downloaded again", async () => {
+    const path = `${now}/Documents/streamyfin-audio/song.flac`;
+    storeIndex({ song: { ...track("song", path, true), size: 100 } });
+    mockStartDownload.mockResolvedValueOnce(41);
+    await audio.downloadTrack("song", "https://jellyfin.example/song", {
+      permanent: true,
+      container: "flac",
+    });
+    files.add(`file://${path}`);
+    files.setSize(`file://${path}`, 100);
+    mockCompleteListener?.({ taskId: 41, filePath: path });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(audio.getAudioStorageSize()).toBe(100);
   });
 
   // Eviction and clearing the cache delete an entry by the id it carries, so an

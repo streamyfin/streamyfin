@@ -254,13 +254,7 @@ export const NO_REMOTE_TARGET: RemoteTargetState = Object.freeze({
  * resumes where it was; `ended`: the list is over.
  */
 export type RemotePlaybackPhase =
-  | "none"
-  | "loading"
-  | "playing"
-  | "paused"
-  | "between"
-  | "stopped"
-  | "ended";
+  "none" | "loading" | "playing" | "paused" | "between" | "stopped" | "ended";
 
 /**
  * What the TV plays, as the native holder publishes it: the remote engine lives
@@ -351,11 +345,7 @@ export interface ReceiverPlayRequest {
  * engine took it (no session, no server, or no module).
  */
 export type RemoteLoadOutcome =
-  | "loaded"
-  | "superseded"
-  | "timedOut"
-  | "failed"
-  | "notSent";
+  "loaded" | "superseded" | "timedOut" | "failed" | "notSent";
 
 /** `error` is the receiver's code for `failed`, the reason for `notSent`. */
 export interface RemoteLoadResult {

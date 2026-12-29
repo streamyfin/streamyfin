@@ -39,6 +39,7 @@ class RemoteScreenModelTest {
         assertFalse(screen.controlsDimmed)
         assertTrue(screen.transportEnabled)
         assertTrue(screen.seekEnabled)
+        assertFalse(screen.barDimmed)
         assertTrue(screen.trackMenusEnabled)
         assertFalse(screen.playShowsSpinner)
         assertFalse(screen.nextUpVisible)
@@ -52,6 +53,7 @@ class RemoteScreenModelTest {
         assertTrue(screen.playShowsSpinner)
         assertTrue(screen.transportEnabled)
         assertTrue(screen.seekEnabled)
+        assertFalse(screen.barDimmed)
         assertNull(screen.closes)
     }
 
@@ -63,6 +65,7 @@ class RemoteScreenModelTest {
         assertTrue(screen.controlsDimmed)
         assertFalse(screen.transportEnabled)
         assertFalse(screen.seekEnabled)
+        assertTrue(screen.barDimmed)
         assertFalse(screen.trackMenusEnabled)
         assertFalse(screen.playShowsSpinner)
         assertNull(screen.closes)
@@ -73,6 +76,7 @@ class RemoteScreenModelTest {
         val screen = model(tv(RemotePhase.BETWEEN))
 
         assertFalse(screen.seekEnabled)
+        assertTrue(screen.barDimmed)
         assertFalse(screen.trackMenusEnabled)
         assertTrue(screen.playShowsSpinner)
         assertTrue(screen.transportEnabled)

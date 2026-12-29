@@ -1,3 +1,4 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, renderHook } from "@testing-library/react-native";
 import { type PropsWithChildren, useRef } from "react";
 import { AppState, type AppStateStatus, View } from "react-native";
@@ -12,7 +13,10 @@ let mockApi: { basePath: string; accessToken: string } | null;
 let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
-const mockQueryClient = { invalidateQueries: jest.fn() };
+const mockQueryClient = {
+  invalidateQueries: jest.fn(),
+  cancelQueries: jest.fn().mockResolvedValue(undefined),
+};
 const mockRouter = { canGoBack: () => true, back: jest.fn(), push: jest.fn() };
 
 jest.mock("@/hooks/useAppRouter", () => ({
@@ -32,8 +36,8 @@ jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSessionApi: () => ({ postFullCapabilities: mockCapabilities }),
 }));
 jest.mock("@/utils/customHeaders", () => ({
+  ...jest.requireActual("@/utils/customHeaders/optionalHeaders"),
   getJellyfinHeaders: () => ({}),
-  hasHeaders: () => false,
 }));
 jest.mock("@/utils/errors", () => ({ describeHttpResponse: () => undefined }));
 jest.mock("@/utils/jellyfin/socketFailure", () => ({
@@ -55,7 +59,11 @@ class TestSocket {
     this.onclose?.({ code: 1000 });
   });
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    _protocols?: string[],
+    readonly options?: { headers: Record<string, string> },
+  ) {
     TestSocket.instances.push(this);
   }
   open() {
@@ -144,6 +152,16 @@ function Player() {
   });
   return null;
 }
+
+// iOS sends no User-Agent with a WebSocket handshake unless the app gives one,
+// and a gateway can take a request without it for a bot (#1428).
+test("says which app opens the socket", async () => {
+  await render(<View />, { wrapper });
+
+  expect(latestSocket().options?.headers["User-Agent"]).toMatch(
+    /^Streamyfin\//,
+  );
+});
 
 test.each(["Playstate", "GeneralCommand"])(
   "delivers a %s Stop during launch once when the player mounts",
@@ -501,4 +519,70 @@ test("LibraryChanged invalidates shared filter queries alongside library items",
   expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
     queryKey: ["library-items"],
   });
+});
+
+// Jellyfin sends it when a song starts. Without this the album just played was
+// missing from the start tab's shortcuts until a pull to refresh.
+test("UserDataChanged refreshes what a music library last played", async () => {
+  await render(<View />, { wrapper });
+  await act(async () => {
+    latestSocket().open();
+    latestSocket().receive("UserDataChanged", {
+      UserDataList: [{ ItemId: "song-1" }],
+    });
+  });
+  await advance(800);
+
+  for (const queryKey of [
+    ["music-recently-played"],
+    ["music-frequently-played"],
+  ]) {
+    expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+      queryKey,
+    });
+  }
+});
+
+// React Query reuses a first load that is still running, and that one may have
+// left the server before the song was played.
+test("UserDataChanged asks again when the start tab was still loading", async () => {
+  const queryClient = new QueryClient();
+  const answers: ((albums: string[]) => void)[] = [];
+  const observer = new QueryObserver(queryClient, {
+    queryKey: ["music-recently-played", "library-1", "user-1"],
+    queryFn: () =>
+      new Promise<string[]>((resolve) => {
+        answers.push(resolve);
+      }),
+  });
+  const leave = observer.subscribe(() => {});
+  mockQueryClient.cancelQueries.mockImplementation((filters) =>
+    queryClient.cancelQueries(filters),
+  );
+  mockQueryClient.invalidateQueries.mockImplementation((filters) =>
+    queryClient.invalidateQueries(filters),
+  );
+  try {
+    await render(<View />, { wrapper });
+    await act(async () => {
+      latestSocket().open();
+      latestSocket().receive("UserDataChanged", {
+        UserDataList: [{ ItemId: "song-1" }],
+      });
+    });
+    await advance(800);
+
+    expect(answers).toHaveLength(2);
+    await act(async () => {
+      answers[0](["before the play"]);
+      answers[1](["after the play"]);
+    });
+    await advance(0);
+    expect(observer.getCurrentResult().data).toEqual(["after the play"]);
+  } finally {
+    leave();
+    queryClient.clear();
+    mockQueryClient.cancelQueries.mockReset().mockResolvedValue(undefined);
+    mockQueryClient.invalidateQueries.mockReset();
+  }
 });
