@@ -1,5 +1,5 @@
 /** The picture's height on a movie, an episode and a series alike, in layout points. */
-export const TINTED_HEADER_HEIGHT = 350;
+export const TINTED_HEADER_HEIGHT = 390;
 
 /**
  * The room for the title above Play, in layout points: a name, the series and
@@ -15,7 +15,7 @@ export const LANDSCAPE_HEADER_HEIGHT = 230;
  * The row of Play and its round buttons, on music pages too. A style, not a
  * class: NativeWind makes `gap-*` of margins, and undoes `mt-*`.
  */
-export const PLAY_ROW = { gap: 14, marginTop: 24 };
+export const PLAY_ROW = { gap: 14, marginTop: 16 };
 
 /** CIELAB lightness (L*) of Play on a page colored by its picture: black text reads on it. */
 export const TINTED_BUTTON_TONE = 92;
