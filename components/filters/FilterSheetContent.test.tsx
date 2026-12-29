@@ -271,6 +271,24 @@ describe("FilterSheetContent", () => {
     ).toBeTruthy();
   });
 
+  // A screen reader has only the names: one clears the picks, one the search.
+  test("names the button in the field apart from the one for the picks", async () => {
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 5"],
+      multiple: true,
+    });
+
+    await searchFor("genre 12");
+
+    expect(
+      screen.getAllByRole("button", { name: "seerr.clear_selection" }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "home.settings.search.clear" }),
+    ).toHaveLength(1);
+  });
+
   test("says so when a search finds nothing", async () => {
     await renderList({ data: entries(20), multiple: true });
     expect(screen.queryByText("search.no_results")).toBeNull();

@@ -143,7 +143,7 @@ const SearchField = ({
       {value !== "" && (
         <TouchableOpacity
           accessibilityRole='button'
-          accessibilityLabel={t("seerr.clear_selection")}
+          accessibilityLabel={t("home.settings.search.clear")}
           hitSlop={12}
           onPress={() => onChangeText("")}
           style={{ position: "absolute", right: 12 }}
