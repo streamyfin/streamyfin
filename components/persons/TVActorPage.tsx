@@ -17,6 +17,7 @@ import {
   Animated,
   Easing,
   FlatList,
+  Platform,
   ScrollView,
   useWindowDimensions,
   View,
@@ -29,6 +30,7 @@ import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import {
+  getTVContentTop,
   TVHorizontalListBatching,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
@@ -45,6 +47,10 @@ const HORIZONTAL_PADDING = 80;
 const TOP_PADDING = 140;
 const ACTOR_IMAGE_SIZE = 250;
 const SCALE_PADDING = 20;
+const BIOGRAPHY_MAX_LINES = 4;
+// On Apple TV, Extra large text gets a line less: four would push the titles of
+// the first row off the screen, which that row keeps from scrolling.
+const BIOGRAPHY_MAX_HEIGHT = 200;
 
 interface TVActorPageProps {
   personId: string;
@@ -62,6 +68,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const ITEM_GAP = sizes.gaps.item;
+  const biographyLineHeight = typography.body * 1.4;
 
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
@@ -312,6 +319,16 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
     ],
   );
 
+  // The tvOS scroll view keeps the focus from leaving upwards while it is
+  // scrolled (shouldUpdateFocusInContext in RCTScrollViewComponentView.mm), and
+  // nothing above the first row takes the focus to scroll it back. So that row
+  // holds the page at its top, or up would never reach the tab bar. A whole
+  // screen is further down than the row ever starts, so it lands on the top.
+  const isAppleTV = Platform.OS === "ios";
+  const holdPageAtTop = isAppleTV
+    ? { scrollSnapOffset: windowHeight }
+    : undefined;
+
   if (isLoadingActor) {
     return (
       <View
@@ -398,8 +415,10 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
         style={{
           flex: 1,
         }}
+        snapToAlignment={isAppleTV ? "item" : undefined}
         contentContainerStyle={{
-          paddingTop: insets.top + TOP_PADDING,
+          // The first row has to fit under the header without scrolling.
+          paddingTop: getTVContentTop(insets.top, TOP_PADDING),
           paddingHorizontal: insets.left + HORIZONTAL_PADDING,
           paddingBottom: 60,
         }}
@@ -481,10 +500,17 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                 style={{
                   fontSize: typography.body,
                   color: "#D1D5DB",
-                  lineHeight: typography.body * 1.4,
+                  lineHeight: biographyLineHeight,
                   maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
                 }}
-                numberOfLines={4}
+                numberOfLines={
+                  isAppleTV
+                    ? Math.min(
+                        BIOGRAPHY_MAX_LINES,
+                        Math.floor(BIOGRAPHY_MAX_HEIGHT / biographyLineHeight),
+                      )
+                    : BIOGRAPHY_MAX_LINES
+                }
               >
                 {plainText(item.Overview)}
               </Text>
@@ -507,7 +533,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
             </View>
           ) : (
             movies.length > 0 && (
-              <View style={{ marginBottom: 32 }}>
+              <View {...holdPageAtTop} style={{ marginBottom: 32 }}>
                 <Text
                   style={{
                     fontSize: typography.heading,
@@ -551,7 +577,13 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
             </View>
           ) : (
             series.length > 0 && (
-              <View>
+              // Under the movies' loader the row starts too low to be seen from
+              // the top, so it scrolls until they have answered.
+              <View
+                {...(!isLoadingMovies && movies.length === 0
+                  ? holdPageAtTop
+                  : undefined)}
+              >
                 <Text
                   style={{
                     fontSize: typography.heading,
