@@ -812,12 +812,14 @@ class DownloadQueueTest {
   @Test
   fun `it is cut while the new job is still to start, and goes on from its bytes in that job`() {
     val queue = openInJob()
-    assertTrue(keeper.onStopped(job))
-    keeper.onAppOpened()
-
-    queue.interruptRevoked()
-    assertTrue(transfers.single().stopped)
+    // From inside the transfer: one whose job is gone before it runs keeps no new byte.
+    transfers.single().beforeReturn = {
+      assertTrue(keeper.onStopped(job))
+      keeper.onAppOpened()
+      queue.interruptRevoked()
+    }
     end(TransferResult.Stopped(40))
+    assertTrue(transfers.single().stopped)
     assertEquals(listOf("a 1 queued"), queue.states())
     assertEquals(2, jobsAskedFor)
 
