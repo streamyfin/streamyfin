@@ -2,25 +2,30 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetView,
+  BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
 import { Button } from "../Button";
 import { Text } from "../common/Text";
+
+const QR_CODE_SIZE = 200;
 
 interface Props {
   /** The Quick Connect code to display, or null when hidden. */
   code: string | null;
   status: QuickConnectStatus;
   serverName: string;
+  serverUrl: string;
   onNewCode: () => void;
   onClose: () => void;
 }
@@ -35,13 +40,15 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   code,
   status,
   serverName,
+  serverUrl,
   onNewCode,
   onClose,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
-  const snapPoints = useMemo(() => ["50%"], []);
+  const [qrExpanded, setQrExpanded] = useState(false);
+  const snapPoints = useMemo(() => [qrExpanded ? "90%" : "50%"], [qrExpanded]);
   const isPresentedRef = useRef(false);
   // Stop resets the provider to idle. Preserve the message while dismissing,
   // or while a replacement code is on its way, rather than flashing a dead code.
@@ -58,6 +65,10 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   // when the parent clears the code to close the sheet.
   const lastCodeRef = useRef<string | null>(null);
   if (code) lastCodeRef.current = code;
+
+  useEffect(() => {
+    setQrExpanded(false);
+  }, [code]);
 
   useEffect(() => {
     if (code) {
@@ -107,20 +118,21 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
     <BottomSheetModal
       ref={bottomSheetModalRef}
       snapPoints={snapPoints}
+      enableDynamicSizing={false}
       onChange={handleSheetChanges}
       handleIndicatorStyle={{ backgroundColor: "white" }}
       backgroundStyle={{ backgroundColor: "#171717" }}
       backdropComponent={renderBackdrop}
     >
-      <BottomSheetView
-        style={{
-          flex: 1,
+      <BottomSheetScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
           paddingLeft: Math.max(16, insets.left),
           paddingRight: Math.max(16, insets.right),
           paddingBottom: Math.max(16, insets.bottom),
         }}
       >
-        <View className='flex-1'>
+        <View style={{ flexGrow: 1 }}>
           <Text className='font-bold text-2xl text-neutral-100'>
             {t("login.quick_connect")}
           </Text>
@@ -149,6 +161,42 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               <Text className='mt-3 mb-5 text-neutral-400 text-center px-4'>
                 {t("login.quick_connect_instructions")}
               </Text>
+              {code && serverUrl && (
+                <View className='mb-5 border border-neutral-800 rounded-xl overflow-hidden'>
+                  <TouchableOpacity
+                    accessibilityRole='button'
+                    accessibilityState={{ expanded: qrExpanded }}
+                    onPress={() => setQrExpanded((expanded) => !expanded)}
+                    className='p-4 flex-row items-center justify-between'
+                  >
+                    <Text className='text-neutral-100'>
+                      {t("login.show_qr_code")}
+                    </Text>
+                    <Ionicons
+                      name={qrExpanded ? "chevron-up" : "chevron-down"}
+                      size={20}
+                      color='white'
+                    />
+                  </TouchableOpacity>
+                  {qrExpanded && (
+                    <View className='items-center px-4 pb-4'>
+                      <View className='p-4 bg-white rounded-xl'>
+                        <QRCode
+                          value={quickConnectPairingUrl(serverUrl, code)}
+                          size={QR_CODE_SIZE}
+                          color='#000000'
+                          backgroundColor='#FFFFFF'
+                        />
+                      </View>
+                      <Text className='mt-3 text-neutral-400 text-center'>
+                        {/^https:\/\//i.test(serverUrl)
+                          ? t("pairing.scan_quick_connect")
+                          : t("pairing.scan_with_app")}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
             </>
           ) : (
             <Text className='mt-6 mb-5 text-neutral-400 text-center px-4'>
@@ -170,7 +218,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
             {showCode ? t("login.got_it") : t("common.close")}
           </Button>
         </View>
-      </BottomSheetView>
+      </BottomSheetScrollView>
     </BottomSheetModal>
   );
 };
