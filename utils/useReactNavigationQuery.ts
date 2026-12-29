@@ -18,7 +18,8 @@ export function useReactNavigationQuery<
   const useQueryReturn = useQuery(options);
 
   useFocusEffect(
-    // biome-ignore lint/correctness/useExhaustiveDependencies: runs on focus, listing isStale would refetch as soon as the data ages
+    // biome-ignore lint/correctness/useExhaustiveDependencies(useQueryReturn.isStale): runs on focus, listing isStale would refetch as soon as the data ages
+    // biome-ignore lint/correctness/useExhaustiveDependencies(useQueryReturn.refetch): runs on focus, listing isStale would refetch as soon as the data ages
     useCallback(() => {
       if (
         ((options.refetchOnWindowFocus && useQueryReturn.isStale) ||

@@ -27,7 +27,7 @@ export function useRemapHiddenLibraries(
     useAtomValue(settingsAtom) !== null &&
     pluginSettings?.hiddenLibraries?.locked !== true;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: updateSettings is new on every render
+  // biome-ignore lint/correctness/useExhaustiveDependencies(updateSettings): updateSettings is new on every render
   useEffect(() => {
     // An empty answer says nothing about which views exist.
     if (!writable || !userId || !views?.length) return;

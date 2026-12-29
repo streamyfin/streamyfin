@@ -49,13 +49,15 @@ export function useTVGridPaging(
     height: number;
   }>();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: starts over when the list changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(enabled): starts over when the list changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(hasNextPage): starts over when the list changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(resultKey): starts over when the list changes
   useLayoutEffect(() => {
     pendingEnd.current = undefined;
     movedAwayAfterError.current = false;
   }, [resultKey, enabled, hasNextPage]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: starts over when the list changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(resultKey): starts over when the list changes
   useLayoutEffect(() => {
     scrollOffset.current = 0;
     lastHeight.current = 0;

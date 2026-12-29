@@ -81,7 +81,7 @@ export const SeasonDropdown: React.FC<Props> = ({
     ];
   }, [seasons, seasonIndex, onSelect, t]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: picks a season when none is remembered, not on each new onSelect
+  // biome-ignore lint/correctness/useExhaustiveDependencies(onSelect): picks a season when none is remembered, not on each new onSelect
   useEffect(() => {
     if (isTv) return;
     if (seasons && seasons.length > 0 && seasonIndex === undefined) {

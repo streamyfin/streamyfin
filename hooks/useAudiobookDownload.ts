@@ -73,18 +73,20 @@ export const useAudiobookDownload = (
   }, [partIds]);
 
   // A book stopped or started again elsewhere: its parts are heard anew.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: booksRevision says a book was stopped or started
+  // biome-ignore lint/correctness/useExhaustiveDependencies(booksRevision): booksRevision says a book was stopped or started
   useEffect(() => {
     heardParts.current.clear();
   }, [booksRevision]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(booksRevision): a new revision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(revision): a new revision reads the device's downloads again
   const status = useMemo(
     () => (book ? bookDownloadStatus(book) : "none"),
     [book, revision, booksRevision],
   );
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(booksRevision): a new revision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(revision): a new revision reads the device's downloads again
   const progress = useMemo(
     () => (book ? bookDownloadProgress(book, partProgress) : 0),
     [book, partProgress, revision, booksRevision],

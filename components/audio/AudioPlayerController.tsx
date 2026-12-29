@@ -286,7 +286,8 @@ export function AudioPlayerController() {
   const bookmarkTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bookId = book?.id;
   const bookmarked = bookmarkedIn !== null && bookmarkedIn === bookId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clears when the screen opens or closes, or the book changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(bookId): clears when the screen opens or closes, or the book changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(open): clears when the screen opens or closes, or the book changes
   useEffect(
     () => () => {
       clearTimeout(bookmarkTimer.current);

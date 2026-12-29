@@ -197,7 +197,9 @@ export function useOfflineProgressSync() {
   // The server answering again, a sign-in (the queue is per user), and the
   // server being set again (the user stays signed in meanwhile).
   const basePath = api?.basePath;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of any of these starts a sync
+  // biome-ignore lint/correctness/useExhaustiveDependencies(basePath): a change of any of these starts a sync
+  // biome-ignore lint/correctness/useExhaustiveDependencies(serverConnected): a change of any of these starts a sync
+  // biome-ignore lint/correctness/useExhaustiveDependencies(userId): a change of any of these starts a sync
   useEffect(() => {
     syncRef.current();
   }, [serverConnected, userId, basePath]);

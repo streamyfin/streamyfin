@@ -53,7 +53,12 @@ export function useLoginLink({ connect, signIn }: Options) {
     password: string;
   }>();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(connect): once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(navigation.getState): once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(navigation.reset): once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(params.password): once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(params.username): once per link, the effect clears the params it reads
+  // biome-ignore lint/correctness/useExhaustiveDependencies(user): once per link, the effect clears the params it reads
   useEffect(() => {
     if (!server) return;
     const username = first(params.username);
@@ -89,7 +94,7 @@ export function useLoginLink({ connect, signIn }: Options) {
     });
   }, [server]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: signs in when the link's server is selected, not when signIn changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(signIn): signs in when the link's server is selected, not when signIn changes
   useEffect(() => {
     if (!pending || api?.basePath !== pending.address) return;
     setPending(undefined);

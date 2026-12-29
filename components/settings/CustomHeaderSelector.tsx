@@ -73,7 +73,7 @@ export function CustomHeaderSelector({
   // Subscribed to the version so the preview isn't stale after the Jellyfin
   // headers are edited on another screen while this one stays mounted.
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new customHeadersVersion reads the saved headers again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(customHeadersVersion): a new customHeadersVersion reads the saved headers again
   const jellyfinHeaderNames = useMemo(
     () => Object.keys(getJellyfinHeaders(serverUrl)),
     [serverUrl, customHeadersVersion],

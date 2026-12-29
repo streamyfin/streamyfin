@@ -30,12 +30,14 @@ export function useSyncPlayPanel(seed?: SyncPlaySeed | null) {
   // On opening, and whenever this device joins or leaves: the list it has
   // still counts it in the group it just left.
   const groupId = group?.GroupId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: groupId reads the list again when this device joins or leaves
+  // biome-ignore lint/correctness/useExhaustiveDependencies(groupId): groupId reads the list again when this device joins or leaves
   useEffect(() => {
     if (available) void refreshGroups().catch(() => {});
   }, [available, refreshGroups, groupId]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when this device joins, a new seed or queueItems could send the queue twice
+  // biome-ignore lint/correctness/useExhaustiveDependencies(seed.ids): runs when this device joins, a new seed or queueItems could send the queue twice
+  // biome-ignore lint/correctness/useExhaustiveDependencies(seed?.ids.length): runs when this device joins, a new seed or queueItems could send the queue twice
+  // biome-ignore lint/correctness/useExhaustiveDependencies(sync.queueItems): runs when this device joins, a new seed or queueItems could send the queue twice
   useEffect(() => {
     if (!seedWhenJoined) return;
     // The server can refuse a group after the request for it went through,

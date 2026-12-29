@@ -81,7 +81,7 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
 
   const booksRevision = useDownloadedBooksRevision();
   const account = accountKeyFor(user);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new booksRevision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(booksRevision): a new booksRevision reads the device's downloads again
   const downloaded = useMemo(
     () =>
       isOffline
@@ -219,7 +219,7 @@ export const useAudiobookProgressMap = (books: Audiobook[]) => {
   const { progressRevision } = useAudiobookPlayer();
   const account = accountKeyFor(user);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new progressRevision reads the device's places again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(progressRevision): a new progressRevision reads the device's places again
   return useMemo(() => {
     // One read of the device's places for the whole library.
     const local = new Map(

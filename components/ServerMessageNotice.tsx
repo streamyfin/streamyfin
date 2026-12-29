@@ -25,7 +25,7 @@ export function ServerMessageNotice() {
   }, [t]);
 
   // A message is for the account it was sent to. Not keyed on the api: the home and remote addresses swap it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: empties the queue when the account changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies(userId): empties the queue when the account changes
   useEffect(
     () => () => {
       waiting.current = [];

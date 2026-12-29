@@ -153,7 +153,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
   const layer0Opacity = useRef(new Animated.Value(1)).current;
   const layer1Opacity = useRef(new Animated.Value(0)).current;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the fade sets activeLayer when it ends, listing it would start it again forever
+  // biome-ignore lint/correctness/useExhaustiveDependencies(activeLayer): the fade sets activeLayer when it ends, listing it would start it again forever
   useEffect(() => {
     let isCancelled = false;
 

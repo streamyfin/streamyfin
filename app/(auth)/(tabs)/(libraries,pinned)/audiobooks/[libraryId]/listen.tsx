@@ -48,7 +48,7 @@ export default function AudiobookListenNowScreen() {
   // The Downloaded row is read from the device's list, no React state.
   const downloadsRevision = useDownloadedBooksRevision();
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new downloadsRevision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(downloadsRevision): a new downloadsRevision reads the device's downloads again
   const sections = useMemo<Section[]>(() => {
     const result: Section[] = [];
     const listening = books

@@ -21,7 +21,7 @@ const AudiobookDownloadsRow = () => {
   const serverId = user?.ServerId;
   // Read again each time a book comes or goes, deleted here or not.
   const downloadsRevision = useDownloadedBooksRevision();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new downloadsRevision reads the device's downloads again
+  // biome-ignore lint/correctness/useExhaustiveDependencies(downloadsRevision): a new downloadsRevision reads the device's downloads again
   const downloadedCount = useMemo(
     () => (serverId ? getDownloadedBooks(serverId).length : 0),
     [serverId, downloadsRevision],
