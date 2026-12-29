@@ -353,10 +353,7 @@ private fun ScrubberBar(
                 .background(PlayerTrackBackground)
                 .pointerInput(duration) {
                     detectTapGestures { offset ->
-                        if (duration > 0) {
-                            val fraction = (offset.x / totalWidthPx).coerceIn(0f, 1f)
-                            viewModel.seekTo(fraction * duration)
-                        }
+                        viewModel.seekToFraction((offset.x / totalWidthPx).coerceIn(0f, 1f))
                     }
                 }
                 .pointerInput(duration) {
