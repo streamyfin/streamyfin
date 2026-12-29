@@ -41,6 +41,22 @@ struct TVStatusLayerView: View {
 				.padding(.leading, TVChromeMetrics.insetH)
 			}
 
+			// Who is on screen, from the X-Ray plugin: across from the technical
+			// info, while the chrome is up or playback is paused.
+			if viewModel.showInScene, viewModel.xray != nil,
+				viewModel.controlsVisible || !viewModel.isPlaying {
+				VStack {
+					HStack {
+						Spacer()
+						// Sized for TV in the overlay itself: scaling it up doubled tvOS's already large text.
+						InSceneOverlay(viewModel: viewModel, time: viewModel.time)
+					}
+					Spacer()
+				}
+				.padding(.top, TVChromeMetrics.insetV)
+				.padding(.trailing, TVChromeMetrics.insetH)
+			}
+
 			// Skip pill / countdown card (Select acts on both) stay
 			// actionable while the chrome is hidden, via the VC recognizers.
 			// In the full chrome both yield to the row's focusable Skip /

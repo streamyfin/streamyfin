@@ -57,6 +57,7 @@ import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
+import { useInSceneTimeline } from "@/hooks/useInSceneTimeline";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
@@ -232,6 +233,7 @@ export default function DirectPlayerPage() {
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
   const [currentPlaybackSpeed, setCurrentPlaybackSpeed] = useState(1.0);
   const [showTechnicalInfo, setShowTechnicalInfo] = useState(false);
+  const [showInScene, setShowInScene] = useState(false);
 
   // TV audio/subtitle selection state (tracks current selection for dynamic changes)
   const [currentAudioIndex, setCurrentAudioIndex] = useState<
@@ -1990,6 +1992,18 @@ export default function DirectPlayerPage() {
     setShowTechnicalInfo((prev) => !prev);
   }, []);
 
+  // Who is on screen, from the X-Ray server plugin; the menu offers it only
+  // once a timeline has arrived.
+  const inSceneTimeline = useInSceneTimeline(
+    api,
+    item,
+    stream?.mediaSource?.Id,
+    offline,
+  );
+  const handleToggleInScene = useCallback(() => {
+    setShowInScene((prev) => !prev);
+  }, []);
+
   // Get technical info from the player
   const getTechnicalInfo = useCallback(async () => {
     return (await videoRef.current?.getTechnicalInfo?.()) ?? {};
@@ -2470,6 +2484,9 @@ export default function DirectPlayerPage() {
                   showTechnicalInfo={showTechnicalInfo}
                   onToggleTechnicalInfo={handleToggleTechnicalInfo}
                   getTechnicalInfo={getTechnicalInfo}
+                  inSceneTimeline={inSceneTimeline}
+                  showInScene={showInScene}
+                  onToggleInScene={handleToggleInScene}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
                   autoQuality={autoQuality}
@@ -2507,6 +2524,9 @@ export default function DirectPlayerPage() {
                   showTechnicalInfo={showTechnicalInfo}
                   onToggleTechnicalInfo={handleToggleTechnicalInfo}
                   getTechnicalInfo={getTechnicalInfo}
+                  inSceneTimeline={inSceneTimeline}
+                  showInScene={showInScene}
+                  onToggleInScene={handleToggleInScene}
                   playMethod={playMethod}
                   transcodeReasons={transcodeReasons}
                   autoQuality={autoQuality}

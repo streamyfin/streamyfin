@@ -84,11 +84,13 @@ import {
   type TrackMenuRow,
 } from "@/utils/subtitles/trackMenu";
 import { msToTicks, ticksToMs } from "@/utils/time";
+import type { InSceneTimeline } from "@/utils/xray";
 import { CONTROLS_CONSTANTS } from "./constants";
 import { useVideoContext } from "./contexts/VideoContext";
 import { useChapterNavigation } from "./hooks/useChapterNavigation";
 import { useRemoteControl } from "./hooks/useRemoteControl";
 import { useVideoTime } from "./hooks/useVideoTime";
+import { InSceneOverlay } from "./InSceneOverlay";
 import { SegmentSkippedNotice } from "./SegmentSkippedNotice";
 import { TechnicalInfoOverlay } from "./TechnicalInfoOverlay";
 import { TrickplayBubble } from "./TrickplayBubble";
@@ -132,6 +134,10 @@ interface Props {
   showTechnicalInfo?: boolean;
   onToggleTechnicalInfo?: () => void;
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
+  // In scene: who is on screen, from the X-Ray server plugin
+  inSceneTimeline?: InSceneTimeline | null;
+  showInScene?: boolean;
+  onToggleInScene?: () => void;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
   autoQuality?: string;
@@ -266,6 +272,9 @@ export const Controls: FC<Props> = ({
   showTechnicalInfo,
   onToggleTechnicalInfo,
   getTechnicalInfo,
+  inSceneTimeline = null,
+  showInScene = false,
+  onToggleInScene,
   playMethod,
   transcodeReasons,
   autoQuality,
@@ -309,7 +318,13 @@ export const Controls: FC<Props> = ({
   const { subtitleTracks: videoContextSubtitleTracks } = useVideoContext();
 
   // Track which button should have preferred focus when controls show
-  type LastModalType = "audio" | "subtitle" | "quality" | "techInfo" | null;
+  type LastModalType =
+    | "audio"
+    | "subtitle"
+    | "quality"
+    | "techInfo"
+    | "inScene"
+    | null;
   const [lastOpenedModal, setLastOpenedModal] = useState<LastModalType>(null);
 
   // Track if play button should have focus (when showing controls via up/down D-pad)
@@ -739,6 +754,12 @@ export const Controls: FC<Props> = ({
     onToggleTechnicalInfo?.();
     controlsInteractionRef.current();
   }, [onToggleTechnicalInfo]);
+
+  const handleToggleInScene = useCallback(() => {
+    setLastOpenedModal("inScene");
+    onToggleInScene?.();
+    controlsInteractionRef.current();
+  }, [onToggleInScene]);
 
   const effectiveProgress = useSharedValue(0);
 
@@ -1360,6 +1381,14 @@ export const Controls: FC<Props> = ({
         />
       )}
 
+      <InSceneOverlay
+        timeline={inSceneTimeline}
+        visible={showInScene}
+        showControls={showControls}
+        isPlaying={isPlaying}
+        progress={progress}
+      />
+
       {/* Generic skip card (intro / recap / commercial / preview) */}
       <TVSkipSegmentCard
         show={showSkipButton && !isCountdownActive}
@@ -1632,6 +1661,18 @@ export const Controls: FC<Props> = ({
               }
               size={24}
             />
+
+            {inSceneTimeline && onToggleInScene && (
+              <TVControlButton
+                icon='people'
+                onPress={handleToggleInScene}
+                focusable={showControls}
+                hasTVPreferredFocus={
+                  !isCountdownActive && lastOpenedModal === "inScene"
+                }
+                size={24}
+              />
+            )}
 
             {getTechnicalInfo && (
               <TVControlButton

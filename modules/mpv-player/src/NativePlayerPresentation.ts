@@ -18,6 +18,7 @@ import type {
   NativePlayerSyncPlayState,
   NativePlayerTrackMenus,
   NativePlayerTrickplay,
+  NativePlayerXRay,
 } from "./NativePlayerPresentation.types";
 
 export const isNativePlayerModuleAvailable = (): boolean =>
@@ -115,6 +116,11 @@ export const updateNativePlayerNextEpisode = (
   next: NativePlayerNextEpisode | null,
 ): Promise<void> =>
   NativePlayerNativeModule?.updateNextEpisode(next) ?? Promise.resolve();
+
+export const updateNativePlayerXRay = (
+  xray: NativePlayerXRay | null,
+): Promise<void> =>
+  NativePlayerNativeModule?.updateXRay(xray) ?? Promise.resolve();
 
 export const updateNativePlayerChapters = (
   chapters: NativePlayerChapter[],

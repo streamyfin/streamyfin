@@ -33,6 +33,7 @@ import expo.modules.mpvplayer.nativeplayer.MediaSegmentRecord
 import expo.modules.mpvplayer.nativeplayer.NextEpisodeRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.ui.RemoteImage
+import expo.modules.mpvplayer.nativeplayer.ui.InSceneOverlay
 import expo.modules.mpvplayer.nativeplayer.ui.TechnicalInfoOverlay
 
 @Composable
@@ -73,6 +74,23 @@ fun TvStatusOverlays(
                         viewModel.restoreTvControlsFocus()
                     }
                 )
+            }
+        }
+
+        // 2b. In scene (top-right, scaled 1.5x): who is on screen, from the X-Ray
+        // plugin, while the chrome is up or playback is paused.
+        if (viewModel.showInScene && viewModel.xray != null && (viewModel.controlsVisible || !viewModel.isPlaying)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = TvMetrics.INSET_H, top = TvMetrics.INSET_V)
+                    .graphicsLayer(
+                        scaleX = 1.5f,
+                        scaleY = 1.5f,
+                        transformOrigin = TransformOrigin(1f, 0f)
+                    )
+            ) {
+                InSceneOverlay(viewModel = viewModel)
             }
         }
 

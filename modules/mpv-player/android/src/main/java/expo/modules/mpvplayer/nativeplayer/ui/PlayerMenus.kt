@@ -534,6 +534,27 @@ fun MoreMenu(
                 }
             )
 
+            if (viewModel.xray != null) {
+                // In scene: who is on screen, from the X-Ray plugin
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(viewModel.strings.get("inScene", "In scene"))
+                            if (viewModel.showInScene) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                ChosenCheck()
+                            }
+                        }
+                    },
+                    onClick = {
+                        viewModel.showInScene = !viewModel.showInScene
+                        expanded = false
+                    }
+                )
+            }
+
             if (viewModel.capabilities.technicalInfo) {
                 // Technical Info
                 DropdownMenuItem(
