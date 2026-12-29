@@ -642,6 +642,23 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(episodesAskedFor()).toEqual(["ep2"]);
   });
 
+  // The router shows the switch a few renders later. An end in between would
+  // go on again by itself, and count as an autoplay for Still watching?.
+  test("does not go on again before the route follows a tap on Next", async () => {
+    const recordAutoplay = jest.spyOn(
+      jest.requireActual("@/utils/stillWatching"),
+      "recordStillWatchingAutoplay",
+    );
+    await playUpTo(299.2);
+    mockSetParams.mockImplementationOnce(() => {});
+    await act(async () => mockHeaderProps?.goToNextItem({}));
+    expect(mockParams.itemId).toBe("ep1");
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+    expect(recordAutoplay).not.toHaveBeenCalled();
+  });
+
   test.each([
     ["in its window", true],
     ["just before its window opens", false],

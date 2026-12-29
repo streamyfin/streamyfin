@@ -2415,7 +2415,10 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onPlaybackEnd={(e) => {
                   endedStreamRef.current = stream;
-                  if (hasReachedItemEnd()) setEndedStream(stream);
+                  // Not once another episode was asked for: the route can
+                  // still name this one, and it would go on a second time.
+                  if (routeItemIdRef.current === itemId && hasReachedItemEnd())
+                    setEndedStream(stream);
                   // iOS is opening the window by itself: the controls go, as
                   // they do when the button asks for it, and come back if it
                   // does not open.
