@@ -6,6 +6,9 @@ on:
   merge_group:
     types: [checks_requested]
 
+# A cache saved here serves no other branch, and pushes develop's out of the 10 GB.
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -31,7 +34,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

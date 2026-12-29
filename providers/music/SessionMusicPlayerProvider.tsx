@@ -152,18 +152,19 @@ export const SessionMusicPlayerProvider: React.FC<{
   );
 
   const playQueue = useCallback(
-    (queue: BaseItemDto[], startIndex = 0) => {
-      if (queue.length === 0) return;
+    (queue: BaseItemDto[], startIndex = 0): boolean => {
+      if (queue.length === 0) return false;
       const { items, index } = isOffline
         ? downloadedOnly(queue, startIndex)
         : { items: queue, index: startIndex };
       if (items.length === 0) {
         console.warn("[MusicPlayer] No downloaded tracks to play offline");
-        return;
+        return false;
       }
       musicContent
         .start(items, { index })
         .catch((error) => logAndCaptureError("Starting music failed", error));
+      return true;
     },
     [isOffline],
   );
@@ -171,7 +172,7 @@ export const SessionMusicPlayerProvider: React.FC<{
   const playTrack = useCallback(
     (track: BaseItemDto, queue?: BaseItemDto[]) => {
       const items = queue ?? [track];
-      playQueue(
+      return playQueue(
         items,
         Math.max(
           0,

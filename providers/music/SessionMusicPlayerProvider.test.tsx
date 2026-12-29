@@ -388,6 +388,32 @@ describe("SessionMusicPlayerProvider", () => {
     expect(result.current.currentTrack?.Id).toBe("c");
   });
 
+  // A playlist is dated as played on this answer.
+  it("says whether there was something to play", async () => {
+    const { result } = await render();
+    let started: boolean | undefined;
+    await act(async () => {
+      started = result.current.playQueue(items("a"));
+    });
+    expect(started).toBe(true);
+
+    await act(async () => {
+      started = result.current.playQueue([]);
+    });
+    expect(started).toBe(false);
+  });
+
+  it("offline with nothing downloaded, says that nothing plays", async () => {
+    mockNetwork.isConnected = false;
+    jest.mocked(getLocalPath).mockReturnValue(null);
+    const { result } = await render();
+    let started: boolean | undefined;
+    await act(async () => {
+      started = result.current.playTrack(items("a")[0], items("a", "b"));
+    });
+    expect(started).toBe(false);
+  });
+
   it.each([
     [5, 1, "the start of the same track"],
     [2, 0, "the track before"],

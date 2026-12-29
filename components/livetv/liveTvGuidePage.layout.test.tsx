@@ -1,4 +1,4 @@
-// Spec for app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/guide.tsx,
+// Spec for app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/guide.tsx,
 // its layout against the window. It lives here rather than next to the page
 // because Expo Router turns every file under app/ into a route.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
@@ -6,7 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { StyleSheet } from "react-native";
 import type { TestInstance } from "test-renderer";
-import LiveTvGuidePage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/guide";
+import LiveTvGuidePage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/guide";
 import { LIVE_TV_GUIDE_PINNED_TITLE_MIN_WIDTH } from "@/constants/LiveTVGuide";
 import { PageFrame } from "@/test-utils/pageFrame";
 

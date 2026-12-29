@@ -1,8 +1,11 @@
 import { render, renderHook } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { createElement } from "react";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 import { scaleSize } from "@/utils/scaleSize";
 import {
   useAdjustedListBottomInset,
@@ -123,8 +126,9 @@ test.each([
 test("floors a tab screen of the real tabs layout on Apple TV", async () => {
   stubReactNative({ OS: "ios", isTV: true });
   mockTopInset = 60;
+  getDefaultStore().set(userAtom, { Id: "user-1" });
   const TabsLayout = jest.requireActual("@/app/(auth)/(tabs)/_layout").default;
-  await render(createElement(TabsLayout));
+  await render(createElement(TabsLayout), { wrapper: QueryWrapper });
 
   expect(mockTabScreenTop).toBe(scaleSize(TVOS_TAB_BAR_TOP_INSET));
 });

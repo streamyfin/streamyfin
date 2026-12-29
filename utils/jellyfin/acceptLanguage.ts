@@ -3,6 +3,7 @@ import { getLocales } from "expo-localization";
 // the current language does not pull every catalogue in with it.
 import i18next from "i18next";
 // Not the barrel: it pulls MMKV and SecureStore in behind it.
+import { withDefaultHeader } from "@/utils/customHeaders/optionalHeaders";
 import { isUrlForBaseUrl } from "@/utils/customHeaders/urlMatching";
 
 /**
@@ -48,25 +49,16 @@ export const getAcceptLanguage = (): string | undefined =>
 
 /**
  * `headers` plus the language header, for the transports that take a plain
- * object (the players, the websocket).
- *
- * A header of that name already in `headers` is left alone, whatever its
- * case: it is one the user configured as a custom header, or one the media
- * source requires, and a plain object would otherwise carry both spellings
- * and send the header twice.
+ * object (the players, the websocket). One already in `headers` wins
+ * (`withDefaultHeader`).
  */
 export const withAcceptLanguage = (
   headers: Record<string, string>,
   language: string | undefined,
-): Record<string, string> => {
-  if (!language) return headers;
-
-  const name = ACCEPT_LANGUAGE_HEADER.toLowerCase();
-  if (Object.keys(headers).some((key) => key.toLowerCase() === name)) {
-    return headers;
-  }
-  return { [ACCEPT_LANGUAGE_HEADER]: language, ...headers };
-};
+): Record<string, string> =>
+  language
+    ? withDefaultHeader(headers, ACCEPT_LANGUAGE_HEADER, language)
+    : headers;
 
 /**
  * The same, for a player's stream headers. A player sends its headers with

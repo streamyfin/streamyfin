@@ -348,8 +348,8 @@ export async function removeServerFromList(serverUrl: string): Promise<void> {
     deleteSecureCustomHeaderValues(server.customHeaders ?? []);
   }
 
-  // Remove server from list
-  const filtered = servers.filter((s) => s.address !== serverUrl);
+  // Read again: the list can have changed while the keychain was asked.
+  const filtered = getPreviousServers().filter((s) => s.address !== serverUrl);
   storage.set("previousServers", JSON.stringify(filtered));
   // The header values are gone; anything caching them has to re-read.
   bumpCustomHeadersVersion();

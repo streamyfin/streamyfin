@@ -5,13 +5,7 @@
  */
 
 export type AudioPlaybackState =
-  | "idle"
-  | "loading"
-  | "playing"
-  | "paused"
-  | "buffering"
-  | "ended"
-  | "error";
+  "idle" | "loading" | "playing" | "paused" | "buffering" | "ended" | "error";
 
 /** Who asked: the app, the lock screen or a headset, or the system (a call, unplugged headphones). */
 export type AudioCause = "app" | "remote" | "interruption";
