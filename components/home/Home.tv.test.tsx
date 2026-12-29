@@ -465,13 +465,13 @@ describe("Home.tv behaviours", () => {
     // Out of sight but still there: the spinner in its place made the button
     // taller and moved the text above it.
     expect(screen.getByText("home.retry")).toHaveStyle({ opacity: 0 });
-    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(JSON.stringify(screen.toJSON())).toContain("ActivityIndicator");
 
     await act(async () => fail());
     await waitFor(() =>
       expect(screen.getByText("home.retry")).toHaveStyle({ opacity: 1 }),
     );
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
     expect(screen.getByRole("button")).toBe(retry);
   });
 
