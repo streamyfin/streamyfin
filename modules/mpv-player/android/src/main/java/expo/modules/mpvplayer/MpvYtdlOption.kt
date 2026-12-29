@@ -1,7 +1,7 @@
 package expo.modules.mpvplayer
 
 /**
- * Turns mpv's ytdl hook off. Set on every mpv handle before initialize().
+ * Turns mpv's ytdl hook off. [MPVLib.create] sets it on every handle, before initialize().
  *
  * When a stream fails to open (an http error, an empty file), the hook starts
  * yt-dlp in a subprocess to try the URL again. The app ships no yt-dlp, and

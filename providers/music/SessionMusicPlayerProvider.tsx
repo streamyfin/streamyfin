@@ -141,6 +141,7 @@ export const SessionMusicPlayerProvider: React.FC<{
     musicContent.sleepTimerOf(snapshot),
     playing,
     musicContent.sleepGeneration(),
+    musicContent.elapsedSleepMs,
   );
   // Kept as they are while only the position moves: the queue's lists render from them.
   const queue = useMemo(() => entries.map((entry) => entry.item), [entries]);
@@ -279,13 +280,9 @@ export const SessionMusicPlayerProvider: React.FC<{
       seek: (seconds) => void audioSession.seekTo(seconds),
       stop: () => void musicContent.stop(),
       addToQueue: (tracks) =>
-        audioSession.append(Array.isArray(tracks) ? tracks : [tracks]),
-      // The TV appends what it is sent at the end of its queue, PlayNext included: so does the queue shown.
-      playNext: (tracks) => {
-        const list = Array.isArray(tracks) ? tracks : [tracks];
-        if (queueEdit) audioSession.insertNext(list);
-        else audioSession.append(list);
-      },
+        musicContent.addToQueue(Array.isArray(tracks) ? tracks : [tracks]),
+      playNext: (tracks) =>
+        musicContent.playNext(Array.isArray(tracks) ? tracks : [tracks]),
       removeFromQueue: (index) => {
         if (queueEdit) audioSession.removeAt(index);
       },

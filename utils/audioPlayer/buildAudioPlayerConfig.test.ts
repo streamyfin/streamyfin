@@ -193,6 +193,18 @@ it.each<
     true,
   ],
   [
+    "a track short of data waits",
+    [{ state: "buffering" }],
+    (config) => config.loading,
+    true,
+  ],
+  [
+    "a paused track short of data does not",
+    [{ state: "buffering", playWhenReady: false }],
+    (config) => config.loading,
+    false,
+  ],
+  [
     "the last track has no next",
     [{ index: 2 }],
     (config) => config.capabilities.canGoNext,

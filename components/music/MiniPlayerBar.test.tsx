@@ -602,9 +602,13 @@ test("a second of playback draws the line again, not the row", async () => {
     wrapper: QueryWrapper,
   });
   // The artwork's color lands first: that one does draw the row again.
-  const surface = () => screen.getByTestId("mini-player-surface").props.colors;
-  const neutral = surface();
-  await waitFor(() => expect(surface()).not.toEqual(neutral));
+  const { top, bottom } = remoteTint("#3366CC", MINI_PLAYER_TINT_TONES);
+  await waitFor(() =>
+    expect(screen.getByTestId("mini-player-surface").props.colors).toEqual([
+      top,
+      bottom,
+    ]),
+  );
   const draws = mockArtworkDraws;
   expect(draws).toBeGreaterThan(0);
   // The position is in the music player's context too, which redraws its readers.

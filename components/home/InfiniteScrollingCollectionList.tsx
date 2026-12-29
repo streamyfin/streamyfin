@@ -1,11 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   hashKey,
+  onlineManager,
   type QueryFunction,
   type QueryKey,
   useInfiniteQuery,
 } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ViewProps } from "react-native";
 import { CardRow } from "@/components/cards/CardRow";
@@ -72,7 +73,10 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     },
     initialPageParam: 0,
     staleTime: 60 * 1000, // 1 minute
-    refetchOnWindowFocus: false,
+    // What was watched or added elsewhere while the app was away reaches it no
+    // other way: the socket that would tell is closed in the background.
+    // Offline the request only fails.
+    refetchOnWindowFocus: () => onlineManager.isOnline(),
     refetchOnReconnect: true,
     enabled,
   });
@@ -119,12 +123,19 @@ export const InfiniteScrollingCollectionList: React.FC<Props> = ({
     return deduped;
   }, [data]);
 
+  // The next page waits for a refresh that is running: asked for at once, it
+  // would cancel it, and the old pages would count as fresh.
+  const [wantsNextPage, setWantsNextPage] = useState(false);
+  useEffect(() => {
+    if (!wantsNextPage || isFetching) return;
+    setWantsNextPage(false);
+    if (hasNextPage) fetchNextPage();
+  }, [wantsNextPage, isFetching, hasNextPage, fetchNextPage]);
+
   if (disabled || !title) return null;
 
   const loadMore = () => {
-    if (hasNextPage && !isFetchingNextPage) {
-      fetchNextPage();
-    }
+    if (hasNextPage && !isFetchingNextPage) setWantsNextPage(true);
   };
 
   return (

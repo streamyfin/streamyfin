@@ -243,7 +243,7 @@ final class AudioEngine: AudioPlayerPort {
 	func setVolume(_ volume: Double) {
 		requestedVolume = volume
 		guard let handle = mpv else { return }
-		setProperty(handle, "volume", String(volume * 100))
+		setProperty(handle, "volume", String(AudioMpv.volume(gain: volume)))
 	}
 
 	func stop() {
@@ -297,7 +297,7 @@ final class AudioEngine: AudioPlayerPort {
 			("idle", "yes"), ("keep-open", "no"),
 			// The next track plays without a gap and opens ahead of time.
 			("gapless-audio", "weak"), ("prefetch-playlist", "yes"), ("audio-pitch-correction", "yes"),
-		]
+		] + AudioMpv.cacheOptions
 		for (name, value) in options {
 			if mpv_set_option_string(handle, name, value) < 0 {
 				Logger.shared.log("Audio: mpv refused \(name)=\(value)", type: "Warn")
@@ -312,7 +312,7 @@ final class AudioEngine: AudioPlayerPort {
 			return nil
 		}
 		setProperty(handle, "speed", String(requestedSpeed))
-		setProperty(handle, "volume", String(requestedVolume * 100))
+		setProperty(handle, "volume", String(AudioMpv.volume(gain: requestedVolume)))
 		mpv_observe_property(handle, 0, "time-pos", MPV_FORMAT_DOUBLE)
 		mpv_observe_property(handle, 0, "paused-for-cache", MPV_FORMAT_FLAG)
 		mpvVersion = string(handle, "mpv-version")

@@ -31,7 +31,7 @@ Read the relevant one before writing code in that area.
 
 | Document | Read it when |
 | --- | --- |
-| [docs/conventions/colors.md](docs/conventions/colors.md) | Using purple, or picking a colour for an icon, a link or a label |
+| [docs/conventions/colors.md](docs/conventions/colors.md) | Writing or changing a color, in a style, a prop or a Tailwind class |
 | [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice, or converting Jellyfin ticks |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
@@ -51,6 +51,7 @@ One file per hard won fact in `.claude/learned-facts/`. Read the relevant one be
 debugging in that area.
 
 Navigation:
+- `signed-out-launch-mounts-the-tabs` | a signed out launch opens on the tabs before the redirect to sign in; native tabs mounted there queue a PRELOAD per tab that no navigator handles, so `TabsIndexGate` renders nothing without a user
 - `native-bottom-tabs-userouter-conflict` | useRouter() at provider level used to cause tab switches; since expo-router 57 it is the imperative router, and useAppRouter is safe at the root
 - `introsheet-rendering-location` | IntroSheet in IntroSheetProvider affects native bottom tabs via nav state hooks
 - `intro-modal-trigger-location` | Trigger in Home.tsx, not tabs _layout.tsx
@@ -146,6 +147,7 @@ TV platform:
 - `platform-specific-file-suffix-does-not-work` | .tv.* only resolves under EXPO_TV=1; require the TV file explicitly behind Platform.isTV
 - `tvfocusguideview-ignores-display-style` | TVFocusGuideView sets its own display last, so `display: "none"` in its style is ignored; hide it with `enabled={false}`
 - `tvfocusguideview-focusable-flip-needs-autofocus-on-tvos` | keep `autoFocus` on a `TVFocusGuideView` that toggles `focusable` on tvOS, or Select and Down can stop working after dismissal
+- `tvfocusguideview-autofocus-change-needs-layout-on-tvos` | tvOS applies a changed `autoFocus` only when the guide's layout changes; use `TVGridRow` or call `setDestinations([])`, or a row that keeps its size takes the focus itself
 - `tv-nav-tab-catches-short-grid-edge-press` | from the end of a grid narrower than the TV tab bar, a left or right press goes to the outermost tab; trap left/right on the grid (a full-width guide row is never the target)
 - `android-tv-modal-close-loses-focus` | a remounted Android TV opener can show focus but ignore Select. Keep it mounted and let `useTVModalOpener` or `useTVModalFocusRestore` raise `hasTVPreferredFocus` after dismissal. BlurView only tints there
 - `tv-nav-bar-falls-back-to-home-under-modal` | a modal route names no tab segment; falling back to `(home)` as the active tab moved TVNavBar's preferred focus to Home and back, off the modal's opener. The tabs layout keeps the last tab active while a non-tab route is on top

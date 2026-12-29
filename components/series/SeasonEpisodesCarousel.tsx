@@ -9,6 +9,7 @@ import { CardPill } from "@/components/cards/CardPill";
 import { CardRow } from "@/components/cards/CardRow";
 import useRouter from "@/hooks/useAppRouter";
 import { useEpisodeAirLabels } from "@/hooks/useEpisodeAirLabels";
+import { seasonEpisodesKey } from "@/hooks/useItemQuery";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
@@ -43,7 +44,7 @@ export const SeasonEpisodesCarousel: React.FC<Props> = ({
   }, [item]);
 
   const { data: episodes, isPending } = useQuery({
-    queryKey: ["episodes", seasonId, isOffline],
+    queryKey: seasonEpisodesKey(seasonId, isOffline),
     queryFn: async () => {
       if (isOffline) {
         return getDownloadedEpisodesBySeasonId(getDownloadedItems(), seasonId!);
