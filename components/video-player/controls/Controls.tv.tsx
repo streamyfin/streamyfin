@@ -315,6 +315,14 @@ export const Controls: FC<Props> = ({
   // Track if play button should have focus (when showing controls via up/down D-pad)
   const [focusPlayButton, setFocusPlayButton] = useState(false);
 
+  // The player opens with its controls up. Until the first key, the focus goes
+  // to the skip or next episode card on screen, else to play. Left to itself,
+  // Android gives it to the first button that turns focusable: "next episode",
+  // once that episode is known.
+  const [isOpening, setIsOpening] = useState(showControls);
+  const playTakesFocus = focusPlayButton || isOpening;
+  const cardTakesFocus = !showControls || isOpening;
+
   // State for progress bar focus and focus guide refs
   const [isProgressBarFocused, setIsProgressBarFocused] = useState(false);
   const [playButtonRef, setPlayButtonRef] = useState<ViewInstance | null>(null);
@@ -1074,6 +1082,7 @@ export const Controls: FC<Props> = ({
   const hideControls = useCallback(() => {
     setShowControls(false);
     setFocusPlayButton(false);
+    setIsOpening(false);
     // Reset so the next re-show focuses the play button. lastOpenedModal only
     // exists to restore focus to the audio/subtitle/techInfo button right
     // after returning from that sheet; once the controls have hidden, that
@@ -1124,7 +1133,7 @@ export const Controls: FC<Props> = ({
   useEffect(() => {
     if (
       showControls &&
-      focusPlayButton &&
+      playTakesFocus &&
       !isCountdownActive &&
       lastOpenedModal === null &&
       !isSkipOrCountdownVisible &&
@@ -1147,7 +1156,7 @@ export const Controls: FC<Props> = ({
     }
   }, [
     showControls,
-    focusPlayButton,
+    playTakesFocus,
     isCountdownActive,
     lastOpenedModal,
     isSkipOrCountdownVisible,
@@ -1203,7 +1212,10 @@ export const Controls: FC<Props> = ({
     disabled: false,
   });
 
-  controlsInteractionRef.current = handleControlsInteraction;
+  controlsInteractionRef.current = () => {
+    setIsOpening(false);
+    handleControlsInteraction();
+  };
 
   const handlePlayPauseButton = useCallback(() => {
     togglePlay();
@@ -1367,7 +1379,7 @@ export const Controls: FC<Props> = ({
         type={activeSegmentType}
         controlsVisible={showControls}
         refSetter={setSkipSegmentRef}
-        hasTVPreferredFocus={!showControls}
+        hasTVPreferredFocus={cardTakesFocus}
         playButtonRef={showControls ? playButtonRef : null}
       />
 
@@ -1384,7 +1396,7 @@ export const Controls: FC<Props> = ({
         type='credits'
         controlsVisible={showControls}
         refSetter={setSkipSegmentRef}
-        hasTVPreferredFocus={!showControls}
+        hasTVPreferredFocus={cardTakesFocus}
         playButtonRef={showControls ? playButtonRef : null}
       />
 
@@ -1398,7 +1410,7 @@ export const Controls: FC<Props> = ({
           onPlayNext={handleNextItemButton}
           controlsVisible={showControls}
           refSetter={setNextEpisodeRef}
-          hasTVPreferredFocus={!showControls}
+          hasTVPreferredFocus={cardTakesFocus}
           playButtonRef={showControls ? playButtonRef : null}
         />
       )}
@@ -1561,8 +1573,8 @@ export const Controls: FC<Props> = ({
               refSetter={setPlayButtonRef}
               focusable={showControls}
               hasTVPreferredFocus={
-                !isCountdownActive &&
-                focusPlayButton &&
+                !isSkipOrCountdownVisible &&
+                playTakesFocus &&
                 lastOpenedModal === null
               }
             />
