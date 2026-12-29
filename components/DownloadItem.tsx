@@ -341,6 +341,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         toast.error(t("home.downloads.toasts.no_media_source_to_download"));
         return;
       }
+      // One time for the whole batch, before the wait for each episode's turn: a
+      // track picked in the player since then wins over the languages here.
+      const askedAt = Date.now();
       const downloadDetailsPromises = items.map(async (item) => {
         // Ensure the snapshot we store offline carries the Chapters array.
         // Page-level fetches sometimes use a fields filter that omits it; the
@@ -395,7 +398,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           mediaSource: downloadDetails?.mediaSource,
           audioIndex,
           subtitleIndex,
-          pickedTracks,
+          pickedTracks: pickedTracks && { ...pickedTracks, at: askedAt },
         };
       });
 

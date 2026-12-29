@@ -175,10 +175,7 @@ export function finalizePendingDownload(
       audioStreamIndex: record.audioStreamIndex ?? 0,
       subtitleStreamIndex: record.subtitleStreamIndex ?? -1,
       isTranscoded: isTranscoded ?? !!record.mediaSource.TranscodingUrl,
-      pickedTracks: record.pickedTracks && {
-        ...record.pickedTracks,
-        at: Date.parse(record.enqueuedAt),
-      },
+      pickedTracks: record.pickedTracks,
     },
   };
 

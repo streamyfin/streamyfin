@@ -103,6 +103,19 @@ describe("after an episode that lacks the languages picked", () => {
     },
   );
 
+  // CodeRabbit on #2958: the two shared one time, so turning subtitles off made
+  // an old audio choice newer than the download.
+  test("a choice of subtitles says nothing about the audio", () => {
+    jest.useFakeTimers({ now: Date.UTC(2026, 11, 28) });
+    rememberSeriesTrack("series-1", { audioLang: "eng" });
+    jest.setSystemTime(Date.UTC(2026, 11, 30));
+    rememberSeriesTrack("series-1", { subtitleLang: "off" });
+    expect(adjacentDownloadTracks(picked, carriedOver, leaving)).toEqual({
+      audioIndex: 2,
+      subtitleIndex: SUBTITLES_OFF,
+    });
+  });
+
   // One set of defaults can differ from the next: what plays carries over.
   test("carries over as ever when nothing was picked for the download", () => {
     expect(adjacentDownloadTracks(download(), carriedOver, leaving)).toEqual({

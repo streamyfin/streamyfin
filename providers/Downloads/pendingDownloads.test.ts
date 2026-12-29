@@ -40,8 +40,7 @@ test("a finished download keeps which of its tracks were picked", () => {
       item: { Id: "item-1", Type: "Movie" },
       mediaSource: { Id: "source-1" },
       audioStreamIndex: 2,
-      enqueuedAt: "2026-12-29T12:00:00.000Z",
-      pickedTracks: { audio: true },
+      pickedTracks: { audio: true, at: 1000 },
     },
     100,
   );
@@ -50,6 +49,6 @@ test("a finished download keeps which of its tracks were picked", () => {
     audioStreamIndex: 2,
     subtitleStreamIndex: -1,
     isTranscoded: false,
-    pickedTracks: { audio: true, at: Date.UTC(2026, 11, 29, 12) },
+    pickedTracks: { audio: true, at: 1000 },
   });
 });

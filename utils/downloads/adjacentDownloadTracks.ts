@@ -41,20 +41,19 @@ export const adjacentDownloadTracks = (
     picked && download?.item.SeriesId
       ? getSeriesTrackMemory(download.item.SeriesId)
       : undefined;
-  const chosenSince =
-    memory && memory.updatedAt > (picked?.at ?? 0) ? memory : undefined;
+  const askedAt = picked?.at ?? 0;
   const carriesAudio =
     carried?.audio &&
     !(
       picked?.audio &&
-      !chosenSince?.audioLang &&
+      !((memory?.audioPickedAt ?? 0) > askedAt) &&
       left?.audioStreamIndex === leaving?.audioIndex
     );
   const carriesSubtitle =
     carried?.subtitle &&
     !(
       picked?.subtitle &&
-      !chosenSince?.subtitleLang &&
+      !((memory?.subtitlePickedAt ?? 0) > askedAt) &&
       left?.subtitleStreamIndex === leaving?.subtitleIndex
     );
   // A transcoded file holds the one audio track it was made with, so nothing

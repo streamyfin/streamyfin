@@ -1373,7 +1373,7 @@ describe("DownloadItems, picking languages for a season", () => {
     // And which episodes got the pick, for the player to go back to.
     expect(
       mockStartBackgroundDownload.mock.calls.map((call) => call[6]),
-    ).toEqual([{ audio: true }, undefined, undefined]);
+    ).toEqual([{ audio: true, at: expect.any(Number) }, undefined, undefined]);
   });
 
   test("leaves every episode its default when nothing is picked", async () => {
