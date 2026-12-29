@@ -205,7 +205,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               {t("pairing.get_new_code")}
             </Button>
           )}
-          <Button className='mt-auto' color='purple' onPress={onClose}>
+          <Button color='purple' onPress={onClose}>
             {showCode ? t("login.got_it") : t("common.close")}
           </Button>
         </View>
