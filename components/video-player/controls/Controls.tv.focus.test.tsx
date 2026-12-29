@@ -4,6 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { type ComponentProps, useState } from "react";
+import { StyleSheet, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
@@ -15,6 +16,7 @@ import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 import { androidHold, remote } from "@/test-utils/tvRemote";
 import { requestTVFocus } from "@/utils/requestTVFocus";
+import { scaleSize } from "@/utils/scaleSize";
 
 jest.mock(
   "react-native-reanimated",
@@ -355,4 +357,98 @@ describe("OK as the TV player opens", () => {
     expect(seek).toHaveBeenCalledWith(90_000);
     expect(togglePlay).not.toHaveBeenCalled();
   });
+});
+
+/** The styles from a card's label up to the player, nearest first. */
+const stylesAbove = (label: string): ViewStyle[] => {
+  const styles: ViewStyle[] = [];
+  let host: Host | null = screen.getByText(label);
+  while (host) {
+    styles.push(StyleSheet.flatten(host.props.style) ?? {});
+    host = host.parent;
+  }
+  return styles;
+};
+const placeOf = (label: string) =>
+  stylesAbove(label).find((style) => style.position === "absolute");
+
+/** The native side measures the bar: its height, and where its buttons start. */
+const layOutBar = async (barHeight: number, buttonsTop: number) => {
+  const layout = async (testID: string, y: number, height: number) => {
+    const host = screen.queryByTestId(testID);
+    if (host) {
+      await fireEvent(host, "layout", {
+        nativeEvent: { layout: { x: 0, y, width: 960, height } },
+      });
+    }
+  };
+  await layout("tv-controls-bar", 0, barHeight);
+  await layout("tv-controls-buttons", buttonsTop, 48);
+};
+
+// The bar's height follows the text size, the title and the TV's safe area. The
+// cards sat at a fixed height, over the buttons.
+describe("the cards beside the controls", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const cards = [
+    ["skip intro", 20, { introSegments: range(5, 90) }, "player.skip_intro"],
+    [
+      "skip credits",
+      1300,
+      { creditSegments: range(1290, 1380) },
+      "player.skip_credits",
+    ],
+    ["next episode", RUNTIME_SECONDS - 5, undefined, "player.next_episode"],
+  ] as const;
+
+  test.each(cards)(
+    "%s sits just above the buttons, whatever the bar's height",
+    async (_name, atSeconds, segments, label) => {
+      const { settled } = await open(atSeconds, segments);
+      await layOutBar(210, 60);
+      await settled({ nextItem: ep2 });
+      const above = Number(placeOf(label)?.bottom) - 150;
+      expect(above).toBeGreaterThan(0);
+      expect(above).toBeLessThanOrEqual(16);
+
+      await layOutBar(320, 90);
+      await settled({ nextItem: ep2 });
+      expect(Number(placeOf(label)?.bottom) - 230).toBe(above);
+    },
+  );
+
+  // The buttons end 48 from the edge, or at the safe area when it is wider. The
+  // card grows when it takes the focus: from that corner, so it stays in line.
+  test.each(cards)(
+    "%s ends where the last button does, focused or not",
+    async (_name, atSeconds, segments, label) => {
+      const { settled } = await open(atSeconds, segments);
+      await layOutBar(210, 60);
+      await settled({ nextItem: ep2 });
+
+      expect(placeOf(label)?.right).toBe(48);
+      const scaled = stylesAbove(label).find((style) => style.transform);
+      expect(scaled?.transformOrigin).toBe("right bottom");
+    },
+  );
+
+  test.each(cards)(
+    "%s comes down once the controls have gone",
+    async (_name, atSeconds, segments, label) => {
+      const { settled } = await open(atSeconds, segments);
+      await layOutBar(320, 90);
+      await settled({ nextItem: ep2 });
+      await act(async () => jest.advanceTimersByTime(6000));
+      await settled({ nextItem: ep2 });
+      // The hidden bar is still laid out, for the next episode's title.
+      await layOutBar(360, 130);
+
+      expect(placeOf(label)).toMatchObject({
+        bottom: scaleSize(120),
+        right: 48,
+      });
+    },
+  );
 });

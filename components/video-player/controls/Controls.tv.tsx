@@ -1330,6 +1330,16 @@ export const Controls: FC<Props> = ({
     skipCredit();
   }, [showControls, skipCredit]);
 
+  // The skip and next episode cards sit above the buttons, whose place depends
+  // on the text around them: read from the layout.
+  const [barHeight, setBarHeight] = useState(0);
+  const [buttonsOffset, setButtonsOffset] = useState(0);
+  const cardPlacement = {
+    controlsVisible: showControls,
+    buttonsTop: barHeight - buttonsOffset,
+    buttonsRight: Math.max(insets.right, 48),
+  };
+
   const topOverlayFocusTarget = skipSegmentRef ?? nextEpisodeRef;
 
   return (
@@ -1377,7 +1387,7 @@ export const Controls: FC<Props> = ({
         show={showSkipButton && !isCountdownActive}
         onPress={handleSkipActiveCard}
         type={activeSegmentType}
-        controlsVisible={showControls}
+        {...cardPlacement}
         refSetter={setSkipSegmentRef}
         hasTVPreferredFocus={cardTakesFocus}
         playButtonRef={showControls ? playButtonRef : null}
@@ -1394,7 +1404,7 @@ export const Controls: FC<Props> = ({
         }
         onPress={handleSkipCreditsCard}
         type='credits'
-        controlsVisible={showControls}
+        {...cardPlacement}
         refSetter={setSkipSegmentRef}
         hasTVPreferredFocus={cardTakesFocus}
         playButtonRef={showControls ? playButtonRef : null}
@@ -1408,7 +1418,7 @@ export const Controls: FC<Props> = ({
           isPlaying={isPlaying && !isExiting}
           onFinish={handleAutoPlayFinish}
           onPlayNext={handleNextItemButton}
-          controlsVisible={showControls}
+          {...cardPlacement}
           refSetter={setNextEpisodeRef}
           hasTVPreferredFocus={cardTakesFocus}
           playButtonRef={showControls ? playButtonRef : null}
@@ -1504,6 +1514,8 @@ export const Controls: FC<Props> = ({
             },
           ]}
           onTouchStart={handleControlsInteraction}
+          onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}
+          testID='tv-controls-bar'
         >
           <View style={styles.metadataContainer}>
             {item?.Type === "Episode" && (
@@ -1549,7 +1561,11 @@ export const Controls: FC<Props> = ({
             />
           )}
 
-          <View style={styles.controlButtonsRow}>
+          <View
+            style={styles.controlButtonsRow}
+            onLayout={(e) => setButtonsOffset(e.nativeEvent.layout.y)}
+            testID='tv-controls-buttons'
+          >
             <TVControlButton
               icon='play-skip-back'
               onPress={handlePreviousItem}

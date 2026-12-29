@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { FC } from "react";
-import { memo, useEffect } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Pressable,
@@ -9,17 +9,16 @@ import {
   TVFocusGuideView,
   type ViewInstance,
 } from "react-native";
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { SEGMENT_SKIP_KEY, type SegmentTypeName } from "@/utils/segments";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
+import {
+  type TVPlayerCardPlacement,
+  useTVPlayerCardPlacement,
+} from "./hooks/useTVPlayerCardPlacement";
 
 export type TVSkipSegmentType =
   "intro" | "credits" | "outro" | "recap" | "commercial" | "preview";
@@ -35,12 +34,10 @@ const SEGMENT_NAME_BY_CARD_TYPE: Record<TVSkipSegmentType, SegmentTypeName> = {
   preview: "Preview",
 };
 
-export interface TVSkipSegmentCardProps {
+export interface TVSkipSegmentCardProps extends TVPlayerCardPlacement {
   show: boolean;
   onPress: () => void;
   type: TVSkipSegmentType;
-  /** Whether controls are visible - affects card position */
-  controlsVisible?: boolean;
   /** Callback ref setter for focus guide destination pattern */
   refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component should receive initial focus */
@@ -49,22 +46,14 @@ export interface TVSkipSegmentCardProps {
   playButtonRef?: ViewInstance | null;
 }
 
-// Position constants — kept in sync with TVNextEpisodeCountdown (the two
-// are mutually exclusive). Scaled to the screen so 4K TVs don't get a
-// card that floats far above the controls.
-//
-// BOTTOM_WITH_CONTROLS is tuned to sit just above the bottom controls bar
-// (metadata + seekbar + buttons ≈ 200px on 1080p). Previously 300, which
-// left the card hovering ~100px above the controls.
-const BOTTOM_WITH_CONTROLS = scaleSize(220);
-const BOTTOM_WITHOUT_CONTROLS = scaleSize(120);
-
 export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
   ({
     show,
     onPress,
     type,
-    controlsVisible = false,
+    controlsVisible,
+    buttonsTop,
+    buttonsRight,
     refSetter,
     hasTVPreferredFocus = true,
     playButtonRef: downDestination,
@@ -77,24 +66,11 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
         duration: 120,
       });
 
-    // Animated position based on controls visibility
-    const bottomPosition = useSharedValue(
-      controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
-    );
-
-    useEffect(() => {
-      const target = controlsVisible
-        ? BOTTOM_WITH_CONTROLS
-        : BOTTOM_WITHOUT_CONTROLS;
-      bottomPosition.value = withTiming(target, {
-        duration: 300,
-        easing: Easing.out(Easing.quad),
-      });
-    }, [controlsVisible, bottomPosition]);
-
-    const containerAnimatedStyle = useAnimatedStyle(() => ({
-      bottom: bottomPosition.value,
-    }));
+    const placementStyle = useTVPlayerCardPlacement({
+      controlsVisible,
+      buttonsTop,
+      buttonsRight,
+    });
 
     const labelText = t(SEGMENT_SKIP_KEY[SEGMENT_NAME_BY_CARD_TYPE[type]]);
 
@@ -102,7 +78,7 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
 
     return (
       <Animated.View
-        style={[styles.container, containerAnimatedStyle]}
+        style={[styles.container, placementStyle]}
         pointerEvents='box-none'
       >
         <Pressable
@@ -146,7 +122,6 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
 const styles = StyleSheet.create({
   container: {
     position: "absolute",
-    right: scaleSize(80),
     zIndex: 100,
   },
   button: {
@@ -157,6 +132,8 @@ const styles = StyleSheet.create({
     borderRadius: scaleSize(12),
     borderWidth: scaleSize(2),
     gap: scaleSize(8),
+    // Grows away from the control buttons and the end of their row.
+    transformOrigin: "right bottom",
   },
   label: {
     color: "#fff",
