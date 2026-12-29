@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { CanceledError } from "axios";
 import type React from "react";
 import { toast } from "sonner-native";
 import "@/augmentations";
-import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page";
+import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/seerr/page";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
 import { Permission } from "@/utils/seerr/permissions";
@@ -257,4 +258,64 @@ describe("a pending request answered from the page", () => {
       expect(toast.error).toHaveBeenCalledWith(message);
     },
   );
+});
+
+describe("details Seerr did not give", () => {
+  // What the page really offers without details: nothing to play or request.
+  const withoutDetails = () => {
+    mockOffer = { ...mockOffer, requestMore: false, offersRequest: false };
+  };
+  const refetchOnFocus = () =>
+    act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    focusManager.setFocused(undefined);
+  });
+
+  test("says so, and shows the title once a retry gets them", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+    await renderPage();
+    expect(await screen.findByText("seerr.details_unavailable")).toBeTruthy();
+
+    mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  // The query waits for the connection and has not failed.
+  test("says so while the query waits for the network", async () => {
+    withoutDetails();
+    onlineManager.setOnline(false);
+    await renderPage();
+
+    expect(await screen.findByText("seerr.details_unavailable")).toBeTruthy();
+  });
+
+  test("says nothing while they load", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockReturnValue(new Promise(() => {}));
+    await renderPage();
+
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  test("keeps the details it has when a later refetch fails", async () => {
+    await renderPage();
+    await screen.findByText("common.play");
+    mockSeerrApi.tvDetails.mockClear();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+
+    await refetchOnFocus();
+
+    expect(mockSeerrApi.tvDetails).toHaveBeenCalled();
+    expect(await screen.findByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
 });

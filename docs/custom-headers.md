@@ -96,6 +96,9 @@ them.
   session WebSocket (`utils/jellyfin/acceptLanguage.ts`), which is what a
   Jellyfin 12 server localizes track names from. A custom header of that name
   wins, whatever its case, and the header is never sent twice.
+- **A custom `User-Agent` replaces the app's on the session WebSocket.** iOS
+  and tvOS send none with a WebSocket handshake, so the app names itself there
+  (`utils/jellyfin/userAgent.ts`). Android sends OkHttp's.
 - **Nothing is attached when nothing is configured.** The helpers in
   `optionalHeaders.ts` leave request options byte-for-byte unchanged rather
   than adding an empty `headers` object — several native APIs behave

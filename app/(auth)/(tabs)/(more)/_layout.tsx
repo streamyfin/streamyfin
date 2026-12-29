@@ -39,7 +39,6 @@ export default function MoreLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("tabs.more"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -49,7 +48,6 @@ export default function MoreLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("tabs.favorites"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -59,7 +57,6 @@ export default function MoreLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("watchlists.title"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
             headerRight: streamystatsEnabled
@@ -78,7 +75,6 @@ export default function MoreLayout() {
           options={{
             title: t("home.sessions.title"),
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -88,7 +84,6 @@ export default function MoreLayout() {
           options={{
             title: t("home.settings.settings_title"),
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -98,7 +93,6 @@ export default function MoreLayout() {
           options={{
             title: t("companion_login.title"),
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -110,7 +104,6 @@ export default function MoreLayout() {
             options={{
               title: t(page.titleKey),
               headerShown: !Platform.isTV,
-              headerBlurEffect: "none",
               headerTransparent: Platform.OS === "ios",
               headerShadowVisible: false,
             }}
@@ -121,7 +114,6 @@ export default function MoreLayout() {
           options={{
             title: t("home.settings.logs.logs_title"),
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}
@@ -139,7 +131,6 @@ export default function MoreLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}

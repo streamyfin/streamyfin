@@ -351,6 +351,7 @@ describe("agent and contributor doc links resolve", () => {
     ".github/copilot-instructions.md",
     ".claude/agents/tv-validator.md",
     "CONTRIBUTING.md",
+    ".claude/skills/pr-screenshots/SKILL.md",
     ".claude/skills/review-pr/SKILL.md",
     ".claude/skills/review-pr/references/lenses.md",
   ];

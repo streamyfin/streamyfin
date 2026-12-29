@@ -89,6 +89,23 @@ describe("music Play all and Shuffle", () => {
     expect(mockPlayQueue).toHaveBeenCalledWith(picked, 0);
   });
 
+  test("Shuffle on an artist plays a random sample of their songs", async () => {
+    const picked = [song("b"), song("a")];
+    const { api, wrapper } = setup(picked);
+    const artist: MusicQueueSource = { userId: "user-1", artistId: "artist-1" };
+    const { result } = await renderHook(() => useMusicPlayQueue(artist), {
+      wrapper,
+    });
+
+    await act(() => result.current.shuffle());
+
+    expect(request(api).getAll("sortBy")).toEqual(["Random"]);
+    expect(request(api).getAll("artistIds")).toEqual(["artist-1"]);
+    expect(request(api).get("recursive")).toBe("true");
+    expect(request(api).has("parentId")).toBe(false);
+    expect(mockPlayQueue).toHaveBeenCalledWith(picked, 0);
+  });
+
   test("Play all without subfolders plays only the folder's own songs, by name", async () => {
     const { api, wrapper } = setup([song("a"), song("b")]);
     const { result } = await renderHook(
