@@ -263,9 +263,12 @@ export default function DirectPlayerPage() {
   const askedSeekRef = useRef<AskedSeek | null>(null);
   // The last position the player itself reported. `progress` also takes what
   // the controls write: a seek's target, or where the route says to start.
-  const reportedPositionRef = useRef<{ stream: Stream; ms: number } | null>(
-    null,
-  );
+  const reportedPositionRef = useRef<{
+    stream: Stream;
+    ms: number;
+    /** When, in ms since the epoch. */
+    at: number;
+  } | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -1285,7 +1288,11 @@ export default function DirectPlayerPage() {
       }
 
       progress.set(currentTime);
-      reportedPositionRef.current = { stream, ms: currentTime };
+      reportedPositionRef.current = {
+        stream,
+        ms: currentTime,
+        at: Date.now(),
+      };
 
       // Update cache progress (current position + buffered seconds ahead)
       if (cacheSeconds !== undefined && cacheSeconds > 0) {
@@ -1612,14 +1619,18 @@ export default function DirectPlayerPage() {
     const durationMs = ticksToMs(
       getPlayingRunTimeTicks(item ?? {}, stream.mediaSource),
     );
+    if (durationMs <= 0) return false;
     const reported = reportedPositionRef.current;
     const reportedMs =
       reported?.stream === stream ? reported.ms : ticksToMs(stream.startTicks);
     if (durationMs - reportedMs <= NEXT_EPISODE_COUNTDOWN_MS) return true;
-    // A seek to the last moments can end the file before any report.
+    // A seek to the last moments can end the file before any report. One that
+    // comes right after can date from before it: only a later one says that
+    // playback is elsewhere.
     const asked = askedSeekRef.current;
+    if (asked?.playback !== stream) return false;
+    if (reported && reported.at - asked.at >= UNREPORTED_END_MS) return false;
     return (
-      asked?.playback === stream &&
       durationMs - asked.positionMs <= UNREPORTED_END_MS * currentPlaybackSpeed
     );
   };

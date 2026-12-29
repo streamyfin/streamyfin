@@ -13,6 +13,7 @@ import {
 import { getDefaultStore } from "jotai";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { UNREPORTED_END_MS } from "@/constants/Playback";
 import { StillWatchingPresets } from "@/constants/StillWatching";
 import type { MpvPlayerViewProps } from "@/modules";
 import type { makeApi } from "@/test-utils/jellyfinApi";
@@ -428,6 +429,55 @@ describe("on an iPhone, when an episode reaches its end", () => {
       await reachEnd();
 
       expect(episodesAskedFor()).toEqual(asked);
+    },
+  );
+
+  // A position from before the seek can still be on its way as it is asked for.
+  test("goes on after a seek to its end that a late position follows", async () => {
+    chapterAt(298.8);
+    await playUpTo(200, [120]);
+    await act(async () => mockCenterProps?.goToNextChapter());
+    await tick(200.9);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // The seek never landed: the player has said since that it plays elsewhere.
+  test("stays on it when a stream cut short plays on after a seek to its end", async () => {
+    chapterAt(298.8);
+    await playUpTo(200, [120]);
+    await act(async () => mockCenterProps?.goToNextChapter());
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(298.8);
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + UNREPORTED_END_MS);
+    await tick(220);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  // Nothing tells such an end from a stream the network cut short.
+  test.each([
+    ["the last position", null],
+    ["a seek", 298.8],
+  ])(
+    "stays on an episode of unknown length, judged by %s",
+    async (_by, target) => {
+      const { RunTimeTicks: _, ...unknown } = episode("ep1");
+      api.mock.onGet(/\/Items\/ep1/).reply(200, {
+        ...unknown,
+        Chapters: [0, target ?? 0].map((start) => ({
+          StartPositionTicks: start * JELLYFIN_TICKS_PER_SECOND,
+        })),
+      });
+      await playUpTo(200, [120]);
+      if (target) {
+        await act(async () => mockCenterProps?.goToNextChapter());
+        expect(mockPlayer.seekTo).toHaveBeenCalledWith(target);
+      }
+      await reachEnd();
+
+      expect(episodesAskedFor()).toEqual([]);
     },
   );
 
