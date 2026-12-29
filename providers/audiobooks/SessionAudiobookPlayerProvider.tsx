@@ -96,6 +96,13 @@ export const SessionAudiobookPlayerProvider: React.FC<{
     queryClient.invalidateQueries({ queryKey: ["audiobooks"] });
   }, [queryClient]);
 
+  // Kept for the account: a sleep timer changes the player each second, and the
+  // open list would read the storage again each time.
+  const readBookmarks = useCallback(
+    (bookId: string) => getBookmarks(accountKeyFor(user), bookId),
+    [user],
+  );
+
   /** Tells the server, part by part: dated in part order, the part dated last is where other devices resume. */
   const markOnServer = useCallback(
     async (target: Audiobook, played: boolean) => {
@@ -222,8 +229,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       },
       addBookmark: bookContent.addBookmarkHere,
       removeBookmark: bookContent.removeBookmark,
-      getBookmarks: (bookId: string) =>
-        getBookmarks(accountKeyFor(user), bookId),
+      getBookmarks: readBookmarks,
     }),
     [
       book,
@@ -234,7 +240,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       settings?.audiobookSkipBackSeconds,
       settings?.audiobookSkipForwardSeconds,
       markOnServer,
-      user,
+      readBookmarks,
     ],
   );
 
