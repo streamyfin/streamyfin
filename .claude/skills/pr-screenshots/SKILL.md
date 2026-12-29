@@ -25,16 +25,24 @@ This runs the PR's code with your access. For someone else's PR, read the diff a
 user's yes first.
 
 - Check out the PR's merge base and its head in two worktrees, and run `bun i` in each.
-- Install a dev build on one simulator or emulator for each device you need. A TV needs a TV
-  build (`bun run ios:tv`, `bun run android:tv`), a tablet runs the phone's. When the PR
-  changes native code, each version needs its own build.
+- Install a dev build on one simulator or emulator for each device you need. A tablet
+  runs the phone's build, a TV needs its own. Run the matching prebuild first, and again each
+  time you switch between the two. When the PR changes native code, each version needs its own
+  build.
+
+  ```bash
+  bun run prebuild && bun run ios --device "<name>"         # phone, tablet; or android
+  bun run prebuild:tv && bun run ios:tv --device "<name>"   # TV; or android:tv
+  ```
+
 - Start a bundler in each worktree. `--no-dev` keeps warnings off the screen:
 
   ```bash
   EXPO_TV=0 bunx expo start --dev-client --no-dev --port 8101   # before, and 8102 for after
   ```
 
-  `EXPO_TV=1` for a TV.
+  A bundler serves either phones and tablets, or TVs. For a TV, stop it and start it again with
+  `EXPO_TV=1`.
 
 - Start the server with `bun run e2e:setup && bun run e2e:seed`. It runs on
   `http://127.0.0.1:18096`; sign in as `syncplay-host`, password `SyncPlay-local-2026`.
