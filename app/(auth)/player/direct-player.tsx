@@ -54,6 +54,7 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -163,7 +164,7 @@ import {
   applySubtitleStyle,
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
-import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
+import { msToTicks, ticksToMs } from "@/utils/time";
 import { useVideoSession } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
@@ -1361,7 +1362,9 @@ export default function DirectPlayerPage() {
       isTranscoding,
     );
 
-    const startPos = ticksToSeconds(stream.startTicks);
+    // Not rounded to the second: the controls count from the exact position. A
+    // player that starts behind it takes a card at its limit off the screen.
+    const startPos = stream.startTicks / JELLYFIN_TICKS_PER_SECOND;
 
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {

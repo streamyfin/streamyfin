@@ -412,8 +412,7 @@ describe("OK as the TV player opens", () => {
   });
 });
 
-// Playback goes back out of the card's range, then into it again: a seek, or the
-// position settling as playback starts right at the ten second mark.
+// Playback goes back out of the card's range, then into it again: a seek back.
 describe.each<TV>(["Android TV", "Apple TV"])(
   "a card that comes back, %s",
   (tv) => {
