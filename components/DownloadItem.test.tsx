@@ -19,7 +19,11 @@ import { getDownloadDecision } from "@/utils/jellyfin/media/downloadDecision";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
-import { DownloadItems, DownloadSingleItem } from "./DownloadItem";
+import {
+  DownloadItems,
+  DownloadPageItem,
+  DownloadSingleItem,
+} from "./DownloadItem";
 import type { OptionGroup } from "./PlatformDropdown";
 
 const mockStartBackgroundDownload = jest.fn();
@@ -60,13 +64,17 @@ jest.mock("./RoundButton", () => {
   return {
     RoundButton: ({
       onPress,
+      disabled,
       children,
     }: {
       onPress: () => void;
+      disabled?: boolean;
       children?: React.ReactNode;
     }) => (
       <View>
-        <Text onPress={onPress}>open-download-sheet</Text>
+        <Text disabled={disabled} onPress={disabled ? undefined : onPress}>
+          open-download-sheet
+        </Text>
         {children}
       </View>
     ),
@@ -1299,6 +1307,26 @@ describe("direct or transcode", () => {
 
       expect(signals["movie-1"][0]?.aborted).toBe(false);
     });
+  });
+});
+
+// The page shows before its files are known, and Download said there were none.
+describe("DownloadPageItem, before the full item is there", () => {
+  const button = () => screen.getByText("open-download-sheet");
+
+  test("waits for it", async () => {
+    const { rerender } = await render(
+      <DownloadPageItem item={MOVIE} isPending />,
+    );
+    expect(button().props.disabled).toBe(true);
+    await rerender(<DownloadPageItem item={MOVIE} />);
+    expect(button().props.disabled).toBeFalsy();
+  });
+
+  test("still leads to the downloads for one on the device", async () => {
+    mockDownloadedItems = [{ item: MOVIE }];
+    await render(<DownloadPageItem item={MOVIE} isPending />);
+    expect(button().props.disabled).toBe(false);
   });
 });
 

@@ -274,7 +274,10 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 {/* Nothing to fetch for an item with no file, nor for a
                     program on Live TV. */}
                 {!hasNoSource(item) && item.Type !== "Program" && (
-                  <DownloadPageItem item={itemWithSources ?? item} />
+                  <DownloadPageItem
+                    item={itemWithSources ?? item}
+                    isPending={!itemWithSources}
+                  />
                 )}
                 <PlayButton
                   selectedOptions={selectedOptions}

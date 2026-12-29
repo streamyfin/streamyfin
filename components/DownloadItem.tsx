@@ -79,6 +79,7 @@ const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
 const PROGRESS_RING_WIDTH = 2.5;
 
 const PICKER_ROW = { gap: 10 };
+const PENDING_BUTTON = { opacity: 0.5 };
 const PAGE_BUTTON = {
   width: TINTED_ROUND_BUTTON_SIZE,
   height: TINTED_ROUND_BUTTON_SIZE,
@@ -98,6 +99,8 @@ interface DownloadProps extends ViewProps {
   buttonStyle?: ViewProps["style"];
   /** Parts of `items` to pick from in the sheet, the first one that is not downloaded picked. */
   choices?: DownloadChoice[];
+  /** What to download from is still on its way: the sheet waits for it. */
+  isPending?: boolean;
 }
 
 export const DownloadItems: React.FC<DownloadProps> = ({
@@ -109,6 +112,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   size = "default",
   buttonStyle,
   choices,
+  isPending = false,
   ...props
 }) => {
   // The widest choice holds all there is to fetch: `items` can have episodes
@@ -531,12 +535,20 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     }
   };
 
+  // One on the device, or on its way there, opens something else than the sheet.
+  const waits =
+    isPending &&
+    !allItemsDownloaded &&
+    !itemsQueued &&
+    itemsProcesses.length === 0;
+
   return (
     <View {...props}>
       <RoundButton
         size={size}
         onPress={onButtonPress}
-        style={buttonStyle}
+        disabled={waits}
+        style={[buttonStyle, waits && PENDING_BUTTON]}
         accessibilityRole='button'
         accessibilityLabel={title}
       >
@@ -738,6 +750,7 @@ export const DownloadPageItems: React.FC<{
   title: string;
   subtitle?: string;
   choices?: DownloadChoice[];
+  isPending?: boolean;
 }> = (props) =>
   Platform.isTV ? null : (
     <DownloadItems
@@ -749,7 +762,10 @@ export const DownloadPageItems: React.FC<{
   );
 
 /** The round download button beside Play on the item page. */
-export const DownloadPageItem: React.FC<{ item: BaseItemDto }> = ({ item }) => (
+export const DownloadPageItem: React.FC<{
+  item: BaseItemDto;
+  isPending?: boolean;
+}> = ({ item, isPending }) => (
   <DownloadPageItems
     title={
       item.Type === "Episode"
@@ -758,5 +774,6 @@ export const DownloadPageItem: React.FC<{ item: BaseItemDto }> = ({ item }) => (
     }
     subtitle={item.Name ?? ""}
     items={[item]}
+    isPending={isPending}
   />
 );
