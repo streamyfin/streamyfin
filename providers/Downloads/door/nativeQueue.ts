@@ -214,6 +214,8 @@ export async function giveToNative(
     if (!record) return { outcome: "cancelled" };
     // Asked for again since: the title is up to that request, even while it still waits.
     if (!isLatest()) return { outcome: "started" };
+    // Its account has left: the refusal is not about the title, which waits for its return.
+    if (context.signal?.aborted) return { outcome: "started" };
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // Not a 401: that is the session, and the title goes on once signed in again.
     if (status === 403 || status === 404) {
