@@ -5,6 +5,10 @@ import {
   REMOTE_TINT_NEUTRAL,
   REMOTE_TINT_TOP_TONE,
 } from "@/constants/RemotePlayer";
+import {
+  TINTED_BUTTON_MAX_CHROMA,
+  TINTED_BUTTON_TONE,
+} from "@/constants/TintedPage";
 import type { RemotePlayerTint } from "@/modules/mpv-player/src/RemotePlayerPresentation.types";
 
 export type { RemotePlayerTint };
@@ -125,6 +129,19 @@ export const remoteTint = (
     bottom: atTone(source, tones?.bottom ?? REMOTE_TINT_BOTTOM_TONE),
     accent: REMOTE_PLAYER_ACCENT,
   };
+};
+
+/**
+ * A button on a page colored by its picture: the picture's hue, light enough
+ * for black text and never louder than a tint. No color gives a near white.
+ */
+export const tintedButtonColor = (color: string | null | undefined): string => {
+  const read = color ? lchOf(color) : null;
+  const source = read ?? { l: 0, c: 0, h: 0 };
+  return atTone(
+    { ...source, c: Math.min(source.c, TINTED_BUTTON_MAX_CHROMA) },
+    TINTED_BUTTON_TONE,
+  );
 };
 
 const luminance = (color: string): number => {

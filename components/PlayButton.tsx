@@ -65,6 +65,8 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item: BaseItemDto;
   selectedOptions: SelectedOptions;
   colors?: ThemeColors;
+  /** As wide as its text, and says Play or Resume. */
+  fit?: boolean;
   /** The item holds everything the player reads, so it is handed over instead of fetched again. */
   itemIsComplete?: boolean;
   /** Waits for the complete item when it has not arrived yet; null or a failure leaves it to the player. */
@@ -126,6 +128,7 @@ export const PlayButton: React.FC<Props> = ({
   item,
   selectedOptions,
   colors,
+  fit = false,
   disabled,
   itemIsComplete,
   loadCompleteItem,
@@ -645,6 +648,8 @@ export const PlayButton: React.FC<Props> = ({
   const downloadHere =
     destination.where === "here" && destination.reason === "download";
 
+  const progressTicksShown = item?.UserData?.PlaybackPositionTicks ?? 0;
+
   const derivedTargetWidth = useDerivedValue(() => {
     if (!item?.RunTimeTicks) return 0;
     const userData = item.UserData;
@@ -729,11 +734,19 @@ export const PlayButton: React.FC<Props> = ({
     ),
   }));
 
+  const fitLabel = progressTicksShown
+    ? t("item_card.resume_time_left", {
+        time: runtimeTicksToMinutes(
+          (item?.RunTimeTicks ?? 0) - progressTicksShown,
+        ),
+      })
+    : t("common.play");
+
   // A send to the target stays open to a long press: Play here is the way out of a stuck one.
   const pressable = !!item && !disabled && (!starting || starting.toTarget);
 
   return (
-    <View className='flex-1'>
+    <View className={fit ? "shrink" : "flex-1"}>
       <TouchableOpacity
         disabled={!pressable}
         accessibilityState={{ disabled: !pressable, busy: !!starting }}
@@ -770,39 +783,59 @@ export const PlayButton: React.FC<Props> = ({
         </View>
 
         <Animated.View
-          style={[animatedAverageStyle, { opacity: 0.5 }]}
+          style={[
+            animatedAverageStyle,
+            // Nothing watched: one solid color, not the rest of a progress bar.
+            { opacity: fit && !progressTicksShown ? 1 : 0.5 },
+          ]}
           className='absolute w-full h-full top-0 left-0 rounded-full'
         />
         <View
           style={{
-            borderWidth: 1,
+            borderWidth: fit ? 0 : 1,
             borderColor: effectiveColors.primary,
             borderStyle: "solid",
           }}
-          className='flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12 w-full '
+          className={`flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12 ${fit ? "" : "w-full"}`}
         >
           {/* Shrinks to the pill: a receiver's name can be long, and the glyphs stay beside it. */}
           <View
-            className='flex flex-row items-center space-x-2 px-4'
+            className={`flex flex-row items-center space-x-2 ${fit ? "px-7" : "px-4"}`}
             style={{ flexShrink: 1, maxWidth: "100%" }}
           >
+            {fit && (
+              <Animated.Text style={animatedTextStyle}>
+                <Ionicons name='play' size={20} />
+              </Animated.Text>
+            )}
             <Animated.Text
               numberOfLines={1}
-              style={[animatedTextStyle, { fontWeight: "bold", flexShrink: 1 }]}
+              style={[
+                animatedTextStyle,
+                fit
+                  ? { fontSize: 16, fontWeight: "600", flexShrink: 1 }
+                  : { fontWeight: "bold", flexShrink: 1 },
+              ]}
             >
-              {targetLabel ?? (
-                <>
-                  {runtimeTicksToMinutes(
-                    (item?.RunTimeTicks || 0) -
-                      (item?.UserData?.PlaybackPositionTicks || 0),
-                  )}
-                  {(item?.UserData?.PlaybackPositionTicks || 0) > 0 && " left"}
-                </>
-              )}
+              {targetLabel ??
+                (fit ? (
+                  fitLabel
+                ) : (
+                  <>
+                    {runtimeTicksToMinutes(
+                      (item?.RunTimeTicks || 0) -
+                        (item?.UserData?.PlaybackPositionTicks || 0),
+                    )}
+                    {(item?.UserData?.PlaybackPositionTicks || 0) > 0 &&
+                      " left"}
+                  </>
+                ))}
             </Animated.Text>
-            <Animated.Text style={animatedTextStyle}>
-              <Ionicons name='play-circle' size={24} />
-            </Animated.Text>
+            {!fit && (
+              <Animated.Text style={animatedTextStyle}>
+                <Ionicons name='play-circle' size={24} />
+              </Animated.Text>
+            )}
             {targetLabel && (
               <Animated.Text
                 testID='play-button-cast'

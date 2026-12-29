@@ -5,9 +5,15 @@ import {
   type ReactElement,
   useMemo,
 } from "react";
-import { type NativeScrollEvent, View, type ViewProps } from "react-native";
+import {
+  type NativeScrollEvent,
+  StyleSheet,
+  View,
+  type ViewProps,
+} from "react-native";
 import Animated, {
   type AnimatedRef,
+  FadeIn,
   interpolate,
   type SharedValue,
   useAnimatedRef,
@@ -17,6 +23,7 @@ import Animated, {
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { withAlpha } from "@/utils/color";
 
 /**
  * The page's scroll, for content that follows it, such as a header that stays
@@ -46,7 +53,15 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
+  /** Colors the page fades to under its picture, on its way to black. */
+  tint?: { top: string; bottom: string } | null;
 }
+
+/** How far down the page the tint has turned black. */
+const TINT_HEIGHT = 620;
+const TINT_FADE_TOP = -170;
+const TINT_FADE_BOTTOM = 40;
+const TINT_FADE_MS = 250;
 
 export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   children,
@@ -55,6 +70,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   headerHeight = PARALLAX_HEADER_HEIGHT,
   logo,
   onEndReached,
+  tint,
   ...props
 }: Props) => {
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
@@ -164,6 +180,36 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
               backgroundColor: ParallaxPageColors.background,
             }}
           />
+          {tint && (
+            <Animated.View
+              testID='parallax-tint'
+              entering={FadeIn.duration(TINT_FADE_MS)}
+              pointerEvents='none'
+              style={StyleSheet.absoluteFill}
+            >
+              <LinearGradient
+                colors={[withAlpha(tint.top, 0), tint.top]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: TINT_FADE_TOP,
+                  height: TINT_FADE_BOTTOM - TINT_FADE_TOP,
+                }}
+              />
+              <LinearGradient
+                colors={[tint.top, tint.bottom, ParallaxPageColors.background]}
+                locations={[0, 0.6, 1]}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: TINT_FADE_BOTTOM,
+                  height: TINT_HEIGHT,
+                }}
+              />
+            </Animated.View>
+          )}
           <ParallaxScrollContext.Provider value={scroll}>
             {children}
           </ParallaxScrollContext.Provider>

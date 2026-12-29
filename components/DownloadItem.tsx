@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
@@ -19,6 +20,10 @@ import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Colors } from "@/constants/Colors";
+import {
+  TINTED_ROUND_BUTTON_COLOR,
+  TINTED_ROUND_BUTTON_SIZE,
+} from "@/constants/TintedPage";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useDownloadDecisions } from "@/hooks/useDownloadDecisions";
@@ -71,6 +76,13 @@ const PROGRESS_RING_SCALE = 0.79;
 const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
 const PROGRESS_RING_WIDTH = 2.5;
 
+const PAGE_BUTTON = {
+  width: TINTED_ROUND_BUTTON_SIZE,
+  height: TINTED_ROUND_BUTTON_SIZE,
+  borderRadius: TINTED_ROUND_BUTTON_SIZE / 2,
+  backgroundColor: TINTED_ROUND_BUTTON_COLOR,
+};
+
 export type { SelectedOptions };
 
 /** A track picked in the sheet, with the version it was picked on. */
@@ -113,6 +125,7 @@ interface DownloadProps extends ViewProps {
   title?: string;
   subtitle?: string;
   size?: "default" | "large";
+  buttonStyle?: ViewProps["style"];
 }
 
 export const DownloadItems: React.FC<DownloadProps> = ({
@@ -122,6 +135,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   title = "Download",
   subtitle = "",
   size = "default",
+  buttonStyle,
   ...props
 }) => {
   const [api] = useAtom(apiAtom);
@@ -504,7 +518,13 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   return (
     <View {...props}>
-      <RoundButton size={size} onPress={onButtonPress}>
+      <RoundButton
+        size={size}
+        onPress={onButtonPress}
+        style={buttonStyle}
+        accessibilityRole='button'
+        accessibilityLabel={title}
+      >
         {renderButtonContent()}
       </RoundButton>
       <BottomSheetModal
@@ -664,3 +684,27 @@ export const DownloadSingleItem: React.FC<{
     />
   );
 };
+
+const PageDownloadIcon = () => (
+  <Ionicons name='download-outline' size={22} color='white' />
+);
+const PageDownloadedIcon = () => (
+  <Ionicons name='checkmark-circle' size={24} color={Colors.primaryLightRGB} />
+);
+
+/** The round download button beside Play on the item page. */
+export const DownloadPageItem: React.FC<{ item: BaseItemDto }> = ({ item }) =>
+  Platform.isTV ? null : (
+    <DownloadItems
+      buttonStyle={PAGE_BUTTON}
+      title={
+        item.Type === "Episode"
+          ? t("item_card.download.download_episode")
+          : t("item_card.download.download_movie")
+      }
+      subtitle={item.Name ?? ""}
+      items={[item]}
+      MissingDownloadIconComponent={PageDownloadIcon}
+      DownloadedIconComponent={PageDownloadedIcon}
+    />
+  );
