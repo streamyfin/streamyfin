@@ -193,8 +193,18 @@ export const PlayButton: React.FC<Props> = ({
       </View>
 
       <Animated.View
-        style={[animatedAverageStyle, { opacity: 0.5 }]}
-        className='absolute w-full h-full top-0 left-0 rounded-xl'
+        style={[
+          {
+            position: "absolute",
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            borderRadius: 12,
+          },
+          animatedAverageStyle,
+          { opacity: 0.5 },
+        ]}
       />
       <View
         style={{

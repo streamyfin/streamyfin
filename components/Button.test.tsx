@@ -27,6 +27,27 @@ describe("Button", () => {
     });
     expect(row.children).toHaveLength(3);
   });
+
+  // The label held both colors, and which one showed was up to the order the
+  // styling engine reads them in.
+  test.each([
+    ["on a dark fill", "purple", "#fff"],
+    ["on white", "white", "#000"],
+  ] as const)("greys the label %s once disabled", async (_, color, enabled) => {
+    const colorOf = (label: string) =>
+      StyleSheet.flatten(screen.getByText(label).props.style).color;
+    await render(
+      <>
+        <Button color={color}>Ready</Button>
+        <Button color={color} disabled>
+          Not yet
+        </Button>
+      </>,
+    );
+
+    expect(colorOf("Ready")).toBe(enabled);
+    expect(colorOf("Not yet")).toBe("#d1d5db");
+  });
 });
 
 describe("Button on TV", () => {

@@ -226,8 +226,8 @@ const SessionCard = ({ session }: SessionCardProps) => {
             </Text>
           </View>
           <View className='flex-1' />
-          <View className='flex flex-col align-bottom'>
-            <View className='flex flex-row justify-between align-bottom mb-1'>
+          <View className='flex flex-col'>
+            <View className='flex flex-row justify-between mb-1'>
               <Text className='-ml-0.5 text-xs opacity-50 align-left text-left'>
                 {!session.PlayState?.IsPaused ? (
                   <Ionicons name='play' size={14} color='white' />
@@ -239,7 +239,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 {formatTimeString(remainingTicks, "tick")} left
               </Text>
             </View>
-            <View className='align-bottom bg-gray-800 h-1'>
+            <View className='bg-gray-800 h-1'>
               <View
                 className={"bg-purple-600 h-full"}
                 style={{

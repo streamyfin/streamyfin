@@ -68,7 +68,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
       posterSrc={posterSrc!}
       mediaType={mediaType}
     >
-      <View className={"flex flex-col mr-2 h-auto"}>
+      <View className='flex flex-col mr-2'>
         <View
           className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size} aspect-[${ratio}]`}
         >
@@ -109,9 +109,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
         {/* One line: a row takes the height of its tallest poster, so a
             single long title left an empty line under every other one. */}
         <Text numberOfLines={1}>{title || ""}</Text>
-        <Text className='text-xs opacity-50 align-bottom'>
-          {releaseYear || ""}
-        </Text>
+        <Text className='text-xs opacity-50'>{releaseYear || ""}</Text>
       </View>
     </TouchableSeerrRouter>
   );

@@ -132,7 +132,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     >
       {process.status === "downloading" && (
         <View
-          className={`bg-purple-600 h-1 absolute bottom-0 left-0 ${isTranscoding ? "animate-pulse" : ""}`}
+          className='bg-purple-600 h-1 absolute bottom-0 left-0'
           style={{
             width:
               sanitizedProgress > 0

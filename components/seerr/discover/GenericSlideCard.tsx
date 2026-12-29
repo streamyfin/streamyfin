@@ -41,7 +41,7 @@ const GenericSlideCard: React.FC<
       colors={colors}
       start={{ x: 0.5, y: 1.75 }}
       end={{ x: 0.5, y: 0 }}
-      className='rounded-xl'
+      style={{ borderRadius: 12 }}
     >
       <View className='rounded-xl' {...props}>
         <Image

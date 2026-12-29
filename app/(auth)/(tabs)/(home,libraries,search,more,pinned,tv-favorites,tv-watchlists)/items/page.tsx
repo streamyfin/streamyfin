@@ -101,8 +101,11 @@ const Page: React.FC = () => {
         {!item && (
           <Animated.View
             pointerEvents={"none"}
-            style={[StyleSheet.absoluteFill, animatedStyle]}
-            className='items-start z-50 bg-black'
+            style={[
+              { alignItems: "flex-start", zIndex: 50, backgroundColor: "#000" },
+              StyleSheet.absoluteFill,
+              animatedStyle,
+            ]}
           >
             {Platform.isTV && ItemContentSkeletonTV ? (
               <ItemContentSkeletonTV />

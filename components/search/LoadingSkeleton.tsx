@@ -34,7 +34,12 @@ export const LoadingSkeleton: React.FC<Props> = ({ isLoading }) => {
   );
 
   return (
-    <Animated.View style={animatedStyle} className='mt-2 absolute w-full'>
+    <Animated.View
+      style={[
+        { position: "absolute", width: "100%", marginTop: 8 },
+        animatedStyle,
+      ]}
+    >
       {[1, 2, 3].map((s) => (
         <View className='px-4 mb-4' key={s}>
           <View className='w-1/2 bg-neutral-900 h-6 mb-2 rounded-lg' />

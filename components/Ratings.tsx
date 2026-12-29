@@ -94,7 +94,6 @@ export const SeerrRatings: React.FC<{
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={
                   data?.criticsRating === "Rotten"
                     ? require("@/assets/images/rt_rotten.svg")
@@ -103,6 +102,7 @@ export const SeerrRatings: React.FC<{
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }
@@ -114,7 +114,6 @@ export const SeerrRatings: React.FC<{
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={
                   data?.audienceRating === "Spilled"
                     ? require("@/assets/images/rt_aud_rotten.svg")
@@ -123,6 +122,7 @@ export const SeerrRatings: React.FC<{
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }
@@ -134,13 +134,13 @@ export const SeerrRatings: React.FC<{
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={require("@/assets/images/tmdb_logo.svg")}
                 // The logo is wider than tall: cover, the default, cut it.
                 contentFit='contain'
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }

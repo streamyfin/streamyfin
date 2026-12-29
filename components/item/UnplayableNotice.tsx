@@ -25,7 +25,7 @@ export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
     <View
       accessible
       accessibilityRole='alert'
-      className='flex flex-row items-center min-h-12 px-4 py-2 rounded-full'
+      className='flex flex-row items-center px-4 py-2 rounded-full'
       style={[
         {
           borderWidth: 1,

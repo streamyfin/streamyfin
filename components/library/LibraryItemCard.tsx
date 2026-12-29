@@ -122,11 +122,9 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
       >
         <View className='flex flex-row items-center w-full relative '>
           <Ionicons name={libraryIcon(library)} size={22} color={"#e5e5e5"} />
-          <Text className='text-start px-4 text-neutral-200'>
-            {library.Name}
-          </Text>
+          <Text className='px-4 text-neutral-200'>{library.Name}</Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-neutral-500 text-start ml-auto'>
+            <Text className='font-bold text-xs text-neutral-500 ml-auto'>
               {itemsCount} {itemTypeName}
             </Text>
           )}
@@ -177,12 +175,10 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
           </View>
           {/* Without artwork, the name is all that tells the card apart. */}
           {(settings?.libraryOptions?.showTitles || !url) && (
-            <Text className='font-bold text-lg text-start px-4'>
-              {library.Name}
-            </Text>
+            <Text className='font-bold text-lg px-4'>{library.Name}</Text>
           )}
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs  text-start px-4'>
+            <Text className='font-bold text-xs px-4'>
               {itemsCount} {itemTypeName}
             </Text>
           )}
@@ -195,11 +191,9 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     <TouchableItemRouter item={library} onLongPress={showSheet} {...props}>
       <View className='flex flex-row items-center justify-between rounded-xl w-full relative border bg-neutral-900 border-neutral-900 h-20'>
         <View className='flex flex-col'>
-          <Text className='font-bold text-lg text-start px-4'>
-            {library.Name}
-          </Text>
+          <Text className='font-bold text-lg px-4'>{library.Name}</Text>
           {settings?.libraryOptions?.showStats && (
-            <Text className='font-bold text-xs text-neutral-500 text-start px-4'>
+            <Text className='font-bold text-xs text-neutral-500 px-4'>
               {itemsCount} {itemTypeName}
             </Text>
           )}
@@ -208,7 +202,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
           <View className='p-2'>
             <Image
               source={{ uri: url }}
-              className='h-full aspect-[2/1] object-cover rounded-lg overflow-hidden'
+              className='h-full aspect-[2/1] rounded-lg overflow-hidden'
             />
           </View>
         )}

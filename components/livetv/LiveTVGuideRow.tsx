@@ -97,10 +97,7 @@ export const LiveTVGuideRow = ({
                   }}
                   className='px-4 self-start'
                 >
-                  <Text
-                    numberOfLines={2}
-                    className='text-xs text-start self-start'
-                  >
+                  <Text numberOfLines={2} className='text-xs self-start'>
                     {p.Name}
                   </Text>
                 </View>

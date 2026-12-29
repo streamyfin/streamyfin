@@ -39,7 +39,7 @@ export default function LiveTvChannelsPage() {
         }}
         renderItem={({ item }) => (
           <View className='flex flex-row items-center px-4 mb-2'>
-            <View className='w-22 mr-4 rounded-lg overflow-hidden'>
+            <View className='mr-4 rounded-lg overflow-hidden'>
               <ItemImage
                 style={{
                   aspectRatio: "1/1",

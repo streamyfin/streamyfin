@@ -443,7 +443,7 @@ export const CompanionLoginScreen: React.FC = () => {
       />
 
       {/* Dark overlay */}
-      <View className='absolute inset-0 bg-black/60' />
+      <View className='absolute bg-black/60' />
 
       {/* Center scan area */}
       <View className='items-center'>

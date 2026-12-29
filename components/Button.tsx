@@ -221,8 +221,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
           {iconLeft ?? (justify === "between" && <View className='w-4' />)}
           <Text
             className={`
-          ${textColorClass} font-bold text-base
-          ${disabled ? "text-gray-300" : ""}
+          ${disabled ? "text-gray-300" : textColorClass} font-bold text-base
           ${textClassName}
           ${iconRight ? "mr-2" : ""}
           ${iconLeft ? "ml-2" : ""}
