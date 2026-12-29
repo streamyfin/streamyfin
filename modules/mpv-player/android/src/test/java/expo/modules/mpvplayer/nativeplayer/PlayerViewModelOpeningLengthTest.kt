@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.nativeplayer
 
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
+import expo.modules.mpvplayer.nativeplayer.engine.RemoteOnlyEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -165,6 +166,16 @@ class PlayerViewModelOpeningLengthTest {
         viewModel.startScrubbing()
         viewModel.finishScrubbing(viewModel.scrubPosition)
         assertEquals(1, engine.played)
+    }
+
+    // The remote screen closes on a drag down that scrubs nothing, and a Cast engine refuses its own early seeks.
+    @Test
+    fun aRemoteBarTakesADragWhileTheTvLoads() {
+        val viewModel = opening(config("film", 7200.0)).also { it.engine = RemoteOnlyEngine() }
+
+        viewModel.startScrubbing()
+
+        assertTrue(viewModel.isScrubbing)
     }
 
     // A skip is not held to a length the server may have wrong.

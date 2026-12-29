@@ -982,8 +982,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun startScrubbing() {
-        // Only the server's length yet: nothing to seek.
-        if (streamDuration <= 0 && duration > 0) {
+        // Only the server's length yet: nothing to seek. A remote engine guards its own seeks, and its screen closes
+        // on a drag down that scrubs nothing.
+        if (rendering != null && streamDuration <= 0 && duration > 0) {
             wasPlayingBeforeScrub = false
             return
         }
