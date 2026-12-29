@@ -12,6 +12,7 @@ const MockQRCode = (props: { value: string }) => <Text>{props.value}</Text>;
 const mockPresent = jest.fn();
 const mockDismiss = jest.fn();
 let mockSheetChange: ((index: number) => void) | undefined;
+let mockSheetProps: Record<string, unknown> = {};
 jest.mock("@gorhom/bottom-sheet", () => {
   const React = jest.requireActual("react");
   const { View } = jest.requireActual("react-native");
@@ -25,6 +26,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
         ref: React.Ref<unknown>,
       ) => {
         mockSheetChange = props.onChange;
+        mockSheetProps = props;
         React.useImperativeHandle(ref, () => ({
           present: () => mockPresent(),
           dismiss: () => mockDismiss(),
@@ -187,15 +189,11 @@ const pairingUrl =
 test("expands and collapses the QR code with the current server and code", async () => {
   await render(<QuickConnectCodeModal {...qrProps} />);
   expect(screen.queryByText(pairingUrl)).toBeNull();
-  await fireEvent.press(
-    screen.getByRole("button", { name: "login.show_qr_code" }),
-  );
+  await fireEvent.press(screen.getByRole("button", { name: "login.qr_code" }));
   expect(screen.getByText(pairingUrl)).toBeTruthy();
   expect(screen.getByRole("button", { expanded: true })).toBeTruthy();
   expect(screen.getByText("123456")).toBeTruthy();
-  await fireEvent.press(
-    screen.getByRole("button", { name: "login.show_qr_code" }),
-  );
+  await fireEvent.press(screen.getByRole("button", { name: "login.qr_code" }));
   expect(screen.queryByText(pairingUrl)).toBeNull();
 });
 
@@ -203,20 +201,20 @@ test.each(["expired", "disabled", "authenticating", "signed-in"] as const)(
   "removes an expanded QR code when the attempt is %s",
   async (status) => {
     const view = await render(<QuickConnectCodeModal {...qrProps} />);
-    await fireEvent.press(screen.getByText("login.show_qr_code"));
+    await fireEvent.press(screen.getByText("login.qr_code"));
     await view.rerender(<QuickConnectCodeModal {...qrProps} status={status} />);
     expect(screen.queryByText(pairingUrl)).toBeNull();
-    expect(screen.queryByText("login.show_qr_code")).toBeNull();
+    expect(screen.queryByText("login.qr_code")).toBeNull();
   },
 );
 
 test("collapses for a replacement code and encodes only the new code", async () => {
   const view = await render(<QuickConnectCodeModal {...qrProps} />);
-  await fireEvent.press(screen.getByText("login.show_qr_code"));
+  await fireEvent.press(screen.getByText("login.qr_code"));
   await view.rerender(<QuickConnectCodeModal {...qrProps} code='654321' />);
   expect(screen.queryByText(pairingUrl)).toBeNull();
   expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
-  await fireEvent.press(screen.getByText("login.show_qr_code"));
+  await fireEvent.press(screen.getByText("login.qr_code"));
   expect(
     screen.getByText(
       "https://media.example.com/jellyfin/web/#/quickconnect?code=654321",
@@ -224,10 +222,11 @@ test("collapses for a replacement code and encodes only the new code", async () 
   ).toBeTruthy();
 });
 
-test("directs HTTP users to scan with the app", async () => {
-  await render(
-    <QuickConnectCodeModal {...qrProps} serverUrl='http://media.example.com' />,
-  );
-  await fireEvent.press(screen.getByText("login.show_qr_code"));
-  expect(screen.getByText("pairing.scan_with_app")).toBeTruthy();
+test("sizes the sheet to its content, with or without the QR code", async () => {
+  await render(<QuickConnectCodeModal {...qrProps} />);
+  for (const _ of ["collapsed", "expanded"]) {
+    expect(mockSheetProps.snapPoints).toBeUndefined();
+    expect(mockSheetProps.enableDynamicSizing).not.toBe(false);
+    await fireEvent.press(screen.getByText("login.qr_code"));
+  }
 });

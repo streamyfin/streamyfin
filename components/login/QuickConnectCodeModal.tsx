@@ -6,12 +6,13 @@ import {
 } from "@gorhom/bottom-sheet";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, useWindowDimensions, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -48,7 +49,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   const insets = useSafeAreaInsets();
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const [qrExpanded, setQrExpanded] = useState(false);
-  const snapPoints = useMemo(() => [qrExpanded ? "90%" : "50%"], [qrExpanded]);
+  const { height: windowHeight } = useWindowDimensions();
   const isPresentedRef = useRef(false);
   // Stop resets the provider to idle. Preserve the message while dismissing,
   // or while a replacement code is on its way, rather than flashing a dead code.
@@ -114,8 +115,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   return (
     <BottomSheetModal
       ref={bottomSheetModalRef}
-      snapPoints={snapPoints}
-      enableDynamicSizing={false}
+      maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
       onChange={handleSheetChanges}
       handleIndicatorStyle={{ backgroundColor: "white" }}
       backgroundStyle={{ backgroundColor: "#171717" }}
@@ -123,13 +123,12 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
     >
       <BottomSheetScrollView
         contentContainerStyle={{
-          flexGrow: 1,
           paddingLeft: Math.max(16, insets.left),
           paddingRight: Math.max(16, insets.right),
           paddingBottom: Math.max(16, insets.bottom),
         }}
       >
-        <View style={{ flexGrow: 1 }}>
+        <View>
           <Text className='font-bold text-2xl text-neutral-100'>
             {t("login.quick_connect")}
           </Text>
@@ -167,7 +166,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                     className='p-4 flex-row items-center justify-between'
                   >
                     <Text className='text-neutral-100'>
-                      {t("login.show_qr_code")}
+                      {t("login.qr_code")}
                     </Text>
                     <Ionicons
                       name={qrExpanded ? "chevron-up" : "chevron-down"}
@@ -185,11 +184,6 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                           backgroundColor='#FFFFFF'
                         />
                       </View>
-                      <Text className='mt-3 text-neutral-400 text-center'>
-                        {/^https:\/\//i.test(serverUrl)
-                          ? t("pairing.scan_quick_connect")
-                          : t("pairing.scan_with_app")}
-                      </Text>
                     </View>
                   )}
                 </View>
