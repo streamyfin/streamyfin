@@ -46,16 +46,24 @@ jobs:
               - 'utils/cast/**'
               - 'constants/Cast.ts'
               - 'components/cast/**'
+              - 'components/audio/AudioPlayerController.tsx'
               - 'components/JellyfinCastStopReporter.tsx'
               - 'components/JellyfinCastSwitchCarry.tsx'
               - 'components/PlayButton.tsx'
-              - 'components/music/MusicPlaybackEngine.tsx'
-              - 'hooks/useMusicCast.ts'
-              - 'hooks/useMusicCastRemote.ts'
+              - 'components/music/MiniPlayerProgress.tsx'
+              - 'components/player/PlayerPanelController.tsx'
+              - 'hooks/useMiniPlayerSource.ts'
+              - 'utils/miniPlayer/miniPlayerSource.ts'
               - 'providers/MusicPlayerProvider.tsx'
+              - 'providers/music/SessionMusicPlayerProvider.tsx'
+              - 'services/audio/AudioSession.ts'
+              - 'services/audio/castOutput.ts'
+              - 'services/audio/outputSwitch.ts'
               - 'providers/NativePlayerProvider.tsx'
               - 'utils/nativePlayer/buildNativePlayerConfig.ts'
               - 'utils/nativePlayer/resolveCastHandOff.ts'
+              - 'utils/audioPlayer/**'
+              - 'utils/player/openPlayerScreen.ts'
               - 'utils/remotePlayer/boundedEpisodeQueue.ts'
               - 'utils/remotePlayer/followRemoteItem.ts'
               - 'utils/remotePlayer/openRemotePlayer.ts'
@@ -67,7 +75,6 @@ jobs:
               - 'utils/remotePlayer/remoteTechnicalInfoPanel.ts'
               - 'utils/remotePlayer/remoteSubtitleSearch.ts'
               - 'utils/subtitles/subtitleSearchResults.ts'
-              - 'app/(auth)/now-playing.tsx'
               - 'components/settings/RemotePlaybackQualitySettings.tsx'
               - 'components/settings/CastReceiverSettings.tsx'
               # The screens the flows find by their test ids.
@@ -112,7 +119,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

@@ -1,11 +1,18 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render, renderHook, screen } from "@testing-library/react-native";
+import { persistQueryClientSubscribe } from "@tanstack/query-persist-client-core";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, renderHook, screen } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactElement, ReactNode } from "react";
 import { Dimensions, FlatList, type FlatListProps } from "react-native";
 import { makeItems } from "@/test-utils/baseItems";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import {
+  queryDehydrateOptions,
+  withoutRedundantSaves,
+} from "@/utils/queryPersistence";
+import { enterVideoSession } from "@/utils/videoSession";
 
 const TV_WINDOW = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
 
@@ -212,4 +219,146 @@ describe("InfiniteScrollingCollectionList (TV)", () => {
       expect(screen.getByText(`Item ${i}`)).toBeOnTheScreen();
     }
   });
+});
+
+let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useIsFocused: () =>
+    jest.requireActual("react").useSyncExternalStore(
+      (listener: () => void) => {
+        mockFocusListeners.add(listener);
+        return () => mockFocusListeners.delete(listener);
+      },
+      () => mockFocused,
+    ),
+}));
+
+describe("TV shelf polling visibility", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    stubReactNative({ isTV: true });
+    closeVideo = () => {};
+    mockFocused = true;
+  });
+  afterEach(() => jest.useRealTimers());
+
+  let closeVideo = () => {};
+  const hide = (reason: string) =>
+    act(async () => {
+      if (reason === "blur") {
+        mockFocused = false;
+        for (const listener of mockFocusListeners) listener();
+      } else if (reason === "video") closeVideo = enterVideoSession();
+      else emitAppState(reason);
+    });
+  const comeBack = () =>
+    act(async () => {
+      mockFocused = true;
+      for (const listener of mockFocusListeners) listener();
+      emitAppState("active");
+      closeVideo();
+    });
+
+  it.each(["blur", "background", "inactive", "video"])(
+    "stops polling and its persistence writes while hidden by %s, but not an invalidation",
+    async (reason) => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const queryKey = ["home", "polling-regression"];
+      const request = jest.fn(async () => [] as BaseItemDto[]);
+      const persistClient = jest.fn();
+      const unsubscribe = persistQueryClientSubscribe({
+        queryClient: client,
+        persister: withoutRedundantSaves({
+          persistClient,
+          restoreClient: async () => undefined,
+          removeClient: () => {},
+        }),
+        dehydrateOptions: queryDehydrateOptions,
+      });
+      const view = await render(
+        <QueryClientProvider client={client}>
+          <InfiniteScrollingCollectionList
+            title='Shelf'
+            queryKey={queryKey}
+            queryFn={request}
+          />
+        </QueryClientProvider>,
+      );
+      const tick = async () => {
+        await act(async () => {
+          jest.advanceTimersByTime(60_000);
+        });
+      };
+      // Three visible minutes establish the unchanged-data persistence cost.
+      const initialRequests = request.mock.calls.length;
+      const initialWrites = persistClient.mock.calls.length;
+      for (let i = 0; i < 3; i++) await tick();
+      expect(request.mock.calls.length - initialRequests).toBe(3);
+      expect(persistClient.mock.calls.length - initialWrites).toBe(3);
+      await hide(reason);
+      const hiddenRequests = request.mock.calls.length;
+      const hiddenWrites = persistClient.mock.calls.length;
+      for (let i = 0; i < 3; i++) await tick();
+      expect(request.mock.calls.length - hiddenRequests).toBe(0);
+      expect(persistClient.mock.calls.length - hiddenWrites).toBe(0);
+      // The launcher and a track picked in a modal both need the answer while
+      // the screen is still covered.
+      await act(async () => {
+        await client.invalidateQueries({ queryKey });
+      });
+      expect(request).toHaveBeenCalledTimes(hiddenRequests + 1);
+      await comeBack();
+      expect(request).toHaveBeenCalledTimes(hiddenRequests + 1);
+      await view.unmount();
+      unsubscribe();
+      client.clear();
+    },
+  );
+
+  // The row opts out of React Query's refetch on focus, which would miss a
+  // closed modal or video anyway.
+  it.each(["blur", "background", "inactive", "video"])(
+    "refreshes a stale row once on return from %s, then polls again",
+    async (reason) => {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+      });
+      const request = jest.fn(async () => [] as BaseItemDto[]);
+      const view = await render(
+        <QueryClientProvider client={client}>
+          <InfiniteScrollingCollectionList
+            title='Shelf'
+            queryKey={["home", "stale-return"]}
+            queryFn={request}
+          />
+        </QueryClientProvider>,
+      );
+      const wait = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+      await wait(1);
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await hide(reason);
+      await wait(5_000);
+      await comeBack();
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await hide(reason);
+      await wait(180_000);
+      expect(request).toHaveBeenCalledTimes(1);
+      await comeBack();
+      expect(request).toHaveBeenCalledTimes(2);
+
+      await wait(60_000);
+      expect(request).toHaveBeenCalledTimes(3);
+      await view.unmount();
+      client.clear();
+    },
+  );
 });

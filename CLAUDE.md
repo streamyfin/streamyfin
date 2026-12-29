@@ -31,6 +31,7 @@ Read the relevant one before writing code in that area.
 
 | Document | Read it when |
 | --- | --- |
+| [docs/conventions/colors.md](docs/conventions/colors.md) | Using purple, or picking a colour for an icon, a link or a label |
 | [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice, or converting Jellyfin ticks |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
@@ -50,17 +51,21 @@ One file per hard won fact in `.claude/learned-facts/`. Read the relevant one be
 debugging in that area.
 
 Navigation:
+- `signed-out-launch-mounts-the-tabs` | a signed out launch opens on the tabs before the redirect to sign in; native tabs mounted there queue a PRELOAD per tab that no navigator handles, so `TabsIndexGate` renders nothing without a user
 - `native-bottom-tabs-userouter-conflict` | useRouter() at provider level used to cause tab switches; since expo-router 57 it is the imperative router, and useAppRouter is safe at the root
 - `introsheet-rendering-location` | IntroSheet in IntroSheetProvider affects native bottom tabs via nav state hooks
 - `intro-modal-trigger-location` | Trigger in Home.tsx, not tabs _layout.tsx
 - `expo-router-top-tabs-runtime-peers` | js-top-tabs requires react-native-tab-view (+ pager-view) at runtime; no import shows it, removing them crashes on launch
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
+- `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
+- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
 - `header-button-locations` | Defined in _layout.tsx, HeaderBackButton, OutputButton, RoundButton, etc.
 - `stack-screen-header-configuration` | Sub-pages need explicit Stack.Screen with headerTransparent + back button
+- `ios-list-top-is-above-zero` | under a transparent header the top of an iOS list is `-headerHeight`, and `scrollTo` stops at 0 without `scrollToOverflowEnabled`; FlashList then follows the old top item into new results unless `maintainVisibleContentPosition` is disabled. Use `ResultsFlashList` with a `resultKey`, not a `key` on the list
 - `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
 - `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
 - `view-flattening-change-crashes-leaving-screen` | a View whose pointerEvents turns to none while its screen is being removed crashes Android ("already has a parent"); give it collapsable={false}
@@ -100,7 +105,8 @@ Playback and native player:
 - `external-display-needs-scene-accessory` | iOS 27 SDK builds get the external display's scene only for a scene accessory the player registers, else iOS mirrors; iOS 26 and earlier use the Info.plist role, and Expo's SceneGeometry, asked without a view, can land on that scene (precompiled, a patch never reaches the app): ask ApplicationScene. On iOS 27 leaving the app disconnects the scene too, locking does not; as in the Apple TV app, no picture in picture while the display shows the video, and a display lost while the app is not in front pauses
 - `display-layer-interrupted-needs-flush` | iOS fails the player's AVSampleBufferDisplayLayer in the background, picture in picture included (Operation Interrupted, requiresFlushToResumeDecoding); it shows no frame until flushed. Resetting mpv's decoder cleared it only when the frame format changed, so the picture froze, sound on, until a seek
 - `download-subtitle-labels-follow-the-planned-stream` | PlaybackInfo labels subtitles for the stream it plans, even with no transcode on offer; the download profile states mpv's real capabilities, and an original file played or downloaded with no transcode on offer is labelled as direct play would. Image subtitles stay in the stream or are burned in, as in Jellyfin Media Player and Swiftfin: a PGS file cut out of the source comes only after the server extracts every track, and the app's MPVKit has no `sup` demuxer
-- `track-player-queue-is-not-the-app-queue` | the native music queue only holds the tracks loaded so far, so a state queue index does not address it; on iOS `add` past the end rejects with the same message as `skip`
+- `lock-screen-info-replaces-the-whole-track` | `setNowPlaying` replaces all the lock screen shows, cover included, and belongs to the track loaded at that moment; send the cover each time, and what must outlive a file change goes with the load
+- `book-covers-come-with-no-cache-lifetime` | Jellyfin gives an image no lifetime unless its address has a `tag`, so `URLCache` never gives a book's cover back offline, and it writes tokens and proxy headers down; the native player keeps its own images
 
 Cast:
 - `cast-discovery-needs-no-mounted-button` | Android Cast discovery is a MediaRouter callback in the target port with CALLBACK_FLAG_REQUEST_DISCOVERY and CALLBACK_FLAG_PERFORM_ACTIVE_SCAN, run while a hub owner asks (app, sheet, probe); no hidden MediaRouteButton, which the library needed
@@ -129,6 +135,9 @@ Native iOS and Android:
 - `avkit-pip-close-never-asks-for-the-screen` | a picture in picture stop without a restore is the viewer closing the window; AVKit waits 1 s for the screen, then closes; the player's button closes its screen and keeps the session; AVKit drops a stop asked for in the background, only `PiPController.close()` ends the window there
 - `keychain-accessibility-set-at-creation` | before SDK 58 a SecureStore item kept the accessibility it was created with, `setItem` over it changed only the data; a default item throws on read when iOS launches the app on a locked phone
 - `drax-drop-needs-patch-in-release` | drax 1.1.0 on Gesture Handler 3 springs a dropped row back in release builds only; `patches/react-native-drax@1.1.0.patch` fixes it, keep it until a release passes its spec
+- `lazycolumn-follows-its-top-row-only-nearby` | Compose finds the top row again by its key only about a hundred rows around; a windowed list that shifts more must call requestScrollToItem, and ask for more from the rows on screen, not the composed ones
+- `child-screen-has-no-presenting-view-controller` | the iPad's player panel is a child of the window's root, so `presentingViewController` is nil and a dismiss through it does nothing, silently; screens go up and away through PlayerScreenStand
+- `dev-build-first-tab-controller-is-the-launchers` | a search for the first UITabBarController finds the Expo launcher's hidden one in a development build; go up from a view inside a tab, and reach its pages by `children`, not `viewControllers`
 
 TV platform:
 - `tv-modals-must-use-navigation-pattern` | Use atom+router.push(), never overlay/absolute modals
@@ -157,14 +166,15 @@ Build and tooling:
 - `expo-prebuilt-modules-need-matching-rn` | the prebuilt ExpoModulesCore uses React core classes of the RN patch the SDK targets; expo-modules-core 58.0.30 on react-native-tvos 0.88.0-0 dies in dyld at every iOS launch while the build stays green
 - `new-swift-file-needs-pod-install` | a Swift file added to a local module joins its Pods target only after `pod install`; until then xcodebuild fails on the types it declares
 - `robolectric-idle-hangs-on-a-playing-player` | a PlayerViewModel told it plays reposts a Choreographer frame callback every frame, so `shadowOf(getMainLooper()).idle()` never returns and the Gradle test task hangs with no error; a spec over a playing engine pauses it first or does not idle
+- `compose-specs-need-a-sandbox-of-their-own` | a spec that reads a Compose screen passes alone and fails in the whole module without `@GraphicsMode(NATIVE)` on its class; call measureAndLayoutForTest() before reading a position, and give ModalBottomSheet its strings
 - `fake-cast-receivers-have-no-sdk-media` | a tier 1 build's fake receivers drive a fake TV that only the RemotePlayback holder hears; the Cast SDK has no session nor media, so Play fails (it waits for the TV's Cast session), the sheet has no Remote nor Stop playback, no notification; the remote player on the fake TV is proven by unit tests only
 
 ## Project overview
 
 Streamyfin is a cross platform Jellyfin client built with Expo and React Native. It runs
 on iOS, Android, Apple TV and Android TV, with offline downloads, Chromecast and
-Seerr integration. Music and audiobooks play through `react-native-track-player` on
-phones; `services/audioOwner.ts` decides which of the two holds it.
+Seerr integration. Music and audiobooks play through the audio session in
+`services/audio/` on phones, over the native player's audio engine; the TV has none.
 
 ## Commands
 
@@ -224,13 +234,13 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `utils/` | Utilities, including the Jotai atoms in `utils/atoms/` |
 | `constants/` | Shared and tunable values, see the constants convention |
 | `modules/` | Local native modules |
-| `services/` | Long lived services (playback) |
+| `services/` | Long lived services: the audio session in `services/audio/` |
 | `packages/` | Local shims resolved by Metro |
 | `targets/` | Extra native targets (top shelf, download activity) |
 | `plugins/` | Expo config plugins |
 | `patches/` | Patch package overrides |
 | `augmentations/` | Type augmentations |
-| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, the Cast module, the native player module |
+| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, FlashList, the Cast module, the native player module |
 | `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the remote player's requests, the external display policy, the picture in picture availability, the track rows' second line, the display layer recovery, the picture in picture clock), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
 | `translations/` | i18n catalogues, `en.json` is the only source |
 | `scripts/` | Repo tooling run through bun |
@@ -274,15 +284,17 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 
 **Navigation**
 - File based routing under `app/`.
-- Tab groups: `(home)`, `(search)`, `(libraries)`, `(more)`, `(tv-favorites)`,
-  `(tv-watchlists)`, `(tv-settings)`. The phone bar shows Home, Search, Library and
-  More, a menu for what it has no room for: favorites, watchlists, custom links,
-  sessions and settings. Downloads stay a button in Home's header. The TV bar has room
-  for every section, so favorites, watchlists and settings stay tabs there, in the
-  `(tv-*)` groups, and More is hidden (`utils/tvTabs.ts`). Routes shared by several
-  tabs live in the combined group
-  `(home,libraries,search,more,tv-favorites,tv-watchlists)`. No tab group may sort
-  before `(home)`, see `shared-route-from-outside-tabs-lands-in-first-group`.
+- Tab groups: `(home)`, `(search)`, `(libraries)`, `(pinned)`, `(more)`,
+  `(tv-favorites)`, `(tv-watchlists)`, `(tv-settings)`. The phone bar shows Home,
+  Search, Library, the one library the user pinned (`tabBarLibrary`, hidden without one,
+  its root set by `hooks/usePinnedLibraryRoot.ts`) and More, a menu for what it has no
+  room for: favorites, watchlists, custom links, sessions and settings. Downloads stay a
+  button in Home's header. The TV bar has room for every section, so favorites,
+  watchlists and settings stay tabs there, in the `(tv-*)` groups, and More is hidden
+  (`utils/tvTabs.ts`). Routes shared by several tabs live in the combined group
+  `(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)`, and a library's own
+  pages in `(libraries,pinned)`. No tab group may sort before `(home)`, see
+  `shared-route-from-outside-tabs-lands-in-first-group`.
 - **IMPORTANT**: use `useAppRouter` from `@/hooks/useAppRouter`, never `useRouter` or the
   static `router` from `expo-router`. The wrapper preserves offline mode across
   navigation.
@@ -302,6 +314,32 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 - `useOfflineMode()` reports whether the current context is offline.
 - `useAppRouter` injects `offline=true` when navigating inside an offline context.
 
+**Audio**
+- Music and audiobooks share one session outside React, `services/audio/AudioSession.ts`:
+  it owns the queue, the reports to the server and the session restored at launch.
+- It plays on an output, the phone's mpv engine (`services/audio/phoneOutput.ts`) or a
+  Cast receiver (`services/audio/castOutput.ts`); `services/audio/outputSwitch.ts` moves it.
+- `services/audio/musicContent.ts` and `services/audio/bookContent.ts` keep each kind's
+  rules; `providers/music/` and `providers/audiobooks/` only map the session to the screens.
+- There is one player screen, the native remote: a film on the TV, music and audiobooks all
+  show on it. `components/audio/AudioPlayerController.tsx` is the only one to put music and
+  books there, and turns each press into a command of the session or of the books' player.
+- `utils/player/openPlayerScreen.ts` is the only way to open it on what already plays. A Play
+  sent to a TV shows the remote itself, from `utils/remotePlayer/playOnRemote.ts`.
+- The mini player is docked inside each tab by `components/music/MiniPlayerTabContent.tsx`,
+  which each phone tab's layout wraps its Stack in.
+
+**iPad**
+- A page lays itself out on `usePageDimensions` (`hooks/usePageDimensions.ts`), not on the
+  window: beside the player's panel the page is narrower. `hooks/usePageDimensions.test.tsx`
+  lists the few files that read the window on purpose, and fails on any other.
+- Held sideways, an iPad wide enough shows the player in a panel beside the page.
+  `components/player/PlayerPanelController.tsx` opens it and puts it away when nobody presses
+  anything; a press still goes through `utils/player/openPlayerScreen.ts`. Android tablets
+  keep the full screen player.
+- `modules/system-volume` holds the tabs at the bottom, where iPadOS 18 and later would put
+  them at the top, and keeps the mini player's room beside them from iPadOS 26.
+
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.
 
@@ -319,7 +357,7 @@ PersistQueryClientProvider
                     DownloadProvider        TV: skipped (useDownload stubs on TV)
                       NativePlayerProvider
                         MusicPlayerProvider
-                          AudiobookPlayerProvider   shares the track player with music
+                          AudiobookPlayerProvider   shares the audio session with music
                             GlobalModalProvider     TV: pass-through (no-ops)
                               BottomSheetModalProvider  all platforms (closed sheets mount on TV)
                                 IntroSheetProvider      TV: pass-through (no-ops)

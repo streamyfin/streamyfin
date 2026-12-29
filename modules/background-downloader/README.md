@@ -222,9 +222,9 @@ interface ActiveDownload {
   notification starts with the first download and stops when none can get further without the app
   (`ServiceKeeper.kt`):
   - Android 14 and later: `DownloadJobService.kt`, one user-initiated data transfer job for the whole
-    queue. The system runs it only while there is a network, starts it again after it stopped it, and
-    keeps it over a reboot. Android may refuse to schedule it while the app is in the background:
-    the title then waits until the app is opened
+    queue. Transfers wait for Android to start the job. The system runs it only while there is a
+    network, starts it again after it stopped it, and keeps it over a reboot. Android may refuse to
+    schedule it while the app is in the background: the title then waits until the app is opened
   - before: `DownloadService.kt`, a `dataSync` foreground service. It is disabled from Android 14 on
     (`res/values-v34`), so there is no falling back to it
 - The queue (`DownloadQueue.kt`) runs one title at a time and is written to
@@ -241,10 +241,11 @@ interface ActiveDownload {
 - Address and custom headers are encrypted with a key of the Android Keystore, and leave the file when
   the download ends (`KeystoreSecretBox.kt`). If they can no longer be read, the title waits for the
   app to enqueue it again
-- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept. They ask for
-  the job too, but go on without it if the system stops it
-- A title with `allowMetered: false` holds the job to unmetered networks. One that allows mobile data
-  then replaces that job, and the transfer goes on meanwhile
+- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept. Explicit
+  downloads ask for the job and go on if the system stops it. Automatic audio caching runs without
+  requesting or holding a job
+- When only Wi-Fi downloads remain and the queue is on cellular, the app asks for an unmetered job.
+  If Android refuses the replacement, the app hands the current job back to release its wake lock
 - The system holds a wake lock for as long as the job runs. So once a server has been out of reach, or
   the disk full, for ten tries a minute apart and nothing else can start, the job is given back
   (`QueueRules.isLongWait`). The system starts it again after 1 minute, then 2, 3 and so on, for one try

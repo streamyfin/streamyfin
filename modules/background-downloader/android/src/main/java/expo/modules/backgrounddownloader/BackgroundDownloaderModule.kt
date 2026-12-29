@@ -69,8 +69,11 @@ class BackgroundDownloaderModule : Module() {
     }
 
     AsyncFunction("startDownload") { url: String, destinationPath: String?, metadata: DownloadMetadataRecord?, headers: Map<String, String>? ->
-      downloads.allow()
-      downloads.direct.start(download(url, destinationPath, metadata, headers), listener)
+      downloads.startDirect(download(url, destinationPath, metadata, headers), listener, userInitiated = true)
+    }
+
+    AsyncFunction("startCacheDownload") { url: String, destinationPath: String?, metadata: DownloadMetadataRecord?, headers: Map<String, String>? ->
+      downloads.startDirect(download(url, destinationPath, metadata, headers), listener, userInitiated = false)
     }
 
     AsyncFunction("enqueueDownload") { url: String, destinationPath: String?, metadata: DownloadMetadataRecord?, headers: Map<String, String>?, options: ManagedOptionsRecord? ->

@@ -1,7 +1,8 @@
 // Expo Router treats files under app/ as routes, so the item page spec lives here.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
-import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/items/page";
+import ItemPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/items/page";
 import { useItemQuery } from "@/hooks/useItemQuery";
 
 jest.mock("@/hooks/useItemQuery", () => ({ useItemQuery: jest.fn() }));
@@ -18,7 +19,11 @@ const renderItemPage = async (isError: boolean) => {
     isError,
     isLoading: !isError,
   } as ReturnType<typeof useItemQuery>);
-  await render(<ItemPage />);
+  await render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ItemPage />
+    </QueryClientProvider>,
+  );
   const root = screen.toJSON();
   if (!root || Array.isArray(root))
     throw new Error("Expected one item page root");
