@@ -3,6 +3,7 @@
 **Date**: 2026-12-15
 **Category**: tv
 **Key files**: `app/(auth)/tv-library-list-modal.tsx`,
+`modules/mpv-player/ios/MenuPressCatcher.swift`,
 `app/(auth)/tv-user-switch-modal.tsx`,
 `hooks/useTVBackPress.ts`,
 `node_modules/react-native/React/Base/RCTTVRemoteHandler.m`
@@ -46,6 +47,24 @@ Design consequences:
   and the page under it stopped answering.
 - Focus restoration after the native pop still works, because it is driven
   by mount-time preferred focus and `requestTVFocus`, not by the back event.
+
+A pushed screen loses the press the same way as soon as there is a page under
+it to go back to. Trace of the Classic player (simulated Apple TV, tvOS 27.3,
+2026-12-27): a Menu press as a sheet came up took the player out of
+`(tabs) + player + sheet` with no JavaScript handler asked, and with the player
+alone in the stack every press reached JavaScript. So its "first Menu hides the
+controls" never ran. Deduced from that, not read in UIKit: the navigation
+controller has a Menu recognizer of its own, closer to the focused button than
+React Native's on the root view.
+
+For such a screen the way around is a recognizer closer still, on the view of
+the screen itself, which refuses the press (`shouldReceive`) unless JavaScript
+has something to do with it: `MenuPressCatcher`, turned on by the video view's
+`takesMenuPress`. It takes one press per request, so a stuck JavaScript never
+holds the viewer in, and none when no stack around it has a page to go back to,
+where React Native hands the press over already. Refuse, do not remove: a
+recognizer taken off with the button down leaves the release to UIKit. Written without a device (2026-12-29): correct
+this if the bench says otherwise.
 
 Inside a modal route, `requestTVFocus` and `hasTVPreferredFocus` do nothing on
 tvOS: both look for the React root view above the card

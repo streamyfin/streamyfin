@@ -21,7 +21,10 @@ class MpvPlayerView: ExpoView {
 	let onError = EventDispatcher()
 	let onTracksReady = EventDispatcher()
 	let onPictureInPictureChange = EventDispatcher()
+	/// Apple TV only: Menu was pressed while `takesMenuPress` was on.
+	let onMenuPress = EventDispatcher()
 	#if os(tvOS)
+	private let menuPressCatcher = MenuPressCatcher()
 	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
 	#endif
 
@@ -62,6 +65,9 @@ class MpvPlayerView: ExpoView {
 		}
 		// Pause-on-background for tvOS now lives in MPVPlayerEngine so the
 		// presented native player gets it too.
+		#if os(tvOS)
+		menuPressCatcher.onPress = { [weak self] in self?.onMenuPress([:]) }
+		#endif
 	}
 
 	override func layoutSubviews() {
@@ -83,6 +89,13 @@ class MpvPlayerView: ExpoView {
 		if window != nil, let pending = pendingDisplayCriteria {
 			setDisplayCriteria(for: pending.mode, fps: pending.fps)
 		}
+		menuPressCatcher.attach(from: self)
+		#endif
+	}
+
+	func setTakesMenuPress(_ takes: Bool) {
+		#if os(tvOS)
+		menuPressCatcher.request(takes, from: self)
 		#endif
 	}
 

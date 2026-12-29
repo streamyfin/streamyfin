@@ -8,6 +8,7 @@ import { useAtomValue } from "jotai";
 import {
   type FC,
   memo,
+  type Ref,
   useCallback,
   useEffect,
   useMemo,
@@ -113,6 +114,8 @@ interface Props {
   showControls: boolean;
   togglePlay: () => void;
   setShowControls: (shown: boolean) => void;
+  /** Filled with what a Menu press does when the Apple TV's video view takes it. */
+  menuPressRef?: Ref<() => void>;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
   play: () => void;
@@ -255,6 +258,7 @@ export const Controls: FC<Props> = ({
   isBuffering,
   showControls,
   setShowControls,
+  menuPressRef,
   mediaSource,
   audioIndex,
   subtitleIndex,
@@ -1259,6 +1263,7 @@ export const Controls: FC<Props> = ({
     onLongSeekStop: stopContinuousSeeking,
     onVerticalDpad: handleVerticalDpad,
     onHideControls: hideControls,
+    menuPressRef,
     onBack: handleBack,
     onWillExit: handleWillExit,
     onCancelExit: handleCancelExit,

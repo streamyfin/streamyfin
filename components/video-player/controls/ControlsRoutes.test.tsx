@@ -9,7 +9,7 @@ import {
   screen,
 } from "expo-router/testing-library";
 import { Provider } from "jotai";
-import { useRef } from "react";
+import { createRef, useRef } from "react";
 import { Text } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import TVOptionModal from "@/app/(auth)/tv-option-modal";
@@ -89,6 +89,8 @@ const episode = (Id: string): BaseItemDto => ({
 });
 
 const progress = makeSharedValue(0);
+const mockSetShowControls = jest.fn();
+const menuPressRef = createRef<() => void>();
 
 /** The player page (app/(auth)/player/direct-player.tsx), down to its controls. */
 function PlayerPage() {
@@ -103,7 +105,8 @@ function PlayerPage() {
       mediaSource={episode("ep1").MediaSources?.[0]}
       isPlaying
       showControls
-      setShowControls={() => {}}
+      setShowControls={mockSetShowControls}
+      menuPressRef={menuPressRef}
       togglePlay={() => {}}
       play={() => {}}
       pause={() => {}}
@@ -227,5 +230,15 @@ test("Menu on a sheet leaves the player under it", async () => {
   await pressMenu();
   await settle();
 
+  expect(openRoutes(app)).toEqual(["index", PLAYER]);
+});
+
+test("Menu handed over by the video view hides the controls and stays", async () => {
+  const app = await play();
+  mockSetShowControls.mockClear();
+  await act(async () => menuPressRef.current?.());
+  await settle();
+
+  expect(mockSetShowControls.mock.calls).toEqual([[false]]);
   expect(openRoutes(app)).toEqual(["index", PLAYER]);
 });

@@ -124,6 +124,8 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  setShowControls: (shown: boolean) => void;
+  menuPressRef?: React.RefObject<(() => void) | null>;
   progress: { get: () => number; set: (ms: number) => void };
   seek: (ms: number) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
@@ -3405,5 +3407,76 @@ describe("direct player, a pick the stream does not list", () => {
     await act(async () => mockControlsProps?.goToNextItem?.());
 
     expect(restartParam("subtitleIndex")).toBe("5");
+  });
+});
+
+// UIKit closes a pushed screen on Menu before JavaScript hears of it.
+describe("direct player, Menu on Apple TV", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    api.mock.reset();
+    api.mock.onGet(/\/Items\/item-1/).reply(200, {
+      Id: "item-1",
+      Type: "Movie",
+      RunTimeTicks: RUNTIME_TICKS,
+    });
+    api.mock.onPost(/\/Sessions\/Playing/).reply(204);
+  });
+
+  afterEach(async () => {
+    mockIsFocused = true;
+    await screen.unmount();
+    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    stubReactNative();
+    jest.restoreAllMocks();
+  });
+
+  const setShown = (shown: boolean) =>
+    act(async () => mockControlsProps?.setShowControls(shown));
+
+  test("the video view takes it only while the controls are shown", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+    expect(mockPlayerProps?.takesMenuPress).toBe(true);
+
+    await setShown(false);
+    expect(mockPlayerProps?.takesMenuPress).toBe(false);
+
+    await setShown(true);
+    expect(mockPlayerProps?.takesMenuPress).toBe(true);
+  });
+
+  test("a sheet over the player keeps it", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+
+    mockIsFocused = false;
+    await screen.rerender(<DirectPlayerPage />);
+
+    expect(mockPlayerProps?.takesMenuPress).toBe(false);
+  });
+
+  test("the press goes to the controls", async () => {
+    stubReactNative({ isTV: true });
+    await openPlayer();
+    const hide = jest.fn();
+    if (mockControlsProps?.menuPressRef)
+      mockControlsProps.menuPressRef.current = hide;
+
+    await act(async () => mockPlayerProps?.onMenuPress?.());
+
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  // Back reaches the controls there, and ExoPlayer has no such prop.
+  test.each([
+    ["Android TV", { OS: "android", isTV: true }],
+    ["a phone", { OS: "ios", isTV: false }],
+  ] as const)("%s is left as it was", async (_name, platform) => {
+    stubReactNative(platform);
+    await openPlayer();
+
+    expect(mockPlayerProps).not.toHaveProperty("takesMenuPress");
+    expect(mockPlayerProps).not.toHaveProperty("onMenuPress");
   });
 });

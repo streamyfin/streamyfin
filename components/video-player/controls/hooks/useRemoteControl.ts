@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "react-native";
 import { type SharedValue, useSharedValue } from "react-native-reanimated";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
@@ -16,6 +23,8 @@ interface UseRemoteControlProps {
   onBack?: () => void;
   /** Callback to hide controls (called on back press when controls are visible) */
   onHideControls?: () => void;
+  /** Filled with what a Menu press does when the Apple TV's video view takes it */
+  menuPressRef?: Ref<() => void>;
   /** Title of the video being played (shown in exit confirmation) */
   videoTitle?: string;
   /** Whether the progress bar currently has focus */
@@ -69,6 +78,7 @@ export function useRemoteControl({
   disableSeeking = false,
   onBack,
   onHideControls,
+  menuPressRef,
   videoTitle,
   isProgressBarFocused,
   onSeekLeft,
@@ -165,8 +175,9 @@ export function useRemoteControl({
     );
   }, []);
 
-  // BackHandler owns player exit: Android TV sends hardware back here, and
-  // react-native-tvos maps the Apple TV menu button to the same API.
+  // BackHandler owns player exit: Android TV sends hardware back here. On Apple
+  // TV, Menu comes here only when no page is under the player: UIKit takes it
+  // otherwise, and closes the player.
   useTVBackPress(() => {
     markStillWatchingInput();
     if (showControlsRef.current && onHideControlsRef.current) {
@@ -178,6 +189,17 @@ export function useRemoteControl({
     requestExit();
     return true;
   }, []);
+
+  // Only hides: the controls may have timed out while the press was on its way,
+  // and leaving is then the next one's to ask.
+  useImperativeHandle(
+    menuPressRef,
+    () => () => {
+      markStillWatchingInput();
+      onHideControlsRef.current?.();
+    },
+    [],
+  );
 
   // TV remote control handling (no-op on non-TV platforms)
   useTVEventHandler((evt) => {

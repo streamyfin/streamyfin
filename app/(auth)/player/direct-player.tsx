@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -1532,6 +1532,18 @@ export default function DirectPlayerPage() {
     return () => setIsMounted(false);
   }, []);
 
+  const hasControls = isMounted && !isPipMode && !isUnderNextFilm;
+
+  // UIKit closes the player on Menu before JavaScript hears of it. While the
+  // controls are up and no sheet is over them, the video view takes the press.
+  const isFocused = useIsFocused();
+  const menuPressRef = useRef<(() => void) | null>(null);
+  const menuPressProps = Platform.isTV &&
+    Platform.OS === "ios" && {
+      takesMenuPress: hasControls && showControls && isFocused,
+      onMenuPress: () => menuPressRef.current?.(),
+    };
+
   // Memoize video ref functions to prevent unnecessary re-renders
   const startPictureInPicture = useCallback(async () => {
     // Hide controls BEFORE entering PiP so the window captures a clean view
@@ -2253,6 +2265,7 @@ export default function DirectPlayerPage() {
                 liveStream={
                   item?.Type === "Program" || item?.Type === "TvChannel"
                 }
+                {...menuPressProps}
                 onProgress={onProgress}
                 onPlaybackStateChange={onPlaybackStateChanged}
                 onPictureInPictureChange={_onPictureInPictureChange}
@@ -2343,10 +2356,8 @@ export default function DirectPlayerPage() {
                 </View>
               )}
             </View>
-            {isMounted === true &&
+            {hasControls &&
               item &&
-              !isPipMode &&
-              !isUnderNextFilm &&
               (Platform.isTV ? (
                 <TVControls
                   mediaSource={trackMediaSource}
@@ -2359,6 +2370,7 @@ export default function DirectPlayerPage() {
                   isBuffering={isBuffering}
                   showControls={showControls}
                   setShowControls={setShowControls}
+                  menuPressRef={menuPressRef}
                   play={play}
                   pause={pause}
                   seek={seek}

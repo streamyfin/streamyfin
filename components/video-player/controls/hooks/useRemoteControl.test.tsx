@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react-native";
+import { createRef } from "react";
 import { Alert } from "react-native";
 import type { TVRemoteKeyEvent } from "@/hooks/useTVEventHandler";
 import { pressTVBack } from "@/test-utils/tvBackPress";
@@ -86,6 +87,53 @@ describe("pressing back with the controls visible", () => {
     expect(onHideControls).toHaveBeenCalledTimes(1);
     expect(onBack).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
+  });
+});
+
+// UIKit closes a pushed player on Menu without telling JavaScript: with the
+// controls up, the video view takes the press and hands it over through this.
+describe("Menu handed over by the Apple TV's video view", () => {
+  const pressMenu = async (showControls: boolean) => {
+    const onBack = jest.fn();
+    const onHideControls = jest.fn();
+    const menuPressRef = createRef<() => void>();
+    const { unmount } = await renderHook(() =>
+      useRemoteControl({
+        showControls,
+        toggleControls: jest.fn(),
+        onBack,
+        onHideControls,
+        menuPressRef,
+      }),
+    );
+    menuPressRef.current?.();
+    return { onBack, onHideControls, menuPressRef, unmount };
+  };
+
+  test("hides the controls", async () => {
+    const { onHideControls } = await pressMenu(true);
+
+    expect(onHideControls).toHaveBeenCalledTimes(1);
+  });
+
+  // They can time out while the press is on its way.
+  test.each([true, false])(
+    "never leaves the player, controls shown: %s",
+    async (showControls) => {
+      const { onBack } = await pressMenu(showControls);
+
+      expect(onBack).not.toHaveBeenCalled();
+      expect(Alert.alert).not.toHaveBeenCalled();
+    },
+  );
+
+  test("has nobody to go to once the controls are gone", async () => {
+    const { menuPressRef, unmount } = await pressMenu(true);
+    expect(menuPressRef.current).not.toBeNull();
+
+    await unmount();
+
+    expect(menuPressRef.current).toBeNull();
   });
 });
 
@@ -294,6 +342,19 @@ describe("a viewer the idle rule would ask", () => {
   // Android TV sends Back to the back handler alone.
   test("is there once back is pressed", () => {
     pressTVBack();
+    expect(isIdle()).toBe(false);
+  });
+
+  test("is there once the video view hands Menu over", async () => {
+    const menuPressRef = createRef<() => void>();
+    await renderHook(() =>
+      useRemoteControl({
+        showControls: true,
+        toggleControls: jest.fn(),
+        menuPressRef,
+      }),
+    );
+    menuPressRef.current?.();
     expect(isIdle()).toBe(false);
   });
 
