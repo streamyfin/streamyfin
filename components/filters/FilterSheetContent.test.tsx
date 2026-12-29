@@ -270,6 +270,41 @@ describe("FilterSheetContent", () => {
     expect(matchMode("any")).not.toBeChecked();
   });
 
+  type Shown = ReturnType<typeof screen.toJSON> | string;
+
+  // Every text on the sheet from top to bottom, a field by its placeholder.
+  const shownTexts = (node: Shown = screen.toJSON()): string[] => {
+    if (!node) return [];
+    if (typeof node === "string") return [node];
+    const { placeholder } = node.props;
+    return [
+      ...(placeholder ? [placeholder] : []),
+      ...(node.children ?? []).flatMap((child) => shownTexts(child as Shown)),
+    ];
+  };
+
+  // The keyboard of a phone on its side leaves room for one row under the title.
+  // With the switch there, the field being typed into was behind the keyboard.
+  test("puts the search box right under the title, then the match switch", async () => {
+    await renderList({ data: entries(20), multiple: true, matchAll: true });
+
+    const order = [
+      "20 search.x_items",
+      "search.search",
+      "library.filters.match_any",
+      "library.filters.match_all",
+      "Genre 0",
+    ];
+    expect(shownTexts().filter((text) => order.includes(text))).toEqual(order);
+  });
+
+  test("keeps the match switch where a list is too short to search", async () => {
+    await renderList({ data: entries(15), multiple: true, matchAll: true });
+
+    expect(screen.queryByPlaceholderText("search.search")).toBeNull();
+    expect(matchMode("all")).toBeChecked();
+  });
+
   test("hands back the picks and how they combine at once", async () => {
     const set = jest.fn();
     const view = await renderList({

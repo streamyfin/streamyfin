@@ -385,13 +385,15 @@ export const FilterSheetContent = <T,>({
             />
           )}
         </View>
+        {/* Above the switch: a small phone on its side has room for one row over
+            the keyboard, and it is the one being typed into. */}
+        {showSearch && <SearchField value={search} onChangeText={setSearch} />}
         {matchAll !== undefined && (
           <MatchControl
             matchAll={matchAll}
             onChange={(all) => change(values, all)}
           />
         )}
-        {showSearch && <SearchField value={search} onChangeText={setSearch} />}
       </View>
     ),
     [title, data.length, showSearch, search, multiple, values, matchAll, t],
