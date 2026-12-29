@@ -284,6 +284,8 @@ interface NativeSession extends NativePlayerSessionSeed {
   positionMs: number;
   isPlaying: boolean;
   hasPlaybackStarted: boolean;
+  /** Asked to open paused: what isPlaying cannot tell while awaitingLoad. */
+  opensPaused: boolean;
   /** A Start waiting in the report queue, cleared as soon as it goes out. */
   pendingStart?: { cancelled: boolean };
   /** Dedupe key of the last "stopped" report (sessionId || itemId). */
@@ -1460,6 +1462,8 @@ const NativePlayerProviderInner: React.FC<{
         adaptive?: AdaptiveAuto;
         /** Asked by Auto, not by the user: not worth holding a SyncPlay group. */
         byAuto?: boolean;
+        /** The same film on another stream: one the viewer paused stays paused. */
+        keepsPause?: boolean;
         /** The audio track was picked for this swap, not carried over. */
         audioOverride?: boolean;
         /** Chosen by the viewer: it opens the player, out of its window too. */
@@ -1580,6 +1584,7 @@ const NativePlayerProviderInner: React.FC<{
         positionMs: built.seed.startTicks / JELLYFIN_TICKS_PER_MS,
         isPlaying: false,
         hasPlaybackStarted: false,
+        opensPaused: built.config.stream.autoplay === false,
         reportedStopKey: null,
         liveStreamReleased: false,
         awaitingLoad: true,
@@ -1759,10 +1764,18 @@ const NativePlayerProviderInner: React.FC<{
             Platform.OS === "android"
               ? previous.pendingPresentation
               : undefined;
-          // Auto only asks for a stream while one plays: a pause since then is
-          // the viewer's, and the new stream would play over it.
-          if (options.byAuto && !previous.isPlaying) {
+          // Read last: a pause or a play given while this stream was asked for
+          // is the viewer's latest word, and the new stream would undo it.
+          const paused = previous.awaitingLoad
+            ? previous.opensPaused
+            : !previous.isPlaying;
+          if (options.keepsPause && paused) {
             built.config.stream.autoplay = false;
+            session.opensPaused = true;
+            // No "playing" comes to say the film had started, and the seeks
+            // made before it plays again would go unreported.
+            if (!syncRef.current.enabled)
+              session.hasPlaybackStarted = previous.hasPlaybackStarted;
           }
           showSession();
           const load = loadNativePlayerStream(built.config);
@@ -2048,6 +2061,7 @@ const NativePlayerProviderInner: React.FC<{
           adaptive: session.adaptive,
         }),
         byAuto: overrides.cap !== undefined,
+        keepsPause: true,
         audioOverride: overrides.audioIndex !== undefined,
         remotePlay: overrides.remotePlay,
       });
