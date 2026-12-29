@@ -881,3 +881,26 @@ test("a title already being given a new address does not get a second one", asyn
   expect(nativeDownloads.callsTo("cancelQueuedDownload")).toEqual([]);
   expect(getTransfer(ID)?.url).toBe(enqueued()[0]?.url);
 });
+
+test("a late refusal of a second new address leaves the download that got one alone", async () => {
+  given("queued");
+  deleteTransfer(ID);
+  let asked = 0;
+  mockStreamUrl.mockImplementation(async () => {
+    if (++asked > 1) return { url: NEW_URL, mediaSource: original };
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    throw Object.assign(new Error("gone"), {
+      isAxiosError: true,
+      response: { status: 404 },
+    });
+  });
+  const outcomes = await Promise.all([
+    giveToNative(ID, context),
+    giveToNative(ID, context),
+  ]);
+
+  expect(outcomes).toEqual([{ outcome: "started" }, { outcome: "started" }]);
+  expect(enqueued()).toHaveLength(1);
+  expect(getRecord(ID)?.state).toBe("queued");
+  expect(getTransfer(ID)?.url).toBe(NEW_URL);
+});
