@@ -5,6 +5,12 @@ import { Animated, Dimensions, Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import {
+  defaultValues,
+  settingsAtom,
+  TVTypographyScale,
+} from "@/utils/atoms/settings";
+import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVActorPage } from "./TVActorPage";
 
 jest.mock(
@@ -29,6 +35,7 @@ jest.mock("@/utils/jellyfin/user-library/getUserItemData", () => ({
     Id: "person-1",
     Name: "Jane Doe",
     Type: "Person",
+    Overview: "Biography",
   }),
 }));
 // A card stands in as what the remote focuses.
@@ -190,4 +197,35 @@ describe("TVActorPage", () => {
       expect(snapOf("poster with-backdrop")).toEqual({});
     });
   });
+
+  // Only Apple TV holds the page at its top, so only there does the header
+  // have to leave room for the first row.
+  it.each([
+    ["Apple TV", "ios", 3],
+    ["Android TV", "android", 4],
+  ] as const)(
+    "shows an Extra large biography on %s (%s) in %i lines",
+    async (_, os, lines) => {
+      jest.replaceProperty(Platform, "OS", os);
+      // The size of a TV screen, where the sizes are used as they are.
+      jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((n) => n);
+      const store = getDefaultStore();
+      const before = store.get(settingsAtom);
+      store.set(settingsAtom, {
+        ...defaultValues,
+        tvTypographyScale: TVTypographyScale.ExtraLarge,
+      });
+      try {
+        await render(<TVActorPage personId='person-1' />, {
+          wrapper: QueryWrapper,
+        });
+
+        expect((await screen.findByText("Biography")).props.numberOfLines).toBe(
+          lines,
+        );
+      } finally {
+        await act(async () => store.set(settingsAtom, before as never));
+      }
+    },
+  );
 });

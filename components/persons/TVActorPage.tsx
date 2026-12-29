@@ -48,8 +48,8 @@ const TOP_PADDING = 140;
 const ACTOR_IMAGE_SIZE = 250;
 const SCALE_PADDING = 20;
 const BIOGRAPHY_MAX_LINES = 4;
-// Extra large text gets a line less: four would push the titles of the first
-// row off an Apple TV screen, which that row keeps from scrolling.
+// On Apple TV, Extra large text gets a line less: four would push the titles of
+// the first row off the screen, which that row keeps from scrolling.
 const BIOGRAPHY_MAX_HEIGHT = 200;
 
 interface TVActorPageProps {
@@ -496,10 +496,14 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                   lineHeight: biographyLineHeight,
                   maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
                 }}
-                numberOfLines={Math.min(
-                  BIOGRAPHY_MAX_LINES,
-                  Math.floor(BIOGRAPHY_MAX_HEIGHT / biographyLineHeight),
-                )}
+                numberOfLines={
+                  isAppleTV
+                    ? Math.min(
+                        BIOGRAPHY_MAX_LINES,
+                        Math.floor(BIOGRAPHY_MAX_HEIGHT / biographyLineHeight),
+                      )
+                    : BIOGRAPHY_MAX_LINES
+                }
               >
                 {plainText(item.Overview)}
               </Text>
