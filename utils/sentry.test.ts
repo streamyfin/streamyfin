@@ -51,6 +51,7 @@ stubReactNative();
 import * as Sentry from "@sentry/react-native";
 import { AxiosError } from "axios";
 import { OFFICIAL_APPLICATION_IDS } from "@/constants/Sentry";
+import { normalizeCustomHeaders } from "./customHeaders/normalize";
 import { describeHttpResponse, markExpectedError } from "./errors";
 import {
   applicationIdKind,
@@ -791,5 +792,41 @@ describe("scrubDeep — what it makes of a piece of a response body", () => {
     expect(reaches("text/plain", "Error processing request.")).toBe(
       '{"details":{"status":500,"contentType":"text/plain","bodyKind":"text","bodyLength":25,"body":"Error processing request."}}',
     );
+  });
+});
+
+// What the user configured to get past their gateway is a secret, and a
+// platform quotes the value it refuses.
+describe("scrubDeep: the value of a custom header", () => {
+  test("in the breadcrumb of a server check and in an exception", () => {
+    const refused =
+      "fetch failed: java.lang.IllegalArgumentException: Unexpected char 0xe9 at 2 in X-Probe value: clé";
+    const event = {
+      breadcrumbs: [{ category: "app.log", message: refused }],
+      exception: { values: [{ type: "Error", value: refused }] },
+    };
+
+    const sent = JSON.stringify(scrubDeep(event));
+
+    expect(sent).not.toContain("clé");
+    expect(sent).toContain("in X-Probe value: [redacted]");
+  });
+
+  // The address rules would take a piece out of it and leave the rest.
+  test("when the value holds an address", () => {
+    normalizeCustomHeaders([
+      {
+        key: "X-Gateway",
+        value: "https://gate.example/invented-path?key=1",
+        enabled: true,
+      },
+      { key: "X-Client", value: "invented-10.1.2.3-id", enabled: true },
+    ]);
+
+    expect(
+      scrubDeep(
+        "a https://gate.example/invented-path?key=1 b invented-10.1.2.3-id c",
+      ),
+    ).toBe("a [redacted] b [redacted] c");
   });
 });

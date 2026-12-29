@@ -2,6 +2,7 @@ import { LOGS_STORAGE_KEY } from "@/constants/Logs";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { readFromLog, redactStoredLog, storeLogEntry } from "./logStorage";
 import { storage } from "./mmkv";
+import { rememberHeaderValue } from "./redactHeaderValues";
 
 // The storage half of the app log, on the real module with an in-memory MMKV.
 
@@ -53,6 +54,23 @@ describe("storeLogEntry", () => {
 
     expect(readFromLog()[0].data).toBe(
       "download of /Items/1/Download?api_key=[redacted] failed",
+    );
+  });
+
+  // The user configures these to get past a gateway, so the value is a secret.
+  test("keeps the value of a custom header out of the message and the data", () => {
+    rememberHeaderValue("invented-sécret");
+    const error =
+      "Error: fetch failed: java.lang.IllegalArgumentException: Unexpected char 0xe9 at 10 in X-Gateway value: invented-sécret";
+
+    storeLogEntry("WARN", `Server check: failed — ${error}`, {
+      error,
+      nested: ["sent invented-sécret"],
+    });
+
+    expect(storage.getString(LOGS_STORAGE_KEY)).not.toContain("sécret");
+    expect(readFromLog()[0].message).toContain(
+      "in X-Gateway value: [redacted]",
     );
   });
 

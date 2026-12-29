@@ -127,6 +127,16 @@ them.
   differently once the key exists.
 - **Disabled, blank, malformed and duplicated rows never reach a request.**
   `normalizeCustomHeaders` is the single gate.
+- **A value never reaches the log or Sentry.** `normalizeCustomHeaders` hands
+  each value it lets through to `rememberHeaderValue`, and `redactCredentials`
+  takes it out of every line, as typed, without its spaces, encoded, or
+  without its scheme (`Bearer`). A value shorter than
+  `MIN_REDACTED_HEADER_VALUE_LENGTH` is only taken out of OkHttp's own message
+  (`Unexpected char … value: …`), which quotes a value it refuses.
+- **Android cannot send a value outside ASCII everywhere.** OkHttp refuses it
+  for `fetch` (the sign-in check, the reachability probe), file downloads and
+  images. The session WebSocket goes without that header
+  (`withoutValuesRefusedBySocket`): the refusal would stop the app there.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 

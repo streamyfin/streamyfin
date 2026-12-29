@@ -1,4 +1,5 @@
 import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
+import { redactHeaderValues } from "./redactHeaderValues";
 
 // Credential query parameters can appear outside scheme-anchored URLs:
 // server-relative paths ("/Videos/{id}/stream?ApiKey=...") and URLs broken by
@@ -47,7 +48,8 @@ const redactSchemelessUserinfo = (
 };
 
 export const redactCredentials = (value: string): string =>
-  value
+  // First: the rules below could take out a piece of one and leave the rest.
+  redactHeaderValues(value)
     .replace(USERINFO_PATTERN, `$1${REDACTED_PLACEHOLDER}@`)
     .replace(SCHEMELESS_TOKEN_PATTERN, redactSchemelessUserinfo)
     .replace(CREDENTIAL_PARAM_PATTERN, `$1${REDACTED_PLACEHOLDER}`);

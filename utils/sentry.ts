@@ -12,6 +12,7 @@ import {
   isStaleIdError,
 } from "@/utils/errors";
 import { redactCredentials } from "@/utils/redactCredentials";
+import { redactHeaderValues } from "@/utils/redactHeaderValues";
 import {
   readStoredPluginSettings,
   readStoredSettings,
@@ -175,7 +176,8 @@ const IPV4_PATTERN = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g;
 // request path survives because it's what makes an error debuggable.
 const scrubUrl = (value: string): string =>
   redactCredentials(
-    value
+    // Before the address rules, which could cut a header value in two.
+    redactHeaderValues(value)
       .replace(/((?:https?|wss?):\/\/[^\s"'?]+)\?[^\s"']*/g, "$1")
       .replace(/((?:https?|wss?):\/\/)[^/\s"']+/g, `$1${REDACTED_SERVER}`),
   )
