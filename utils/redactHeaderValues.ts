@@ -61,13 +61,11 @@ export const rememberHeaderValue = (value: string): void => {
   }
   if (redactedForms.size === 0) return;
   // Longest first, so that a value holding another one goes whole.
-  redactedFormsPattern = new RegExp(
-    [...redactedForms]
-      .sort((a, b) => b.length - a.length)
-      .map(escapeRegExp)
-      .join("|"),
-    "gi",
-  );
+  const forms = [...redactedForms]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+  redactedFormsPattern = new RegExp(`(?=(${forms}))`, "gi");
 };
 
 /**
