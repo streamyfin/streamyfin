@@ -395,9 +395,9 @@ export default function DirectPlayerPage() {
   );
   const {
     speed: currentPlaybackSpeed,
-    setSpeed: setCurrentPlaybackSpeed,
-    onEngineLoad: applyItemSpeed,
-  } = usePlayerSpeed(videoRef, initialPlaybackSpeed);
+    pickSpeed,
+    onEngineLoad: applySpeed,
+  } = usePlayerSpeed(videoRef, item?.Id, initialPlaybackSpeed);
 
   // Speed held during a long press. Applied to the player only, so it is
   // never written to the per media or per show settings
@@ -418,11 +418,9 @@ export default function DirectPlayerPage() {
         updateSettings,
       );
 
-      // Apply speed to the current player (MPV)
-      setCurrentPlaybackSpeed(speed);
-      await videoRef.current?.setSpeed?.(speed);
+      await pickSpeed(speed);
     },
-    [item, settings, updateSettings],
+    [item, settings, updateSettings, pickSpeed],
   );
 
   // Seconds, mpv's sub-delay: positive shows the subtitles later. Per item, as
@@ -2260,7 +2258,7 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onLoad={() => {
                   setIsVideoLoaded(true);
-                  applyItemSpeed();
+                  applySpeed();
                 }}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);

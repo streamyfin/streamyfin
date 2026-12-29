@@ -10,7 +10,7 @@ let engineSpeed = 0;
 let engineLoads: () => void = () => {};
 /** What the controls are told. */
 let shownSpeed = 0;
-let _pickSpeed: (speed: number) => void = () => {};
+let pickSpeed: (speed: number) => Promise<void> = async () => {};
 
 function Engine({ ref, onLoad }: { ref?: any; onLoad: () => void }) {
   useImperativeHandle(ref, () => {
@@ -40,13 +40,12 @@ function Page({
 }) {
   const playerRef = useRef(null);
   const { playbackSpeed } = usePlaybackSpeed(item, settings);
-  const { speed, setSpeed, onEngineLoad } = usePlayerSpeed(
-    playerRef,
-    playbackSpeed,
-  );
-  shownSpeed = speed;
-  _pickSpeed = setSpeed;
-  return hasStream ? <Engine ref={playerRef} onLoad={onEngineLoad} /> : null;
+  const player = usePlayerSpeed(playerRef, item?.Id, playbackSpeed);
+  shownSpeed = player.speed;
+  pickSpeed = player.pickSpeed;
+  return hasStream ? (
+    <Engine ref={playerRef} onLoad={player.onEngineLoad} />
+  ) : null;
 }
 
 const episode = (Id: string): BaseItemDto => ({ Id, SeriesId: "series-1" });
@@ -86,3 +85,46 @@ test.each([
     ]);
   },
 );
+
+describe("within one episode", () => {
+  const page = (hasStream: boolean, settings: Partial<Settings> = {}) => (
+    <Page
+      item={episode("ep1")}
+      hasStream={hasStream}
+      settings={{ ...defaultValues, ...settings }}
+    />
+  );
+
+  // The server's settings are read again each time the app comes back to the
+  // front, with the film still open.
+  test("plays at 1x once the server's default goes back to it", async () => {
+    const { rerender } = await render(page(true, { defaultPlaybackSpeed: 2 }));
+    await act(async () => engineLoads());
+    expect(engineSpeed).toBe(2);
+
+    await rerender(page(true, { defaultPlaybackSpeed: 1 }));
+
+    expect({ engineSpeed, shownSpeed }).toEqual({
+      engineSpeed: 1,
+      shownSpeed: 1,
+    });
+  });
+
+  // A quality change brings a new engine. With the default speed locked by the
+  // server, a speed picked for everything is never saved.
+  test("keeps the speed picked in the menu through a new engine", async () => {
+    const locked = { defaultPlaybackSpeed: 1.5 };
+    const { rerender } = await render(page(true, locked));
+    await act(async () => engineLoads());
+    await act(async () => pickSpeed(2));
+
+    await rerender(page(false, locked));
+    await rerender(page(true, locked));
+    await act(async () => engineLoads());
+
+    expect({ engineSpeed, shownSpeed }).toEqual({
+      engineSpeed: 2,
+      shownSpeed: 2,
+    });
+  });
+});
