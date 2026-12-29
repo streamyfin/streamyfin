@@ -75,6 +75,23 @@ describe("getCredentialOrForgetAccount", () => {
 });
 
 describe("removeServerFromList", () => {
+  // The list was read before the keychain answered and written back after it.
+  test("leaves what was added or removed meanwhile", async () => {
+    const OTHER = "https://other.example.com";
+    const ADDED = "https://added.example.com";
+    await saveAccountCredential(credential("ana"));
+    await saveAccountCredential({ ...credential("ana"), serverUrl: OTHER });
+
+    const removals = [
+      removeServerFromList(SERVER),
+      removeServerFromList(OTHER),
+    ];
+    addServerToList(ADDED);
+    await Promise.all(removals);
+
+    expect(getPreviousServers().map(({ address }) => address)).toEqual([ADDED]);
+  });
+
   // As removing one account does: the Seerr password must not outlive the
   // credential it belongs to.
   test("forgets the password each account signs in to Seerr with", async () => {

@@ -5,7 +5,7 @@ import type {
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import React, { useEffect, useMemo, useState } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
+import { Platform, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
@@ -29,8 +29,10 @@ import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useOrientation } from "@/hooks/useOrientation";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
@@ -69,13 +71,19 @@ export type SelectedOptions = {
 interface ItemContentProps {
   item?: BaseItemDto | null;
   itemWithSources?: BaseItemDto | null;
+  /** The full item's request failed and there is none to show. */
+  itemWithSourcesFailed?: boolean;
   isLoading?: boolean;
+  /** The item is the season row's copy, shown until the page's own is loaded. */
+  isItemProvisional?: boolean;
 }
 
 // Mobile-specific implementation
 const ItemContentMobile: React.FC<ItemContentProps> = ({
   item,
   itemWithSources,
+  itemWithSourcesFailed,
+  isItemProvisional = false,
 }) => {
   const [api] = useAtom(apiAtom);
   const isOffline = useOfflineMode();
@@ -90,6 +98,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   const { settings } = useSettings();
   const { orientation } = useOrientation();
   const navigation = useNavigation();
+  // A Live TV program has the Cast button alone.
+  const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
   const insets = useSafeAreaInsets();
   const [user] = useAtom(userAtom);
 
@@ -97,7 +107,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   const [loadingLogo, setLoadingLogo] = useState(true);
   const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
 
   // The header image is requested for the portrait header in either
   // orientation. The orientation settles a render after mount, so a request
@@ -164,7 +174,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!Platform.isTV && itemWithSources) {
+    // An episode picked in the season row is on the page before its sources
+    // and its own state are. The buttons there still belong to the one before
+    // it.
+    if (!headerHasButtons || !itemWithSources || isItemProvisional) {
+      navigation.setOptions({ headerRight: undefined });
+    } else if (!Platform.isTV) {
       navigation.setOptions({
         headerRight: () =>
           item && (
@@ -216,7 +231,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     navigation,
     user,
     itemWithSources,
+    isItemProvisional,
     isOffline,
+    headerHasButtons,
     settings.hideRemoteSessionButton,
     settings.streamyStatsServerUrl,
     settings.hideWatchlistsTab,
@@ -292,8 +309,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   itemIsComplete={!!itemWithSources}
                   loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
-                  // The resume point shown is still the primary version's.
-                  disabled={isVersionPending}
+                  // The resume point shown is still the primary version's, or
+                  // the one the season row was loaded with.
+                  disabled={isVersionPending || isItemProvisional}
                 />
                 <View className='w-1' />
                 <SyncPlayQueueButton
@@ -305,7 +323,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // there always.
                   trailingGap={12}
                 />
-                {!isOffline && (
+                {/* It waits on the full item: after a failure it would spin
+                    for good. */}
+                {!isOffline && !itemWithSourcesFailed && (
                   <MediaSourceButton
                     selectedOptions={selectedOptions}
                     setSelectedOptions={setSelectedOptions}

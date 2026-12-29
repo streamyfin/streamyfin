@@ -3,7 +3,10 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toast } from "sonner-native";
-import { eraseSentences } from "@/components/settings/resetQuestion";
+import {
+  eraseSentences,
+  leftSentences,
+} from "@/components/settings/resetQuestion";
 import { useResetAll } from "@/components/settings/useResetAll";
 import {
   type ResetWriters,
@@ -43,8 +46,8 @@ export const TVResetPageRow = ({
   const sentences = () =>
     eraseSentences(erasedBy(page, latest.current)).map((key) => t(key));
   const resetPage = async () => {
-    if (await reset(page, latest.current)) {
-      toast.error(t("home.settings.reset.profile_left"));
+    for (const sentence of leftSentences(await reset(page, latest.current))) {
+      toast.error(t(sentence));
     }
   };
   const title = t("home.settings.reset.page");

@@ -35,6 +35,10 @@ jest.mock("@/hooks/useSeerr", () => ({
 jest.mock("@/utils/customHeaders", () => ({
   getIntegrationHeaders: () => ({}),
 }));
+const mockHeldBackAtom = atom<string | null>(null);
+jest.mock("@/hooks/useHeldBackHeaders", () => ({
+  useHeldBackOrigin: () => require("jotai").useAtomValue(mockHeldBackAtom),
+}));
 jest.mock("@/utils/seerrPassword", () => ({
   deleteSeerrPassword: jest.fn(async () => {}),
   getSeerrPassword: (...args: unknown[]) => mockGetSeerrPassword(...args),
@@ -218,6 +222,59 @@ describe("signing in to Seerr at launch", () => {
     },
   );
 
+  test("asks the Seerr the plugin moved to during the sign-in, and keeps nothing of the first", async () => {
+    const { promise, resolve } = Promise.withResolvers<{ id: number }>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    await renderAutoLogin();
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value: "https://moved.test" },
+      } as never),
+    );
+
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 12 });
+    await act(async () => resolve({ id: 7 }));
+
+    expect(store.get(mockSeerrUserAtom)).toEqual({ id: 12 });
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("asks a Seerr that took over once, even when it refuses", async () => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    await renderAutoLogin();
+    await act(async () =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value: "https://moved.test" },
+      } as never),
+    );
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    await act(async () => resolve(undefined));
+    await act(async () => {});
+
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ["the next account", undefined, 1],
+    ["its account, back since", "user", 2],
+  ])(
+    "leaves %s no extra try once a cut sign-in ends",
+    async (_who, back, tries) => {
+      const { promise, reject } = Promise.withResolvers<undefined>();
+      mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+      mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+      await renderAutoLogin();
+      await switchTo("next");
+      if (back) await switchTo(back);
+
+      await act(async () => reject(new Error("canceled")));
+      await act(async () => {});
+
+      expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(tries);
+    },
+  );
+
   test("does not try again for an account whose sign-in failed", async () => {
     mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
     await renderAutoLogin();
@@ -225,6 +282,75 @@ describe("signing in to Seerr at launch", () => {
     await switchTo("next");
     await switchTo("user");
 
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
+  test("tries once more when the headers held back from Seerr go at last", async () => {
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    store.set(mockHeldBackAtom, "https://seerr.test");
+    await renderAutoLogin();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+    await act(async () => store.set(mockHeldBackAtom, "https://seerr.test"));
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("tries once more when they go while the sign-in without them still runs", async () => {
+    const { promise, reject } = Promise.withResolvers<undefined>();
+    mockSignInWithQuickConnect.mockReturnValueOnce(promise);
+    store.set(mockHeldBackAtom, "https://seerr.test");
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+
+    mockSignInWithQuickConnect.mockRejectedValue(new Error("refused"));
+    await act(async () => reject(new Error("refused")));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  // The plugin moved Seerr under the session this one opened: it is refused
+  // without the headers, and ends once they go.
+  test("opens another session when the headers held back from its own go at last", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    expect(store.get(mockSeerrUserAtom)).toEqual({ id: 7 });
+
+    const sendThem = () =>
+      act(async () => {
+        store.set(mockHeldBackAtom, null);
+        store.set(mockSeerrUserAtom, undefined);
+      });
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    mockSignInWithQuickConnect.mockResolvedValue(undefined);
+    await sendThem();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+
+    // Once for that agreement, whatever came of it.
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await sendThem();
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("leaves signed out who signs out while its headers are held back", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await act(async () => store.set(mockSeerrUserAtom, undefined));
+
+    await act(async () => store.set(mockHeldBackAtom, null));
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
+  test("leaves signed out who signs out after a session outlived its headers", async () => {
+    mockSignInWithQuickConnect.mockResolvedValue({ id: 7 });
+    await renderAutoLogin();
+    await act(async () => store.set(mockHeldBackAtom, "https://moved.test"));
+    await act(async () => store.set(mockHeldBackAtom, null));
+
+    await act(async () => store.set(mockSeerrUserAtom, undefined));
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
   });
 

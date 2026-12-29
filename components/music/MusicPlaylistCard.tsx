@@ -4,29 +4,48 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import React, { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import useRouter from "@/hooks/useAppRouter";
+import { usePlayedDayLabel } from "@/hooks/usePlayedDayLabel";
 import { getLocalPath } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 interface Props {
   playlist: BaseItemDto;
+  /** Draws the playlist as a cover this wide, in place of a row. */
   width?: number;
+  /** Says when it was last played. A narrow cover has no room for it. */
+  showsPlayed?: boolean;
+  onOptionsPress?: (playlist: BaseItemDto) => void;
 }
 
-const IMAGE_SIZE = 56;
+const ROW_IMAGE_SIZE = 56;
+const ROW_IMAGE_RADIUS = 8;
+const COVER_RADIUS = 10;
+/** Brings the 20 point dots to the 44 a finger needs. */
+const OPTIONS_HIT_SLOP = 12;
 
-export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
+/** A playlist in the Playlists tab: a row of its list, or a cover of its grid. */
+export const MusicPlaylistCard: React.FC<Props> = ({
+  playlist,
+  width,
+  showsPlayed = true,
+  onOptionsPress,
+}) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const router = useRouter();
+  const { t } = useTranslation();
+  const playedDayLabel = usePlayedDayLabel();
 
+  const imageSize = width ?? ROW_IMAGE_SIZE;
   const imageUrl = useMemo(
-    () => getItemImageUrl(api, playlist, "primary", { width: IMAGE_SIZE }),
-    [api, playlist],
+    () => getItemImageUrl(api, playlist, "primary", { width: imageSize }),
+    [api, playlist, imageSize],
   );
 
   // Fetch playlist tracks to check download status
@@ -67,54 +86,108 @@ export const MusicPlaylistCard: React.FC<Props> = ({ playlist }) => {
     });
   }, [router, playlist.Id]);
 
-  return (
-    <TouchableOpacity
-      onPress={handlePress}
-      className='flex-row items-center py-2'
+  const details = [
+    typeof playlist.ChildCount === "number"
+      ? t("music.song_count", { count: playlist.ChildCount })
+      : null,
+    showsPlayed ? playedDayLabel(playlist.UserData?.LastPlayedDate) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const artwork = (
+    <View
+      style={{
+        width: imageSize,
+        height: imageSize,
+        borderRadius: width ? COVER_RADIUS : ROW_IMAGE_RADIUS,
+        overflow: "hidden",
+        backgroundColor: "#1a1a1a",
+      }}
     >
-      <View
-        style={{
-          width: IMAGE_SIZE,
-          height: IMAGE_SIZE,
-          borderRadius: 8,
-          overflow: "hidden",
-          backgroundColor: "#1a1a1a",
-        }}
-      >
-        {imageUrl ? (
-          <ArtworkImage
-            source={{ uri: imageUrl }}
-            style={{ width: "100%", height: "100%" }}
-            contentFit='cover'
-            cachePolicy='memory-disk'
-          />
-        ) : (
-          <View className='flex-1 items-center justify-center bg-neutral-800'>
-            <Text className='text-2xl'>🎶</Text>
-          </View>
-        )}
-      </View>
-      <View className='flex-1 ml-3'>
-        <Text numberOfLines={1} className='text-white text-base font-medium'>
-          {playlist.Name}
-        </Text>
-        <Text numberOfLines={1} className='text-neutral-400 text-sm mt-0.5'>
-          {playlist.ChildCount} tracks
-        </Text>
-      </View>
-      {/* Download status indicator */}
-      {allDownloaded ? (
-        <Ionicons
-          name='checkmark-circle'
-          size={18}
-          color='#22c55e'
-          style={{ marginRight: 4 }}
+      {imageUrl ? (
+        <ArtworkImage
+          source={{ uri: imageUrl }}
+          style={{ width: "100%", height: "100%" }}
+          contentFit='cover'
+          cachePolicy='memory-disk'
         />
-      ) : hasDownloads ? (
-        <Text className='text-neutral-500 text-xs mr-1'>
-          {downloadStatus.downloaded}/{downloadStatus.total}
-        </Text>
-      ) : null}
-    </TouchableOpacity>
+      ) : (
+        <View className='flex-1 items-center justify-center bg-neutral-800'>
+          <Text className={width ? "text-4xl" : "text-2xl"}>🎶</Text>
+        </View>
+      )}
+    </View>
+  );
+
+  const downloadBadge = allDownloaded ? (
+    <Ionicons name='checkmark-circle' size={18} color='#22c55e' />
+  ) : hasDownloads ? (
+    <Text className='text-neutral-500 text-xs'>
+      {downloadStatus.downloaded}/{downloadStatus.total}
+    </Text>
+  ) : null;
+
+  const handleOptions = onOptionsPress
+    ? () => onOptionsPress(playlist)
+    : undefined;
+
+  if (width) {
+    return (
+      <TouchableOpacity
+        accessibilityRole='button'
+        onPress={handlePress}
+        onLongPress={handleOptions}
+        style={{ width }}
+      >
+        {artwork}
+        <View className='flex-row items-center mt-2'>
+          <View className='flex-1'>
+            <Text numberOfLines={1} className='text-white text-sm font-medium'>
+              {playlist.Name}
+            </Text>
+            <Text numberOfLines={1} className='text-neutral-400 text-xs mt-0.5'>
+              {details}
+            </Text>
+          </View>
+          {downloadBadge}
+        </View>
+      </TouchableOpacity>
+    );
+  }
+
+  // The dots stand beside the row's button, not in it: VoiceOver reads one
+  // inside another as a single button.
+  return (
+    <View className='flex-row items-center'>
+      <TouchableOpacity
+        accessibilityRole='button'
+        onPress={handlePress}
+        onLongPress={handleOptions}
+        className='flex-1 flex-row items-center py-2'
+      >
+        {artwork}
+        <View className='flex-1 ml-3 mr-2'>
+          <Text numberOfLines={1} className='text-white text-base font-medium'>
+            {playlist.Name}
+          </Text>
+          <Text numberOfLines={1} className='text-neutral-400 text-sm mt-0.5'>
+            {details}
+          </Text>
+        </View>
+        {downloadBadge}
+      </TouchableOpacity>
+      {handleOptions && (
+        <TouchableOpacity
+          accessibilityRole='button'
+          accessibilityLabel={t("music.playlists.playlist_options")}
+          onPress={handleOptions}
+          hitSlop={OPTIONS_HIT_SLOP}
+          className='ml-3'
+        >
+          <Ionicons name='ellipsis-vertical' size={20} color='#737373' />
+        </TouchableOpacity>
+      )}
+    </View>
   );
 };

@@ -32,6 +32,9 @@ export const fakeAudioOutput = (
     reportsItself?: boolean;
     autoResolve?: boolean;
     features?: OutputFeatures;
+    upcomingLimit?: number;
+    /** An output that keeps the sleep timer itself, as the TV does: it has `setSleepAtEnd`. */
+    keepsSleepTimer?: boolean;
   } = {},
 ): FakeAudioOutput => {
   const listeners = new Set<(event: OutputEvent) => void>();
@@ -63,6 +66,7 @@ export const fakeAudioOutput = (
   return {
     id: options.id ?? "phone",
     reportsItself: options.reportsItself ?? false,
+    upcomingLimit: options.upcomingLimit,
     calls,
     callNames: () => calls.map((call) => call.name),
     argsOf: (name) =>
@@ -88,8 +92,12 @@ export const fakeAudioOutput = (
     pause: record("pause"),
     seekTo: record("seekTo"),
     setRate: record("setRate"),
+    setVolume: record("setVolume"),
     setStopAt: record("setStopAt"),
     setSleepTimer: record("setSleepTimer"),
+    ...(options.keepsSleepTimer
+      ? { setSleepAtEnd: record("setSleepAtEnd") }
+      : {}),
     setRemoteControls: record("setRemoteControls"),
     setNowPlaying: record("setNowPlaying"),
     stop: record("stop"),

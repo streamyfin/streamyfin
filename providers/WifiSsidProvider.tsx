@@ -12,10 +12,7 @@ import { Platform } from "react-native";
 import { getSSID } from "@/modules/wifi-ssid";
 
 export type PermissionStatus =
-  | "granted"
-  | "denied"
-  | "undetermined"
-  | "unavailable";
+  "granted" | "denied" | "undetermined" | "unavailable";
 
 export interface UseWifiSSIDReturn {
   ssid: string | null;

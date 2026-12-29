@@ -1,16 +1,19 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import android.os.Looper
 import expo.modules.mpvplayer.cast.target.FakeTargetPort
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.TargetDevice
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RemoteOnlyEngine
+import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 // The view model offers what the engine it holds can do: a local engine keeps zoom, speed and
 // picture in picture; a remote one gets no zoom, and speed only when it says it changes speed.
@@ -199,5 +202,32 @@ class PlayerViewModelCapabilitiesTest {
 
         assertEquals("Play", untranslated)
         assertEquals(listOf("Lecture", "Pause FR"), listOf(paused, viewModel.playPauseLabel))
+    }
+
+    // A pause asked for here is named at once; one from elsewhere once it has lasted, a voice's being over by then.
+    @Test
+    fun thePlayButtonNamesAPauseAskedForAtOnceAndAnotherOnceItLasts() {
+        val viewModel = PlayerViewModel().also { it.engine = RemoteOnlyEngine() }
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.togglePlayPause()
+        assertEquals("Play", viewModel.playPauseLabel)
+        viewModel.onPauseChanged(isPaused = true)
+        assertEquals("Play", viewModel.playPauseLabel)
+
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.onPauseChanged(isPaused = true)
+        assertEquals("Pause", viewModel.playPauseLabel)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.SPOKEN_PAUSE_DELAY_MS))
+        assertEquals("Play", viewModel.playPauseLabel)
+    }
+
+    // The pause was refused (a group's): what plays on is a pause away again.
+    @Test
+    fun thePlayButtonTakesItsNameBackWhenAPauseIsRefused() {
+        val viewModel = PlayerViewModel().also { it.engine = RemoteOnlyEngine() }
+        viewModel.onPauseChanged(isPaused = false)
+        viewModel.togglePlayPause()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlayerConstants.SPOKEN_PAUSE_DELAY_MS))
+        assertEquals("Pause", viewModel.playPauseLabel)
     }
 }

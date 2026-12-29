@@ -18,12 +18,7 @@ jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
-}));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
 
 // The tabs layout's real exports around a stand-in navigator: NativeTabs needs

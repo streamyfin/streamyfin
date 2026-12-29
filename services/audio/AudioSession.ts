@@ -3,8 +3,12 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import i18next from "i18next";
+import { Alert, AppState } from "react-native";
 import {
+  AUDIO_ENGINE_BUSY,
   AUDIO_REPORT_INTERVAL_SECONDS,
+  AUDIO_RESTART_NEAR_END_SECONDS,
   AUDIO_SESSION_STORAGE_KEY,
   AUDIO_UPCOMING_LIMIT,
 } from "@/constants/Audio";
@@ -16,6 +20,7 @@ import type {
   AudioPlaybackState,
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
+import { remoteTarget } from "@/modules/mpv-player/src/cast";
 import { settingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
@@ -30,6 +35,7 @@ import {
   previousIndex,
   type RepeatMode,
   removeAt as removeFromQueue,
+  replaceHeld,
   setRepeat as setQueueRepeat,
   setShuffled as setQueueShuffled,
   upcomingEntries,
@@ -44,21 +50,30 @@ import {
   secondsToTicksExact,
   ticksToSecondsExact,
 } from "@/utils/audiobooks/books";
+import {
+  castBookKeptMessage,
+  castNotStartedMessage,
+} from "@/utils/cast/receiverLoadErrorMessage";
 import { retainInBackground as retainSocketInBackground } from "@/utils/jellyfin/socketLifecycle";
 import { storage } from "@/utils/mmkv";
 import {
   getNormalizationVolume,
   toTrackNormalizationGains,
 } from "@/utils/music/normalization";
+import { onAppForeground } from "@/utils/onAppForeground";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
 import { onVideoSessionOpened } from "@/utils/videoSession";
+import { createCastOutput } from "./castOutput";
 import type {
   AudioOutput,
   NowPlayingInfo,
   OutputEvent,
   OutputFeatures,
+  OutputStart,
   SessionEntry,
+  SleepMode,
+  SleepTimerState,
 } from "./output";
 import { createPhoneOutput } from "./phoneOutput";
 import { sendPlaybackReport } from "./reports";
@@ -75,7 +90,6 @@ import { sendPlaybackReport } from "./reports";
  */
 
 type AudioKind = "music" | "book";
-type SleepMode = "off" | "duration" | "endOfTrack" | "stopAt";
 
 export interface AudioAccount {
   api: Api;
@@ -103,8 +117,10 @@ export interface AudioSessionSnapshot {
   loadingKey: string | null;
   durationSeconds: number;
   rate: number;
-  sleepTimer: { mode: SleepMode; remainingMs: number | null };
+  sleepTimer: SleepTimerState;
   output: "phone" | "cast";
+  /** The output has the queue since a start: false for a session restored at launch and left alone. */
+  live: boolean;
   features: OutputFeatures;
   media: Record<string, SessionMedia>;
 }
@@ -123,6 +139,10 @@ export interface AudioSession {
   subscribePosition(listener: (seconds: number) => void): () => void;
   /** Events the content kinds need (advanced, sleepTimer, remoteRequest, error). */
   subscribeEvents(listener: (event: OutputEvent) => void): () => void;
+  /** Reports the server took, with the time each was sent: what it heard from this device. */
+  subscribeReports(
+    listener: (report: PlaybackReport, sentAt: number) => void,
+  ): () => void;
   configure(account: AudioAccount | null): void;
   playEntries(
     kind: AudioKind,
@@ -132,8 +152,21 @@ export interface AudioSession {
       startSeconds?: number;
       play?: boolean;
       rate?: number;
+      /** Music: the modes to start with; repeat defaults to the one in effect. */
+      repeat?: RepeatMode;
+      shuffled?: boolean;
+      /** A press sent it: see `OutputStart.reveal`. */
+      reveal?: boolean;
+      /** The next book of the queue, started by itself: a press still waiting stays the latest. */
+      unasked?: boolean;
     },
   ): Promise<void>;
+  /**
+   * For a play that first has to ask the server what to play: returns whether
+   * that press is still the latest one. A later claim, a stop, a book and
+   * another account supersede it; music claims at its own press.
+   */
+  claimPlay(): () => boolean;
   play(): Promise<void>;
   pause(): Promise<void>;
   toggle(): Promise<void>;
@@ -146,19 +179,32 @@ export interface AudioSession {
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
+  /** The phone started to copy a track: the next one, if it is that one, is armed again and plays from the copy. */
+  rearmNext(itemId: string): void;
   removeAt(index: number): void;
   move(from: number, to: number): void;
   clearUpcoming(): void;
   setRepeat(mode: RepeatMode): void;
   setShuffled(shuffled: boolean): void;
   setRate(rate: number): Promise<void>;
+  /** The volume of what plays now (normalization changed mid-track). */
+  setVolume(volume: number): Promise<void>;
   setStopAt(seconds: number | null): Promise<void>;
   setSleepTimer(
     timer: { durationMs: number; fadeMs: number } | "endOfTrack" | null,
   ): Promise<void>;
   setRemoteControls(controls: AudioRemoteControls): Promise<void>;
   setNowPlaying(info: NowPlayingInfo): Promise<void>;
-  setOutput(output: AudioOutput): Promise<void>;
+  /**
+   * Moves the queue to another output: one that plays goes on there at the
+   * position, a paused one waits there for a play. `play` starts it whatever
+   * it did before (a queue carried to the next TV). `reveal`: a press moved
+   * it, see `OutputStart.reveal`.
+   */
+  setOutput(
+    output: AudioOutput,
+    options?: { play?: boolean; reveal?: boolean },
+  ): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -170,6 +216,8 @@ export interface AudioSessionDeps {
   retainInBackground?: () => () => void;
   /** Queue entry keys; unique and time based by default. */
   nextKey?: () => string;
+  /** The clock a report's send time is read from. */
+  now?: () => number;
 }
 
 /** What `AUDIO_SESSION_STORAGE_KEY` holds, inside `{ positionSeconds, queue }`. */
@@ -226,9 +274,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let playWhenReady = false;
   let loadingKey: string | null = null;
   let durationSeconds = 0;
+  /** The speed asked for: the one each new output starts at. */
+  let ownRate = 1;
+  /**
+   * The speed shown, and sent with each start: the one asked, or what a TV
+   * plays instead (`rate` event), which goes on on that TV.
+   */
   let rate = 1;
   let position = 0;
-  let sleep: { mode: SleepMode; remainingMs: number | null } = {
+  let sleep: SleepTimerState = {
     mode: "off",
     remainingMs: null,
   };
@@ -241,6 +295,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   // (an end, a stop, a video) took it away.
   let started = false;
   let startGeneration = 0;
+  // Its own count: a start also moves the one above on a track change and on a
+  // move to the TV, which supersede no press.
+  let playClaims = 0;
   let awaitingCurrentKey: string | null = null;
   let pendingStartSeconds = 0;
   // The entry the server was told started, until its stop is sent.
@@ -248,13 +305,33 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   let lastReportedPaused = false;
   let progressTicks = 0;
   let armedNextKey: string | null = null;
+  /** Every upcoming key the output was handed, for an output that holds the queue itself. */
+  let armedUpcoming = "";
   const failedKeys = new Set<string>();
+  // The next track that failed last, until one opens: a second in a row is the
+  // network, not the tracks. None is skipped then, and the next one is armed
+  // again at the next report, or tried at the end of this one.
+  let failedNextKey: string | null = null;
+  let retryNext = false;
+  // The entry that failed from the phone's own copy and was started again,
+  // once, from the server: the copy can be damaged, or go between its arming
+  // and its opening (cleared, evicted past the cache's limit, purged by the
+  // system).
+  let localRetryKey: string | null = null;
+  // The entry heard since its start: failing after that, it was cut, not unplayable.
+  let heardKey: string | null = null;
+  // The entry skipped because it did not open, and its place, until one plays:
+  // a second in a row is the network, and the queue goes back to wait there.
+  let skipped: { key: string; position: number } | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
   // The armed next slot held the current entry again (repeat one) and failed
   // to open: at its end the entry starts again, resolved anew.
   let replayAtEnd = false;
   let releaseLease: (() => void) | null = null;
+  // What the lock screen was told, and the entry it is about: told before that
+  // entry is on the output, or while another output played it.
+  let nowPlaying: { key: string | null; info: NowPlayingInfo } | null = null;
 
   // Restored at launch for this account, before any configure.
   let restoredOwner: { userId: string; server: string } | null = null;
@@ -263,6 +340,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const listeners = new Set<() => void>();
   const positionListeners = new Set<(seconds: number) => void>();
   const eventListeners = new Set<(event: OutputEvent) => void>();
+  const reportListeners = new Set<
+    (report: PlaybackReport, sentAt: number) => void
+  >();
+  const reportClock = deps.now ?? Date.now;
 
   // ------------------------------------------------------------ snapshot
 
@@ -280,6 +361,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rate,
     sleepTimer: sleep,
     output: output.id,
+    live: started,
     features: output.features(),
     media,
   });
@@ -335,7 +417,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       index: queue.index,
       repeat: queue.repeat,
       shuffled: queue.shuffled,
-      rate,
+      rate: ownRate,
     };
     storedQueueJson = JSON.stringify(stored);
     writeStored();
@@ -369,8 +451,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         shuffled: stored.shuffled,
       };
       kind = stored.kind;
-      rate = stored.rate || 1;
+      ownRate = stored.rate || 1;
+      rate = ownRate;
       position = parsed.positionSeconds || 0;
+      durationSeconds = ticksToSecondsExact(
+        currentEntry(queue)?.item.RunTimeTicks,
+      );
       playbackState = "paused";
       restoredOwner = { userId: stored.userId, server: stored.server };
       storedQueueJson = JSON.stringify(stored);
@@ -439,12 +525,22 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   const currentKey = () => currentEntry(queue)?.key ?? null;
 
+  /** The output keeps the sleep timer itself (the TV), its end of the entry included. */
+  const keepsSleepTimer = () => output.setSleepAtEnd !== undefined;
+
   /** What the output gets after the current entry: nothing when it must stop at its end. */
   const upcomingList = (): SessionEntry[] => {
-    if (sleep.mode === "endOfTrack" || stopAfterCurrent) return [];
-    return upcomingEntries(queue, AUDIO_UPCOMING_LIMIT + failedKeys.size)
+    // An output that keeps the timer stops at the end of the entry itself.
+    if (
+      (sleep.mode === "endOfTrack" && !keepsSleepTimer()) ||
+      stopAfterCurrent
+    ) {
+      return [];
+    }
+    const limit = output.upcomingLimit ?? AUDIO_UPCOMING_LIMIT;
+    return upcomingEntries(queue, limit + failedKeys.size)
       .filter((entry) => !failedKeys.has(entry.key))
-      .slice(0, AUDIO_UPCOMING_LIMIT);
+      .slice(0, limit);
   };
 
   /** The next playable index after the current one, round the queue with repeat all. */
@@ -460,14 +556,30 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     return null;
   };
 
-  /** Hands the output a new next entry, only when the first upcoming one changed. */
+  const keysOf = (entries: SessionEntry[]) =>
+    entries.map((entry) => entry.key).join("\n");
+
+  /**
+   * Hands the output what comes next when the first upcoming entry changed;
+   * an output that holds the queue itself hears of any change among them.
+   */
   const rearm = () => {
     if (!started) return;
     const upcoming = upcomingList();
     const first = upcoming[0]?.key ?? null;
-    if (first === armedNextKey) return;
+    const all = keysOf(upcoming);
+    if (
+      first === armedNextKey &&
+      (output.upcomingLimit === undefined || all === armedUpcoming)
+    ) {
+      return;
+    }
     armedNextKey = first;
-    output.setUpcoming(upcoming).catch(ignore);
+    armedUpcoming = all;
+    retryNext = false;
+    output
+      .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
+      .catch(ignore);
   };
 
   /**
@@ -482,13 +594,20 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearm();
   };
 
-  /** The engine drops its stop point with the entry it was set on. */
+  /** The engine drops its stop point with the entry it was set on; a TV says when its own goes. */
   const dropStopPoint = () => {
-    if (sleep.mode === "stopAt") sleep = { mode: "off", remainingMs: null };
+    if (sleep.mode === "stopAt" && !keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+    }
   };
 
   /** A stop takes the engine's stop point and timer; the end of the track is the session's own. */
   const dropEngineSleep = () => {
+    // A TV let go clears the timer it runs, whichever it is.
+    if (keepsSleepTimer()) {
+      sleep = { mode: "off", remainingMs: null };
+      return;
+    }
     dropStopPoint();
     if (sleep.mode !== "duration") return;
     sleep = { mode: "off", remainingMs: null };
@@ -496,13 +615,28 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     output.setSleepTimer(null).catch(ignore);
   };
 
-  const startCurrent = async (startSeconds: number, play: boolean) => {
+  const startCurrent = async (
+    startSeconds: number,
+    play: boolean,
+    {
+      reveal,
+      skipLocalCopy,
+      skippedBefore = null,
+    }: Pick<OutputStart, "reveal" | "skipLocalCopy"> & {
+      skippedBefore?: typeof skipped;
+    } = {},
+  ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
     startGeneration += 1;
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
+    // The same track again, from the server: heard from its copy, it is still one that was cut.
+    if (!skipLocalCopy) heardKey = null;
+    skipped = skippedBefore;
+    failedNextKey = null;
+    retryNext = false;
     dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
@@ -517,15 +651,22 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     updateLease();
     const upcoming = upcomingList();
     armedNextKey = upcoming[0]?.key ?? null;
+    armedUpcoming = keysOf(upcoming);
     notify();
     notifyPosition();
     try {
       await output.start({
+        kind: kind ?? undefined,
+        previous: queue.entries.slice(0, queue.index),
         current: entry,
         upcoming,
         startSeconds,
+        nowPlaying: () =>
+          nowPlaying?.key === entry.key ? nowPlaying.info : undefined,
         play,
         rate,
+        ...(reveal ? { reveal } : {}),
+        ...(skipLocalCopy ? { skipLocalCopy } : {}),
       });
     } catch (error) {
       if (generation === startGeneration) {
@@ -558,7 +699,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     dropEngineSleep();
     writeStored();
     notify();
-    return hadOutput ? output.stop().catch(ignore) : Promise.resolve();
+    if (hadOutput) return output.stop().catch(ignore);
+    // A TV another sender took keeps the timer asked for our next queue: it goes too.
+    return keepsSleepTimer()
+      ? output.setSleepTimer(null).catch(ignore)
+      : Promise.resolve();
   };
 
   const clearQueue = () => {
@@ -567,6 +712,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     media = {};
     armedMedia = {};
     failedKeys.clear();
+    localRetryKey = null;
     stopAfterCurrent = false;
     position = 0;
     durationSeconds = 0;
@@ -581,17 +727,23 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onEnded = (key: string, positionSeconds: number) => {
     if (!started || key !== currentKey()) return;
     reportStop(positionSeconds);
-    if (replayAtEnd) {
+    // Only while the entry still comes after itself: repeat may be off since,
+    // or a sleep asked at its end.
+    if (replayAtEnd && upcomingList()[0]?.key === key) {
       void startCurrent(0, true);
       return;
     }
+    replayAtEnd = false;
     // The next entry was still opening, so the output had nothing to advance
     // to: it starts now. A TV ends with its queue in hand when its own timer
     // stops it there.
-    if (armedNextKey !== null && !output.reportsItself) {
-      queue = advanceTo(queue, armedNextKey);
+    const nextKey = retryNext ? (upcomingList()[0]?.key ?? null) : armedNextKey;
+    if (nextKey !== null && !output.reportsItself) {
+      queue = advanceTo(queue, nextKey);
       persistQueue();
-      void startCurrent(0, playWhenReady);
+      // Two tracks failed already while this one played: no other is tried.
+      const skippedBefore = retryNext ? { key: nextKey, position: 0 } : null;
+      void startCurrent(0, playWhenReady, { skippedBefore });
       return;
     }
     started = false;
@@ -609,6 +761,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (next !== null) {
         queue = jumpQueueToIndex(queue, next);
         position = 0;
+        durationSeconds = ticksToSecondsExact(
+          currentEntry(queue)?.item.RunTimeTicks,
+        );
         playbackState = "paused";
       } else {
         playbackState = "ended";
@@ -624,12 +779,54 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     notifyPosition();
   };
 
+  /**
+   * After the end the engine starts the track again by itself when the lock
+   * screen, the notification or a headset asks for play (the core's rule 2):
+   * the session takes that start up with its report. When the queue moved on
+   * meanwhile (sleep at the end of the track), its own entry starts instead.
+   */
+  const takeUpEngineRestart = (
+    event: Extract<OutputEvent, { type: "state" }>,
+  ) => {
+    const entry = currentEntry(queue);
+    if (!entry) return;
+    // The track that failed, played again from a headset: the engine opened it.
+    const isRetry =
+      playbackState === "error" &&
+      event.key === entry.key &&
+      event.cause === "remote";
+    if (playbackState !== "ended" && playbackState !== "paused" && !isRetry)
+      return;
+    // A place picked since the end is where it goes on, not the engine's 0.
+    const from = playbackState === "paused" ? position : 0;
+    if (event.key !== entry.key || from > 0) {
+      // Silenced first: the engine's track would be heard until the load.
+      output.pause().catch(ignore);
+      void startCurrent(from, true);
+      return;
+    }
+    started = true;
+    playbackState = event.state;
+    playWhenReady = true;
+    position = event.positionSeconds;
+    if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
+    loadingKey = event.state === "loading" ? event.key : null;
+    updateLease();
+    reportStart(entry, position);
+    // Entries added while it sat ended were not armed.
+    rearm();
+    notify();
+    notifyPosition();
+  };
+
   const onAdvanced = (event: Extract<OutputEvent, { type: "advanced" }>) => {
     if (!started) return;
     reportStop(event.fromPositionSeconds);
     dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;
+    replayAtEnd = false;
+    heardKey = null;
     position = 0;
     if (event.toKey === expected) {
       queue = advanceTo(queue, event.toKey);
@@ -658,21 +855,57 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     notifyPosition();
   };
 
-  const handleError = (key: string | null, slot: "current" | "next") => {
+  const handleError = ({
+    key,
+    slot,
+    message,
+  }: Extract<OutputEvent, { type: "error" }>) => {
     if (!started) return;
     const current = currentKey();
     if (slot === "current") {
       // A late error of an entry no longer current is not this one's.
       if (key !== null && key !== current) return;
       reportStop(position);
-      if (kind === "music" && current) {
-        failedKeys.add(current);
-        const next = nextIndex();
-        if (next !== null) {
-          queue = jumpQueueToIndex(queue, next);
+      // A video holds the engine: every track would be refused, from any source.
+      const refused = message === AUDIO_ENGINE_BUSY;
+      if (
+        current &&
+        !refused &&
+        current !== localRetryKey &&
+        media[current]?.url.startsWith("file://")
+      ) {
+        localRetryKey = current;
+        void startCurrent(position, playWhenReady, {
+          skipLocalCopy: true,
+          skippedBefore: skipped,
+        });
+        return;
+      }
+      // Cut while it played, the engine could not open it again: the server is
+      // gone, and the tracks after it would fail too. The queue waits there.
+      const wasCut = current === heardKey && !output.reportsItself;
+      const back = output.reportsItself
+        ? -1
+        : queue.entries.findIndex((entry) => entry.key === skipped?.key);
+      if (kind === "music" && current && !wasCut && !refused) {
+        if (skipped && back >= 0) {
+          queue = jumpQueueToIndex(queue, back);
+          position = skipped.position;
+          durationSeconds = ticksToSecondsExact(
+            currentEntry(queue)?.item.RunTimeTicks,
+          );
           persistQueue();
-          void startCurrent(0, playWhenReady);
-          return;
+          notifyPosition();
+        } else {
+          failedKeys.add(current);
+          const next = nextIndex();
+          if (next !== null) {
+            const skippedBefore = { key: current, position };
+            queue = jumpQueueToIndex(queue, next);
+            persistQueue();
+            void startCurrent(0, playWhenReady, { skippedBefore });
+            return;
+          }
         }
       }
       started = false;
@@ -680,9 +913,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       updateLease();
       playbackState = "error";
       loadingKey = null;
-      if (awaitingCurrentKey !== null && !output.reportsItself) {
+      if (
+        (awaitingCurrentKey !== null || currentKey() !== current) &&
+        !output.reportsItself
+      ) {
         // It never opened: the engine still plays the entry before it, which
-        // no pause or stop of the session would reach any more.
+        // no pause or stop of the session would reach any more. Nor is what it
+        // holds the entry the queue went back to.
         awaitingCurrentKey = null;
         dropEngineSleep();
         output.stop().catch(ignore);
@@ -698,7 +935,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     } else if (kind === "music") {
       // The track after it plays instead: the one that failed is skipped.
       failedKeys.add(key);
-      rearm();
+      const isCut = failedNextKey !== null || upcomingList().length === 0;
+      if (isCut && !output.reportsItself) {
+        failedKeys.delete(key);
+        if (failedNextKey) failedKeys.delete(failedNextKey);
+        failedNextKey = null;
+        armedNextKey = null;
+        retryNext = true;
+      } else {
+        failedNextKey = key;
+        rearm();
+      }
     } else {
       stopAfterCurrent = true;
       armedNextKey = null;
@@ -726,11 +973,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           notify();
         } else {
           armedMedia = { ...armedMedia, [event.key]: info };
+          failedNextKey = null;
         }
         break;
       }
       case "state": {
-        if (!started) break;
+        if (!started) {
+          if (event.playWhenReady) takeUpEngineRestart(event);
+          break;
+        }
         if (event.key !== null && event.key !== currentKey()) break;
         // The end is its own event, said once.
         if (event.state === "ended") break;
@@ -738,6 +989,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The engine stopped, nobody paused: its error state drops the play
         // asked, and the error right behind it decides. A music skip keeps it.
         if (event.state !== "error") playWhenReady = event.playWhenReady;
+        if (event.state === "playing") {
+          heardKey = event.key;
+          skipped = null;
+          if (event.key === localRetryKey) localRetryKey = null;
+        }
         position = event.positionSeconds;
         if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
         loadingKey = event.state === "loading" ? event.key : null;
@@ -767,6 +1023,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           progressTicks = 0;
           reportProgress(position);
           writeStored();
+          if (retryNext) rearm();
         }
         notifyPosition();
         break;
@@ -789,19 +1046,53 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         sleep = { mode: "off", remainingMs: null };
         notify();
         break;
+      case "sleepTimerState":
+        sleep = event.timer;
+        notify();
+        break;
       case "error":
-        handleError(event.key, event.slot);
+        handleError(event);
         break;
       case "lost":
         if (!started) break;
+        // The TV may have moved on (between two tracks): the queue goes on from where it was.
+        if (event.key !== null && event.key !== currentKey()) {
+          queue = advanceTo(queue, event.key);
+          durationSeconds = ticksToSecondsExact(
+            currentEntry(queue)?.item.RunTimeTicks,
+          );
+          persistQueue();
+        }
         started = false;
+        // What that TV played at stays with it: the next start goes at the speed asked.
+        rate = ownRate;
         armedNextKey = null;
+        awaitingCurrentKey = null;
+        loadingKey = null;
         liveEntry = null;
         playWhenReady = false;
         updateLease();
         position = event.positionSeconds;
         playbackState = "idle";
         writeStored();
+        notify();
+        notifyPosition();
+        break;
+      case "queue":
+        // The TV owns the queue it plays: the session shows it as it is, as
+        // long as it plays the entry the session plays.
+        if (started && event.entries[event.index]?.key === currentKey()) {
+          // The TV holds a window of a long queue: the rest stays the session's.
+          edit(replaceHeld(queue, event.replaced, event.entries, event.index));
+        }
+        break;
+      case "features":
+        notify();
+        break;
+      case "rate":
+        // The speed asked stays, for the next output.
+        if (!started || event.rate === rate) break;
+        rate = event.rate;
         notify();
         break;
       case "remoteRequest":
@@ -814,6 +1105,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   /** Undoes on the output what a sleep mode left there; `sleep` already holds the new mode. */
   const leaveSleepMode = async (was: SleepMode) => {
+    // An output that keeps the timer replaces it with the next one: only off clears it.
+    if (keepsSleepTimer()) {
+      if (sleep.mode === "off") await output.setSleepTimer(null);
+      return;
+    }
     if (was === "duration") await output.setSleepTimer(null);
     else if (was === "stopAt") await output.setStopAt(null);
     else if (was === "endOfTrack") rearm();
@@ -854,10 +1150,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   // One mpv at a time, and no music under a video (#1727).
   onVideoSessionOpened(() => {
-    if (started) void halt();
+    // A TV plays on its own: the phone's video does not stop it.
+    if (started && !output.reportsItself) void halt();
   });
 
   // ------------------------------------------------------------ the session
+
+  const claimPlay = () => {
+    playClaims += 1;
+    const claim = playClaims;
+    return () => claim === playClaims;
+  };
 
   const session: AudioSession = {
     getSnapshot: () => snapshot,
@@ -881,6 +1184,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       };
     },
 
+    subscribeReports(listener) {
+      reportListeners.add(listener);
+      return () => {
+        reportListeners.delete(listener);
+      };
+    },
+
     configure(next) {
       // Still signed out (credentials not loaded yet): nothing plays, and a
       // session restored for an account waits for its sign-in.
@@ -892,6 +1202,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         if (moved) rearmAtNewAddress();
         return;
       }
+      claimPlay();
       const restoredForNext =
         !account &&
         next &&
@@ -908,37 +1219,69 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       reportBinding = next ? { api: next.api } : null;
       const binding = reportBinding;
       reportQueue = binding
-        ? createReportQueue((report) => deps.send(binding.api, report))
+        ? createReportQueue(async (report) => {
+            const sentAt = reportClock();
+            await deps.send(binding.api, report);
+            for (const listener of [...reportListeners]) {
+              listener(report, sentAt);
+            }
+          })
         : null;
       notify();
     },
 
     async playEntries(nextKind, items, options) {
+      // Music claimed at its press: here, it would drop a press made since.
+      if (nextKind === "book" && !options.unasked) claimPlay();
       if (started) reportStop(position);
       const keepRepeat = nextKind === "music" && kind === "music";
+      // A timer set for a book is not for the music after it, nor the reverse.
+      if (kind !== nextKind && sleep.mode !== "off") {
+        const isOutputs = keepsSleepTimer() || sleep.mode === "duration";
+        sleep = { mode: "off", remainingMs: null };
+        if (isOutputs) output.setSleepTimer(null).catch(ignore);
+      }
       kind = nextKind;
       failedKeys.clear();
+      localRetryKey = null;
       stopAfterCurrent = false;
       media = {};
       armedMedia = {};
       queue = createQueue(items, {
         index: options.index,
-        repeat: keepRepeat ? queue.repeat : "off",
+        repeat: options.repeat ?? (keepRepeat ? queue.repeat : "off"),
         nextKey,
       });
-      rate = options.rate ?? 1;
+      // Shuffled before the start, so the output gets the shuffled order and no mode report follows the start.
+      if (options.shuffled) queue = setQueueShuffled(queue, true);
+      ownRate = options.rate ?? 1;
+      rate = ownRate;
       persistQueue();
-      await startCurrent(options.startSeconds ?? 0, options.play ?? true);
+      await startCurrent(options.startSeconds ?? 0, options.play ?? true, {
+        reveal: options.reveal,
+      });
     },
+
+    claimPlay,
 
     async play() {
       if (!currentEntry(queue)) return;
       if (!started || playbackState === "ended" || playbackState === "error") {
-        // After the end, play starts the track again from 0 (D-M9).
-        const from = playbackState === "ended" ? 0 : position;
+        // After the end, play starts the track again from 0 (D-M9), and so
+        // does a queue restored at its end.
+        const entry = currentEntry(queue);
+        const length =
+          durationSeconds > 0
+            ? durationSeconds
+            : ticksToSecondsExact(entry?.item.RunTimeTicks);
+        const atEnd =
+          length > 0 && position >= length - AUDIO_RESTART_NEAR_END_SECONDS;
+        const from = playbackState === "ended" || atEnd ? 0 : position;
         // Asked again after a failure: every entry skipped gets another try.
         if (playbackState === "error") failedKeys.clear();
-        await startCurrent(from, true);
+        // Its copy failed and nothing was heard since: only the server is left to ask.
+        const skipLocalCopy = currentKey() === localRetryKey;
+        await startCurrent(from, true, { skipLocalCopy });
         return;
       }
       playWhenReady = true;
@@ -981,9 +1324,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       position = seconds;
       notifyPosition();
       if (!started) {
+        // Picked after the end: the next play starts there, not over.
+        if (playbackState === "ended") {
+          playbackState = "paused";
+          notify();
+        }
         writeStored();
         return;
       }
+      // Still resolving: it starts there, and its start report says so.
+      if (awaitingCurrentKey !== null) pendingStartSeconds = seconds;
       // The report follows the output's seeked event, at the position reached.
       await output.seekTo(seconds);
     },
@@ -994,13 +1344,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async previous() {
-      if (position > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
-        await session.seekTo(0);
-        return;
-      }
       const index = previousIndex(queue);
-      if (index === null) await session.seekTo(0);
-      else await session.jumpToIndex(index);
+      if (index !== null && position <= PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS)
+        await session.jumpToIndex(index);
+      // The queue is finished: a seek alone would play nothing.
+      else if (playbackState === "ended") await startCurrent(0, true);
+      else await session.seekTo(0);
     },
 
     async jumpToIndex(index, options = {}) {
@@ -1021,6 +1370,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       kind ??= "music";
       edit(appendToQueue(queue, items, nextKey));
     },
+    rearmNext(itemId) {
+      const next = queue.entries.find((entry) => entry.key === armedNextKey);
+      // A TV plays its own stream: emptied, its queue would lose what follows.
+      if (!started || output.reportsItself || next?.item.Id !== itemId) return;
+      // Off the output first, or the engine goes on fetching the stream.
+      output.setUpcoming([]).catch(ignore);
+      armedNextKey = null;
+      rearm();
+    },
     removeAt(index) {
       edit(removeFromQueue(queue, index));
     },
@@ -1036,15 +1394,27 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (started) reportProgress(position);
     },
     setShuffled(shuffled) {
+      // An output that holds the queue in its own order and cannot edit it (a
+      // TV whose receiver does not announce the edits) keeps it.
+      if (!output.features().queueEdit) return;
       edit(setQueueShuffled(queue, shuffled));
       if (started) reportProgress(position);
     },
 
     async setRate(next) {
+      ownRate = next;
       rate = next;
       persistQueue();
       notify();
       if (started) await output.setRate(next);
+    },
+
+    async setVolume(volume) {
+      if (!started) return;
+      await output.setVolume(volume);
+      // The next track was armed with the old volume: armed again, it resolves with the new one.
+      armedNextKey = null;
+      rearm();
     },
 
     async setStopAt(seconds) {
@@ -1073,7 +1443,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       notify();
       if (was !== sleep.mode) await leaveSleepMode(was);
       if (timer === "endOfTrack") {
-        if (started) {
+        if (output.setSleepAtEnd) {
+          await output.setSleepAtEnd();
+        } else if (started) {
           // The next slot is emptied, so the output ends instead of advancing.
           armedNextKey = null;
           await output.setUpcoming([]);
@@ -1084,29 +1456,51 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     setRemoteControls: (controls) => output.setRemoteControls(controls),
-    setNowPlaying: (info) => output.setNowPlaying(info),
+    setNowPlaying(info) {
+      nowPlaying = { key: currentKey(), info };
+      return output.setNowPlaying(info);
+    },
 
-    async setOutput(next) {
+    async setOutput(next, options) {
       if (next === output) return;
-      const wasStarted = started;
+      const wasStarted = started || options?.play === true;
       const from = position;
-      const play = playWhenReady;
+      const play = options?.play ?? playWhenReady;
       // A TV that reports itself takes the server session over.
       if (next.reportsItself) reportStop(position);
       unsubscribeOutput();
       const previous = output;
       output = next;
       unsubscribeOutput = next.subscribe(onOutputEvent);
+      // Each output keeps its own timer, which stays behind with it: shown
+      // on the new one, it would never fire, or start over at its full time.
+      if (sleep.mode !== "off") {
+        sleep = { mode: "off", remainingMs: null };
+      }
+      // What the last output played at is its own: the next one plays the speed asked.
+      rate = ownRate;
       started = false;
       startGeneration += 1;
       armedNextKey = null;
       awaitingCurrentKey = null;
       notify();
       await previous.stop().catch(ignore);
-      if (wasStarted) await startCurrent(from, play);
+      // A paused queue waits on the new output for a play: a TV would start what it loads.
+      if (wasStarted && play)
+        await startCurrent(from, true, { reveal: options?.reveal });
+      else if (wasStarted) {
+        playWhenReady = false;
+        updateLease();
+        loadingKey = null;
+        if (playbackState !== "ended") playbackState = "paused";
+        position = from;
+        writeStored();
+        notify();
+      }
     },
 
     async stop() {
+      claimPlay();
       const stopping = halt();
       clearQueue();
       notify();
@@ -1117,6 +1511,22 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 };
 
 // ------------------------------------------------------------ the app's one instance
+
+// Required on first use: AudioStorage loads the native downloader, which a
+// spec of the session has no reason to stand up.
+const audioStorage = () =>
+  require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
+
+/** The setting is about songs: a book always plays from its copy. */
+export const prefersLocalCopies = (kind: AudioKind | null) =>
+  kind === "book" || store.get(settingsAtom)?.preferLocalAudio !== false;
+
+/** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
+export const localCopyOf = (
+  itemId: string | undefined,
+  kind: AudioKind | null,
+): string | null =>
+  prefersLocalCopies(kind) ? audioStorage().getLocalPath(itemId) : null;
 
 let appAccount: AudioAccount | null = null;
 let appSession: AudioSession | null = null;
@@ -1129,25 +1539,99 @@ const musicVolume = (item: BaseItemDto) =>
   );
 
 const appOutput = createPhoneOutput({
-  resolve: (entry) => {
+  resolve: async (entry, { skipLocalCopy, slot }) => {
+    // The next track streamed beside its look-ahead copy is fetched twice. The
+    // one to play now does not wait.
+    const kind = appSession?.getSnapshot().kind ?? null;
+    if (slot === "next" && entry.item.Id && prefersLocalCopies(kind))
+      await audioStorage().whenDownloaded(entry.item.Id);
     const account = appAccount;
-    if (!account) return Promise.reject(new Error("No account to play from"));
+    if (!account) throw new Error("No account to play from");
     return resolveTrackSource(entry, {
       api: account.api,
       userId: account.userId,
       profile: generateAudioProfile(),
-      // Required on first use: AudioStorage loads the native downloader, which
-      // a spec of the session has no reason to stand up.
-      localPath: (itemId) =>
-        (
-          require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage")
-        ).getLocalPath(itemId),
+      localPath: (itemId) => (skipLocalCopy ? null : localCopyOf(itemId, kind)),
       // Normalization is for music; a book plays at its own level.
-      volumeFor: (item) =>
-        appSession?.getSnapshot().kind === "music" ? musicVolume(item) : 1,
+      volumeFor: (item) => (kind === "music" ? musicVolume(item) : 1),
     });
   },
 });
+
+const castRevealed = new Set<() => void>();
+
+/** The TV took a queue a press sent it: the music player opens on it (#2531). */
+export const onCastRevealed = (listener: () => void): (() => void) => {
+  castRevealed.add(listener);
+  return () => {
+    castRevealed.delete(listener);
+  };
+};
+
+/**
+ * What the TV answered, for the user: said with the app in front, as Android
+ * drops an alert asked for behind it, and only if it still `applies` by then.
+ */
+const alertInFront = (
+  title: string,
+  message: string,
+  applies: () => boolean,
+) => {
+  if (AppState.currentState === "active") {
+    Alert.alert(title, message);
+    return;
+  }
+  const stopWaiting = onAppForeground(() => {
+    stopWaiting();
+    if (applies()) Alert.alert(title, message);
+  });
+};
+
+const entryNow = () => {
+  const snapshot = appSession?.getSnapshot();
+  return snapshot?.entries[snapshot.index]?.key;
+};
+
+const connectedTv = () => {
+  const { state, target } = remoteTarget();
+  return state === "connected" ? target?.id : undefined;
+};
+
+const appCastOutput = createCastOutput({
+  session: () =>
+    appAccount
+      ? {
+          api: appAccount.api,
+          userId: appAccount.userId,
+          serverId: appAccount.serverId,
+        }
+      : null,
+  onNotStarted: (outcome) => {
+    const message = castNotStartedMessage(i18next.t, outcome);
+    if (!message) return;
+    const entry = entryNow();
+    alertInFront(i18next.t("player.client_error"), message, () => {
+      const snapshot = appSession?.getSnapshot();
+      return !snapshot?.live && entryNow() === entry;
+    });
+  },
+  onRevealed: () => {
+    for (const listener of castRevealed) listener();
+  },
+  onBookKept: () => {
+    const { title, message } = castBookKeptMessage(i18next.t);
+    const entry = entryNow();
+    const tv = connectedTv();
+    alertInFront(
+      title,
+      message,
+      () => entryNow() === entry && connectedTv() === tv,
+    );
+  },
+});
+
+/** The app's outputs: the phone, and the TV a Cast session holds. */
+export const audioOutputs = { phone: appOutput, cast: appCastOutput };
 
 appSession = createAudioSession({
   output: appOutput,
