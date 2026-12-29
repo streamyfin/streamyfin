@@ -55,13 +55,9 @@ const DetailFacts: React.FC<
   const { t } = useTranslation();
   const tag = seerrLocaleTag(locale, region);
 
-  const releases = useMemo(
-    () =>
-      (details as MovieDetails)?.releases?.results?.find(
-        (r) => r.iso_3166_1 === region,
-      )?.release_dates,
-    [details],
-  );
+  const releases = (details as MovieDetails)?.releases?.results?.find(
+    (r) => r.iso_3166_1 === region,
+  )?.release_dates;
 
   // Release date types:
   // 1. Premiere
@@ -110,13 +106,9 @@ const DetailFacts: React.FC<
     [details, tag],
   );
 
-  const streamingProviders = useMemo(
-    () =>
-      details?.watchProviders?.find(
-        (provider) => provider.iso_3166_1 === region,
-      )?.flatrate,
-    [details],
-  );
+  const streamingProviders = details?.watchProviders?.find(
+    (provider) => provider.iso_3166_1 === region,
+  )?.flatrate;
 
   const networks = useMemo(() => (details as TvDetails)?.networks, [details]);
 

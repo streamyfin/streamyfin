@@ -6,8 +6,7 @@ import {
 
 /** Whether a download comes down as the original file, and if not, why. */
 export type DownloadDecision =
-  | { kind: "direct" }
-  | { kind: "transcode"; reasons: string[] };
+  { kind: "direct" } | { kind: "transcode"; reasons: string[] };
 
 /**
  * Asks the server what it would do with this download, without starting it.

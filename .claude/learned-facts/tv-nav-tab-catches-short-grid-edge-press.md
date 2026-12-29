@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-11
 **Category**: tv
-**Key files**: `app/(auth)/(tabs)/(libraries)/[libraryId].tsx`, `components/tv/TVNavBar.tsx`
+**Key files**: `app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx`, `components/tv/TVNavBar.tsx`
 
 ## Detail
 

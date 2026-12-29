@@ -376,6 +376,7 @@ describe("a download that was running when the app was killed", () => {
 
   type Relaunch = {
     isTV?: boolean;
+    os?: "android" | "ios";
     files?: string[];
     /** What native answers for each download handed back to it. One at a time runs, by default. */
     enqueue?: (destination: string, store: LoadedApp["store"]) => number;
@@ -389,10 +390,10 @@ describe("a download that was running when the app was killed", () => {
    */
   const relaunch = async (
     records: PendingDownload[],
-    { isTV = false, files = [], enqueue, list }: Relaunch = {},
+    { isTV = false, os = "ios", files = [], enqueue, list }: Relaunch = {},
   ) => {
     const react = jest.requireActual("react");
-    stubReactNative({ isTV });
+    stubReactNative({ isTV, OS: os });
     let app!: LoadedApp;
     jest.isolateModules(() => {
       jest.doMock("react", () => react);
@@ -554,6 +555,75 @@ describe("a download that was running when the app was killed", () => {
 
     expect(app.isAwaitingStart("movie")).toBe(true);
     expect(app.isAwaitingStart("live")).toBe(false);
+  });
+
+  // Android only reports a start with the first byte: a refused address fails without one, and
+  // that error has to reach the user. The dead transfer went with its process.
+  it("does not wait for a start on Android, where a refusal comes without one", async () => {
+    const app = await relaunch([lost("movie")], { os: "android" });
+
+    expect(app.enqueued).toHaveLength(1);
+    expect(app.isAwaitingStart("movie")).toBe(false);
+  });
+
+  // The start is told while an earlier download is handed back. A cancel goes by that task.
+  it("keeps the task of a queued one that native starts during the run", async () => {
+    mockGetActiveDownloads.mockResolvedValue([
+      {
+        ...running(-1, "waiting", "/documents/waiting.source-1.mp4"),
+        url: "https://jellyfin.example/Items/waiting/Download",
+        state: "queued",
+      },
+    ]);
+
+    const app = await relaunch([lost("movie"), lost("waiting")], {
+      os: "android",
+      enqueue: (_destination, store) => {
+        store.updatePendingDownload("waiting", {
+          status: "downloading",
+          taskId: 5,
+        });
+        return -1;
+      },
+    });
+
+    expect(app.enqueued).toHaveLength(1);
+    expect(app.record("waiting")).toMatchObject({ taskId: 5 });
+    expect(app.cards).toContainEqual(["waiting", "downloading"]);
+  });
+
+  // Native leaves a transfer that runs alone, and its progress says only once whether the response
+  // has a length: forgotten here, a cut file would pass for a whole one.
+  it("keeps what native says of a queued one behind a proxy that starts during the run", async () => {
+    const inputUrl = "https://proxied.example/waiting";
+    mockGetActiveDownloads.mockResolvedValue([
+      {
+        ...running(-1, "waiting", "/documents/waiting.source-1.mp4"),
+        url: inputUrl,
+        state: "queued",
+      },
+    ]);
+
+    const app = await relaunch([lost("movie"), lost("waiting", { inputUrl })], {
+      os: "android",
+      enqueue: (destination, store) => {
+        if (destination.includes("waiting")) return 5;
+        store.updatePendingDownload("waiting", {
+          status: "downloading",
+          taskId: 5,
+          hasContentLength: false,
+        });
+        return -1;
+      },
+    });
+
+    expect(app.record("waiting")).toMatchObject({
+      status: "downloading",
+      taskId: 5,
+      hasContentLength: false,
+    });
+    expect(app.enqueued).toHaveLength(1);
+    expect(app.cards).toContainEqual(["waiting", "downloading"]);
   });
 
   // It says how a cut file is recognised, and the next response can be another kind.

@@ -3,35 +3,15 @@
 
 const isTV = process.env?.EXPO_TV === "1";
 
-const disableForTV = (_moduleName) =>
-  isTV
+// Expo module exclusions live in plugins/withTVAutolinking.ts.
+module.exports = {
+  dependencies: isTV
     ? {
-        platforms: {
-          ios: null,
-          android: null,
+        "react-native-pager-view": {
+          platforms: { ios: null, android: null },
         },
       }
-    : undefined;
-
-const dependencies = {
-  "expo-notifications": disableForTV("expo-notifications"),
-  "react-native-image-colors": disableForTV("react-native-image-colors"),
-  "expo-sharing": disableForTV("expo-sharing"),
-  "expo-haptics": disableForTV("expo-haptics"),
-  "expo-brightness": disableForTV("expo-brightness"),
-  "expo-screen-orientation": disableForTV("expo-screen-orientation"),
-  "react-native-pager-view": disableForTV("react-native-pager-view"),
-  "react-native-track-player": disableForTV("react-native-track-player"),
-  "expo-location": disableForTV("expo-location"),
-};
-
-// Filter out undefined values
-const cleanDependencies = Object.fromEntries(
-  Object.entries(dependencies).filter(([_, value]) => value !== undefined),
-);
-
-module.exports = {
-  dependencies: cleanDependencies,
+    : {},
   project: {
     ios: {},
     android: {},

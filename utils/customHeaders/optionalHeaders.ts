@@ -1,7 +1,7 @@
 /**
  * Helpers for call sites that must not grow a `headers` property when no custom
- * headers are configured — several native APIs (expo-image, expo-file-system,
- * react-native-track-player) behave differently once the key exists, so the
+ * headers are configured — several native APIs (expo-image, expo-file-system)
+ * behave differently once the key exists, so the
  * unconfigured path has to stay byte-for-byte what it was before this feature.
  */
 
@@ -33,4 +33,24 @@ export function optionsWithOptionalHeaders<T extends object>(
     ...options,
     headers: { ...(existingHeaders ?? {}), ...headers },
   };
+}
+
+/**
+ * `headers` plus one the app sends by default, for the transports that take a
+ * plain object (the players, the websocket).
+ *
+ * A header of that name already in `headers` is left alone, whatever its
+ * case: it is one the user configured as a custom header, or one the media
+ * source requires, and a plain object would otherwise carry both spellings
+ * and send the header twice.
+ */
+export function withDefaultHeader(
+  headers: Record<string, string>,
+  name: string,
+  value: string,
+): Record<string, string> {
+  const lowerCaseName = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === lowerCaseName)
+    ? headers
+    : { [name]: value, ...headers };
 }

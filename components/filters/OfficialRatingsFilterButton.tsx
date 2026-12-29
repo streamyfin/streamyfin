@@ -37,7 +37,6 @@ export const OfficialRatingsFilterButton = ({
 
   return (
     <FilterButton
-      className='mr-1'
       id={libraryId}
       options={options}
       set={set}
