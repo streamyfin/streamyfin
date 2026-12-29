@@ -135,6 +135,13 @@ export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
 export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
 
 /**
+ * How long a remote skip starts from the place the last seek asked for rather
+ * than from the position the player reports. Long enough for a SyncPlay
+ * group's round trip, short enough that what played since does not show.
+ */
+export const REMOTE_SEEK_SETTLE_MS = 3_000;
+
+/**
  * The query families that show watch progress, refetched after the server's
  * played state changed under them: by a stop report, a pull to refresh, or
  * offline progress being pushed once the connection is back.
@@ -147,11 +154,16 @@ export const PLAYBACK_PROGRESS_QUERY_KEYS: readonly (readonly string[])[] = [
   ["nextUp"],
   ["episodes"],
   ["seasons"],
+  ["series"],
+  ["AllEpisodes"],
   ["home"],
   ["downloadedItems"],
   // A similar-items row shows each poster's watched state, and its list
   // never goes stale by itself.
   ["similarItems"],
+  // The Streamystats rows' posters, which show watched state too.
+  ["streamystats", "watchlist"],
+  ["streamystats", "recommendations", "items"],
 ];
 
 /**
@@ -180,3 +192,9 @@ export const PLAY_STARTING_OPACITY = 0.6;
 
 /** How long, in ms, the light band takes to cross the Play button and come back while its press is starting. */
 export const PLAY_STARTING_SWEEP_DURATION = 1400;
+
+/**
+ * How often, in ms, the player re-reads the clock for its "ends at" time, which
+ * moves on while playback is paused.
+ */
+export const FINISH_TIME_REFRESH_MS = 1_000;

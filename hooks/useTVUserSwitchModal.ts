@@ -33,7 +33,6 @@ export function useTVUserSwitchModal() {
         currentUserId,
         ...options,
       });
-
       router.push("/(auth)/tv-user-switch-modal");
     },
     [router],

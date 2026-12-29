@@ -35,8 +35,7 @@ export type QuickConnectDecline =
   | "session-moved-on";
 
 export type QuickConnectOutcome =
-  | { user: SeerrUser }
-  | { declined: QuickConnectDecline };
+  { user: SeerrUser } | { declined: QuickConnectDecline };
 
 export interface QuickConnectSteps {
   /** Whether the Jellyfin server allows Quick Connect at all. */
@@ -69,15 +68,6 @@ export interface QuickConnectSteps {
    * that would hand the previous user's Seerr account to the current one.
    */
   stillCurrent: () => boolean;
-  /**
-   * Drops any Seerr session this attempt stored, cookies included.
-   *
-   * Only the last step opens a session, and its response cookies land in shared
-   * storage through the client's interceptor before the caller can look. If the
-   * account has moved on by then, those cookies must go, or the next account
-   * inherits the previous one's Seerr session.
-   */
-  forget: () => void;
 }
 
 /**
@@ -114,12 +104,7 @@ export const attemptQuickConnectSignIn = async (
 
   const user = await steps.authenticate(request.secret);
 
-  if (!steps.stillCurrent()) {
-    // authenticate already opened a session, and its cookies are in shared
-    // storage by now; drop them so the account that took over cannot reuse it.
-    steps.forget();
-    return { declined: "session-moved-on" };
-  }
+  if (!steps.stillCurrent()) return { declined: "session-moved-on" };
 
   return { user };
 };
@@ -151,8 +136,6 @@ export const quickConnectSteps = (
   isEnabled: () => isQuickConnectEnabled(api),
 
   prime: () => seerr.prime(),
-
-  forget: () => seerr.forget(),
 
   initiate: () => seerr.initiateQuickConnect(),
 

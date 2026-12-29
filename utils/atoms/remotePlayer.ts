@@ -8,6 +8,8 @@ import type { ReceiverPlay } from "@/utils/remotePlayer/playOnRemote";
 export const remotePlayAtom = atom<{
   play: ReceiverPlay;
   loaded: boolean;
+  /** The TV took it with no screen up, the iPad's panel being closed: let go of as a screen that closed. */
+  noScreen?: true;
   /** The items the TV got and what comes after them, once it took them: the screen follows the TV through them. */
   list?: { itemIds: string[]; nextUpId: string | null };
 } | null>(null);
@@ -21,4 +23,6 @@ export const remoteForeignAtom = atom<{
   itemId: string | null;
   title: string | null;
   imageUrl: string | null;
+  /** The server could not be asked about the item: it is read again until it answers. */
+  unread?: boolean;
 } | null>(null);

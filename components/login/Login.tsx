@@ -12,7 +12,6 @@ import {
   KeyboardAvoidingView,
   type NativeEventSubscription,
   Platform,
-  Switch,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -22,6 +21,7 @@ import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Input } from "@/components/common/Input";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import JellyfinServerDiscovery from "@/components/JellyfinServerDiscovery";
 import { QuickConnectCodeModal } from "@/components/login/QuickConnectCodeModal";
@@ -230,8 +230,12 @@ export const Login: React.FC = () => {
             }}
             style={{ flexDirection: "row", gap: 4 }}
           >
-            <HeaderIcon name='back' tintColor={Colors.primary} size={18} />
-            <Text className='text-purple-600'>{t("login.change_server")}</Text>
+            <HeaderIcon
+              name='back'
+              tintColor={Colors.primaryLightRGB}
+              size={18}
+            />
+            <Text className='text-purple-400'>{t("login.change_server")}</Text>
           </HeaderButton>
         ) : null,
     });
@@ -361,8 +365,7 @@ export const Login: React.FC = () => {
     connect: ({ server, username, password }) => {
       removeServer();
       setServerURL(server);
-      // Typed for the address the link replaces. A sheet that is not up must
-      // not be hidden: it would not open again.
+      // Typed for the address the link replaces.
       headerDraftRef.current++;
       setPendingHeaders([]);
       if (sheetVisible) hideModal();
@@ -488,13 +491,13 @@ export const Login: React.FC = () => {
                   {serverName ? (
                     <>
                       {`${t("login.login_to_title")} `}
-                      <Text className='text-purple-600'>{serverName}</Text>
+                      <Text className='text-purple-400'>{serverName}</Text>
                     </>
                   ) : (
                     t("login.login_title")
                   )}
                 </Text>
-                <Text className='text-xs text-neutral-400'>{api.basePath}</Text>
+                <Text className='text-xs text-purple-400'>{api.basePath}</Text>
                 <Input
                   testID='login-username'
                   placeholder={t("login.username_placeholder")}
@@ -548,13 +551,11 @@ export const Login: React.FC = () => {
                   onPress={() => setSaveAccount(!saveAccount)}
                   className='flex flex-row items-center py-2'
                   activeOpacity={0.7}
+                  accessibilityRole='switch'
+                  accessibilityLabel={t("save_account.save_for_later")}
+                  accessibilityState={{ checked: saveAccount }}
                 >
-                  <Switch
-                    value={saveAccount}
-                    onValueChange={setSaveAccount}
-                    trackColor={{ false: "#3f3f46", true: Colors.primary }}
-                    thumbColor='white'
-                  />
+                  <InertSwitch value={saveAccount} />
                   <Text className='ml-3 text-neutral-300'>
                     {t("save_account.save_for_later")}
                   </Text>
@@ -590,9 +591,9 @@ export const Login: React.FC = () => {
                     <MaterialCommunityIcons
                       name='web'
                       size={18}
-                      color={Colors.primary}
+                      color={Colors.primaryLightRGB}
                     />
-                    <Text className='ml-2 text-purple-600'>
+                    <Text className='ml-2 text-purple-400'>
                       {t("login.login_with_browser")}
                     </Text>
                   </TouchableOpacity>
@@ -649,7 +650,7 @@ export const Login: React.FC = () => {
                 className='flex flex-row items-center justify-between py-3'
                 activeOpacity={0.7}
               >
-                <Text className='text-purple-600'>
+                <Text className='text-purple-400'>
                   {t("custom_headers.advanced_title")}
                 </Text>
                 <View className='flex flex-row items-center'>
@@ -663,7 +664,7 @@ export const Login: React.FC = () => {
                   <Ionicons
                     name='chevron-forward'
                     size={18}
-                    color={Colors.primary}
+                    color={Colors.primaryLightRGB}
                   />
                 </View>
               </TouchableOpacity>

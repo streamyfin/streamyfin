@@ -20,6 +20,7 @@ const WAITING: Params = {
   isPipMode: false,
   itemId: "item-1",
   currentSubtitleIndex: SUBTITLES_OFF,
+  pickedSubtitleIndex: SUBTITLES_OFF,
   subtitleStreams: [
     { Type: "Subtitle", Index: FRENCH, Language: "fre" },
     { Type: "Subtitle", Index: ENGLISH, Language: "eng" },
@@ -28,6 +29,7 @@ const WAITING: Params = {
   preferredLanguage: undefined,
   audioLanguage: "fre",
   onSelect,
+  onPickRestored: () => {},
 };
 const LISTED = { awaitsAudioLanguage: false, audioLanguage: "eng" };
 
@@ -130,6 +132,7 @@ test("a mute interrupted by inactivity selects the burned-in subtitle only on re
       isPipMode: false,
       itemId: "episode",
       currentSubtitleIndex: SUBTITLES_OFF,
+      pickedSubtitleIndex: SUBTITLES_OFF,
       subtitleStreams: [
         { Type: "Subtitle", Index: 3, DeliveryMethod: "Encode" },
       ],
@@ -137,6 +140,7 @@ test("a mute interrupted by inactivity selects the burned-in subtitle only on re
       preferredLanguage: null,
       audioLanguage: null,
       onSelect,
+      onPickRestored: () => {},
     }),
   );
 

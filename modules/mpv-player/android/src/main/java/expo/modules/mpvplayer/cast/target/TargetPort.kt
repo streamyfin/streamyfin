@@ -14,6 +14,9 @@ interface TargetPortEvents {
 
     /** The same, with the device's own mute apart: Android mutes the stream, which cannot lift that one. */
     fun volumeChanged(level: Double, muted: Boolean, deviceMuted: Boolean) = volumeChanged(level, muted)
+
+    /** A Stop stopped [device]'s media and waits for the server to have the receiver's stop: see receiverStopReported. */
+    fun receiverStopping(device: TargetDevice) = Unit
 }
 
 /**
@@ -35,4 +38,7 @@ interface TargetPort {
     /** The current session's receiver volume, 0 to 1; the state follows what the SDK reports back. */
     fun setVolume(level: Double)
     fun setMuted(muted: Boolean)
+
+    /** The server has the stop of [deviceId]'s receiver, which a Stop waits for before it closes the receiver app. */
+    fun receiverStopReported(deviceId: String) = Unit
 }

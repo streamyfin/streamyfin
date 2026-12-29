@@ -19,7 +19,7 @@ class MediaSessionController(
         override val isPlaying get() = viewModel.isPlaying
         override val isBuffering get() = viewModel.isBuffering
         override val positionSeconds get() = viewModel.displayPosition
-        override val durationSeconds get() = viewModel.duration
+        override val durationSeconds get() = viewModel.streamDuration
         override val playbackSpeed get() = viewModel.playbackRate
         override val isNetworkSource get() = viewModel.sourceUrl.startsWith("http", ignoreCase = true)
         override val nowPlaying get() = nowPlayingInfo(viewModel.metadata)

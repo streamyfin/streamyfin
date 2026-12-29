@@ -138,9 +138,40 @@ class PlayerViewModel : PlayerEngine.Delegate {
             else -> strings.get("castNotConnected", "Not connected")
         }
 
+    /**
+     * What the play button is named after. TalkBack reads a name again when it changes under its cursor, and its voice
+     * pauses a book: following that pause, the name was read again and the book never moved on. A pause asked for here
+     * changes it at once, another one once it has lasted. Twin: useSpokenPlaying.ts, for the mini player.
+     */
+    var spokenPlaying by mutableStateOf(false)
+        private set
+    /** Until it plays on: the pause was asked for here. */
+    var pauseAsked by mutableStateOf(false)
+        private set
+    private var spokenPlayingJob: Job? = null
+
+    private fun namePlayButton(playing: Boolean) {
+        spokenPlayingJob?.cancel()
+        if (playing) pauseAsked = false
+        if (playing || !spokenPlaying) {
+            spokenPlaying = playing
+        } else {
+            settlePlayButtonName()
+        }
+    }
+
+    private fun settlePlayButtonName() {
+        spokenPlayingJob?.cancel()
+        spokenPlayingJob = scope.launch {
+            delay(PlayerConstants.SPOKEN_PAUSE_DELAY_MS)
+            spokenPlaying = isPlaying
+            if (isPlaying) pauseAsked = false
+        }
+    }
+
     /** The play button's name for TalkBack, in the app's language, the spinner shown or not. */
     val playPauseLabel: String
-        get() = if (isPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
+        get() = if (spokenPlaying) strings.get("pause", "Pause") else strings.get("play", "Play")
 
     /** The position bar's name for TalkBack; its state is the elapsed time. */
     val playbackPositionLabel: String
@@ -195,11 +226,24 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var isPlaying by mutableStateOf(false)
     var isBuffering by mutableStateOf(true)
     var isReadyToSeek by mutableStateOf(false)
-    var duration by mutableDoubleStateOf(0.0)
-    var displayPosition by mutableDoubleStateOf(0.0)
-    var cacheSeconds by mutableDoubleStateOf(0.0)
-    var speed by mutableDoubleStateOf(1.0)
+    /** The length the bar shows: the stream's own, or the server's while it opens (see [OpeningLength]). */
+    val duration: Double
+        get() = if (streamDuration > 0) streamDuration else openingDuration
+    private var openingDuration by mutableDoubleStateOf(0.0)
+    /**
+     * The length the player read from the stream, 0 until it has. Seeks, the countdown and the lock screen go by this
+     * one: the server's shows before the first frame, and mpv drops a seek asked for that early.
+     */
+    var streamDuration by mutableDoubleStateOf(0.0)
         private set
+    var displayPosition by mutableDoubleStateOf(0.0)
+    /** The position the bar shows: under a finger, the finger's. */
+    val barPosition: Double
+        get() = if (isScrubbing) scrubPosition else displayPosition
+    var cacheSeconds by mutableDoubleStateOf(0.0)
+    /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
+    var speed by mutableDoubleStateOf(1.0)
+        internal set
 
     // MARK: - Mute
     //
@@ -487,7 +531,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
                 if (lastTickNanos != 0L) {
                     val deltaSec = (frameTimeNanos - lastTickNanos) / 1_000_000_000.0
                     val newPos = displayPosition + (deltaSec * playbackRate)
-                    if (duration > 0 && newPos <= duration) {
+                    if (streamDuration > 0 && newPos <= streamDuration) {
                         displayPosition = newPos
                         checkSegmentsAndCountdown(newPos)
                     }
@@ -506,7 +550,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         isLive = config.stream.isLive
         updateSyncPlay(config.syncPlay)
         val newItemId = config.metadata?.itemId
-        if (newItemId == null || newItemId != currentItemId) {
+        val sameItem = newItemId != null && newItemId == currentItemId
+        openingDuration = OpeningLength.value(
+            sameItem = sameItem, shown = duration, hint = config.metadata?.durationSec, isLive = isLive)
+        if (!sameItem) {
             countdownCanceled = false
             countdownFired = false
             subtitleDelay = 0.0
@@ -524,6 +571,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         metadata = config.metadata
         val previousUrl = sourceUrl
         sourceUrl = config.stream.url
+        autoQuality = config.stream.autoQuality
         chapters = config.chapters.sortedBy { it.startSec }
         segments = config.segments
         nextEpisode = config.nextEpisode
@@ -576,7 +624,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
         isReadyToSeek = false
         isScrubbing = false
         scrubPosition = 0.0
-        duration = 0.0
+        // Still shown: apply() keeps it for the same item and sets the next one's.
+        openingDuration = duration
+        streamDuration = 0.0
         cacheSeconds = 0.0
         activeSegment = null
         resetAutoSkipState()
@@ -643,6 +693,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         episodeList = episodes
     }
 
+    // As on iOS: "applied" closes the sheet and resets it, so the next open searches fresh (the track list changed). The
+    // remote screen reloads nothing on the phone, and the reload was all that closed it here.
     fun updateSubtitleSearch(state: SubtitleSearchStateRecord) {
         if (state.status != "downloading") downloadingResultId = null
         if (state.status == "applied") {
@@ -767,7 +819,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun togglePlayPause() {
         haptic()
-        if (isPlaying) pause() else play()
+        if (isPlaying) {
+            spokenPlaying = false
+            pauseAsked = true
+            // Named again after what plays on, if the pause is refused.
+            settlePlayButtonName()
+            pause()
+        } else play()
         scheduleAutoHide()
     }
 
@@ -776,7 +834,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // seekLocal's guard, it goes to everyone on the channel.
         if (isLive) return
         if (syncPlayActive) {
-            val target = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
+            val target = max(0.0, if (streamDuration > 0) min(positionSec, streamDuration) else positionSec)
             syncPlayAction("seek", mapOf("positionSec" to target))
             scheduleAutoHide()
             return
@@ -784,11 +842,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekLocal(positionSec)
     }
 
+    /** A tap on the bar. */
+    fun seekToFraction(fraction: Float) {
+        if (streamDuration > 0) seekTo(fraction * streamDuration)
+    }
+
     fun seekLocal(positionSec: Double, trackOnly: Boolean = !syncPlayActive) {
         // Every seek ends here: the screen, the remote, a headset, the lock
         // screen, the picture in picture window, a Seek from another device.
         if (isLive) return
-        val clamped = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
+        val clamped = max(0.0, if (streamDuration > 0) min(positionSec, streamDuration) else positionSec)
         val requestId = pendingSeekReport.request(clamped)
         if (trackOnly) {
             displayPosition = clamped
@@ -807,8 +870,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (trackOnly && !isTearingDown) {
             emit?.invoke("onProgress", mapOf(
                 "position" to clamped,
-                "duration" to duration,
-                "progress" to if (duration > 0) clamped / duration else 0.0,
+                "duration" to streamDuration,
+                "progress" to if (streamDuration > 0) clamped / streamDuration else 0.0,
                 "cacheSeconds" to cacheSeconds,
                 "trackingOnly" to true
             ))
@@ -821,16 +884,17 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekTo(target)
     }
 
-    /** The value the position bar publishes to TalkBack: the position shown, as a Float, within the length. */
-    val positionBarValue: Float
-        get() = (if (isScrubbing) scrubPosition else displayPosition).toFloat()
-            .coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
+    /** The value the position bar publishes to TalkBack for [position]: a Float, within the length. */
+    fun positionBarValue(position: Double): Float =
+        position.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(0f))
 
     /** TalkBack's adjustment of the position bar: one skip step toward the value it asks for, as VoiceOver's
-     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. */
-    fun adjustPosition(toward: Float): Boolean {
+     *  adjustable action on iOS, rather than the 5% of the length Compose would derive. [said] is the position the bar
+     *  last gave TalkBack. */
+    fun adjustPosition(toward: Float, said: Double): Boolean {
+        if (streamDuration <= 0) return false
         // Compared as the bar published it: a Float within the length, never the Double it came from.
-        val current = positionBarValue
+        val current = positionBarValue(said)
         if (toward == current) return false
         seekBy(if (toward > current) uiOptions.seekForwardSec else -uiOptions.seekBackwardSec)
         return true
@@ -945,6 +1009,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun startScrubbing() {
+        // Only the server's length yet: nothing to seek. A remote engine guards its own seeks, and its screen closes
+        // on a drag down that scrubs nothing.
+        if (rendering != null && streamDuration <= 0 && duration > 0) {
+            wasPlayingBeforeScrub = false
+            return
+        }
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
@@ -955,6 +1025,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun updateScrub(targetPosition: Double) {
+        if (!isScrubbing) return
         val clamped = max(0.0, targetPosition)
         scrubPosition = clamped
         if (!syncPlayActive) displayPosition = clamped
@@ -962,12 +1033,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun finishScrubbing(targetPosition: Double) {
-        val clamped = max(0.0, targetPosition)
-        isScrubbing = false
-        releaseScrub(clamped)
+        // Not scrubbing: a drag startScrubbing refused, or one a new stream took away. It seeks nothing, but the film
+        // it paused plays on.
+        if (isScrubbing) {
+            isScrubbing = false
+            releaseScrub(max(0.0, targetPosition))
+        }
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
+        wasPlayingBeforeScrub = false
         scheduleAutoHide()
     }
 
@@ -976,11 +1051,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
      * the drag away: nothing is sought, and the bar goes back to where the playback is.
      */
     fun endScrubDrag(seeks: Boolean) {
-        if (seeks) {
+        // With no scrub left there is nothing to put back: finishScrubbing seeks nothing then.
+        if (seeks || !isScrubbing) {
             finishScrubbing(scrubPosition)
             return
         }
-        if (!isScrubbing) return
         displayPosition = authoritativePosition
         cancelScrub()
     }
@@ -1092,6 +1167,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     /** What the technical info overlay shows: empty for an engine without a screen. */
     fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
+
+    /** The panel's line on the quality, finished in JS: what Auto asked the server for this stream. */
+    var autoQuality by mutableStateOf<String?>(null)
+        private set
 
     /** The panel's lines when JS writes them (capabilities.technicalInfoFromJs): what the TV plays. */
     var technicalLines by mutableStateOf<List<Pair<String, String>>>(emptyList())
@@ -1297,7 +1376,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val next = nextEpisode ?: return
         if (countdownCanceled || countdownFired) return
 
-        val remaining = duration - pos
+        val remaining = streamDuration - pos
         val countdownSecs = next.countdownSeconds
         val shouldArm = countdownSecs > 0 && remaining <= countdownSecs && remaining > 0
 
@@ -1347,8 +1426,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // nothing at all when that target is already behind the playhead, which
         // would otherwise rewind.
         var target = segment.endSec
-        if (segment.type == "Outro" && duration > 0 && target >= duration) {
-            target = max(0.0, duration - 2.0)
+        if (segment.type == "Outro" && streamDuration > 0 && target >= streamDuration) {
+            target = max(0.0, streamDuration - 2.0)
             if (target <= displayPosition) return
         }
 
@@ -1451,6 +1530,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
             "reason" to reason,
             "positionSec" to displayPosition
         ))
+    }
+
+    /** JS refuses the next episode until the first stream loads: one asked for before that can be asked for again. */
+    fun rearmNextEpisode() {
+        countdownFired = false
+        countdownCanceled = false
     }
 
     fun continueWatchingFromStillWatching() {
@@ -1628,8 +1713,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // metadata and the notification, some 25 times a second. A live
         // stream has no length, so it keeps the 0 of an unknown one.
         val length = if (isLive) 0.0 else duration
-        if (this.duration != length) {
-            this.duration = length
+        // ExoPlayer ticks while it opens, with no length: the server's stays up until the stream gives one.
+        if (length > 0) openingDuration = 0.0
+        if (streamDuration != length) {
+            streamDuration = length
             onMetadataSync?.invoke()
         }
         this.cacheSeconds = cacheSeconds
@@ -1663,6 +1750,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (isTearingDown) return
         val playing = !isPaused
         isPlaying = playing
+        namePlayButton(playing)
         if (playing) {
             Choreographer.getInstance().postFrameCallback(frameCallback)
             scheduleAutoHide()
@@ -1752,6 +1840,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             fireNextEpisode(reason = "countdown")
         } else if (next?.stillWatchingRequired == true && capabilities.nextEpisodeCountdown) {
             isPlaying = false
+            namePlayButton(playing = false)
             showStillWatching = true
             // The media session and its locks follow the play state.
             onPlaybackStateSync?.invoke()

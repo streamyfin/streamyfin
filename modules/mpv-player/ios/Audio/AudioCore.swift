@@ -69,6 +69,16 @@ protocol AudioPlayerPort: AnyObject {
 final class AudioCore {
 	static let nextDidNotStart = "the next track did not start"
 
+	// mpv ends a file the network cut as if it were over. An end further than this from the duration is a cut.
+	private static let endMarginSeconds = 5.0
+
+	// A cut file opens again this long before its cut, so an end at the same place comes after some sound: that
+	// one is the file's own, its announced duration was wrong.
+	private static let cutRewindSeconds = 1.0
+
+	// mpv 0.42 puts a file's own end within 0.26 s of the last one, measured up to 3x.
+	private static let sameCutSeconds = 0.5
+
 	// Not owned: the port is the engine, which owns the core and outlives every call it makes into it.
 	private unowned let port: AudioPlayerPort
 	private let emit: (AudioEvent) -> Void
@@ -88,6 +98,9 @@ final class AudioCore {
 	// when its file starts. A next track set meanwhile comes after it.
 	private var advancingTo: AudioTrack?
 	private var advancing: Bool { advancingTo != nil }
+
+	// Where the track was last cut, and opened again.
+	private var cutAt: Double?
 
 	// A seek in flight until the player says it is done, and one asked before the file loaded.
 	private var seeking = false
@@ -151,6 +164,7 @@ final class AudioCore {
 		}
 		self.track = track
 		next = nil
+		cutAt = nil
 		resumeAfterInterruption = false
 		baseVolume = Self.clampVolume(track.volume)
 		sendVolume()
@@ -168,6 +182,8 @@ final class AudioCore {
 		if cause != .interruption { resumeAfterInterruption = false }
 		guard track != nil else { return }
 		if fileGone {
+			// Asked for again after a failure, the network can cut it at the same place once more.
+			if failed { cutAt = nil }
 			// Rule 2: after the end, play starts again from 0, or from where a seek after it put the track.
 			open(resumeFrom ?? (ended ? 0 : positionSeconds), play: true)
 			publishState(cause)
@@ -321,6 +337,8 @@ final class AudioCore {
 		// Rule 3: nothing from before a seek, nor from the file a load replaced.
 		guard started, !fileGone, !seeking, pendingSeek == nil, !advancing else { return }
 		positionSeconds = seconds
+		// Played past its last cut, the file does not end there: another end at that place is a new cut.
+		if let cut = cutAt, seconds > cut + Self.sameCutSeconds { cutAt = nil }
 		let from = crossedFrom
 		crossedFrom = seconds
 		guard let at = stopAt, let from, from < at, seconds >= at else { return }
@@ -337,10 +355,14 @@ final class AudioCore {
 		publishState(.app)
 	}
 
-	func onSeekDone() {
+	/// `arrived` is false when the engine stopped waiting: the player can be anywhere. `at` is where it landed,
+	/// a little off the target; nil when it cannot tell.
+	func onSeekDone(arrived: Bool = true, at landed: Double? = nil) {
 		// The player also says so when a file starts playing: only a seek in flight is done here.
 		guard seeking else { return }
 		seeking = false
+		// Playback goes on from there: a stop between here and the next position is crossed.
+		if arrived { crossedFrom = landed ?? positionSeconds }
 		guard let current = track else { return }
 		emit(.seeked(trackId: current.id, positionSeconds: positionSeconds, cause: seekCause))
 	}
@@ -350,6 +372,12 @@ final class AudioCore {
 		guard started, !fileGone, !advancing, let current = track else { return }
 		if !eof {
 			if let message { fail(message) }
+			return
+		}
+		if wasCut {
+			cutAt = positionSeconds
+			open(max(0, positionSeconds - Self.cutRewindSeconds), play: playWhenReady)
+			publishState(.app)
 			return
 		}
 		if let next {
@@ -373,7 +401,8 @@ final class AudioCore {
 
 	/// The native 1 s clock, running only while play is asked. Progress and the sleep timer count played time.
 	func onTick(elapsedMs: Int64) {
-		guard state == .playing, let current = track else { return }
+		// Between two tracks nothing plays, for as long as the next file takes to open.
+		guard state == .playing, !advancing, let current = track else { return }
 		if !seeking {
 			emit(.progress(trackId: current.id, positionSeconds: positionSeconds, durationSeconds: durationSeconds))
 		}
@@ -407,6 +436,15 @@ final class AudioCore {
 		if let next { port.setNext(track: next) }
 	}
 
+	/// An end far from the duration, and not where the file already ended once. mpv only guesses the duration of some
+	/// files, so the end has to be far from the server's too. A file on the device has no network to lose.
+	private var wasCut: Bool {
+		guard let track, !track.url.hasPrefix("file://") else { return false }
+		let duration = min(durationSeconds, track.durationSeconds ?? durationSeconds)
+		guard duration - positionSeconds > Self.endMarginSeconds else { return false }
+		return cutAt.map { abs(positionSeconds - $0) > Self.sameCutSeconds } ?? true
+	}
+
 	private func clearFile() {
 		started = false
 		loaded = false
@@ -422,6 +460,7 @@ final class AudioCore {
 		guard let from = track, let to = advancingTo else { return }
 		let fromPosition = positionSeconds
 		advancingTo = nil
+		cutAt = nil
 		track = to
 		started = false
 		loaded = false
@@ -442,6 +481,8 @@ final class AudioCore {
 		guard let current = track else { return }
 		failed = true
 		playWhenReady = false
+		// The player goes on by itself to the file behind a failed one: taken off it, and armed again by the next open.
+		if next != nil { port.setNext(track: nil) }
 		let position = positionSeconds
 		clearFile()
 		publishState(.app)

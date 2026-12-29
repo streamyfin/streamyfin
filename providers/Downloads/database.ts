@@ -1,382 +1,415 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { Paths } from "expo-file-system";
 import { Platform } from "react-native";
+import {
+  DOWNLOAD_VIDEO_CARRIED_KEY,
+  DOWNLOAD_VIDEO_SETTLED_KEY,
+} from "@/constants/Downloads";
+import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import type { DownloadedItem, DownloadsDatabase } from "./types";
-import { rebaseOntoDocuments } from "./utils";
+import {
+  FILE_MISSING_ERROR,
+  mediaOf,
+  placeOf,
+  recordIdOf,
+  toDownloadedItem,
+  toRecord,
+} from "./store/downloadedItem";
+import { readLegacyDownloads } from "./store/legacy";
+import { carryOverLegacyVideo } from "./store/migrateLegacy";
+import {
+  deleteRecord,
+  deleteRequest,
+  getRecord,
+  getRequest,
+  listRecords,
+  putRecord,
+  putRequest,
+  storeVersion,
+} from "./store/store";
+import type { DownloadRecord } from "./store/types";
+import type { DownloadedItem } from "./types";
 
-const DOWNLOADS_DATABASE_KEY = "downloads.v2.json";
-
-// Performance optimization: Cache the parsed database to avoid repeated JSON.parse calls
-let cachedDb: DownloadsDatabase | null = null;
-let cacheVersion = 0;
-
-// Performance optimization: Cache the flattened items array
-let cachedItems: DownloadedItem[] | null = null;
-let itemsCacheVersion = -1;
-
-// Performance optimization: Index for O(1) item lookups by ID
-let itemIndex: Map<string, DownloadedItem> | null = null;
-let indexCacheVersion = -1;
+let settled: Set<string> | null = null;
+/** False while the storage has refused to save {@link settled} as it is now. */
+let isSettledSaved = true;
 
 /**
- * Points every local file an item stores (the video, the trickplay sheets, the downloaded
- * subtitles) at the Documents directory the app has now. The locations are stored whole, and
- * an iOS app update can move the app's container, which left every download unplayable until
- * it was downloaded again (#2252). Android's files directory never moves, so nothing changes
- * there. Mutates and returns the item.
+ * Titles deleted, or downloaded again, while the storage refuses the carry-over. What the previous
+ * database says of them is out of date, so the run that finishes must leave them alone, even if
+ * the app was closed in between.
  */
-function withCurrentDocumentPaths(
-  item: DownloadedItem,
-  documents: string,
-): DownloadedItem {
-  if (Platform.OS !== "ios") return item;
-  if (typeof item.videoFilePath === "string") {
-    item.videoFilePath = rebaseOntoDocuments(item.videoFilePath, documents);
-  }
-  if (typeof item.trickPlayData?.path === "string") {
-    item.trickPlayData.path = rebaseOntoDocuments(
-      item.trickPlayData.path,
-      documents,
-    );
-  }
-  const streams = item.mediaSource?.MediaStreams;
-  for (const stream of Array.isArray(streams) ? streams : []) {
-    if (typeof stream?.DeliveryUrl === "string") {
-      stream.DeliveryUrl = rebaseOntoDocuments(stream.DeliveryUrl, documents);
+function settledBeforeCarryOver(): Set<string> {
+  if (settled === null) {
+    let ids: unknown;
+    try {
+      ids = JSON.parse(storage.getString(DOWNLOAD_VIDEO_SETTLED_KEY) ?? "[]");
+    } catch (error) {
+      writeErrorLog("Could not read the titles not to carry over", error);
     }
+    settled = new Set(Array.isArray(ids) ? ids : []);
   }
-  return item;
+  return settled;
 }
 
-/**
- * Labels the subtitles inside an original-file download as embedded, as `asOriginalFile` labels
- * a new one. A download stored before the app described the original file it chose kept the
- * labels of the stream the server planned: image subtitles burned in ("Encode"), never selected
- * offline, and text ones as files ("External"). The player finds a container track by counting
- * the streams labelled Embed, so every subtitle in the file has to be one. A text file fetched
- * then stays on disk and is deleted with the download. A subtitle the server keeps next to the
- * source (IsExternal) is not in the file, and a record that never said whether it was transcoded
- * is left as it is. So is one fetched from a TranscodingUrl: isTranscoded only says the response
- * had no Content-Length, which a proxy can add to a transcode. Mutates and returns the item.
- */
-function withSubtitlesOfTheOriginal(item: DownloadedItem): DownloadedItem {
-  if (
-    item.userData?.isTranscoded !== false ||
-    item.mediaSource?.TranscodingUrl
-  ) {
-    return item;
-  }
-  const streams = item.mediaSource?.MediaStreams;
-  for (const stream of Array.isArray(streams) ? streams : []) {
-    if (
-      stream?.Type === "Subtitle" &&
-      stream.IsExternal !== true &&
-      stream.DeliveryMethod !== "Embed"
-    ) {
-      stream.DeliveryMethod = "Embed";
-      stream.DeliveryUrl = undefined;
-    }
-  }
-  return item;
+function settleBeforeCarryOver(...itemIds: (string | undefined)[]): void {
+  const ids = settledBeforeCarryOver();
+  for (const id of itemIds) if (id) ids.add(id);
+  listed = null;
+  saveSettled();
 }
 
-/**
- * Fills in the sections an older or damaged stored database lacks, so every reader and writer
- * below can rely on them, and drops the entries that are not downloads at all. Mutates and
- * returns the database.
- */
-function withAllSections(db: Partial<DownloadsDatabase>): DownloadsDatabase {
-  const isObject = (entry: unknown): entry is Record<string, unknown> =>
-    !!entry && typeof entry === "object";
-  // A download carries the item it describes; the lookups index it by that item's id.
-  const isDownload = (entry: unknown) =>
-    isObject(entry) && isObject(entry.item);
-  const keep = <T>(
-    entries: Record<string, T> | undefined,
-    test: (entry: unknown) => boolean,
-  ) =>
-    Object.fromEntries(
-      Object.entries(entries ?? {}).filter(([, entry]) => test(entry)),
-    ) as Record<string, T>;
-
-  db.movies = keep(db.movies, isDownload);
-  db.other = keep(db.other, isDownload);
-  db.series = keep(db.series, isObject);
-  for (const series of Object.values(db.series)) {
-    series.seasons = keep(series.seasons, isObject);
-    for (const season of Object.values(series.seasons)) {
-      season.episodes = keep(season.episodes, isDownload);
-    }
-  }
-  return db as DownloadsDatabase;
-}
-
-function forEachItem(
-  db: DownloadsDatabase,
-  visit: (item: DownloadedItem) => void,
-): void {
-  for (const movie of Object.values(db.movies)) visit(movie);
-  for (const series of Object.values(db.series)) {
-    for (const season of Object.values(series.seasons)) {
-      for (const episode of Object.values(season.episodes)) visit(episode);
-    }
-  }
-  for (const item of Object.values(db.other ?? {})) visit(item);
-}
-
-/**
- * Get the downloads database from storage
- * PERFORMANCE: Caches the parsed database to avoid repeated JSON.parse calls.
- * NOTE: Returns the shared cached instance — do NOT mutate it directly. Go
- * through addDownloadedItem/updateDownloadedItem/removeDownloadedItem so
- * saveDownloadsDatabase() runs and the derived caches stay consistent.
- */
-export function getDownloadsDatabase(): DownloadsDatabase {
-  // Return cached database if available
-  if (cachedDb !== null) {
-    return cachedDb;
-  }
-
-  // Parse from storage and cache the result
-  const file = storage.getString(DOWNLOADS_DATABASE_KEY);
-  if (file) {
-    const db = withAllSections(JSON.parse(file));
-    const documents = Paths.document.uri;
-    forEachItem(db, (item) => {
-      withCurrentDocumentPaths(item, documents);
-      withSubtitlesOfTheOriginal(item);
-    });
-    cachedDb = db;
-    return cachedDb;
-  }
-
-  const emptyDb = { movies: {}, series: {}, other: {} };
-  cachedDb = emptyDb;
-  return emptyDb;
-}
-
-/**
- * Save the downloads database to storage
- * PERFORMANCE: Updates cache and invalidates derived caches
- */
-export function saveDownloadsDatabase(db: DownloadsDatabase): void {
+function saveSettled(): void {
   try {
-    storage.set(DOWNLOADS_DATABASE_KEY, JSON.stringify(db));
+    const ids = [...settledBeforeCarryOver()];
+    storage.set(DOWNLOAD_VIDEO_SETTLED_KEY, JSON.stringify(ids));
+    isSettledSaved = true;
   } catch (error) {
-    // The writers changed the cached copy already: read it from storage again,
-    // or the next save would write what this one could not. The items array and
-    // the index still hold what is stored.
-    cachedDb = null;
-    throw error;
+    // Remembered until the app is closed, and saved by the next try that has room for it.
+    isSettledSaved = false;
+    writeErrorLog("Could not note a title not to carry over", error);
   }
-  // Update the cache with the new database
-  cachedDb = db;
-  // Invalidate derived caches (items array and index)
-  cachedItems = null;
-  itemIndex = null;
-  cacheVersion++;
+}
+
+/** From here on, the previous database is a backup and nothing else. */
+function markCarriedOver(): void {
+  storage.set(DOWNLOAD_VIDEO_CARRIED_KEY, true);
+  storage.remove(DOWNLOAD_VIDEO_SETTLED_KEY);
+  settled = null;
+  isSettledSaved = true;
 }
 
 /**
- * Get all downloaded items as a flat array
- * PERFORMANCE: Caches the flattened array to avoid rebuilding on every call
+ * Brings the downloads of the previous database into the store, once: a title deleted since is
+ * still in there, and another run would bring it back.
+ *
+ * Returns false when the storage refused it, as on a full phone. It is not marked as done then,
+ * and the next call takes it up where it stopped. Call it once the files of a deleted title are
+ * gone: the room they leave can be what it was waiting for, and reading the list does not try
+ * again, as screens do that on every render.
  */
+export function ensureCarriedOver(): boolean {
+  // Nothing was ever downloaded on TV.
+  if (Platform.isTV) return true;
+  if (storage.getBoolean(DOWNLOAD_VIDEO_CARRIED_KEY)) return true;
+  // Before the titles, which can take all the room there is.
+  if (!isSettledSaved) saveSettled();
+  try {
+    carryOverLegacyVideo(settledBeforeCarryOver());
+    markCarriedOver();
+    return true;
+  } catch (error) {
+    writeErrorLog("Could not carry the downloads over to the new store", error);
+    return false;
+  }
+}
+
+/** What the carry-over makes of the previous database, but for the titles settled since. */
+function convertLegacyDownloads(): ReturnType<typeof toRecord>[] {
+  const settledIds = settledBeforeCarryOver();
+  return readLegacyDownloads().flatMap((download) => {
+    const { Id } = download.item;
+    if (!Id || settledIds.has(Id)) return [];
+    try {
+      return toRecord(download, Id, Date.now());
+    } catch {
+      // Too damaged to be carried over either, which says so in the log.
+      return [];
+    }
+  });
+}
+
+/**
+ * What the store has, and the titles the carry-over has not reached as it will give them. The
+ * entries it will not keep are not listed, but one with a file of its own is told apart: that
+ * file has to go with the title.
+ */
+function withNotCarriedOver(
+  carried: DownloadRecord[],
+): Pick<Listed, "items" | "unlisted"> {
+  const ids = new Set(
+    carried.flatMap(({ itemId, media }) => (media ? [itemId] : [])),
+  );
+  // By record: of the entries of one episode, the carry-over keeps the first that has its file.
+  const late = new Map<string, DownloadRecord>();
+  const entries = convertLegacyDownloads();
+  for (const { record } of entries) {
+    // Another version of a title the store has is listed too, or its file would look unused and
+    // go with a title that shares it. Without a file, it is one that a new download replaced.
+    const isNews =
+      record.state === "done" && getRecord(record.id)?.state !== "done";
+    if (ids.has(record.itemId) && !isNews) continue;
+    const picked = late.get(record.id);
+    if (!picked || (picked.state !== "done" && isNews)) {
+      late.set(record.id, record);
+    }
+  }
+  // The carry-over replaces a record without its file by the entry that has it.
+  const kept = carried.filter(({ id }) => late.get(id)?.state !== "done");
+  const shown = [...kept, ...late.values()];
+  const paths = new Set(
+    shown.flatMap(({ files }) => files.map(({ relativePath }) => relativePath)),
+  );
+  // Any file counts: an entry on a listed video can still have a subtitle of its own.
+  const unlisted = entries
+    .filter(
+      ({ record: { state, files } }) =>
+        state === "done" &&
+        files.some(({ relativePath }) => !paths.has(relativePath)),
+    )
+    .flatMap(({ record }) => downloadedItemOf(record));
+  return { items: shown.flatMap(downloadedItemOf), unlisted };
+}
+
+/**
+ * A record is replaced, never changed, so what was built from one stays right for as long as it
+ * is there. Saving the progress of one title then costs that title, and not all of them.
+ */
+const built = new WeakMap<DownloadRecord, DownloadedItem>();
+
+function downloadedItemOf(record: DownloadRecord): DownloadedItem[] {
+  const known = built.get(record);
+  if (known) return [known];
+  const item = toDownloadedItem(record);
+  // A record the engine has not finished has nothing to show here yet.
+  if (!item) return [];
+  built.set(record, item);
+  return [item];
+}
+
+const byEpisodeOrder = (a: DownloadedItem, b: DownloadedItem): number => {
+  const [first, second] = [placeOf(a), placeOf(b)];
+  // No number goes last. Two of those are equal, where Infinity minus itself would be NaN.
+  const compare = (x = Number.MAX_VALUE, y = Number.MAX_VALUE) => x - y;
+  return (
+    compare(first.seasonNumber, second.seasonNumber) ||
+    compare(first.episodeNumber, second.episodeNumber)
+  );
+};
+
+/** In the order they were downloaded, but for the episodes of a series, which follow each other. */
+function inListOrder(items: DownloadedItem[]): DownloadedItem[] {
+  const groups = new Map<unknown, DownloadedItem[]>();
+  for (const download of items) {
+    const { Type, SeriesId } = download.item;
+    const key = Type === "Episode" && SeriesId ? SeriesId : download;
+    const group = groups.get(key);
+    if (group) group.push(download);
+    else groups.set(key, [download]);
+  }
+  return [...groups.values()].flatMap((group) => group.sort(byEpisodeOrder));
+}
+
+interface Listed {
+  version: number;
+  items: DownloadedItem[];
+  /** Other entries of the titles above, each with a file that no title in the list has. */
+  unlisted: DownloadedItem[];
+  byId: Map<string, DownloadedItem>;
+}
+
+/** What the last read built. Screens read this on every render. */
+let listed: Listed | null = null;
+
+function readListed(): Listed {
+  if (listed?.version === storeVersion()) return listed;
+
+  const isComplete = ensureCarriedOver();
+  const records = listRecords();
+  const read = isComplete
+    ? { items: records.flatMap(downloadedItemOf), unlisted: [] }
+    : withNotCarriedOver(records);
+  const items = inListOrder(read.items);
+  const byId = new Map<string, DownloadedItem>();
+  for (const download of items) {
+    if (download.item.Id) byId.set(download.item.Id, download);
+  }
+  listed = { version: storeVersion(), items, unlisted: read.unlisted, byId };
+  return listed;
+}
+
+/** Every finished download. The list is shared: do not mutate it, nor what it holds. */
 export function getAllDownloadedItems(): DownloadedItem[] {
-  // Return cached items if available and up-to-date
-  if (cachedItems !== null && itemsCacheVersion === cacheVersion) {
-    return cachedItems;
-  }
-
-  // Build the items array from the database
-  const db = getDownloadsDatabase();
-  const items: DownloadedItem[] = [];
-  forEachItem(db, (item) => items.push(item));
-
-  // Cache the result
-  cachedItems = items;
-  itemsCacheVersion = cacheVersion;
-
-  return items;
+  return readListed().items;
 }
 
 /**
- * Build or refresh the item index for O(1) lookups
+ * The entries of a listed title that the list leaves out, for a caller that deletes its files
+ * before the title: nothing else leads to theirs.
  */
-function ensureItemIndex(): void {
-  if (itemIndex !== null && indexCacheVersion === cacheVersion) {
-    return; // Index is up-to-date
-  }
-
-  // Build new index from all items
-  itemIndex = new Map<string, DownloadedItem>();
-  const items = getAllDownloadedItems();
-
-  for (const item of items) {
-    if (item.item.Id) {
-      itemIndex.set(item.item.Id, item);
-    }
-  }
-
-  indexCacheVersion = cacheVersion;
+export function getUnlistedCopies(): DownloadedItem[] {
+  return readListed().unlisted;
 }
 
-/**
- * Get a downloaded item by its ID
- * PERFORMANCE: Uses O(1) index lookup instead of O(n²) iteration
- */
 export function getDownloadedItemById(id: string): DownloadedItem | undefined {
-  ensureItemIndex();
-  return itemIndex!.get(id);
+  return readListed().byId.get(id);
 }
 
 /**
- * Add a downloaded item to the database
+ * Whether a new download leaves nothing of an older one: another version of the title, or the
+ * same episode under the id it had before a library scan.
  */
-export function addDownloadedItem(item: DownloadedItem): void {
-  const db = getDownloadsDatabase();
-  const baseItem = item.item;
-  // A download that finishes after an update still carries the paths and the labels it was
-  // started with.
-  withCurrentDocumentPaths(item, Paths.document.uri);
-  withSubtitlesOfTheOriginal(item);
-
-  if (baseItem.Type === "Movie" && baseItem.Id) {
-    db.movies[baseItem.Id] = item;
-  } else if (
-    baseItem.Type === "Episode" &&
-    baseItem.SeriesId &&
-    baseItem.ParentIndexNumber !== undefined &&
-    baseItem.ParentIndexNumber !== null &&
-    baseItem.IndexNumber !== undefined &&
-    baseItem.IndexNumber !== null
-  ) {
-    // Ensure series exists
-    if (!db.series[baseItem.SeriesId]) {
-      const seriesInfo: Partial<BaseItemDto> = {
-        Id: baseItem.SeriesId,
-        Name: baseItem.SeriesName,
-        Type: "Series",
-      };
-      db.series[baseItem.SeriesId] = {
-        seriesInfo: seriesInfo as BaseItemDto,
-        seasons: {},
-      };
-    }
-
-    // Ensure season exists
-    const seasonNumber = baseItem.ParentIndexNumber;
-    if (!db.series[baseItem.SeriesId].seasons[seasonNumber]) {
-      db.series[baseItem.SeriesId].seasons[seasonNumber] = {
-        episodes: {},
-      };
-    }
-
-    // Add episode
-    const episodeNumber = baseItem.IndexNumber;
-    db.series[baseItem.SeriesId].seasons[seasonNumber].episodes[episodeNumber] =
-      item;
-  } else if (baseItem.Id) {
-    if (!db.other) db.other = {};
-    db.other[baseItem.Id] = item;
-  }
-
-  saveDownloadsDatabase(db);
+function isReplacedBy(old: DownloadRecord, record: DownloadRecord): boolean {
+  if (old.itemId === record.itemId) return true;
+  return (
+    record.media?.item.Type === "Episode" &&
+    old.media?.item.Type === "Episode" &&
+    record.seriesId !== undefined &&
+    record.seasonNumber !== undefined &&
+    record.episodeNumber !== undefined &&
+    old.seriesId === record.seriesId &&
+    old.seasonNumber === record.seasonNumber &&
+    old.episodeNumber === record.episodeNumber
+  );
 }
 
 /**
- * Remove a downloaded item from the database
- * Returns the removed item if found, undefined otherwise
+ * Adds a finished download and returns those it replaces, whose files are for the caller to
+ * delete. One the storage refused to remove is among them but stays listed: its files stay too.
  */
-export function removeDownloadedItem(id: string): DownloadedItem | undefined {
-  const db = getDownloadsDatabase();
-  let itemToDelete: DownloadedItem | undefined;
+export function addDownloadedItem(download: DownloadedItem): DownloadedItem[] {
+  const itemId = download.item.Id;
+  if (!itemId) return [];
+  const isComplete = ensureCarriedOver();
 
-  // Check movies
-  if (db.movies[id]) {
-    itemToDelete = db.movies[id];
-    delete db.movies[id];
-  } else {
-    // Check series episodes
-    for (const seriesId in db.series) {
-      const series = db.series[seriesId];
-      for (const seasonNum in series.seasons) {
-        const season = series.seasons[seasonNum];
-        for (const episodeNum in season.episodes) {
-          const episode = season.episodes[episodeNum];
-          if (episode.item.Id === id) {
-            itemToDelete = episode;
-            delete season.episodes[episodeNum];
-
-            // Clean up empty season
-            if (Object.keys(season.episodes).length === 0) {
-              delete series.seasons[seasonNum];
-            }
-
-            // Clean up empty series
-            if (Object.keys(series.seasons).length === 0) {
-              delete db.series[seriesId];
-            }
-
-            break;
-          }
-        }
-      }
-    }
-
-    // Check other items
-    if (!itemToDelete && db.other?.[id]) {
-      itemToDelete = db.other[id];
-      delete db.other[id];
-    }
+  const { record, request } = toRecord(download, itemId, Date.now());
+  const replaced = listRecords().filter((old) => isReplacedBy(old, record));
+  const outdated = [...replaced];
+  putRequest(request);
+  putRecord(record);
+  if (!isComplete) {
+    // The previous database can still hold the episode this one replaces, carried over or not.
+    const legacy = convertLegacyDownloads()
+      .map((converted) => converted.record)
+      .filter((old) => isReplacedBy(old, record));
+    outdated.push(...legacy);
+    settleBeforeCarryOver(itemId, ...outdated.map((old) => old.itemId));
   }
-
-  if (itemToDelete) {
-    saveDownloadsDatabase(db);
+  // Last, so that an app killed on the way has a title twice rather than not at all. The download
+  // is stored by now, so a refusal here must not make it look failed.
+  try {
+    for (const old of replaced) {
+      dropOwnRequests(old, request.id);
+      if (old.id !== record.id) deleteRecord(old.id);
+    }
+  } catch (error) {
+    writeErrorLog("Could not remove a download that was replaced", error);
   }
-
-  return itemToDelete;
+  return outdated.flatMap(downloadedItemOf);
 }
 
 /**
- * Update a downloaded item in the database
+ * Forgets a title and returns every version of it that left the list, whose files are for the
+ * caller to delete. One the storage refuses to remove stays listed, and another call finishes it.
  */
+export function removeDownloadedItem(id: string): DownloadedItem[] {
+  const isComplete = ensureCarriedOver();
+  // Read first: a title the carry-over could not reach is only in this list.
+  const { items, unlisted } = readListed();
+  const isVersion = ({ item }: DownloadedItem) => item.Id === id;
+  const refused = forgetAll(listRecords().filter((old) => old.itemId === id));
+  if (!isComplete) settleBeforeCarryOver(id);
+  return [...items, ...unlisted].filter(
+    (old) => isVersion(old) && !isKept(old, refused),
+  );
+}
+
+/** Drops the requests for this very title. One for more than it, a season or a rule, stays. */
+function dropOwnRequests(record: DownloadRecord, except?: string): void {
+  for (const id of record.wantedBy) {
+    if (id !== except && getRequest(id)?.itemId === record.itemId) {
+      deleteRequest(id);
+    }
+  }
+}
+
+/** The requests go first: one left behind would ask for the title again. */
+function forget(record: DownloadRecord): void {
+  dropOwnRequests(record);
+  deleteRecord(record.id);
+}
+
+/** Forgets the finished downloads among these, and returns those the storage kept. */
+function forgetAll(records: DownloadRecord[]): DownloadedItem[] {
+  const refused: DownloadedItem[] = [];
+  for (const record of records) {
+    if (!record.media) continue;
+    try {
+      forget(record);
+    } catch (error) {
+      refused.push(...downloadedItemOf(record));
+      writeErrorLog("Could not remove a download", error);
+    }
+  }
+  return refused;
+}
+
+/**
+ * Whether the storage kept the video of this download. By version and file, not by object: the
+ * list can have an entry of the previous database in place of the record that stays, on the same
+ * video. On another one, that record does not lead to it, and the file has to go.
+ */
+function isKept(download: DownloadedItem, refused: DownloadedItem[]): boolean {
+  return refused.some(
+    ({ item, mediaSource, videoFileName }) =>
+      item.Id === download.item.Id &&
+      mediaSource?.Id === download.mediaSource?.Id &&
+      videoFileName === download.videoFileName,
+  );
+}
+
+/** Saves what changed in a download, such as its watch progress. One deleted since stays so. */
 export function updateDownloadedItem(
-  _id: string,
-  updatedItem: DownloadedItem,
+  id: string,
+  download: DownloadedItem,
 ): void {
-  const db = getDownloadsDatabase();
-  const baseItem = updatedItem.item;
-
-  if (baseItem.Type === "Movie" && baseItem.Id) {
-    db.movies[baseItem.Id] = updatedItem;
-  } else if (
-    baseItem.Type === "Episode" &&
-    baseItem.SeriesId &&
-    baseItem.ParentIndexNumber !== undefined &&
-    baseItem.ParentIndexNumber !== null &&
-    baseItem.IndexNumber !== undefined &&
-    baseItem.IndexNumber !== null
-  ) {
-    const seriesId = baseItem.SeriesId;
-    const seasonNumber = baseItem.ParentIndexNumber;
-    const episodeNumber = baseItem.IndexNumber;
-
-    if (db.series[seriesId]?.seasons[seasonNumber]?.episodes[episodeNumber]) {
-      db.series[seriesId].seasons[seasonNumber].episodes[episodeNumber] =
-        updatedItem;
+  const isComplete = ensureCarriedOver();
+  const recordId = recordIdOf(download, id);
+  let record = getRecord(recordId);
+  const isMissing = record?.lastError?.code === FILE_MISSING_ERROR;
+  if ((!record || isMissing) && !isComplete) {
+    // One the carry-over could not reach yet plays all the same: it goes in with the change. Made
+    // from the previous database, as the list no longer says which subtitles have a file.
+    const entries = convertLegacyDownloads().filter(
+      (converted) => converted.record.id === recordId,
+    );
+    // Of two entries, the one that has the file is the one that plays.
+    const legacy =
+      entries.find((converted) => converted.record.state === "done") ??
+      (record ? undefined : entries[0]);
+    if (legacy) {
+      putRequest(legacy.request);
+      record = legacy.record;
     }
-  } else if (baseItem.Id && db.other?.[baseItem.Id]) {
-    db.other[baseItem.Id] = updatedItem;
   }
-
-  saveDownloadsDatabase(db);
+  if (!record) return;
+  putRecord({
+    ...record,
+    ...placeOf(download),
+    media: mediaOf(download),
+    updatedAt: Date.now(),
+  });
 }
 
 /**
- * Clear all downloaded items from the database
+ * Forgets every download and returns those that left the list, whose files are for the caller to
+ * delete. A title the storage refuses to remove stays listed, and another call finishes it.
  */
-export function clearAllDownloadedItems(): void {
-  saveDownloadsDatabase({ movies: {}, series: {}, other: {} });
-  // saveDownloadsDatabase already invalidates caches
+export function clearAllDownloadedItems(): DownloadedItem[] {
+  const { items, unlisted } = readListed();
+  // Whatever is still in the previous database is to go too, so there is nothing to carry over.
+  let isMarked = true;
+  try {
+    markCarriedOver();
+  } catch (error) {
+    isMarked = false;
+    writeErrorLog("Could not mark the downloads as carried over", error);
+  }
+
+  // By record: a title can have two versions, and only one of them be refused.
+  const refused = forgetAll(listRecords());
+  const removed = [...items, ...unlisted].filter(
+    (old) => !isKept(old, refused),
+  );
+  if (!isMarked) settleBeforeCarryOver(...removed.map(({ item }) => item.Id));
+  listed = null;
+  return removed;
 }

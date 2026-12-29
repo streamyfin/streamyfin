@@ -31,11 +31,13 @@ import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   resolveItemImageUrl,
 } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 interface TVHeroCarouselProps {
@@ -447,7 +449,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   // Get subtitle for episodes
   const episodeSubtitle = useMemo(() => {
     if (activeItem?.Type !== "Episode") return null;
-    return `S${activeItem.ParentIndexNumber} E${activeItem.IndexNumber} · ${activeItem.Name}`;
+    return (
+      [episodeCode(activeItem, " "), activeItem.Name]
+        .filter(Boolean)
+        .join(" · ") || null
+    );
   }, [activeItem]);
 
   // Memoize renderItem for FlatList
@@ -643,7 +649,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             }}
             numberOfLines={2}
           >
-            {activeItem.Overview}
+            {plainText(activeItem.Overview)}
           </Text>
         )}
 

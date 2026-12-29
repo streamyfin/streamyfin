@@ -14,17 +14,14 @@ import {
   compareTracksForMenu,
   isBurnedInSubtitle,
   isImageBasedSubtitle,
+  listedSubtitleIndex,
 } from "@/utils/jellyfin/subtitleUtils";
 import {
   audioDisplayTitle,
   streamLanguageName,
   tagOriginalAudioTrack,
 } from "@/utils/jellyfin/trackLabel";
-import {
-  isLocalSubtitleIndex,
-  localSubtitleIndex,
-  SUBTITLES_OFF,
-} from "./subtitleIndex";
+import { localSubtitleIndex, SUBTITLES_OFF } from "./subtitleIndex";
 
 export type TrackRowKind =
   /** "No subtitles" — Jellyfin index -1. */
@@ -203,11 +200,9 @@ export const buildSubtitleMenu = (
     {
       index: SUBTITLES_OFF,
       label: offLabel,
-      selected:
-        selectedIndex === SUBTITLES_OFF ||
-        // The subtitle picked for the download never reached the device:
-        // nothing shows, and the menu says so.
-        (offline === true && !current && !isLocalSubtitleIndex(selectedIndex)),
+      // Also when the menu does not list the pick: a file that never reached the
+      // device, or one a forced original cannot draw. Nothing shows then.
+      selected: listedSubtitleIndex(listed, selectedIndex) === SUBTITLES_OFF,
       kind: "off",
       requiresReload: isTranscoding && needsReprocessing(current),
     },

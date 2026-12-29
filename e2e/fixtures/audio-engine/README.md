@@ -15,9 +15,13 @@ the platforms.
 
 1. Playing means play was asked and the track is neither over nor failed. Loading or
    waiting for the network is never a pause: `playWhenReady` stays true.
-2. The end is its own event, sent once, wherever the last position sits against the
-   announced duration. After the end, play starts the track again from 0, or from where a
-   seek after the end put it.
+2. The end is its own event, sent once. mpv also reports an end when the network cuts the
+   file: an end more than five seconds before both the duration the file reports and the one
+   the server gave (when it gave one) opens the file again one second before that place. A
+   file on the device is never cut. A second end within half a second of that place is the
+   file's own, the announced duration was wrong. A file that cannot be opened again is an error
+   at its place, never an end; play opens it again with no cut in memory. After the end, play
+   starts the track again from 0, or from where a seek after the end put it.
 3. A seek is done only when the player says so (`seekDone`). No position from before it
    goes out after it, and several seeks in a row give one `seeked`, at the last target. A
    seek asked while the file loads is sent once it has loaded, held within the duration the
@@ -35,11 +39,14 @@ the platforms.
    lowers the volume over its last `fadeMs`; a stop gives that volume back before the
    player stops. A tick charges its whole interval when the track plays at the tick, so a
    timer set, or playback back from buffering, between two ticks counts up to one second
-   early. A timer below zero is already over: the next tick pauses. The stop at a position
-   pauses when playback crosses it, never when a seek jumps past it, and ends with its
+   early. A timer below zero is already over: the next tick pauses. The wait for the next
+   track's file is not played time. The stop at a position pauses when playback crosses it,
+   from the place a seek arrived at too, never when a seek jumps past it, and ends with its
    track: a load or an advance clears it.
 6. Opening the track again (play after an end, an error or a stop) replaces the player's
    list, so the next track armed by then is sent to the player again.
+   An error takes that next track off the player, which would go on to it by itself; the
+   core keeps it for that next open.
 7. The end of an interruption resumes only the playback it paused: a load or a stop in
    between ends that playback, and its resume with it.
 8. When a track ends with a next one armed, that next track is the one opening until its
@@ -52,8 +59,8 @@ the platforms.
 { "version": 1, "tracks": [], "cases": [{ "name": "...", "input": {}, "expected": {} }] }
 ```
 
-`tracks` lists the tracks the cases use, by `id`, with an optional `durationSeconds` and
-`volume` (1 by default). `input.steps` runs in order. A step is either a command, `{ "call": ... }`,
+`tracks` lists the tracks the cases use, by `id`, with an optional `durationSeconds` (what the
+server says), `volume` (1 by default) and `local` (a file on the device, false by default). `input.steps` runs in order. A step is either a command, `{ "call": ... }`,
 or a signal from the player, `{ "signal": ... }`:
 
 | Step | Fields |
@@ -72,7 +79,8 @@ or a signal from the player, `{ "signal": ... }`:
 | `signal: fileLoaded` | `track`, `duration` |
 | `signal: position` | `seconds` |
 | `signal: buffering` | `on` |
-| `signal: seekDone`, `signal: idle` | none |
+| `signal: seekDone` | `arrived` (true), false when the engine stopped waiting for it; `at`, where it landed, the target when left out |
+| `signal: idle` | none |
 | `signal: endFile` | `eof`, `message` (an error when `eof` is false) |
 | `signal: tick` | `ms` |
 

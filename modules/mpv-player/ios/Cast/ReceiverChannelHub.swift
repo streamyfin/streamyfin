@@ -47,6 +47,8 @@ final class ReceiverChannelHub {
   static let shared = ReceiverChannelHub()
   static let noSessionError = "No Cast session to send on"
   static let otherSessionError = "The Cast session the send was meant for is no longer current"
+  /// How JS reads `otherSessionError` (CAST_OTHER_SESSION_ERROR_CODE in Cast.types.ts).
+  static let otherSessionCode = "ERR_CAST_OTHER_SESSION"
 
   /// Sees every message sent, before it goes; the debug probe arms on the first PlayNow.
   var sendObserver: ((_ namespace: String, _ text: String) -> Void)?

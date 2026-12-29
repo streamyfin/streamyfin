@@ -1,6 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
-import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useLocalSearchParams, useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
@@ -27,6 +26,7 @@ import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
 import { Loader } from "@/components/Loader";
+import { OverviewText } from "@/components/OverviewText";
 import { SeerrRatings } from "@/components/Ratings";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
@@ -35,7 +35,6 @@ import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
-  TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -51,6 +50,7 @@ import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
 import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { isAbortLikeError } from "@/utils/errors";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -231,6 +231,11 @@ export const TVSeerrPage: React.FC = () => {
     },
   });
 
+  // Read from the details rather than isError: a query whose connection went
+  // between two tries waits for it and has not failed. Cached details stay on
+  // the page when a refetch fails.
+  const detailsUnavailable = !!seerrApi && !details && !isFetching;
+
   // The title and year come with the route from search, not from Discover's
   // rows: Seerr's details give them either way.
   const mediaTitle = getTitle(details) || titleParam;
@@ -281,7 +286,9 @@ export const TVSeerrPage: React.FC = () => {
       toast.success(t("seerr.toasts.request_approved"));
       refetch();
       refreshAfterRequest();
-    } catch (_error) {
+    } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_approve_request"));
     }
   }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
@@ -293,7 +300,9 @@ export const TVSeerrPage: React.FC = () => {
       toast.success(t("seerr.toasts.request_declined"));
       refetch();
       refreshAfterRequest();
-    } catch (_error) {
+    } catch (error) {
+      // Cut by a sign-out: whoever asked has left.
+      if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_decline_request"));
     }
   }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
@@ -632,36 +641,39 @@ export const TVSeerrPage: React.FC = () => {
               </View>
             )}
 
-            {/* Overview */}
-            {(details?.overview || result.overview) && (
-              <BlurView
-                intensity={10}
-                tint='light'
-                style={{
-                  borderRadius: 8,
-                  overflow: "hidden",
-                  maxWidth: windowWidth * TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
-                  marginBottom: 32,
-                }}
+            {/* Not part of the modal recovery effect above: the overview
+                opener stays mounted and takes its focus back itself
+                (useTVModalOpener), so closing the dialog never strands it. */}
+            <OverviewText
+              text={details?.overview || result.overview}
+              style={{ marginBottom: 32 }}
+            />
+
+            {/* In place of the action row, which has nothing to offer without
+                the details, and gives the page something to focus. */}
+            {detailsUnavailable && (
+              <View
+                style={{ alignItems: "flex-start", gap: 16, marginBottom: 24 }}
               >
-                <View
-                  style={{
-                    padding: 16,
-                    backgroundColor: "rgba(0,0,0,0.3)",
-                  }}
+                <Text style={{ fontSize: typography.body, color: "#9CA3AF" }}>
+                  {t("seerr.details_unavailable")}
+                </Text>
+                <TVButton
+                  variant='secondary'
+                  onPress={() => void refetch()}
+                  hasTVPreferredFocus
                 >
                   <Text
                     style={{
-                      fontSize: typography.body,
-                      color: "#E5E7EB",
-                      lineHeight: 32,
+                      fontSize: typography.callout,
+                      fontWeight: "bold",
+                      color: "#FFFFFF",
                     }}
-                    numberOfLines={4}
                   >
-                    {details?.overview || result.overview}
+                    {t("home.retry")}
                   </Text>
-                </View>
-              </BlurView>
+                </TVButton>
+              </View>
             )}
 
             {/* Action buttons. Keyed by focusEpoch so a closed modal can

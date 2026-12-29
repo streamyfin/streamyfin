@@ -85,7 +85,7 @@ enum AudioCoreTests {
 		case "fileLoaded": core.onFileLoaded(trackId: step["track"] as! String, durationSeconds: double(step, "duration")!)
 		case "position": core.onPosition(double(step, "seconds")!)
 		case "buffering": core.onBuffering(bool(step, "on")!)
-		case "seekDone": core.onSeekDone()
+		case "seekDone": core.onSeekDone(arrived: bool(step, "arrived") ?? true, at: double(step, "at"))
 		case "endFile": core.onEndFile(eof: bool(step, "eof")!, message: step["message"] as? String)
 		case "idle": core.onIdle()
 		case "tick": core.onTick(elapsedMs: int64(step, "ms")!)
@@ -168,8 +168,9 @@ enum AudioCoreTests {
 		var tracks: [String: AudioTrack] = [:]
 		for raw in root["tracks"] as! [[String: Any]] {
 			let id = raw["id"] as! String
+			let from = raw["local"] as? Bool == true ? "file:///" : "https://server/"
 			tracks[id] = AudioTrack(
-				id: id, url: "file:///\(id).flac", title: id,
+				id: id, url: "\(from)\(id).flac", title: id,
 				durationSeconds: double(raw, "durationSeconds"), volume: double(raw, "volume") ?? 1
 			)
 		}

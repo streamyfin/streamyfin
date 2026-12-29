@@ -8,6 +8,7 @@ import { requireOnPlatform } from "@/test-utils/reactNative";
 type ScreenProps = {
   name: string;
   options?: {
+    title?: string;
     presentation?: string;
     headerShown?: boolean;
     headerTransparent?: boolean;
@@ -28,8 +29,14 @@ jest.mock("expo-router", () => {
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
+jest.mock("@/components/music/MiniPlayerTabContent", () => ({
+  MiniPlayerTabContent: ({ children }: { children?: ReactNode }) => children,
+}));
 jest.mock("@/components/syncplay/SyncPlayButton", () => ({
   SyncPlayButton: () => null,
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ available: true }),
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: () => null,
@@ -55,6 +62,7 @@ const LAYOUTS: Record<string, () => ComponentType> = {
     require("@/app/(auth)/(tabs)/(libraries)/_layout").default,
   "(search)": () => require("@/app/(auth)/(tabs)/(search)/_layout").default,
   "(more)": () => require("@/app/(auth)/(tabs)/(more)/_layout").default,
+  "(pinned)": () => require("@/app/(auth)/(tabs)/(pinned)/_layout").default,
   "(tv-watchlists)": () =>
     require("@/app/(auth)/(tabs)/(tv-watchlists)/_layout").default,
 };
@@ -75,6 +83,26 @@ describe("watchlist sheets", () => {
           ?.presentation;
       expect(presentation("watchlists/create")).toBe("modal");
       expect(presentation("watchlists/edit/[watchlistId]")).toBe("modal");
+    },
+  );
+});
+
+// An undeclared screen shows its route name as the title.
+describe("a video playlist", () => {
+  beforeEach(() => {
+    mockScreens.length = 0;
+  });
+
+  test.each(["(home)", "(libraries)", "(search)", "(more)", "(pinned)"])(
+    "%s registers its page with an empty title",
+    async (tab) => {
+      const Layout = LAYOUTS[tab]();
+      await render(<Layout />);
+
+      const page = mockScreens.find(
+        (screen) => screen.name === "playlist/[libraryId]",
+      );
+      expect(page?.options).toMatchObject({ title: "", headerShown: true });
     },
   );
 });

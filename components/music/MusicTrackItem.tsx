@@ -6,6 +6,7 @@ import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { AnimatedEqualizer } from "@/components/music/AnimatedEqualizer";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import {
@@ -26,6 +27,8 @@ interface Props {
   track: BaseItemDto;
   index?: number;
   queue?: BaseItemDto[];
+  /** Plays the song in place of `queue`, for a list that is not all loaded. */
+  onPlay?: (track: BaseItemDto) => void;
   showArtwork?: boolean;
   onOptionsPress?: (track: BaseItemDto) => void;
 }
@@ -34,6 +37,7 @@ export const MusicTrackItem: React.FC<Props> = ({
   track,
   index: _index,
   queue,
+  onPlay,
   showArtwork = true,
   onOptionsPress,
 }) => {
@@ -114,8 +118,9 @@ export const MusicTrackItem: React.FC<Props> = ({
 
   const handlePress = useCallback(() => {
     if (isUnavailableOffline) return;
-    playTrack(track, queue);
-  }, [playTrack, track, queue, isUnavailableOffline]);
+    if (onPlay) onPlay(track);
+    else playTrack(track, queue);
+  }, [playTrack, onPlay, track, queue, isUnavailableOffline]);
 
   const handleLongPress = useCallback(() => {
     onOptionsPress?.(track);
@@ -132,7 +137,7 @@ export const MusicTrackItem: React.FC<Props> = ({
       onLongPress={handleLongPress}
       delayLongPress={300}
       disabled={isUnavailableOffline}
-      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-purple-900/20" : ""}`}
+      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-purple-600/10" : ""}`}
       style={isUnavailableOffline ? { opacity: 0.5 } : undefined}
     >
       {/* Album artwork */}
@@ -198,7 +203,7 @@ export const MusicTrackItem: React.FC<Props> = ({
       {downloadStatus === "downloading" && (
         <ActivityIndicator
           size={14}
-          color='#9334E9'
+          color={Colors.primary}
           style={{ marginRight: 8 }}
         />
       )}

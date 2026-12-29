@@ -28,7 +28,7 @@ enum class RemoteLayout {
 data class RemoteBox(val widthDp: Double, val heightDp: Double)
 
 /**
- * What ends the couched top bar on the right: "more" when it has a menu, else the last track button, else the TV.
+ * What ends the top bar on the right: "more" when it has a menu, else the last track button, else the TV.
  * Its ink, not its box, meets the margin (RemoteMetrics.topBarInkInsets). Twin: RemoteTopBarEnd in RemoteLayout.swift.
  */
 enum class RemoteTopBarEnd {
@@ -52,8 +52,8 @@ enum class RemoteTopBarEnd {
  */
 object RemoteMetrics {
     /**
-     * The height the rest of the screen takes above and below the artwork. Couched, [topBarDp] is the top bar as
-     * measured: its target button grows with the font; before the first measure, the height of its buttons.
+     * The height the rest of the screen takes above and below the artwork. Couched and wide, [topBarDp] is the top
+     * bar as measured: its target button grows with the font; before the first measure, the height of its buttons.
      */
     fun chromeHeight(layout: RemoteLayout, fontScale: Double, topBarDp: Double? = null): Double = when (layout) {
         RemoteLayout.PORTRAIT ->
@@ -61,8 +61,9 @@ object RemoteMetrics {
         // The top bar, and the image's inset above and below in the band under it.
         RemoteLayout.LANDSCAPE ->
             (topBarDp ?: PlayerConstants.REMOTE_BUTTON_SMALL_DP) + 2 * PlayerConstants.REMOTE_LANDSCAPE_ARTWORK_INSET_DP
-        // Beside the column, the artwork only keeps a margin above and below.
-        RemoteLayout.WIDE -> 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP
+        // The top bar, and the side margin above and below the artwork under it.
+        RemoteLayout.WIDE ->
+            (topBarDp ?: PlayerConstants.REMOTE_BUTTON_SMALL_DP) + 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP
     }
 
     /**
@@ -73,9 +74,20 @@ object RemoteMetrics {
     fun besideWidth(layout: RemoteLayout, widthDp: Double): Double? = when (layout) {
         RemoteLayout.WIDE -> widthDp * PlayerConstants.REMOTE_WIDE_ARTWORK_FRACTION
         RemoteLayout.LANDSCAPE ->
-            ((widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP) / 2)
+            ((widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - landscapeGutter(widthDp)) / 2)
                 .coerceAtLeast(0.0)
         RemoteLayout.PORTRAIT -> null
+    }
+
+    /**
+     * The space between the couched image and the column: REMOTE_LANDSCAPE_GUTTER_DP, less in a window too narrow for
+     * it, down to REMOTE_LANDSCAPE_GUTTER_MIN_DP, so each half still holds the five transport buttons.
+     */
+    fun landscapeGutter(widthDp: Double): Double {
+        val t = RemoteTransport.of(RemoteLayout.LANDSCAPE)
+        val halves = 2 * (2 * t.sideDp + 2 * t.seekDp + t.playDp)
+        return (widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP - halves)
+            .coerceIn(PlayerConstants.REMOTE_LANDSCAPE_GUTTER_MIN_DP, PlayerConstants.REMOTE_LANDSCAPE_GUTTER_DP)
     }
 
     /**
@@ -105,7 +117,7 @@ object RemoteMetrics {
             val tall = shape?.let { minOf(room, side / it) } ?: floor
             return RemoteBox(side, maxOf(floor, tall))
         }
-        if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale).let { RemoteBox(it, it) }
+        if (layout != RemoteLayout.LANDSCAPE) return artworkHeight(layout, widthDp, heightDp, fontScale, topBarDp).let { RemoteBox(it, it) }
         val ratio = shape ?: 1.0
         val maxWidth = besideWidth(layout, widthDp) ?: 0.0
         val maxHeight = (heightDp - chromeHeight(layout, fontScale, topBarDp)).coerceAtLeast(0.0)
@@ -114,8 +126,8 @@ object RemoteMetrics {
     }
 
     /**
-     * The image itself in [box], scaled to fit: the failure and skip bands lie on it, never past it. An unknown or
-     * impossible [aspectRatio] fills the box; couched, the box has the image's shape already.
+     * The image itself in [box], scaled to fit: the failure's veil and the skip band lie on it, never past it. An
+     * unknown or impossible [aspectRatio] fills the box; couched, the box has the image's shape already.
      */
     fun imageSize(box: RemoteBox, aspectRatio: Double?): RemoteBox {
         val ratio = aspectRatio?.takeIf { it.isFinite() && it > 0 } ?: return box
@@ -123,16 +135,19 @@ object RemoteMetrics {
         return if (box.widthDp > box.heightDp * ratio) RemoteBox(box.heightDp * ratio, box.heightDp) else RemoteBox(box.widthDp, box.widthDp / ratio)
     }
 
-    /** The square artwork's side, upright and wide; couched, the height of the box [artworkBox] gives a square. */
-    fun artworkHeight(layout: RemoteLayout, widthDp: Double, heightDp: Double, fontScale: Double): Double {
+    /**
+     * The square artwork's side, upright and wide; couched, the height of the box [artworkBox] gives a square.
+     * [topBarDp] is the measured top bar (see [chromeHeight]).
+     */
+    fun artworkHeight(layout: RemoteLayout, widthDp: Double, heightDp: Double, fontScale: Double, topBarDp: Double? = null): Double {
         val byWidth = when (layout) {
             RemoteLayout.PORTRAIT -> widthDp - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP
-            RemoteLayout.LANDSCAPE -> return artworkBox(layout, widthDp, heightDp, fontScale, null).heightDp
+            RemoteLayout.LANDSCAPE -> return artworkBox(layout, widthDp, heightDp, fontScale, null, topBarDp).heightDp
             // Centered in its share, with the side margin on each side: the whole share put it against the titles.
             RemoteLayout.WIDE ->
                 widthDp * PlayerConstants.REMOTE_WIDE_ARTWORK_FRACTION - 2 * PlayerConstants.REMOTE_HORIZONTAL_PADDING_DP
         }
-        val byHeight = heightDp - chromeHeight(layout, fontScale)
+        val byHeight = heightDp - chromeHeight(layout, fontScale, topBarDp)
         // Upright, the maximum grows with the window: a tablet's artwork takes the share of it a phone's does.
         val largest = if (layout == RemoteLayout.PORTRAIT) {
             maxOf(PlayerConstants.REMOTE_ARTWORK_MAX_DP, widthDp * PlayerConstants.REMOTE_PORTRAIT_ARTWORK_MAX_SHARE)
@@ -143,7 +158,15 @@ object RemoteMetrics {
     }
 
     /**
-     * How far the couched top bar reaches past the side margins, start and end, so the ink of its first and last
+     * How far the couched titles may rise above their slot (capsAtTop): the height the column, at least [columnDp] tall
+     * and centered in [viewportDp], leaves above itself with [slotsDp] and [gapsDp] in it. Past it, the scrolling view
+     * cuts them.
+     */
+    fun titlesLiftRoom(viewportDp: Double, columnDp: Double, slotsDp: Double, gapsDp: Double): Double =
+        ((viewportDp - maxOf(columnDp, slotsDp + gapsDp)) / 2).coerceAtLeast(0.0)
+
+    /**
+     * How far the top bar reaches past the side margins, start and end, so the ink of its first and last
      * buttons meets them rather than their boxes' air.
      */
     fun topBarInkInsets(end: RemoteTopBarEnd): Pair<Double, Double> =
@@ -152,6 +175,66 @@ object RemoteMetrics {
             RemoteTopBarEnd.TRACK_BUTTON -> PlayerConstants.REMOTE_TRACK_BUTTON_INK_INSET_DP
             RemoteTopBarEnd.TARGET -> 0.0
         }
+}
+
+/**
+ * Where a failure is said: on a veil over the image, or, under an image too small for the message and its capsule, on
+ * a panel as wide as the image's place. Twin: RemoteFailureLayout in RemoteLayout.swift.
+ */
+enum class RemoteFailureLayout {
+    VEIL, PANEL;
+
+    /**
+     * What the failure leaves free at its bottom while the skip band shows on the image's bottom edge: the band, and for
+     * the panel, at the bottom of the artwork's box, the space under an image shorter than the box.
+     */
+    fun skipBandRoom(artworkHeightDp: Double, imageHeightDp: Double): Double =
+        PlayerConstants.REMOTE_SKIP_BANNER_HEIGHT_DP + if (this == PANEL) (artworkHeightDp - imageHeightDp) / 2 else 0.0
+
+    companion object {
+        fun of(imageWidthDp: Double, imageHeightDp: Double): RemoteFailureLayout =
+            if (imageWidthDp < PlayerConstants.REMOTE_FAILURE_VEIL_MIN_WIDTH_DP ||
+                imageHeightDp < PlayerConstants.REMOTE_FAILURE_VEIL_MIN_HEIGHT_DP
+            ) {
+                PANEL
+            } else {
+                VEIL
+            }
+
+        /**
+         * How far a message too long for its lines shrinks: from [scaled], its size at the phone's text size, down to
+         * [size], its size at 100 %. 1 at 100 % and under: it keeps its size.
+         */
+        fun messageMinShare(size: Double, scaled: Double): Double = minOf(1.0, size / scaled)
+    }
+}
+
+/**
+ * Where the technical info card is drawn: over the artwork, or in the middle of the screen when the artwork has no room
+ * for it. Twin: TechnicalInfoPlace in RemoteLayout.swift.
+ */
+enum class TechnicalInfoPlace {
+    ARTWORK, SCREEN;
+
+    companion object {
+        /**
+         * Null while it is not [asked] for, or waits for a [failure] (null when none): under a veil the two texts would
+         * mix, and in the middle of the screen it would hide the panel. [room] is what it may take around the artwork.
+         */
+        fun of(asked: Boolean, failure: RemoteFailureLayout?, room: RemoteBox, textScale: Double): TechnicalInfoPlace? {
+            val scale = maxOf(1.0, textScale)
+            // The card is no wider in the middle of the screen: at that width the artwork will do, whatever the text.
+            val fullWidth = PlayerConstants.TECHNICAL_INFO_WIDTH_DP + 2 * PlayerConstants.REMOTE_TECHNICAL_INFO_INSET_DP
+            val fits = room.widthDp >= minOf(PlayerConstants.REMOTE_TECHNICAL_INFO_MIN_ARTWORK_WIDTH_DP * scale, fullWidth) &&
+                room.heightDp >= PlayerConstants.REMOTE_TECHNICAL_INFO_MIN_ARTWORK_HEIGHT_DP * scale
+            return when {
+                !asked || failure == RemoteFailureLayout.VEIL -> null
+                fits -> ARTWORK
+                failure != null -> null
+                else -> SCREEN
+            }
+        }
+    }
 }
 
 /**
@@ -184,12 +267,12 @@ enum class RemoteSlot { HEADER, ARTWORK, TITLES, BAR, TRANSPORT, BOTTOM_ROW }
 
 /**
  * Where a layout puts the slots: a bar across the top, the slot beside the rest (the artwork, on the left), the
- * column, top to bottom, and a band across the bottom. Couched, the header and the bottom row's buttons share the
- * top bar, and the titles, the bar and the transport stand beside the image; wide, the upright column stands
- * beside the artwork. [spaces] are the column's indices where the free height goes, shared equally when the column
- * is taller than its slots (`column.size`: after the last): upright above and below the artwork, the rest kept
- * together at the bottom as Spotify's player does; couched before the bar and the transport, so the column as tall
- * as the image has the titles level with its top and the transport with its bottom; wide around the middle.
+ * column, top to bottom, and a band across the bottom. Couched and wide, the header and the bottom row's buttons
+ * share the top bar, and the titles, the bar and the transport stand beside the image. [spaces] are the column's
+ * indices where the free height goes, shared equally when the column is taller than its slots (`column.size`:
+ * after the last): upright above and below the artwork, the rest kept together at the bottom as Spotify's player
+ * does; couched before the bar and the transport, so the column as tall as the image has the titles level with its
+ * top and the transport with its bottom; wide above and below the three, which stand together level with the image.
  */
 data class RemoteArrangement(
     val topBar: List<RemoteSlot>,
@@ -238,9 +321,7 @@ data class RemoteArrangement(
                 bottom = emptyList(),
                 spaces = listOf(1, 2),
             )
-            RemoteLayout.WIDE -> (upright - RemoteSlot.ARTWORK).let { column ->
-                RemoteArrangement(emptyList(), RemoteSlot.ARTWORK, column, emptyList(), listOf(1, column.size - 1))
-            }
+            RemoteLayout.WIDE -> of(RemoteLayout.LANDSCAPE).let { it.copy(spaces = listOf(0, it.column.size)) }
         }
     }
 }
@@ -253,7 +334,7 @@ data class RemoteTransport(val sideDp: Double, val seekDp: Double, val playDp: D
     companion object {
         /**
          * [gap] when the row has room for it, less when it has not, never under 0: the gap gives way so that no
-         * button shrinks. Five buttons upright (340 at the 20 gap) are wider than a 360dp phone's column (312),
+         * button shrinks. Five buttons upright (348 at the 20 gap) are wider than a 360dp phone's column (312),
          * and the wide column (0.55w - 48) is under the 372 the 28 gap asks for below about 763. Twin:
          * RemoteTransport.fittingGap in RemoteLayout.swift.
          */
@@ -281,10 +362,11 @@ object RemoteActive {
 
 /**
  * The remote "more" menu: what ChromeCapabilities leaves of the local one, quality and chapters. With neither, its
- * button is not drawn, as it would open an empty menu. Twin: RemoteMore in RemoteLayout.swift.
+ * button is not drawn, as it would open an empty menu. The audio screen's has the technical info at least. Twin:
+ * RemoteMore in RemoteLayout.swift.
  */
 object RemoteMore {
-    fun shows(chapters: Int, qualities: Int): Boolean = chapters > 0 || qualities > 0
+    fun shows(chapters: Int, qualities: Int, audio: Boolean = false): Boolean = audio || chapters > 0 || qualities > 0
 }
 
 /** What TalkBack says for the remote screen's own controls. */

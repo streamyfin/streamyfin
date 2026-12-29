@@ -105,7 +105,7 @@ class AudioEngine internal constructor(
     private var mpv: MPVLib? = null
     private var mpvVersion: String? = null
     private var ownershipToken: Any? = null
-    private val tracks = mutableMapOf<String, AudioTrack>()
+    internal val tracks = mutableMapOf<String, AudioTrack>()
     private val entryTracks = mutableMapOf<Long, String>()
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
@@ -115,16 +115,19 @@ class AudioEngine internal constructor(
     private var requestedVolume = 1.0
 
     // A next track whose headers differ from the playing one's is not queued in mpv: the headers are global,
-    // so it loads when the playing one ends, and the idle in between is not an end.
+    // so it loads when the playing one ends, and the idle in between is not an end. Nor is one set once the file is
+    // over in mpv, its end still to be read here: mpv would never start it.
     private var deferredNext: AudioTrack? = null
     private var awaitingDeferred = false
+
+    private val queuedSkip = QueuedFileSkip()
 
     private var seekTarget: Double? = null
     private val seekTimeout = Runnable {
         if (seekTarget == null) return@Runnable
         Log.i(TAG, "No restart near the seek target in ${SEEK_DONE_TIMEOUT_MS / 1000} s, taking the seek as done")
         seekTarget = null
-        core.onSeekDone()
+        core.onSeekDone(arrived = false)
     }
 
     private var clockRunning = false
@@ -263,6 +266,8 @@ class AudioEngine internal constructor(
     }
 
     private fun portSetNext(track: AudioTrack?) {
+        // The one playing and the one opening: a long queue would leave every track it armed here.
+        tracks.keys.retainAll(setOfNotNull(core.trackId, core.advancingTrackId))
         track?.let { tracks[it.id] = it }
         if (player != null) return player.setNext(track)
         val lib = mpv ?: return
@@ -270,7 +275,7 @@ class AudioEngine internal constructor(
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
         if (track == null) return
-        if (track.headers != currentHeaders) {
+        if (track.headers != currentHeaders || !AudioMpv.startsAppended(playlist())) {
             deferredNext = track
             return
         }
@@ -304,7 +309,7 @@ class AudioEngine internal constructor(
     private fun portSetVolume(volume: Double) {
         requestedVolume = volume
         if (player != null) return player.setVolume(volume)
-        mpv?.setPropertyDouble("volume", volume * 100)
+        mpv?.setPropertyDouble("volume", AudioMpv.volume(volume))
     }
 
     private fun portStop() {
@@ -347,6 +352,7 @@ class AudioEngine internal constructor(
         nextEntryId = null
         deferredNext = null
         awaitingDeferred = false
+        queuedSkip.reset()
         seekTarget = null
         handler.removeCallbacks(seekTimeout)
         openInMpv(lib, track, startSeconds, paused)
@@ -415,6 +421,7 @@ class AudioEngine internal constructor(
         lib.setOptionString("gapless-audio", "weak")
         lib.setOptionString("prefetch-playlist", "yes")
         lib.setOptionString("audio-pitch-correction", "yes")
+        AudioMpv.cacheOptions.forEach { (name, value) -> lib.setOptionString(name, value) }
         MpvTrustAnchors.exportThen({
             MpvTrustAnchors.write(context.noBackupFilesDir, MpvTrustAnchors::androidCertificates) { Log.w(TAG, it) }
         }, { Log.w(TAG, it) }) { caFile ->
@@ -423,7 +430,7 @@ class AudioEngine internal constructor(
         debugLog?.let { log -> lib.observeLog("info") { module, _, text -> handler.post { log(module, text.trim()) } } }
         lib.initialize()
         lib.setPropertyDouble("speed", requestedSpeed)
-        lib.setPropertyDouble("volume", requestedVolume * 100)
+        lib.setPropertyDouble("volume", AudioMpv.volume(requestedVolume))
         lib.addObserver(this)
         lib.observeProperty("time-pos", MPVLayerRenderer.MPV_FORMAT_DOUBLE)
         lib.observeProperty("paused-for-cache", MPVLayerRenderer.MPV_FORMAT_FLAG)
@@ -469,13 +476,14 @@ class AudioEngine internal constructor(
         if (property == "time-pos") {
             handler.post {
                 debugPositions?.invoke(value)
-                core.onPosition(value)
+                if (!queuedSkip.active) core.onPosition(value)
             }
         }
     }
 
     override fun event(eventId: Int) {
         handler.post {
+            if (queuedSkip.active) return@post
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> onStartFile()
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
@@ -491,6 +499,7 @@ class AudioEngine internal constructor(
 
     override fun eventEndFile(reason: Int, error: Int) {
         handler.post {
+            if (queuedSkip.endsHere()) return@post
             when (reason) {
                 MPVLib.MPV_END_FILE_REASON_EOF -> onEof()
                 MPVLib.MPV_END_FILE_REASON_ERROR -> core.onEndFile(false, errorMessage(error))
@@ -508,7 +517,12 @@ class AudioEngine internal constructor(
 
     private fun onEof() {
         val deferred = deferredNext
+        val nextQueued = nextEntryId != null
+        // Loading already, this end is the one of a file a load replaced: the core drops it.
+        val wasLoading = core.state == AudioState.LOADING
         core.onEndFile(true)
+        // Cut: the core opened the same file again.
+        if (!wasLoading && core.state == AudioState.LOADING) queuedSkip.fileCut(nextQueued)
         // The queued next track is now the one opening: a setNext from here on queues the one after it.
         if (core.advancingTrackId != null) nextEntryId = null
         if (deferred == null || core.advancingTrackId != deferred.id) return
@@ -520,13 +534,14 @@ class AudioEngine internal constructor(
 
     private fun onRestart() {
         val target = seekTarget
+        var landed: Double? = null
         if (target != null) {
-            val position = mpv?.getPropertyDouble("time-pos")
-            if (position != null && abs(position - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
+            landed = mpv?.getPropertyDouble("time-pos")
+            if (landed != null && abs(landed - target) > SEEK_LANDED_TOLERANCE_SECONDS) return
             seekTarget = null
             handler.removeCallbacks(seekTimeout)
         }
-        core.onSeekDone()
+        core.onSeekDone(at = landed)
     }
 
     // MARK: - Events, the clock and what the session reads
@@ -635,6 +650,7 @@ class AudioEngine internal constructor(
     override val canSkipToPrevious get() = true
     override val keepsServiceAfterTaskRemoved get() = true
     override val jumpControls get() = kind == "book"
+    override val trackControls get() = kind != "book"
     override val focusContentType
         get() = if (kind == "book") AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC
     override val pauseInFlight get() = snapshot.interruptionPauses < interruptionPausesAsked

@@ -48,6 +48,10 @@ Rules for a service started with `startForegroundService()`:
   the earlier promotion still stands, so do not stop because of it
 - never infer the start context from uptime or any other heuristic
 
+Since the downloads became a user-initiated data transfer job on Android 14 and later
+(`DownloadJobService.kt`), this service only runs before that. The rules hold for any other
+service started with `startForegroundService()`.
+
 ## Symptom pattern
 
 A fatal `RemoteServiceException$ForegroundServiceDidNotStartInTimeException`

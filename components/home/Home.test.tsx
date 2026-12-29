@@ -1,6 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactNode, Ref } from "react";
 import { Platform } from "react-native";
@@ -250,6 +256,86 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // As in the app's own Upcoming row: the show first, then the episode.
+  it("names the show of each episode in an upcoming section of the server's layout", async () => {
+    stubServer();
+    api.mock.onGet(/\/Shows\/Upcoming/).reply(200, {
+      Items: [
+        {
+          Id: "episode",
+          Type: "Episode",
+          Name: "Cold Harbor",
+          SeriesName: "Severance",
+          ParentIndexNumber: 2,
+          IndexNumber: 10,
+        },
+      ],
+    });
+    setMockSettings({
+      home: { sections: [{ title: "Airing soon", upcoming: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing soon")).toBeTruthy();
+    const labels = await screen.findAllByText(/Severance|Cold Harbor/);
+    expect(labels.map((label) => label.props.children)).toEqual([
+      "Severance",
+      "S2:E10 - Cold Harbor",
+    ]);
+    await flushQueryUpdates();
+  });
+
+  // A served layout replaces the app's own rows, and used to take this one away.
+  it("ends the server's layout with the upcoming row when the setting is on", async () => {
+    stubServer();
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: makeItems(2, "Airing", "Movie") });
+    setMockSettings({
+      showUpcomingOnHome: true,
+      home: { sections: [{ title: "Movies first", items: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+    const titles = screen.getAllByText(/^(Movies first|upcoming\.title)$/);
+    expect(titles.map((title) => title.props.children)).toEqual([
+      "Movies first",
+      "upcoming.title",
+    ]);
+    await flushQueryUpdates();
+  });
+
+  // The plugin's limit is a page, not a total: a full page smaller than the
+  // home's own must not read as the last one.
+  it.each([
+    ["an upcoming", /\/Shows\/Upcoming/, { upcoming: { limit: 5 } }],
+    ["an items", /\/Items\?/, { items: { limit: 5 } }],
+  ])(
+    "asks for the next page of %s section whose page is shorter than the home's",
+    async (_kind, route, resolver) => {
+      stubServer();
+      const airing = makeItems(8, "Airing", "Movie");
+      api.mock.onGet(route).reply((config) => {
+        const params = new URL(config.url!).searchParams;
+        const start = Number(params.get("startIndex"));
+        const limit = Number(params.get("limit"));
+        return [200, { Items: airing.slice(start, start + limit) }];
+      });
+      setMockSettings({
+        home: { sections: [{ title: "Airing soon", ...resolver }] },
+      });
+
+      await render(<Home />, { wrapper: QueryWrapper });
+      await fireEvent(await screen.findByText("Airing 0"), "endReached");
+
+      expect(await screen.findByText("Airing 7")).toBeTruthy();
+      await flushQueryUpdates();
+    },
+  );
+
   // Regression: pull-to-refresh clears loadedSections before invalidating
   // queries. Without resetting hasCalledOnLoaded while isFetching is true,
   // priority 1 sections never called markSectionLoaded again and index >= 2
@@ -404,6 +490,39 @@ describe("Home (mobile)", () => {
     await waitFor(() => expect(section0Requests).toBe(1));
     await waitFor(() => expect(section2Requests).toBe(1));
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+  });
+
+  // A refresh during a short server outage replaced the whole home with the
+  // error screen, which had no way out but restarting the app.
+  it("keeps the home on screen when refreshing the libraries fails", async () => {
+    stubServer();
+    const client = createClient();
+    await render(<Home />, { wrapper: makeWrapper(client) });
+    await screen.findByText("Resume 0");
+
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await act(() => client.refetchQueries({ queryKey: ["home", "userViews"] }));
+    await flushQueryUpdates();
+
+    expect(client.getQueryState(["home", "userViews", "user-1"])?.status).toBe(
+      "error",
+    );
+    expect(screen.queryByText("home.oops")).toBeNull();
+    expect(screen.getByText("Resume 0")).toBeTruthy();
+  });
+
+  it("loads the home from the error screen's retry button", async () => {
+    stubServer();
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await render(<Home />, { wrapper: QueryWrapper });
+    await screen.findByText("home.oops");
+
+    stubServer();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.oops")).toBeNull();
     await flushQueryUpdates();
   });
 

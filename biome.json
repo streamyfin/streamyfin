@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
     "includes": [
       "**/*",
@@ -21,6 +21,7 @@
       "!e2e/syncplay/.state",
       "!e2e/syncplay/artifacts",
       "!docs/jellyfin-openapi-stable.json",
+      "!utils/settings/settings-manifest.json",
       "!**/*.svg",
       "!.reassure"
     ]
@@ -32,7 +33,18 @@
         "useImportType": "off",
         "noNonNullAssertion": "off",
         "noParameterAssign": "off",
-        "useLiteralEnumMembers": "off"
+        "useLiteralEnumMembers": "off",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@gorhom/bottom-sheet": {
+                "importNames": ["BottomSheetModal", "*"],
+                "message": "Use BottomSheetModal from @/components/common/BottomSheetModal. The library's own hides the sheet's content from VoiceOver on iOS."
+              }
+            }
+          }
+        }
       },
       "complexity": {
         "noForEach": "off"
@@ -40,6 +52,9 @@
       "preset": "recommended",
       "correctness": {
         "useExhaustiveDependencies": "off"
+      },
+      "nursery": {
+        "useReactCompiler": "warn"
       },
       "suspicious": {
         "noExplicitAny": "off",
@@ -95,6 +110,16 @@
         {
           "path": "./biome-plugins/no-hand-built-image-url.grit",
           "includes": ["**", "!utils/jellyfin/image/**"]
+        },
+        {
+          "path": "./biome-plugins/no-color-literal.grit",
+          "includes": [
+            "**",
+            "!hooks/useImageColorsReturn.ts",
+            "!utils/atoms/primaryColor.ts",
+            "!utils/imageColors.ts",
+            "!utils/subtitles/**"
+          ]
         }
       ]
     },
@@ -119,6 +144,7 @@
       "includes": [
         "**/*.test.ts",
         "**/*.test.tsx",
+        "**/*.perf-test.ts",
         "**/*.perf-test.tsx",
         "test-utils/**"
       ],
@@ -126,6 +152,9 @@
         "rules": {
           "correctness": {
             "noComponentHookFactories": "off"
+          },
+          "nursery": {
+            "useReactCompiler": "off"
           }
         }
       }

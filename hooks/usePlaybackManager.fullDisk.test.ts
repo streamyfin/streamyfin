@@ -2,7 +2,10 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import * as Sentry from "@sentry/react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { OFFLINE_PROGRESS_PENDING_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_RECORD_KEY_PREFIX,
+  OFFLINE_PROGRESS_PENDING_KEY,
+} from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   addDownloadedItem,
@@ -21,6 +24,8 @@ import { useMarkAsPlayed } from "./useMarkAsPlayed";
 import { usePlaybackManager } from "./usePlaybackManager";
 
 const RUNTIME = 100 * JELLYFIN_TICKS_PER_SECOND;
+/** Where the download of movie-1 is kept. It has no source, so its item stands for it. */
+const MOVIE_RECORD_KEY = `${DOWNLOAD_RECORD_KEY_PREFIX}movie-1.movie-1`;
 const mockNetwork = { isConnected: true, serverConnected: true };
 
 jest.mock("@/providers/JellyfinProvider", () => {
@@ -127,7 +132,7 @@ describe("a download played while the disk is full", () => {
     expect(userData()?.Played).toBe(false);
   });
 
-  // The small queue can still fit where the downloads database does not.
+  // The small queue can still fit where a download's record does not.
   it("queues no position for the offline sync that is not on the device", async () => {
     goOffline();
     const { saveLocalPlaybackProgress } = await manager();
@@ -252,7 +257,7 @@ describe("a download marked while the disk is full", () => {
       goOffline();
       const playback = await manager();
       const before = userData();
-      fillDisk({ except: "downloads.v2.json" });
+      fillDisk({ except: MOVIE_RECORD_KEY });
 
       const refusal = await playback[mark]("movie-1").catch((error) => error);
 
@@ -271,7 +276,7 @@ describe("a download marked while the disk is full", () => {
       api.mock.onDelete().reply(503);
       const playback = await manager();
       const before = userData();
-      fillDisk({ except: "downloads.v2.json" });
+      fillDisk({ except: MOVIE_RECORD_KEY });
 
       await expect(playback[mark]("movie-1")).rejects.toThrow("503");
 
@@ -284,7 +289,7 @@ describe("a download marked while the disk is full", () => {
     mockNetwork.serverConnected = false;
     const { markItemPlayed } = await manager();
     api.mock.onPost().reply(() => {
-      fillDisk({ except: "downloads.v2.json" });
+      fillDisk({ except: MOVIE_RECORD_KEY });
       return [503];
     });
 
@@ -300,7 +305,7 @@ describe("a download marked while the disk is full", () => {
   it("queues a mark the server refused once there is room again", async () => {
     mockNetwork.serverConnected = false;
     const { markItemPlayed } = await manager();
-    const { freeSpace } = fillDisk({ except: "downloads.v2.json" });
+    const { freeSpace } = fillDisk({ except: MOVIE_RECORD_KEY });
     api.mock.onPost().reply(() => {
       expect(getOfflineProgress("alice")).toEqual({});
       freeSpace();
@@ -325,7 +330,7 @@ describe("a download marked while the disk is full", () => {
       const refuse = async (): Promise<[number]> => {
         await new Promise((resolve) => setTimeout(resolve, 2));
         playback.saveLocalPlaybackProgress(progressAt(0.5));
-        fillDisk({ except: "downloads.v2.json" });
+        fillDisk({ except: MOVIE_RECORD_KEY });
         return [503];
       };
       api.mock.onPost().reply(refuse);
@@ -341,7 +346,7 @@ describe("a download marked while the disk is full", () => {
     const { markItemPlayed } = await manager();
     api.mock.onPost().reply(() => {
       removeDownloadedItem("movie-1");
-      fillDisk({ except: "downloads.v2.json" });
+      fillDisk({ except: MOVIE_RECORD_KEY });
       return [503];
     });
 
@@ -373,7 +378,7 @@ describe("a download marked while the disk is full", () => {
         { wrapper: QueryWrapper },
       );
       await waitFor(() => expect(result.current.list.data).toBe(played));
-      fillDisk({ except: "downloads.v2.json" });
+      fillDisk({ except: MOVIE_RECORD_KEY });
 
       await act(async () => {
         await expect(

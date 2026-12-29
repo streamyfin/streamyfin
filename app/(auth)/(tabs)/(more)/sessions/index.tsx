@@ -21,9 +21,11 @@ import { useInterval } from "@/hooks/useInterval";
 import { useSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { formatBitrate } from "@/utils/bitrate";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatTimeString } from "@/utils/time";
 
+// Covered by components/sessions/SessionsPage.test.tsx.
 export default function SessionsPage() {
   const { sessions, isLoading } = useSessions({} as useSessionsProps);
   const { t } = useTranslation();
@@ -193,9 +195,12 @@ const SessionCard = ({ session }: SessionCardProps) => {
                     {session.NowPlayingItem?.Name}
                   </Text>
                   <Text numberOfLines={1} className='text-xs opacity-50'>
-                    {`S${session.NowPlayingItem.ParentIndexNumber?.toString()}:E${session.NowPlayingItem.IndexNumber?.toString()}`}
-                    {" - "}
-                    {session.NowPlayingItem.SeriesName}
+                    {[
+                      episodeCode(session.NowPlayingItem, ":"),
+                      session.NowPlayingItem.SeriesName,
+                    ]
+                      .filter(Boolean)
+                      .join(" - ")}
                   </Text>
                 </>
               ) : (
@@ -468,19 +473,12 @@ const TranscodingView = ({ session }: SessionCardProps) => {
     )[0];
   }, [session]);
 
-  const audioStream = useMemo(() => {
-    const index = session.PlayState?.AudioStreamIndex;
-    return index !== null && index !== undefined
-      ? session.NowPlayingItem?.MediaStreams?.[index]
-      : undefined;
-  }, [session.PlayState?.AudioStreamIndex]);
-
-  const subtitleStream = useMemo(() => {
-    const index = session.PlayState?.SubtitleStreamIndex;
-    return index !== null && index !== undefined
-      ? session.NowPlayingItem?.MediaStreams?.[index]
-      : undefined;
-  }, [session.PlayState?.SubtitleStreamIndex]);
+  const streams = session.NowPlayingItem?.MediaStreams;
+  const audioIndex = session.PlayState?.AudioStreamIndex;
+  const subtitleIndex = session.PlayState?.SubtitleStreamIndex;
+  const audioStream = audioIndex != null ? streams?.[audioIndex] : undefined;
+  const subtitleStream =
+    subtitleIndex != null ? streams?.[subtitleIndex] : undefined;
 
   const isTranscoding = useMemo(() => {
     return (

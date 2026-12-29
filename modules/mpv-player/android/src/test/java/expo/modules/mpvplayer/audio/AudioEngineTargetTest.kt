@@ -71,6 +71,12 @@ class AudioEngineTargetTest {
         idle()
     }
 
+    /** The end of the track [playing] put on, at its duration: any earlier, the core takes it for a cut. */
+    private fun ends(engine: AudioEngine) {
+        engine.core.onPosition(90.0)
+        engine.core.onEndFile(true)
+    }
+
     private fun lastState() = events.filterIsInstance<AudioEvent.State>().last()
 
     @After
@@ -86,6 +92,7 @@ class AudioEngineTargetTest {
         assertTrue(engine.canSkipToNext)
         assertTrue(engine.canSkipToPrevious)
         assertFalse(engine.jumpControls)
+        assertTrue(engine.trackControls)
         assertEquals(AudioAttributes.CONTENT_TYPE_MUSIC, engine.focusContentType)
     }
 
@@ -94,6 +101,7 @@ class AudioEngineTargetTest {
         val engine = engine("book")
 
         assertTrue(engine.jumpControls)
+        assertFalse(engine.trackControls)
         assertEquals(AudioAttributes.CONTENT_TYPE_SPEECH, engine.focusContentType)
         assertEquals(15.0, engine.seekBackSeconds, 0.0)
         assertEquals(30.0, engine.seekForwardSeconds, 0.0)
@@ -120,6 +128,22 @@ class AudioEngineTargetTest {
         engine.seekBy(-10.0)
         idle()
         assertEquals(listOf("seek 42.0", "seek 32.0"), player.calls.takeLast(2))
+    }
+
+    // Every arming has an id of its own: a long queue kept each one, headers included, until the next load.
+    @Test
+    fun onlyTheTracksInPlayAreKept() {
+        val engine = playing(engine("music"))
+
+        listOf("b", "c", "d").forEach { engine.core.setNext(track(it)) }
+        assertEquals(setOf("a", "d"), engine.tracks.keys)
+
+        ends(engine)
+        engine.core.setNext(track("e"))
+        assertEquals("the one opening stays", setOf("a", "d", "e"), engine.tracks.keys)
+        engine.core.onFileStarted("d")
+        engine.core.setNext(null)
+        assertEquals(setOf("d"), engine.tracks.keys)
     }
 
     @Test
@@ -213,7 +237,7 @@ class AudioEngineTargetTest {
         engine.setNowPlaying("Chapter 12", null, null, null, null)
         engine.perform { it.setNext(track("b")) }
         idle()
-        engine.core.onEndFile(eof = true)
+        ends(engine)
         engine.core.onFileStarted("b")
         idle()
 

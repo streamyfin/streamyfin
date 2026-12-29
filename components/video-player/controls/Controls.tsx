@@ -46,6 +46,7 @@ import {
   getDefaultPlaySettings,
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+import { sourceListingSubtitle } from "@/utils/jellyfin/subtitleUtils";
 import { SEGMENT_SKIP_KEY, useSegments } from "@/utils/segments";
 import {
   decideStillWatchingOnce,
@@ -93,6 +94,8 @@ interface Props {
   setShowControls: (shown: boolean) => void;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
+  /** Another item was picked: said before the router is asked for it. */
+  onGoToItem?: (itemId: string) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -114,6 +117,7 @@ interface Props {
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
+  autoQuality?: string;
 }
 
 const CONTROLS_ANIMATION_CONFIG = {
@@ -131,6 +135,7 @@ const HOLD_SPEED_DIM_CONFIG = {
 export const Controls: FC<Props> = ({
   item,
   seek,
+  onGoToItem,
   startPictureInPicture,
   play,
   pause,
@@ -159,6 +164,7 @@ export const Controls: FC<Props> = ({
   getTechnicalInfo,
   playMethod,
   transcodeReasons,
+  autoQuality,
 }) => {
   const offline = useOfflineMode();
   const { downloadedItem } = usePlayerContext();
@@ -619,6 +625,9 @@ export const Controls: FC<Props> = ({
     item.Id,
   ]);
 
+  // goToItemCommon's `item` is the one it goes to; this one is playing.
+  const playingItem = item;
+
   const goToItemCommon = useCallback(
     (item: BaseItemDto) => {
       if (!item || !settings) {
@@ -651,7 +660,11 @@ export const Controls: FC<Props> = ({
         settings,
         {
           indexes: previousIndexes,
-          source: mediaSource ?? undefined,
+          source: sourceListingSubtitle(
+            playingItem,
+            mediaSource,
+            previousIndexes.subtitleIndex,
+          ),
           offline,
         },
       );
@@ -677,6 +690,7 @@ export const Controls: FC<Props> = ({
           ? recorded.subtitleStreamIndex
           : defaultSubtitleIndex);
 
+      onGoToItem?.(item.Id ?? "");
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -701,11 +715,13 @@ export const Controls: FC<Props> = ({
       audioIndex,
       downloadedItem,
       getDownloadedItemById,
+      playingItem,
       mediaSource,
       bitrateValue,
       router,
       offline,
       serverVersion,
+      onGoToItem,
     ],
   );
 
@@ -831,6 +847,7 @@ export const Controls: FC<Props> = ({
               getTechnicalInfo={getTechnicalInfo}
               playMethod={playMethod}
               transcodeReasons={transcodeReasons}
+              autoQuality={autoQuality}
               mediaSource={mediaSource}
               item={item}
             />

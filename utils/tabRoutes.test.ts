@@ -84,13 +84,14 @@ describe("tab routes", () => {
     expect(landing("/series/1", IN("(more)", "favorites")).tab).toBe("(more)");
   });
 
-  // Now Playing's Go to artist and Go to album push such a page from outside
-  // the tabs, as does a link the app is opened with. The router then takes the
-  // first group in file order: that was Favorites, which the phone's bar no
-  // longer shows, and native tabs send a route without a tab back to Home with
-  // the page dropped.
+  // The player and a link the app is opened with push such a page from outside
+  // the tabs. The router then takes the first group in file order: that was
+  // Favorites, which the phone's bar no longer shows, and native tabs send a
+  // route without a tab back to Home with the page dropped.
   test("opened from outside the tabs, it opens on Home", () => {
-    expect(landing("/music/artist/1", ["(auth)", "now-playing"])).toEqual({
+    expect(
+      landing("/music/artist/1", ["(auth)", "player", "direct-player"]),
+    ).toEqual({
       tab: "(home)",
       screen: "music/artist/[artistId]",
     });
@@ -104,12 +105,23 @@ describe("tab routes", () => {
       ["/watchlists", "watchlists/index"],
       ["/sessions", "sessions/index"],
       ["/settings", "settings"],
-      ["/settings/logs/page", "settings/logs/page"],
+      ["/settings/logs", "settings/logs/index"],
       ["/companion-login", "companion-login"],
     ]) {
       expect(landing(pathname, IN("(home)"))).toEqual({
         tab: "(more)",
         screen,
+      });
+    }
+  });
+
+  // The library page exists in the Library tab only: a video playlist opened
+  // there from Search switched tabs, and back landed on the library list.
+  test("a video playlist opens in the tab it was opened from", () => {
+    for (const tab of ["(home)", "(libraries)", "(search)", "(more)"]) {
+      expect(landing("/playlist/1", IN(tab))).toEqual({
+        tab,
+        screen: "playlist/[libraryId]",
       });
     }
   });
@@ -150,6 +162,30 @@ describe("tab routes", () => {
         IN("(tv-watchlists)", "watchlists", "[watchlistId]"),
       ).tab,
     ).toBe("(tv-watchlists)");
+  });
+
+  // The tab of a library the user pinned holds the library pages too, so what
+  // is opened there stays there.
+  test("a pinned library's pages stay in its tab", () => {
+    const inside = IN("(pinned)", "music", "[libraryId]", "suggestions");
+    for (const [pathname, screen] of [
+      ["/music/album/1", "music/album/[albumId]"],
+      ["/audiobooks/book/1", "audiobooks/book/[bookId]"],
+      ["/upcoming", "upcoming"],
+      ["/1", "[libraryId]"],
+    ]) {
+      expect(landing(pathname, inside)).toEqual({ tab: "(pinned)", screen });
+    }
+  });
+
+  // The pinned tab can be hidden, and native tabs drop a page pushed into a
+  // hidden tab: a library opened from anywhere else goes to the Library tab.
+  test("a library opened outside the pinned tab opens in the Library tab", () => {
+    for (const from of [IN("(home)"), IN("(search)"), IN("(libraries)"), []]) {
+      for (const pathname of ["/1", "/music/1", "/audiobooks/1", "/upcoming"]) {
+        expect(landing(pathname, from).tab).toBe("(libraries)");
+      }
+    }
   });
 
   // The page is reached from Home's header button, so it lives on Home only.

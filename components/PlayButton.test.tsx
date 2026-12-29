@@ -515,7 +515,7 @@ describe("Play button while its press is starting", () => {
     expect(isBusy()).toBe(true);
     await answer({ outcome: "timedOut" });
     expect(mockPlayer.remoteFailures).toEqual([
-      { message: "player.chromecast_did_not_start", canPlayHere: true },
+      { message: "player.remote_did_not_start", canPlayHere: true },
     ]);
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(isBusy()).toBe(false);
@@ -859,6 +859,37 @@ test("a second press while the receiver loads sends nothing more", async () => {
   expect(loadOnReceiver).toHaveBeenCalledTimes(2);
 });
 
+// Another episode picked on the page keeps this button, and the send still out was for the one before it.
+test("another episode picked while the receiver loads can be sent, once", async () => {
+  const answers: ((outcome: { outcome: string }) => void)[] = [];
+  const load = jest.mocked(loadOnReceiver as jest.Mock);
+  for (let send = 0; send < 2; send++) {
+    load.mockImplementationOnce(
+      () => new Promise((resolve) => answers.push(resolve)),
+    );
+  }
+  const view = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} />,
+  );
+  const button = () => screen.getByLabelText("accessibility.play_button");
+  await act(async () => fireEvent.press(button()));
+  await view.rerender(
+    <PlayButton
+      item={{ ...(item as object), Id: "item-2" } as never}
+      selectedOptions={selectedOptions}
+    />,
+  );
+  await act(async () => fireEvent.press(button()));
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(load.mock.calls[1][1]).toMatchObject({ items: [{ id: "item-2" }] });
+
+  // The first send's answer does not open the way for a second one of this episode.
+  await act(async () => answers[0]({ outcome: "loaded" }));
+  await act(async () => fireEvent.press(button()));
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => answers[1]({ outcome: "loaded" }));
+});
+
 // One Play action: no "Chromecast / Device" choice any more.
 test("a press plays on the connected target", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
@@ -1136,6 +1167,27 @@ test("a wait dropped with its button casts nothing", async () => {
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
+// Another episode picked on the page keeps this button: the press was for the one before it.
+test("a wait dropped by picking another episode casts nothing, and the new one can be played", async () => {
+  mockTarget = connectingTo(mockSalon);
+  const view = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} />,
+  );
+  await press();
+  await view.rerender(
+    <PlayButton
+      item={{ ...(item as object), Id: "item-2" } as never}
+      selectedOptions={selectedOptions}
+    />,
+  );
+  await press();
+  await act(async () => emitTarget(connectedTo(mockSalon)));
+  expect(loadOnReceiver).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(loadOnReceiver).mock.calls[0][1]).toMatchObject({
+    items: [{ id: "item-2" }],
+  });
+});
+
 // Cancel from the sheet ends the connection without an error: nothing plays, and nothing to say.
 test("a connection cancelled from the sheet plays nothing and says nothing", async () => {
   mockTarget = connectingTo(mockSalon);
@@ -1221,6 +1273,21 @@ test("a screen reader reaches Play here", async () => {
     "player.play_here",
     "common.cancel",
   ]);
+});
+
+// The system still offers the action on a button that takes no touch. Called as it does: fireEvent leaves a disabled
+// button alone.
+test("a screen reader does not reach Play here while the button is off", async () => {
+  await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} disabled />,
+  );
+  const { onAccessibilityAction } = screen.getByLabelText(
+    "accessibility.play_button",
+  ).props;
+  await act(async () =>
+    onAccessibilityAction({ nativeEvent: { actionName: "longpress" } }),
+  );
+  expect(mockShowActionSheet).not.toHaveBeenCalled();
 });
 
 // A press that goes to the target leaves the group alone: the group's glyph is for a play here.

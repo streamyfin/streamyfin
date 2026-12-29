@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { toast } from "sonner-native";
@@ -9,9 +9,9 @@ import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { markExpectedError } from "@/utils/errors";
-import { writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
-import { deleteSeerrPassword } from "@/utils/seerrPassword";
+import { isPluginKey, seerrKeyFor } from "@/utils/seerr/pluginKey";
+import { forgetSeerrPassword } from "@/utils/seerrPassword";
 import {
   isQuickConnectEnabled,
   seerrPasswordNeeded,
@@ -19,6 +19,7 @@ import {
 } from "@/utils/seerrQuickConnect";
 import { seerrProbe } from "@/utils/serverUrl/probes/seerr";
 import { resolveServerUrl } from "@/utils/serverUrl/resolve";
+import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { store } from "@/utils/store";
 import { Button } from "../Button";
 import { Input } from "../common/Input";
@@ -28,6 +29,7 @@ import { Text } from "../common/Text";
 import { ListGroup } from "../list/ListGroup";
 import { ListItem } from "../list/ListItem";
 import { CustomHeaderSelector } from "./CustomHeaderSelector";
+import { HeldBackHeaders } from "./HeldBackHeaders";
 
 export const SeerrSettings = () => {
   const { seerrUser, setSeerrUser, clearAllSeerrData } = useSeerr();
@@ -63,14 +65,38 @@ export const SeerrSettings = () => {
   const [resolvedUrl, setResolvedUrl] = useState<string | undefined>(
     settings?.seerrServerUrl ?? undefined,
   );
+  // The plugin can move Seerr after mount: signing in would go to the address
+  // left behind. What the user typed since stays.
+  const inForce = settings?.seerrServerUrl ?? "";
+  const shownInForce = useRef(inForce);
+  const pinnedAt = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    pinnedAt.current = urlLocked ? inForce : undefined;
+    const before = shownInForce.current;
+    shownInForce.current = inForce;
+    if (before === inForce || seerrServerUrl !== before) return;
+    setSeerrServerUrl(inForce);
+    setResolvedUrl(inForce || undefined);
+  }, [inForce, seerrServerUrl, urlLocked]);
   // Kept through the next attempt, unlike the mutation's own error, so the
   // password field does not vanish while that attempt runs.
   const [signInFailed, setSignInFailed] = useState(false);
 
-  const { headers: customHeaders, resolveOptions } =
-    useIntegrationHeaders("seerr");
+  // The key signing in here would send, by the address on screen: the plugin's
+  // own stays out of the field, and out of the way, for another Seerr.
+  const keyInUse = seerrKeyFor(
+    urlLocked
+      ? (settings?.seerrServerUrl ?? undefined)
+      : (resolvedUrl ?? seerrServerUrl),
+    apiKeyLocked ? settings?.seerrApiKey : seerrApiKeyInput,
+    pluginSettings,
+  );
+  const keyFromAdmin = apiKeyLocked && keyInUse !== undefined;
+
+  const { resolveOptions, askBeforeTrial } = useIntegrationHeaders("seerr");
 
   const loginToSeerrMutation = useMutation({
+    onMutate: () => user?.Id,
     mutationFn: async () => {
       // Everything thrown in this mutation is a user-facing outcome of what
       // they typed (or didn't) — surfaced by onError's toast, never Sentry.
@@ -90,9 +116,11 @@ export const SeerrSettings = () => {
       } else if (resolvedUrl && resolvedUrl === seerrServerUrl) {
         finalUrl = resolvedUrl;
       } else if (seerrServerUrl) {
-        const resolved = await resolveServerUrl(seerrServerUrl, seerrProbe, {
-          headers: customHeaders,
-        });
+        const resolved = await resolveServerUrl(
+          seerrServerUrl,
+          seerrProbe,
+          resolveOptions,
+        );
         if (!resolved.ok)
           throw markExpectedError(new Error("Invalid server url"));
         finalUrl = resolved.url;
@@ -101,17 +129,28 @@ export const SeerrSettings = () => {
 
       // An API key signs in via the Seerr account linked to the Jellyfin user
       // — no password involved. Falls back to the classic password login.
-      const apiKey = apiKeyLocked
-        ? settings?.seerrApiKey
-        : seerrApiKeyInput.trim() || undefined;
+      // Asked for the address signed in to, which is only known here.
+      const apiKey = seerrKeyFor(
+        finalUrl,
+        apiKeyLocked ? settings?.seerrApiKey : seerrApiKeyInput,
+        pluginSettings,
+      );
 
-      const seerrTempApi = new SeerrApi(finalUrl, customHeaders, apiKey);
+      const startedFor = user.Id;
+      // Nor for a Seerr the plugin has replaced since: the number it knows the
+      // user by is somebody else's on the one it pins now.
+      const stillCurrent = () =>
+        store.get(userAtom)?.Id === startedFor &&
+        (!pinnedAt.current || sameServerAddress(pinnedAt.current, finalUrl));
+      const seerrTempApi = new SeerrApi(
+        finalUrl,
+        resolveOptions.headers?.(finalUrl),
+        apiKey,
+        stillCurrent,
+      );
       const testResult = await seerrTempApi.test();
       if (!testResult.isValid)
         throw markExpectedError(new Error("Invalid server url"));
-
-      const startedFor = user.Id;
-      const stillCurrent = () => store.get(userAtom)?.Id === startedFor;
 
       // Quick Connect before either credential: it needs neither, and when it
       // opens a session there is no reason for a key or a password to be on
@@ -132,10 +171,13 @@ export const SeerrSettings = () => {
           };
       }
 
-      // Neither credential for an account that has since been left: replayed
-      // now, it would sign the next user in as the previous one.
-      if (!stillCurrent())
-        throw markExpectedError(new Error("Signed-in account changed"));
+      // Checked on both sides of a credential: for an account that has since
+      // been left, it would sign the next user in as the previous one.
+      const accountStillHere = () => {
+        if (!stillCurrent())
+          throw markExpectedError(new Error("Signed-in account changed"));
+      };
+      accountStillHere();
 
       if (apiKey) {
         if (!user.Id)
@@ -143,6 +185,7 @@ export const SeerrSettings = () => {
             new Error("Missing required information for login"),
           );
         const loggedInUser = await seerrTempApi.loginWithApiKey(user.Id);
+        accountStillHere();
         return { user: loggedInUser, url: finalUrl, apiKey };
       }
 
@@ -159,15 +202,23 @@ export const SeerrSettings = () => {
         user.Name,
         seerrPassword || "",
       );
+      accountStillHere();
       return { user: loggedInUser, url: finalUrl, apiKey: undefined };
     },
     onSuccess: ({ user: loggedInUser, url, apiKey }) => {
       setSignInFailed(false);
       setSeerrUser(loggedInUser);
       setResolvedUrl(url);
-      updateSettings({ seerrServerUrl: url, seerrApiKey: apiKey });
+      updateSettings({
+        seerrServerUrl: url,
+        // The plugin's own applies from the plugin: a copy kept here would
+        // outlive it, and pass for the user's.
+        seerrApiKey: isPluginKey(apiKey, pluginSettings) ? undefined : apiKey,
+      });
     },
-    onError: () => {
+    onError: (_error, _variables, startedFor) => {
+      // The account that asked has left, and the form is the next one's.
+      if (store.get(userAtom)?.Id !== startedFor) return;
       setSignInFailed(true);
       toast.error(t("seerr.failed_to_login"));
     },
@@ -175,6 +226,13 @@ export const SeerrSettings = () => {
       setSeerrPassword(undefined);
     },
   });
+
+  const signIn = () => {
+    const proceed = () => loginToSeerrMutation.mutate();
+    // An address the plugin pins is not one the user typed.
+    if (urlLocked) proceed();
+    else askBeforeTrial({ typed: seerrServerUrl, proceed });
+  };
 
   // Signing in tries Quick Connect first: on a server that has it, neither
   // the password nor the key that stands in for it is read, so the form does
@@ -187,7 +245,17 @@ export const SeerrSettings = () => {
   });
   const askPassword = seerrPasswordNeeded(quickConnectEnabled, signInFailed);
 
+  // Turning the automatic sign-in off, or clearing Seerr, leaves no password
+  // on the device: the setting alone would.
+  const forgetPassword = async () => {
+    const jellyfinUrl = storage.getString("serverUrl");
+    if (!jellyfinUrl || !user?.Id) return;
+    if (await forgetSeerrPassword(jellyfinUrl, user.Id)) return;
+    toast.error(t("home.settings.reset.seerr_password_left"));
+  };
+
   const clearData = () => {
+    void forgetPassword();
     clearAllSeerrData().finally(() => {
       setSeerrUser(undefined);
       setSeerrPassword(undefined);
@@ -202,7 +270,7 @@ export const SeerrSettings = () => {
       <View>
         {seerrUser ? (
           <>
-            <ListGroup title={"Seerr"}>
+            <ListGroup>
               <ListItem
                 title={t("home.settings.plugins.seerr.total_media_requests")}
                 value={seerrUser?.requestCount?.toString()}
@@ -237,6 +305,10 @@ export const SeerrSettings = () => {
               />
             </ListGroup>
 
+            {/* The plugin's address can change under the session, which stays
+                open and is refused without them. */}
+            <HeldBackHeaders integrationKey='seerr' />
+
             {/* Only meaningful when the plugin supplies the URL — that is the
                 only case in which the password is stored at all. */}
             {pluginSettings?.seerrServerUrl?.value ? (
@@ -256,16 +328,7 @@ export const SeerrSettings = () => {
                     value={settings?.autoLoginSeerr !== false}
                     onValueChange={(value) => {
                       updateSettings({ autoLoginSeerr: value });
-                      // Opting out also forgets the already-stored password —
-                      // the flag alone would leave the secret on the device.
-                      const jellyfinUrl = storage.getString("serverUrl");
-                      if (!value && jellyfinUrl && user?.Id) {
-                        deleteSeerrPassword(jellyfinUrl, user.Id).catch((e) =>
-                          writeErrorLog(
-                            `Failed to delete Seerr password: ${e}`,
-                          ),
-                        );
-                      }
+                      if (!value) void forgetPassword();
                     }}
                   />
                 </ListItem>
@@ -302,6 +365,7 @@ export const SeerrSettings = () => {
                   )}
                   editable={!urlLocked && !loginToSeerrMutation.isPending}
                   resolveOptions={resolveOptions}
+                  askBeforeTrial={askBeforeTrial}
                 />
                 {urlLocked && (
                   <Text className='text-xs text-red-600 mt-1'>
@@ -317,7 +381,7 @@ export const SeerrSettings = () => {
               description={t("custom_headers.integration_description")}
             />
             <View>
-              {apiKeyLocked ? (
+              {keyFromAdmin ? (
                 <Text className='text-xs opacity-50 mb-2'>
                   {t("home.settings.plugins.seerr.api_key_from_admin", {
                     username: user?.Name,
@@ -332,7 +396,6 @@ export const SeerrSettings = () => {
                       </Text>
                       <Input
                         className='border border-neutral-800'
-                        autoFocus={true}
                         focusable={true}
                         placeholder={t(
                           "home.settings.plugins.seerr.password_placeholder",
@@ -353,7 +416,7 @@ export const SeerrSettings = () => {
                       {t("home.settings.plugins.seerr.credentials_not_needed")}
                     </Text>
                   )}
-                  {askPassword && (
+                  {askPassword && !apiKeyLocked && (
                     <>
                       <Text className='font-bold mb-2 mt-4'>
                         {t("home.settings.plugins.seerr.api_key")}
@@ -366,7 +429,7 @@ export const SeerrSettings = () => {
                         placeholder={t(
                           "home.settings.plugins.seerr.api_key_placeholder",
                         )}
-                        value={seerrApiKeyInput}
+                        value={keyInUse ? seerrApiKeyInput : ""}
                         keyboardType='default'
                         secureTextEntry={true}
                         returnKeyType='done'
@@ -384,9 +447,9 @@ export const SeerrSettings = () => {
                 disabled={loginToSeerrMutation.isPending}
                 color='purple'
                 className='h-12 mt-2'
-                onPress={() => loginToSeerrMutation.mutate()}
+                onPress={signIn}
               >
-                {apiKeyLocked || seerrApiKeyInput.trim()
+                {keyInUse
                   ? t("home.settings.plugins.seerr.connect_button")
                   : t("home.settings.plugins.seerr.login_button")}
               </Button>

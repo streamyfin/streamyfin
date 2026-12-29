@@ -43,8 +43,9 @@ Native code has its own two places. Kotlin is tested with JUnit under
 `modules/<name>/android/src/test`. Swift that imports nothing but Foundation or
 AVFoundation is tested by a standalone check: `tests/native/<Name>Tests.swift`, compiled
 with the sources it covers by `scripts/ios/test-<name>.sh`, with no Xcode target and no
-simulator. `scripts/ios/run-native-checks.sh` runs every check, and CI runs both kinds
-when a module, a check or the receiver vectors change. The receiver protocol vectors in
+simulator. A source that needs UIKit can be built for Mac Catalyst the same way, as
+`test-now-playing-artwork.sh` does. `scripts/ios/run-native-checks.sh` runs every check,
+and CI runs both kinds when a module, a check or the receiver vectors change. The receiver protocol vectors in
 `e2e/fixtures/receiver-protocol` are replayed by Jest, the bench, JUnit and the Swift
 check alike: a new case goes there first, see its README.
 
@@ -100,6 +101,7 @@ wrapper adds the offline parameter. A double of it would decide the result of th
 | `@expo/ui/swift-ui`, `@expo/ui/jetpack-compose` | Boundary | Native views; each double stands in as what it carries |
 | `@/utils/device` | Boundary | Reads the native device name; the double gives a fixed id and name |
 | `@/modules/wifi-ssid` | Boundary | Reads the Wi-Fi network natively |
+| `@/modules/system-log` | Boundary | Writes to the operating system's log natively |
 | `@/utils/atoms/settings` | App logic | Callers branch on every setting |
 | `@/providers/JellyfinProvider` | App logic | The session decides what each request carries |
 | `@/hooks/useAppRouter` | App logic | Adds `offline=true` inside an offline context |
@@ -252,6 +254,10 @@ jest.mock(
   `stubReactNative()` or `requireOnPlatform()` instead.
 - `stubModules` also exports `expoWithoutNativeModule`, `onlineModule` and
   `emptyTVTypographyModule`.
+- `reportingSheetModule`: `@gorhom/bottom-sheet` with a modal that reports its moves, for a
+  spec about how a sheet closes. The library's own mock, wired by default, never says that a
+  sheet left. `sheetGone()` ends a close the app asked for, `sheetClosed()` is a swipe down,
+  and `reportingSheet` holds the props it was given.
 - `draxModule`: for `react-native-drax`, since a real drag needs gestures and layout Jest
   does not have. Rows render from drax's own copy, which a drop the parent accepts leaves
   in the old order (`shownItems()` reads the order drax shows), each sortable item keeps
@@ -264,6 +270,10 @@ jest.mock(
   availability, devices, session, media status, channels and what was sent on them.
   `emitCastEvent()` and `emitCastSessionEvent()` fire its listeners as the module would. The
   JS side of the module runs for real on top of it.
+- `fakeAudioOutput()` (`test-utils/fakeAudioOutput.ts`): an output of the audio session
+  that records its calls and lets the spec play the output's part with `emit(event)`. It
+  announces the current entry and the first upcoming one as resolved, each with a play
+  session id of its own; `autoResolve: false` leaves that to the spec.
 
 ### Writing your own mock
 
@@ -322,3 +332,16 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+
+### TV modal focus checklist
+
+Run these checks on tvOS and Android TV after changing a modal opener or a guide
+that blocks background focus. Unit tests cannot observe native focus, so a passing
+suite cannot replace the device check.
+
+- [ ] For Switch user, save two accounts on the same server. Use `syncplay-host`
+  and `syncplay-guest` from the [local E2E fixture](../../e2e/suites/syncplay/README.md).
+- [ ] Open the modal. Dismiss it with Menu on tvOS or Back on Android TV, then
+  press Select without moving focus. Reopen it at least three times per platform.
+- [ ] Dismiss with Menu or Back again, then press Down. Confirm focus leaves
+  the opener and reaches the next control.

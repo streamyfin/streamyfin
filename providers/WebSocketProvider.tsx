@@ -1,4 +1,5 @@
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
+import { onlineManager } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { useAtomValue } from "jotai";
 import {
@@ -31,7 +32,11 @@ import {
   createSocketFailureRecorder,
   reportSocketFastRetriesExhausted,
 } from "@/utils/jellyfin/socketFailure";
-import { SocketLifecycle } from "@/utils/jellyfin/socketLifecycle";
+import {
+  registerBackgroundRetainer,
+  SocketLifecycle,
+} from "@/utils/jellyfin/socketLifecycle";
+import { withUserAgent } from "@/utils/jellyfin/userAgent";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { isVideoSessionOpen } from "@/utils/videoSession";
 
@@ -62,6 +67,12 @@ const USER_DATA_CHANGE_QUERY_KEYS = [
   ["nextUp"],
 ] as const;
 
+// The start tab of a music library: its shortcuts follow what was played.
+const MUSIC_PLAYED_QUERY_KEYS = [
+  ["music-recently-played"],
+  ["music-frequently-played"],
+] as const;
+
 interface WebSocketMessage {
   MessageType: string;
   Data: any;
@@ -89,6 +100,8 @@ interface WebSocketContextType {
     messageType: string,
     handler: WebSocketMessageHandler,
   ) => () => void;
+  /** Keeps a Stop for the player that opens next. */
+  holdStop: (stop: WebSocketMessage) => void;
   consumePendingStop: () => WebSocketMessage | null;
   /** Native playback owns whether backgrounding leaves its SyncPlay group. */
   retainInBackground: () => () => void;
@@ -148,6 +161,14 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     expiresAt: number;
   } | null>(null);
 
+  const holdStop = useCallback((stop: WebSocketMessage) => {
+    pendingLaunch.current = {
+      stop,
+      choice: currentPlayChoice(),
+      expiresAt: Date.now() + PENDING_STOP_TTL_MS,
+    };
+  }, []);
+
   const consumePendingStop = useCallback(() => {
     const launch = pendingLaunch.current;
     pendingLaunch.current = null;
@@ -184,38 +205,37 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     [],
   );
 
-  const dispatchMessage = useCallback((message: WebSocketMessage) => {
-    const handlers = listenersRef.current.get(message.MessageType);
-    // Native and music listeners stay subscribed even while no video player
-    // can handle a Stop between the route push and the JS player's mount.
-    if (message.MessageType === "Play") {
-      pendingLaunch.current = null;
-    } else if (
-      (message.MessageType === "Playstate" ||
-        message.MessageType === "GeneralCommand") &&
-      (message.Data?.Command || message.Data?.Name) === "Stop" &&
-      !isVideoSessionOpen()
-    ) {
-      pendingLaunch.current = {
-        stop: message,
-        choice: currentPlayChoice(),
-        expiresAt: Date.now() + PENDING_STOP_TTL_MS,
-      };
-    }
-    if (!handlers || handlers.size === 0) return;
-    // Copy to tolerate handlers that unsubscribe during dispatch.
-    for (const handler of [...handlers]) {
-      // Isolate each handler so one throwing subscriber can't abort the rest
-      // (and isn't misreported as a parse failure by the outer onmessage catch).
-      try {
-        handler(message.Data, message);
-      } catch (error) {
-        logAndCaptureError("WebSocket message handler threw", error, {
-          messageType: message.MessageType,
-        });
+  const dispatchMessage = useCallback(
+    (message: WebSocketMessage) => {
+      const handlers = listenersRef.current.get(message.MessageType);
+      // Native and music listeners stay subscribed even while no video player
+      // can handle a Stop between the route push and the JS player's mount.
+      if (message.MessageType === "Play") {
+        pendingLaunch.current = null;
+      } else if (
+        (message.MessageType === "Playstate" ||
+          message.MessageType === "GeneralCommand") &&
+        (message.Data?.Command || message.Data?.Name) === "Stop" &&
+        !isVideoSessionOpen()
+      ) {
+        holdStop(message);
       }
-    }
-  }, []);
+      if (!handlers || handlers.size === 0) return;
+      // Copy to tolerate handlers that unsubscribe during dispatch.
+      for (const handler of [...handlers]) {
+        // Isolate each handler so one throwing subscriber can't abort the rest
+        // (and isn't misreported as a parse failure by the outer onmessage catch).
+        try {
+          handler(message.Data, message);
+        } catch (error) {
+          logAndCaptureError("WebSocket message handler threw", error, {
+            messageType: message.MessageType,
+          });
+        }
+      }
+    },
+    [holdStop],
+  );
 
   const connectWebSocket = useCallback(() => {
     // Cancel any reconnect queued by a previous onerror before opening a new
@@ -244,9 +264,8 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     // React Native's WebSocket takes request headers as a third argument (the
     // DOM typings don't know about it), so a server behind an access gateway
     // can complete the upgrade handshake.
-    const headers = withAcceptLanguage(
-      getJellyfinHeaders(api.basePath),
-      acceptLanguage,
+    const headers = withUserAgent(
+      withAcceptLanguage(getJellyfinHeaders(api.basePath), acceptLanguage),
     );
     const newWebSocket = hasHeaders(headers)
       ? new (WebSocket as unknown as RNWebSocketConstructor)(url, undefined, {
@@ -356,6 +375,24 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     acceptLanguage,
   ]);
 
+  // Through a ref, so that the players' leases outlive a new connection.
+  // Set during render: a child's effect can take a lease before ours run, and
+  // would connect with the previous account.
+  const connectWebSocketRef = useRef(connectWebSocket);
+  connectWebSocketRef.current = connectWebSocket;
+
+  const retainInBackground = useCallback(() => {
+    const release = socketLifecycle.retainInBackground();
+    // Taken once the app is away, a lease finds the socket already closed,
+    // and nothing else opens one before the app returns.
+    if (
+      AppState.currentState === "background" &&
+      !socketLifecycle.hasPendingReconnect()
+    )
+      connectWebSocketRef.current();
+    return release;
+  }, [socketLifecycle]);
+
   const handleLibraryChanged = useCallback(
     (data: any) => {
       // Jellyfin sends LibraryChanged when a scan adds/updates/removes items.
@@ -385,11 +422,23 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     [queryClient],
   );
 
+  const refetchPlayedMusic = useCallback(
+    async (queryKey: string[]) => {
+      // Offline nothing would start again what is cancelled here.
+      if (!onlineManager.isOnline()) return;
+      // A first load still running would be reused, and it may have left
+      // before the song was played.
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
+    },
+    [queryClient],
+  );
+
   const handleUserDataChanged = useCallback(
     (data: any) => {
       // Jellyfin sends UserDataChanged when playback position, played status
-      // or favorites change (e.g. finishing an episode). Only the
-      // progression-based home sections care about it.
+      // or favorites change (e.g. finishing an episode, starting a song). Only
+      // the lists that go by what was played care about it.
       if (!((data?.UserDataList?.length ?? 0) > 0)) {
         return;
       }
@@ -403,9 +452,12 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         for (const queryKey of USER_DATA_CHANGE_QUERY_KEYS) {
           queryClient.invalidateQueries({ queryKey: [...queryKey] });
         }
+        for (const queryKey of MUSIC_PLAYED_QUERY_KEYS) {
+          void refetchPlayedMusic([...queryKey]);
+        }
       }, 800);
     },
-    [queryClient],
+    [queryClient, refetchPlayedMusic],
   );
 
   // Refresh library-dependent queries when the server reports a change.
@@ -431,6 +483,14 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
       socketLifecycle.cancelReconnect();
     };
   }, [socketLifecycle]);
+
+  // Playback outside React (the audio session) holds this socket in the
+  // background through the module's lease, as native playback does through
+  // the context.
+  useEffect(
+    () => registerBackgroundRetainer(retainInBackground),
+    [retainInBackground],
+  );
 
   // The server-initiated "Play me this item" command is handled by
   // NativePlayerProvider (mounted below this provider): it presents the
@@ -533,10 +593,11 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     () => ({
       isConnected,
       subscribe,
+      holdStop,
       consumePendingStop,
-      retainInBackground: socketLifecycle.retainInBackground,
+      retainInBackground,
     }),
-    [isConnected, subscribe, consumePendingStop, socketLifecycle],
+    [isConnected, subscribe, holdStop, consumePendingStop, retainInBackground],
   );
   return (
     <WebSocketContext.Provider value={value}>

@@ -46,7 +46,8 @@ final class AudioEngine: AudioPlayerPort {
 	private var tls = AudioTls()
 	// What the last replacing loadfile opened, or the queued file started since: a TLS failure on it is retried once.
 	private var openedLoad: (entryId: Int64, track: AudioTrack, startSeconds: Double)?
-	// Counts the opens, so a refusal reported late knows whether its track is still the one opening.
+	// Counts the opens and the stops, so a refusal or a CA check that comes late knows whether its track is still the
+	// one opening.
 	private var opens = 0
 
 	private var seekTarget: Double?
@@ -129,7 +130,7 @@ final class AudioEngine: AudioPlayerPort {
 			self.skipBackSeconds = skipBackSeconds
 			self.skipForwardSeconds = skipForwardSeconds
 			self.core.setAskPlayAfterPausedMs(askPlayAfterPausedMs.map(Int64.init))
-			if self.commandsReady { self.setUpRemoteCommands() }
+			if self.commandsReady { self.setUpRemoteCommands(takingOver: false) }
 		}
 	}
 
@@ -183,12 +184,16 @@ final class AudioEngine: AudioPlayerPort {
 		deferredNext = nil
 		awaitingDeferred = false
 		clearSeek()
-		activateSession()
-		open(handle, track, startSeconds: startSeconds, paused: paused)
+		// Active, it stops the other apps: a load that stays paused waits for the play, which asks for it (setPaused).
+		if !paused { activateSession() }
+		// Before open(), which can wait on a TLS handshake: taken after it, the lock screen would be a video's by then.
 		if !commandsReady { setUpRemoteCommands() }
+		open(handle, track, startSeconds: startSeconds, paused: paused)
 	}
 
 	func setNext(track: AudioTrack?) {
+		// The one playing and the one opening: a long queue would leave every track it armed here.
+		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
 		if let track { tracks[track.id] = track }
 		guard let handle = mpv else { return }
 		deferredNext = nil
@@ -223,7 +228,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let self, self.seekTarget != nil else { return }
 			Logger.shared.log("Audio: no restart near the seek target, taking the seek as done", type: "Info")
 			self.seekTarget = nil
-			self.core.onSeekDone()
+			self.core.onSeekDone(arrived: false)
 		}
 		seekTimeout = timeout
 		queue.asyncAfter(deadline: .now() + Self.seekDoneTimeout, execute: timeout)
@@ -239,10 +244,11 @@ final class AudioEngine: AudioPlayerPort {
 	func setVolume(_ volume: Double) {
 		requestedVolume = volume
 		guard let handle = mpv else { return }
-		setProperty(handle, "volume", String(volume * 100))
+		setProperty(handle, "volume", String(AudioMpv.volume(gain: volume)))
 	}
 
 	func stop() {
+		opens += 1
 		if let handle = mpv { command(handle, ["stop"]) }
 		entryTracks.dropAll()
 		nextEntryId = nil
@@ -251,12 +257,15 @@ final class AudioEngine: AudioPlayerPort {
 		clearSeek()
 		stopClock()
 		commandsReady = false
+		// This can run late, behind a TLS handshake of open(): a video started meanwhile keeps its lock screen and
+		// its sound.
+		let purpose = sessionPurpose
 		DispatchQueue.main.async {
-			MPVNowPlayingManager.shared.cleanupRemoteCommands()
-			MPVNowPlayingManager.shared.clear()
+			MPVNowPlayingManager.shared.cleanupRemoteCommands(for: purpose)
+			MPVNowPlayingManager.shared.clear(for: purpose)
 		}
 		// Others (a podcast app) may play again.
-		PlayerAudioSession.shared.tearDown()
+		PlayerAudioSession.shared.tearDown(for: purpose)
 	}
 
 	// MARK: - mpv
@@ -290,7 +299,7 @@ final class AudioEngine: AudioPlayerPort {
 			("idle", "yes"), ("keep-open", "no"),
 			// The next track plays without a gap and opens ahead of time.
 			("gapless-audio", "weak"), ("prefetch-playlist", "yes"), ("audio-pitch-correction", "yes"),
-		]
+		] + AudioMpv.cacheOptions
 		for (name, value) in options {
 			if mpv_set_option_string(handle, name, value) < 0 {
 				Logger.shared.log("Audio: mpv refused \(name)=\(value)", type: "Warn")
@@ -305,7 +314,7 @@ final class AudioEngine: AudioPlayerPort {
 			return nil
 		}
 		setProperty(handle, "speed", String(requestedSpeed))
-		setProperty(handle, "volume", String(requestedVolume * 100))
+		setProperty(handle, "volume", String(AudioMpv.volume(gain: requestedVolume)))
 		mpv_observe_property(handle, 0, "time-pos", MPV_FORMAT_DOUBLE)
 		mpv_observe_property(handle, 0, "paused-for-cache", MPV_FORMAT_FLAG)
 		mpvVersion = string(handle, "mpv-version")
@@ -367,19 +376,32 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	/// A load, or a file queued behind it, that failed on a cached CA file (the server changed its certificate) goes once
-	/// more with fresh CAs.
-	private func retryAfterTlsFailure(entryId: Int64) -> Bool {
+	/// more with fresh CAs, or fails with `message`. True when it takes the failure over: a server that is down takes ten
+	/// seconds to give up on, and this queue carries the lock screen's commands, so it is asked elsewhere.
+	private func retryAfterTlsFailure(entryId: Int64, message: String) -> Bool {
 		guard let handle = mpv, let opened = openedLoad, opened.entryId == entryId,
-		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url),
-		      let refreshed = MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors),
-		      mpv == handle,
-		      MpvTlsOptions.apply(caFile: refreshed, verify: true, { mpv_set_property_string(handle, $0, $1) },
-		                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
+		      tls.shouldRetry(url: opened.track.url), let url = URL(string: opened.track.url)
 		else { return false }
-		Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
-		issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
-		// The replacing load dropped the track queued behind it: queued again.
-		if let next = core.nextTrackId.flatMap({ tracks[$0] }) { setNext(track: next) }
+		// mpv would go on to the file queued behind this one.
+		command(handle, ["stop"])
+		entryTracks.dropAll()
+		nextEntryId = nil
+		let thisOpen = opens
+		MpvTrustAnchors.shared.refreshIfChanged(for: url, previousAnchors: tls.anchors, on: queue) { [weak self] refreshed in
+			guard let self, self.mpv == handle, self.opens == thisOpen else { return }
+			guard let refreshed, let caFile = refreshed.path,
+			      MpvTlsOptions.apply(caFile: caFile, verify: true, { mpv_set_property_string(handle, $0, $1) },
+			                          warn: { Logger.shared.log("Audio: \($0)", type: "Warn") })
+			else {
+				self.core.onEndFile(eof: false, message: message)
+				return
+			}
+			self.tls.refreshed(anchors: refreshed.anchors)
+			Logger.shared.log("Audio: retrying the track after refreshing the CA file for mpv", type: "Info")
+			self.issueLoad(handle, opened.track, startSeconds: opened.startSeconds)
+			// The stop dropped the track queued behind it: queued again.
+			if let next = self.core.nextTrackId.flatMap({ self.tracks[$0] }) { self.setNext(track: next) }
+		}
 		return true
 	}
 
@@ -426,6 +448,7 @@ final class AudioEngine: AudioPlayerPort {
 		switch event.event_id {
 		case MPV_EVENT_START_FILE:
 			let entry = event.data?.assumingMemoryBound(to: mpv_event_start_file.self).pointee.playlist_entry_id
+			entryTracks.fileStarted(entry)
 			// An entry a replace or a stop dropped, started before mpv read the command: no track's start.
 			if let entry, entryTracks.isDropped(entry) { return }
 			if let entry, entry == nextEntryId { nextEntryId = nil }
@@ -438,6 +461,7 @@ final class AudioEngine: AudioPlayerPort {
 			guard let trackId = entry.flatMap({ entryTracks[$0] }) ?? core.nextTrackId ?? core.trackId else { return }
 			core.onFileStarted(trackId: trackId)
 		case MPV_EVENT_FILE_LOADED:
+			guard !entryTracks.droppedFileOpen else { return }
 			tls.fileDidOpen()
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
@@ -449,26 +473,29 @@ final class AudioEngine: AudioPlayerPort {
 			if end.reason == MPV_END_FILE_REASON_EOF {
 				onEof()
 			} else if end.reason == MPV_END_FILE_REASON_ERROR {
-				if retryAfterTlsFailure(entryId: end.playlist_entry_id) { return }
-				core.onEndFile(eof: false, message: String(cString: mpv_error_string(end.error)))
+				let message = String(cString: mpv_error_string(end.error))
+				if retryAfterTlsFailure(entryId: end.playlist_entry_id, message: message) { return }
+				core.onEndFile(eof: false, message: message)
 			}
 			// A stop, a quit or a replace was asked for: the core already knows.
 		case MPV_EVENT_PLAYBACK_RESTART:
+			guard !entryTracks.droppedFileOpen else { return }
 			onRestart()
 		case MPV_EVENT_IDLE:
 			// The idle between a track and the one loaded after it is no end.
 			if !awaitingDeferred { core.onIdle() }
 		case MPV_EVENT_AUDIO_RECONFIG:
-			// Each time mpv opens its audio output, the 0.41.0-av5 build of MPVKit (app.json) sets the session up
-			// itself: playback with MixWithOthers, moviePlayback. Mixable, the app is not the Now Playing app: a
-			// headset press goes to the app that played before (#442), the lock screen drops a paused track. Ours
-			// goes back on while play is asked only, so a load that stays paused never stops other apps. Not waited
-			// on: the output is open, and this queue carries the lock screen's commands. The event also comes for
-			// other changes, and a build that leaves an app's session alone makes it a repeat: both cost nothing.
+			// MPVKit leaves the session alone when mpv opens its audio output, unless it does not find ours in place
+			// (a player closing just reset it): it then sets up its own, playback with MixWithOthers, moviePlayback.
+			// Mixable, the app is not the Now Playing app: a headset press goes to the app that played before (#442),
+			// the lock screen drops a paused track. Ours goes back on while play is asked only, so a load that stays
+			// paused never stops other apps. Not waited on: the output is open, and this queue carries the lock
+			// screen's commands. Most of the time this is a repeat, which costs nothing.
 			guard core.playWhenReady else { return }
 			PlayerAudioSession.shared.activate(for: sessionPurpose)
 		case MPV_EVENT_PROPERTY_CHANGE:
-			guard let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
+			guard !entryTracks.droppedFileOpen,
+			      let property = event.data?.assumingMemoryBound(to: mpv_event_property.self).pointee,
 			      let data = property.data else { return }
 			switch String(cString: property.name) {
 			case "time-pos" where property.format == MPV_FORMAT_DOUBLE:
@@ -513,13 +540,13 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	private func onRestart() {
+		var landed: Double?
 		if let target = seekTarget {
-			if let handle = mpv, let position = double(handle, "time-pos"), abs(position - target) > Self.seekLandedToleranceSeconds {
-				return
-			}
+			landed = mpv.flatMap { double($0, "time-pos") }
+			if let landed, abs(landed - target) > Self.seekLandedToleranceSeconds { return }
 			clearSeek()
 		}
-		core.onSeekDone()
+		core.onSeekDone(at: landed)
 	}
 
 	// MARK: - Events, the clock and the lock screen
@@ -527,6 +554,11 @@ final class AudioEngine: AudioPlayerPort {
 	private func onCoreEvent(_ event: AudioEvent) {
 		// What the app set ends with its track: once another one plays, opening the first again shows its own title.
 		if case let .advanced(_, _, toTrackId) = event, nowPlayingOverride?.trackId != toTrackId { nowPlayingOverride = nil }
+		// Over without a stop: a video can take the lock screen from here, so the next load takes it back.
+		switch event {
+		case .ended, .error: commandsReady = false
+		default: break
+		}
 		emit(event)
 		scheduleSync()
 	}
@@ -612,17 +644,20 @@ final class AudioEngine: AudioPlayerPort {
 	}
 
 	/// Lock screen and Control Center: play, pause, toggle and the bar always; music gets next and previous,
-	/// a book its two jumps, next and previous staying on for a headset.
-	private func setUpRemoteCommands() {
+	/// a book its two jumps, next and previous staying on for a headset. Only a load takes them from a video.
+	private func setUpRemoteCommands(takingOver: Bool = true) {
 		commandsReady = true
 		let book = kind == "book"
 		let back = skipBackSeconds
 		let forward = skipForwardSeconds
+		let purpose = sessionPurpose
 		DispatchQueue.main.async { [weak self] in
 			let manager = MPVNowPlayingManager.shared
-			manager.cleanupRemoteCommands()
+			guard takingOver || manager.belongs(to: purpose) else { return }
+			manager.cleanupRemoteCommands(for: purpose)
 			manager.setSkipIntervals(forward: forward, backward: back)
 			manager.setupRemoteCommands(
+				for: purpose,
 				playHandler: { self?.remote(.play) },
 				pauseHandler: { self?.remote(.pause) },
 				toggleHandler: { self?.remote(.toggle) },

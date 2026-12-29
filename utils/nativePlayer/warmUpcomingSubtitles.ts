@@ -36,10 +36,11 @@ export const warmUpcomingSubtitles = async (params: {
    * swap's cache key carries the source id), just wasted.
    */
   mediaSourceId?: string | null;
-  /** The tracks and bitrate cap the swap will carry, so both negotiate alike. */
+  /** The tracks and quality the swap will carry, so both negotiate alike. */
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
   maxStreamingBitrate?: number;
+  forceOriginal?: boolean;
 }): Promise<boolean> => {
   if (!params.item.Id) return true;
   try {
@@ -53,6 +54,7 @@ export const warmUpcomingSubtitles = async (params: {
       audioStreamIndex: params.audioStreamIndex ?? 0,
       subtitleStreamIndex: params.subtitleStreamIndex,
       maxStreamingBitrate: params.maxStreamingBitrate,
+      forceOriginal: params.forceOriginal,
       deviceProfile: params.deviceProfile,
       player: params.player,
       mediaSourceId: params.mediaSourceId ?? undefined,

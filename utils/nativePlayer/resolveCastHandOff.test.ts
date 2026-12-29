@@ -258,12 +258,32 @@ test("a subtitle switched on by the mute automation stays on the phone", () => {
           appliedIndex: 3,
           appliedTrack: { language: "eng", isForced: false },
           released: false,
+          replacedIndex: -1,
           carriedTrack: null,
         },
       },
       0,
     ).subtitleIndex,
   ).toBe(-1);
+});
+
+// The pick the automation covers is still the user's: a forced original on the phone cannot draw it, the
+// receiver can.
+test("the pick the mute automation covers goes to the receiver", () => {
+  expect(
+    resolveCastHandOff(
+      {
+        ...session,
+        currentSubtitleIndex: 3,
+        autoSubtitle: {
+          ...INITIAL_AUTO_SUBTITLE_STATE,
+          appliedIndex: 3,
+          replacedIndex: 4,
+        },
+      },
+      0,
+    ).subtitleIndex,
+  ).toBe(4);
 });
 
 // The previous episode ended muted with the automation's track on, and the next one started with it carried over:

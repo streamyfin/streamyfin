@@ -126,12 +126,13 @@ internal class MpvLoadGenerations {
         get() = active.takeIf { it == requested }
 
     /**
-     * Runs [write] if the value it stores belongs to the file the latest load()
-     * asked for, and returns that file's generation, or null. Atomic with
-     * [begin]: a value read before a load cannot land after it, in the cache
-     * that load seeded.
+     * Runs [action] if the value or event it handles belongs to the file the
+     * latest load() asked for, and returns that file's generation, or null.
+     * Atomic with [begin]: what was read before a load cannot land after it, in
+     * the cache that load seeded or on the start it armed. [begin] waits on the
+     * main thread meanwhile, so [action] must not call mpv.
      */
-    fun ifCurrent(write: () -> Unit): Long? = synchronized(lock) { current?.also { write() } }
+    fun ifCurrent(action: () -> Unit): Long? = synchronized(lock) { current?.also { action() } }
 
     /** Main thread: whether nothing was loaded since [generation] was current. */
     fun isLatest(generation: Long): Boolean = generation == requested

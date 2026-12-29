@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { useSetAtom } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
@@ -18,6 +18,7 @@ import {
   type PlayRequest,
   toDirectPlayerQuery,
 } from "@/utils/nativePlayer/playRequest";
+import { closePlayerScreens } from "@/utils/player/closeAudioScreen";
 import { resetStillWatchingSession } from "@/utils/stillWatching";
 
 interface PlayMediaOptions {
@@ -57,6 +58,7 @@ export const usePlayMedia = () => {
   const router = useRouter();
   const { settings } = useSettings();
   const setShuffleQueue = useSetAtom(shuffleQueueAtom);
+  const store = useStore();
   const { presentFromRequest, returnToPlayer, closePictureInPicture } =
     useNativePlayer();
   const currentSyncPlay = useSyncPlay();
@@ -114,8 +116,9 @@ export const usePlayMedia = () => {
             );
           }
           // The group's launch leaves a player in its picture in picture
-          // window: this play is the viewer's, who wants to see it.
-          returnToPlayer();
+          // window: this play is the viewer's, who wants to see it. It may
+          // come after this answer, with the window still on another film.
+          returnToPlayer(req.itemId, { whenLoaded: true });
           return true;
         } catch {
           Alert.alert(t("syncplay.title"), t("syncplay.errors.request_failed"));
@@ -154,9 +157,12 @@ export const usePlayMedia = () => {
       if (request !== latestPlayRequest) return true;
       if (isCurrent?.() === false) return false;
 
-      // A native player left in its picture in picture window gives way.
+      // A native player left in its picture in picture window gives way, and so
+      // do the audio screen, whose output sheet can start a film here, and the
+      // remote's panel, beside which the page can.
       if (isNativePlayerPresented()) {
         await closePictureInPicture();
+        await closePlayerScreens(store);
         if (request !== latestPlayRequest) return true;
         if (isCurrent?.() === false) return false;
       }
@@ -185,6 +191,7 @@ export const usePlayMedia = () => {
       presentFromRequest,
       returnToPlayer,
       closePictureInPicture,
+      store,
       t,
     ],
   );

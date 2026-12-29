@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import expo.modules.mpvplayer.cast.engine.ManualScheduler
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
+import expo.modules.mpvplayer.cast.output.OutputSheetOutput
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.receiver.ReceiverItem
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
@@ -366,6 +367,53 @@ class RemotePlayerSessionTest {
         assertFalse(OutputPickerPresenter.isPresented)
     }
 
+    // The reduced screen holds no play the phone could go on with (review M11): its sheet offers no Continue here,
+    // whose tap would close the sheet and do nothing. A full config brings it back.
+    @Test
+    fun theReducedScreensSheetOffersNoContinueHere() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(false, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+
+            OutputPickerPresenter.dismiss()
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            assertEquals(true, OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere)
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
+    // The sheet stays open as JS takes over what the TV plays, or lets go of it: Continue here follows, and goes to
+    // this screen's play.
+    @Test
+    fun anUpdateChangesContinueHereInTheOpenSheet() {
+        OutputPickerPresenter.receiverPlaying = { true }
+        OutputPickerPresenter.receiverGoesOnHere = { true }
+        try {
+            val session = presented(idle = false, configure = { it.reduced = true })
+            session.viewModel.openOutputSheet(Rect(0, 0, 40, 40))
+            val offered = { OutputPickerPresenter.presentedController?.environment?.receiverGoesOnHere }
+
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            assertEquals(true, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.reduced = true }))
+            assertEquals(false, offered())
+            assertTrue(session.update(RemotePlayerConfigRecord().also { it.targetName = "Bench TV" }))
+            OutputPickerPresenter.presentedController?.onOutput?.invoke(OutputSheetOutput.PLAY_HERE)
+
+            assertEquals(1, events.count { it.first == "onPlayHereRequested" })
+        } finally {
+            OutputPickerPresenter.receiverPlaying = { false }
+            OutputPickerPresenter.receiverGoesOnHere = { false }
+        }
+    }
+
     @Test
     fun aTintFromJsReachesTheScreen() {
         val session = presented()
@@ -685,9 +733,36 @@ class RemotePlayerSessionTest {
         assertEquals("Could not play there", session.screenState!!.model.failure)
     }
 
-    private fun failure(message: String, canPlayHere: Boolean = true) = RemotePlayerFailureRecord().also {
+    private fun failure(message: String, canPlayHere: Boolean = true, mark: Int? = null) = RemotePlayerFailureRecord().also {
         it.message = message
         it.canPlayHere = canPlayHere
+        it.mark = mark
+    }
+
+    // The mark the engine's error went to JS with, which JS's failure for it brings back.
+    private fun errorMark(): Int? = events.last { it.first == "onError" }.second["failureMark"] as Int?
+
+    // Review 29: JS's failure for an engine error came back after the TV played again, and stayed on for good.
+    @Test
+    fun aFailureJsSaysOfAnErrorTheTvGotOverStaysAway() {
+        val session = presented()
+        playback.onError("Could not play there")
+        val mark = errorMark()
+        engine.play()
+
+        session.showFailure(failure("The TV could not play this", mark = mark))
+
+        assertNull(session.screenState!!.model.failure)
+    }
+
+    @Test
+    fun aFailureJsSaysOfAnErrorStillOnShows() {
+        val session = presented()
+        playback.onError("Could not play there")
+
+        session.showFailure(failure("The TV could not play this", mark = errorMark()))
+
+        assertEquals("The TV could not play this", session.screenState!!.model.failure)
     }
 
     private val server = ReceiverServer("https://jellyfin.example.test", "tok-123", "user-1", "Bench TV")
@@ -857,6 +932,7 @@ class RemotePlayerSessionTest {
     // The panel takes the touches on it: a double tap on its text seeks nothing, where one on the artwork above it
     // still seeks, which also says the taps reached the screen. The TV is mid-film so a seek either way shows.
     @Test
+    @Config(qualifiers = "w411dp-h891dp")
     fun aDoubleTapOnThePanelStaysOnIt() {
         engine.seekTo(30.0)
         val session = presentedWithPanel()
@@ -869,6 +945,27 @@ class RemotePlayerSessionTest {
         assertTrue("the artwork's double tap did not seek", afterArtwork != 30.0)
 
         doubleTap(title.center.x, title.center.y)
+        assertEquals("the panel's double tap seeked", afterArtwork, session.viewModel.authoritativePosition, 0.0)
+    }
+
+    // Too small for the panel, the artwork leaves it to the middle of the screen, and keeps its own double tap.
+    @Test
+    @Config(qualifiers = "w360dp-h640dp", fontScale = 2f)
+    fun aDoubleTapOnASmallArtworkStillSeeksBesideThePanel() {
+        engine.seekTo(30.0)
+        val session = presentedWithPanel()
+        val panel = semanticsNodes().first { "Technical Info" in texts(it) }.boundsInWindow
+        val title = semanticsNodes().first { "Bench episode" in texts(it) }.boundsInWindow
+        val chevron = semanticsNodes().first { it.label() == "Close" }.boundsInWindow
+
+        // The artwork is alone between the top bar and the film's title.
+        val y = (chevron.bottom + title.top) / 2
+        assertTrue("the panel is on the artwork", panel.top > y)
+        doubleTap(activity.window.decorView.width / 2f, y)
+        val afterArtwork = session.viewModel.authoritativePosition
+        assertTrue("the artwork's double tap did not seek", afterArtwork != 30.0)
+
+        doubleTap(panel.center.x, panel.center.y)
         assertEquals("the panel's double tap seeked", afterArtwork, session.viewModel.authoritativePosition, 0.0)
     }
 
