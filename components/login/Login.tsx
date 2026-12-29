@@ -670,26 +670,29 @@ export const Login: React.FC = () => {
                 </View>
               </TouchableOpacity>
 
-              {/* The headers above belong to the URL that was typed with them.
-                  A server picked from a list connects with its own saved ones —
-                  passing these would overwrite them. */}
-              <JellyfinServerDiscovery
-                onServerSelect={async (server) => {
-                  setServerURL(server.address);
-                  if (server.serverName) {
-                    setServerName(server.serverName);
-                  }
-                  await handleConnect(server.address);
-                }}
-              />
-              <PreviousServersList
-                onServerSelect={async (s) => {
-                  await handleConnect(s.address);
-                }}
-                onQuickLogin={handleQuickLoginWithSavedCredential}
-                onPasswordLogin={handlePasswordLogin}
-                onAddAccount={handleAddAccount}
-              />
+              {/* Each list has its own top margin: this takes the gap back. */}
+              <View className='-mt-2'>
+                {/* The headers above belong to the URL that was typed with them.
+                    A server picked from a list connects with its own saved ones —
+                    passing these would overwrite them. */}
+                <JellyfinServerDiscovery
+                  onServerSelect={async (server) => {
+                    setServerURL(server.address);
+                    if (server.serverName) {
+                      setServerName(server.serverName);
+                    }
+                    await handleConnect(server.address);
+                  }}
+                />
+                <PreviousServersList
+                  onServerSelect={async (s) => {
+                    await handleConnect(s.address);
+                  }}
+                  onQuickLogin={handleQuickLoginWithSavedCredential}
+                  onPasswordLogin={handlePasswordLogin}
+                  onAddAccount={handleAddAccount}
+                />
+              </View>
             </View>
           </View>
         )}

@@ -17,6 +17,7 @@ import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { formatBitrate } from "@/utils/bitrate";
 import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
 import { Badge } from "./Badge";
+import { BadgeRow } from "./BadgeRow";
 import { Text } from "./common/Text";
 
 interface Props {
@@ -108,7 +109,7 @@ const SubtitleStreamInfo = ({
           <Text className='text-xs mb-3 text-neutral-400'>
             {stream.DisplayTitle}
           </Text>
-          <View className='flex flex-row flex-wrap gap-2'>
+          <BadgeRow>
             <Badge
               variant='gray'
               iconLeft={
@@ -123,7 +124,7 @@ const SubtitleStreamInfo = ({
                 <Ionicons name='layers-outline' size={16} color='white' />
               }
             />
-          </View>
+          </BadgeRow>
         </View>
       ))}
     </View>
@@ -138,7 +139,7 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
           <Text className='mb-3 text-neutral-400 text-xs'>
             {audioStreams.DisplayTitle}
           </Text>
-          <View className='flex-row flex-wrap gap-2'>
+          <BadgeRow>
             <Badge
               variant='gray'
               iconLeft={
@@ -169,7 +170,7 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
               }
               text={formatBitrate(audioStreams.BitRate)}
             />
-          </View>
+          </BadgeRow>
         </View>
       ))}
     </View>
@@ -194,7 +195,7 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
     videoStream.DvVersionMinor != null;
 
   return (
-    <View className='flex-row flex-wrap gap-2'>
+    <BadgeRow>
       <Badge
         variant='gray'
         iconLeft={<Ionicons name='film-outline' size={16} color='white' />}
@@ -240,7 +241,7 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
         iconLeft={<Ionicons name='play-outline' size={16} color='white' />}
         text={frameRate != null ? `${frameRate.toFixed(0)} fps` : ""}
       />
-    </View>
+    </BadgeRow>
   );
 };
 

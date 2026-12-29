@@ -16,6 +16,7 @@ import { MediaType } from "@/utils/seerr/types";
 import { withClassName } from "@/utils/withClassName";
 import { AwardsBadge } from "./AwardsBadge";
 import { Badge } from "./Badge";
+import { BadgeRow } from "./BadgeRow";
 
 interface Props extends ViewProps {
   item?: BaseItemDto | null;
@@ -24,7 +25,7 @@ interface Props extends ViewProps {
 const BaseRatings: React.FC<Props> = ({ item, ...props }) => {
   if (!item) return null;
   return (
-    <View {...props} className='flex flex-row flex-wrap items-center gap-2'>
+    <BadgeRow {...props}>
       {item.OfficialRating && (
         <Badge text={item.OfficialRating} variant='gray' />
       )}
@@ -55,7 +56,7 @@ const BaseRatings: React.FC<Props> = ({ item, ...props }) => {
         />
       )}
       <AwardsBadge item={item} />
-    </View>
+    </BadgeRow>
   );
 };
 
