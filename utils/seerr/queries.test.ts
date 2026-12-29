@@ -1,4 +1,4 @@
-import { isSeerrQuery, touchedByRequest } from "./queries";
+import { isSeerrQuery, seerrDetailKey, touchedByRequest } from "./queries";
 
 // What a reset of Seerr takes out of the query cache, which is kept on the
 // device for a day: every answer from the Seerr left, so that the next one
@@ -59,6 +59,19 @@ describe("touchedByRequest", () => {
     expect(touched(["seerr", "detail", "movie", 1399])).toBe(false);
   });
 
+  // A title's details carry their server, which must not hide the title.
+  test("takes the server-scoped issue target for the title asked for", () => {
+    expect(touched(seerrDetailKey("https://seerr.example", "tv", 1399))).toBe(
+      true,
+    );
+    expect(touched(seerrDetailKey("https://seerr.example", "tv", 1400))).toBe(
+      false,
+    );
+    expect(
+      touched(seerrDetailKey("https://seerr.example", "movie", 1399)),
+    ).toBe(false);
+  });
+
   test("leaves the rest alone", () => {
     expect(touched(["seerr", "recently_added"])).toBe(false);
     expect(touched(["seerr", "settings", "public", "https://a"])).toBe(false);
@@ -69,6 +82,15 @@ describe("touchedByRequest", () => {
 
   test("takes no title without one", () => {
     expect(touchedByRequest()(["seerr", "detail", "tv", 1399])).toBe(false);
+    expect(
+      touchedByRequest()([
+        "seerr",
+        "detail",
+        "https://seerr.example",
+        "tv",
+        1399,
+      ]),
+    ).toBe(false);
     expect(touchedByRequest()(["seerr", "recent_requests"])).toBe(true);
   });
 });

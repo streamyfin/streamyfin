@@ -6,6 +6,16 @@ export const isSeerrQuery = (queryKey: readonly unknown[]): boolean =>
   queryKey.includes("seerr");
 
 /**
+ * A title's details. The server goes last: `mediaInfo.id` only means something
+ * on the server that gave it, and touchedByRequest reads the title before it.
+ */
+export const seerrDetailKey = (
+  serverUrl: string | undefined,
+  mediaType: string | undefined,
+  tmdbId: number | string | undefined,
+) => ["seerr", "detail", mediaType, tmdbId, serverUrl] as const;
+
+/**
  * The Seerr queries a request, an approval or a decline changes whatever the
  * title: the recent requests and each request card, the quota a request
  * spends, and the pages of posters whose status icons move (Discover's rows,

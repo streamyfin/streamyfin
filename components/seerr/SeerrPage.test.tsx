@@ -10,6 +10,7 @@ import { appRouter } from "@/test-utils/stubModules";
 import { Permission } from "@/utils/seerr/permissions";
 import {
   MediaRequestStatus,
+  MediaStatus,
   MediaType,
   type TvDetails,
 } from "@/utils/seerr/types";
@@ -45,6 +46,7 @@ const mockSeerrApi = {
   tvRatings: jest.fn(),
   approveRequest: jest.fn(),
   declineRequest: jest.fn(),
+  submitIssue: jest.fn(),
   imageProxy: (path: string) => `proxy:${path}`,
 };
 let mockPermissions = 32;
@@ -58,6 +60,10 @@ jest.mock("@/hooks/useSeerr", () => ({
     getTitle: jest.requireActual("@/utils/seerr/media").titleOf,
     getYear: jest.requireActual("@/utils/seerr/media").yearOf,
     getMediaType: jest.requireActual("@/utils/seerr/media").mediaTypeOf,
+  }),
+  seerrPublicSettingsQuery: () => ({
+    queryKey: ["seerr", "settings", "public"],
+    queryFn: async () => ({}),
   }),
 }));
 // The offer rule is covered in its own specs; here the page simply offers.
@@ -85,6 +91,19 @@ jest.mock("@/components/seerr/RequestModal", () => {
       React.useImperativeHandle(ref, () => ({
         present: mockPresentRequestModal,
       }));
+      return null;
+    }),
+  };
+});
+const mockPresentReport = jest.fn();
+const mockReportProps = jest.fn();
+jest.mock("@/components/seerr/ReportIssueModal", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return {
+    __esModule: true,
+    default: React.forwardRef((props: unknown, ref: React.Ref<unknown>) => {
+      mockReportProps(props);
+      React.useImperativeHandle(ref, () => ({ present: mockPresentReport }));
       return null;
     }),
   };
@@ -258,6 +277,60 @@ describe("a pending request answered from the page", () => {
       expect(toast.error).toHaveBeenCalledWith(message);
     },
   );
+});
+
+// The library's pages report through the same form: this one had its own,
+// which could not name a season and said nothing when Seerr refused.
+describe("reporting an issue from Seerr's page", () => {
+  const HELD = {
+    ...DETAILS,
+    seasons: [
+      { seasonNumber: 1, episodeCount: 13 },
+      { seasonNumber: 2, episodeCount: 18 },
+    ],
+    mediaInfo: {
+      ...DETAILS.mediaInfo,
+      status: MediaStatus.PARTIALLY_AVAILABLE,
+      seasons: [{ seasonNumber: 2, status: MediaStatus.AVAILABLE }],
+    },
+  } as unknown as TvDetails;
+  const reportButton = () =>
+    screen.queryByRole("button", { name: "seerr.report_issue_button" });
+
+  beforeEach(() => {
+    mockPresentReport.mockReset();
+    mockReportProps.mockReset();
+    mockSeerrApi.tvDetails.mockResolvedValue(HELD);
+  });
+  afterEach(() => {
+    mockPermissions = 32;
+  });
+
+  test("opens the shared form with the seasons the library holds", async () => {
+    mockPermissions = Permission.REQUEST | Permission.CREATE_ISSUES;
+    await renderPage();
+    await screen.findByText("common.play");
+
+    await fireEvent.press(reportButton()!);
+
+    expect(mockPresentReport).toHaveBeenCalledTimes(1);
+    expect(mockReportProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        mediaId: 44,
+        mediaType: MediaType.TV,
+        title: "South Park",
+        seasons: [{ seasonNumber: 2, episodeCount: 18 }],
+      }),
+    );
+  });
+
+  test("has no report button without the right to report", async () => {
+    mockPermissions = Permission.REQUEST;
+    await renderPage();
+    await screen.findByText("common.play");
+
+    expect(reportButton()).toBeNull();
+  });
 });
 
 describe("details Seerr did not give", () => {

@@ -30,6 +30,7 @@ import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { GenreTags } from "@/components/GenreTags";
 import { OverviewText } from "@/components/OverviewText";
+import { TVReportIssueButton } from "@/components/seerr/tv/TVReportIssueButton";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
 import { TVSyncPlayButton } from "@/components/syncplay/TVSyncPlayButton";
 import { TVSimilarItems } from "@/components/TVSimilarItems";
@@ -65,6 +66,7 @@ import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useItemCollections } from "@/hooks/useItemCollections";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSeerrIssueTarget } from "@/hooks/useSeerrIssueTarget";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { useTVSubtitleModal } from "@/hooks/useTVSubtitleModal";
@@ -88,6 +90,7 @@ import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { scaleSize } from "@/utils/scaleSize";
+import { MediaType } from "@/utils/seerr/types";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { savedSubtitleFiles } from "@/utils/subtitles/savedSubtitles";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
@@ -148,6 +151,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const insets = useSafeAreaInsets();
     const router = useRouter();
     const { showItemActions } = useTVItemActionModal();
+    const { target: issueTarget } = useSeerrIssueTarget(item ?? undefined);
     const { t } = useTranslation();
     const queryClient = useQueryClient();
 
@@ -922,6 +926,20 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                 <TVRefreshButton itemId={item.Id} />
                 {!isOffline && item.Type !== "Program" && (
                   <TVSyncPlayButton items={[item]} title={item.Name} />
+                )}
+                {issueTarget && (
+                  <TVReportIssueButton
+                    report={{
+                      title: issueTarget.title,
+                      mediaId: issueTarget.mediaId,
+                      seasons:
+                        issueTarget.mediaType === MediaType.TV
+                          ? issueTarget.seasons
+                          : undefined,
+                      seasonNumber: issueTarget.seasonNumber,
+                      episodeNumber: issueTarget.episodeNumber,
+                    }}
+                  />
                 )}
               </View>
 

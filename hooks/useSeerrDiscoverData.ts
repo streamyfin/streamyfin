@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Endpoints, type SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { canSeeRecentlyAdded } from "@/utils/seerr/permissions";
+import { seerrDetailKey } from "@/utils/seerr/queries";
 import { genresOf } from "@/utils/seerr/sliders";
 import {
   type DiscoverSlider,
@@ -49,7 +50,11 @@ export const useSeerrTitleDetails = (
   tmdbId: number | undefined,
 ) => {
   return useQuery({
-    queryKey: ["seerr", "detail", mediaType, tmdbId],
+    queryKey: seerrDetailKey(
+      seerrApi?.axios?.defaults?.baseURL,
+      mediaType,
+      tmdbId,
+    ),
     queryFn: async () =>
       mediaType === MediaType.MOVIE
         ? seerrApi?.movieDetails(tmdbId!)

@@ -41,4 +41,17 @@ describe("createSubmission", () => {
     expect(submission.start()).toBe(true);
     expect(submission.dismiss()).toBe(true);
   });
+
+  // Regression: a submission started before a dismiss-and-reopen cycle must
+  // not be mistaken for one belonging to the reopened presentation, even
+  // though show() clears `dismissed` again.
+  test("does not apply an outcome from before a dismiss-and-reopen", () => {
+    const submission = createSubmission();
+    expect(submission.start()).toBe(true);
+    submission.dismiss();
+    submission.show();
+    // The reopened presentation can start its own action...
+    expect(submission.start()).toBe(false); // the first is still "running"
+    expect(submission.finish()).toBe(false);
+  });
 });

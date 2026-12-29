@@ -25,6 +25,7 @@ import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
+import { TVReportIssueButton } from "@/components/seerr/tv/TVReportIssueButton";
 import { episodeRowState } from "@/components/series/episodeRowState";
 import { seasonIndexAtom } from "@/components/series/SeasonPicker";
 import { TVEpisodeList } from "@/components/series/TVEpisodeList";
@@ -42,6 +43,7 @@ import { TVSheetTiming } from "@/constants/TVSheet";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSeerrIssueTarget } from "@/hooks/useSeerrIssueTarget";
 import { useSeerrSeriesRequest } from "@/hooks/useSeerrSeriesRequest";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { useTVContentPolling } from "@/hooks/useTVContentPolling";
@@ -101,6 +103,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   const { getDownloadedItems, refreshKey } = useDownload();
   const { showSeasonModal } = useTVSeriesSeasonModal();
   const { showItemActions } = useTVItemActionModal();
+  const { target: issueTarget } = useSeerrIssueTarget(item);
   const { startShuffle } = useShuffleQueue();
   const requestMore = useSeerrSeriesRequest(item);
   const { showOptions } = useTVOptionModal();
@@ -232,6 +235,20 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     );
     return season?.IndexNumber ?? null;
   }, [isOffline, seasons, selectedSeasonIndex]);
+
+  // The season an issue report carries: only a numbered season that is in the
+  // loaded list. While the list is loading, after a failed/empty query, or for
+  // an unnumbered season (e.g. a remembered "Season Unknown"), the selection
+  // falls back to a default or a name and must not be sent as a season. Season
+  // 0 (specials) is valid and kept.
+  const reportSeasonNumber = useMemo(() => {
+    if (seasonsQuery.isLoading || typeof selectedSeasonIndex !== "number") {
+      return undefined;
+    }
+    return seasons.some((season) => season.IndexNumber === selectedSeasonIndex)
+      ? selectedSeasonIndex
+      : undefined;
+  }, [seasonsQuery.isLoading, seasons, selectedSeasonIndex]);
 
   // Fetch episodes for selected season
   const episodesKey = [
@@ -599,6 +616,18 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                     {t("seerr.request_more")}
                   </Text>
                 </TVButton>
+              )}
+
+              {issueTarget && (
+                <TVReportIssueButton
+                  disabled={isSeasonModalVisible}
+                  report={{
+                    title: issueTarget.title,
+                    mediaId: issueTarget.mediaId,
+                    seasons: issueTarget.seasons,
+                    seasonNumber: reportSeasonNumber,
+                  }}
+                />
               )}
 
               <TVFavoriteButton item={item} disabled={isSeasonModalVisible} />
