@@ -53,12 +53,19 @@ jest.mock("@gorhom/bottom-sheet", () => {
 
 /** The options each dropdown of the form was last given, by its title. */
 const mockDropdowns: Record<string, { onPress: () => void }[]> = {};
+/** What screen readers call each dropdown, and what it is set to. */
+const mockDropdownNames: Record<string, string | undefined> = {};
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: (props: {
     title: string;
     trigger: React.ReactNode;
     groups: { options: { onPress: () => void }[] }[];
+    accessibilityLabel?: string;
+    accessibilityValue?: string;
   }) => {
+    if (props.accessibilityLabel) {
+      mockDropdownNames[props.accessibilityLabel] = props.accessibilityValue;
+    }
     mockDropdowns[props.title] = props.groups[0].options;
     return props.trigger;
   },
@@ -293,6 +300,11 @@ describe("ReportIssueModal", () => {
       />,
     );
     await openSheet();
+    // An iPhone's menu says neither by itself.
+    expect(mockDropdownNames).toEqual({
+      "seerr.affected_season": "seerr.season_number",
+      "seerr.affected_episode": "item_card.episode_number",
+    });
 
     await act(() => mockDropdowns["seerr.affected_episode"][0].onPress());
     await fillAndSubmit("No subtitles in the whole season");

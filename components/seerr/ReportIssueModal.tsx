@@ -93,6 +93,8 @@ const ScopeField = ({
           groups={groups}
           trigger={field}
           title={title}
+          accessibilityLabel={title}
+          accessibilityValue={label}
           open={open}
           onOpenChange={onOpenChange}
         />
