@@ -81,6 +81,11 @@ class MPVLayerRenderer(
         // A teardown takes hundreds of ms on a slow TV. Past this, mpv hangs.
         private const val TEARDOWN_TIMEOUT_MS = 5000L
 
+        // Where the embedded view reads from; see readOffMain().
+        private val readExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "mpv-view-reads").apply { isDaemon = true }
+        }
+
         // One writer for the CA file, off the main thread; see start().
         private val caFileExecutor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "mpv-ca-file").apply { isDaemon = true }
@@ -962,6 +967,14 @@ class MPVLayerRenderer(
         controls.postForFile { send(target) }
     }
 
+    /**
+     * Hands [deliver] what [read] returns, off the main thread. Expo runs a view's functions on
+     * the main one, which gives a slow mpv too little time to list its tracks.
+     */
+    fun <T> readOffMain(read: MPVLayerRenderer.() -> T, deliver: (T) -> Unit) {
+        readExecutor.execute { deliver(read()) }
+    }
+
     /** What [read] says, or [unanswered] when mpv does not answer in time. */
     private fun <T> ask(unanswered: T, read: (MPVLib) -> T): T {
         val target = mpv ?: return unanswered
@@ -1418,7 +1431,10 @@ class MPVLayerRenderer(
             "track-list/count" -> {
                 if (value > 0) {
                     Log.i(TAG, "Track list updated: $value tracks available")
-                    mainHandler.post { delegate?.onTracksReady() }
+                    // The file being replaced plays on until mpv gets to the next one, whose
+                    // selection must not be made from this list.
+                    val listed = loadGenerations.current ?: return
+                    mainHandler.post { if (loadGenerations.isLatest(listed)) delegate?.onTracksReady() }
                 }
             }
             "chapter-list/count" -> {

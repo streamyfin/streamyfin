@@ -157,13 +157,13 @@ class MpvHungCoreControlsTest {
     @Before fun setUp() = startMpv()
 
     /** What start() leaves behind: an mpv of its own, with a queue of its own. */
-    private fun startMpv() {
+    private fun startMpv(controls: MpvControlQueue? = MpvControlQueue()) {
         val lib = Shadow.newInstanceOf(LibMPV::class.java)
         mpv = Shadow.extract(lib)
         val wrapper = MPVLib::class.java.getDeclaredConstructor(LibMPV::class.java)
             .apply { isAccessible = true }
             .newInstance(lib)
-        set("controls", MpvControlQueue())
+        controls?.let { set("controls", it) }
         set("mpv", wrapper)
         set("isRunning", true)
     }
@@ -533,6 +533,71 @@ class MpvHungCoreControlsTest {
             "track-list/1/type" to "sub", "track-list/1/id" to 2,
         ),
     )
+
+    // The view's functions are called on the main thread, by Expo.
+    @Test fun theViewWaitsForASlowTrackListToo() {
+        playing("one")
+        twoSubtitles()
+        val busy = busyWith("sub-pos=1")
+        var tracks: List<Map<String, Any>>? = null
+        val delivered = CountDownLatch(1)
+        renderer.readOffMain({ getSubtitleTracks() }) {
+            tracks = it
+            delivered.countDown()
+        }
+        // Longer than the UI would wait.
+        assertFalse(delivered.await(2_500, TimeUnit.MILLISECONDS))
+        busy.countDown()
+        assertTrue(delivered.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf<Any?>(1, 2), tracks?.map { it["id"] })
+    }
+
+    @Test fun theTracksOfAReplacedFilmAreNotTheNextOnes() {
+        playing("one")
+        reports.tracksReady = 0
+        renderer.eventProperty("track-list/count", 2L)
+        idle()
+        assertEquals(1, reports.tracksReady)
+        // On its way when the next film is asked for, and after that.
+        renderer.eventProperty("track-list/count", 3L)
+        renderer.load(film("two"))
+        renderer.eventProperty("track-list/count", 4L)
+        idle()
+        assertEquals(1, reports.tracksReady)
+        mpvGotEverything()
+        opensAndPlays()
+        assertEquals(2, reports.tracksReady)
+    }
+
+    @Test fun aRendererStartedAgainTakesControls() {
+        mpv.coreAnswers.countDown()
+        renderer.stop()
+        renderer.start(PlayerEngine.Owner.EMBEDDED_VIEW) {}
+        try {
+            // The queue is the one start() made.
+            startMpv(controls = null)
+            mpv.coreAnswers.countDown()
+            renderer.setMute(true)
+            waitFor("mute=true")
+        } finally {
+            renderer.stop()
+            waitUntilOwnershipIsFree()
+        }
+    }
+
+    /** A start given up on lets go only once it gets its turn on the main thread. */
+    private fun waitUntilOwnershipIsFree() {
+        val next = Any()
+        var free = false
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, next) { free = true }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!free && System.nanoTime() < deadline) {
+            idle()
+            Thread.sleep(5)
+        }
+        MpvOwnership.release(next)
+        assertTrue("The start never let go of the ownership", free)
+    }
 
     @Test fun aSlowTrackListIsNotAnEmptyOne() {
         playing("one")
