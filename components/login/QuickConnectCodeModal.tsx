@@ -68,9 +68,6 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
 
   useEffect(() => {
     setQrExpanded(false);
-  }, [code]);
-
-  useEffect(() => {
     if (code) {
       bottomSheetModalRef.current?.present();
     } else if (isPresentedRef.current) {
