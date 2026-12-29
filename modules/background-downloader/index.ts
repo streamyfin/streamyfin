@@ -39,12 +39,14 @@ export interface BackgroundDownloader {
   /**
    * @param headers Custom proxy auth headers for a server behind an access
    * gateway. They are not kept: this download ends with the process.
+   * @param userInitiated Whether the user explicitly requested the file.
    */
   startDownload(
     url: string,
     destinationPath?: string,
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
+    userInitiated?: boolean,
   ): Promise<number>;
   /**
    * Adds a download to the queue, which runs one at a time. A destination already waiting in it
@@ -137,7 +139,16 @@ const BackgroundDownloader: BackgroundDownloader = {
     destinationPath?: string,
     metadata?: DownloadActivityMetadata,
     headers?: Record<string, string>,
+    userInitiated = true,
   ): Promise<number> {
+    if (!userInitiated && BackgroundDownloaderModule.startCacheDownload) {
+      return await BackgroundDownloaderModule.startCacheDownload(
+        url,
+        destinationPath,
+        metadata,
+        headers,
+      );
+    }
     return await BackgroundDownloaderModule.startDownload(
       url,
       destinationPath,

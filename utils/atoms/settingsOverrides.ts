@@ -50,6 +50,15 @@ const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
 ]);
 
 /**
+ * Settings where nothing is an answer, which the app stores as null: no
+ * library in the tab bar. An unlocked default reaches these by the seed alone.
+ * As a fallback too, it came back each time the user took it away.
+ */
+const EMPTY_IS_A_CHOICE_KEYS: ReadonlySet<keyof Settings> = new Set([
+  "tabBarLibrary",
+] as const);
+
+/**
  * Effective settings, in precedence order:
  *
  *   app defaults → unlocked plugin values (fallback only) → the user's stored
@@ -90,6 +99,7 @@ export const resolveEffectiveSettings = (
     if (setting.locked) {
       lockedOverrides[key] = value;
     } else if (
+      !EMPTY_IS_A_CHOICE_KEYS.has(settingsKey) &&
       !hasMeaningfulSettingValue(merged[key]) &&
       hasMeaningfulSettingValue(value)
     ) {

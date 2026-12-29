@@ -21,8 +21,10 @@ private class FakeTransfer(val request: TransferRequest, val progress: (Long, Lo
   var stopped = false
   var result: TransferResult? = null
   var crash: RuntimeException? = null
+  var beforeReturn: () -> Unit = {}
 
   override fun run(): TransferResult {
+    beforeReturn()
     crash?.let { throw it }
     return result!!
   }
@@ -36,6 +38,8 @@ private class FakeHost : QueueHost {
   var time = 1_000_000L
   var free = Long.MAX_VALUE
   var allows = true
+  var permission = QueuePermission()
+    private set
 
   /** The real one, for the tests of both together. It then answers in place of [allows]. */
   var keeper: ServiceKeeper? = null
@@ -56,12 +60,21 @@ private class FakeHost : QueueHost {
   }
   override fun freeBytes(path: String) = free
   override fun nextTaskId() = ++lastTaskId
-  override fun onStatus(status: QueueStatus): Boolean {
+  override fun onStatus(status: QueueStatus): QueuePermission? {
     log += "status"
     this.status = status
-    return keeper?.onQueue(status) ?: allows
+    val real = keeper ?: return permission.takeIf { allows }
+    return real.onQueue(status)
   }
-  override fun mayGoOn(status: QueueStatus) = keeper?.mayGoOn(status) ?: allows
+
+  fun revokePermission() {
+    permission.interrupted = true
+    permission = QueuePermission()
+  }
+  override fun mayGoOn(status: QueueStatus): QueuePermission? {
+    val real = keeper ?: return permission.takeIf { allows }
+    return real.mayGoOn(status)
+  }
 }
 
 private class FakeListener : QueueListener {
@@ -637,15 +650,22 @@ class DownloadQueueTest {
 
   // The system takes the work back.
 
+  private fun interruptDuringTransfer(queue: DownloadQueue) {
+    transfers.last().beforeReturn = {
+      host.revokePermission()
+      queue.interruptRevoked()
+    }
+  }
+
   @Test
   fun `an interrupted transfer keeps its bytes and its place, and counts for nothing`() {
     val queue = open()
     queue.enqueue(title("a"))
     queue.enqueue(title("b"))
     host.allows = false
-    queue.interrupt()
-    assertTrue(transfers.single().stopped)
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
+    assertTrue(transfers.single().stopped)
 
     assertEquals(listOf("retrying 1 cut 40 null"), listener.take())
     assertEquals(listOf("a 1 queued", "b -1 queued"), queue.states())
@@ -663,7 +683,7 @@ class DownloadQueueTest {
     val queue = open()
     queue.enqueue(title("a"))
     host.allows = false
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     fail(CUT, 40)
 
     assertEquals(listOf("a 1 queued"), queue.states())
@@ -671,13 +691,29 @@ class DownloadQueueTest {
   }
 
   @Test
+  fun `a failure before cancellation keeps the partial file and a late cancel leaves the retry alone`() {
+    val queue = open()
+    queue.enqueue(unmanaged("a"))
+    leavePart("a", 40)
+    transfers.single().beforeReturn = { host.revokePermission() }
+
+    fail(CUT, 40)
+    queue.interruptRevoked()
+
+    assertTrue(hasPart("a"))
+    assertEquals(emptyList<String>(), listener.take())
+    assertTrue(transfers.last().request.resume)
+    assertFalse(transfers.last().stopped)
+  }
+
+  @Test
   fun `without options an interrupted download goes on as well`() {
     val queue = open()
     queue.enqueue(unmanaged("a"))
     host.allows = false
-    queue.interrupt()
-    assertTrue(transfers.single().stopped)
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
+    assertTrue(transfers.single().stopped)
     assertEquals(emptyList<String>(), listener.take())
 
     host.allows = true
@@ -691,7 +727,7 @@ class DownloadQueueTest {
     queue.enqueue(title("a"))
     leavePart("a")
     queue.cancel(1)
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(10))
 
     assertFalse(hasPart("a"))
@@ -704,7 +740,7 @@ class DownloadQueueTest {
     queue.enqueue(title("a"))
     var paused: Long? = -1
     queue.pause(1) { paused = it }
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Stopped(40))
 
     assertEquals(40L, paused)
@@ -715,7 +751,7 @@ class DownloadQueueTest {
     val queue = open()
     queue.enqueue(title("a"))
     host.allows = false
-    queue.interrupt()
+    interruptDuringTransfer(queue)
     end(TransferResult.Completed)
 
     assertEquals(listOf("completed 1 a"), listener.take())
@@ -742,9 +778,21 @@ class DownloadQueueTest {
   private fun openInJob(): DownloadQueue {
     val queue = openKept()
     queue.enqueue(title("a"))
+    startJob(queue)
+    return queue
+  }
+
+  /** The system starts the job that was asked for. */
+  private fun startJob(queue: DownloadQueue) {
     keeper.onStarted(job, promoted = true)
     queue.advance()
-    return queue
+  }
+
+  /** A failure only counts with a permission that holds, see [DownloadQueue.interruptRevoked]. */
+  private fun assertHoldsPermission(queue: DownloadQueue) {
+    fail(CUT, 40)
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(1, saved().downloads.single().attempts)
   }
 
   @Test
@@ -754,22 +802,28 @@ class DownloadQueueTest {
     keeper.onAppOpened()
     queue.advance()
     assertEquals(2, jobsAskedFor)
+    startJob(queue)
 
-    queue.interrupt()
+    queue.interruptRevoked()
     assertFalse(transfers.single().stopped)
+    assertHoldsPermission(queue)
   }
 
   @Test
-  fun `nor is it when the app is back but has not looked at the queue yet`() {
+  fun `it is cut while the new job is still to start, and goes on from its bytes in that job`() {
     val queue = openInJob()
     assertTrue(keeper.onStopped(job))
     keeper.onAppOpened()
 
-    queue.interrupt()
-    assertFalse(transfers.single().stopped)
-    queue.advance()
+    queue.interruptRevoked()
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(40))
+    assertEquals(listOf("a 1 queued"), queue.states())
     assertEquals(2, jobsAskedFor)
-    assertEquals(1, transfers.size)
+
+    startJob(queue)
+    assertEquals(2, transfers.size)
+    assertTrue(transfers.last().request.resume)
   }
 
   @Test
@@ -782,8 +836,9 @@ class DownloadQueueTest {
     keeper.onAppOpened()
     queue.advance()
 
-    queue.interrupt()
+    queue.interruptRevoked()
     assertFalse(transfers.single().stopped)
+    assertHoldsPermission(queue)
   }
 
   @Test
@@ -791,7 +846,7 @@ class DownloadQueueTest {
     val queue = openInJob()
     assertTrue(keeper.onStopped(job))
 
-    queue.interrupt()
+    queue.interruptRevoked()
     assertTrue(transfers.single().stopped)
   }
 
@@ -801,7 +856,7 @@ class DownloadQueueTest {
     val queue = openInJob()
     assertTrue(keeper.onStopped(job))
 
-    queue.interrupt()
+    queue.interruptRevoked()
     assertTrue(transfers.single().stopped)
     assertEquals(1, jobsAskedFor)
   }
@@ -811,20 +866,20 @@ class DownloadQueueTest {
     keeper.onAppOpened()
     val queue = openInJob()
     keeper.onNetworkGained()
-    assertTrue(keeper.onStopped(job, lostNetwork = true))
+    assertTrue(keeper.onStopped(job, StopCause.LOST_NETWORK))
 
-    queue.interrupt(lostNetwork = true)
+    queue.interruptRevoked(lostNetwork = true)
     assertTrue(transfers.single().stopped)
   }
 
   @Test
   fun `a lost network cuts even when the app is back first`() {
     val queue = openInJob()
-    assertTrue(keeper.onStopped(job, lostNetwork = true))
+    assertTrue(keeper.onStopped(job, StopCause.LOST_NETWORK))
     keeper.onAppOpened()
-    queue.advance()
+    startJob(queue)
 
-    queue.interrupt(lostNetwork = true)
+    queue.interruptRevoked(lostNetwork = true)
     assertTrue(transfers.single().stopped)
   }
 
@@ -838,10 +893,12 @@ class DownloadQueueTest {
   fun `opening the app tries a conversion that a full disk stopped again`() {
     val queue = openKept()
     queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    startJob(queue)
     fail(NO_SPACE)
     assertEquals(listOf("a 1 waiting"), queue.states())
 
     openApp(queue)
+    startJob(queue)
     assertEquals(listOf("a 1 running"), queue.states())
   }
 
@@ -849,9 +906,11 @@ class DownloadQueueTest {
   fun `with still no room, a conversion gets one try each time the app is opened`() {
     val queue = openKept()
     queue.enqueue(title("a", limit = 1).copy(transcoded = true))
+    startJob(queue)
     fail(NO_SPACE)
     for (tries in 2..3) {
       openApp(queue)
+      startJob(queue)
       assertEquals(tries, transfers.size)
       fail(NO_SPACE)
       host.time += 3_600_000
@@ -867,6 +926,7 @@ class DownloadQueueTest {
     queue.enqueue(title("a", limit = 1).copy(transcoded = true))
     queue.enqueue(title("b"))
     queue.enqueue(title("c"))
+    startJob(queue)
     fail(NO_SPACE)
     assertEquals(listOf("a 1 waiting", "b 2 running", "c -1 queued"), queue.states())
 
@@ -882,6 +942,7 @@ class DownloadQueueTest {
     val queue = openKept()
     queue.enqueue(title("a").copy(totalBytes = 100))
     host.free = 50
+    startJob(queue)
     fail(NO_SPACE)
     val wake = host.wake
 
@@ -893,13 +954,16 @@ class DownloadQueueTest {
 
   @Test
   fun `a conversion without room is tried by a new process once the app is in front, not before`() {
-    openKept().enqueue(title("a", limit = 1).copy(transcoded = true))
+    val before = openKept()
+    before.enqueue(title("a", limit = 1).copy(transcoded = true))
+    startJob(before)
     fail(NO_SPACE)
 
     val queue = openKept()
     queue.advance()
     assertEquals(listOf("a -1 waiting"), queue.states())
     openApp(queue)
+    startJob(queue)
     assertEquals(listOf("a 1 running"), queue.states())
   }
 

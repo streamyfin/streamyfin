@@ -25,16 +25,9 @@ struct RemoteImage<Placeholder: View>: View {
 	}
 
 	private func load() async {
-		// No headers to add: the shared session's cache still applies.
-		var request = URLRequest(url: url)
-		headers?.forEach { key, value in
-			request.setValue(value, forHTTPHeaderField: key)
-		}
-
-		guard let (data, _) = try? await URLSession.shared.data(for: request),
-			  let loaded = UIImage(data: data) else { return }
-
-		image = loaded
+		let loaded = await RemoteImageLoader.shared.load(url, headers: headers) { UIImage(data: $0) }
+		// The next address's own load is on its way.
+		if !Task.isCancelled { image = loaded }
 	}
 }
 #endif

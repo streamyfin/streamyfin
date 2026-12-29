@@ -25,6 +25,7 @@ export const notificationsModule = {
   getNotificationChannelAsync: jest.fn(async () => null),
   setNotificationChannelAsync: jest.fn(async () => null),
   setNotificationHandler: jest.fn(),
+  getBadgeCountAsync: jest.fn(async () => 0),
   setBadgeCountAsync: jest.fn(async () => true),
   scheduleNotificationAsync: jest.fn(async () => "notification-1"),
   getLastNotificationResponse: jest.fn(() => null),

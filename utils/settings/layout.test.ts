@@ -111,7 +111,7 @@ describe("the settings layout", () => {
     ["music", 5, 0],
     ["audiobooks", 5, 0],
     ["home", 6, 5],
-    ["interface", 5, 6],
+    ["interface", 6, 6],
     ["notifications", 0, 0],
     ["downloads", 1, 0],
     ["network", 0, 0],
@@ -129,7 +129,7 @@ describe("the settings layout", () => {
   it("shows 93 settings on a phone and 66 on a TV", () => {
     const count = (family: readonly PlatformFamily[]) =>
       new Set(allPages.flatMap((page) => [...keysOn(page.id, family)])).size;
-    expect(count(PHONE)).toBe(93);
+    expect(count(PHONE)).toBe(94);
     expect(count(TV)).toBe(66);
   });
 

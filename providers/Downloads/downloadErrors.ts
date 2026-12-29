@@ -8,8 +8,7 @@ import type { DownloadRecord } from "./store/types";
  * - "report": anything else, with the `detail` to report it under.
  */
 export type DownloadErrorClass =
-  | { kind: "environment" }
-  | { kind: "report"; detail: string };
+  { kind: "environment" } | { kind: "report"; detail: string };
 
 // Native error payloads are plain strings, so user-environment failures are
 // told by keyword: connectivity (walking out of Wi-Fi range is the normal

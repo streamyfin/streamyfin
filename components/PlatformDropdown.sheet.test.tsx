@@ -3,6 +3,7 @@ import { getDefaultStore } from "jotai";
 import type React from "react";
 import { Keyboard, StyleSheet, type ViewProps } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { Colors } from "@/constants/Colors";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -27,6 +28,10 @@ jest.mock(
   "@/hooks/useAppRouter",
   () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
 );
+jest.mock("@/components/music/MiniPlayerTabContent", () => ({
+  MiniPlayerTabContent: ({ children }: { children?: React.ReactNode }) =>
+    children,
+}));
 // settings.ts reaches native code through these two at import, and only needs them to exist.
 jest.mock("@/utils/atoms/api", () => ({
   apiAtom: jest.requireActual("jotai").atom(null),
@@ -50,7 +55,7 @@ const { default: LibrariesLayout } =
 
 const store = getDefaultStore();
 // bg-purple-600, the track of a switch that is on.
-const ON = "#9333ea";
+const ON = Colors.primary;
 const ENV = {
   syncPlay: false,
   serverVersion: null,

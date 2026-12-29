@@ -37,6 +37,7 @@ import {
   resolveItemImageUrl,
 } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 interface TVHeroCarouselProps {
@@ -648,7 +649,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             }}
             numberOfLines={2}
           >
-            {activeItem.Overview}
+            {plainText(activeItem.Overview)}
           </Text>
         )}
 

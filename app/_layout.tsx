@@ -26,7 +26,6 @@ import { Appearance, LogBox, Platform } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { GlobalModal } from "@/components/GlobalModal";
-import { nowPlayingScreen } from "@/components/music/nowPlayingScreen";
 import { OfflineProgressSync } from "@/components/OfflineProgressSync";
 import { PendingAccountSaveModal } from "@/components/PendingAccountSaveModal";
 import { ServerMessageNotice } from "@/components/ServerMessageNotice";
@@ -34,6 +33,7 @@ import { SeerrAutoLogin } from "@/components/seerr/SeerrAutoLogin";
 import { SyncPlayPlaybackBridge } from "@/components/syncplay/SyncPlayPlaybackBridge";
 import { TV_LAUNCH_BACKGROUND_COLOR } from "@/constants/TVLaunch";
 import { ActionSheetInsets } from "@/hooks/useActionSheet";
+import { useAppBadgeReset } from "@/hooks/useAppBadgeReset";
 import { useAppLanguage, useShownLanguage } from "@/hooks/useAppLanguage";
 import useRouter from "@/hooks/useAppRouter";
 import { useNativePlayerLogBridge } from "@/hooks/useNativePlayerLogBridge";
@@ -58,6 +58,7 @@ import { ServerUrlProvider } from "@/providers/ServerUrlProvider";
 import { SyncPlayProvider } from "@/providers/SyncPlayProvider";
 import { WebSocketProvider } from "@/providers/WebSocketProvider";
 import { WifiSsidProvider } from "@/providers/WifiSsidProvider";
+import { setAppBadge } from "@/utils/appBadge";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import {
   BACKGROUND_FETCH_TASK,
@@ -70,6 +71,7 @@ import { responseRoute } from "@/utils/notificationRoute";
 import { Notifications } from "@/utils/notifications";
 import {
   queryDehydrateOptions,
+  withFailedRefreshes,
   withoutPersistedMutations,
   withoutRedundantSaves,
 } from "@/utils/queryPersistence";
@@ -220,7 +222,7 @@ if (!Platform.isTV) {
     });
 
     const result = response.data.filter((s) => s.NowPlayingItem);
-    Notifications?.setBadgeCountAsync(result.length);
+    await setAppBadge(result.length);
 
     return BackgroundTaskResult.Success;
   });
@@ -306,13 +308,15 @@ const queryClient = new QueryClient({
 // restores is in utils/queryPersistence.ts.
 const mmkvPersister = withoutPersistedMutations(
   withoutRedundantSaves(
-    createSyncStoragePersister({
-      storage: {
-        getItem: (key) => storage.getString(key) ?? null,
-        setItem: (key, value) => storage.set(key, value),
-        removeItem: (key) => storage.remove(key),
-      },
-    }),
+    withFailedRefreshes(
+      createSyncStoragePersister({
+        storage: {
+          getItem: (key) => storage.getString(key) ?? null,
+          setItem: (key, value) => storage.set(key, value),
+          removeItem: (key) => storage.remove(key),
+        },
+      }),
+    ),
   ),
 );
 
@@ -344,6 +348,7 @@ const settingsLoadedAtom = selectAtom(settingsAtom, (s) => s !== null);
 // so they live in a component that TV never mounts.
 function MobileNotificationEffects({ language }: { language: string }) {
   useNotificationObserver();
+  useAppBadgeReset();
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
   const expoPushToken = useNotificationRegistration();
@@ -408,15 +413,6 @@ function Layout() {
                                           <Stack.Screen
                                             name='(auth)/player'
                                             options={playerRouteOptions()}
-                                          />
-                                          <Stack.Screen {...nowPlayingScreen} />
-                                          <Stack.Screen
-                                            name='(auth)/audiobook-player'
-                                            options={{
-                                              headerShown: false,
-                                              presentation: "modal",
-                                              gestureEnabled: true,
-                                            }}
                                           />
                                           <Stack.Screen
                                             name='login'

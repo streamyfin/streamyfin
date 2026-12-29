@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { AUDIOBOOK_CHAPTER_RESTART_SECONDS } from "@/constants/Audiobooks";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import type { ReceiverCapabilities } from "@/utils/cast/receiverCapabilities";
 
 /**
  * Jellyfin has no item for an audiobook made of several files. A single file
@@ -563,3 +564,27 @@ export const chapterDisplayTitle = (
   if (!title || /^\d+$/.test(title)) return numbered(index + 1);
   return title;
 };
+
+/** A container as the server names it: one name, or a family of them (`mov,mp4,m4a,...`). */
+const isM4b = (container: string | null | undefined): boolean =>
+  !!container &&
+  container
+    .toLowerCase()
+    .split(",")
+    .some((name) => name.trim() === "m4b");
+
+/**
+ * Whether the TV can play every part of the book: not while a part is m4b and
+ * the receiver does not say it plays m4b (task 23). A part whose file says
+ * nothing goes as it is.
+ */
+export const canCastBook = (
+  book: Pick<Audiobook, "parts">,
+  capabilities: ReceiverCapabilities,
+): boolean =>
+  capabilities.features.m4b !== undefined ||
+  !book.parts.some(
+    (part) =>
+      isM4b(part.Container) ||
+      !!part.MediaSources?.some((source) => isM4b(source.Container)),
+  );

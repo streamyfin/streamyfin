@@ -9,9 +9,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
@@ -19,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,11 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
+import expo.modules.mpvplayer.nativeplayer.audio.AudioButtonMenu
+import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
 
 // The chrome's menus, apart from the bar that shows them: the local top bar and the remote screen's rows open
 // the same ones. Each takes the content of its button, called with what opens the menu; the menu reads the
@@ -343,11 +355,81 @@ fun SubtitleMenu(
     }
 }
 
-/** Zoom when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info. */
+/** A menu made of the lines JS wrote for one of the audio screen's buttons; a choice comes back by its id. */
+@Composable
+internal fun AudioLinesMenu(menu: AudioButtonMenu, onPick: (String) -> Unit, button: @Composable (open: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        button { expanded = true }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            menu.title?.let { MenuHeading(it) }
+            AudioLineItems(menu.lines) {
+                expanded = false
+                onPick(it)
+            }
+        }
+    }
+}
+
+/** JS's lines, as the entries of a menu. */
+@Composable
+private fun AudioLineItems(lines: List<AudioMenuLine>, onPick: (String) -> Unit) = lines.forEach { line ->
+    if (line.separatorBefore) HorizontalDivider()
+    DropdownMenuItem(
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                audioLineIcon(line.icon)?.let {
+                    Icon(it, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(line.label)
+                if (line.checked) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ChosenCheck()
+                }
+            }
+        },
+        onClick = { onPick(line.id) },
+        enabled = line.enabled,
+        colors = if (line.destructive) MenuDefaults.itemColors(textColor = DestructiveColor) else MenuDefaults.itemColors(),
+    )
+}
+
+/** What removes something: red, as iOS's destructive role. */
+internal val DestructiveColor = Color(PlayerConstants.DESTRUCTIVE_COLOR)
+
+/** The icon for JS's name of it (AudioPlayerMenuIcon); none for a name this version does not know. */
+private fun audioLineIcon(icon: String?): ImageVector? = when (icon) {
+    "playNext" -> Icons.AutoMirrored.Filled.PlaylistPlay
+    "addToQueue" -> Icons.AutoMirrored.Filled.PlaylistAdd
+    "addToPlaylist" -> Icons.Default.LibraryAdd
+    "download" -> Icons.Default.Download
+    "downloaded" -> Icons.Default.DownloadDone
+    "delete" -> Icons.Default.Delete
+    "album" -> Icons.Default.Album
+    "artist" -> Icons.Default.Person
+    else -> null
+}
+
+@Composable
+private fun MenuHeading(text: String) = Text(
+    text = text,
+    fontWeight = FontWeight.Bold,
+    fontSize = 13.sp,
+    color = Color.Gray,
+    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+)
+
+/**
+ * Zoom when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info; the audio screen's own
+ * lines ([audio]) come first.
+ */
 @Composable
 fun MoreMenu(
     viewModel: PlayerViewModel,
     compact: Boolean,
+    audio: AudioButtonMenu? = null,
+    onAudioLine: (String) -> Unit = {},
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -363,6 +445,11 @@ fun MoreMenu(
                 viewModel.scheduleAutoHide()
             }
         ) {
+            AudioLineItems(audio?.lines.orEmpty()) {
+                expanded = false
+                onAudioLine(it)
+            }
+
             if (compact && viewModel.capabilities.zoom) {
                 DropdownMenuItem(
                     text = { Text(viewModel.strings.get("zoomToFill", "Zoom to Fill")) },
@@ -381,14 +468,9 @@ fun MoreMenu(
             ChapterMenuItems(viewModel) { expanded = false }
 
             // Sleep Timer
-            if (!viewModel.syncPlayActive && viewModel.capabilities.sleepTimer) {
-                Text(
-                    text = viewModel.strings.get("sleepTimer", "Sleep Timer"),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = Color.Gray,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+            val showsSleepTimer = !viewModel.syncPlayActive && viewModel.capabilities.sleepTimer
+            if (showsSleepTimer) {
+                MenuHeading(viewModel.strings.get("sleepTimer", "Sleep Timer"))
                 if (viewModel.sleepTimerMinutes != null) {
                     DropdownMenuItem(
                         text = { Text(viewModel.strings.get("sleepTimerOff", "Turn Off")) },
@@ -417,7 +499,10 @@ fun MoreMenu(
                 }
             }
 
-            HorizontalDivider()
+            // Only under a line: the audio screen's menu may start here.
+            if (audio?.lines?.isNotEmpty() == true || viewModel.qualityMenu.isNotEmpty() || viewModel.chapters.isNotEmpty() || showsSleepTimer) {
+                HorizontalDivider()
+            }
 
             // Rotate
             if (viewModel.capabilities.rotate) DropdownMenuItem(
