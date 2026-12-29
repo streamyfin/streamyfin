@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
-import { SettingSwitch } from "@/components/common/SettingSwitch";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -98,37 +98,13 @@ interface PlatformDropdownProps {
   accessibilityRole?: AccessibilityRole;
 }
 
-/** Keeps Android's keyboard focus off the drawn switch, as in SwitchRow. */
-const NO_FOCUS_INSIDE = { tvFocusable: false };
-
-/**
- * The switch a toggle row draws. The row is the one press and the one thing
- * screen readers find. The parent drops the touches: a Switch ignores its own
- * pointerEvents on Android (.claude/learned-facts/switch-pointerevents-ignored.md).
- */
-const DrawnSwitch: React.FC<{ value: boolean; disabled?: boolean }> = ({
-  value,
-  disabled: isDisabled,
-}) => (
-  <View
-    pointerEvents='none'
-    {...NO_FOCUS_INSIDE}
-    accessibilityElementsHidden
-    importantForAccessibility='no-hide-descendants'
-  >
-    <SettingSwitch testID='option-switch' value={value} disabled={isDisabled} />
-  </View>
-);
-
 const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
   option,
   isLast,
 }) => {
   const isToggle = option.type === "toggle";
   const isAction = option.type === "action";
-  const handlePress = isToggle
-    ? option.onToggle
-    : (option as RadioOption | ActionOption).onPress;
+  const handlePress = isToggle ? option.onToggle : option.onPress;
 
   return (
     <>
@@ -144,8 +120,12 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
       >
         <Text className='flex-1 text-white'>{option.label}</Text>
         {isToggle ? (
-          <DrawnSwitch value={option.value} disabled={option.disabled} />
-        ) : isAction ? null : (option as RadioOption).selected ? (
+          <InertSwitch
+            testID='option-switch'
+            value={option.value}
+            disabled={option.disabled}
+          />
+        ) : isAction ? null : option.selected ? (
           <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
         ) : (
           <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
@@ -342,6 +322,21 @@ const PlatformDropdownComponent = ({
 
               const items = [];
 
+              const radioButtons = radioOptions.map((option, optionIndex) => (
+                <Button
+                  key={`radio-${groupIndex}-${optionIndex}`}
+                  label={option.label}
+                  systemImage={
+                    option.selected ? "checkmark.circle.fill" : "circle"
+                  }
+                  modifiers={option.disabled ? [disabled(true)] : undefined}
+                  onPress={() => {
+                    option.onPress();
+                    onOptionSelect?.(option.value);
+                  }}
+                />
+              ));
+
               // Group radio options under a submenu ONLY if there's a title
               // Otherwise render as individual buttons
               if (radioOptions.length > 0) {
@@ -362,44 +357,11 @@ const PlatformDropdownComponent = ({
                       key={`submenu-${groupIndex}`}
                       label={displayTitle}
                     >
-                      {radioOptions.map((option, optionIndex) => (
-                        <Button
-                          key={`radio-${groupIndex}-${optionIndex}`}
-                          label={option.label}
-                          systemImage={
-                            option.selected ? "checkmark.circle.fill" : "circle"
-                          }
-                          modifiers={
-                            option.disabled ? [disabled(true)] : undefined
-                          }
-                          onPress={() => {
-                            option.onPress();
-                            onOptionSelect?.(option.value);
-                          }}
-                        />
-                      ))}
+                      {radioButtons}
                     </FixedOrderMenu>,
                   );
                 } else {
-                  // Render radio options as direct buttons
-                  radioOptions.forEach((option, optionIndex) => {
-                    items.push(
-                      <Button
-                        key={`radio-${groupIndex}-${optionIndex}`}
-                        label={option.label}
-                        systemImage={
-                          option.selected ? "checkmark.circle.fill" : "circle"
-                        }
-                        modifiers={
-                          option.disabled ? [disabled(true)] : undefined
-                        }
-                        onPress={() => {
-                          option.onPress();
-                          onOptionSelect?.(option.value);
-                        }}
-                      />,
-                    );
-                  });
+                  items.push(...radioButtons);
                 }
               }
 
