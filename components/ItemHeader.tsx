@@ -8,6 +8,7 @@ import { AwardsBadge } from "@/components/AwardsBadge";
 import { Image as ServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { TITLE_BLOCK_HEIGHT } from "@/constants/TintedPage";
 import useRouter from "@/hooks/useAppRouter";
 import { episodeCode } from "@/utils/episodeLabel";
 import { runtimeTicksToMinutes } from "@/utils/time";
@@ -54,7 +55,11 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
     );
 
   return (
-    <View className='items-center px-2'>
+    <View
+      testID='item-header'
+      className='items-center justify-end px-2'
+      style={{ height: TITLE_BLOCK_HEIGHT }}
+    >
       {logo ? (
         <ServerImage
           source={{ uri: logo }}

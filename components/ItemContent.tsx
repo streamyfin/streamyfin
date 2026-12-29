@@ -36,6 +36,7 @@ import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import {
   LANDSCAPE_HEADER_HEIGHT,
+  TINTED_HEADER_HEIGHT,
   TINTED_ROUND_BUTTON_COLOR,
 } from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
@@ -66,8 +67,6 @@ const ItemContentTV = Platform.isTV
   : null;
 
 // Header heights, in layout points.
-const HEADER_HEIGHT = 350;
-const MOVIE_HEADER_HEIGHT = 400;
 
 const OVERVIEW_LINES = 3;
 /** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
@@ -129,15 +128,13 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   const detailsSheet = useRef<BottomSheetModal>(null);
   const showDetails = useCallback(() => detailsSheet.current?.present(), []);
 
-  const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT);
   const { width: windowWidth } = usePageDimensions();
 
   // The header image is requested for the portrait header in either
   // orientation. The orientation settles a render after mount, so a request
   // sized by the live header would be sent twice, and the portrait header is
   // the taller one: an image that covers it covers the landscape one too.
-  const headerImageHeight =
-    item?.Type === "Movie" ? MOVIE_HEADER_HEIGHT : HEADER_HEIGHT;
+  const headerImageHeight = TINTED_HEADER_HEIGHT;
 
   const [selectedOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
@@ -242,22 +239,17 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     settings.hideWatchlistsTab,
   ]);
 
-  useEffect(() => {
-    if (item) {
-      if (orientation !== ScreenOrientation.OrientationLock.PORTRAIT_UP)
-        setHeaderHeight(LANDSCAPE_HEADER_HEIGHT);
-      else if (item.Type === "Movie") setHeaderHeight(MOVIE_HEADER_HEIGHT);
-      else setHeaderHeight(HEADER_HEIGHT);
-    }
-  }, [item, orientation]);
-
   if (!item || !selectedOptions) return null;
 
   return (
     <View className='flex-1 relative'>
       <ParallaxScrollView
         className='flex-1'
-        headerHeight={headerHeight}
+        headerHeight={
+          orientation === ScreenOrientation.OrientationLock.PORTRAIT_UP
+            ? TINTED_HEADER_HEIGHT
+            : LANDSCAPE_HEADER_HEIGHT
+        }
         headerImage={
           <View style={[{ flex: 1 }]}>
             <ItemImage

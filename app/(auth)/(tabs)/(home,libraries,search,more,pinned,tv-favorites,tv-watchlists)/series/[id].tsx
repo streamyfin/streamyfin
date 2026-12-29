@@ -20,7 +20,10 @@ import { SeriesPlayRow } from "@/components/series/SeriesPlayRow";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
 import { useSeriesQueries } from "@/components/series/useSeriesQueries";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import { LANDSCAPE_HEADER_HEIGHT } from "@/constants/TintedPage";
+import {
+  LANDSCAPE_HEADER_HEIGHT,
+  TINTED_HEADER_HEIGHT,
+} from "@/constants/TintedPage";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
@@ -34,9 +37,6 @@ import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { storage } from "@/utils/mmkv";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 
-// Height of the backdrop header, in layout points.
-const HEADER_HEIGHT = 400;
-
 const page: React.FC = () => {
   const navigation = useNavigation();
   const { width: windowWidth } = usePageDimensions();
@@ -44,7 +44,7 @@ const page: React.FC = () => {
   const { orientation } = useOrientation();
   const headerHeight =
     orientation === ScreenOrientation.OrientationLock.PORTRAIT_UP
-      ? HEADER_HEIGHT
+      ? TINTED_HEADER_HEIGHT
       : LANDSCAPE_HEADER_HEIGHT;
   const params = useLocalSearchParams();
   const {
@@ -95,7 +95,7 @@ const page: React.FC = () => {
     }
     return getItemImageUrl(api, item, "backdrop", {
       width: windowWidth,
-      height: HEADER_HEIGHT,
+      height: TINTED_HEADER_HEIGHT,
     });
   }, [isOffline, base64Image, api, item, windowWidth]);
 

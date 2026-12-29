@@ -1,5 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { TITLE_BLOCK_HEIGHT } from "@/constants/TintedPage";
 import { ItemHeader } from "./ItemHeader";
 
 const mockPush = jest.fn();
@@ -66,6 +68,18 @@ describe("ItemHeader", () => {
     await render(<ItemHeader item={MOVIE} logoUrl={LOGO} />);
     await fireEvent(screen.getByTestId("logo"), "error");
     expect(screen.getByText("A Movie")).toBeTruthy();
+  });
+
+  // Play is the next thing under it, and stays where it is from page to page.
+  test.each([
+    ["a movie's name", MOVIE, null],
+    ["an episode and its series", EPISODE, null],
+    ["a logo", MOVIE, LOGO],
+  ])("takes the same room for %s", async (_what, item, logoUrl) => {
+    await render(<ItemHeader item={item} logoUrl={logoUrl} />);
+    expect(
+      StyleSheet.flatten(screen.getByTestId("item-header").props.style),
+    ).toMatchObject({ height: TITLE_BLOCK_HEIGHT });
   });
 
   test("a low, wide logo leaves no gap under it", async () => {
