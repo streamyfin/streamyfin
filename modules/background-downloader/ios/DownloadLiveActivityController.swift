@@ -46,6 +46,10 @@
     /// under-promise: finishing late looks like a slow network, finishing early looks like a lie.
     private static let projectionSpeedFactor = 0.85
 
+    private static func resultEnd(_ state: DownloadActivityState) -> Date {
+      Date().addingTimeInterval(state == .failed ? 30 : 15)
+    }
+
     /// The one live activity and the download currently bound to it.
     private struct Tracker {
       var activityId: String
@@ -56,6 +60,8 @@
       var lastSampleAt: Date
       var lastBytes: Int64
       var emaSpeed: Double
+      /// Until when the result of a title that is over stays, in a card kept for the next one.
+      var resultUntil: Date?
     }
 
     private let queue = DispatchQueue(
@@ -301,6 +307,7 @@
 
         if hasNext {
           tracker.said.state = finalState
+          tracker.resultUntil = Self.resultEnd(finalState)
           self.tracker = tracker
           // More downloads are to come and the app may be backgrounded, where a replacement
           // activity could not be requested. Keep this one alive showing the result; the next
@@ -322,7 +329,7 @@
           self.end(
             activityId: tracker.activityId,
             state: content,
-            dismissalPolicy: .after(Date().addingTimeInterval(finalState == .failed ? 30 : 15))
+            dismissalPolicy: .after(Self.resultEnd(finalState))
           )
         }
       }
@@ -333,7 +340,9 @@
     /// for queued downloads can say "failed". An ended one is dismissed instead.
     func reject(itemId: String) {
       queue.async {
-        if let tracker = self.tracker, tracker.metadata.itemId == itemId {
+        if var tracker = self.tracker, tracker.metadata.itemId == itemId {
+          tracker.resultUntil = Self.resultEnd(.failed)
+          self.tracker = tracker
           let content = self.contentState(
             for: tracker.metadata,
             progress: 0,
@@ -366,6 +375,19 @@
         guard !hasNext else { return }
         self.tracker = nil
         self.end(activityId: tracker.activityId, state: nil, dismissalPolicy: .immediate)
+      }
+    }
+
+    /// Closes the activity kept for a title that will not come. A result it shows stays for as long
+    /// as finish() would have left it. One that finish() ended is no longer tracked, and is left alone.
+    func closeKept() {
+      queue.async {
+        guard let tracker = self.tracker else { return }
+        self.tracker = nil
+        let until = tracker.resultUntil.flatMap { $0 > Date() ? $0 : nil }
+        self.end(
+          activityId: tracker.activityId, state: nil,
+          dismissalPolicy: until.map { .after($0) } ?? .immediate)
       }
     }
 

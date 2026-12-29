@@ -67,6 +67,7 @@ enum DownloadQueueTests {
         lockScreenAtTheEnd()
         lockScreenWithTwoTransfers()
         lockScreenWithMusic()
+        lockScreenLeftWithMusic()
         lockScreenDuringAWait()
         lockScreenOfAQuietTransfer()
         try storage()
@@ -663,6 +664,40 @@ enum DownloadQueueTests {
         precondition(queue.shownTitle?.id == a, "a waits, whatever the track does")
         queue.remove(a)
         precondition(!queue.hasNext && queue.shownTitle == nil, "a track leaves nothing to show")
+    }
+
+    static func lockScreenLeftWithMusic() {
+        // a is over and its card stays for b, which a track keeps in line. Without b no event is
+        // left to close it: the track has no card of its own.
+        func use(_ queue: DownloadQueue) -> String {
+            switch queue.activityUse {
+            case .show(let entry): return entry.metadata!.itemId
+            case .keep: return "keep"
+            case .close: return "close"
+            }
+        }
+        var track = title("track")
+        track.metadata = nil
+        var queue = filled(title("a"), track, title("b"), title("c"))
+        let a = begin(&queue)
+        precondition(use(queue) == "a")
+        queue.remove(a)
+        let playing = begin(&queue)
+        precondition(queue[playing]!.metadata == nil && use(queue) == "keep", "b is in line")
+
+        // Paused or cancelled, it leaves the queue the same way.
+        precondition(queue.removeWaiting { $0.metadata?.itemId == "b" } != nil)
+        precondition(use(queue) == "keep", "c is still in line")
+        queue.remove(queue.entries.first { $0.metadata != nil }!.id)
+        precondition(use(queue) == "close", "only the track is left, got \(use(queue))")
+        precondition(!queue.hasNext && queue[playing] != nil)
+
+        // One that waits for its server has the card, and one in line takes it over.
+        try! queue.enqueue(title("d"))
+        precondition(use(queue) == "keep")
+        queue.remove(playing)
+        _ = queue.fail(begin(&queue), .unreachable, keptBytes: 0, now: start)
+        precondition(use(queue) == "d")
     }
 
     static func lockScreenDuringAWait() {

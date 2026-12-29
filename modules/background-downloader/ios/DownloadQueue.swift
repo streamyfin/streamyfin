@@ -213,11 +213,26 @@ struct DownloadQueue: Codable {
       queuedCount: queuedCount)
   }
 
+  /// What the Live Activity is for, as the queue stands.
+  enum ActivityUse {
+    case show(DownloadEntry)
+    /// Nothing to say yet, but a title in line takes it over.
+    case keep
+    /// No title is left for it, whatever else still runs.
+    case close
+  }
+
+  var activityUse: ActivityUse {
+    if let shownTitle { return .show(shownTitle) }
+    let isInLine = entries.contains { $0.metadata != nil && $0.state == .queued && $0.isReady }
+    return isInLine ? .keep : .close
+  }
+
   /// Whether another title takes the Live Activity over from one that left the queue, now or after
   /// a wait: with the app closed, iOS does not let another one start.
   var hasNext: Bool {
-    shownTitle != nil
-      || entries.contains { $0.metadata != nil && $0.state == .queued && $0.isReady }
+    if case .close = activityUse { return false }
+    return true
   }
 
   /// Nothing is moving, and nothing will without the app, room on the disk or a server that has

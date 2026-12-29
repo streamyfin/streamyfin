@@ -961,9 +961,16 @@ public class BackgroundDownloaderModule: Module {
     #if os(iOS)
       guard #available(iOS 16.2, *) else { return }
       DownloadLiveActivityController.shared.setQueuedCount(queue.queuedCount)
-      if let shown = queue.shownTitle, let taskId = shown.taskId, let metadata = shown.metadata {
+      switch queue.activityUse {
+      case .show(let shown):
+        guard let taskId = shown.taskId, let metadata = shown.metadata else { return }
         DownloadLiveActivityController.shared.show(
           taskId: taskId, metadata: metadata, saying: queue.activitySnapshot(of: shown))
+      case .keep:
+        break
+      case .close:
+        // The title it was kept for may have had no number to cancel it by.
+        DownloadLiveActivityController.shared.closeKept()
       }
     #endif
   }
