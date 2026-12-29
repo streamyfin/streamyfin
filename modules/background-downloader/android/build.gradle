@@ -33,6 +33,7 @@ dependencies {
   }
 
   testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.18.1'
   // Same version as the strict okhttp above, and moved with it: it depends on the
   // okhttp of its own version, so a newer one here leaves Gradle no version to
   // resolve and none of the module's tests run.
