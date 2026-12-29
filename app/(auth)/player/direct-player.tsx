@@ -61,6 +61,7 @@ import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
 import usePlaybackSpeed from "@/hooks/usePlaybackSpeed";
+import { usePlayerSpeed } from "@/hooks/usePlayerSpeed";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useServerVersion } from "@/hooks/useServerVersion";
@@ -223,7 +224,6 @@ export default function DirectPlayerPage() {
   // event read mpv's audio tracks again.
   const [readyEvents, setReadyEvents] = useState(0);
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
-  const [currentPlaybackSpeed, setCurrentPlaybackSpeed] = useState(1.0);
   const [showTechnicalInfo, setShowTechnicalInfo] = useState(false);
 
   // TV audio/subtitle selection state (tracks current selection for dynamic changes)
@@ -393,6 +393,11 @@ export default function DirectPlayerPage() {
     item,
     settings,
   );
+  const {
+    speed: currentPlaybackSpeed,
+    setSpeed: setCurrentPlaybackSpeed,
+    onEngineLoad: applyItemSpeed,
+  } = usePlayerSpeed(videoRef, initialPlaybackSpeed);
 
   // Speed held during a long press. Applied to the player only, so it is
   // never written to the per media or per show settings
@@ -2127,20 +2132,6 @@ export default function DirectPlayerPage() {
     });
   }, [tracksReady, settings, stream?.mediaSource, windowWidth, windowHeight]);
 
-  // Apply initial playback speed when video loads
-  useEffect(() => {
-    if (!isVideoLoaded || !videoRef.current) return;
-
-    const applyInitialPlaybackSpeed = async () => {
-      if (initialPlaybackSpeed !== 1.0) {
-        setCurrentPlaybackSpeed(initialPlaybackSpeed);
-        await videoRef.current?.setSpeed?.(initialPlaybackSpeed);
-      }
-    };
-
-    applyInitialPlaybackSpeed();
-  }, [isVideoLoaded, initialPlaybackSpeed]);
-
   // TV only: Pre-load locally downloaded subtitles when video loads
   // This adds them to MPV's track list without auto-selecting them
   useEffect(() => {
@@ -2267,7 +2258,10 @@ export default function DirectPlayerPage() {
                 onProgress={onProgress}
                 onPlaybackStateChange={onPlaybackStateChanged}
                 onPictureInPictureChange={_onPictureInPictureChange}
-                onLoad={() => setIsVideoLoaded(true)}
+                onLoad={() => {
+                  setIsVideoLoaded(true);
+                  applyItemSpeed();
+                }}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);
                   if (
