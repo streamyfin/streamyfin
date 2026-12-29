@@ -1399,6 +1399,13 @@ export const Controls: FC<Props> = ({
   const promptRef = useRef<"asked" | "open" | "leaving" | "answered" | null>(
     null,
   );
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   useEffect(() => {
     if (!stillWatchingVisible) return;
     if (!isPlayerFocused) {
@@ -1435,6 +1442,9 @@ export const Controls: FC<Props> = ({
           { label: t("player.go_back"), value: false, selected: false },
         ],
         onSelect: (goOn) => {
+          // With the player gone, the replace would take the page behind it
+          // and leave Menu nothing to go back to.
+          if (!isMountedRef.current) return;
           promptRef.current = goOn ? "answered" : "leaving";
           if (goOn) handleNextItemButton();
         },

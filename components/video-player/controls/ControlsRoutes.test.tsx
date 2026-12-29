@@ -206,6 +206,20 @@ test("so does the Still watching? question", async () => {
   expect(openRoutes(app)).toEqual(["index"]);
 });
 
+// The replace of a player that is gone took the page behind it, and left a
+// player with nothing under it for Menu to go back to.
+test("its answer starts no episode once the player is gone", async () => {
+  const app = await ask();
+  const question = store.get(tvOptionModalAtom);
+  await pressMenuUnderTheSheet();
+  // Still up only if it outlived the player.
+  if (openRoutes(app).includes(SHEET)) await pressMenu();
+  await act(async () => question?.onSelect(true));
+  await settle();
+
+  expect(openRoutes(app)).toEqual(["index"]);
+});
+
 test("Menu on a sheet leaves the player under it", async () => {
   const app = await play();
   await fireEvent.press(screen.getByText("volume-high"));
