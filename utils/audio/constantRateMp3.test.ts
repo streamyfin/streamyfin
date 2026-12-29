@@ -78,6 +78,22 @@ describe("an mp3 whose bit rate never changes", () => {
     },
   );
 
+  // At these sample rates a frame is a whole number of milliseconds and of bytes, so the length read in a header looks
+  // like a guessed one: the file keeps the slow way.
+  it.each([
+    [128_000, 48_000, 1152, 1000],
+    [128_000, 32_000, 1152, 1001],
+    [64_000, 24_000, 576, 1001],
+  ])(
+    "is not told by whole frames: %d b/s at %d Hz, %d samples in each of %d",
+    (bitRate, sampleRate, samples, frames) => {
+      const ticks = Math.round(((samples * frames) / sampleRate) * 1e7);
+      expect(
+        isConstantRateMp3(mp3(bitRate, sampleRate, "mp3", "mp3", ticks)),
+      ).toBe(false);
+    },
+  );
+
   it("is told by the length of a real book, cut to the tick by the server", () => {
     expect(
       isConstantRateMp3(mp3(64_000, 22_050, "mp3", "mp3", 11_531_765_989)),
