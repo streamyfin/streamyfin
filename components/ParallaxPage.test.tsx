@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import {
   HeaderHeightContext,
   NavigationContext,
@@ -16,11 +16,15 @@ const HEADER = 116;
 const PICTURE = 350;
 const mockSetOptions = jest.fn();
 
-const show = () =>
+const show = (
+  props: Partial<React.ComponentProps<typeof ParallaxScrollView>> = {},
+) =>
   render(
     <NavigationContext.Provider value={{ setOptions: mockSetOptions } as never}>
       <HeaderHeightContext.Provider value={HEADER}>
         <ParallaxScrollView
+          testID='page'
+          {...props}
           headerHeight={PICTURE}
           headerImage={<View testID='picture' />}
         >
@@ -48,6 +52,40 @@ describe("ParallaxScrollView", () => {
       height: PICTURE,
       marginTop: -HEADER,
     });
+  });
+
+  // Without a scroll event the offset stayed 0, and the picture lay lower than
+  // its place until the page moved.
+  test("the picture is in its place before the page has scrolled", async () => {
+    stubReactNative({ OS: "ios" });
+    await show();
+    const [{ translateY }, { scale }] = pictureBox().transform as [
+      { translateY: number },
+      { scale: number },
+    ];
+    expect(translateY).toBeCloseTo(0);
+    expect(scale).toBe(1);
+  });
+
+  test("Android's header turns black once the title is under it", async () => {
+    stubReactNative({ OS: "android" });
+    await show({ headerOverPicture: true });
+    const scrollTo = (y: number) =>
+      fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
+        nativeEvent: {
+          contentOffset: { x: 0, y },
+          contentSize: { width: 400, height: 2000 },
+          layoutMeasurement: { width: 400, height: 800 },
+        },
+      });
+    const header = (backgroundColor: string) => ({
+      headerStyle: { backgroundColor },
+    });
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    await scrollTo(PICTURE);
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header("black"));
+    await scrollTo(0);
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
   });
 
   test("Android has no inset to make up for", async () => {

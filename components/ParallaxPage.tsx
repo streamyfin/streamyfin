@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 import {
   type NativeScrollEvent,
@@ -26,6 +27,7 @@ import Animated, {
   useAnimatedRef,
   useAnimatedStyle,
   useScrollViewOffset,
+  useSharedValue,
 } from "react-native-reanimated";
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
@@ -60,6 +62,8 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
+  /** Whether Android draws the picture under its header too, as iOS always does. */
+  headerOverPicture?: boolean;
   /** Colors the page fades to under its picture, on its way to black. */
   tint?: { top: string; bottom: string } | null;
 }
@@ -70,6 +74,9 @@ const TINT_FADE_TOP = -170;
 const TINT_FADE_BOTTOM = 40;
 const TINT_FADE_MS = 250;
 
+/** How far above the end of the picture the highest title starts: a logo. */
+const TITLE_RISE = 90;
+
 export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   children,
   headerImage,
@@ -77,12 +84,12 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   headerHeight = PARALLAX_HEADER_HEIGHT,
   logo,
   onEndReached,
+  headerOverPicture = false,
   tint,
   ...props
 }: Props) => {
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const originRef = useAnimatedRef<Animated.View>();
-  const scrollOffset = useScrollViewOffset(scrollRef);
   const bottomInset = useAdjustedListBottomInset();
   const headerInset = useContext(HeaderHeightContext) ?? 0;
   // iOS insets the page by its header, and the picture is drawn up under it.
@@ -91,6 +98,9 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   // its data has loaded. With it, iOS also knows the page is at its top, and
   // does not blur the picture there.
   const topInset = Platform.OS === "ios" ? headerInset : 0;
+  // Nothing tells where the page is until it scrolls: at rest it is at the top.
+  const restingOffset = useSharedValue(-topInset);
+  const scrollOffset = useScrollViewOffset(scrollRef, restingOffset);
   // The stack's soft blur under the header reaches a scroll view that is there
   // when the page opens. One that comes with its data gets it when the option
   // changes, so it changes on a side that never scrolls, a frame later: within
@@ -105,6 +115,19 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     );
     return () => cancelAnimationFrame(frame);
   }, [navigation]);
+  // iOS blurs what scrolls under the header by itself. Android does not, so its
+  // header turns black once the title gets there, as on the music pages.
+  const [isTitleUnderHeader, setIsTitleUnderHeader] = useState(false);
+  const followsHeader =
+    headerOverPicture && Platform.OS === "android" && !Platform.isTV;
+  useEffect(() => {
+    if (!followsHeader) return;
+    navigation?.setOptions({
+      headerStyle: {
+        backgroundColor: isTitleUnderHeader ? "black" : "transparent",
+      },
+    });
+  }, [navigation, followsHeader, isTitleUnderHeader]);
   const scroll = useMemo(
     () => ({ offset: scrollOffset, view: scrollRef, origin: originRef }),
     [scrollOffset, scrollRef, originRef],
@@ -152,6 +175,11 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         scrollEventThrottle={16}
         onScroll={(e) => {
           if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
+          if (followsHeader)
+            setIsTitleUnderHeader(
+              e.nativeEvent.contentOffset.y >
+                headerHeight - TITLE_RISE - headerInset,
+            );
         }}
       >
         <Animated.View ref={originRef} collapsable={false} />

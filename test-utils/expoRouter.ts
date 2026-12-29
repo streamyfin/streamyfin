@@ -44,5 +44,6 @@ export const expoRouterModule = {
 /** `expo-router/react-navigation`, with no navigator, so no navigation context. */
 export const reactNavigationModule = {
   NavigationContext: createContext(undefined),
+  HeaderHeightContext: createContext(undefined),
   useHeaderHeight: () => 64,
 };

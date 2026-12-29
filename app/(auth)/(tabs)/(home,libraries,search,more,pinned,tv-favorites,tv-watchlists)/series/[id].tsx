@@ -221,6 +221,7 @@ const page: React.FC = () => {
           )
         }
         tint={tint}
+        headerOverPicture
       >
         <View
           className='flex flex-col'

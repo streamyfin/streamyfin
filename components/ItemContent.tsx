@@ -262,6 +262,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
           </View>
         }
         tint={tint}
+        headerOverPicture
       >
         {/* The picture and its color reach the edges, what is read does not. */}
         <View
