@@ -307,7 +307,8 @@ describe("ItemContent (mobile) Performance", () => {
         beforeEach: resetPerfRunState,
         scenario: async () => {
           // The page is up; people arrive once the idle callback fires.
-          await screen.findByText("The Movie");
+          // Its name is in the download sheet too, which the double draws open.
+          await screen.findAllByText("The Movie");
           await flushQueries();
 
           // Switch the media version: the version item's own UserData is
@@ -339,7 +340,8 @@ describe("ItemContent (mobile) Performance", () => {
         wrapper: Wrapper,
         beforeEach: resetPerfRunState,
         scenario: async () => {
-          await screen.findByText("Pilot");
+          // In the title, and on its card once the season is there.
+          await screen.findAllByText("Pilot");
           await flushQueries();
           // The season carousel resolved alongside the people sections.
           await screen.findByText("Episode 5");
