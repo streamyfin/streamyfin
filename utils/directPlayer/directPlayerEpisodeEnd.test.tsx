@@ -210,9 +210,14 @@ const announce = async (nativeEvent: {
 };
 
 /** mpv on iOS closed the file: no pause and no last position come with it. */
-const reachEnd = async (isInPictureInPicture = false) => {
+const reachEnd = async (
+  isInPictureInPicture = false,
+  isPictureInPictureStarting = false,
+) => {
   await act(async () => {
-    mockPlayerProps?.onPlaybackEnd?.({ nativeEvent: { isInPictureInPicture } });
+    mockPlayerProps?.onPlaybackEnd?.({
+      nativeEvent: { isInPictureInPicture, isPictureInPictureStarting },
+    });
   });
 };
 
@@ -311,7 +316,12 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await tick(120);
     await tick(299.2);
     await act(async () =>
-      endOfFirst?.({ nativeEvent: { isInPictureInPicture: false } }),
+      endOfFirst?.({
+        nativeEvent: {
+          isInPictureInPicture: false,
+          isPictureInPictureStarting: false,
+        },
+      }),
     );
     expect(episodesAskedFor()).toEqual(["ep2"]);
 
@@ -406,6 +416,31 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await windowIsOpen(false);
 
     expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // iOS opens the window by itself as the viewer goes home. The controls are
+  // still up then, and the next episode would take the player from under it.
+  describe("while iOS opens its window by itself", () => {
+    test("ends there once the window is open", async () => {
+      await playUpTo(299.2);
+      await reachEnd(false, true);
+      expect(episodesAskedFor()).toEqual([]);
+
+      await windowIsOpen(true);
+
+      expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+      expect(episodesAskedFor()).toEqual([]);
+    });
+
+    test("goes on when the window does not open", async () => {
+      await playUpTo(299.2);
+      await reachEnd(false, true);
+      expect(episodesAskedFor()).toEqual([]);
+
+      await windowIsOpen(false);
+
+      expect(episodesAskedFor()).toEqual(["ep2"]);
+    });
   });
 });
 

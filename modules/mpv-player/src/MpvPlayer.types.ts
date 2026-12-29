@@ -32,6 +32,8 @@ export type OnPictureInPictureChangePayload = {
 export type OnPlaybackEndEventPayload = {
   /** The video is in its window, and not on its way back to the player. */
   isInPictureInPicture: boolean;
+  /** The window is opening: `onPictureInPictureChange` says how that went. */
+  isPictureInPictureStarting: boolean;
 };
 
 export type NowPlayingMetadata = {

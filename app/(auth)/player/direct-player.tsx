@@ -2299,6 +2299,11 @@ export default function DirectPlayerPage() {
                   );
                   if (remainingMs <= NEXT_EPISODE_COUNTDOWN_MS)
                     setEndedStream(stream);
+                  // iOS is opening the window by itself: the controls go, as
+                  // they do when the button asks for it, and come back if it
+                  // does not open.
+                  if (e.nativeEvent.isPictureInPictureStarting)
+                    setIsPipMode(true);
                   if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
                 }}
                 onLoad={() => setIsVideoLoaded(true)}

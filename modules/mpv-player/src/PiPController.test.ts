@@ -255,6 +255,12 @@ describe("iOS end of the video in the JS player", () => {
     );
     expect(reachedEnd).toContain("isInPictureInPicture && !isReturning");
   });
+
+  test("tells JS when the window is still opening", () => {
+    expect(hostMethod("func engineDidReachEnd(")).toContain(
+      '"isPictureInPictureStarting": self.engine.isPictureInPictureStarting',
+    );
+  });
 });
 
 // Regression: the display layer's timebase was rewritten as picture in picture

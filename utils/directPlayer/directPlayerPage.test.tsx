@@ -1668,7 +1668,10 @@ describe("direct player stop report", () => {
     const reachEnd = async (isInPictureInPicture: boolean) => {
       await act(async () => {
         mockPlayerProps?.onPlaybackEnd?.({
-          nativeEvent: { isInPictureInPicture },
+          nativeEvent: {
+            isInPictureInPicture,
+            isPictureInPictureStarting: false,
+          },
         });
       });
     };
