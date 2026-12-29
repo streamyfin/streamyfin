@@ -1,10 +1,13 @@
 package expo.modules.mpvplayer.nativeplayer
 
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import expo.modules.kotlin.Promise
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,10 +34,11 @@ class NativePlayerSessionLateDataTest {
             throw AssertionError("$code: $message")
         }
     }
+    private val activity by lazy { Robolectric.buildActivity(ComponentActivity::class.java).setup().get() }
     private val session = NativePlayerSession(
         emit = { event, _ -> emitted += event },
         onTornDown = {},
-        presenterProvider = { Robolectric.buildActivity(ComponentActivity::class.java).setup().get() },
+        presenterProvider = { activity },
     )
     private val viewModel get() = session.viewModel
 
@@ -165,6 +169,25 @@ class NativePlayerSessionLateDataTest {
         viewModel.updateNextEpisode(next)
         viewModel.onPlaybackEnded()
         assertEquals(0, emitted.count { it == "onNextEpisodeRequested" })
+    }
+
+    // Another quality picked in a pause: the film opens paused, and nothing ever plays to say the screen may sleep.
+    @Test
+    fun aReloadOfAPausedFilmLetsTheScreenSleepOnceLoaded() {
+        fun keepsScreenOn() =
+            activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        startTheEngine()
+        createTheSurface()
+        viewModel.onLoadingChanged(false)
+        viewModel.onPauseChanged(false)
+        viewModel.onPauseChanged(true)
+        assertFalse("a pause lets the screen sleep", keepsScreenOn())
+
+        session.load(config("first").apply { stream.autoplay = false })
+        PlayerTestLooper.run()
+        assertTrue("the screen stays on while the stream loads", keepsScreenOn())
+        viewModel.onLoadingChanged(false)
+        assertFalse("loaded and still paused, the screen may sleep", keepsScreenOn())
     }
 
     // No engine will load what comes next: the error stays, rather than a spinner nothing ends.

@@ -795,8 +795,10 @@ class NativePlayerSession(
                 // true from the previous stream and isPlaying false, that sync
                 // would clear FLAG_KEEP_SCREEN_ON while the replacement stream
                 // is still buffering. Reset the per-stream flag first so the
-                // swap is treated like an initial load.
-                playbackStarted = false
+                // swap is treated like an initial load. A stream that opens
+                // paused never sets it: left false, the screen would stay on
+                // for the whole pause once the loading is over.
+                playbackStarted = !config.stream.autoplay
                 // The PiP window's buttons follow the stream as well as the
                 // play state: a channel loaded over a film has no skip.
                 pipActionsPlaying = null
