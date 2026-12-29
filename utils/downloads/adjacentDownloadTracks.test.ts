@@ -1,5 +1,7 @@
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
 import type { DownloadedItem } from "@/providers/Downloads/types";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { adjacentDownloadTracks } from "./adjacentDownloadTracks";
 
@@ -15,6 +17,7 @@ const download = (
   userData: Partial<DownloadedItem["userData"]> = {},
 ): DownloadedItem =>
   ({
+    item: { Id: "episode-1", SeriesId: "series-1" },
     mediaSource,
     userData: {
       audioStreamIndex: 2,
@@ -49,7 +52,11 @@ test("keeps what carries over from the episode before it", () => {
 });
 
 describe("after an episode that lacks the languages picked", () => {
-  const picked = download({ pickedTracks: { audio: true, subtitle: true } });
+  const picked = download({
+    pickedTracks: { audio: true, subtitle: true, at: Date.UTC(2026, 11, 29) },
+  });
+  beforeEach(() => clearMmkv());
+  afterEach(() => jest.useRealTimers());
   /** English without subtitles, all it had, and what it resolves the next to. */
   const leaving = {
     download: download({ audioStreamIndex: 1, subtitleStreamIndex: -1 }),
@@ -75,6 +82,26 @@ describe("after an episode that lacks the languages picked", () => {
       subtitleIndex: SUBTITLES_OFF,
     });
   });
+
+  // CodeRabbit on #2958: English picked in one episode, carried through one
+  // that has nothing else, came out German in the third.
+  test.each([
+    ["since the download keeps", Date.UTC(2026, 11, 30), 1, SUBTITLES_OFF],
+    ["before the download does not keep", Date.UTC(2026, 11, 28), 2, 3],
+  ])(
+    "a choice made in the player %s its place",
+    (_, at, audioIndex, subtitleIndex) => {
+      jest.useFakeTimers({ now: at });
+      rememberSeriesTrack("series-1", {
+        audioLang: "eng",
+        subtitleLang: "off",
+      });
+      expect(adjacentDownloadTracks(picked, carriedOver, leaving)).toEqual({
+        audioIndex,
+        subtitleIndex,
+      });
+    },
+  );
 
   // One set of defaults can differ from the next: what plays carries over.
   test("carries over as ever when nothing was picked for the download", () => {

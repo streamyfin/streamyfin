@@ -1,6 +1,7 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import type { DownloadedItem } from "@/providers/Downloads/types";
 import type { PlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
+import { getSeriesTrackMemory } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { recordedTracks } from "./recordedTracks";
@@ -14,7 +15,8 @@ import { recordedTracks } from "./recordedTracks";
  * A language picked for the download is not lost to an episode that lacks it:
  * `leaving` plays what its own download recorded, so the viewer changed nothing
  * there, and `download` goes back to what was picked. A track the viewer did
- * change to carries over as ever.
+ * change to carries over as ever, past such an episode too: the series memory
+ * has it, from after the download.
  */
 export const adjacentDownloadTracks = (
   download: DownloadedItem | undefined,
@@ -35,12 +37,26 @@ export const adjacentDownloadTracks = (
   const recorded = recordedTracks(download?.userData);
   const left = recordedTracks(leaving?.download?.userData);
   const picked = recorded?.pickedTracks;
+  const memory =
+    picked && download?.item.SeriesId
+      ? getSeriesTrackMemory(download.item.SeriesId)
+      : undefined;
+  const chosenSince =
+    memory && memory.updatedAt > (picked?.at ?? 0) ? memory : undefined;
   const carriesAudio =
     carried?.audio &&
-    !(picked?.audio && left?.audioStreamIndex === leaving?.audioIndex);
+    !(
+      picked?.audio &&
+      !chosenSince?.audioLang &&
+      left?.audioStreamIndex === leaving?.audioIndex
+    );
   const carriesSubtitle =
     carried?.subtitle &&
-    !(picked?.subtitle && left?.subtitleStreamIndex === leaving?.subtitleIndex);
+    !(
+      picked?.subtitle &&
+      !chosenSince?.subtitleLang &&
+      left?.subtitleStreamIndex === leaving?.subtitleIndex
+    );
   // A transcoded file holds the one audio track it was made with, so nothing
   // can carry over to it.
   const keepsRecordedAudio =

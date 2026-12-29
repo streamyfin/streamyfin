@@ -3,6 +3,8 @@ export interface PickedTracks {
   audio?: boolean;
   /** Set for a pick of no subtitles too. */
   subtitle?: boolean;
+  /** When the download was asked for: a track picked in the player since wins. */
+  at?: number;
 }
 
 /** The track indexes a download record pinned when the file was pulled down. */
