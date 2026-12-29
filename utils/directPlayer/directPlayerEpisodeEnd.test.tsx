@@ -146,6 +146,13 @@ jest.mock(
   "react-native-awesome-slider",
   () => jest.requireActual("@/test-utils/playerControlsNative").sliderModule,
 );
+let mockCenterProps: { goToNextChapter: () => void } | null = null;
+jest.mock("@/components/video-player/controls/CenterControls", () => ({
+  CenterControls: (props: typeof mockCenterProps) => {
+    mockCenterProps = props;
+    return null;
+  },
+}));
 // Its menus are native, and its buttons are not what these tests press.
 let mockHeaderProps: {
   goToNextItem: (options: { isAutoPlay?: boolean }) => void;
@@ -233,10 +240,23 @@ const windowIsOpen = async (isActive: boolean) => {
   });
 };
 
+/** Gives the first episode a chapter to seek to. */
+const chapterAt = (seconds: number) => {
+  api.mock.onGet(/\/Items\/ep1/).reply(200, {
+    ...episode("ep1"),
+    Chapters: [0, seconds].map((start) => ({
+      StartPositionTicks: start * JELLYFIN_TICKS_PER_SECOND,
+    })),
+  });
+};
+
 /** Plays the first episode up to `last`, the last position mpv reports. */
 const playUpTo = async (last: number, before = [120, 292]) => {
   await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
   await waitFor(() => expect(screen.getByTestId("mpv-view")).toBeTruthy());
+  await act(async () => {
+    mockPlayerProps?.onLoad?.({ nativeEvent: { url: "" } });
+  });
   await announce({ isPaused: false, isPlaying: true });
   for (const position of before) await tick(position);
   await tick(last);
@@ -259,6 +279,7 @@ beforeEach(() => {
   resetStillWatchingSession();
   mockNextItems = { ep1: episode("ep2"), ep2: episode("ep3") };
   mockHeaderProps = null;
+  mockCenterProps = null;
   mockPlayerProps = null;
   api.mock.reset();
   for (const id of ["ep1", "ep2", "ep3"]) {
@@ -353,6 +374,40 @@ describe("on an iPhone, when an episode reaches its end", () => {
 
     expect(episodesAskedFor()).toEqual([]);
   });
+
+  // A seek moves the position on screen before the player follows. The end of
+  // a stream cut short, already on its way, is not where the seek asked to go.
+  test("stays on it when a stream cut short ends as a seek is asked for", async () => {
+    chapterAt(292);
+    await playUpTo(200, [120]);
+    await act(async () => mockCenterProps?.goToNextChapter());
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(292);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  // The file can end there before the player reports a position again: it
+  // plays further between two reports at a higher speed.
+  test.each([
+    [298.8, 1, ["ep2"]],
+    [297.5, 1, []],
+    [297.5, 2, ["ep2"]],
+  ])(
+    "ended by a seek to %s seconds at %sx, asks for %j",
+    async (target, speed, asked) => {
+      getDefaultStore().set(settingsAtom, {
+        ...defaultValues,
+        defaultPlaybackSpeed: speed,
+      });
+      chapterAt(target);
+      await playUpTo(200, [120]);
+      await act(async () => mockCenterProps?.goToNextChapter());
+      await reachEnd();
+
+      expect(episodesAskedFor()).toEqual(asked);
+    },
+  );
 
   test.each([
     [290, ["ep2"]],
@@ -470,6 +525,33 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(episodesAskedFor()).toEqual([]);
 
     await windowIsOpen(false);
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // The controls start from the position in the route, seconds behind the
+  // player's, and the file ends before the player reports another one.
+  test("goes on when it ends just after its way back from its window", async () => {
+    await playUpTo(292);
+    await windowIsOpen(true);
+    await tick(299.2);
+    await windowIsOpen(false);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // From the position in the route, the end would be minutes away, and the
+  // session long enough by then.
+  test("does not ask Still watching? ahead of time on its way back", async () => {
+    await playUpTo(292);
+    await windowIsOpen(true);
+    resetStillWatchingSession(
+      Date.now() - (StillWatchingPresets.default.minutes - 1) * 60_000,
+    );
+    await tick(299.2);
+    await windowIsOpen(false);
+    await reachEnd();
 
     expect(episodesAskedFor()).toEqual(["ep2"]);
   });

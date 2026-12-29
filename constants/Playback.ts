@@ -46,6 +46,13 @@ export const TRANSCODE_PROGRESS_POLL_INTERVAL = 5_000;
 export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
 
 /**
+ * Wall-clock time, in ms, a file can play up to its end after a seek without
+ * the player reporting a position: it reports one a second, and the one a seek
+ * lands on can be missed. Times the speed, this is media time.
+ */
+export const UNREPORTED_END_MS = 1_500;
+
+/**
  * Longest one playback report may hold the native player's report queue, in
  * ms. Reports go out one at a time so the server sees them in order, and the
  * SDK client has no timeout of its own: without this, one request that never

@@ -57,6 +57,7 @@ import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
 import {
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
+  UNREPORTED_END_MS,
 } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -253,6 +254,11 @@ export default function DirectPlayerPage() {
   const livePositionStreamRef = useRef<Stream | null>(null);
   // The last seek asked for: a remote skip that follows at once adds to it.
   const askedSeekRef = useRef<AskedSeek | null>(null);
+  // The last position the player itself reported. `progress` also takes what
+  // the controls write: a seek's target, or where the route says to start.
+  const reportedPositionRef = useRef<{ stream: Stream; ms: number } | null>(
+    null,
+  );
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -1250,6 +1256,7 @@ export default function DirectPlayerPage() {
       }
 
       progress.set(currentTime);
+      reportedPositionRef.current = { stream, ms: currentTime };
 
       // Update cache progress (current position + buffered seconds ahead)
       if (cacheSeconds !== undefined && cacheSeconds > 0) {
@@ -1523,6 +1530,22 @@ export default function DirectPlayerPage() {
   // next episode. mpv ends one the network cut short as well, so this is judged
   // where it ended, not where the slider is dragged afterwards.
   const [endedStream, setEndedStream] = useState<Stream | null>(null);
+  const hasReachedItemEnd = () => {
+    if (!stream) return false;
+    const durationMs = ticksToMs(
+      getPlayingRunTimeTicks(item ?? {}, stream.mediaSource),
+    );
+    const reported = reportedPositionRef.current;
+    const reportedMs =
+      reported?.stream === stream ? reported.ms : ticksToMs(stream.startTicks);
+    if (durationMs - reportedMs <= NEXT_EPISODE_COUNTDOWN_MS) return true;
+    // A seek to the last moments can end the file before any report.
+    const asked = askedSeekRef.current;
+    return (
+      asked?.playback === stream &&
+      durationMs - asked.positionMs <= UNREPORTED_END_MS * currentPlaybackSpeed
+    );
+  };
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
     if (isPlaybackStoppedRef.current) return;
@@ -2293,12 +2316,7 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onPlaybackEnd={(e) => {
                   endedStreamRef.current = stream;
-                  const remainingMs = ticksToMs(
-                    getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource) -
-                      getSessionPositionTicks(),
-                  );
-                  if (remainingMs <= NEXT_EPISODE_COUNTDOWN_MS)
-                    setEndedStream(stream);
+                  if (hasReachedItemEnd()) setEndedStream(stream);
                   // iOS is opening the window by itself: the controls go, as
                   // they do when the button asks for it, and come back if it
                   // does not open.
