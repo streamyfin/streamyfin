@@ -61,7 +61,7 @@
         "react-i18next": "18.0.5",
         "react-native": "npm:react-native-tvos@0.88.1-0",
         "react-native-awesome-slider": "^2.9.0",
-        "react-native-css": "4.0.0-rc.1",
+        "react-native-css": "4.0.0-rc.2",
         "react-native-drax": "1.1.0",
         "react-native-edge-to-edge": "1.8.2",
         "react-native-gesture-handler": "3.5.0",
@@ -115,6 +115,7 @@
     "@sentry/cli",
   ],
   "patchedDependencies": {
+    "react-native-css@4.0.0-rc.2": "patches/react-native-css@4.0.0-rc.2.patch",
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
@@ -1812,7 +1813,7 @@
 
     "react-native-awesome-slider": ["react-native-awesome-slider@2.9.0", "", { "peerDependencies": { "react": "*", "react-native": "*", "react-native-gesture-handler": ">=2.0.0", "react-native-reanimated": ">=3.0.0" } }, "sha512-sc5qgX4YtM6IxjtosjgQLdsal120MvU+YWs0F2MdgQWijps22AXLDCUoBnZZ8vxVhVyJ2WnnIPrmtVBvVJjSuQ=="],
 
-    "react-native-css": ["react-native-css@4.0.0-rc.1", "", { "dependencies": { "@types/debug": "^4.1.12", "babel-plugin-react-compiler": "^19.1.0-rc.2", "colorjs.io": "0.7.0", "comment-json": "^4.2.5", "debug": "^4.4.1" }, "peerDependencies": { "@expo/metro-config": ">=54", "lightningcss": ">=1.27.0", "react": ">=19", "react-native": ">=0.81" } }, "sha512-oEgt+0yJWHg5iwnfbKSTECMRmyNIJ7+EBBo5Dkg43inxduKeINtZ8Zg3lwEm2luaDgSc11vYrHLWAeTzGEQkIw=="],
+    "react-native-css": ["react-native-css@4.0.0-rc.2", "", { "dependencies": { "@types/debug": "^4.1.12", "babel-plugin-react-compiler": "^19.1.0-rc.2", "colorjs.io": "0.7.0", "comment-json": "^4.2.5", "debug": "^4.4.1" }, "peerDependencies": { "@expo/metro-config": ">=54", "lightningcss": ">=1.27.0 <1.30.2 || >=1.31.0", "react": ">=19", "react-native": ">=0.81", "react-native-svg": ">=15", "vite": ">=5" }, "optionalPeers": ["react-native-svg", "vite"] }, "sha512-5fXrHMdkbyoSQkzY7qcN7JLr7SbTJgR81ajrbb3CKO6J4K5msi0IxWgJ+7TV0a0XKbiVO6fEXdpXvvI2A2Wjgg=="],
 
     "react-native-drawer-layout": ["react-native-drawer-layout@4.2.13", "", { "dependencies": { "use-latest-callback": "^0.2.4" }, "peerDependencies": { "react": ">= 18.2.0", "react-native": "*", "react-native-gesture-handler": ">= 2.0.0", "react-native-reanimated": ">= 2.0.0" } }, "sha512-1eUmyGwSpdZ02KWH5cdxJDZlw8pJMvsyQetZTthqyPKcQcmKWuANICOMvvSCDFTQ/pyaQzrreu6JrQxtx0FVQg=="],
 

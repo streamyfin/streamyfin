@@ -10,11 +10,14 @@ const manifest = (path: string) =>
 const app = manifest(".");
 
 describe("the styling packages", () => {
-  it("runs the engine NativeWind asks for", () => {
+  // One release candidate ahead of what NativeWind asks for, on purpose: rc.2
+  // does almost nothing for a component without a className, which is nearly
+  // every one on a TV, where rc.1 slowed each page down. When NativeWind asks
+  // for another build, take that one.
+  it("runs the engine that was tried with this NativeWind", () => {
     const { peerDependencies } = manifest("node_modules/nativewind");
-    expect(app.dependencies["react-native-css"]).toBe(
-      peerDependencies["react-native-css"],
-    );
+    expect(peerDependencies["react-native-css"]).toBe("4.0.0-rc.1");
+    expect(app.dependencies["react-native-css"]).toBe("4.0.0-rc.2");
   });
 
   it.each(["nativewind", "react-native-css"])("pins %s exactly", (name) => {
