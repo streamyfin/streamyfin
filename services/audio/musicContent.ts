@@ -9,6 +9,7 @@ import { DEFAULT_MUSIC_NORMALIZATION_MODE } from "@/constants/Music";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
+import { lookaheadBudgetBytes } from "@/utils/audio/lookahead";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
@@ -85,6 +86,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   let sleepCountedFrom: number | null = null;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
+  // The size of each song fetched ahead: storage knows it only once the file is there.
+  const aheadBytes = new Map<string, number>();
+  // One look-ahead at a time: the newest knows what comes next.
+  let lookaheadGeneration = 0;
 
   const isMusic = () => session.getSnapshot().kind === "music";
 
@@ -108,6 +113,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const triggerLookahead = () => {
+    lookaheadGeneration += 1;
+    const generation = lookaheadGeneration;
     const settings = store.get(settingsAtom);
     if (settings?.audioLookaheadEnabled === false) return;
     const api = store.get(apiAtom);
@@ -120,27 +127,41 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     // Required on first use: AudioStorage loads the native downloader.
     const audioStorage =
       require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
-    const upcoming = entries.slice(index + 1, index + 1 + count);
+    const upcoming = entries
+      .slice(index + 1, index + 1 + count)
+      .flatMap(({ item }) => item.Id ?? []);
+    const isHere = (itemId: string) =>
+      !!audioStorage.getLocalPath(itemId) || audioStorage.isDownloading(itemId);
+    let bytesLeft = lookaheadBudgetBytes(settings);
+    // The cache's own copies have their share already, not what the user downloaded.
+    for (const itemId of upcoming.filter(isHere)) {
+      if (
+        !audioStorage.isPermanentlyDownloaded(itemId) &&
+        !audioStorage.isPermanentDownloading(itemId)
+      )
+        bytesLeft -=
+          audioStorage.getStoredSize(itemId) ?? aheadBytes.get(itemId) ?? 0;
+    }
     void (async () => {
-      for (const { item } of upcoming) {
-        const itemId = item.Id;
-        if (
-          !itemId ||
-          audioStorage.getLocalPath(itemId) ||
-          audioStorage.isDownloading(itemId)
-        )
-          continue;
+      for (const itemId of upcoming) {
+        if (isHere(itemId)) continue;
         const stream = await getAudioStreamUrl(
           api,
           userId,
           itemId,
           generateAudioProfile(),
         );
+        if (generation !== lookaheadGeneration) return;
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
         // A transcode is made on the fly: nothing to keep.
         if (!stream?.url || stream.isTranscoding) continue;
+        // Too big, or of a size the server does not say: it streams, and the next one may fit.
+        const size = stream.mediaSource?.Size ?? 0;
+        if (!size || size > bytesLeft) continue;
+        bytesLeft -= size;
+        aheadBytes.set(itemId, size);
         audioStorage
           .downloadTrack(itemId, stream.url, {
             permanent: false,
