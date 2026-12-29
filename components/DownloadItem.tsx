@@ -11,11 +11,12 @@ import { t } from "i18next";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, Switch, View, type ViewProps } from "react-native";
+import { Alert, Platform, View, type ViewProps } from "react-native";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Colors } from "@/constants/Colors";
 import type { Bitrate } from "@/constants/Playback";
 import {
@@ -686,9 +687,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             {isBatch && (
               <View className='flex flex-row items-center justify-between w-full py-2'>
                 <Text>{t("item_card.download.download_unwatched_only")}</Text>
-                <Switch
+                <SettingSwitch
                   onValueChange={setDownloadUnwatchedOnly}
                   value={downloadUnwatchedOnly}
+                  accessibilityLabel={t(
+                    "item_card.download.download_unwatched_only",
+                  )}
                 />
               </View>
             )}

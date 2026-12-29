@@ -163,17 +163,14 @@ const page: React.FC = () => {
 
     navigation.setOptions({
       headerRight: () =>
-        !Platform.isTV &&
-        !isLoading &&
-        item &&
-        allEpisodes &&
-        allEpisodes.length > 0 ? (
+        !Platform.isTV && !isLoading && item ? (
           <HeaderButtonGroup>
             <OutputButton offline={isOffline} />
             <AddToFavorites item={item} />
             <ItemMoreMenu
               item={item}
-              canSyncPlay
+              // The trailer is there without episodes, a group is not.
+              canSyncPlay={!!allEpisodes?.length}
               syncPlayItems={allEpisodes}
               onShuffle={onShuffle}
               canPlayRemotely={false}

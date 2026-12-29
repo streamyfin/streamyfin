@@ -41,6 +41,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
 let mockTabScreenTop: number | undefined;
 jest.mock("expo-router/native-tabs", () => {

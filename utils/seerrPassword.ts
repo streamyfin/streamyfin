@@ -3,6 +3,7 @@ import {
   LEGACY_SEERR_PASSWORD_KEY_PREFIX,
   SEERR_PASSWORD_KEY_PREFIX,
 } from "@/constants/Seerr";
+import { writeErrorLog } from "@/utils/log";
 
 function seerrPasswordKey(
   serverUrl: string,
@@ -12,6 +13,28 @@ function seerrPasswordKey(
   const encoded = btoa(`${serverUrl}:${userId}`).replace(/[^a-zA-Z0-9]/g, "_");
   return `${prefix}${encoded}`;
 }
+
+/**
+ * One operation at a time per account. Moving the password an earlier build
+ * kept writes the new name after a read: a deletion that ran in between would
+ * see it come back.
+ */
+const lastByAccount = new Map<string, Promise<unknown>>();
+const inTurn = <T>(
+  serverUrl: string,
+  userId: string,
+  run: () => Promise<T>,
+): Promise<T> => {
+  const account = seerrPasswordKey(serverUrl, userId);
+  const turn = (lastByAccount.get(account) ?? Promise.resolve()).then(run, run);
+  lastByAccount.set(account, turn);
+  return turn;
+};
+
+/** The accounts whose password could not be erased since the app started. */
+const notErased = new Set<string>();
+export const seerrPasswordLeft = (serverUrl: string, userId: string) =>
+  notErased.has(seerrPasswordKey(serverUrl, userId));
 
 /**
  * Remember the Jellyfin password so Seerr can be signed in automatically
@@ -25,47 +48,92 @@ function seerrPasswordKey(
  * `autoLoginSeerr` setting, and removed on logout with the rest of the
  * account's credentials.
  */
-export async function saveSeerrPassword(
+export function saveSeerrPassword(
   serverUrl: string,
   userId: string,
   password: string,
 ): Promise<void> {
-  await SecureStore.setItemAsync(seerrPasswordKey(serverUrl, userId), password);
-  // A copy an earlier build kept under the old name is stale from here on.
-  await SecureStore.deleteItemAsync(
-    seerrPasswordKey(serverUrl, userId, LEGACY_SEERR_PASSWORD_KEY_PREFIX),
-  );
+  return inTurn(serverUrl, userId, async () => {
+    await SecureStore.setItemAsync(
+      seerrPasswordKey(serverUrl, userId),
+      password,
+    );
+    // A copy an earlier build kept under the old name is stale from here on.
+    await SecureStore.deleteItemAsync(
+      seerrPasswordKey(serverUrl, userId, LEGACY_SEERR_PASSWORD_KEY_PREFIX),
+    );
+    notErased.delete(seerrPasswordKey(serverUrl, userId));
+  });
 }
 
-export async function getSeerrPassword(
+export function getSeerrPassword(
   serverUrl: string,
   userId: string,
 ): Promise<string | null> {
-  const key = seerrPasswordKey(serverUrl, userId);
-  const current = await SecureStore.getItemAsync(key);
-  if (current !== null) return current;
+  return inTurn(serverUrl, userId, async () => {
+    const key = seerrPasswordKey(serverUrl, userId);
+    const current = await SecureStore.getItemAsync(key);
+    if (current !== null) return current;
 
-  // Kept by a build from before the rename: moved on first use.
-  const legacyKey = seerrPasswordKey(
-    serverUrl,
-    userId,
-    LEGACY_SEERR_PASSWORD_KEY_PREFIX,
-  );
-  const legacy = await SecureStore.getItemAsync(legacyKey);
-  if (legacy !== null) {
-    await SecureStore.setItemAsync(key, legacy);
-    await SecureStore.deleteItemAsync(legacyKey);
-  }
-  return legacy;
+    // Kept by a build from before the rename: moved on first use.
+    const legacyKey = seerrPasswordKey(
+      serverUrl,
+      userId,
+      LEGACY_SEERR_PASSWORD_KEY_PREFIX,
+    );
+    const legacy = await SecureStore.getItemAsync(legacyKey);
+    if (legacy !== null) {
+      await SecureStore.setItemAsync(key, legacy);
+      await SecureStore.deleteItemAsync(legacyKey);
+    }
+    return legacy;
+  });
 }
 
+const bothKeys = (serverUrl: string, userId: string) => [
+  seerrPasswordKey(serverUrl, userId),
+  seerrPasswordKey(serverUrl, userId, LEGACY_SEERR_PASSWORD_KEY_PREFIX),
+];
+
 /** Forgets the password under its current name and the one it had before. */
-export async function deleteSeerrPassword(
+export function deleteSeerrPassword(
   serverUrl: string,
   userId: string,
 ): Promise<void> {
-  await SecureStore.deleteItemAsync(seerrPasswordKey(serverUrl, userId));
-  await SecureStore.deleteItemAsync(
-    seerrPasswordKey(serverUrl, userId, LEGACY_SEERR_PASSWORD_KEY_PREFIX),
-  );
+  return inTurn(serverUrl, userId, async () => {
+    // Both are tried: one that fails must not leave the other behind.
+    const deletions = await Promise.allSettled(
+      bothKeys(serverUrl, userId).map((key) =>
+        SecureStore.deleteItemAsync(key),
+      ),
+    );
+    const failed = deletions.find(({ status }) => status === "rejected");
+    if (failed) throw (failed as PromiseRejectedResult).reason;
+    notErased.delete(seerrPasswordKey(serverUrl, userId));
+  });
+}
+
+/**
+ * Forgets the password, and returns whether none is left on the device: for
+ * the screens that tell the user it is gone.
+ */
+export async function forgetSeerrPassword(
+  serverUrl: string,
+  userId: string,
+): Promise<boolean> {
+  try {
+    await deleteSeerrPassword(serverUrl, userId);
+    return true;
+  } catch (e) {
+    writeErrorLog(`Failed to delete Seerr password: ${e}`);
+  }
+  // Unreadable is not gone.
+  const left = await Promise.all(
+    bothKeys(serverUrl, userId).map((key) => SecureStore.getItemAsync(key)),
+  ).catch(() => ["unreadable"]);
+  const gone = left.every((password) => password === null);
+  const account = seerrPasswordKey(serverUrl, userId);
+  if (gone) notErased.delete(account);
+  else notErased.add(account);
+  return gone;
 }

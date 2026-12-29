@@ -71,9 +71,10 @@ jest.mock("@/components/series/TVSeriesPage", () => ({
 jest.mock("@/components/AddToFavorites", () => ({
   AddToFavorites: () => null,
 }));
-jest.mock("@/components/item/ItemMoreMenu", () => ({
-  ItemMoreMenu: () => null,
-}));
+jest.mock("@/components/item/ItemMoreMenu", () => {
+  const { View } = jest.requireActual("react-native");
+  return { ItemMoreMenu: (props: object) => <View testID='more' {...props} /> };
+});
 jest.mock("@/components/series/SeriesPlayRow", () => ({
   SeriesPlayRow: () => null,
 }));
@@ -133,6 +134,14 @@ describe("series page", () => {
   test("shows nothing for a series that is gone", async () => {
     await renderPage(null);
     expect(screen.queryByTestId("item-page-skeleton")).toBeNull();
+  });
+
+  // It holds the trailer, which needs no episodes.
+  test("a series without episodes keeps its menu, less SyncPlay", async () => {
+    await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
+    const headerRight = mockSetOptions.mock.lastCall?.[0].headerRight;
+    await render(headerRight());
+    expect(screen.getByTestId("more").props.canSyncPlay).toBe(false);
   });
 
   test("offline, the header has a menu once there is something to shuffle", async () => {
