@@ -7,6 +7,10 @@ import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
+import {
+  ItemPageSkeleton,
+  PlayRowSkeleton,
+} from "@/components/ItemPageSkeleton";
 import { ItemMoreMenu } from "@/components/item/ItemMoreMenu";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
 import { SimilarItems } from "@/components/SimilarItems";
@@ -20,17 +24,12 @@ import { SeriesPlayRow } from "@/components/series/SeriesPlayRow";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
 import { useSeriesQueries } from "@/components/series/useSeriesQueries";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import {
-  LANDSCAPE_HEADER_HEIGHT,
-  TINTED_HEADER_HEIGHT,
-} from "@/constants/TintedPage";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
-import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
-import * as ScreenOrientation from "@/packages/expo-screen-orientation";
+import { useTintedHeaderHeight } from "@/hooks/useTintedHeaderHeight";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -41,11 +40,7 @@ const page: React.FC = () => {
   const navigation = useNavigation();
   const { width: windowWidth } = usePageDimensions();
   const insets = useSafeAreaInsets();
-  const { orientation } = useOrientation();
-  const headerHeight =
-    orientation === ScreenOrientation.OrientationLock.PORTRAIT_UP
-      ? TINTED_HEADER_HEIGHT
-      : LANDSCAPE_HEADER_HEIGHT;
+  const headerHeight = useTintedHeaderHeight();
   const params = useLocalSearchParams();
   const {
     id: seriesId,
@@ -71,7 +66,7 @@ const page: React.FC = () => {
 
   // The series and its episodes, from the server or, offline, from the
   // downloads. Covered by components/series/useSeriesQueries.test.tsx.
-  const { item, allEpisodes, isLoading } = useSeriesQueries(
+  const { item, isItemLoading, allEpisodes, isLoading } = useSeriesQueries(
     seriesId,
     isOffline,
   );
@@ -95,9 +90,9 @@ const page: React.FC = () => {
     }
     return getItemImageUrl(api, item, "backdrop", {
       width: windowWidth,
-      height: TINTED_HEADER_HEIGHT,
+      height: headerHeight,
     });
-  }, [isOffline, base64Image, api, item, windowWidth]);
+  }, [isOffline, base64Image, api, item, windowWidth, headerHeight]);
 
   const logoUrl = useMemo(() => {
     if (isOffline) {
@@ -195,7 +190,8 @@ const page: React.FC = () => {
     isOffline ? backdropUrl : null,
   );
 
-  if (!item) return null;
+  if (!item)
+    return isItemLoading && !Platform.isTV ? <ItemPageSkeleton /> : null;
 
   // TV version
   if (Platform.isTV) {
@@ -244,12 +240,18 @@ const page: React.FC = () => {
           style={{ paddingLeft: insets.left, paddingRight: insets.right }}
         >
           <SeriesHeader item={item} logoUrl={logoUrl}>
-            {!!allEpisodes?.length && (
-              <SeriesPlayRow
-                episodes={allEpisodes}
-                colors={buttonColors}
-                isOffline={isOffline}
-              />
+            {/* Its room is kept while the episodes load: coming later, it
+                pushed the description down. */}
+            {isLoading ? (
+              <PlayRowSkeleton />
+            ) : (
+              !!allEpisodes?.length && (
+                <SeriesPlayRow
+                  episodes={allEpisodes}
+                  colors={buttonColors}
+                  isOffline={isOffline}
+                />
+              )
             )}
           </SeriesHeader>
           {!isOffline && (

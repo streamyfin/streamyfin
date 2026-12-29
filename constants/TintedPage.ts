@@ -2,14 +2,28 @@
 export const TINTED_HEADER_HEIGHT = 390;
 
 /**
+ * On an iPad the picture grows with the page, or a wide one would show a strip
+ * of it: this share of the page's width, as long as the title and Play still
+ * have the rest of its height.
+ */
+export const TINTED_HEADER_WIDTH_RATIO = 0.5;
+export const TINTED_HEADER_MAX_HEIGHT_RATIO = 0.55;
+
+/** How far the page's content goes up over the picture, in layout points. */
+export const PICTURE_OVERLAP = 50;
+
+/**
  * The room for the title above Play, in layout points: a name, the series and
  * the facts. A taller title grows up into the picture, so Play has the same
  * place on every page.
  */
 export const TITLE_BLOCK_HEIGHT = 84;
 
-/** The picture's height where the screen lies on its side, so the title still shows, in layout points. */
+/** The picture's height on a phone on its side, so the title still shows, in layout points. */
 export const LANDSCAPE_HEADER_HEIGHT = 230;
+
+/** A page lower than this is a phone on its side, in layout points. */
+export const LOW_PAGE_HEIGHT = 500;
 
 /**
  * The row of Play and its round buttons, on music pages too. A style, not a

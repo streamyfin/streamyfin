@@ -32,6 +32,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { PICTURE_OVERLAP } from "@/constants/TintedPage";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
 
@@ -211,7 +212,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
 
         <View
           style={{
-            top: -50,
+            top: -PICTURE_OVERLAP,
             // Clear the translucent tab bar so the last section stays readable
             paddingBottom: bottomInset + 32,
           }}
@@ -244,7 +245,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
               position: "absolute",
               left: 0,
               right: 0,
-              top: 50,
+              top: PICTURE_OVERLAP,
               height: "100%",
               backgroundColor: ParallaxPageColors.background,
             }}

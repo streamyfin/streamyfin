@@ -34,21 +34,15 @@ import { CurrentSeries } from "@/components/series/CurrentSeries";
 import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarousel";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import {
-  LANDSCAPE_HEADER_HEIGHT,
-  PLAY_ROW,
-  TINTED_HEADER_HEIGHT,
-  TINTED_ROUND_BUTTON_COLOR,
-} from "@/constants/TintedPage";
+import { PLAY_ROW, TINTED_ROUND_BUTTON_COLOR } from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
-import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTintedHeaderHeight } from "@/hooks/useTintedHeaderHeight";
 import { useVersionItemState } from "@/hooks/useVersionItem";
-import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
@@ -104,7 +98,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
       ? getDownloadedItemById(item.Id)?.userData
       : undefined;
   const { settings } = useSettings();
-  const { orientation } = useOrientation();
   const navigation = useNavigation();
   // A Live TV program has the Cast button alone.
   const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
@@ -130,11 +123,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   const { width: windowWidth } = usePageDimensions();
 
-  // The header image is requested for the portrait header in either
-  // orientation. The orientation settles a render after mount, so a request
-  // sized by the live header would be sent twice, and the portrait header is
-  // the taller one: an image that covers it covers the landscape one too.
-  const headerImageHeight = TINTED_HEADER_HEIGHT;
+  const headerHeight = useTintedHeaderHeight();
 
   const [selectedOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
@@ -248,18 +237,14 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     <View className='flex-1 relative'>
       <ParallaxScrollView
         className='flex-1'
-        headerHeight={
-          orientation === ScreenOrientation.OrientationLock.PORTRAIT_UP
-            ? TINTED_HEADER_HEIGHT
-            : LANDSCAPE_HEADER_HEIGHT
-        }
+        headerHeight={headerHeight}
         headerImage={
           <View style={[{ flex: 1 }]}>
             <ItemImage
               kind={headerImageKind}
               item={item}
               width={windowWidth}
-              height={headerImageHeight}
+              height={headerHeight}
               style={{
                 width: "100%",
                 height: "100%",

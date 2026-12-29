@@ -9,6 +9,7 @@ import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 const mockItem: { current: BaseItemDto | null } = { current: null };
 let mockOffline: string | undefined;
 let mockEpisodes: BaseItemDto[] = [];
+let mockLoading = false;
 const mockSetOptions = jest.fn();
 
 jest.mock("expo-router", () => ({
@@ -24,7 +25,8 @@ jest.mock("@/components/series/useSeriesQueries", () => ({
   useSeriesQueries: () => ({
     item: mockItem.current,
     allEpisodes: mockEpisodes,
-    isLoading: false,
+    isItemLoading: mockLoading,
+    isLoading: mockLoading,
   }),
 }));
 jest.mock("@/hooks/useLeaveWhenGone", () => ({ useLeaveWhenGone: () => {} }));
@@ -75,9 +77,6 @@ jest.mock("@/components/item/ItemMoreMenu", () => ({
 jest.mock("@/components/series/SeriesPlayRow", () => ({
   SeriesPlayRow: () => null,
 }));
-jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({}),
-}));
 // Reads the picture's color through a native module.
 jest.mock("@/hooks/usePictureTint", () => ({
   usePictureTint: () => ({ tint: null, buttonColors: {} }),
@@ -87,7 +86,7 @@ jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
 
-const renderPage = async (item: BaseItemDto) => {
+const renderPage = async (item: BaseItemDto | null) => {
   mockItem.current = item;
   const Page =
     require("@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/series/[id]").default;
@@ -97,6 +96,7 @@ const renderPage = async (item: BaseItemDto) => {
 beforeEach(() => {
   mockOffline = undefined;
   mockEpisodes = [];
+  mockLoading = false;
   mockSetOptions.mockClear();
 });
 
@@ -122,6 +122,17 @@ describe("series page", () => {
     expect(
       screen.getByTestId(/\/Items\/series-1\/Images\/Backdrop\?.*tag=backdrop/),
     ).toBeTruthy();
+  });
+
+  test("shows where things will be until the series is there", async () => {
+    mockLoading = true;
+    await renderPage(null);
+    expect(screen.getByTestId("item-page-skeleton")).toBeTruthy();
+  });
+
+  test("shows nothing for a series that is gone", async () => {
+    await renderPage(null);
+    expect(screen.queryByTestId("item-page-skeleton")).toBeNull();
   });
 
   test("offline, the header has a menu once there is something to shuffle", async () => {

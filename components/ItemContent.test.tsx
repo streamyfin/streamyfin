@@ -92,9 +92,6 @@ jest.mock("@/modules/mpv-player", () => ({
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
-jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({ isLandscape: false, orientation: 1 }),
-}));
 jest.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
   NotificationFeedbackType: {
