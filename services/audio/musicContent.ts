@@ -368,7 +368,13 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     });
     const unsubscribeSleepTime = session.subscribe(countSleepTime);
     let mode = settingsNow().musicNormalizationMode;
+    let localCopies = prefersLocalCopies("music");
     const unsubscribeSettings = store.sub(effectiveSettingsAtom, () => {
+      if (prefersLocalCopies("music") !== localCopies) {
+        localCopies = !localCopies;
+        // The next track was armed from where the setting said before.
+        if (isMusic()) session.rearmNext();
+      }
       const next = settingsNow().musicNormalizationMode;
       if (next === mode) return;
       mode = next;

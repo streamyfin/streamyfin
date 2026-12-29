@@ -661,12 +661,13 @@ describe("music on the audio session", () => {
       await flush();
       expect(rearmNext.mock.calls).toEqual([["b"]]);
 
-      // The copy is not what plays: the next track armed is already the right one.
       store.set(settingsAtom, { preferLocalAudio: false });
+      rearmNext.mockClear();
+      // The copy is not what plays: the next track armed is already the right one.
       await content.start(items("c", "d"), { index: 0 });
       await flush();
       expect(downloadTrack).toHaveBeenCalledTimes(2);
-      expect(rearmNext).toHaveBeenCalledTimes(1);
+      expect(rearmNext).not.toHaveBeenCalled();
     });
 
     it.each([

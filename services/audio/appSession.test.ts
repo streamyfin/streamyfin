@@ -9,6 +9,7 @@ import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import type { resolveTrackSource } from "@/utils/audio/trackSource";
 import { store } from "@/utils/store";
 import { audioSession } from "./AudioSession";
+import { musicContent } from "./musicContent";
 
 // The app's session subscribes to the engine as it is imported, so the double is made with the module.
 jest.mock("@/modules/mpv-player/src/audio/AudioModule", () => {
@@ -40,6 +41,7 @@ jest.mock("@/utils/audio/trackSource", () => ({
 const mockKept = new Set<string>();
 const mockArrivals: Record<string, () => void> = {};
 jest.mock("@/providers/AudioStorage", () => ({
+  setMaxCacheSizeMB: () => undefined,
   getLocalPath: (itemId: string) =>
     itemId.startsWith("kept") || mockKept.has(itemId)
       ? `file:///cache/${itemId}`
@@ -171,6 +173,28 @@ describe("settings the admin locks", () => {
     );
     store.set(pluginSettingsAtom, undefined);
     expect((await play({ Id: "kept-a" })).url).toBe("file:///cache/kept-a");
+  });
+
+  // It went on from the copy it was armed with, whatever the setting had become.
+  test("the next track follows downloaded songs locked off, then unlocked, while one plays", async () => {
+    store.set(settingsAtom, { preferLocalAudio: true });
+    const detach = musicContent.attach();
+    engine.calls.length = 0;
+    await audioSession.playEntries("music", [{ Id: "a" }, { Id: "kept-b" }], {
+      index: 0,
+    });
+    await flush();
+    store.set(pluginSettingsAtom, {
+      preferLocalAudio: { value: false, locked: true },
+    });
+    await flush();
+    expect(urlsOf("setNext").at(-1)).toBe("https://away.example/kept-b");
+    store.set(pluginSettingsAtom, undefined);
+    await flush();
+    detach();
+    expect(urlsOf("setNext").at(-1)).toBe("file:///cache/kept-b");
+    // The track that plays is left alone.
+    expect(urlsOf("load")).toEqual(["https://away.example/a"]);
   });
 
   test("a track starts at the volume of the locked normalization, then of the phone's", async () => {

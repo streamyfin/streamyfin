@@ -179,8 +179,8 @@ export interface AudioSession {
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
-  /** The phone started to copy a track: the next one, if it is that one, is armed again and plays from the copy. */
-  rearmNext(itemId: string): void;
+  /** Arms the next track again, as where it plays from changed: whichever it is, or only if it is `itemId`. */
+  rearmNext(itemId?: string): void;
   removeAt(index: number): void;
   move(from: number, to: number): void;
   clearUpcoming(): void;
@@ -1373,7 +1373,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearmNext(itemId) {
       const next = queue.entries.find((entry) => entry.key === armedNextKey);
       // A TV plays its own stream: emptied, its queue would lose what follows.
-      if (!started || output.reportsItself || next?.item.Id !== itemId) return;
+      if (!started || output.reportsItself || !next) return;
+      if (itemId !== undefined && next.item.Id !== itemId) return;
       // Off the output first, or the engine goes on fetching the stream.
       output.setUpcoming([]).catch(ignore);
       armedNextKey = null;
