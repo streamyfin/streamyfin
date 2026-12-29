@@ -35,9 +35,8 @@ export function TVGridRetry({ onRetry, retrying = false }: Props) {
           </Text>
           {retrying && (
             <Loader
-              accessibilityLabel={t("home.retry")}
-              // As tall as the label. iOS takes no size in points.
-              size={Platform.OS === "android" ? body : "large"}
+              // "large" is taller than the button on Android. iOS takes no number.
+              size={Platform.OS === "android" ? body * 1.5 : "large"}
               style={StyleSheet.absoluteFill}
             />
           )}
