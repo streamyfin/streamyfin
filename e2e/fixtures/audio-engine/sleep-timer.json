@@ -605,6 +605,10 @@
             "ms": 1000
           },
           {
+            "signal": "position",
+            "seconds": 89.9
+          },
+          {
             "signal": "endFile",
             "eof": true
           },
@@ -728,7 +732,7 @@
           },
           {
             "call": "setStopAt",
-            "seconds": 80
+            "seconds": 89
           },
           {
             "call": "setNext",
@@ -736,7 +740,7 @@
           },
           {
             "signal": "position",
-            "seconds": 70
+            "seconds": 88
           },
           {
             "signal": "endFile",
@@ -753,11 +757,11 @@
           },
           {
             "signal": "position",
-            "seconds": 79
+            "seconds": 88
           },
           {
             "signal": "position",
-            "seconds": 81
+            "seconds": 90
           }
         ]
       },
