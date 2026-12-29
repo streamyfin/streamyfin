@@ -87,6 +87,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   let sleepCountedFrom: number | null = null;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
+  // One look-ahead at a time: the newest knows what comes next.
+  let lookaheadGeneration = 0;
 
   const isMusic = () => session.getSnapshot().kind === "music";
 
@@ -110,6 +112,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const triggerLookahead = () => {
+    lookaheadGeneration += 1;
+    const generation = lookaheadGeneration;
     const settings = settingsNow();
     if (settings.audioLookaheadEnabled === false) return;
     const api = store.get(apiAtom);
@@ -138,6 +142,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
           itemId,
           generateAudioProfile(),
         );
+        if (generation !== lookaheadGeneration) return;
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
@@ -369,13 +374,23 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const unsubscribeSleepTime = session.subscribe(countSleepTime);
     let mode = settingsNow().musicNormalizationMode;
     let localCopies = prefersLocalCopies("music");
+    let { audioLookaheadEnabled, audioLookaheadCount } = settingsNow();
     const unsubscribeSettings = store.sub(effectiveSettingsAtom, () => {
       if (prefersLocalCopies("music") !== localCopies) {
         localCopies = !localCopies;
         // The next track was armed from where the setting said before.
         if (isMusic()) session.rearmNext();
       }
-      const next = settingsNow().musicNormalizationMode;
+      const settings = settingsNow();
+      if (
+        settings.audioLookaheadEnabled !== audioLookaheadEnabled ||
+        settings.audioLookaheadCount !== audioLookaheadCount
+      ) {
+        ({ audioLookaheadEnabled, audioLookaheadCount } = settings);
+        // Off, it still ends the look-ahead under way.
+        if (hasLiveMusic()) triggerLookahead();
+      }
+      const next = settings.musicNormalizationMode;
       if (next === mode) return;
       mode = next;
       const snapshot = session.getSnapshot();

@@ -709,11 +709,66 @@ describe("music on the audio session", () => {
 
         jest.mocked(downloadTrack).mockClear();
         store.set(pluginSettingsAtom, undefined);
-        content.triggerLookahead();
         await flush();
         expect(cachedIds()).toEqual(onceUnlocked);
       },
     );
+
+    it.each([
+      [
+        "turned off",
+        { audioLookaheadEnabled: false },
+        { audioLookaheadEnabled: { value: true, locked: true } },
+        { audioLookaheadEnabled: { value: false, locked: true } },
+        [],
+      ],
+      [
+        "cut to fewer tracks",
+        { audioLookaheadCount: 3 },
+        undefined,
+        { audioLookaheadCount: { value: 1, locked: true } },
+        ["b"],
+      ],
+    ])(
+      "a look-ahead %s by a lock while an address is asked keeps to it",
+      async (_name, chosen, locksBefore, locksAfter, cached) => {
+        const answers: (() => void)[] = [];
+        jest.mocked(getAudioStreamUrl).mockImplementation(
+          (_api, _user, itemId) =>
+            new Promise((resolve) => {
+              answers.push(() => resolve(direct(itemId)));
+            }),
+        );
+        const { content } = started(setup());
+        store.set(settingsAtom, chosen);
+        store.set(pluginSettingsAtom, locksBefore);
+        await content.start(items("a", "b", "c", "d"), { index: 0 });
+        await flush();
+        expect(answers).toHaveLength(1);
+
+        store.set(pluginSettingsAtom, locksAfter);
+        for (let asked = 0; asked < answers.length; asked++) {
+          answers[asked]();
+          await flush();
+        }
+        expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual(
+          cached,
+        );
+      },
+    );
+
+    it("a look-ahead setting changed with nothing played since launch caches nothing", async () => {
+      const before = started(setup());
+      await before.session.playEntries("music", items("a", "b"), { index: 0 });
+      await flush();
+      before.detach();
+
+      const { session } = started(setup());
+      expect(session.getSnapshot().entries).toHaveLength(2);
+      store.set(settingsAtom, { audioLookaheadCount: 3 });
+      await flush();
+      expect(getAudioStreamUrl).not.toHaveBeenCalled();
+    });
 
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
       const answers: (() => void)[] = [];
