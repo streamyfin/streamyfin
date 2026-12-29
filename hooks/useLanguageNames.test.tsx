@@ -21,7 +21,12 @@ const CULTURES: CultureDto[] = [
 ];
 
 const itemsWith = (...streams: Jellyfin12MediaStream[]): BaseItemDto[] => [
-  { Id: "episode-1", MediaSources: [{ MediaStreams: streams }] },
+  {
+    Id: "episode-1",
+    MediaSources: [
+      { MediaStreams: streams.map((s) => ({ Type: "Audio" as const, ...s })) },
+    ],
+  },
 ];
 
 const setup = () => {
@@ -39,6 +44,48 @@ test("names a language as Jellyfin 12 does, without asking for the list", async 
   });
   expect(result.current("deu")).toBe("Tyska");
   expect(api.mock.history.get).toHaveLength(0);
+});
+
+// Jellyfin 12 names the language of audio and subtitles only, and the video
+// stream comes first.
+test.each([
+  ["the video stream", { Type: "Video" as const, Language: "ger" }],
+  ["a track it named none for", { Language: "ger" }],
+])("finds the name behind %s", async (_, first) => {
+  const api = setup();
+  const items = itemsWith(first, {
+    Language: "ger",
+    LocalizedLanguage: "Tyska",
+  });
+  const { result } = await renderHook(() => useLanguageNames(items), {
+    wrapper: QueryWrapper,
+  });
+  expect(result.current("ger")).toBe("Tyska");
+  expect(api.mock.history.get).toHaveLength(0);
+});
+
+test("tells apart the languages Jellyfin 12 sends by the same name", async () => {
+  setup();
+  const named = (Language: string, LocalizedLanguage: string) => ({
+    Language,
+    LocalizedLanguage,
+  });
+  const items = itemsWith(
+    named("es-419", "Spanish"),
+    named("spa", "Spanish"),
+    named("enm", "English"),
+    named("eng", "English"),
+    named("eng", "English"),
+  );
+  const { result } = await renderHook(() => useLanguageNames(items), {
+    wrapper: QueryWrapper,
+  });
+  expect(["spa", "es-419", "eng", "enm"].map(result.current)).toEqual([
+    "Spanish",
+    "Spanish (es-419)",
+    "English",
+    "English (enm)",
+  ]);
 });
 
 test("names it from the server's list of languages before that", async () => {

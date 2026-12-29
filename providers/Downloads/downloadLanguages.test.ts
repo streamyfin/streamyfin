@@ -141,7 +141,11 @@ describe("languageChoices", () => {
   });
 
   test("leaves the placeholders of missing episodes out of the count", () => {
-    const placeholder = { Id: "episode-2", Type: "Episode" as const };
+    const placeholder = {
+      Id: "episode-2",
+      Type: "Episode" as const,
+      LocationType: "Virtual" as const,
+    };
     const result = choices([episode(1, ["eng"]), placeholder], "audio");
     expect(result.total).toBe(1);
   });
@@ -260,6 +264,21 @@ describe("missingLanguage", () => {
     const items = [episode(1, ["eng"]), episode(2, ["dan"])];
     expect(missing(items, "audio", { audio: { language: "ger" } })).toEqual({
       episodes: [1, 2],
+      fallback: undefined,
+    });
+  });
+
+  // The server has not read the file yet: it is downloaded all the same.
+  test("counts an episode whose tracks are not known", () => {
+    const unread = {
+      Id: "episode-2",
+      Type: "Episode" as const,
+      IndexNumber: 2,
+    };
+    const items = [episode(1, ["ger"]), unread];
+    expect(choices(items, "audio").total).toBe(2);
+    expect(missing(items, "audio", { audio: { language: "ger" } })).toEqual({
+      episodes: [2],
       fallback: undefined,
     });
   });

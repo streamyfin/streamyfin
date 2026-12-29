@@ -18,6 +18,7 @@ let mockOffline = true;
 let mockTrackIcon = false;
 let mockIconMounts = 0;
 let mockLiveIcons = 0;
+let mockSeasonDownloadMounts = 0;
 /** Episode rows and loaders mounted, to tell a list kept from one rebuilt. */
 const mockRowMounts: string[] = [];
 let mockLoaderMounts = 0;
@@ -87,6 +88,10 @@ jest.mock("../DownloadItem", () => ({
     DownloadedIconComponent: React.ComponentType;
     MissingDownloadIconComponent: React.ComponentType;
   }) => {
+    const { useEffect } = jest.requireActual("react");
+    useEffect(() => {
+      mockSeasonDownloadMounts++;
+    }, []);
     if (!mockTrackIcon) return null;
     const allDownloaded =
       items.length > 0 &&
@@ -349,6 +354,44 @@ describe("SeasonPicker online", () => {
   });
   afterEach(() => {
     mockOffline = true;
+  });
+
+  // A season seen before comes straight from the cache, so without a key the
+  // sheet kept the languages picked for the other one.
+  test("starts each season's download sheet afresh", async () => {
+    mockShowApi.getSeasons.mockResolvedValue({
+      data: {
+        Items: [1, 2].map((n) => ({
+          Id: `season-${n}`,
+          IndexNumber: n,
+          Name: `Season ${n}`,
+        })),
+      },
+    });
+    mockShowApi.getEpisodes.mockImplementation(
+      async ({ seasonId }: { seasonId: string }) => ({
+        data: {
+          Items: [{ Id: `of-${seasonId}`, Name: `Episode of ${seasonId}` }],
+          TotalRecordCount: 1,
+        },
+      }),
+    );
+    const store = createStore();
+    store.set(userAtom, { Id: "user" });
+    store.set(seasonIndexAtom, { [SERIES.Id!]: 1 });
+    await renderPicker(store);
+    const show = async (season: number) => {
+      await act(() => store.set(seasonIndexAtom, { [SERIES.Id!]: season }));
+      await waitFor(() =>
+        expect(screen.getByText(`Episode of season-${season}`)).toBeTruthy(),
+      );
+    };
+    await show(1);
+    await show(2);
+
+    mockSeasonDownloadMounts = 0;
+    await show(1);
+    expect(mockSeasonDownloadMounts).toBe(1);
   });
 
   // The season said it had no episodes while they were still on their way,

@@ -1411,8 +1411,7 @@ describe("DownloadItems, picking languages for a season", () => {
   test("keeps the track pickers when one episode is left to download", async () => {
     mockDownloadedItems = [{ item: SEASON[1] }, { item: SEASON[2] }];
     await renderSeasonDownload(SEASON);
-    expect(
-      screen.queryByText("item_card.download.language_in_some"),
-    ).toBeNull();
+    expect(screen.queryByText("English")).toBeNull();
+    expect(screen.getByText("Audio Stream 2")).toBeOnTheScreen();
   });
 });

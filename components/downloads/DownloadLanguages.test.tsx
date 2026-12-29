@@ -1,0 +1,181 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import i18next from "i18next";
+import { useState } from "react";
+import { initReactI18next } from "react-i18next";
+import type { OptionGroup } from "@/components/PlatformDropdown";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import en from "@/translations/en.json";
+import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
+import {
+  DownloadLanguageNotes,
+  DownloadLanguagePickers,
+} from "./DownloadLanguages";
+
+jest.mock("react-i18next", () =>
+  jest.requireActual("@/test-utils/realI18next"),
+);
+jest.mock("@/providers/JellyfinProvider", () => ({
+  apiAtom: jest.requireActual("jotai").atom(null),
+}));
+// The button's value, then the rows with their ticks: the menu itself is not
+// under test.
+jest.mock("@/components/PlatformDropdown", () => {
+  const { Text, View } = jest.requireActual("react-native");
+  return {
+    PlatformDropdown: ({
+      title,
+      groups,
+      accessibilityValue,
+    }: {
+      title: string;
+      groups: OptionGroup[];
+      accessibilityValue: string;
+    }) => (
+      <View testID={title}>
+        <Text testID={`${title} value`}>{accessibilityValue}</Text>
+        {groups[0].options.map((option) =>
+          option.type === "radio" ? (
+            <Text
+              key={option.value}
+              testID={`${title} row`}
+              accessibilityState={{ selected: option.selected }}
+              onPress={option.onPress}
+            >
+              {option.label}
+            </Text>
+          ) : null,
+        )}
+      </View>
+    ),
+  };
+});
+
+type Track = [language: string, name: string, forced?: boolean];
+const ENGLISH: Track = ["eng", "English"];
+const GERMAN: Track = ["ger", "German"];
+const SWEDISH: Track = ["swe", "Swedish"];
+
+const episode = (
+  IndexNumber: number,
+  audio: Track[],
+  subtitles: Track[] = [],
+  defaultAudio = 1,
+): BaseItemDto => ({
+  Id: `episode-${IndexNumber}`,
+  Type: "Episode",
+  ParentIndexNumber: 1,
+  IndexNumber,
+  MediaSources: [
+    {
+      Id: `source-${IndexNumber}`,
+      DefaultAudioStreamIndex: defaultAudio,
+      DefaultSubtitleStreamIndex: -1,
+      MediaStreams: [
+        ...audio.map((track) => ({ Type: "Audio" as const, track })),
+        ...subtitles.map((track) => ({ Type: "Subtitle" as const, track })),
+      ].map(({ Type, track: [Language, LocalizedLanguage, IsForced] }, i) => ({
+        Type,
+        Index: i + 1,
+        Language,
+        LocalizedLanguage,
+        IsForced,
+      })),
+    },
+  ],
+});
+
+let picked: LanguagePicks;
+const Sheet = ({ items }: { items: BaseItemDto[] }) => {
+  const [picks, setPicks] = useState<LanguagePicks>({});
+  picked = picks;
+  return (
+    <>
+      <DownloadLanguagePickers
+        items={items}
+        settings={null}
+        picks={picks}
+        onChange={setPicks}
+      />
+      <DownloadLanguageNotes items={items} settings={null} picks={picks} />
+    </>
+  );
+};
+const open = (items: BaseItemDto[]) =>
+  render(<Sheet items={items} />, { wrapper: QueryWrapper });
+
+/** The rows of a menu, the ticked one marked. */
+const rows = (title: string) =>
+  screen
+    .queryAllByTestId(`${title} row`)
+    .map(
+      ({ props }) =>
+        `${props.accessibilityState.selected ? "* " : ""}${props.children}`,
+    );
+const value = (title: string) =>
+  screen.getByTestId(`${title} value`).props.children;
+
+beforeAll(() =>
+  i18next.use(initReactI18next).init({
+    lng: "en",
+    resources: { en: { translation: en } },
+    interpolation: { escapeValue: false },
+  }),
+);
+
+test("shows the language every episode starts in, and how many have the others", async () => {
+  await open([episode(1, [ENGLISH, GERMAN]), episode(2, [ENGLISH])]);
+  expect(value("Audio")).toBe("English");
+  expect(rows("Audio")).toEqual(["* English", "German · 1 of 2"]);
+});
+
+test("shows Default when the episodes start in different ones", async () => {
+  await open([
+    episode(1, [ENGLISH, GERMAN]),
+    episode(2, [ENGLISH, GERMAN], [], 2),
+  ]);
+  expect(value("Audio")).toBe("Default");
+  expect(rows("Audio")).toEqual(["* Default", "English", "German"]);
+});
+
+// Picking English again is not it: an episode's default can be another English
+// track than the one a pick of English takes (CodeRabbit on #2958).
+test("offers the way back to the default once something is picked", async () => {
+  await open([episode(1, [ENGLISH, GERMAN]), episode(2, [ENGLISH, GERMAN])]);
+  await fireEvent.press(screen.getByText("German"));
+  expect(picked.audio).toEqual({ language: "ger" });
+  expect(rows("Audio")).toEqual(["Default", "English", "* German"]);
+
+  await fireEvent.press(screen.getByText("Default"));
+  expect(picked.audio).toBeUndefined();
+  expect(rows("Audio")).toEqual(["* English", "German"]);
+});
+
+test("names the episode without the language, or counts several", async () => {
+  await open([
+    episode(1, [ENGLISH, GERMAN], [SWEDISH]),
+    episode(2, [ENGLISH]),
+    episode(3, [ENGLISH, GERMAN]),
+  ]);
+  await fireEvent.press(screen.getByText("German · 2 of 3"));
+  await fireEvent.press(screen.getByText("Swedish · 1 of 3"));
+  expect(
+    screen.getByText("S1 E2 has no German audio and gets English"),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByText("2 episodes have no Swedish subtitles and get none"),
+  ).toBeOnTheScreen();
+});
+
+test("lists forced subtitles on a row of their own", async () => {
+  await open([
+    episode(1, [ENGLISH], [SWEDISH, ["swe", "Swedish", true]]),
+    episode(2, [ENGLISH], [SWEDISH]),
+  ]);
+  expect(value("Subtitle")).toBe("None");
+  expect(rows("Subtitle")).toEqual([
+    "* None",
+    "Swedish",
+    "Swedish, forced · 1 of 2",
+  ]);
+});

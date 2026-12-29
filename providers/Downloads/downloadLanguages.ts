@@ -31,7 +31,7 @@ export interface LanguageOption {
 
 export interface LanguageChoices {
   options: LanguageOption[];
-  /** Episodes whose tracks are known, what the counts are out of. */
+  /** How many episodes there are, what the counts are out of. */
   total: number;
   /** What every episode gets without a pick. Unset when they differ. */
   byDefault?: LanguageOption["pick"];
@@ -73,9 +73,12 @@ const pickOf = (
 const streamsOf = (item: BaseItemDto): MediaStream[] =>
   item.MediaSources?.[0]?.MediaStreams ?? [];
 
-/** Without the placeholders of missing episodes: they have no tracks to count. */
-const withTracks = (items: BaseItemDto[]) =>
-  items.filter((item) => streamsOf(item).length > 0);
+/**
+ * Without the placeholders of missing episodes: they have no tracks to count.
+ * A file the server has not read yet has none either, but it is downloaded.
+ */
+const withFile = (items: BaseItemDto[]) =>
+  items.filter((item) => item.LocationType !== "Virtual");
 
 /** What one episode downloads with, and undefined when its track has no language. */
 const outcomeOf = (
@@ -125,7 +128,7 @@ export function languageChoices({
   /** Puts the names in the order of the app's language. */
   collator: Intl.Collator;
 }): LanguageChoices {
-  const episodes = withTracks(items);
+  const episodes = withFile(items);
   const options = new Map<string, LanguageOption>();
   const picksByEpisode = episodes.map((item) => {
     const found = new Map<string, LanguagePick>();
@@ -232,7 +235,7 @@ export function missingLanguage({
   const pick = picks[kind];
   if (!pick || pick === NO_SUBTITLES) return undefined;
 
-  const missing = withTracks(items)
+  const missing = withFile(items)
     .map((item) => ({ item, got: outcomeOf(item, settings, picks, kind) }))
     .filter(
       ({ got }) =>

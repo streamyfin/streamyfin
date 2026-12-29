@@ -27,9 +27,10 @@ import {
 } from "@/providers/Downloads/downloadLanguages";
 import type { Settings } from "@/utils/atoms/settings";
 import { textCollator } from "@/utils/collation";
+import { episodeCode } from "@/utils/episodeLabel";
 import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
 
-/** The row for "leave each episode its own", there while the episodes differ. */
+/** The row for "leave each episode its own". */
 const EACH_DEFAULT = "default";
 
 type NameOf = (language: string) => string;
@@ -94,8 +95,9 @@ const LanguagePicker: React.FC<
         onPress: () => onChange({ ...picks, [kind]: pick }),
       };
     });
-    // Once the defaults differ, a pick would otherwise leave no way back.
-    if (!byDefault) {
+    // The way back from a pick. Picking the language they share is not it: the
+    // default can be another track in that language.
+    if (!byDefault || picks[kind]) {
       rows.unshift({
         type: "radio" as const,
         label: t("common.track_default"),
@@ -165,12 +167,8 @@ export const DownloadLanguagePickers: React.FC<PickerProps> = (props) => {
   );
 };
 
-const episodeLabel = ({
-  ParentIndexNumber: season,
-  IndexNumber: number,
-  Name: name,
-}: BaseItemDto): string =>
-  season != null && number != null ? `S${season} E${number}` : (name ?? "");
+const episodeLabel = (episode: BaseItemDto): string =>
+  episodeCode(episode, " ") || (episode.Name ?? "");
 
 const missingText = (
   t: TFunction,

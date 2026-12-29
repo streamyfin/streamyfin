@@ -86,6 +86,26 @@ describe("useShuffleQueue", () => {
     expect(mockSetShuffleQueue).not.toHaveBeenCalled();
   });
 
+  // Named, the defaults would win over the tracks the download was made with.
+  test("leaves the tracks of a download to its record", async () => {
+    const { result } = await renderHook(() => useShuffleQueue());
+    await act(async () => {
+      result.current.startShuffle([{ Id: "episode-1", Type: "Episode" }], {
+        isOffline: true,
+      });
+    });
+
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemId: "episode-1",
+        offline: true,
+        audioIndex: undefined,
+        subtitleIndex: undefined,
+      }),
+      expect.anything(),
+    );
+  });
+
   // Read as its value, Auto had none and the queue played without a cap.
   test("starts the queue at the default quality, Auto included", async () => {
     const { result } = await renderHook(() => useShuffleQueue());

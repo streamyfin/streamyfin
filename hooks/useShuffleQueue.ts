@@ -71,8 +71,10 @@ export const useShuffleQueue = () => {
       void playMedia(
         {
           itemId: first.Id ?? "",
-          audioIndex,
-          subtitleIndex,
+          // A download plays the tracks it was made with, which only its
+          // record knows: named here, the defaults would win over them.
+          audioIndex: options.isOffline ? undefined : audioIndex,
+          subtitleIndex: options.isOffline ? undefined : subtitleIndex,
           mediaSourceId: mediaSource?.Id ?? undefined,
           bitrateValue: toBitrateRequest(bitrate),
           offline: options.isOffline ?? false,
