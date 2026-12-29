@@ -12,6 +12,8 @@ jest.mock(
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
 );
 
+// A width or a height among the classes.
+const SIZED = /(?:^| )[wh]-/;
 const mockUseItemQuery = jest.mocked(useItemQuery);
 const renderItemPage = async (isError: boolean) => {
   mockUseItemQuery.mockReturnValue({
@@ -40,14 +42,15 @@ test("anchors the item loading overlay to all four sides of the page", async () 
   expect(style).toMatchObject(StyleSheet.absoluteFill);
   expect(style.width).toBeUndefined();
   expect(style.height).toBeUndefined();
+  expect(overlay.props.className ?? "").not.toMatch(SIZED);
 });
 
 test("fills the item page when the request fails", async () => {
   const root = await renderItemPage(true);
   expect(screen.getByText("item_card.could_not_load_item")).toBeOnTheScreen();
 
-  const style = StyleSheet.flatten(root.props.style);
-  expect(style.flexGrow).toBe(1);
-  expect(style.width).toBeUndefined();
-  expect(style.height).toBeUndefined();
+  // It grows into the page, with no size of its own.
+  const classes = root.props.className.split(" ");
+  expect(classes).toContain("flex-1");
+  expect(classes.join(" ")).not.toMatch(SIZED);
 });

@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type React from "react";
-import { Keyboard, StyleSheet, type ViewProps } from "react-native";
+import { Keyboard, type ViewProps } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
-import { Colors } from "@/constants/Colors";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -54,8 +53,8 @@ const { default: LibrariesLayout } =
   require("@/app/(auth)/(tabs)/(libraries)/_layout") as typeof import("@/app/(auth)/(tabs)/(libraries)/_layout");
 
 const store = getDefaultStore();
-// bg-purple-600, the track of a switch that is on.
-const ON = Colors.primary;
+// The track of a switch that is on, in Colors.primary.
+const ON = "bg-purple-600";
 const ENV = {
   syncPlay: false,
   serverVersion: null,
@@ -88,7 +87,7 @@ const optionOf = (label: string) => {
 const isOn = (label: string) => {
   const row = optionOf(label).parent;
   const track = row?.children[1] as unknown as { props: ViewProps };
-  return StyleSheet.flatten(track.props.style)?.backgroundColor === ON;
+  return !!track.props.className?.split(" ").includes(ON);
 };
 
 // The sheet held the options of the render that opened it: a switch pressed

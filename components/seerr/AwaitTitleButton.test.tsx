@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { AWAITED_TITLE_EVENT } from "@/constants/Notifications";
+import { registerCSS } from "@/test-utils/registerCSS";
 import {
   MediaRequestStatus,
   MediaStatus,
@@ -174,8 +175,8 @@ describe("waiting for a title from its Seerr page", () => {
     expect(screen.queryByText("seerr.awaited.notify_me")).toBeNull();
   });
 
-  // NativeWind hands an app component the classes it was given as a style.
   test("keeps the spacing the page gives it", async () => {
+    registerCSS(".mt-2 { margin-top: 8px; }");
     await render(
       <AwaitTitleButton
         details={matrix as never}

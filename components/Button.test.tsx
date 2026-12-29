@@ -83,7 +83,8 @@ describe("Button on TV", () => {
     jest.restoreAllMocks();
   });
 
-  // A caller's className comes as a style. The TV button never used it, so Quick Connect and the custom headers button lost their outline.
+  // A caller's className comes as a style. The TV button never used it, so
+  // Quick Connect and the custom headers button lost their outline.
   test("takes the look its caller gives it", async () => {
     await render(
       <Button className='bg-neutral-800 border border-neutral-700'>

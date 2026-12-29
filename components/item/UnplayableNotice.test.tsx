@@ -31,7 +31,7 @@ describe("UnplayableNotice", () => {
     expect(screen.getByText("player.unsupported_item_type")).toBeTruthy();
   });
 
-  // NativeWind hands a caller's className over as style.
+  // withClassName hands a caller's className over as style.
   test("keeps the spacing its caller gives it", async () => {
     const item: BaseItemDto = { Id: "book", Type: "Book" };
     await render(<UnplayableNotice item={item} style={{ marginBottom: 8 }} />);
