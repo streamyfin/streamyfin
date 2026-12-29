@@ -1412,10 +1412,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
     async setVolume(volume) {
       if (!started) return;
-      await output.setVolume(volume);
       // The next track was armed with the old volume: armed again, it resolves with the new one.
+      // Off the phone first, or the engine could advance to it meanwhile; emptied, a TV's queue would lose what follows.
+      if (!output.reportsItself) output.setUpcoming([]).catch(ignore);
+      const changing = output.setVolume(volume);
       armedNextKey = null;
       rearm();
+      await changing;
     },
 
     async setStopAt(seconds) {
