@@ -2,16 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Stack, useSegments } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
-import { useAtomValue } from "jotai";
-import { selectAtom } from "jotai/utils";
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-} from "react";
+import { Fragment, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
 import { SystemBars } from "react-native-edge-to-edge";
@@ -21,6 +12,7 @@ import type { TVNavBarTab } from "@/components/tv/TVNavBar";
 import { TVNavBar } from "@/components/tv/TVNavBar";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { useLeaveGoneTVTab } from "@/hooks/useLeaveGoneTVTab";
 import { usePanelReserve } from "@/hooks/usePanelReserve";
 import { usePinnedLibraryRoot } from "@/hooks/usePinnedLibraryRoot";
 import {
@@ -36,15 +28,10 @@ import {
   useTVHomeBackHandler,
   useTVTabRootBackHandler,
 } from "@/hooks/useTVBackHandler";
-import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { useWatchlistsShown } from "@/hooks/useWatchlistsShown";
 import { eventBus } from "@/utils/eventBus";
 import { libraryIcon, librarySymbol } from "@/utils/library/libraryIcons";
-import {
-  isTVTabGone,
-  showsWatchlists,
-  type TVTabGroup,
-  tvTabGroups,
-} from "@/utils/tvTabs";
+import { type TVTabGroup, tvTabGroups } from "@/utils/tvTabs";
 
 // Catches a crash in this layout or a nested one before it reaches the root
 // boundary. The fallback replaces the whole navigator, tab bar included, and
@@ -68,7 +55,7 @@ function TVTabLayout() {
 
   const currentTab = segments.find(isTabRoute);
   const atTabRoot = isAtTabRoot(segments);
-  const watchlists = useAtomValue(watchlistsShownAtom);
+  const watchlists = useWatchlistsShown();
 
   const tabs: TVNavBarTab[] = useMemo(() => {
     const labels: Record<TVTabGroup, string> = {
@@ -108,13 +95,6 @@ function TVTabLayout() {
   }, [router]);
   useTVTabRootBackHandler(navigateHome, atTabRoot, currentTab);
 
-  // A settings refresh can take Watchlists out of the bar while it is open;
-  // tvOS's native tabs handle that themselves, this JS bar does not.
-  const tabGone = isTVTabGone(currentTab, watchlists);
-  useEffect(() => {
-    if (tabGone) navigateHome();
-  }, [tabGone, navigateHome]);
-
   return (
     <View style={{ flex: 1 }}>
       <SystemBars hidden={false} style='light' />
@@ -143,6 +123,12 @@ function TVHomeBackHandler() {
   return null;
 }
 
+// Reads the segments too, and is a component of its own for the same reason.
+function LeaveGoneTVTab() {
+  useLeaveGoneTVTab();
+  return null;
+}
+
 // A component of its own for the same reason: it follows the pinned tab's stack.
 function PinnedLibraryRoot() {
   usePinnedLibraryRoot();
@@ -158,7 +144,7 @@ function NativeTabsLayout() {
   const { t } = useTranslation();
   const { bottom: windowBottomInset } = useSafeAreaInsets();
   const panelReserve = usePanelReserve();
-  const watchlists = useAtomValue(watchlistsShownAtom);
+  const watchlists = useWatchlistsShown();
   // The search tab is a round button of its own, beside the capsule.
   const home = t("tabs.home");
   const library = t("tabs.library");
@@ -318,16 +304,13 @@ function NativeTabsLayout() {
   );
 }
 
-// Only the two settings that build the tab set: a plugin refresh touching any
-// other setting must not knock the tab bar into a re-render.
-const watchlistsShownAtom = selectAtom(effectiveSettingsAtom, showsWatchlists);
-
 // Covered by components/TabsIndexGate.test.tsx and components/TabsIndexGate.perf-test.tsx.
 export default function TabLayout() {
   const isAndroidTV = Platform.isTV && Platform.OS === "android";
   return (
     <TabsIndexGate>
       <TVHomeBackHandler />
+      <LeaveGoneTVTab />
       {isAndroidTV ? (
         <TVTabLayout />
       ) : (

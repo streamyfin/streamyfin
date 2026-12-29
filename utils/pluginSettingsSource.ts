@@ -24,7 +24,10 @@
  * the normal path today rather than an edge case, and stays correct afterwards:
  * `config` keeps working, it is just the wrong question.
  */
-import { RESOLVED_SETTINGS_RETRY_MS } from "@/constants/Plugin";
+import {
+  PLUGIN_SETTINGS_TIMEOUT_MS,
+  RESOLVED_SETTINGS_RETRY_MS,
+} from "@/constants/Plugin";
 import type { PluginLockableSettings } from "@/utils/atoms/settings";
 import { isPlainObject, markExpectedError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
@@ -39,6 +42,8 @@ export const LEGACY_CONFIG_PATH = "/Streamyfin/config";
 /** Answered by every Jellyfin server, with or without the plugin. */
 export const SERVER_INFO_PATH = "/System/Info/Public";
 
+const REQUEST = { timeout: PLUGIN_SETTINGS_TIMEOUT_MS };
+
 /**
  * The slice of the Jellyfin `Api` this needs.
  *
@@ -50,6 +55,7 @@ export interface PluginSettingsReader {
   basePath: string;
   pluginGet<T>(
     url: string,
+    config?: { timeout?: number },
   ): Promise<{ data: T; status?: number; headers?: Record<string, unknown> }>;
 }
 
@@ -156,7 +162,10 @@ export const readPluginSettings = async (
     (withoutResolvedRoute.get(api.basePath) ?? 0) <= Date.now();
   if (asksResolved) {
     try {
-      const answer = await api.pluginGet<unknown>(RESOLVED_SETTINGS_PATH);
+      const answer = await api.pluginGet<unknown>(
+        RESOLVED_SETTINGS_PATH,
+        REQUEST,
+      );
       const map = settingsMapOf(answer.data);
       if (!map) {
         throw notThePluginsAnswer(
@@ -177,7 +186,7 @@ export const readPluginSettings = async (
   }
 
   try {
-    const answer = await api.pluginGet<unknown>(LEGACY_CONFIG_PATH);
+    const answer = await api.pluginGet<unknown>(LEGACY_CONFIG_PATH, REQUEST);
     // The plugin is older once its own configuration answers, which a 404
     // alone did not say: a proxy answers 404 for everything while the server
     // restarts, and something else can answer 200 in the plugin's place.
@@ -231,7 +240,7 @@ export const readPluginSettings = async (
   // Neither route is a server without the plugin, if it was the server that
   // said so: a proxy answers 404 for everything while the server is restarted
   // or updated. Then this fails too, and what is stored stands.
-  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH);
+  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH, REQUEST);
   if (!isJellyfinServerInfo(info.data)) {
     throw notThePluginsAnswer(
       "The server's public info is not Jellyfin's",

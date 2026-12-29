@@ -1,8 +1,13 @@
 import { useAtomValue } from "jotai";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
-import { settingsAtom, useSettings } from "@/utils/atoms/settings";
+import {
+  effectiveSettingsAtom,
+  settingsAtom,
+  useSettings,
+} from "@/utils/atoms/settings";
 import { getIntegrationHeaders } from "@/utils/customHeaders";
 import { writeInfoLog, writeToLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
@@ -41,7 +46,15 @@ export const SeerrAutoLogin: React.FC = () => {
   const attempt = useRef<{
     userId: string;
     state: "running" | "spent" | "cut";
+    /** Its headers were held back from the address. */
+    withoutHeaders: boolean;
+    /** They are held back from a session opened since. */
+    sessionWithoutHeaders?: boolean;
   } | null>(null);
+
+  // Counts the attempts that ended without the headers: they can have been
+  // agreed to meanwhile, and the end of an attempt changes nothing else.
+  const [endedWithoutHeaders, setEndedWithoutHeaders] = useState(0);
 
   const serverUrl = settings?.seerrServerUrl;
   // The user's own Seerr gets neither the password kept for the plugin's nor
@@ -56,6 +69,7 @@ export const SeerrAutoLogin: React.FC = () => {
   const apiKey = settings?.seerrApiKey;
   const username = user?.Name;
   const userId = user?.Id;
+  const heldBack = useHeldBackOrigin("seerr");
   // A password sign-in in progress signs this user in to Seerr itself.
   const signingIn = useAtomValue(seerrSignInsAtLoginAtom);
 
@@ -63,7 +77,17 @@ export const SeerrAutoLogin: React.FC = () => {
     const last = attempt.current;
     // Seen here as well as when it ends: its account can be back before that.
     if (last?.state === "running" && last.userId !== userId) last.state = "cut";
-    if (last && (last.state !== "cut" || last.userId !== userId)) return;
+    // The plugin moved Seerr: the session is refused there without them. One
+    // that ends before they go was signed out of by the user.
+    if (last && heldBack) last.sessionWithoutHeaders = !!seerrUser;
+    // Refused without its headers, for all this knows: once they go, it is
+    // worth another try.
+    const headersGoNow =
+      last?.state === "spent" &&
+      (last.withoutHeaders || last.sessionWithoutHeaders) &&
+      !heldBack;
+    if (last && last.userId !== userId) return;
+    if (last && last.state !== "cut" && !headersGoNow) return;
     if (!settingsLoaded) return;
     // Plugin-provided URL only — see the note above.
     if (!enabled || apiKey || !onPluginSeerr) return;
@@ -77,7 +101,14 @@ export const SeerrAutoLogin: React.FC = () => {
     // started too early would give up for good on the launch that needed it.
     if (!api) return;
     // Already signed in (session restored from storage) — nothing to do.
-    if (seerrUser) return;
+    if (seerrUser) {
+      // It outlived them: its end later is the user's own sign-out.
+      if (last) {
+        last.withoutHeaders = false;
+        last.sessionWithoutHeaders = false;
+      }
+      return;
+    }
 
     const jellyfinUrl = storage.getString("serverUrl");
     if (!jellyfinUrl) return;
@@ -85,9 +116,17 @@ export const SeerrAutoLogin: React.FC = () => {
     const current: NonNullable<typeof attempt.current> = {
       userId,
       state: "running",
+      withoutHeaders: heldBack !== null,
     };
     attempt.current = current;
-    const stillCurrent = () => store.get(userAtom)?.Id === userId;
+    // Nor for a Seerr the plugin has replaced since: the number it knows the
+    // user by is somebody else's on the next one.
+    const stillCurrent = () =>
+      store.get(userAtom)?.Id === userId &&
+      sameServerAddress(
+        store.get(effectiveSettingsAtom).seerrServerUrl,
+        serverUrl,
+      );
 
     (async () => {
       try {
@@ -98,7 +137,7 @@ export const SeerrAutoLogin: React.FC = () => {
         // the silent behavior we want.
         const seerr = new SeerrApi(
           serverUrl,
-          getIntegrationHeaders("seerr"),
+          getIntegrationHeaders("seerr", serverUrl),
           undefined,
           stillCurrent,
         );
@@ -153,6 +192,10 @@ export const SeerrAutoLogin: React.FC = () => {
         if (current.state === "running") {
           current.state = stillCurrent() ? "spent" : "cut";
         }
+        // Cut by a move of Seerr, the new one is still to be asked.
+        if (current.withoutHeaders || current.state === "cut") {
+          setEndedWithoutHeaders((count) => count + 1);
+        }
       }
     })();
   }, [
@@ -167,6 +210,8 @@ export const SeerrAutoLogin: React.FC = () => {
     seerrUser,
     setSeerrUser,
     signingIn,
+    heldBack,
+    endedWithoutHeaders,
   ]);
 
   return null;
