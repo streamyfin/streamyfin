@@ -2001,6 +2001,37 @@ describe("direct player stop report", () => {
       }
     });
 
+    // The next episode is asked for before the page has let go of this one's
+    // stream, and an end heard in between stopped the page: nothing played.
+    // Past that, the view has gone, and React drops what it still sends.
+    test.each(["the end", "the window"])(
+      "in its window as the next episode is asked for, plays that one (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await windowIsOpen(true);
+        if (last === "the window") await reachEnd(false);
+        mockStreamHold.held = true;
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          // Still the outgoing view's handlers, as it was last rendered.
+          expect(screen.queryByTestId("mpv-view")).toBeNull();
+          if (last === "the window") await windowIsOpen(true);
+          else await reachEnd(true);
+          await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+          await act(async () => mockStreamHold.release?.());
+
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
     test("after a remote Stop, does nothing more", async () => {
       await playToTheEnd();
       await windowIsOpen(true);
