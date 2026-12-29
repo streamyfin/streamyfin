@@ -28,7 +28,7 @@ user's yes first.
 - Install a dev build on one simulator or emulator for each device you need. A tablet
   runs the phone's build, a TV needs its own. Run the matching prebuild first, and again each
   time you switch between the two. When the PR changes native code, each version needs its own
-  build.
+  build: install one, take its screenshots, then install the other.
 
   ```bash
   bun run prebuild && bun run ios --device "<name>"         # phone, tablet; or android

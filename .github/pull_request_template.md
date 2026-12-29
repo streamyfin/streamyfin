@@ -29,7 +29,7 @@ Example: Fixes #123
 
 ### 🖼️ Screenshots / GIFs (if UI)
 <!-- 
-Include screenshots of relevant UI changes for both Android and iOS.
+Include screenshots of UI changes for each device whose screen changed: iOS and Android phones, tablets and TVs.
 Before/After, responsive states (if relevant). 
 -->
 
