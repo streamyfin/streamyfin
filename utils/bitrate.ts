@@ -40,9 +40,7 @@ export const PLAYBACK_BITRATES: Bitrate[] = [AUTO_BITRATE, ...BITRATES];
  * none plays at the default quality.
  */
 export type BitrateRequest =
-  | number
-  | typeof AUTO_BITRATE_VALUE
-  | typeof MAX_BITRATE_VALUE;
+  number | typeof AUTO_BITRATE_VALUE | typeof MAX_BITRATE_VALUE;
 
 /**
  * Live TV plays without a cap unless a bitrate was picked by hand, as the

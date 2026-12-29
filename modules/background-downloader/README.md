@@ -1,6 +1,6 @@
 # Background Downloader Module
 
-A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and `DownloadManager` (Android).
+A native iOS and Android module for downloading large files in the background using `NSURLSession` (iOS) and OkHttp in a user-initiated data transfer job or, before Android 14, a foreground service (Android).
 
 ## Features
 
@@ -199,16 +199,61 @@ interface ActiveDownload {
 
 - Uses `NSURLSession` with background configuration
 - Session identifier: `com.fredrikburmester.streamyfin.backgrounddownloader`
-- Downloads continue when app is backgrounded or suspended
-- System may terminate downloads if app is force-quit
+- Downloads continue when app is backgrounded or suspended, and iOS relaunches the app when one ends
+- The queue (`DownloadQueue.swift`) runs one title at a time and is saved after every change. A title
+  is known by its `destinationPath`, and each try carries a name of its own: an event of a try that
+  was replaced or cancelled is ignored
+- A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
+  reach, a full disk, or a force-quit, which makes iOS cancel its transfers. Without options, the
+  first failure is final and a force-quit forgets the download
+- An original resumes from the byte it stopped at when iOS gives the data for it. That data holds
+  the whole request, so it is kept encrypted (`ResumeDataStore.swift`), and never used after seven
+  days. It is only used for the same address, headers and networks; giving up a download that is
+  paused, or that failed for good with `keptBytes` above 0, needs
+  `forgetPausedDownload(destinationPath)`, since no queue holds it any more
+- Custom proxy headers are never written with the queue: after a relaunch such a title waits, as
+  `queued`, for the app to enqueue it again with them. `Authorization` is made again from the address
+- The pure files have checks that run on a Mac without a simulator: `scripts/ios/test-download-*.sh`,
+  `test-transfer-failure.sh` and `test-resume-data-store.sh`
 
 ### Android Background Downloads
 
-- Uses Android's `DownloadManager` API
-- Downloads are managed by the system and continue in the background
-- Shows download notification in the notification tray
-- Downloads continue even if the app is closed
-- Requires `INTERNET` permission (automatically added by Expo)
+- `DownloadRuntime.kt` holds the downloads of the process. What keeps the process alive and shows the
+  notification starts with the first download and stops when none can get further without the app
+  (`ServiceKeeper.kt`):
+  - Android 14 and later: `DownloadJobService.kt`, one user-initiated data transfer job for the whole
+    queue. Transfers wait for Android to start the job. The system runs it only while there is a
+    network, starts it again after it stopped it, and keeps it over a reboot. Android may refuse to
+    schedule it while the app is in the background: the title then waits until the app is opened
+  - before: `DownloadService.kt`, a `dataSync` foreground service. It is disabled from Android 14 on
+    (`res/values-v34`), so there is no falling back to it
+- The queue (`DownloadQueue.kt`) runs one title at a time and is written to
+  `noBackupFilesDir/downloads-queue.json` after every change. A title is known by its
+  `destinationPath`. When the system kills the process and starts the service or the job again, the queue
+  goes on without the app. After a reboot, before Android 14, it waits until the app is opened
+- A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
+  reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final.
+  After a full disk, a title whose size nothing tells waits for the app to enqueue it again
+- The bytes go to `<destination>.part`, and `<destination>.part.validator` says which file of the
+  server they are from. An original resumes from the byte it stopped at once the server has proved
+  that the file is still the same (`ResumeValidation.kt`). A conversion starts over
+- Address and custom headers are encrypted with a key of the Android Keystore, and leave the file when
+  the download ends (`KeystoreSecretBox.kt`). If they can no longer be read, the title waits for the
+  app to enqueue it again
+- `startDownload` is outside of the queue: up to five at once, a single try, nothing kept. Explicit
+  downloads ask for the job and go on if the system stops it. Automatic audio caching runs without
+  requesting or holding a job
+- When only Wi-Fi downloads remain and the queue is on cellular, the app asks for an unmetered job.
+  If Android refuses the replacement, the app hands the current job back to release its wake lock
+- The system holds a wake lock for as long as the job runs. So once a server has been out of reach, or
+  the disk full, for ten tries a minute apart and nothing else can start, the job is given back
+  (`QueueRules.isLongWait`). The system starts it again after 1 minute, then 2, 3 and so on, for one try
+  each time. That is at the earliest: it does not wake a sleeping device up for it. With the app in front the job stays, and opening the app asks for a new one at once. The
+  service is never given back: it lets the device sleep during such a wait
+- If the app may not run such jobs at all (`canRunUserInitiatedJobs()`), the queue runs without one
+  while the app is in front, and stops when it is left
+- The files without an Android import have JVM tests:
+  `cd android && ./gradlew :background-downloader:testDebugUnitTest`
 
 ### Background Modes
 
@@ -252,7 +297,7 @@ npx expo prebuild -p android
 
 ## Notes
 
-- Background downloads may be cancelled if the user force-quits the app (iOS)
+- iOS cancels the running transfers when the user force-quits the app. A managed download starts again at the next launch
 - The OS manages download priority and may pause downloads to save battery
 - Android shows a system notification for ongoing downloads
 - Downloads over cellular are allowed by default on both platforms

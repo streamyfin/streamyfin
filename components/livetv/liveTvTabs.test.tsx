@@ -1,7 +1,7 @@
 // Spec for app/(auth)/(tabs)/(...)/livetv/_layout.tsx. It lives here because
 // Expo Router turns every file under app/ into a route.
 import { render, screen } from "@testing-library/react-native";
-import Layout from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/livetv/_layout";
+import Layout from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/livetv/_layout";
 import { englishText } from "@/test-utils/englishCatalogue";
 
 jest.mock("expo-router", () => ({

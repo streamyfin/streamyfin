@@ -40,6 +40,8 @@ interface TechnicalInfoOverlayProps {
   getTechnicalInfo: () => Promise<TechnicalInfo>;
   playMethod?: PlayMethod;
   transcodeReasons?: string[];
+  /** What Auto asked the server for, when it chose the quality. */
+  autoQuality?: string;
   mediaSource?: MediaSourceInfo | null;
   item?: BaseItemDto | null;
   currentSubtitleIndex?: number;
@@ -129,6 +131,7 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
     getTechnicalInfo,
     playMethod,
     transcodeReasons,
+    autoQuality,
     mediaSource,
     item,
     currentSubtitleIndex,
@@ -271,6 +274,7 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
                 .join(", ")}
             </Text>
           )}
+          {autoQuality && <Text style={textStyle}>{autoQuality}</Text>}
           {transcoding?.percent !== undefined && (
             <Text style={textStyle}>
               {t("player.technical_info.transcode_progress", {

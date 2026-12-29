@@ -4,16 +4,16 @@ import type {
   BaseItemKind,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useWindowDimensions } from "react-native";
 import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useHeadersForUrl } from "@/hooks/useHeadersForUrl";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
   type HeroCarouselFilterSection,
   type HeroCarouselFilterToggleEvent,
@@ -32,6 +32,7 @@ import { episodeCode } from "@/utils/episodeLabel";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 import { getItemNavigation } from "../common/TouchableItemRouter";
 
@@ -282,7 +283,7 @@ export const HomeHeroCarousel = () => {
   const { t } = useTranslation();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const metrics = useMemo(() => heroMetrics(windowWidth), [windowWidth]);
   const segments = useSegments();
   const from = (segments as string[])[2] || "(home)";
@@ -344,6 +345,8 @@ export const HomeHeroCarousel = () => {
     };
   }, [hiddenSections, hiddenMediaTypes]);
 
+  // A source that did not answer: its slides are older than the query says.
+  const hasOldSlides = useRef(false);
   const { data: entries, isLoading } = useQuery({
     queryKey: [
       "home",
@@ -352,16 +355,30 @@ export const HomeHeroCarousel = () => {
       hiddenSections?.join(",") ?? "",
       hiddenMediaTypes?.join(",") ?? "",
     ],
-    queryFn: async (): Promise<HeroEntry[]> => {
+    queryFn: async ({ client, queryKey }): Promise<HeroEntry[]> => {
       if (!api || !user?.Id) return [];
+      const shown = client.getQueryData<HeroEntry[]>(queryKey) ?? [];
 
       const resumeTypes: BaseItemKind[] = [
         ...(filters.showMovies ? (["Movie"] as const) : []),
         ...(filters.showTv ? (["Episode"] as const) : []),
       ];
 
-      // Each source degrades independently: a failing endpoint drops its
-      // slides instead of blanking the whole carousel.
+      // Each source degrades independently: a failing endpoint keeps the
+      // slides it had instead of blanking the whole carousel.
+      const failures: unknown[] = [];
+      const keepSlides = (error: unknown) => {
+        failures.push(error);
+        return null;
+      };
+      const shownFrom = (section: HeroSection, mediaType?: HomeHeroMediaType) =>
+        shown
+          .filter(
+            (entry) =>
+              entry.section === section &&
+              (!mediaType || mediaTypeOf(entry.item) === mediaType),
+          )
+          .map(({ item }) => item);
       const [resume, nextUp, latestMovies, latestTv] = await Promise.all([
         filters.showContinueWatching
           ? getLibraryApi(api)
@@ -373,7 +390,7 @@ export const HomeHeroCarousel = () => {
                 enableImageTypes: [...IMAGE_TYPES],
                 imageTypeLimit: 1,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showNextUp
           ? getShowApi(api)
@@ -385,7 +402,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 enableResumable: false,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedMovies
           ? getLibraryApi(api)
@@ -398,7 +415,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: false,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedTv
           ? getLibraryApi(api)
@@ -412,9 +429,21 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: true,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
       ]);
+
+      hasOldSlides.current = failures.length > 0;
+
+      // With no answer at all the slides on screen stay and the refresh is
+      // tried again: back from the background, the network can still be missing
+      // for a moment.
+      if (
+        shown.length > 0 &&
+        failures.length > 0 &&
+        !(resume || nextUp || latestMovies || latestTv)
+      )
+        throw failures[0];
 
       const result: HeroEntry[] = [];
       const seenIds = new Set<string>();
@@ -446,22 +475,24 @@ export const HomeHeroCarousel = () => {
       const buckets = [
         {
           section: "continueWatching" as const,
-          candidates: resume?.data.Items ?? [],
+          candidates: resume
+            ? (resume.data.Items ?? [])
+            : shownFrom("continueWatching"),
           quota: filters.continueWatchingQuota,
         },
         {
           section: "nextUp" as const,
-          candidates: nextUp?.data.Items ?? [],
+          candidates: nextUp ? (nextUp.data.Items ?? []) : shownFrom("nextUp"),
           quota: filters.nextUpQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestMovies?.data ?? [],
+          candidates: latestMovies?.data ?? shownFrom("recentlyAdded", "movie"),
           quota: filters.recentlyAddedMovieQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestTv?.data ?? [],
+          candidates: latestTv?.data ?? shownFrom("recentlyAdded", "tv"),
           quota: filters.recentlyAddedTvQuota,
         },
       ];
@@ -512,6 +543,8 @@ export const HomeHeroCarousel = () => {
     enabled:
       isHeroCarouselAvailable() && showHeroCarousel && !!api && !!user?.Id,
     staleTime: 60 * 1000,
+    refetchOnWindowFocus: () =>
+      onlineManager.isOnline() && (hasOldSlides.current ? "always" : true),
   });
 
   const items = useMemo<HeroCarouselItem[]>(() => {
@@ -520,7 +553,7 @@ export const HomeHeroCarousel = () => {
       id: item.Id!,
       title: (isTvChild(item) ? item.SeriesName : item.Name) || item.Name || "",
       subtitle: buildSubtitle(item),
-      overview: item.Overview || "",
+      overview: plainText(item.Overview || ""),
       label: t(SECTION_LABEL_KEYS[section]),
       labelIcon: SECTION_ICONS[section],
       backdropUrl: buildBackdropUrl(api, item),

@@ -99,6 +99,114 @@ class SharedVectorTests(unittest.TestCase):
                     expected = case["expected"]
                     self.assertEqual(parsed, BusMessage(type=expected["type"], message=expected.get("message"), data=expected.get("data")))
 
+    def test_capabilities_match_shared_vector(self):
+        data = vector("capabilities.json")
+        request = data["request"]
+        built = build_message(request["command"], "https://a.example", "token", "user", request["options"])
+        self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+        self.assertEqual(sender.CAPABILITIES_TIMEOUT_SECONDS * 1000, data["timeoutMs"])
+        for case in data["cases"]:
+            with self.subTest(case["name"]):
+                # A null input is no answer at all: the wait, cut to nothing here, runs out.
+                bus = [] if case["input"] is None else [parse_bus_message(json.dumps(case["input"]))]
+                self.assertEqual(sender.wait_for_capabilities(bus, 0, timeout=0), case["expected"])
+
+    def test_a_speed_too_large_to_read_leaves_the_other_features(self):
+        # The app reads such a number as Infinity, and leaves the speed out.
+        raw = '{"type": "capabilities", "data": {"version": "1", "features": {"m4b": {}, "playbackRate": {"min": 1, "max": 1' + "0" * 400 + "}}}}"
+        self.assertEqual(sender.read_capabilities(parse_bus_message(raw)), {"version": "1", "features": {"m4b": {}}})
+
+    def test_queue_edits_match_shared_vector(self):
+        for case in vector("queue-edit.json")["cases"]:
+            with self.subTest(case["name"]):
+                request = case["input"]["request"]
+                options = request["options"]
+                if request["command"] == "GetQueue":
+                    built = build_message("GetQueue", "https://a.example", "token", "user", {})
+                elif request["command"] == "QueueInsertNext":
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_insert_next_options(options["items"], options["baseVersion"]))
+                elif request["command"] == "QueueRemove":
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_remove_options(options["index"], options["id"], options["baseVersion"]))
+                else:
+                    built = build_message(request["command"], "https://a.example", "token", "user", sender.queue_move_options(options["from"], options["to"], options["id"], options["baseVersion"]))
+                self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+
+                def read(data: dict) -> dict:
+                    return {"version": data["version"], "index": data["index"], "ids": [item["id"] for item in data["items"]]}
+
+                bus = [parse_bus_message(json.dumps(message)) for message in case["expected"]]
+                for message, expected in zip(bus, case["expected"]):
+                    if expected["type"] == "queue":
+                        self.assertEqual(sender.read_queue(message), read(expected["data"]))
+                        self.assertIsNone(sender.read_queue_rejected(message))
+                    else:
+                        self.assertEqual(sender.read_queue_rejected(message), expected["data"])
+                        self.assertIsNone(sender.read_queue(message))
+                # A refusal is followed by the queue: the last one published is the receiver's word.
+                self.assertEqual(sender.wait_for_queue(bus, 0, timeout=0), read(case["expected"][-1]["data"]))
+
+    def test_sleep_timer_matches_shared_vector(self):
+        for case in vector("sleep-timer.json")["cases"]:
+            with self.subTest(case["name"]):
+                requests = [case["input"]["request"], *(step["request"] for step in case["input"]["steps"] if "request" in step)]
+                for request in requests:
+                    if request["command"] != "SetSleepTimer":
+                        continue
+                    options = request["options"]
+                    value = options.get("seconds", options.get("positionSeconds"))
+                    built = build_message("SetSleepTimer", "https://a.example", "token", "user", sender.sleep_timer_options(options["mode"], value))
+                    self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+                for message in case["expected"]["messages"]:
+                    self.assertEqual(sender.read_sleep_timer(parse_bus_message(json.dumps(message))), message["data"])
+
+    def test_playback_rate_matches_shared_vector(self):
+        cases = vector("playback-rate.json")["cases"]
+        # The range the receiver announces for the media every case plays but the live one.
+        announced = next(case["expected"]["feature"] for case in cases if case["expected"].get("feature"))
+        for case in cases:
+            with self.subTest(case["name"]):
+                request = case["input"]["request"]
+                if request["command"] == "SetPlaybackRate":
+                    options = sender.playback_rate_options(request["options"]["rate"])
+                else:
+                    options = {}
+                built = build_message(request["command"], "https://a.example", "token", "user", options)
+                self.assertEqual({"command": built["command"], "options": built["options"]}, request)
+                expected = case["expected"]
+                if "playbackRate" in expected:
+                    self.assertEqual(sender.rate_on_receiver(request["options"]["rate"], announced), expected["playbackRate"])
+                    continue
+                features = {"playbackRate": expected["feature"]} if expected["feature"] else {}
+                read = sender.read_capabilities(parse_bus_message(json.dumps({"data": {"features": features}, "type": "capabilities"})))
+                self.assertEqual(read["features"].get("playbackRate"), expected["feature"])
+
+    def test_a_sleep_timer_that_does_not_read_is_none(self):
+        for data in (
+            {"mode": "chapter", "remainingSeconds": None, "expired": False},
+            {"mode": "duration", "remainingSeconds": None, "expired": False},
+            {"mode": "duration", "remainingSeconds": -1, "expired": False},
+            {"mode": "off", "remainingSeconds": None, "expired": "no"},
+            {"mode": [], "remainingSeconds": None, "expired": False},
+            {"mode": {}, "remainingSeconds": None, "expired": False},
+        ):
+            with self.subTest(data=data):
+                self.assertIsNone(sender.read_sleep_timer(parse_bus_message(json.dumps({"data": data, "type": "sleepTimer"}))))
+        self.assertIsNone(sender.read_sleep_timer(parse_bus_message(json.dumps({"data": {"version": 1}, "type": "queue"}))))
+
+    def test_a_queue_that_does_not_read_is_no_queue(self):
+        for data in ({"version": "1", "index": 0, "items": []}, {"version": 1, "index": 1, "items": [{"id": "a"}]}, {"version": 1, "index": 0, "items": [{}]}):
+            with self.subTest(data=data):
+                self.assertIsNone(sender.read_queue(parse_bus_message(json.dumps({"data": data, "type": "queue"}))))
+        self.assertIsNone(sender.wait_for_queue([], 0, timeout=0))
+
+    def test_only_an_answer_after_the_request_is_its_answer(self):
+        answer = {"data": {"features": {"queueEdit": {}}, "protocol": 1, "version": "1a2b3c4"}, "type": "capabilities"}
+        bus = [
+            parse_bus_message(json.dumps(answer)),
+            parse_bus_message(json.dumps({"message": "Unknown command: SetPlaybackRate", "type": "error"})),
+        ]
+        self.assertEqual(sender.wait_for_capabilities(bus, 1, timeout=0), {"version": None, "features": {}})
+
     def test_summarize_bus_reads_the_position_of_every_status_message(self):
         # Every status message carries the receiver's state, not only the progress reports: after a
         # pause or a stop, the last position is the one that message gave.

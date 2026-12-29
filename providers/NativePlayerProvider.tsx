@@ -38,8 +38,6 @@ import {
   JELLYFIN_TICKS_PER_SECOND,
 } from "@/constants/Jellyfin";
 import {
-  NATIVE_PLAYER_CLOSE_POLL_MS,
-  NATIVE_PLAYER_CLOSE_WAIT_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
   SUBTITLE_BACKGROUND_PER_SUBTITLE_MS,
@@ -110,6 +108,7 @@ import {
   type Settings,
   useSettings,
 } from "@/utils/atoms/settings";
+import { autoQualityLabel } from "@/utils/autoBitrateLabels";
 import {
   type AutoSubtitleState,
   carryAutoSubtitleState,
@@ -199,6 +198,8 @@ import {
 import { NativeSyncPlayBufferingReporter } from "@/utils/nativePlayer/syncPlayBuffering";
 import { warmUpcomingSubtitles } from "@/utils/nativePlayer/warmUpcomingSubtitles";
 import { onAppForeground } from "@/utils/onAppForeground";
+import { closePlayerScreens } from "@/utils/player/closeAudioScreen";
+import { waitForClosingNativePlayer } from "@/utils/player/waitForClosingPlayer";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import { forgetRemotePlay } from "@/utils/remotePlayer/playOnRemote";
 import {
@@ -481,23 +482,6 @@ const rememberSeriesSelection = (
 };
 
 /**
- * Waits, briefly, for a native player that is closing to be gone. On iOS the
- * module keeps its session until the cross-dissolve of the closing player has
- * ended, a few hundred ms after onDismiss tore the JS session down, and
- * refuses a new player until then (Sentry REACT-NATIVE-BR). Android drops it
- * within the pass that emits onDismiss. Past the wait the present goes ahead,
- * and a refusal then is reported as before.
- */
-const waitForClosingNativePlayer = async () => {
-  const deadline = Date.now() + NATIVE_PLAYER_CLOSE_WAIT_MS;
-  while (isNativePlayerPresented() && Date.now() < deadline) {
-    await new Promise((resolve) =>
-      setTimeout(resolve, NATIVE_PLAYER_CLOSE_POLL_MS),
-    );
-  }
-};
-
-/**
  * Auto adapting a stream it asked for, the one carried over a swap of the
  * same item or a new one, told the stream starts. None for a quality the
  * user picked, offline, in a SyncPlay group, whose members a swap would
@@ -583,7 +567,7 @@ const NativePlayerProviderInner: React.FC<{
 }> = ({ children }) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const { isConnected } = useNetworkStatus();
@@ -1567,6 +1551,11 @@ const NativePlayerProviderInner: React.FC<{
         options.adaptive?.swapFailed(Date.now());
         return true;
       }
+      // Written per stream: a swap Auto asks for brings its own limit.
+      built.config.stream.autoQuality = autoQualityLabel(t, i18n.language, {
+        ...built.seed,
+        mediaSource: built.seed.stream.mediaSource,
+      });
       if (syncRef.current.enabled && !req.offline) {
         built.config.syncPlay = nativeSyncStateRef.current || undefined;
         built.config.stream.autoplay = false;
@@ -1792,6 +1781,9 @@ const NativePlayerProviderInner: React.FC<{
             await load;
           }
         } else {
+          // A play from elsewhere can come over the audio screen, or beside
+          // the remote's panel.
+          await closePlayerScreens(store);
           // iOS refuses a new player while the one that closed is still
           // fading out, after it has emitted onDismiss.
           await waitForClosingNativePlayer();
@@ -1934,6 +1926,7 @@ const NativePlayerProviderInner: React.FC<{
     [
       downloadUtils,
       t,
+      i18n.language,
       lockOrientation,
       unlockOrientation,
       holdInactivity,
@@ -1948,6 +1941,7 @@ const NativePlayerProviderInner: React.FC<{
       deliverPendingSubtitles,
       reportQueue,
       setSession,
+      store,
     ],
   );
 
@@ -3516,6 +3510,7 @@ const NativePlayerProviderInner: React.FC<{
             const token = playRequestTokenRef.current;
             // iOS keeps a closing player presented through its fade-out, so
             // wait it out first, as a native present does.
+            await closePlayerScreens(store);
             await waitForClosingNativePlayer();
             if (!isLatestPlayChoice(choice)) return;
             // A native player asked for since owns playback too: a SyncPlay

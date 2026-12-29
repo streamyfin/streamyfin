@@ -62,6 +62,7 @@ import {
 import { type TrackTags, trackMenuText } from "@/utils/jellyfin/trackLabel";
 import { logAndCaptureError } from "@/utils/log";
 import { commonSubtitleLanguages } from "@/utils/opensubtitles/api";
+import { resolvePlayerGestures } from "@/utils/playerGestures";
 import { generateDeviceProfile } from "@/utils/profiles/native";
 import { SEGMENT_SKIP_KEY, SEGMENT_SKIPPED_KEY } from "@/utils/segments";
 import {
@@ -154,6 +155,7 @@ export const buildNativePlayerStrings = (
   technicalInfo: t("player.menu.show_technical_info"),
   playbackError: t("player.error"),
   close: t("common.close"),
+  fullScreen: t("player.full_screen"),
   reset: t("library.filters.reset"),
   off: t("common.none"),
   quality: t("player.menu.quality"),
@@ -754,6 +756,8 @@ export async function buildNativePlayerConfig(params: {
   // shows it once the group is left, which this config, built once, could not follow.
   const castAllowed = !offline && isCastAvailable();
 
+  const gestures = resolvePlayerGestures(settings);
+
   const config: NativePlayerConfig = {
     stream: {
       url: stream.url,
@@ -863,17 +867,16 @@ export async function buildNativePlayerConfig(params: {
       hapticsEnabled: !Platform.isTV && !settings.disableHapticFeedback,
       showVolumeSlider: !Platform.isTV && !settings.hideVolumeSlider,
       showBrightnessSlider: !Platform.isTV && !settings.hideBrightnessSlider,
-      // Touch gestures — no equivalent on the Siri remote.
+      // Touch gestures — no equivalent on the Siri remote. Resolved with the
+      // master switch, as the JS player does.
       horizontalSwipeSeekEnabled:
-        !Platform.isTV && settings.enableHorizontalSwipeSkip !== false,
-      brightnessSwipeEnabled:
-        !Platform.isTV && settings.enableLeftSideBrightnessSwipe !== false,
-      volumeSwipeEnabled:
-        !Platform.isTV && settings.enableRightSideVolumeSwipe !== false,
-      holdToSpeedEnabled: !Platform.isTV && settings.enableHoldToSpeed,
+        !Platform.isTV && gestures.horizontalSwipeSkip,
+      brightnessSwipeEnabled: !Platform.isTV && gestures.brightnessSwipe,
+      volumeSwipeEnabled: !Platform.isTV && gestures.volumeSwipe,
+      holdToSpeedEnabled: !Platform.isTV && gestures.holdToSpeed,
       holdToSpeedRate: settings.holdToSpeedRate,
-      pinchToZoomEnabled: !Platform.isTV && settings.enablePinchToZoom,
-      doubleTapToSeekEnabled: !Platform.isTV && settings.enableDoubleTapToSeek,
+      pinchToZoomEnabled: !Platform.isTV && gestures.pinchToZoom,
+      doubleTapToSeekEnabled: !Platform.isTV && gestures.doubleTapToSeek,
       confirmExitEnabled: settings.confirmBeforeStoppingPlayback,
       // Server search needs connectivity; the OpenSubtitles fallback needs
       // the network either way — offline sessions hide the entry.

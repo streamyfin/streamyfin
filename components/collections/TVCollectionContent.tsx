@@ -15,6 +15,7 @@ import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFilterButton } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
+import { TVGridRow } from "@/components/tv/TVGridRow";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop, TVPadding } from "@/constants/TVSizes";
@@ -372,14 +373,14 @@ export function TVCollectionContent({
         data={rows}
         keyExtractor={(row) => row.items[0].Id!}
         renderItem={({ item: row }) => (
-          <TVFocusGuideView
+          <TVGridRow
             autoFocus={
               Platform.OS === "ios" && !hasNextPage && row.isShortFinalRow
             }
             style={{ width: "100%", flexDirection: "row", overflow: "visible" }}
           >
             {row.items.map(renderTVItem)}
-          </TVFocusGuideView>
+          </TVGridRow>
         )}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={filters}

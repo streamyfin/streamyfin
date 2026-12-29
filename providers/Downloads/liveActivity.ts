@@ -19,7 +19,7 @@ import { liveActivityPosterFileName } from "./utils";
  * poster file must be in place before the download starts.
  *
  * The activity and its poster are iOS-only. Android shows the progress in the notification of
- * `modules/background-downloader/android/.../DownloadService.kt`, which takes its labels from here.
+ * `modules/background-downloader/android/.../DownloadNotification.kt`, which takes its labels from here.
  */
 
 const isSupported = Platform.OS === "ios" && !Platform.isTV;

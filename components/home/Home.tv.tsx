@@ -10,11 +10,16 @@ import {
   getSuggestionApi,
   getUserViewApi,
 } from "@jellyfin/sdk/lib/utils/api";
-import { hashKey, type QueryFunction, useQuery } from "@tanstack/react-query";
+import {
+  hashKey,
+  type QueryFunction,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, FlatList, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, View } from "react-native";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
@@ -30,6 +35,7 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UPCOMING_HOME_PAGE_SIZE } from "@/constants/Upcoming";
@@ -39,6 +45,7 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import {
   apiAtom,
@@ -50,11 +57,13 @@ import {
   fetchCustomHomeSection,
   firstSentParentId,
   homeSectionPageSize,
+  servedHomeSections,
 } from "@/utils/customHomeSection";
 import { isJellyfinId } from "@/utils/jellyfin/itemId";
 import { scaleSize } from "@/utils/scaleSize";
 import { updateTVDiscovery } from "@/utils/tvDiscovery/sync";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 
 const HORIZONTAL_PADDING = scaleSize(60);
 // Generous gap between sections for Apple TV+ aesthetic
@@ -168,6 +177,7 @@ type HomeListItem =
   | { type: "streamystats"; key: "tv-streamystats" };
 
 export const Home = () => {
+  const queryClient = useQueryClient();
   const typography = useScaledTVTypography();
   const _router = useRouter();
   const { t } = useTranslation();
@@ -196,12 +206,14 @@ export const Home = () => {
   // (primary path is the LibraryChanged WebSocket event).
   useRefreshLibraryOnFocus();
 
+  const userViewsKey = ["home", "userViews", user?.Id];
+  const userViewsPolling = useTVContentPolling(userViewsKey);
   const {
     data,
     isError: e1,
     isLoading: l1,
   } = useQuery({
-    queryKey: ["home", "userViews", user?.Id],
+    queryKey: userViewsKey,
     queryFn: async () => {
       if (!api || !user?.Id) {
         return null;
@@ -214,14 +226,16 @@ export const Home = () => {
       return response.data.Items || null;
     },
     enabled: !!api && !!user?.Id,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: userViewsPolling,
   });
   useRemapHiddenLibraries(data, user?.Id);
 
   // Fetch hero items (Continue Watching + Next Up combined)
+  const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
+  const heroPolling = useTVContentPolling(heroKey);
   const { data: heroData, isLoading: heroLoading } = useQuery({
-    queryKey: ["home", "heroItems", user?.Id],
+    queryKey: heroKey,
     queryFn: async (): Promise<HeroQueryResult> => {
       if (!api || !user?.Id) {
         return { items: [], hasResume: true, hasNextUp: true };
@@ -284,10 +298,26 @@ export const Home = () => {
     },
     select: normalizeHeroData,
     enabled: !!api && !!user?.Id,
-    staleTime: 60 * 1000,
-    refetchInterval: 60 * 1000,
+    staleTime: TV_CONTENT_REFRESH_MS,
+    refetchInterval: heroPolling,
   });
   const heroItems = heroData?.items;
+
+  // Leaving the app mid-film only pauses the player: nothing invalidates Home,
+  // and its polling is stopped. The launcher the user lands on still shows what
+  // the hero last answered.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "background" || !isVideoSessionOpen()) return;
+      // A link into the app can stack a second Home with a listener of its own:
+      // they share one request instead of each cancelling the last.
+      void queryClient.refetchQueries(
+        { queryKey: heroKey, exact: true, type: "active" },
+        { cancelRefetch: false },
+      );
+    });
+    return () => subscription.remove();
+  }, [queryClient, heroKey]);
 
   useEffect(() => {
     if (!heroData) return;
@@ -536,7 +566,10 @@ export const Home = () => {
   const customSections = useMemo(() => {
     if (!api || !user?.Id || !settings?.home?.sections) return [];
     const ss: Section[] = [];
-    settings.home.sections.forEach((section, index) => {
+    servedHomeSections(
+      settings.home.sections,
+      settings.showUpcomingOnHome,
+    ).forEach((section, index) => {
       const id = section.title || `section-${index}`;
       const pageSize = homeSectionPageSize(section);
       ss.push({
@@ -557,7 +590,7 @@ export const Home = () => {
       });
     });
     return ss;
-  }, [api, user?.Id, settings?.home?.sections, t]);
+  }, [api, user?.Id, settings?.home?.sections, settings.showUpcomingOnHome, t]);
 
   const hasCustomSections = Boolean(settings?.home?.sections);
 

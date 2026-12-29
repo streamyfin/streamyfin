@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TFunction } from "i18next";
 import { englishText } from "@/test-utils/englishCatalogue";
+import { audioPlayerStrings } from "@/utils/audioPlayer/buildAudioPlayerConfig";
 import { buildNativePlayerStrings } from "./buildNativePlayerConfig";
 
 const MODULE = join(__dirname, "../../modules/mpv-player");
@@ -20,8 +21,13 @@ const askedFor = (source: string, call: RegExp) => [
   ...new Set([...source.matchAll(call)].map(([, name]) => name)),
 ];
 
-const sent = buildNativePlayerStrings(((key: string) =>
-  englishText(key)) as unknown as TFunction);
+const t = ((key: string) => englishText(key)) as unknown as TFunction;
+const sent = buildNativePlayerStrings(t);
+// The music and audiobook screens are drawn by the same native code, with names of their own.
+const sentWithAudio = {
+  ...audioPlayerStrings(t, { back: 10, forward: 30 }),
+  ...sent,
+};
 
 test.each([
   ["Kotlin", KOTLIN, ".kt", /\b(?:strings\.get|[vV]iewModel\.str)\("(\w+)"/g],
@@ -33,7 +39,7 @@ test.each([
 
     expect(names.length).toBeGreaterThan(30);
     expect(
-      names.filter((name) => !(sent as Record<string, string>)[name]),
+      names.filter((name) => !(sentWithAudio as Record<string, string>)[name]),
     ).toEqual([]);
   },
 );

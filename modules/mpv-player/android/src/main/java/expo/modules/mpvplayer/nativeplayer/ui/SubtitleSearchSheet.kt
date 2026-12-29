@@ -254,7 +254,7 @@ private fun SubtitleResultRow(
                     ) {
                         Text(
                             text = strings.get("hashMatch", "Hash match"),
-                            color = PlayerAccentColor,
+                            color = PlayerAccentTextColor,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -293,7 +293,7 @@ private fun SubtitleResultRow(
         } else {
             IconButton(
                 enabled = enabled,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerAccentColor),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                 onClick = onDownload,
                 modifier = Modifier.size(36.dp)
             ) {

@@ -728,6 +728,24 @@ private struct SubtitleScaleOverlay: View {
 	}
 }
 
+/// Gives a text that shrinks its narrowest width as its ideal one: ViewThatFits asks for the ideal width, and would drop
+/// the text as soon as it had to shrink.
+private struct NarrowestIdeal: Layout {
+	/// Above barNote's 0.5: small letters are set wider apart, so at half its size a note still takes up to 0.56 of its width.
+	static let scale: CGFloat = 0.6
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		guard let text = subviews.first else { return .zero }
+		var size = text.sizeThatFits(proposal)
+		if proposal.width == nil { size.width *= Self.scale }
+		return size
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+	}
+}
+
 /// Bottom bar: the custom scrubber, then time labels with the wall-clock
 /// finish time under the remaining time (JS TimeDisplay). The root overlay
 /// positions the current chapter relative to this scrubber's anchor.
@@ -739,6 +757,8 @@ struct PlayerBottomBar: View {
 	var showsDuration = false
 	/// The trickplay bubble's height; the remote screen's is a little larger.
 	var bubbleHeight = CGFloat(PlayerConstants.trickplayBubbleHeight)
+	/// The audio screen's right side, in place of both: its note, then the time left.
+	var audioTimes: AudioBarTimes?
 
 	private static let endsAtFormatter: DateFormatter = {
 		let formatter = DateFormatter()
@@ -780,20 +800,25 @@ struct PlayerBottomBar: View {
 				}
 			HStack(alignment: .top) {
 				Text(formatTime(position))
+					.fixedSize(horizontal: audioTimes != nil, vertical: false)
 				Spacer()
-				if showsDuration {
+				if let audioTimes {
 					HStack(spacing: 8) {
-						if viewModel.duration > 0 && remaining > 0 {
-							// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one
-							// line: a second one would push the remote screen's bottom row off it. It shrinks for
-							// width only; the row is offered less height than its times take.
-							Text(endsAtLabel(remaining: remaining))
-								.font(.caption2.monospacedDigit())
-								.lineLimit(1)
-								.minimumScaleFactor(0.5)
-								.fixedSize(horizontal: false, vertical: true)
-								.foregroundStyle(.white.opacity(0.6))
+						if let note = audioTimes.note {
+							// Whole, or not there at all.
+							ViewThatFits(in: .horizontal) {
+								NarrowestIdeal { barNote(note) }
+								Color.clear.frame(width: 0, height: 0)
+							}
 						}
+						Text("-" + formatTime(audioTimes.remaining(
+							positionSec: position, durationSec: viewModel.duration, speed: viewModel.speed
+						)))
+						.fixedSize(horizontal: true, vertical: false)
+					}
+				} else if showsDuration {
+					HStack(spacing: 8) {
+						if viewModel.duration > 0 && remaining > 0 { barNote(endsAtLabel(remaining: remaining)) }
 						Text(formatTime(viewModel.duration))
 					}
 				} else {
@@ -810,11 +835,25 @@ struct PlayerBottomBar: View {
 			}
 			.font(.footnote.monospacedDigit())
 			.foregroundStyle(.white.opacity(0.85))
+			// The largest size at which "11:10:00" and "-11:10:00" stand side by side on a 320 pt screen. A cap, not a
+			// scale to the width: both times keep one size, and the row one height whatever the time.
+			.dynamicTypeSize(...(audioTimes == nil ? .accessibility5 : .accessibility2))
 		}
 		.padding(.bottom, 8)
 		// The timeline runs left to right in every language: the bar's drag reads its x from the left edge, and
 		// a mirrored layout drew the elapsed part from the right.
 		.environment(\.layoutDirection, .leftToRight)
+	}
+
+	/// caption2 is the 11 pt it was at the default size and grows with Dynamic Type, on one line: a second one would push
+	/// the remote screen's bottom row off it. It shrinks for width only; the row is offered less height than its times take.
+	private func barNote(_ text: String) -> some View {
+		Text(text)
+			.font(.caption2.monospacedDigit())
+			.lineLimit(1)
+			.minimumScaleFactor(0.5)
+			.fixedSize(horizontal: false, vertical: true)
+			.foregroundStyle(.white.opacity(0.6))
 	}
 
 	@ViewBuilder

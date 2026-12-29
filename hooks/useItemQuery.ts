@@ -1,11 +1,15 @@
-import { ItemFields } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  type BaseItemDto,
+  ItemFields,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   queryOptions as buildQueryOptions,
   useQuery,
 } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { Platform } from "react-native";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
@@ -16,9 +20,19 @@ export const excludeFields = (fieldsToExclude: ItemFields[]) => {
   );
 };
 
+/** The episodes in the row of the item page, which stand in for one picked there. */
+export const seasonEpisodesKey = (
+  seasonId: string | null | undefined,
+  isOffline: boolean,
+) => ["episodes", seasonId, isOffline];
+
 type ExtraQueryOptions = {
   gcTime?: number;
   staleTime?: number;
+  /** What to show for a new id until it is loaded, given the item before it. */
+  placeholderData?: (
+    previousItem: BaseItemDto | null | undefined,
+  ) => BaseItemDto | undefined;
 };
 
 /**
@@ -45,7 +59,19 @@ export const useItemQueryOptions = (
     : fields;
 
   return buildQueryOptions({
-    queryKey: ["item", itemId, finalFields],
+    // Keep the item prefix for played/favorite updates across field selections.
+    queryKey: [
+      "item",
+      itemId,
+      {
+        source: isOffline ? "download" : "server",
+        // Not the address: it changes when the app moves between the local and
+        // the remote url of one server, and the open page would lose its item.
+        server: user?.ServerId,
+        userId: user?.Id,
+      },
+      finalFields,
+    ],
     queryFn: async () => {
       if (!itemId) throw new Error("Item ID is required");
 
@@ -67,8 +93,7 @@ export const useItemQueryOptions = (
       return response.data.Items?.[0] ?? null;
     },
     enabled: !!itemId,
-    staleTime: isOffline ? Infinity : 60 * 1000,
-    refetchInterval: !isOffline && Platform.isTV ? 60 * 1000 : undefined,
+    staleTime: isOffline ? Infinity : TV_CONTENT_REFRESH_MS,
     refetchOnMount: true,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -77,5 +102,14 @@ export const useItemQueryOptions = (
   });
 };
 
-export const useItemQuery = (...args: Parameters<typeof useItemQueryOptions>) =>
-  useQuery(useItemQueryOptions(...args));
+export const useItemQuery = (
+  ...args: Parameters<typeof useItemQueryOptions>
+) => {
+  const options = useItemQueryOptions(...args);
+  const [, isOffline] = args;
+  const polling = useTVContentPolling(options.queryKey, isOffline);
+  return useQuery({
+    ...options,
+    refetchInterval: polling,
+  });
+};
