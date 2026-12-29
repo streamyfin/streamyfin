@@ -9,7 +9,12 @@ jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => ({ push: mockPush }),
 }));
-jest.mock("@/components/AwardsBadge", () => ({ AwardsBadge: () => null }));
+jest.mock("@/components/AwardsBadge", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    AwardsBadge: (props: object) => <View testID='awards' {...props} />,
+  };
+});
 jest.mock("@/components/common/ServerImage", () => {
   const { View } = jest.requireActual("react-native");
   return { Image: (props: object) => <View testID='logo' {...props} /> };
@@ -40,6 +45,14 @@ describe("ItemHeader", () => {
   test("says the facts it has on one line", async () => {
     await render(<ItemHeader item={MOVIE} />);
     expect(screen.getByText(/2024 · PG-13 · .*7\.[23]/)).toBeTruthy();
+  });
+
+  // It may shrink by its own style, and under a high logo went to nothing.
+  test("the awards keep their height in a full block", async () => {
+    await render(<ItemHeader item={MOVIE} logoUrl={LOGO} />);
+    expect(
+      StyleSheet.flatten(screen.getByTestId("awards").props.style).flexShrink,
+    ).toBe(0);
   });
 
   test("names a series by its years", async () => {

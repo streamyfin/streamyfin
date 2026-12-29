@@ -130,7 +130,12 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
           </>
         ) : null}
       </View>
-      <AwardsBadge item={item} style={{ alignSelf: "center", marginTop: 8 }} />
+      {/* A high logo fills the block, and a badge that may shrink was left
+          with no height at all. */}
+      <AwardsBadge
+        item={item}
+        style={{ alignSelf: "center", marginTop: 8, flexShrink: 0 }}
+      />
     </View>
   );
 };
