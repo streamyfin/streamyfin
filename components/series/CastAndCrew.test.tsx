@@ -14,24 +14,15 @@ jest.mock("@/providers/JellyfinProvider", () => {
   // The cards are built from the api's base path; nothing is requested.
   return { apiAtom: atom({ basePath: "http://server" }) };
 });
-// The row itself is not under test: a card shows up as its two lines.
-jest.mock("@/components/cards/CardRow", () => ({
-  CardRow: ({
-    cards,
-  }: {
-    cards: { id: string; title: string; subtitle?: string | null }[];
-  }) => {
-    const { Text: RowText } = jest.requireActual("react-native");
-    return cards.map((card) => (
-      <RowText key={card.id} testID={`subtitle-${card.id}`}>
-        {card.subtitle ?? ""}
-      </RowText>
-    ));
-  },
-}));
+// Only items mode opens them, and they load most of the app.
+jest.mock("@/components/common/TouchableItemRouter", () => ({}));
+jest.mock("@/components/common/ItemActionSheetHost", () => ({}));
+jest.mock(
+  "@shopify/flash-list",
+  () => jest.requireActual("@/test-utils/flashList").flashListModule,
+);
 
-const subtitleOf = (id: string) =>
-  screen.getByTestId(`subtitle-${id}`).props.children;
+const TITLE = "item_card.cast_and_crew";
 
 const renderPeople = (people: BaseItemPerson[]) =>
   render(<CastAndCrew item={{ Id: "movie", People: people }} />);
@@ -45,9 +36,11 @@ describe("CastAndCrew", () => {
       { Id: "nolan", Name: "Christopher Nolan", Type: "Writer" },
     ]);
 
-    expect(subtitleOf("nolan")).toBe(
-      "item_card.person_kind.Director, item_card.person_kind.Writer",
-    );
+    expect(
+      screen.getByText(
+        "item_card.person_kind.Director, item_card.person_kind.Writer",
+      ),
+    ).toBeTruthy();
   });
 
   test("a role next to a credit without one keeps both", async () => {
@@ -56,7 +49,9 @@ describe("CastAndCrew", () => {
       { Id: "eastwood", Name: "Clint Eastwood", Type: "Actor", Role: "Walt" },
     ]);
 
-    expect(subtitleOf("eastwood")).toBe("item_card.person_kind.Director, Walt");
+    expect(
+      screen.getByText("item_card.person_kind.Director, Walt"),
+    ).toBeTruthy();
   });
 
   test("an actor keeps the character name alone", async () => {
@@ -64,6 +59,26 @@ describe("CastAndCrew", () => {
       { Id: "actor", Name: "An Actor", Type: "Actor", Role: "Hero" },
     ]);
 
-    expect(subtitleOf("actor")).toBe("Hero");
+    expect(screen.getByText("Hero")).toBeTruthy();
+  });
+
+  test("shows the title above the people", async () => {
+    await renderPeople([{ Id: "actor", Name: "An Actor", Type: "Actor" }]);
+
+    expect(screen.getByText(TITLE)).toBeTruthy();
+    expect(screen.getByText("An Actor")).toBeTruthy();
+  });
+
+  // The title used to stay on the page with nothing under it.
+  test("draws nothing for an item without people", async () => {
+    await renderPeople([]);
+
+    expect(screen.toJSON()).toBeNull();
+  });
+
+  test("keeps the title over the placeholders while the people load", async () => {
+    await render(<CastAndCrew item={{ Id: "movie", People: [] }} loading />);
+
+    expect(screen.getByText(TITLE)).toBeTruthy();
   });
 });
