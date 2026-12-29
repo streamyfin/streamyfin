@@ -188,10 +188,10 @@ it("puts the keyboard away when an Android sheet opens", async () => {
 // menu closing after it took it away.
 it("an action's own sheet stays once the menu it was picked in has closed", async () => {
   const Opener = () => {
-    const { showModal } = useGlobalModal();
+    const { showModal, isVisible } = useGlobalModal();
     return (
       <PlatformDropdown
-        trigger={<Text>menu</Text>}
+        trigger={<Text>{isVisible ? "sheet up" : "menu"}</Text>}
         groups={[
           {
             options: [
@@ -210,5 +210,6 @@ it("an action's own sheet stays once the menu it was picked in has closed", asyn
   await fireEvent.press(screen.getByText("menu"));
   await fireEvent.press(screen.getByText("open another"));
 
-  expect(await screen.findByText("another sheet")).toBeTruthy();
+  expect(screen.getByText("another sheet")).toBeTruthy();
+  expect(screen.getByText("sheet up")).toBeTruthy();
 });
