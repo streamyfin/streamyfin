@@ -1455,4 +1455,25 @@ describe("DownloadItems, picking how much of a series", () => {
     expect(detailOf("episode")).toContain((9e9).bytesToReadable(1));
     expect(detailOf("season")).toContain((2e9).bytesToReadable(1));
   });
+
+  test("unwatched only opens on a choice that has unwatched episodes", async () => {
+    const seen = SEASON.slice(0, 2).map((item) => ({
+      ...item,
+      UserData: { Key: "", Played: true },
+    }));
+    mockDownloadedItems = [{ item: seen[1] }];
+    await renderChoices(
+      [
+        { kind: "episode", items: [seen[1]] },
+        { kind: "season", items: seen },
+        { kind: "series", items: [...seen, SEASON[2]] },
+      ],
+      [...seen, SEASON[2]],
+    );
+    expect(isPicked("season")).toBe(true);
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    expect(isPicked("series")).toBe(true);
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual(["episode-3"]);
+  });
 });

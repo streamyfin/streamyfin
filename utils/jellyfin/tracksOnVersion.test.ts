@@ -4,7 +4,7 @@ import type {
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
-import { carryTracksToVersion } from "./tracksOnVersion";
+import { type TrackPicks, tracksOnVersion } from "./tracksOnVersion";
 
 const stream = (
   Type: "Audio" | "Subtitle",
@@ -37,22 +37,27 @@ const MOVIE: BaseItemDto = {
   Type: "Movie",
   MediaSources: [A, B],
 };
-const carry = (audioIndex: number, subtitleIndex: number, to = B) =>
-  carryTracksToVersion(MOVIE, to, {} as never, {
-    mediaSource: A,
-    audioIndex,
-    subtitleIndex,
-  });
+const on = (picks: TrackPicks, version = B) =>
+  tracksOnVersion(MOVIE, version, {} as never, picks);
+const GERMAN = { source: A, index: 2 };
+const SWEDISH = { source: A, index: 3 };
 
-describe("carryTracksToVersion", () => {
+describe("tracksOnVersion", () => {
   test("what was picked is found again under the version's own indexes", () => {
-    expect(carry(2, 3)).toEqual({ audioIndex: 5, subtitleIndex: 7 });
+    expect(on({ audio: GERMAN, subtitle: SWEDISH })).toEqual({
+      audioIndex: 5,
+      subtitleIndex: 7,
+    });
   });
 
   test("without a pick the version plays its own defaults", () => {
-    expect(carry(1, SUBTITLES_OFF)).toEqual({
+    expect(on({})).toEqual({ audioIndex: 4, subtitleIndex: 6 });
+  });
+
+  test("subtitles turned off stay off", () => {
+    expect(on({ subtitle: { source: A, index: SUBTITLES_OFF } })).toEqual({
       audioIndex: 4,
-      subtitleIndex: 6,
+      subtitleIndex: SUBTITLES_OFF,
     });
   });
 
@@ -62,7 +67,7 @@ describe("carryTracksToVersion", () => {
       DefaultAudioStreamIndex: 8,
       MediaStreams: [stream("Audio", 8, "fre")],
     };
-    expect(carry(2, 3, only)).toEqual({
+    expect(on({ audio: GERMAN, subtitle: SWEDISH }, only)).toEqual({
       audioIndex: 8,
       subtitleIndex: SUBTITLES_OFF,
     });

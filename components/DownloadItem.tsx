@@ -173,9 +173,17 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const [pickedChoice, setPickedChoice] = useState<DownloadChoice["kind"]>();
   const hasLeft = (choice: DownloadChoice) =>
     choice.items.some(({ Id }) => !isDownloaded(Id));
+  // With "Unwatched only" on, a season seen to its end has none to download.
+  const hasSomeToDownload = ({ kind, items }: DownloadChoice) =>
+    items.some(
+      ({ Id, UserData }) =>
+        !isDownloaded(Id) &&
+        !(downloadUnwatchedOnly && kind !== "episode" && UserData?.Played),
+    );
   // A pick whose last episode has come down since has nothing left to offer.
   const choice =
     choices?.find((c) => c.kind === pickedChoice && hasLeft(c)) ??
+    choices?.find(hasSomeToDownload) ??
     choices?.find(hasLeft) ??
     choices?.at(-1);
   // What the sheet is about. The button outside it stays about all of `items`.

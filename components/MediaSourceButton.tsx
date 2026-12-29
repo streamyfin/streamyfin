@@ -4,7 +4,7 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -17,7 +17,10 @@ import {
   TINTED_ROUND_BUTTON_SIZE,
 } from "@/constants/TintedPage";
 import { useSettings } from "@/utils/atoms/settings";
-import { carryTracksToVersion } from "@/utils/jellyfin/tracksOnVersion";
+import {
+  type TrackPicks,
+  tracksOnVersion,
+} from "@/utils/jellyfin/tracksOnVersion";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { buildAudioMenu, buildSubtitleMenu } from "@/utils/subtitles/trackMenu";
@@ -54,6 +57,9 @@ export const MediaSourceButton: React.FC<Props> = ({
   const { t } = useTranslation();
   const { settings } = useSettings();
   const [open, setOpen] = useState(false);
+  // Which tracks were picked, and on which version: turning subtitles off is a
+  // pick too, though it can look the same as a default.
+  const picks = useRef<{ itemId?: string; tracks: TrackPicks }>({ tracks: {} });
 
   const getMediaSourceDisplayName = useCallback((source: MediaSourceInfo) => {
     const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
@@ -91,6 +97,16 @@ export const MediaSourceButton: React.FC<Props> = ({
 
   const optionGroups: OptionGroup[] = useMemo(() => {
     const groups: OptionGroup[] = [];
+    const picksOf = ({ Id }: BaseItemDto): TrackPicks =>
+      picks.current.itemId === Id ? picks.current.tracks : {};
+    const rememberPick = (kind: keyof TrackPicks, index: number) => {
+      const source = selectedOptions.mediaSource;
+      if (!item || !source) return;
+      picks.current = {
+        itemId: item.Id,
+        tracks: { ...picksOf(item), [kind]: { source, index } },
+      };
+    };
 
     // Bitrate group
     groups.push({
@@ -123,7 +139,7 @@ export const MediaSourceButton: React.FC<Props> = ({
                 prev && {
                   ...prev,
                   mediaSource: source,
-                  ...carryTracksToVersion(item, source, settings, prev),
+                  ...tracksOnVersion(item, source, settings, picksOf(item)),
                 },
             ),
         })),
@@ -145,6 +161,7 @@ export const MediaSourceButton: React.FC<Props> = ({
             setSelectedOptions(
               (prev) => prev && { ...prev, audioIndex: row.index },
             );
+            rememberPick("audio", row.index);
             rememberSeriesTrackFromRow({
               item,
               kind: "audio",
@@ -166,6 +183,7 @@ export const MediaSourceButton: React.FC<Props> = ({
           setSelectedOptions(
             (prev) => prev && { ...prev, subtitleIndex: row.index },
           );
+          rememberPick("subtitle", row.index);
           rememberSeriesTrackFromRow({
             item,
             kind: "subtitle",

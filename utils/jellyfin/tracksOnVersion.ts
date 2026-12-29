@@ -17,22 +17,18 @@ export interface TrackPicks {
   subtitle?: TrackPick;
 }
 
-interface Tracks {
-  audioIndex?: number;
-  subtitleIndex: number;
-}
-
 /**
  * The tracks to take from `version`. Stream indexes are per version, so each
  * pick is matched again from the version it was made on: a version that lacks
- * the track falls back to its own default and the pick stays as it was.
+ * the track falls back to its own default and the pick stays as it was. A
+ * default is not a pick, so without one `version` takes its own.
  */
 export const tracksOnVersion = (
   item: BaseItemDto,
   version: MediaSourceInfo,
   settings: Settings | null,
   { audio, subtitle }: TrackPicks,
-): Tracks => {
+): { audioIndex?: number; subtitleIndex: number } => {
   const { audioIndex, subtitleIndex } = getDefaultPlaySettings(
     { ...item, MediaSources: [version] },
     settings,
@@ -42,30 +38,4 @@ export const tracksOnVersion = (
     },
   );
   return { audioIndex, subtitleIndex: subtitleIndex ?? SUBTITLES_OFF };
-};
-
-/**
- * The tracks to play from `version` after another one was selected. What
- * differs from that one's defaults was picked, and is looked for again here; a
- * default is not a choice, so `version` takes its own.
- */
-export const carryTracksToVersion = (
-  item: BaseItemDto,
-  version: MediaSourceInfo,
-  settings: Settings | null,
-  from: Tracks & { mediaSource?: MediaSourceInfo },
-): Tracks => {
-  const { mediaSource: source, audioIndex, subtitleIndex } = from;
-  if (!source) return tracksOnVersion(item, version, settings, {});
-  const defaults = tracksOnVersion(item, source, settings, {});
-  return tracksOnVersion(item, version, settings, {
-    audio:
-      audioIndex !== undefined && audioIndex !== defaults.audioIndex
-        ? { source, index: audioIndex }
-        : undefined,
-    subtitle:
-      subtitleIndex !== defaults.subtitleIndex
-        ? { source, index: subtitleIndex }
-        : undefined,
-  });
 };

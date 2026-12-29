@@ -107,43 +107,65 @@ describe("MediaSourceButton", () => {
     expect(mockDropdownProps.nativeLabel).toBeUndefined();
   });
 
-  // The indexes of the version left named other tracks in the new one.
-  test("another version comes with its own track indexes", async () => {
-    const version = (Id: string, audio: number) => ({
+  describe("picking another version", () => {
+    const version = (Id: string, audio: number, subtitle?: number) => ({
       Id,
       Name: Id,
       DefaultAudioStreamIndex: audio,
-      DefaultSubtitleStreamIndex: audio + 1,
+      DefaultSubtitleStreamIndex: subtitle,
       MediaStreams: [
         { Type: "Audio" as const, Index: audio, Language: "eng" },
-        { Type: "Subtitle" as const, Index: audio + 1, Language: "eng" },
+        {
+          Type: "Subtitle" as const,
+          Index: audio + 1,
+          Language: "eng",
+          DisplayTitle: "English",
+        },
       ],
     });
-    const [first, second] = [version("First", 1), version("Second", 4)];
-    let options: SelectedOptions | undefined = {
-      bitrate: { key: "Max", value: undefined },
-      mediaSource: first,
-      audioIndex: 1,
-      subtitleIndex: 2,
-    };
-    await render(
+    const [first, second] = [version("First", 1), version("Second", 4, 5)];
+    let options: SelectedOptions | undefined;
+    const button = () => (
       <MediaSourceButton
         item={{ ...MOVIE, MediaSources: [first, second] }}
-        selectedOptions={options}
+        selectedOptions={options as SelectedOptions}
         setSelectedOptions={(next) => {
           options = typeof next === "function" ? next(options) : next;
         }}
-      />,
+      />
     );
-    const row = mockDropdownProps.groups
-      ?.flatMap((group) => group.options)
-      .find(({ label }) => label === "Second");
-    (row as { onPress: () => void }).onPress();
+    const press = (label: string) => {
+      const row = mockDropdownProps.groups
+        ?.flatMap((group) => group.options)
+        .find((option) => option.label === label);
+      (row as { onPress: () => void }).onPress();
+    };
+    beforeEach(() => {
+      options = {
+        bitrate: { key: "Max", value: undefined },
+        mediaSource: first,
+        audioIndex: 1,
+        subtitleIndex: -1,
+      };
+    });
 
-    expect(options).toMatchObject({
-      mediaSource: { Id: "Second" },
-      audioIndex: 4,
-      subtitleIndex: 5,
+    // The indexes of the version left named other tracks in the new one.
+    test("takes that version's own tracks", async () => {
+      await render(button());
+      press("Second");
+      expect(options).toMatchObject({
+        mediaSource: { Id: "Second" },
+        audioIndex: 4,
+        subtitleIndex: 5,
+      });
+    });
+
+    test("keeps subtitles off once they were turned off", async () => {
+      const { rerender } = await render(button());
+      press("common.none");
+      await rerender(button());
+      press("Second");
+      expect(options).toMatchObject({ audioIndex: 4, subtitleIndex: -1 });
     });
   });
 });
