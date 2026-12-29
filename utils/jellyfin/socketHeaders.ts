@@ -1,4 +1,3 @@
-import omitBy from "lodash/omitBy";
 import { Platform } from "react-native";
 
 /** A character OkHttp refuses in a header value: anything but tab and printable ASCII. */
@@ -17,5 +16,10 @@ export const withoutValuesRefusedBySocket = (
   headers: Record<string, string>,
 ): Record<string, string> =>
   Platform.OS === "android"
-    ? omitBy(headers, (value) => REFUSED_BY_OKHTTP.test(value))
+    ? // Not lodash's omitBy: it drops a header called "constructor".
+      Object.fromEntries(
+        Object.entries(headers).filter(
+          ([, value]) => !REFUSED_BY_OKHTTP.test(value),
+        ),
+      )
     : headers;

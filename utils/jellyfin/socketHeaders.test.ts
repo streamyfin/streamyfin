@@ -17,6 +17,12 @@ test("Android leaves out the values OkHttp refuses", () => {
   });
 });
 
+test("Android keeps a header whatever its name", () => {
+  stubReactNative({ OS: "android" });
+  const headers = { constructor: "invented", prototype: "invented" };
+  expect(withoutValuesRefusedBySocket(headers)).toEqual(headers);
+});
+
 test("iOS sends them all", () => {
   stubReactNative({ OS: "ios" });
   expect(withoutValuesRefusedBySocket(HEADERS)).toBe(HEADERS);

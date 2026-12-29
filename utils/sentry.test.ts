@@ -829,4 +829,15 @@ describe("scrubDeep: the value of a custom header", () => {
       ),
     ).toBe("a [redacted] b [redacted] c");
   });
+
+  // The address could no longer be told, and its other half was sent.
+  test("when the value is a piece of the server's address", () => {
+    normalizeCustomHeaders([
+      { key: "X-Gateway", value: "https://media.ho", enabled: true },
+    ]);
+
+    expect(
+      scrubDeep("GET https://media.home.example/Items?name=invented failed"),
+    ).toBe("GET [redacted]/Items failed");
+  });
 });
