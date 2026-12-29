@@ -1,12 +1,19 @@
 import { LinearGradient } from "expo-linear-gradient";
 import {
+  HeaderHeightContext,
+  NavigationContext,
+} from "expo-router/react-navigation";
+import {
   createContext,
   type PropsWithChildren,
   type ReactElement,
+  useContext,
+  useEffect,
   useMemo,
 } from "react";
 import {
   type NativeScrollEvent,
+  Platform,
   StyleSheet,
   View,
   type ViewProps,
@@ -22,7 +29,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { ParallaxPageColors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
 
 /**
@@ -76,7 +83,28 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const originRef = useAnimatedRef<Animated.View>();
   const scrollOffset = useScrollViewOffset(scrollRef);
-  const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
+  const headerInset = useContext(HeaderHeightContext) ?? 0;
+  // iOS insets the page by its header, and the picture is drawn up under it.
+  // Left to itself the inset came and went: react-native-screens adds it to a
+  // scroll view that is there when the page opens, not to one that comes once
+  // its data has loaded. With it, iOS also knows the page is at its top, and
+  // does not blur the picture there.
+  const topInset = Platform.OS === "ios" ? headerInset : 0;
+  // The stack's soft blur under the header reaches a scroll view that is there
+  // when the page opens. One that comes with its data gets it when the option
+  // changes, so it changes on a side that never scrolls, a frame later: within
+  // the frame the scroll view is not in place yet.
+  const navigation = useContext(NavigationContext);
+  useEffect(() => {
+    if (Platform.OS !== "ios" || Platform.isTV) return;
+    const frame = requestAnimationFrame(() =>
+      navigation?.setOptions({
+        scrollEdgeEffects: { top: "soft", left: "soft" },
+      }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [navigation]);
   const scroll = useMemo(
     () => ({ offset: scrollOffset, view: scrollRef, origin: originRef }),
     [scrollOffset, scrollRef, originRef],
@@ -87,14 +115,14 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
       transform: [
         {
           translateY: interpolate(
-            scrollOffset.value,
+            scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
             [-headerHeight / 2, 0, headerHeight * 0.75],
           ),
         },
         {
           scale: interpolate(
-            scrollOffset.value,
+            scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
             [2, 1, 1],
           ),
@@ -120,6 +148,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           position: "relative",
         }}
         ref={scrollRef}
+        contentInsetAdjustmentBehavior='automatic'
         scrollEventThrottle={16}
         onScroll={(e) => {
           if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
@@ -129,7 +158,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         {logo && (
           <View
             style={{
-              top: headerHeight - 200,
+              top: headerHeight - topInset - 200,
               height: LOGO_HEIGHT,
             }}
             className='absolute left-0 w-full z-40 px-4 flex justify-center items-center'
@@ -142,6 +171,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           style={[
             {
               height: headerHeight,
+              marginTop: -topInset,
               backgroundColor: ParallaxPageColors.background,
             },
             headerAnimatedStyle,
@@ -154,7 +184,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           style={{
             top: -50,
             // Clear the translucent tab bar so the last section stays readable
-            paddingBottom: insets.bottom + 32,
+            paddingBottom: bottomInset + 32,
           }}
           className='relative flex-1 bg-transparent'
         >
