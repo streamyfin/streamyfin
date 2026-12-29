@@ -13,14 +13,20 @@ import {
 import { getDefaultStore } from "jotai";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { StillWatchingPresets } from "@/constants/StillWatching";
 import type { MpvPlayerViewProps } from "@/modules";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
-import { resetStillWatchingSession } from "@/utils/stillWatching";
+import {
+  markStillWatchingInput,
+  recordStillWatchingAutoplay,
+  resetStillWatchingSession,
+} from "@/utils/stillWatching";
 
 const RUNTIME_S = 300;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const episode = (Id: string): BaseItemDto => ({
   Id,
@@ -228,12 +234,11 @@ const windowIsOpen = async (isActive: boolean) => {
 };
 
 /** Plays the first episode up to `last`, the last position mpv reports. */
-const playUpTo = async (last: number) => {
+const playUpTo = async (last: number, before = [120, 292]) => {
   await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
   await waitFor(() => expect(screen.getByTestId("mpv-view")).toBeTruthy());
   await announce({ isPaused: false, isPlaying: true });
-  await tick(120);
-  await tick(292);
+  for (const position of before) await tick(position);
   await tick(last);
   mockSetParams.mockClear();
 };
@@ -349,6 +354,16 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(episodesAskedFor()).toEqual([]);
   });
 
+  test.each([
+    [290, ["ep2"]],
+    [289.9, []],
+  ])("ended at %s seconds, asks for %j", async (last, asked) => {
+    await playUpTo(last, [120]);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(asked);
+  });
+
   test("stays on it with autoplay off", async () => {
     getDefaultStore().set(settingsAtom, {
       ...defaultValues,
@@ -369,7 +384,7 @@ describe("on an iPhone, when an episode reaches its end", () => {
   });
 
   test("leaves the answer to a due Still watching? prompt", async () => {
-    resetStillWatchingSession(Date.now() - 24 * 60 * 60 * 1000);
+    resetStillWatchingSession(Date.now() - DAY_MS);
     await playUpTo(299.2);
     await reachEnd();
     expect(episodesAskedFor()).toEqual([]);
@@ -377,6 +392,47 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await fireEvent.press(screen.getByText("Continue watching"));
 
     expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // At 2x the last position is too far from the end for the prompt to have
+  // come up by itself.
+  test("asks Still watching? from a last position far from the end", async () => {
+    resetStillWatchingSession(Date.now() - DAY_MS);
+    await playUpTo(298.1);
+    await reachEnd();
+
+    expect(screen.getByText("Continue watching")).toBeTruthy();
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  // Autoplay counts the episode it leaves: the prompt it makes due is the next
+  // one's, and a last position can still come in for this one.
+  test("does not ask for the episode it has just left", async () => {
+    resetStillWatchingSession(Date.now() - DAY_MS);
+    markStillWatchingInput();
+    const { episodes } = StillWatchingPresets.default;
+    for (let played = 1; played < episodes; played++)
+      recordStillWatchingAutoplay();
+    await playUpTo(299.2);
+    await reachEnd();
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+    mockPlayer.pause.mockClear();
+    await tick(RUNTIME_S);
+
+    expect(screen.queryByText("Continue watching")).toBeNull();
+    expect(mockPlayer.pause).not.toHaveBeenCalled();
+  });
+
+  // The episode list goes to the one that is playing too.
+  test("asks Still watching? after going to the episode already on", async () => {
+    mockNextItems = { ep1: episode("ep1") };
+    await playUpTo(200, [120]);
+    await act(async () => mockHeaderProps?.goToNextItem({}));
+    resetStillWatchingSession(Date.now() - DAY_MS);
+    await tick(298.1);
+    await reachEnd();
+
+    expect(screen.getByText("Continue watching")).toBeTruthy();
   });
 
   // The file can end before the player has let go of it.
@@ -415,6 +471,20 @@ describe("on an iPhone, when an episode reaches its end", () => {
 
     await windowIsOpen(false);
 
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // The controls decide on the prompt, and were not up when it became due.
+  test("asks Still watching? when it became due in the window", async () => {
+    await playUpTo(200, [120]);
+    await windowIsOpen(true);
+    resetStillWatchingSession(Date.now() - DAY_MS);
+    await tick(299.2);
+    await reachEnd();
+    await windowIsOpen(false);
+
+    expect(episodesAskedFor()).toEqual([]);
+    await fireEvent.press(screen.getByText("Continue watching"));
     expect(episodesAskedFor()).toEqual(["ep2"]);
   });
 
