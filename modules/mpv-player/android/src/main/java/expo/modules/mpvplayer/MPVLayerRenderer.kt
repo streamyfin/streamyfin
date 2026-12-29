@@ -238,6 +238,13 @@ class MPVLayerRenderer(
      *  the system UI mode. */
     override val isTv: Boolean = isTvDevice()
 
+    private val gpuPadding = MpvGpuPadding(
+        voDriver = voDriver,
+        directDecoding = isTv && !isEmulator(),
+        setOption = { name, value -> mpv?.setOptionString(name, value) ?: 0 },
+        warn = { Log.w(TAG, it) },
+    )
+
     override fun start(
         owner: PlayerEngine.Owner,
         onStarted: () -> Unit,
@@ -750,6 +757,8 @@ class MPVLayerRenderer(
         config.cacheSeconds?.let { mpv?.setOptionString("cache-secs", it.toString()) }
         config.demuxerMaxBytes?.let { mpv?.setOptionString("demuxer-max-bytes", "${it}MiB") }
         config.demuxerMaxBackBytes?.let { mpv?.setOptionString("demuxer-max-back-bytes", "${it}MiB") }
+
+        gpuPadding.loading()
 
         val startPosition = config.startPosition
         mpv?.setPropertyString("start", mpvStartOption(startPosition, config.isLive))
@@ -1426,6 +1435,12 @@ class MPVLayerRenderer(
             }
             MPVLib.MPV_EVENT_FILE_LOADED -> {
                 didNotifyPlaybackEnd = false
+                // No frame is decoded yet, so video-params is still empty: the size is the container's.
+                gpuPadding.opened(
+                    width = mpv?.getPropertyInt("current-tracks/video/demux-w"),
+                    height = mpv?.getPropertyInt("current-tracks/video/demux-h"),
+                    fps = mpv?.getPropertyDouble("container-fps"),
+                )
                 // Add external subtitles now that file is loaded
                 if (pendingExternalSubtitles.isNotEmpty()) {
                     pendingExternalSubtitles.forEachIndexed { index, subUrl ->
