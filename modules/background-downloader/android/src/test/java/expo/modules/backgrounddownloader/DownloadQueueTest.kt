@@ -215,6 +215,37 @@ class DownloadQueueTest {
     assertEquals(QueueState.RUNNING, host.status.shown?.state)
   }
 
+  // The headers alone are no byte: a server can send them and then nothing for a minute.
+  @Test
+  fun `a new try that only got its headers still waits for the server`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(UNREACHABLE)
+    host.time = host.wake!!
+    queue.advance()
+
+    transfers.last().progress(0, 100)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    transfers.last().progress(1, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+  }
+
+  @Test
+  fun `a new try whose file changed runs from its first byte, not from those it had`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    transfers.last().progress(40, 100)
+    fail(UNREACHABLE, 40)
+    host.time = host.wake!!
+    queue.advance()
+
+    transfers.last().progress(0, 100)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    transfers.last().progress(5, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+    assertEquals(5L, host.status.shown?.bytesWritten)
+  }
+
   // Its bytes are given back, so there is room for the estimate again, and again it does not fit.
   @Test
   fun `a conversion larger than its estimate waits for the app once the disk is full`() {

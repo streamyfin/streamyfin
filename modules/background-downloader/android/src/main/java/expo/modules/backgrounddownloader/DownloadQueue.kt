@@ -116,6 +116,8 @@ internal class DownloadQueue(
     var stop: Stop? = null
     var onPaused: ((Long?) -> Unit)? = null
     var hasStarted = false
+    /** The first report of a try comes with the headers, before anything is read. */
+    var hasReceived = false
     var bytesWritten = 0L
   }
 
@@ -382,7 +384,7 @@ internal class DownloadQueue(
   /** A new try has the server to reach first, which can take as long as giving up on it. */
   private fun shownState(download: QueuedDownload): QueueState {
     val isRetrying = download.state == QueueState.RUNNING && download.tries > 0
-    return if (isRetrying && running?.hasStarted != true) QueueState.WAITING_SERVER
+    return if (isRetrying && running?.hasReceived != true) QueueState.WAITING_SERVER
     else download.state
   }
 
@@ -412,6 +414,8 @@ internal class DownloadQueue(
   private fun progressed(current: Running, bytesWritten: Long, totalBytes: Long) {
     if (current.stop != null) return
     var download = find(current.download.destinationPath) ?: return
+    // Not against the bytes kept: a file that changed on the server starts over, from fewer.
+    if (bytesWritten > current.bytesWritten) current.hasReceived = true
     current.bytesWritten = bytesWritten
     if (totalBytes > 0 && totalBytes != download.totalBytes) {
       download = download.copy(totalBytes = totalBytes)

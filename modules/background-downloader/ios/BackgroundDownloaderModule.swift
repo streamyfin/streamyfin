@@ -709,8 +709,9 @@ public class BackgroundDownloaderModule: Module {
         self.queueDidChangeLocked()
         self.announceStartLocked(id)
       } else if !wasDownloading {
-        // It may take the Live Activity over from one that has stalled.
-        self.showTitleLocked()
+        // It may take the Live Activity over from one that has stalled. Saved as well: a process
+        // that starts later would say of this one that nothing has come in yet.
+        self.queueDidChangeLocked()
       }
       self.lookForStallsLocked()
       guard let entry = self.queue[id], let taskId = entry.taskId else { return }
