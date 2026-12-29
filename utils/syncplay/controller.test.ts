@@ -986,6 +986,26 @@ describe("SyncPlay server-coordinated playback", () => {
       expect(transport.seek).not.toHaveBeenCalled();
     });
 
+    test("a second jump, when the first lands short, is still the catch-up", async () => {
+      // A seek to a keyframe lands early, so another follows. The link then
+      // stalls four seconds after the first.
+      player.seek.mockImplementation((target) => {
+        state.positionTicks = target - 3 * JELLYFIN_TICKS_PER_SECOND;
+      });
+      const jumps: number[] = [];
+      for (let round = 0; round < 6; round++) {
+        await stall(4);
+        answer();
+        player.seek.mockClear();
+        for (let i = 0; i < 40 && !player.seek.mock.calls.length; i++)
+          await play(1);
+        await play(3);
+        jumps.push(player.seek.mock.calls.length);
+      }
+      // After 10, 20 and 40 s of picture. The 80 s it takes next never come.
+      expect(jumps).toEqual([2, 2, 2, 0, 0, 0]);
+    });
+
     test("waits no longer for stalls that follow no catch-up", async () => {
       state.positionTicks -= 3 * JELLYFIN_TICKS_PER_SECOND;
       await play(1);

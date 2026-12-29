@@ -1481,6 +1481,8 @@ export class SyncPlayController {
     if (Math.abs(target - state.positionTicks) < SYNCPLAY_DRIFT_THRESHOLD_TICKS)
       return;
     this.lastCorrectionAt = now;
+    // Every jump under this command, not only the first: one that lands short
+    // is followed by another, and the stall after it is the same verdict.
     this.catchUpTried = this.catchUpAt > 0;
     void Promise.resolve(this.player?.seek(target)).catch(() =>
       this.fail("playback_failed"),
