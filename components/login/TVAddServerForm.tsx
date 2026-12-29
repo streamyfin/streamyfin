@@ -6,7 +6,7 @@ import { Text } from "@/components/common/Text";
 import { TVCustomHeaderEditor } from "@/components/tv/settings";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
-import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
+import { type CustomHeader, typedHeaders } from "@/utils/customHeaders";
 import { scaleSize } from "@/utils/scaleSize";
 import { TVInput } from "./TVInput";
 
@@ -36,11 +36,7 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
 
   const handleConnect = async () => {
     if (serverURL.trim()) {
-      const usableHeaders = usableCustomHeaders(pendingHeaders);
-      await onConnect(
-        serverURL.trim(),
-        usableHeaders.length > 0 ? usableHeaders : undefined,
-      );
+      await onConnect(serverURL.trim(), typedHeaders(pendingHeaders));
     }
   };
 

@@ -37,10 +37,15 @@ import {
   useJellyfin,
   userAtom,
 } from "@/providers/JellyfinProvider";
-import { type CustomHeader, usableCustomHeaders } from "@/utils/customHeaders";
+import {
+  type CustomHeader,
+  typedHeaders,
+  usableCustomHeaders,
+} from "@/utils/customHeaders";
 import {
   type CheckedServer,
   checkJellyfinServer,
+  HeaderNotSentError,
   HttpNotTriedError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
@@ -119,7 +124,6 @@ export const Login: React.FC = () => {
   // Settings → Network.
   const [pendingHeaders, setPendingHeaders] = useState<CustomHeader[]>([]);
   const usableHeaders = usableCustomHeaders(pendingHeaders);
-  const connectHeaders = usableHeaders.length > 0 ? usableHeaders : undefined;
 
   const { showModal, hideModal, isVisible: sheetVisible } = useGlobalModal();
   // A sheet opened before a link still writes its rows as it closes, once the
@@ -348,6 +352,11 @@ export const Login: React.FC = () => {
           Alert.alert(
             t("login.connection_failed"),
             t("login.https_answered_http_not_tried"),
+          );
+        } else if (e instanceof HeaderNotSentError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("custom_headers.not_sent", { name: e.header }),
           );
         }
       } finally {
@@ -636,7 +645,7 @@ export const Login: React.FC = () => {
                 loading={loadingServerCheck}
                 disabled={loadingServerCheck}
                 onPress={async () => {
-                  await handleConnect(serverURL, connectHeaders);
+                  await handleConnect(serverURL, typedHeaders(pendingHeaders));
                 }}
                 className='w-full grow'
               >

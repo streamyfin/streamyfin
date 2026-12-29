@@ -149,6 +149,7 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   checkJellyfinServer: jest.fn(),
   ServerTooOldError: class extends Error {},
   HttpNotTriedError: class extends Error {},
+  HeaderNotSentError: class extends Error {},
 }));
 /** The params of the link the login screen was opened with, none by default. */
 let mockLinkParams: Record<string, string | string[]> = {};

@@ -244,6 +244,13 @@ export const isExpectedError = (error: unknown): boolean =>
   typeof error === "object" &&
   (error as Record<symbol, unknown>)[EXPECTED_ERROR] === true;
 
+/** What an expected failure tells the user, or `fallback` for any other. */
+export const expectedErrorMessage = (
+  error: unknown,
+  fallback: string,
+): string =>
+  isExpectedError(error) && error instanceof Error ? error.message : fallback;
+
 // Path segments that identify a record rather than name a route: GUIDs (with
 // or without dashes), hex hashes and bare numbers.
 const ID_SEGMENT = new RegExp(`^(?:${JELLYFIN_ID_PATTERN}|\\d+)$`, "i");
