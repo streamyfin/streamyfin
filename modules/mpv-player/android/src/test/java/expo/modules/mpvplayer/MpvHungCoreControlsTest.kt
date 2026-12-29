@@ -165,7 +165,13 @@ class MpvHungCoreControlsTest {
         set("isRunning", true)
     }
 
+    private val held = mutableListOf<CountDownLatch>()
+
+    /** Holds a thread until it is opened, or until the test ends, also when it fails halfway. */
+    private fun heldLatch() = CountDownLatch(1).also { held += it }
+
     @After fun tearDown() {
+        held.forEach { it.countDown() }
         mpv.coreAnswers.countDown()
         renderer.stop()
     }
@@ -433,7 +439,7 @@ class MpvHungCoreControlsTest {
 
     /** Keeps the control queue busy until the returned latch opens; mpv's other threads go on. */
     private fun busyWith(call: String): CountDownLatch {
-        val done = CountDownLatch(1)
+        val done = heldLatch()
         val busy = CountDownLatch(1)
         mpv.whileWorkingOn = {
             if (it == call) {
@@ -644,7 +650,7 @@ class MpvHungCoreControlsTest {
         playing("one", subtitles = listOf("https://server/one.srt"))
         val hung = mpv
         val asked = CountDownLatch(1)
-        val answered = CountDownLatch(1)
+        val answered = heldLatch()
         hung.whileWorkingOn = {
             if (it == "get aid") {
                 asked.countDown()
@@ -726,7 +732,7 @@ class MpvHungCoreControlsTest {
     @Test fun aFileThatOpensAsItIsStoppedDoesNotTakeTheNextOnesSubtitles() {
         playing("one")
         val stopping = CountDownLatch(1)
-        val stopped = CountDownLatch(1)
+        val stopped = heldLatch()
         mpv.whileWorkingOn = {
             if (it == "stop") {
                 stopping.countDown()
@@ -747,7 +753,7 @@ class MpvHungCoreControlsTest {
         renderer.load(film("one", subtitles = listOf("https://server/one.srt", "https://server/one.en.srt")))
         mpvGotEverything()
         val adding = CountDownLatch(1)
-        val added = CountDownLatch(1)
+        val added = heldLatch()
         mpv.whileWorkingOn = {
             if (it == "sub-add https://server/one.srt") {
                 adding.countDown()
@@ -773,7 +779,7 @@ class MpvHungCoreControlsTest {
         renderer.load(film("one", subtitles = listOf("https://server/one.srt", "https://server/one.en.srt")))
         mpvGotEverything()
         val adding = CountDownLatch(1)
-        val added = CountDownLatch(1)
+        val added = heldLatch()
         mpv.whileWorkingOn = {
             if (it == "sub-add https://server/one.srt") {
                 adding.countDown()
@@ -803,7 +809,7 @@ class MpvHungCoreControlsTest {
         mpvGotEverything()
         renderer.event(MPVLib.MPV_EVENT_START_FILE)
         val selecting = CountDownLatch(1)
-        val selected = CountDownLatch(1)
+        val selected = heldLatch()
         val events = thread(start = false) { renderer.event(MPVLib.MPV_EVENT_FILE_LOADED) }
         mpv.whileWorkingOn = {
             if (Thread.currentThread() === events && it.startsWith("sid=")) {
@@ -847,7 +853,7 @@ class MpvHungCoreControlsTest {
         mpvGotEverything()
         renderer.event(MPVLib.MPV_EVENT_START_FILE)
         val selecting = CountDownLatch(1)
-        val selected = CountDownLatch(1)
+        val selected = heldLatch()
         val events = thread(start = false) { renderer.event(MPVLib.MPV_EVENT_FILE_LOADED) }
         mpv.whileWorkingOn = {
             if (Thread.currentThread() === events && it.startsWith("sid=")) {
