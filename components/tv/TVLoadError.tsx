@@ -17,8 +17,10 @@ export function TVLoadError({
   const { body } = useScaledTVTypography();
 
   return (
+    // Full width, for Retry's focus guide: the bar above is not centered, and
+    // tvOS only moves the focus to what lies straight ahead.
     <View
-      style={{ flexGrow: 1, alignItems: "center", justifyContent: "center" }}
+      style={{ flexGrow: 1, alignSelf: "stretch", justifyContent: "center" }}
     >
       <Text style={{ fontSize: body, color: "#737373", textAlign: "center" }}>
         {t("common.something_went_wrong")}
