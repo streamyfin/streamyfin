@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
+import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -126,6 +127,7 @@ type PlayButtonProps = {
   item: BaseItemDto;
   itemIsComplete?: boolean;
   loadCompleteItem?: () => Promise<BaseItemDto | null>;
+  disabled?: boolean;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
 jest.mock("@/components/PlayButton", () => ({
@@ -236,4 +238,67 @@ test("takes the resume point from the page's item, not from a full item loaded b
   expect(
     (await props.loadCompleteItem?.())?.UserData?.PlaybackPositionTicks,
   ).toBe(5);
+});
+
+// The buttons act on the item they were made for: left over from the episode
+// before, Played would mark that one.
+test("shows no header buttons until those of a picked episode are there", async () => {
+  const setOptions = jest.spyOn(navigation, "setOptions");
+  const headerRight = () => setOptions.mock.lastCall?.[0].headerRight;
+  const { Wrapper } = createPerfWrapper();
+  const second = { ...movie, Id: "movie-2" };
+  const { rerender } = await render(
+    <ItemContent item={movie} itemWithSources={movieWithSources} />,
+    { wrapper: Wrapper },
+  );
+  expect(headerRight()).toBeInstanceOf(Function);
+
+  await rerender(<ItemContent item={second} />);
+  expect(headerRight()).toBeUndefined();
+
+  // Its sources can be there first: Played would still go by the row's copy.
+  await rerender(
+    <ItemContent
+      item={second}
+      itemWithSources={{ ...movieWithSources, Id: "movie-2" }}
+      isItemProvisional
+    />,
+  );
+  expect(headerRight()).toBeUndefined();
+
+  await rerender(
+    <ItemContent
+      item={second}
+      itemWithSources={{ ...movieWithSources, Id: "movie-2" }}
+    />,
+  );
+  expect(headerRight()).toBeInstanceOf(Function);
+  setOptions.mockRestore();
+});
+
+// The row can be older than the last playback on another device: Play would
+// start at that position, for a whole SyncPlay group too.
+test("keeps Play off while a picked episode is only the row's copy", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(
+    <ItemContent item={movie} isItemProvisional />,
+    { wrapper: Wrapper },
+  );
+  expect(mockPlayButtonProps?.disabled).toBe(true);
+
+  await rerender(<ItemContent item={movie} isItemProvisional={false} />);
+  expect(mockPlayButtonProps?.disabled).toBe(false);
+});
+
+// Without the full item the button has nothing to open, and once that request
+// has failed nothing is on its way: it would spin for as long as the page is up.
+test("drops the media options button once the full item has failed to load", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(<ItemContent item={movie} />, {
+    wrapper: Wrapper,
+  });
+  expect(screen.queryAllByTestId(/^dropdown-option-/)).not.toHaveLength(0);
+
+  await rerender(<ItemContent item={movie} itemWithSourcesFailed />);
+  expect(screen.queryAllByTestId(/^dropdown-option-/)).toHaveLength(0);
 });

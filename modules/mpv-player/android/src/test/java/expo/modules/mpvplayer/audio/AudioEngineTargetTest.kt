@@ -71,6 +71,12 @@ class AudioEngineTargetTest {
         idle()
     }
 
+    /** The end of the track [playing] put on, at its duration: any earlier, the core takes it for a cut. */
+    private fun ends(engine: AudioEngine) {
+        engine.core.onPosition(90.0)
+        engine.core.onEndFile(true)
+    }
+
     private fun lastState() = events.filterIsInstance<AudioEvent.State>().last()
 
     @After
@@ -132,7 +138,7 @@ class AudioEngineTargetTest {
         listOf("b", "c", "d").forEach { engine.core.setNext(track(it)) }
         assertEquals(setOf("a", "d"), engine.tracks.keys)
 
-        engine.core.onEndFile(true)
+        ends(engine)
         engine.core.setNext(track("e"))
         assertEquals("the one opening stays", setOf("a", "d", "e"), engine.tracks.keys)
         engine.core.onFileStarted("d")
@@ -231,7 +237,7 @@ class AudioEngineTargetTest {
         engine.setNowPlaying("Chapter 12", null, null, null, null)
         engine.perform { it.setNext(track("b")) }
         idle()
-        engine.core.onEndFile(eof = true)
+        ends(engine)
         engine.core.onFileStarted("b")
         idle()
 

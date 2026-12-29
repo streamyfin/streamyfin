@@ -5,6 +5,7 @@ import {
   type ReactNode,
   Suspense,
   startTransition,
+  useEffect,
   useState,
 } from "react";
 import { Dimensions, Platform, StyleSheet, Text } from "react-native";
@@ -14,7 +15,9 @@ import {
   enableTVMenuKeyInterception,
 } from "@/hooks/useTVBackPress";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 import { audioPanelUpAtom } from "@/utils/atoms/playerPanel";
+import type { TabBarLibrary } from "@/utils/library/tabBarLibrary";
 import { TabsIndexGate } from "./TabsIndexGate";
 
 // A context stands in for the router's segment store so a test can navigate by
@@ -85,12 +88,23 @@ jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
 
+let mockPinned: TabBarLibrary | null = null;
+jest.mock("@/hooks/useTabBarLibrary", () => ({
+  useTabBarLibrary: () => mockPinned,
+}));
+
+// Its own spec: hooks/usePinnedLibraryRoot.test.tsx.
+jest.mock("@/hooks/usePinnedLibraryRoot", () => ({
+  usePinnedLibraryRoot: () => {},
+}));
+
 // The native tab bar is not in Jest: a stand-in that counts how often each
 // trigger rendered, since recreating the triggers on every navigation is the
 // regression this guards.
 const mockTriggerRenders: Record<string, number> = {};
 const mockSpokenLabels: Record<string, string | undefined> = {};
 const mockPopToTopDisabled: Record<string, boolean> = {};
+const mockHidden: Record<string, boolean> = {};
 jest.mock("expo-router/native-tabs", () => {
   const { createElement } = require("react");
   const { Text: Label } = require("react-native");
@@ -99,12 +113,15 @@ jest.mock("expo-router/native-tabs", () => {
     name,
     accessibilityLabel,
     disablePopToTop,
+    hidden,
   }: {
     name: string;
     accessibilityLabel?: string;
     children?: ReactNode;
     disablePopToTop?: boolean;
+    hidden?: boolean;
   }) => {
+    mockHidden[name] = hidden ?? false;
     mockSpokenLabels[name] = accessibilityLabel;
     mockPopToTopDisabled[name] = disablePopToTop ?? false;
     mockTriggerRenders[name] = (mockTriggerRenders[name] ?? 0) + 1;
@@ -113,6 +130,7 @@ jest.mock("expo-router/native-tabs", () => {
   Trigger.Label = ({ children }: { children?: ReactNode }) =>
     createElement(Label, null, children);
   Trigger.Icon = () => null;
+  Trigger.VectorIcon = () => null;
   const NativeTabs = ({ children }: { children?: ReactNode }) => children;
   NativeTabs.Trigger = Trigger;
   return { NativeTabs };
@@ -139,6 +157,8 @@ const Child = () => {
 
 beforeEach(() => {
   childRenders = 0;
+  mockPinned = null;
+  getDefaultStore().set(userAtom, { Id: "user-1" });
   for (const name of Object.keys(mockTriggerRenders)) {
     delete mockTriggerRenders[name];
   }
@@ -173,6 +193,28 @@ describe("TabsIndexGate", () => {
 
     expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
     expect(screen.queryByText("tabs")).toBeNull();
+  });
+
+  test("another user taking over keeps its children mounted", async () => {
+    let mounts = 0;
+    const Mounted = () => {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return <Text>tabs</Text>;
+    };
+    await render(
+      <SegmentsProvider initial={["(auth)", "(tabs)", "(home)"]}>
+        <TabsIndexGate>
+          <Mounted />
+        </TabsIndexGate>
+      </SegmentsProvider>,
+    );
+
+    await act(async () => getDefaultStore().set(userAtom, { Id: "user-2" }));
+
+    expect(screen.getByText("tabs")).toBeTruthy();
+    expect(mounts).toBe(1);
   });
 
   // The layout used to subscribe to the segments, so every tab switch rebuilt
@@ -210,6 +252,76 @@ describe("TabLayout", () => {
 
     expect(screen.getByText("redirect:/(auth)/(tabs)/(home)")).toBeTruthy();
     expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+  });
+
+  // A signed out launch opens on the tabs before the redirect to sign in. Native
+  // tabs that mount there queue a preload of each tab, which the redirect leaves
+  // with no navigator to handle it. A user with no Id is signed out too, as
+  // redirectForAuth reads it.
+  test.each([
+    ["no user, on the index route", null, ["(auth)", "(tabs)"]],
+    ["no user, on a tab", null, ["(auth)", "(tabs)", "(home)"]],
+    [
+      "no user, on a page inside a tab",
+      null,
+      ["(auth)", "(tabs)", "(search)", "items", "page"],
+    ],
+    ["a user with no Id", {}, ["(auth)", "(tabs)", "(home)"]],
+  ])("mounts no tab for %s", async (_case, user, segments) => {
+    getDefaultStore().set(userAtom, user);
+    await renderLayout(segments);
+
+    expect(Object.keys(mockTriggerRenders)).toHaveLength(0);
+    expect(screen.queryByText("redirect:/(auth)/(tabs)/(home)")).toBeNull();
+  });
+
+  test("signing out takes the tabs away and signing in brings them back", async () => {
+    await renderLayout();
+    expect(screen.getByText("tabs.home")).toBeTruthy();
+
+    await act(async () => getDefaultStore().set(userAtom, null));
+    expect(screen.queryByText("tabs.home")).toBeNull();
+
+    await act(async () => getDefaultStore().set(userAtom, { Id: "user-2" }));
+    expect(screen.getByText("tabs.home")).toBeTruthy();
+  });
+
+  test("on Android TV, signed out, neither the tab bar nor the Menu key handling mounts", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    getDefaultStore().set(userAtom, null);
+    jest.mocked(disableTVMenuKeyInterception).mockClear();
+    jest.mocked(enableTVMenuKeyInterception).mockClear();
+    await renderLayout();
+
+    expect(screen.queryByText("tv-nav-bar")).toBeNull();
+    expect(disableTVMenuKeyInterception).not.toHaveBeenCalled();
+    expect(enableTVMenuKeyInterception).not.toHaveBeenCalled();
+  });
+
+  test("a pinned library gets a tab under its own name", async () => {
+    await renderLayout();
+    expect(mockHidden["(pinned)"]).toBe(true);
+    await screen.unmount();
+
+    mockPinned = { Id: "music-1", Name: "Vinyl", CollectionType: "music" };
+    await renderLayout();
+    expect(mockHidden["(pinned)"]).toBe(false);
+    expect(screen.getByText("Vinyl")).toBeTruthy();
+  });
+
+  // iOS moves what is past the fifth tab into a menu of its own, and Android's
+  // bar refuses a sixth.
+  test("a phone never shows more than five tabs", async () => {
+    mockPinned = { Id: "music-1", Name: "Music", CollectionType: "music" };
+    await renderLayout();
+    const shown = Object.keys(mockHidden).filter((name) => !mockHidden[name]);
+    expect(shown).toEqual([
+      "(home)",
+      "(search)",
+      "(libraries)",
+      "(pinned)",
+      "(more)",
+    ]);
   });
 
   test("a couched iPad widens the capsule's three labels, not what is read aloud", async () => {

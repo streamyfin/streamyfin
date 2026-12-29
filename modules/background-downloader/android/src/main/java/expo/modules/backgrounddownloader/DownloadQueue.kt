@@ -32,10 +32,9 @@ internal interface QueueHost {
   fun nextTaskId(): Int
 
   /**
-   * What is about to run, before it does, and after each change. False when the system does not
-   * let the app work now: nothing is then started, until the next [DownloadQueue.advance].
+   * What is about to run, before it does, and after each change. Null while the queue must wait.
    */
-  fun onStatus(status: QueueStatus): Boolean
+  fun onStatus(status: QueueStatus): QueuePermission?
 }
 
 internal data class QueueStatus(
@@ -45,6 +44,7 @@ internal data class QueueStatus(
   val needsAwake: Boolean = false,
   /** Whether one of those downloads may use mobile data. Means nothing without any. */
   val allowsMetered: Boolean = true,
+  val network: NetworkAccess = NetworkAccess.UNMETERED,
   /** Whether it is time to let the system say when to look again, see [QueueRules.isLongWait]. */
   val isLongWait: Boolean = false,
   /** The download to show, the one that runs or else the first that will. */
@@ -100,7 +100,11 @@ internal class DownloadQueue(
 ) {
   private enum class Stop { CANCELLED, PAUSED, INTERRUPTED }
 
-  private class Running(val taskId: Int, val download: QueuedDownload) {
+  private class Running(
+    val taskId: Int,
+    val download: QueuedDownload,
+    val permission: QueuePermission
+  ) {
     lateinit var transfer: Transfer
     var stop: Stop? = null
     var onPaused: ((Long?) -> Unit)? = null
@@ -257,8 +261,9 @@ internal class DownloadQueue(
    * The system takes back the time it gave. What runs stops, to go on from there once [host] lets
    * it. A transfer that was cancelled or paused is already on its way out, for its own reason.
    */
-  fun interrupt() = synchronized(lock) {
-    if (downloads.any { it.state == QueueState.RUNNING }) stopRunning(Stop.INTERRUPTED)
+  fun interruptRevoked() = synchronized(lock) {
+    val current = running ?: return@synchronized
+    if (current.stop == null && current.permission.interrupted) stopRunning(Stop.INTERRUPTED)
   }
 
   // Everything below assumes the lock is held.
@@ -314,10 +319,10 @@ internal class DownloadQueue(
     val before = downloads
     // Told first: the process must be kept alive before there is something to lose.
     if (next != null) replace(QueueRules.started(next))
-    val allowed = host.onStatus(status())
-    if (next != null && !allowed) downloads = before
+    val permission = host.onStatus(status())
+    if (next != null && permission == null) downloads = before
     save()
-    if (next != null && allowed) start(next)
+    if (next != null && permission != null) start(next, permission)
     host.wakeAt(QueueRules.nextLookAt(downloads, now))
   }
 
@@ -335,6 +340,7 @@ internal class DownloadQueue(
       goesOnAlone = alone.isNotEmpty(),
       needsAwake = downloads.any(QueueRules::needsAwake),
       allowsMetered = alone.isEmpty() || alone.any(QueueRules::allowsMetered),
+      network = network,
       // A transfer that still stops may have left the list, but not its file.
       isLongWait = running == null && QueueRules.isLongWait(downloads, network),
       shown = shown?.let {
@@ -344,10 +350,10 @@ internal class DownloadQueue(
     )
   }
 
-  private fun start(download: QueuedDownload) {
+  private fun start(download: QueuedDownload, permission: QueuePermission) {
     val access = download.access ?: return
     val taskId = taskIds.getOrPut(download.destinationPath, host::nextTaskId)
-    val current = Running(taskId, download)
+    val current = Running(taskId, download, permission)
     current.bytesWritten = download.keptBytes
     val request = TransferRequest(
       access.url, File(download.destinationPath), access.headers, download.transcoded,
@@ -358,7 +364,11 @@ internal class DownloadQueue(
     }
     running = current
     host.execute {
-      val result = current.transfer.runGuarded()
+      val result = if (permission.interrupted) {
+        TransferResult.Stopped(download.keptBytes)
+      } else {
+        current.transfer.runGuarded()
+      }
       synchronized(lock) { ended(current, result) }
     }
   }
@@ -414,7 +424,9 @@ internal class DownloadQueue(
       TransferResult.Completed -> complete(current)
       is TransferResult.Stopped -> interrupt(current, download, result.keptBytes)
       is TransferResult.Failed -> {
-        if (current.stop == Stop.INTERRUPTED) return interrupt(current, download, result.keptBytes)
+        if (current.stop == Stop.INTERRUPTED || current.permission.interrupted) {
+          return interrupt(current, download, result.keptBytes)
+        }
         // Without the app's options, the first failure is final, but for bytes of an earlier
         // process that turn out to be worth nothing.
         val mayGoOn = download.retry != null || current.download.keptBytes > 0

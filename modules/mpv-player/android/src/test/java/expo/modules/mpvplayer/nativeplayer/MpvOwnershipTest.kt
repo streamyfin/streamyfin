@@ -215,24 +215,71 @@ class MpvOwnershipTest {
         assertEquals(MpvOwnership.Owner.NONE, MpvOwnership.owner)
     }
 
-    // A preview stops the music too, and the audio engine is asked once however many claims queue:
-    // the player behind it still goes before the preview.
+    // The subtitle preview in Settings is a silent clip: opened over the music, it plays beside it.
     @Test
-    fun audioIsAskedOnceAndThePlayerStillGoesBeforeThePreview() {
+    fun aPreviewPlaysBesideTheAudio() {
         val audio = token()
         val preview = token()
-        val player = token()
         var preempted = 0
         var acquired = ""
 
         assertTrue(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, audio) { preempted++ })
-        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) { acquired += "preview " }
-        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) { acquired += "preview" }
 
-        assertEquals(1, preempted)
+        assertEquals("preview", acquired)
+        assertEquals(0, preempted)
+    }
+
+    @Test
+    fun theAudioStartsWhileAPreviewPlays() {
+        val preview = token()
+        val audio = token()
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) {}
+
+        assertTrue(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, audio) {})
+        assertFalse(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, token()) {})
+    }
+
+    // A player over both: each is asked once, and the player waits for the two of them.
+    @Test
+    fun aPlayerWaitsForTheAudioAndThePreview() {
+        val audio = token()
+        val preview = token()
+        val nextPreview = token()
+        val player = token()
+        var asked = ""
+        var acquired = ""
+
+        assertTrue(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, audio) { asked += "audio " })
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = { asked += "preview " }) {}
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player " }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, nextPreview, onPreempted = {}) { acquired += "preview " }
+        assertEquals("preview audio ", asked)
+
+        MpvOwnership.release(preview)
+        assertEquals("", acquired)
+        // Nor does the music start again in front of the player.
         MpvOwnership.release(audio)
         assertEquals("player ", acquired)
+        assertFalse(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, token()) {})
+
         MpvOwnership.release(player)
         assertEquals("player preview ", acquired)
+        assertEquals("preview audio ", asked)
+    }
+
+    // The player went away before the audio stopped: the preview behind it no longer waits.
+    @Test
+    fun aPlayerCancelledWhileTheAudioStopsLetsThePreviewStart() {
+        val audio = token()
+        val player = token()
+        val preview = token()
+        var acquired = ""
+        assertTrue(MpvOwnership.tryClaim(MpvOwnership.Owner.AUDIO, audio) {})
+        MpvOwnership.claim(MpvOwnership.Owner.NATIVE_SESSION, player) { acquired += "player" }
+        MpvOwnership.claim(MpvOwnership.Owner.EMBEDDED_VIEW, preview, onPreempted = {}) { acquired += "preview" }
+
+        MpvOwnership.cancel(player)
+        assertEquals("preview", acquired)
     }
 }

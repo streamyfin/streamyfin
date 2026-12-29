@@ -13,7 +13,11 @@ internal class DirectDownloads(
   private val onCount: (Int) -> Unit,
   private val newTransfer: (TransferRequest, (Long, Long) -> Unit) -> Transfer
 ) {
-  private class Direct(val download: QueuedDownload, val owner: QueueListener) {
+  private class Direct(
+    val download: QueuedDownload,
+    val owner: QueueListener,
+    val keepsService: Boolean
+  ) {
     lateinit var transfer: Transfer
     var hasStarted = false
   }
@@ -27,10 +31,14 @@ internal class DirectDownloads(
   private val owners = mutableMapOf<String, Int>()
 
   /** @param download its access is known. */
-  fun start(download: QueuedDownload, owner: QueueListener): Int = synchronized(lock) {
+  fun start(
+    download: QueuedDownload,
+    owner: QueueListener,
+    keepsService: Boolean = true
+  ): Int = synchronized(lock) {
     val access = requireNotNull(download.access)
     val taskId = nextTaskId()
-    val direct = Direct(download, owner)
+    val direct = Direct(download, owner, keepsService)
     val request = TransferRequest(
       access.url, File(download.destinationPath), access.headers, transcoded = false, resume = false
     )
@@ -39,7 +47,7 @@ internal class DirectDownloads(
     }
     running[taskId] = direct
     owners[download.destinationPath] = taskId
-    onCount(running.size)
+    countChanged(direct)
     execute {
       val result = direct.transfer.runGuarded()
       synchronized(lock) { ended(taskId, direct, result) }
@@ -51,7 +59,7 @@ internal class DirectDownloads(
   fun cancel(taskId: Int): Boolean = synchronized(lock) {
     val direct = running.remove(taskId) ?: return false
     direct.transfer.stop()
-    onCount(running.size)
+    countChanged(direct)
     true
   }
 
@@ -70,6 +78,10 @@ internal class DirectDownloads(
   }
 
   // Everything below assumes the lock is held.
+
+  private fun countChanged(direct: Direct) {
+    if (direct.keepsService) onCount(running.values.count { it.keepsService })
+  }
 
   private fun progressed(taskId: Int, bytesWritten: Long, totalBytes: Long) {
     val direct = running[taskId] ?: return
@@ -99,6 +111,6 @@ internal class DirectDownloads(
       // Only a cancel stops one, and it is then not wanted.
       is TransferResult.Stopped -> Unit
     }
-    onCount(running.size)
+    countChanged(direct)
   }
 }

@@ -88,7 +88,7 @@ jest.mock("@/services/audio/bookContent", () => {
   const actual = jest.requireActual("@/services/audio/bookContent");
   const { store } = jest.requireActual("@/utils/store");
   const { userAtom } = jest.requireActual("@/utils/atoms/api");
-  const { accountKeyFor } = jest.requireActual("@/utils/audiobooks/storage");
+  const { accountKeyFor } = jest.requireActual("@/utils/accountKey");
   const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
   let offline = false;
   let content: ReturnType<typeof actual.createBookContent>;
@@ -614,6 +614,62 @@ describe("the review of the book provider", () => {
 
     expect(jest.mocked(toast.error)).toHaveBeenCalledTimes(1);
   });
+
+  // Offline, a book cut while it played was said not to be downloaded (27/12).
+  test.each([
+    ["that never played is said not downloaded", false, "not_downloaded"],
+    ["cut while it played is said not loaded", true, "failed_to_load"],
+  ])("offline, a book %s", async (_name, played, message) => {
+    jest.mocked(toast.error).mockClear();
+    const hook = await mount();
+    await run(hook, (player) => player.playBook(book, { position: 100 }));
+    if (played) await playingAt("k0", 100);
+    mockNetwork.isConnected = false;
+    await hook.rerender({});
+
+    await emit({
+      type: "error",
+      key: "k0",
+      slot: "current",
+      message: "no stream",
+    });
+
+    expect(jest.mocked(toast.error).mock.calls).toEqual([
+      [`audiobooks.${message}`],
+    ]);
+  });
+
+  // The engine opens a cut part again by itself, and fails only then.
+  test.each([
+    ["the part cut", "k0", "failed_to_load"],
+    ["another part", "k1", "not_downloaded"],
+  ])(
+    "offline, a book that played, then could not open %s",
+    async (_name, key, message) => {
+      jest.mocked(toast.error).mockClear();
+      const hook = await mount();
+      await run(hook, (player) => player.playBook(book, { position: 100 }));
+      await playingAt("k0", 100);
+      mockNetwork.isConnected = false;
+      await hook.rerender({});
+      if (key !== "k0") await run(hook, (player) => player.seekTo(1500));
+
+      await emit({
+        type: "state",
+        key,
+        state: "loading",
+        positionSeconds: 99,
+        durationSeconds: 1000,
+        playWhenReady: true,
+        cause: "app",
+      });
+      await emit({ type: "error", key, slot: "current", message: "no stream" });
+
+      expect(jest.mocked(toast.error).mock.calls).toEqual([
+        [`audiobooks.${message}`],
+      ]);
+    },
+  );
 
   test("the screens reading the player do not draw again at each second of the book", async () => {
     let renders = 0;

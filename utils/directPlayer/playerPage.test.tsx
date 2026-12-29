@@ -13,7 +13,15 @@ import { openPlayerPage, useStopBeforeLeaving } from "./playerPage";
 
 // Which pages stay mounted is the router's answer: the unit config's stub of
 // it would pass whatever is called.
-jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+jest.mock("expo-router", () => {
+  // The router reports a held removal from a layout effect on a device, before
+  // the screen takes the focus, and after it in Node, which this tells apart.
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { product: "ReactNative" },
+  });
+  return jest.requireActual("expo-router/build/index");
+});
 
 jest.mock("jotai", () => ({
   ...jest.requireActual("jotai"),
@@ -416,6 +424,53 @@ test("keeps the controls of a film that plays under another screen", async () =>
   await act(async () => play("a"));
   await act(async () => router.push("/(auth)/settings" as any));
   expect(controls()).toEqual(["controls of a"]);
+});
+
+// The quality, an audio track or a burned-in subtitle, chosen in a TV sheet: it
+// closes, then the player is replaced. Both can land in the same render.
+test("plays the stream a TV menu asks for as it closes", async () => {
+  await start();
+  await act(async () => playHere("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => {
+    router.back();
+    router.replace(
+      "/player/direct-player?itemId=a&playbackPosition=900" as any,
+    );
+  });
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0", "open a@900"]);
+  expect(screen.getByText("a@900")).toBeTruthy();
+
+  await back();
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+test("goes back one screen when a TV menu and the film close together", async () => {
+  await start();
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => playHere("a"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => {
+    router.back();
+    router.back();
+  });
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+  expect(screen.getByText("Settings")).toBeTruthy();
+});
+
+// It stays under that screen, and leaves once when it is back on top.
+test("goes back one screen from a stopped film another screen came over", async () => {
+  await start();
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () => playHere("a"));
+  await act(async () => stopPage());
+  await act(async () => {
+    router.back();
+    router.push("/(auth)/settings" as any);
+  });
+  await back();
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+  expect(screen.getByText("Settings")).toBeTruthy();
 });
 
 // The page is still the one on screen, with no film coming in.

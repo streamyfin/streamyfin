@@ -10,16 +10,19 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
 } from "@testing-library/react-native";
 import { Image as ExpoImage } from "expo-image";
 import i18n from "i18next";
-import { getDefaultStore } from "jotai";
+import { getDefaultStore, useAtomValue } from "jotai";
 import type React from "react";
+import { useEffect } from "react";
 import { initReactI18next } from "react-i18next";
-import { Text } from "react-native";
+import { Alert, Text } from "react-native";
+import { accountKeyFor } from "@/utils/accountKey";
 import "@/augmentations/number";
 import { toast } from "sonner-native";
 import {
@@ -31,14 +34,22 @@ import {
   DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
+import { SEERR_USER_STORAGE_KEY } from "@/constants/Seerr";
+import { useSeerr } from "@/hooks/useSeerr";
 import { APP_LANGUAGES } from "@/i18n";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
+import {
+  customHeadersVersionAtom,
+  getIntegrationHeaders,
+  updateIntegrationHeaderConfig,
+} from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { rowsOf } from "@/utils/settings/layout";
 import type { PageId } from "@/utils/settings/types";
@@ -90,6 +101,7 @@ jest.mock("@/providers/AudioStorage", () => ({
   clearCache: () => mockClearMusicCache(),
   clearPermanentDownloads: () => mockClearSongs(),
   getStorageStats: async () => ({ cacheSize: 0, permanentSize: 0 }),
+  getAudioStorageSize: () => 1,
 }));
 jest.mock("@/hooks/useConfirmDelete", () => ({
   useConfirmDelete:
@@ -101,17 +113,24 @@ const mockShowIntro = jest.fn();
 jest.mock("@/providers/IntroSheetProvider", () => ({
   useIntroSheet: () => ({ showIntro: mockShowIntro }),
 }));
+// The pages are drawn without a provider: one store for them and the app.
+jest.mock("@/utils/store", () => ({
+  store: jest.requireActual("jotai").getDefaultStore(),
+}));
 jest.mock("@/utils/version", () => ({
   getVersionInfo: () => ({ display: "0.55.2" }),
 }));
 // The network an address is resolved over: an https address answers, nothing else does.
-const mockProbe = jest.fn(async (url: string) => ({
+const mockProbe = jest.fn(async (url: string, _headers?: object) => ({
   status: url.startsWith("https://")
     ? ("ok" as const)
     : ("unreachable" as const),
 }));
 jest.mock("@/utils/serverUrl/probes/reachability", () => ({
-  reachabilityProbe: (url: string) => mockProbe(url),
+  reachabilityProbe: (url: string, _signal: AbortSignal, headers?: object) =>
+    headers && Object.keys(headers).length > 0
+      ? mockProbe(url, headers)
+      : mockProbe(url),
 }));
 // Pieces with specs of their own.
 jest.mock("@/components/settings/CustomHeadersSettings", () => ({
@@ -128,7 +147,12 @@ jest.mock("@/components/settings/LocalNetworkSettings", () => ({
 }));
 
 stubReactNative({ OS: "ios", isTV: false });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const {
+  defaultValues,
+  pluginSettingsAtom,
+  pluginSettingsAccountAtom,
+  settingsAtom,
+} =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { apiAtom, userAtom } =
   require("@/providers/JellyfinProvider") as typeof import("@/providers/JellyfinProvider");
@@ -137,6 +161,9 @@ const personalization =
 const connections =
   require("./ConnectionPages") as typeof import("./ConnectionPages");
 const advanced = require("./AdvancedPages") as typeof import("./AdvancedPages");
+
+const { useDisableStreamystats } =
+  require("@/hooks/useIntegrationSettings") as typeof import("@/hooks/useIntegrationSettings");
 
 const { default: IntegrationsRoute } =
   require("@/app/(auth)/(tabs)/(more)/settings/integrations/index") as typeof import("@/app/(auth)/(tabs)/(more)/settings/integrations/index");
@@ -172,6 +199,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
+  // What a test locks was given to the account signed in.
+  store.set(pluginSettingsAccountAtom, accountKeyFor(store.get(userAtom)));
   api().reset();
   api()
     .onGet(/\/UserViews/)
@@ -194,8 +223,7 @@ const renderPage = async (page: PageId) => {
   // The libraries and the disk answer after the first render.
   await act(async () => {});
 };
-const stored = (): Partial<Settings> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const storeSettings = (update: Partial<Settings>) =>
   store.set(settingsAtom, { ...defaultValues, ...update });
 const rowOf = (id: string) => within(screen.getByTestId(`setting-row-${id}`));
@@ -440,6 +468,15 @@ describe("the storage page", () => {
     await act(async () => {});
 
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  // One byte of video and one of music, of four, with two free: the music was
+  // counted as something else on the device.
+  it("counts the music as space the app takes", async () => {
+    await renderPage("storage");
+
+    expect(await screen.findByText("App 50.00%")).toBeTruthy();
+    expect(screen.getByText("Device 0.00%")).toBeTruthy();
   });
 
   it("leaves clearing every cache to the TV, and gives a phone its own", () => {
@@ -768,30 +805,35 @@ describe("the integrations page", () => {
       expect(stored().searchEngine).toBe(engine);
     });
 
-    it("still reads in the row when it was chosen before, without an address", async () => {
+    // Another account of the device can have its address: the pick is kept.
+    it("reads as Jellyfin, which answers, when chosen before without an address", async () => {
       storeSettings({ searchEngine: engine, [otherUrl]: STATS });
       await renderPage("integrations");
 
-      expect(engineShown()).toEqual([engine]);
+      expect(engineShown()).toEqual(["Jellyfin"]);
       expect(greyed()).toEqual([engine]);
+      expect(store.get(settingsAtom)?.searchEngine).toBe(engine);
     });
 
+    // The pick is the device's: another account can have its own address.
     it.each([
-      [engine, "goes back to Jellyfin", "Jellyfin"],
+      [engine, "is answered by Jellyfin", "Jellyfin"],
       [other, "stays", other],
     ])(
-      "with the address emptied, %s %s",
-      async (chosen, _outcome, expected) => {
+      "with the address emptied, %s %s, and the pick is kept",
+      async (chosen, _outcome, answers) => {
         storeSettings({ searchEngine: chosen, ...BOTH });
         await renderPage("integrations");
 
         await typeInto(url, "");
 
-        expect(stored()).toMatchObject({ [url]: "", searchEngine: expected });
+        expect(stored()[url]).toBe("");
+        expect(store.get(settingsAtom)?.searchEngine).toBe(chosen);
+        expect(engineShown()).toEqual([answers]);
       },
     );
 
-    it("stays the engine an administrator locked, with the address emptied", async () => {
+    it("stays the pick an administrator locked, with the address emptied", async () => {
       lock({ searchEngine: engine });
       storeSettings({ searchEngine: engine, [url]: STATS });
       await renderPage("integrations");
@@ -799,7 +841,7 @@ describe("the integrations page", () => {
       await typeInto(url, "");
 
       expect(stored()).toMatchObject({ [url]: "", searchEngine: engine });
-      expect(engineShown()).toEqual([engine]);
+      expect(engineShown()).toEqual(["Jellyfin"]);
     });
 
     it("stays the engine when an administrator locked its address", async () => {
@@ -832,6 +874,122 @@ describe("the integrations page", () => {
     expect(
       screen.getByDisplayValue("https://seerr.example.com").props.editable,
     ).toBe(false);
+  });
+
+  describe("the Seerr address on the sign-in form", () => {
+    const OLD = "https://old.example.com";
+    const MOVED = "https://moved.example.com";
+    const provide = (value: string) =>
+      store.set(pluginSettingsAtom, {
+        seerrServerUrl: { locked: false, value },
+      } as never);
+
+    beforeEach(() => provide(OLD));
+
+    it("follows the plugin's when that one changes", async () => {
+      await renderPage("integrations");
+      expect(screen.getByDisplayValue(OLD)).toBeOnTheScreen();
+
+      await act(async () => provide(MOVED));
+      expect(screen.getByDisplayValue(MOVED)).toBeOnTheScreen();
+    });
+
+    it("stays as typed when the plugin's changes", async () => {
+      await renderPage("integrations");
+      await fireEvent.changeText(screen.getByDisplayValue(OLD), "https://mine");
+
+      await act(async () => provide(MOVED));
+      expect(screen.getByDisplayValue("https://mine")).toBeOnTheScreen();
+    });
+  });
+
+  // The plugin's address changed under the session: nothing signs it out.
+  describe("Seerr's headers, held back while signed in to it", () => {
+    const MOVED = "https://moved.example.com";
+    const TEXTS = en.home.settings.plugins.seerr;
+    const configure = (source: "custom" | "none") =>
+      updateIntegrationHeaderConfig(
+        "seerr",
+        {
+          source,
+          customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+        },
+        "https://seerr.example.com",
+      );
+    const asked = jest.fn();
+    // Signed in, with a client built as it renders, as every Seerr screen has.
+    const Session = () => {
+      const { setSeerrUser } = useSeerr();
+      useEffect(() => {
+        setSeerrUser({ id: 7 } as never);
+        return () => setSeerrUser(undefined);
+      }, [setSeerrUser]);
+      useAtomValue(customHeadersVersionAtom);
+      const headers = getIntegrationHeaders("seerr", MOVED);
+      useQuery({
+        queryKey: ["seerr", "read"],
+        queryFn: async () => {
+          asked(headers);
+          return null;
+        },
+      });
+      return null;
+    };
+    const sendThem = async () => {
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <Session />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+      await waitFor(() => expect(asked).toHaveBeenCalledWith({}));
+      asked.mockClear();
+      await fireEvent.press(
+        screen.getByText(i18n.t("custom_headers.send_to", { address: MOVED })),
+      );
+    };
+
+    beforeEach(() => {
+      asked.mockClear();
+      configure("custom");
+      lock({ seerrServerUrl: MOVED });
+    });
+    afterEach(() => act(async () => configure("none")));
+
+    it("are sent once asked to, and never asked for without them again", async () => {
+      storage.setAny(SEERR_USER_STORAGE_KEY, { id: 7 });
+      await sendThem();
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      expect(asked.mock.calls).toEqual([[{ "X-Gate": "s3cret" }]]);
+      expect(screen.queryByText(MOVED, { exact: false })).toBeNull();
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+    });
+
+    // The key signs each request by itself: nothing has to be opened again.
+    it("leave a session that an API key keeps open", async () => {
+      lock({ seerrServerUrl: MOVED, seerrApiKey: "key" });
+      storage.remove(SEERR_USER_STORAGE_KEY);
+      await sendThem();
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      expect(
+        screen.getByText(TEXTS.reset_seerr_config_button),
+      ).toBeOnTheScreen();
+      expect(storage.get(SEERR_USER_STORAGE_KEY)).toEqual({ id: 7 });
+    });
+
+    // A gateway's 403 erased it from the device: only a new sign-in helps.
+    it("bring the sign-in back when the session was refused without them", async () => {
+      storage.remove(SEERR_USER_STORAGE_KEY);
+      await sendThem();
+      expect(await screen.findByText(TEXTS.login_button)).toBeOnTheScreen();
+    });
   });
 
   it("asks for no Seerr key an administrator set", async () => {
@@ -918,6 +1076,210 @@ describe("the integrations page", () => {
       expect(screen.queryByText(answer)).toBeNull();
     },
   );
+
+  describe("an address typed while the integration has headers", () => {
+    const KEY = "streamyStatsServerUrl";
+    const OLD = "https://old.example.com";
+    const TEXTS = en.custom_headers;
+    const HEADERS = { "X-Gate": "s3cret" };
+    const field = () => screen.getByTestId(`setting-${KEY}`);
+    const alert = jest.spyOn(Alert, "alert");
+    const press = (text: string) =>
+      act(async () =>
+        alert.mock.calls
+          .at(-1)?.[2]
+          ?.find((button) => button.text === text)
+          ?.onPress?.(),
+      );
+    const withHeaders = () =>
+      updateIntegrationHeaderConfig(
+        "streamystats",
+        {
+          source: "custom",
+          customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+        },
+        OLD,
+      );
+    const withoutHeaders = () =>
+      updateIntegrationHeaderConfig(
+        "streamystats",
+        { source: "none", customHeaders: [] },
+        OLD,
+      );
+
+    beforeEach(() => {
+      alert.mockReset().mockImplementation(() => undefined);
+      storeSettings({ [KEY]: OLD });
+      withHeaders();
+    });
+    const signedIn = store.get(userAtom);
+    afterEach(() => {
+      withoutHeaders();
+      store.set(userAtom, signedIn);
+    });
+
+    it("is asked about before anything is sent, by its name", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+
+      expect(mockProbe).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(alert.mock.calls[0].slice(0, 2)).toEqual([
+        TEXTS.send_title,
+        i18n.t("custom_headers.send_question", {
+          service: "Streamystats",
+          address: STATS,
+        }),
+      ]);
+      expect(alert.mock.calls[0][1]).toContain(STATS);
+      expect(field().props.value).toBe(OLD);
+
+      await press(TEXTS.send);
+      expect(mockProbe).toHaveBeenCalledWith(STATS, HEADERS);
+      expect(stored()[KEY]).toBe(STATS);
+    });
+
+    it("keeps the old one, and sends nothing, on a no", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+      await press(en.common.cancel);
+
+      expect(mockProbe).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBeUndefined();
+      expect(field().props.value).toBe(OLD);
+    });
+
+    it("sends them over https alone when the scheme was left out", async () => {
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("http://") ? "ok" : "unreachable",
+      }));
+      await renderPage("integrations");
+      await typeInto(KEY, "stats.example.com");
+      expect(alert.mock.calls[0][1]).toContain(STATS);
+      await press(TEXTS.send);
+
+      const inClear = STATS.replace("https", "http");
+      expect(mockProbe.mock.calls).toEqual([[STATS, HEADERS], [inClear]]);
+      expect(stored()[KEY]).toBe(inClear);
+      // Behind a gateway that address answers 403 without them: the page says
+      // why, and how to send them.
+      const address = { address: inClear };
+      expect(
+        screen.getByText(i18n.t("custom_headers.held_back", address)),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByText(i18n.t("custom_headers.send_to", address)),
+      ).toBeOnTheScreen();
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    it("lets an address agreed to before land under a no for the next", async () => {
+      const answers = new Map<string, () => void>();
+      mockProbe.mockImplementation(
+        (url) =>
+          new Promise((resolve) =>
+            answers.set(url, () => resolve({ status: "ok" })),
+          ),
+      );
+      await renderPage("integrations");
+      await typeInto(KEY, STATS);
+      await press(TEXTS.send);
+      await typeInto(KEY, "https://later.example.com");
+      await act(async () => answers.get(STATS)?.());
+      expect(stored()[KEY]).toBe(STATS);
+
+      // And a yes given after it landed still counts.
+      await press(TEXTS.send);
+      await act(async () => answers.get("https://later.example.com")?.());
+      expect(stored()[KEY]).toBe("https://later.example.com");
+      mockProbe.mockImplementation(async (url) => ({
+        status: url.startsWith("https://") ? "ok" : "unreachable",
+      }));
+    });
+
+    // An address nobody typed here: another account's, or the plugin's.
+    it("says which address they are held back from, and sends them once asked to", async () => {
+      storeSettings({ [KEY]: `${STATS}/base` });
+      // The home rows, mounted under the settings, had been refused.
+      const Rows = () => {
+        const { data } = useQuery({
+          queryKey: ["streamystats", "rows"],
+          queryFn: async () =>
+            Object.keys(getIntegrationHeaders("streamystats", STATS)).length,
+        });
+        return <Text>{`rows with ${data}`}</Text>;
+      };
+      const Page = connections.IntegrationsSettingsPage;
+      await render(
+        <>
+          <Rows />
+          <Page />
+        </>,
+        { wrapper: QueryWrapper },
+      );
+      await screen.findByText("rows with 0");
+      const address = { address: STATS };
+      expect(
+        screen.getByText(i18n.t("custom_headers.held_back", address)),
+      ).toBeOnTheScreen();
+      expect(getIntegrationHeaders("streamystats", STATS)).toEqual({});
+
+      const send = i18n.t("custom_headers.send_to", address);
+      await fireEvent.press(screen.getByText(send));
+      expect(getIntegrationHeaders("streamystats", STATS)).toEqual(HEADERS);
+      expect(screen.queryByText(send)).toBeNull();
+      await screen.findByText("rows with 1");
+    });
+
+    it.each([
+      ["the origin does not change", `${OLD}/base`, withHeaders],
+      ["it has no header to send", "https://stats.example.com", withoutHeaders],
+    ])("is not asked about when %s", async (_what, typed, configure) => {
+      configure();
+      await renderPage("integrations");
+      await typeInto(KEY, typed);
+      expect(alert).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBe(typed);
+    });
+
+    it("is not asked about when it is emptied", async () => {
+      await renderPage("integrations");
+      await typeInto(KEY, "");
+      expect(alert).not.toHaveBeenCalled();
+      expect(stored()[KEY]).toBe("");
+    });
+
+    it.each([
+      [
+        "another account came in",
+        () => act(async () => store.set(userAtom, { Id: "user-2" } as never)),
+      ],
+      [
+        "Streamystats was turned off",
+        () =>
+          fireEvent.press(screen.getByTestId("setting-streamystats-disable")),
+      ],
+      [
+        "the page was reset",
+        () => fireEvent.press(screen.getByTestId("settings-reset-page")),
+      ],
+      [
+        "another address was typed",
+        () => typeInto(KEY, "https://later.example.com"),
+      ],
+    ])("sends nothing on a yes that comes after %s", async (_what, change) => {
+      await renderPage("integrations");
+      await typeInto(KEY, "https://stats.example.com");
+      const yes = alert.mock.calls[0][2]?.find(
+        ({ text }) => text === TEXTS.send,
+      );
+      await change();
+      await act(async () => yes?.onPress?.());
+      expect(mockProbe).not.toHaveBeenCalled();
+    });
+  });
 
   describe("while an address is being resolved", () => {
     const KEY = "streamyStatsServerUrl";
@@ -1193,6 +1555,43 @@ describe("the integrations page", () => {
       streamyStatsPromotedWatchlists: false,
       hideWatchlistsTab: false,
     });
+  });
+
+  it.each<[string, Record<string, unknown>, "disabled" | "still_on"]>([
+    ["off, with nothing from the server", {}, "disabled"],
+    [
+      "off, with a search engine locked on it and no address left",
+      { searchEngine: { locked: true, value: "Streamystats" } },
+      "disabled",
+    ],
+    [
+      "on, with the address the server gives without a lock",
+      { streamyStatsServerUrl: { locked: false, value: STATS } },
+      "still_on",
+    ],
+    [
+      "on, with an address locked once the button is on screen",
+      { streamyStatsServerUrl: { locked: true, value: STATS } },
+      "still_on",
+    ],
+  ])("says Streamystats is %s", async (_what, plugin, said) => {
+    storeSettings({
+      streamyStatsServerUrl: "https://mine.example.com",
+      searchEngine: "Streamystats",
+    });
+    const { result } = await renderHook(() => useDisableStreamystats());
+    // The press of an earlier render: a lock can land meanwhile.
+    const { disable } = result.current;
+    await act(async () => store.set(pluginSettingsAtom, plugin as never));
+
+    await act(async () => disable());
+
+    const texts = en.home.settings.plugins.streamystats.toasts;
+    const shown = [
+      ...jest.mocked(toast.success).mock.calls,
+      ...jest.mocked(toast.info).mock.calls,
+    ].map(([text]) => text);
+    expect(shown).toEqual([texts[said]]);
   });
 
   it.each<[string, boolean]>([

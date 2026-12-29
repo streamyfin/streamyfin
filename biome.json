@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
     "includes": [
       "**/*",
@@ -65,6 +65,9 @@
           }
         }
       },
+      "nursery": {
+        "useReactCompiler": "warn"
+      },
       "suspicious": {
         "noExplicitAny": "off",
         "noArrayIndexKey": "off"
@@ -119,6 +122,16 @@
         {
           "path": "./biome-plugins/no-hand-built-image-url.grit",
           "includes": ["**", "!utils/jellyfin/image/**"]
+        },
+        {
+          "path": "./biome-plugins/no-color-literal.grit",
+          "includes": [
+            "**",
+            "!hooks/useImageColorsReturn.ts",
+            "!utils/atoms/primaryColor.ts",
+            "!utils/imageColors.ts",
+            "!utils/subtitles/**"
+          ]
         }
       ]
     },
@@ -143,6 +156,7 @@
       "includes": [
         "**/*.test.ts",
         "**/*.test.tsx",
+        "**/*.perf-test.ts",
         "**/*.perf-test.tsx",
         "test-utils/**"
       ],
@@ -150,6 +164,9 @@
         "rules": {
           "correctness": {
             "noComponentHookFactories": "off"
+          },
+          "nursery": {
+            "useReactCompiler": "off"
           }
         }
       }
@@ -157,12 +174,12 @@
     {
       "includes": [
         "app/(auth)/(tabs)/(home)/downloads/index.tsx",
-        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/audiobooks/book/\\[bookId\\].tsx",
-        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/collections/\\[collectionId\\].tsx",
-        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page.tsx",
-        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/series/\\[id\\].tsx",
-        "app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/watchlists/\\[watchlistId\\].tsx",
-        "app/(auth)/(tabs)/(libraries)/\\[libraryId\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/audiobooks/book/\\[bookId\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/\\[collectionId\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/seerr/page.tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/series/\\[id\\].tsx",
+        "app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/watchlists/\\[watchlistId\\].tsx",
+        "app/(auth)/(tabs)/(libraries,pinned)/\\[libraryId\\].tsx",
         "app/(auth)/(tabs)/(more)/sessions/index.tsx",
         "app/(auth)/(tabs)/(more)/settings/logs/viewer/index.tsx",
         "app/(auth)/(tabs)/(search)/index.tsx",

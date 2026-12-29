@@ -11,6 +11,7 @@ import {
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import {
   type Audiobook,
@@ -26,7 +27,6 @@ import {
   resolveResumePoint,
 } from "@/utils/audiobooks/progress";
 import {
-  accountKeyFor,
   downloadedBookFor,
   getAllLocalProgress,
   getDownloadedBook,

@@ -34,3 +34,23 @@ export function optionsWithOptionalHeaders<T extends object>(
     headers: { ...(existingHeaders ?? {}), ...headers },
   };
 }
+
+/**
+ * `headers` plus one the app sends by default, for the transports that take a
+ * plain object (the players, the websocket).
+ *
+ * A header of that name already in `headers` is left alone, whatever its
+ * case: it is one the user configured as a custom header, or one the media
+ * source requires, and a plain object would otherwise carry both spellings
+ * and send the header twice.
+ */
+export function withDefaultHeader(
+  headers: Record<string, string>,
+  name: string,
+  value: string,
+): Record<string, string> {
+  const lowerCaseName = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === lowerCaseName)
+    ? headers
+    : { [name]: value, ...headers };
+}

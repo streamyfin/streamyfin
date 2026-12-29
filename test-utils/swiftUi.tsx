@@ -1,14 +1,8 @@
 import type { screen as Screen } from "@testing-library/react-native";
-import React, { Children } from "react";
+import React from "react";
 import { View as Box, Text as Row, type ViewProps } from "react-native";
 
 export const swiftUiHostProps = jest.fn();
-export const swiftUiPickerProps = jest.fn();
-
-type Tagged = React.ReactElement<{
-  modifiers: { tag: string }[];
-  children: React.ReactNode;
-}>;
 
 const Stack = ({ children }: { children?: React.ReactNode }) => (
   <Box>{children}</Box>
@@ -66,32 +60,6 @@ export const swiftUiModule = {
       >
         {label}
       </Row>
-    );
-  },
-  // The system control is native. It stands in as what it is handed: a
-  // selection, and one tagged label per segment that reports its tag when
-  // pressed.
-  Picker: (props: {
-    selection: string;
-    onSelectionChange: (tag: string) => void;
-    children: React.ReactNode;
-  }) => {
-    swiftUiPickerProps(props);
-    return (
-      <Box accessibilityRole='tablist'>
-        {Children.map(props.children as Tagged | readonly Tagged[], (child) => {
-          const value = child.props.modifiers[0].tag;
-          return (
-            <Row
-              accessibilityRole='tab'
-              accessibilityState={{ selected: value === props.selection }}
-              onPress={() => props.onSelectionChange(value)}
-            >
-              {child.props.children}
-            </Row>
-          );
-        })}
-      </Box>
     );
   },
   HStack: Stack,

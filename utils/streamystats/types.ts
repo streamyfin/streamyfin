@@ -70,8 +70,7 @@ export interface StreamystatsSearchIdsResponse {
 }
 
 export type StreamystatsSearchResponse =
-  | StreamystatsSearchFullResponse
-  | StreamystatsSearchIdsResponse;
+  StreamystatsSearchFullResponse | StreamystatsSearchIdsResponse;
 
 /**
  * Streamystats Recommendations API Types
@@ -80,11 +79,7 @@ export type StreamystatsSearchResponse =
 export type StreamystatsRecommendationType = "Movie" | "Series" | "all";
 
 export type StreamystatsRecommendationRange =
-  | "7d"
-  | "30d"
-  | "90d"
-  | "thisMonth"
-  | "all";
+  "7d" | "30d" | "90d" | "thisMonth" | "all";
 
 export interface StreamystatsRecommendationsParams {
   serverId?: number;
@@ -223,8 +218,7 @@ export interface StreamystatsWatchlistsIdsResponse {
 }
 
 export type StreamystatsWatchlistsResponse =
-  | StreamystatsWatchlistsFullResponse
-  | StreamystatsWatchlistsIdsResponse;
+  StreamystatsWatchlistsFullResponse | StreamystatsWatchlistsIdsResponse;
 
 export interface StreamystatsWatchlistDetailParams {
   watchlistId: number;
@@ -260,16 +254,10 @@ export type StreamystatsWatchlistDetailResponse =
  */
 
 export type StreamystatsWatchlistAllowedItemType =
-  | "Movie"
-  | "Series"
-  | "Episode"
-  | null;
+  "Movie" | "Series" | "Episode" | null;
 
 export type StreamystatsWatchlistSortOrder =
-  | "custom"
-  | "name"
-  | "dateAdded"
-  | "releaseDate";
+  "custom" | "name" | "dateAdded" | "releaseDate";
 
 export interface CreateWatchlistRequest {
   name: string;

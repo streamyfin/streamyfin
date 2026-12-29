@@ -225,7 +225,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
                     <View
                       className={`w-6 h-6 rounded-full border-2 items-center justify-center ${
                         selectedType === option.type
-                          ? "border-purple-500 bg-purple-500"
+                          ? "border-purple-600 bg-purple-600"
                           : "border-neutral-500"
                       }`}
                     >

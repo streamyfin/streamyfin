@@ -116,6 +116,7 @@ class MPVLib private constructor(private val instance: LibMPV) : MpvTeardownHand
             // Before any option or command, so none of mpv's messages reach
             // logcat: see MPV_LOG_LEVEL.
             applyMpvLogLevel(lib::requestLogMessages) { Log.w(TAG, it) }
+            applyMpvYtdlOption(lib::setOptionString) { Log.w(TAG, it) }
             val wrapper = MPVLib(lib)
             // The libObserver is attached for the lifetime of this MPVLib
             // instance and forwards every LibMPV callback to our observers
