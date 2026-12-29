@@ -31,8 +31,8 @@ user's yes first.
   build: install one, take its screenshots, then install the other.
 
   ```bash
-  bun run prebuild && bun run ios --device "<name>"         # phone, tablet; or android
-  bun run prebuild:tv && bun run ios:tv --device "<name>"   # TV; or android:tv
+  bun run prebuild && bun run ios --no-bundler --device "<name>"         # phone, tablet; or android
+  bun run prebuild:tv && bun run ios:tv --no-bundler --device "<name>"   # TV; or android:tv
   ```
 
 - Start a bundler in each worktree. `--no-dev` keeps warnings off the screen:
