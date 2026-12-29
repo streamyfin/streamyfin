@@ -36,6 +36,7 @@ import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import {
   LANDSCAPE_HEADER_HEIGHT,
+  PLAY_ROW,
   TINTED_HEADER_HEIGHT,
   TINTED_ROUND_BUTTON_COLOR,
 } from "@/constants/TintedPage";
@@ -66,11 +67,7 @@ const ItemContentTV = Platform.isTV
   ? require("./ItemContent.tv").ItemContentTV
   : null;
 
-// Header heights, in layout points.
-
 const OVERVIEW_LINES = 3;
-/** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
-const PLAY_ROW = { gap: 14 };
 
 export type SelectedOptions = {
   bitrate: Bitrate;
@@ -279,7 +276,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 say so rather than offer a Play button that cannot work. */}
             {isPlayableItem(item) ? (
               <View
-                className='flex-row justify-center items-center mt-4 mb-2'
+                className='flex-row justify-center items-center mb-2'
                 style={PLAY_ROW}
               >
                 {/* Nothing to fetch for an item with no file. */}

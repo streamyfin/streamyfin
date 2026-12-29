@@ -9,6 +9,7 @@ import type { SelectedOptions } from "@/components/ItemContent";
 import { ItemTechnicalDetailsSheet } from "@/components/ItemTechnicalDetails";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
 import { PlayButton } from "@/components/PlayButton";
+import { PLAY_ROW } from "@/constants/TintedPage";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { useSettings } from "@/utils/atoms/settings";
@@ -16,9 +17,6 @@ import { seriesDownloadChoices } from "@/utils/downloads/seriesDownloadChoices";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
-
-/** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
-const ROW = { gap: 14 };
 
 interface Props {
   episodes: BaseItemDto[];
@@ -70,7 +68,7 @@ export const SeriesPlayRow: React.FC<Props> = ({
   if (!target || !selectedOptions) return null;
 
   return (
-    <View className='flex-row justify-center items-center mt-4' style={ROW}>
+    <View className='flex-row justify-center items-center' style={PLAY_ROW}>
       {!isOffline && (
         <DownloadPageItems
           title={t("item_card.download.download_series")}

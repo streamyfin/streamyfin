@@ -11,6 +11,12 @@ export const TITLE_BLOCK_HEIGHT = 84;
 /** The picture's height where the screen lies on its side, so the title still shows, in layout points. */
 export const LANDSCAPE_HEADER_HEIGHT = 230;
 
+/**
+ * The row of Play and its round buttons, on music pages too. A style, not a
+ * class: NativeWind makes `gap-*` of margins, and undoes `mt-*`.
+ */
+export const PLAY_ROW = { gap: 14, marginTop: 24 };
+
 /** CIELAB lightness (L*) of Play on a page colored by its picture: black text reads on it. */
 export const TINTED_BUTTON_TONE = 92;
 
