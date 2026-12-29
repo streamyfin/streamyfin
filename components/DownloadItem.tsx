@@ -376,7 +376,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           userId: user.Id!,
           defaultBitrate,
         });
-        const { audioIndex, subtitleIndex } = downloadTracksFor(choice);
+        const { audioIndex, subtitleIndex, pickedTracks } =
+          downloadTracksFor(choice);
 
         // Awaited with Promise.all over a season: a throw would abort the batch.
         const downloadDetails = await getDownloadStreamUrl(request).catch(
@@ -394,6 +395,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           mediaSource: downloadDetails?.mediaSource,
           audioIndex,
           subtitleIndex,
+          pickedTracks,
         };
       });
 
@@ -404,6 +406,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         mediaSource,
         audioIndex,
         subtitleIndex,
+        pickedTracks,
       } of downloadDetails) {
         if (!url) {
           Alert.alert(
@@ -428,6 +431,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           selectedOptions?.bitrate || defaultBitrate,
           audioIndex,
           subtitleIndex,
+          pickedTracks,
         );
       }
     },

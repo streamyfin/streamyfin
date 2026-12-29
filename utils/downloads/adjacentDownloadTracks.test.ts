@@ -48,6 +48,43 @@ test("keeps what carries over from the episode before it", () => {
   ).toEqual({ audioIndex: 1, subtitleIndex: SUBTITLES_OFF });
 });
 
+describe("after an episode that lacks the languages picked", () => {
+  const picked = download({ pickedTracks: { audio: true, subtitle: true } });
+  /** English without subtitles, all it had, and what it resolves the next to. */
+  const leaving = {
+    download: download({ audioStreamIndex: 1, subtitleStreamIndex: -1 }),
+    audioIndex: 1,
+    subtitleIndex: SUBTITLES_OFF,
+  };
+  const carriedOver = {
+    ...defaults,
+    carried: { audio: true, subtitle: true },
+  };
+
+  test("goes back to them", () => {
+    expect(adjacentDownloadTracks(picked, carriedOver, leaving)).toEqual({
+      audioIndex: 2,
+      subtitleIndex: 3,
+    });
+  });
+
+  test("carries over the tracks the viewer changed to", () => {
+    const changed = { ...leaving, download: picked };
+    expect(adjacentDownloadTracks(picked, carriedOver, changed)).toEqual({
+      audioIndex: 1,
+      subtitleIndex: SUBTITLES_OFF,
+    });
+  });
+
+  // One set of defaults can differ from the next: what plays carries over.
+  test("carries over as ever when nothing was picked for the download", () => {
+    expect(adjacentDownloadTracks(download(), carriedOver, leaving)).toEqual({
+      audioIndex: 1,
+      subtitleIndex: SUBTITLES_OFF,
+    });
+  });
+});
+
 // The episode before it fell back to English; this file holds German alone.
 test("names the one audio track of a transcoded file, whatever carries over", () => {
   expect(

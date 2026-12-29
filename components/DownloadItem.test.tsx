@@ -386,6 +386,7 @@ describe("DownloadSingleItem, picking a version", () => {
       expect.anything(),
       3,
       4,
+      undefined,
     );
   });
 
@@ -914,6 +915,7 @@ describe("the quality of a download", () => {
       { key: "Max", value: undefined },
       undefined,
       -1,
+      undefined,
     );
   });
 
@@ -1000,6 +1002,7 @@ describe("DownloadItems, sending one episode of a season", () => {
       expect.anything(),
       2,
       12,
+      undefined,
     );
   });
 
@@ -1367,6 +1370,10 @@ describe("DownloadItems, picking languages for a season", () => {
     expect(
       mockStartBackgroundDownload.mock.calls.map((call) => call[4]),
     ).toEqual([2, 1, 1]);
+    // And which episodes got the pick, for the player to go back to.
+    expect(
+      mockStartBackgroundDownload.mock.calls.map((call) => call[6]),
+    ).toEqual([{ audio: true }, undefined, undefined]);
   });
 
   test("leaves every episode its default when nothing is picked", async () => {

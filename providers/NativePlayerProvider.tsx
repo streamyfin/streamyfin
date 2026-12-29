@@ -2089,7 +2089,11 @@ const NativePlayerProviderInner: React.FC<{
 
       const req: PlayRequest = {
         itemId: target.Id,
-        ...adjacentDownloadTracks(download, resolved),
+        ...adjacentDownloadTracks(download, resolved, {
+          download: session.downloadedItem,
+          audioIndex: session.currentAudioIndex,
+          subtitleIndex: session.currentSubtitleIndex,
+        }),
         mediaSourceId: newMediaSource?.Id ?? undefined,
         bitrateValue: session.bitrateValue,
         offline: session.offline,

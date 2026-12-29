@@ -5,6 +5,7 @@ import type {
 import { File, Paths } from "expo-file-system";
 import type { Bitrate } from "@/components/BitrateSelector";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { addDownloadedItem } from "./database";
@@ -53,6 +54,7 @@ export interface PendingDownload {
   previewSegments?: MediaTimeSegment[];
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
+  pickedTracks?: PickedTracks;
   /** Metadata originally handed to native; reused when re-enqueueing after a relaunch. */
   activityMetadata?: DownloadActivityMetadata;
 }
@@ -173,6 +175,7 @@ export function finalizePendingDownload(
       audioStreamIndex: record.audioStreamIndex ?? 0,
       subtitleStreamIndex: record.subtitleStreamIndex ?? -1,
       isTranscoded: isTranscoded ?? !!record.mediaSource.TranscodingUrl,
+      pickedTracks: record.pickedTracks,
     },
   };
 

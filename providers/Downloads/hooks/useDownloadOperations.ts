@@ -13,6 +13,7 @@ import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getOrSetDeviceId } from "@/utils/device";
 import useDownloadHelper from "@/utils/download";
 import { estimateDownloadActivitySize } from "@/utils/downloadSize";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import { logAndCaptureError } from "@/utils/log";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { downloadAdditionalAssets } from "../additionalDownloads";
@@ -111,6 +112,7 @@ export function useDownloadOperations({
       maxBitrate: Bitrate,
       audioStreamIndex?: number,
       subtitleStreamIndex?: number,
+      pickedTracks?: PickedTracks,
     ) => {
       if (!api || !item.Id || !authHeader) {
         console.warn("startBackgroundDownload ~ Missing required params");
@@ -273,6 +275,7 @@ export function useDownloadOperations({
           previewSegments: additionalAssets.previewSegments,
           audioStreamIndex,
           subtitleStreamIndex,
+          pickedTracks,
           activityMetadata,
         });
 

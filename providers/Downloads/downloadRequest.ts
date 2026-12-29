@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import type { Bitrate } from "@/constants/Playback";
 import type { Settings } from "@/utils/atoms/settings";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import {
   getDefaultPlaySettings,
   type LanguagePicks,
@@ -57,6 +58,7 @@ export function downloadTracksFor({
   mediaSource: MediaSourceInfo | undefined;
   audioIndex: number | undefined;
   subtitleIndex: number | undefined;
+  pickedTracks?: PickedTracks;
 } {
   if (batch) {
     const defaults = getDefaultPlaySettings(item, settings, { languages });
@@ -64,6 +66,7 @@ export function downloadTracksFor({
       mediaSource: defaults.mediaSource ?? undefined,
       audioIndex: defaults.audioIndex,
       subtitleIndex: defaults.subtitleIndex,
+      pickedTracks: defaults.pickedTracks,
     };
   }
   return {

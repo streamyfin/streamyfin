@@ -660,7 +660,10 @@ export const Controls: FC<Props> = ({
       );
       const { mediaSource: newMediaSource } = resolved;
       const { audioIndex: nextAudioIndex, subtitleIndex: nextSubtitleIndex } =
-        adjacentDownloadTracks(nextDownload, resolved);
+        adjacentDownloadTracks(nextDownload, resolved, {
+          download: offline ? downloadedItem : undefined,
+          ...previousIndexes,
+        });
 
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".

@@ -17,6 +17,7 @@ import type {
 import { SubtitlePlaybackMode } from "@jellyfin/sdk/lib/generated-client";
 import type { Bitrate } from "@/components/BitrateSelector";
 import { AUTO_BITRATE } from "@/utils/bitrate";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import { closestLanguageMatches, langEq } from "@/utils/jellyfin/subtitleUtils";
 import { getSeriesTrackMemory } from "@/utils/seriesTrackMemory";
 import { type Settings } from "../atoms/settings";
@@ -37,6 +38,8 @@ export interface PlaySettings {
   subtitleIndex?: number;
   /** Which tracks a previous selection or the series memory decided. */
   carried?: { audio: boolean; subtitle: boolean };
+  /** Which tracks are in a language of `languages`. Unset without any. */
+  pickedTracks?: PickedTracks;
 }
 
 export interface PreviousIndexes {
@@ -336,16 +339,19 @@ export function getDefaultPlaySettings(
 
   const { audio: audioPick, subtitle: subtitlePick } =
     previous?.languages ?? {};
+  let pickedTracks: PickedTracks | undefined;
   if (audioPick) {
     const match = findTrackByLanguage(streams, audioPick.language, "Audio");
     if (match !== undefined) {
       audioIndex = match;
       matchedPreviousAudio = true;
+      pickedTracks = { audio: true };
     }
   }
   if (subtitlePick === "off") {
     subtitleIndex = -1;
     matchedPreviousSubtitle = true;
+    pickedTracks = { ...pickedTracks, subtitle: true };
   } else if (subtitlePick) {
     const match = findTrackByLanguage(
       streams,
@@ -356,6 +362,7 @@ export function getDefaultPlaySettings(
     if (match !== undefined) {
       subtitleIndex = match;
       matchedPreviousSubtitle = true;
+      pickedTracks = { ...pickedTracks, subtitle: true };
     }
   }
 
@@ -462,5 +469,6 @@ export function getDefaultPlaySettings(
     audioIndex: audioIndex ?? undefined,
     subtitleIndex: subtitleIndex ?? undefined,
     carried: { audio: matchedPreviousAudio, subtitle: matchedPreviousSubtitle },
+    pickedTracks,
   };
 }
