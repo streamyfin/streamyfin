@@ -3,6 +3,7 @@ import { useAtom } from "jotai";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
+import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
@@ -142,6 +143,7 @@ const page: React.FC = () => {
         allEpisodes.length > 0 ? (
           <HeaderButtonGroup>
             <OutputButton offline={isOffline} />
+            <AddToFavorites item={item} />
             <ItemMoreMenu
               item={item}
               canSyncPlay

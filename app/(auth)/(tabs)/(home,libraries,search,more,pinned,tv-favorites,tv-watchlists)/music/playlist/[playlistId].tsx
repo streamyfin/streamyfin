@@ -7,6 +7,7 @@ import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
+import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import {
   HeaderButton,
@@ -103,13 +104,14 @@ export default function PlaylistDetailScreen() {
       headerRight: () => (
         <HeaderButtonGroup>
           {!Platform.isTV && <OutputButton />}
+          {playlist && <AddToFavorites item={playlist} />}
           <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
             <HeaderIcon name='more' />
           </HeaderButton>
         </HeaderButtonGroup>
       ),
     });
-  }, [headerOptions, navigation]);
+  }, [headerOptions, navigation, playlist]);
 
   const totalDuration = useMemo(() => {
     if (!tracks) return "";

@@ -54,6 +54,7 @@ import {
   hasNoSource,
   isPlayableItem,
 } from "@/utils/jellyfin/media/isPlayableItem";
+import { AddToFavorites } from "./AddToFavorites";
 import { ItemHeader } from "./ItemHeader";
 import { ItemTechnicalDetailsSheet } from "./ItemTechnicalDetails";
 
@@ -189,8 +190,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
           item && (
             <HeaderButtonGroup>
               <OutputButton offline={isOffline} />
-              {/* A group plays from the server: a downloaded copy has
-                  nothing to start one with. */}
               {/* Until the selected version's own state is in, the
                   toggle would mark the primary version instead. */}
               {item.Type !== "Program" && (
@@ -200,6 +199,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   pointerEvents={isVersionPending ? "none" : "auto"}
                 />
               )}
+              {item.Type !== "Program" && <AddToFavorites item={item} />}
               {item.Type !== "Program" && (
                 <ItemMoreMenu
                   item={item}

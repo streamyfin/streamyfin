@@ -15,7 +15,6 @@ import {
   WatchlistSheet,
   type WatchlistSheetRef,
 } from "@/components/watchlists/WatchlistSheet";
-import { useFavorite } from "@/hooks/useFavorite";
 import { useSyncPlaySheet } from "@/hooks/useSyncPlaySheet";
 import { useStreamystatsEnabled } from "@/hooks/useWatchlists";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -49,7 +48,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
   canAddToWatchlist,
 }) => {
   const { t } = useTranslation();
-  const { isFavorite, toggleFavorite } = useFavorite(item);
   const openSyncPlay = useSyncPlaySheet();
   const { available: syncPlayAvailable } = useSyncPlay();
   const hasStreamystats = useStreamystatsEnabled();
@@ -60,18 +58,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
   const trailerUrl = item.RemoteTrailers?.[0]?.Url;
 
   const groups = useMemo<OptionGroup[]>(() => {
-    const options: ActionOption[] = [
-      {
-        type: "action",
-        label: t(
-          isFavorite
-            ? "music.track_options.remove_from_favorites"
-            : "music.track_options.add_to_favorites",
-        ),
-        systemImage: isFavorite ? "heart.fill" : "heart",
-        onPress: toggleFavorite,
-      },
-    ];
+    const options: ActionOption[] = [];
     if (hasWatchlists)
       options.push({
         type: "action",
@@ -112,12 +99,10 @@ export const ItemMoreMenu: React.FC<Props> = ({
         systemImage: "film",
         onPress: () => void Linking.openURL(trailerUrl).catch(() => undefined),
       });
-    return [{ options }];
+    return options.length > 0 ? [{ options }] : [];
   }, [
     t,
     item,
-    isFavorite,
-    toggleFavorite,
     hasWatchlists,
     canSyncPlay,
     syncPlayItems,
@@ -127,6 +112,8 @@ export const ItemMoreMenu: React.FC<Props> = ({
     canPlayRemotely,
     trailerUrl,
   ]);
+
+  if (groups.length === 0) return null;
 
   return (
     <>
