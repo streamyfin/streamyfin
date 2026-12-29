@@ -205,9 +205,24 @@ const isUnwanted = (transfer: ActiveDownload): boolean =>
   !isLeftToCarryOver(transfer.itemId);
 
 let isReading = false;
+let heardMeanwhile: (() => void)[] = [];
 
-/** Whether a comparison is under way that passes over the records that change meanwhile. */
-export const isComparing = (): boolean => isReading;
+/**
+ * Runs what changes the records, after the comparison under way if there is one: it passes over
+ * those that change meanwhile.
+ */
+export function onceCompared(change: () => void): void {
+  if (isReading) heardMeanwhile.push(change);
+  else change();
+}
+
+/** All of it in order: a network that went and came back has gone all the same. */
+function endReading(): void {
+  isReading = false;
+  const changes = heardMeanwhile;
+  heardMeanwhile = [];
+  for (const change of changes) change();
+}
 
 async function compareWithNative(
   context: DoorContext,
@@ -257,7 +272,8 @@ async function compareWithNative(
     );
   }
 
-  isReading = false;
+  // Before the titles are handed over, with the tries they have left.
+  endReading();
 
   for (const transfer of unwanted) {
     await attempt(() => isUnwanted(transfer) && stopUnwanted(transfer));
@@ -301,8 +317,8 @@ export function reconcile(
   onCompared?: (settled: Settled) => void,
 ): Promise<Settled | undefined> {
   comparison ??= compareWithNative(context, onCompared).finally(() => {
-    isReading = false;
     comparison = undefined;
+    endReading();
   });
   return comparison;
 }

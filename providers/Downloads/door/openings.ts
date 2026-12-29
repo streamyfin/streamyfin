@@ -12,7 +12,7 @@ import {
   onNetworkChange,
   refreshNetworkAccess,
 } from "./networkAccess";
-import { isComparing, reconcile, type Settled } from "./reconcile";
+import { onceCompared, reconcile, type Settled } from "./reconcile";
 
 /** What the door goes by at this moment, for a caller that is not rendered again when it changes. */
 export const currentDoorContext = (): DoorContext => ({
@@ -91,7 +91,7 @@ export function watchOpenings(
   const unsubscribes = [
     // Native tells a failure once: one passed over for a record that changed would be lost.
     onNetworkChange((network) => {
-      if (!isComparing()) applyNetwork(network);
+      onceCompared(() => applyNetwork(network));
     }),
     store.sub(apiAtom, onSessionChange),
     store.sub(userAtom, onSessionChange),

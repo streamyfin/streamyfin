@@ -416,6 +416,51 @@ describe("a conversion cut on the way", () => {
     expect(getRecord(ID)?.state).toBe("failed");
   });
 
+  // Passed over at that moment, the loss is heard once the comparison is done.
+  test.each([
+    ["answers", async () => []],
+    [
+      "cannot be asked",
+      async () => {
+        throw new Error("busy");
+      },
+    ],
+  ])(
+    "keeps it when the network goes and comes back while native %s",
+    async (_label, answer) => {
+      await cut();
+      jest
+        .spyOn(native, "takeFailedDownloads")
+        .mockImplementationOnce(async () => {
+          say(false);
+          say(true);
+          expect(getRecord(ID)?.attempts).toBe(1);
+          return answer();
+        });
+      leaveAndReturn();
+      await settle();
+      expect(getRecord(ID)?.attempts).toBe(0);
+    },
+  );
+
+  // The title is handed over right after the comparison, with the tries it has left.
+  test("is handed over with it when native no longer has the title", async () => {
+    await cut();
+    nativeDownloads.setActive([]);
+    jest
+      .spyOn(native, "takeFailedDownloads")
+      .mockImplementationOnce(async () => {
+        say(false);
+        say(true);
+        return [];
+      });
+    leaveAndReturn();
+    await settle();
+    const [call] = nativeDownloads.callsTo("enqueueDownload");
+    const options = call?.[5] as ManagedDownloadOptions | undefined;
+    expect(options?.retry.limit).toBe(1);
+  });
+
   test("still has it for a file that then ends short", async () => {
     await cut();
     say(false);
