@@ -8,6 +8,7 @@ import {
   type PluginSettingsReader,
   RESOLVED_SETTINGS_PATH,
   readPluginSettings,
+  SERVER_INFO_PATH,
 } from "@/utils/pluginSettingsSource";
 
 const mockErrors: string[] = [];
@@ -202,10 +203,26 @@ describe("readPluginSettings", () => {
   });
 
   test("a server with no plugin has answered: there is no policy to apply", async () => {
-    const { api, asked } = server({});
+    const { api, asked } = server({
+      [SERVER_INFO_PATH]: { ProductName: "Jellyfin Server" },
+    });
 
     expect(await readPluginSettings(api)).toBeUndefined();
-    expect(asked).toEqual([RESOLVED_SETTINGS_PATH, LEGACY_CONFIG_PATH]);
+    expect(asked).toEqual([
+      RESOLVED_SETTINGS_PATH,
+      LEGACY_CONFIG_PATH,
+      SERVER_INFO_PATH,
+    ]);
+  });
+
+  // Traefik does while the server's container is recreated, for an update say.
+  test("a proxy that answers 404 for everything has not said it either", async () => {
+    await expect(readPluginSettings(server({}).api)).rejects.toThrow(
+      "HTTP 404",
+    );
+    await expect(
+      readPluginSettings(server({ [SERVER_INFO_PATH]: "<html></html>" }).api),
+    ).rejects.toThrow("not Jellyfin's");
   });
 
   test("a server that cannot be reached has not said it has no plugin", async () => {

@@ -101,6 +101,7 @@ jest.mock("@/providers/AudioStorage", () => ({
   clearCache: () => mockClearMusicCache(),
   clearPermanentDownloads: () => mockClearSongs(),
   getStorageStats: async () => ({ cacheSize: 0, permanentSize: 0 }),
+  getAudioStorageSize: () => 1,
 }));
 jest.mock("@/hooks/useConfirmDelete", () => ({
   useConfirmDelete:
@@ -467,6 +468,15 @@ describe("the storage page", () => {
     await act(async () => {});
 
     expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  // One byte of video and one of music, of four, with two free: the music was
+  // counted as something else on the device.
+  it("counts the music as space the app takes", async () => {
+    await renderPage("storage");
+
+    expect(await screen.findByText("App 50.00%")).toBeTruthy();
+    expect(screen.getByText("Device 0.00%")).toBeTruthy();
   });
 
   it("leaves clearing every cache to the TV, and gives a phone its own", () => {

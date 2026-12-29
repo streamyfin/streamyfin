@@ -436,6 +436,59 @@ describe("a track stored before an iOS update moved the app's container", () => 
     expect(audio.getStoredSize("track-1")).toBe(1);
   });
 
+  // The songs' figure of getStorageStats leaves the audiobooks out.
+  it("sizes the storage from downloads, audiobooks included, and the cache", () => {
+    storeIndex({
+      song: {
+        ...track("song", `${now}/Documents/streamyfin-audio/song.flac`, true),
+        size: 100,
+      },
+      book: {
+        ...track("book", `${now}/Documents/streamyfin-audio/book.m4b`, true),
+        kind: "audiobook",
+        size: 20,
+      },
+      cached: {
+        ...track(
+          "cached",
+          `${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`,
+          false,
+        ),
+        size: 3,
+      },
+      // Taken by the system, which may empty Caches at any time.
+      evicted: {
+        ...track(
+          "evicted",
+          `${now}/Library/Caches/streamyfin-audio-cache/evicted.mp3`,
+          false,
+        ),
+        size: 4000,
+      },
+    });
+    files.add(`file://${now}/Documents/streamyfin-audio/song.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/book.m4b`);
+    files.add(`file://${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`);
+
+    expect(audio.getAudioStorageSize()).toBe(123);
+  });
+
+  it("counts a track once whose file went missing and was downloaded again", async () => {
+    const path = `${now}/Documents/streamyfin-audio/song.flac`;
+    storeIndex({ song: { ...track("song", path, true), size: 100 } });
+    mockStartDownload.mockResolvedValueOnce(41);
+    await audio.downloadTrack("song", "https://jellyfin.example/song", {
+      permanent: true,
+      container: "flac",
+    });
+    files.add(`file://${path}`);
+    files.setSize(`file://${path}`, 100);
+    mockCompleteListener?.({ taskId: 41, filePath: path });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(audio.getAudioStorageSize()).toBe(100);
+  });
+
   // Eviction and clearing the cache delete an entry by the id it carries, so an
   // entry whose own id is missing or names another track has to be keyed by
   // the index key, or it stays behind while another track's entry goes.

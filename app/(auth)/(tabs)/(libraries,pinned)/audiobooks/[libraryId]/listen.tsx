@@ -8,12 +8,13 @@ import { HorizontalScroll } from "@/components/common/HorizontalScroll";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { AUDIOBOOK_ROW_LIMIT } from "@/constants/Audiobooks";
+import { Colors } from "@/constants/Colors";
 import {
   useAudiobookLibrary,
   useAudiobookProgressMap,
 } from "@/hooks/useAudiobookLibrary";
+import { useChipTabsList } from "@/hooks/useChipTabsList";
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import { isInProgress } from "@/utils/audiobooks/progress";
@@ -37,7 +38,7 @@ interface Section {
 export default function AudiobookListenNowScreen() {
   const libraryId = useAudiobookLibraryId();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const { listProps, paddingTop, paddingBottom } = useChipTabsList();
   const { books, isLoading, isError, refetch, isRefetching, isOffline } =
     useAudiobookLibrary(libraryId);
   const progress = useAudiobookProgressMap(books);
@@ -124,19 +125,21 @@ export default function AudiobookListenNowScreen() {
   return (
     <View className='flex-1 bg-black'>
       <FlashList
+        {...listProps}
         data={sections}
         keyExtractor={(section) => section.key}
         contentContainerStyle={{
-          paddingTop: 16,
-          paddingBottom: insets.bottom + 100,
+          paddingTop: paddingTop + 16,
+          paddingBottom,
         }}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
+            progressViewOffset={paddingTop}
             onRefresh={() => {
               refetch();
             }}
-            tintColor='#9334E9'
+            tintColor={Colors.primary}
           />
         }
         renderItem={({ item: section }) => (

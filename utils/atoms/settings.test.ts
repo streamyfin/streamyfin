@@ -1009,6 +1009,57 @@ describe("a setting the admin locked meanwhile", () => {
   });
 });
 
+describe("a tab bar library the admin picked", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+  const ID = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+  const served = (setting: object) => {
+    store.set(pluginSettingsAtom, { tabBarLibrary: setting } as never);
+    return store.get(effectiveSettingsAtom).tabBarLibrary;
+  };
+
+  test("locked, replaces the user's, or takes the tab away", () => {
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: true, value: ID })).toEqual({ Id: ID });
+    // Jellyfin leaves a null out of the plugin's JSON.
+    expect(served({ locked: true })).toBeNull();
+  });
+
+  test("unlocked, gives way to the user's", () => {
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: false, value: ID })).toEqual({ Id: "own" });
+  });
+
+  // "None" and "Remove from tab bar" store null, which reads as nothing set.
+  test("unlocked, is suggested once: the user can take the tab away", async () => {
+    clearMmkv();
+    store.set(settingsAtom, { ...defaultValues });
+    store.set(apiAtom, {
+      getStreamyfinPluginSettings: async () => ({
+        tabBarLibrary: { locked: false, value: ID },
+      }),
+    } as never);
+    const { result } = await renderHook(() => useSettings());
+    const refresh = () =>
+      act(async () => {
+        await result.current.refreshStreamyfinPluginSettings();
+      });
+
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toEqual({ Id: ID });
+
+    await act(async () =>
+      result.current.updateSettings({ tabBarLibrary: null }),
+    );
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+
+    await cleanup();
+    store.set(apiAtom, null);
+  });
+});
+
 describe("a remote quality the admin locked", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));

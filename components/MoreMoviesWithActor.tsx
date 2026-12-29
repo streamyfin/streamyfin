@@ -6,6 +6,10 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 import type { ViewProps } from "react-native";
 import { CardRow } from "@/components/cards/CardRow";
+import {
+  MORE_WITH_ACTOR_LIMIT,
+  MORE_WITH_ACTOR_TYPES,
+} from "@/constants/CastCrew";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 interface Props extends ViewProps {
@@ -13,6 +17,19 @@ interface Props extends ViewProps {
   actorName?: string | null;
   currentItem: BaseItemDto;
 }
+
+/**
+ * What the server sorts a premiere by: the date, or the start of the year for a
+ * title that only has that. The server writes every date the same way, in UTC,
+ * so the text sorts as the dates do.
+ */
+const premiereKey = ({ PremiereDate, ProductionYear }: BaseItemDto) =>
+  PremiereDate ??
+  (ProductionYear ? String(ProductionYear).padStart(4, "0") : "");
+
+/** Newest premiere first, a title with neither date nor year last. */
+const byNewestPremiere = (a: BaseItemDto, b: BaseItemDto) =>
+  premiereKey(b).localeCompare(premiereKey(a));
 
 export const MoreMoviesWithActor: React.FC<Props> = ({
   actorId,
@@ -24,38 +41,43 @@ export const MoreMoviesWithActor: React.FC<Props> = ({
   const [user] = useAtom(userAtom);
   const { t } = useTranslation();
 
-  const { data: items, isLoading } = useQuery({
+  const { data: items } = useQuery({
     queryKey: ["actor", "movies", actorId, currentItem.Id],
     queryFn: async () => {
       if (!api || !user?.Id) return [];
-      const response = await getLibraryApi(api).getItems({
-        userId: user.Id,
-        personIds: [actorId],
-        limit: 20,
-        sortOrder: ["Descending"],
-        includeItemTypes: ["Movie", "Series"],
-        recursive: true,
-        fields: ["ParentId", "PrimaryImageAspectRatio"],
-        sortBy: ["PremiereDate"],
-        collapseBoxSetItems: false,
-        excludeItemIds: [currentItem.SeriesId || "", currentItem.Id || ""],
-      });
+      const libraryApi = getLibraryApi(api);
 
-      // Remove duplicates based on item ID
-      const uniqueItems =
-        response.data.Items?.reduce((acc, current) => {
-          const x = acc.find((item) => item.Id === current.Id);
-          if (!x) {
-            return acc.concat([current]);
-          }
-          return acc;
-        }, [] as BaseItemDto[]) || [];
+      // One request per type: a Jellyfin 13.0.0 nightly took 7 seconds to answer
+      // a user's request for two types at once, and 0.2 for each on its own.
+      const responses = await Promise.all(
+        MORE_WITH_ACTOR_TYPES.map((type) =>
+          libraryApi.getItems({
+            userId: user.Id,
+            personIds: [actorId],
+            limit: MORE_WITH_ACTOR_LIMIT,
+            sortOrder: ["Descending"],
+            includeItemTypes: [type],
+            recursive: true,
+            fields: ["ParentId", "PrimaryImageAspectRatio"],
+            sortBy: ["PremiereDate"],
+            collapseBoxSetItems: false,
+            excludeItemIds: [currentItem.SeriesId || "", currentItem.Id || ""],
+          }),
+        ),
+      );
 
-      return uniqueItems;
+      const found = responses.flatMap((response) => response.data.Items ?? []);
+      const uniqueItems = [
+        ...new Map(found.map((item) => [item.Id, item])).values(),
+      ];
+
+      return uniqueItems.sort(byNewestPremiere).slice(0, MORE_WITH_ACTOR_LIMIT);
     },
     enabled: !!api && !!user?.Id && !!actorId,
   });
 
+  // No skeleton while it loads: an actor often has nothing else in the library,
+  // and a row that appears and then collapses moves the page under the finger.
   return (
     <CardRow
       enableActionSheet
@@ -63,7 +85,6 @@ export const MoreMoviesWithActor: React.FC<Props> = ({
       title={t("item_card.more_with", { name: actorName ?? "" })}
       kind='portrait'
       items={items ?? []}
-      loading={isLoading}
       hideIfEmpty
     />
   );

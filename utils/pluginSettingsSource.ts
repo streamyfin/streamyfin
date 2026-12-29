@@ -31,12 +31,16 @@ import {
 import type { PluginLockableSettings } from "@/utils/atoms/settings";
 import { isPlainObject, markExpectedError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
+import { isJellyfinServerInfo } from "@/utils/serverUrl/probes/jellyfin";
 
 /** What applies to the caller, resolved and redacted by the server. */
 export const RESOLVED_SETTINGS_PATH = "/Streamyfin/v1/config/resolved";
 
 /** What the server stores. Older plugins serve only this. */
 export const LEGACY_CONFIG_PATH = "/Streamyfin/config";
+
+/** Answered by every Jellyfin server, with or without the plugin. */
+export const SERVER_INFO_PATH = "/System/Info/Public";
 
 const REQUEST = { timeout: PLUGIN_SETTINGS_TIMEOUT_MS };
 
@@ -231,6 +235,18 @@ export const readPluginSettings = async (
     if (!isMissingRoute(error)) {
       throw error;
     }
-    return undefined;
   }
+
+  // Neither route is a server without the plugin, if it was the server that
+  // said so: a proxy answers 404 for everything while the server is restarted
+  // or updated. Then this fails too, and what is stored stands.
+  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH);
+  if (!isJellyfinServerInfo(info.data)) {
+    throw notThePluginsAnswer(
+      "The server's public info is not Jellyfin's",
+      SERVER_INFO_PATH,
+      info,
+    );
+  }
+  return undefined;
 };

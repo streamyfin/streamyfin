@@ -20,11 +20,7 @@ import { type RemoteItem, resolveRemoteItem } from "./resolveRemoteItem";
  * or in elsewhere, while the server answered.
  */
 export type ShownRemoteItem =
-  | RemoteItem["kind"]
-  | "moved"
-  | "sending"
-  | "superseded"
-  | "otherAccount";
+  RemoteItem["kind"] | "moved" | "sending" | "superseded" | "otherAccount";
 
 const sending = (deps: RemotePlayDeps) =>
   deps.store.get(remotePlayAtom)?.loaded === false;

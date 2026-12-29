@@ -24,6 +24,7 @@ import {
 import { save, sessionCache } from "@/test-utils/tvSessionCache";
 import {
   queryDehydrateOptions,
+  withFailedRefreshes,
   withoutPersistedMutations,
 } from "./queryPersistence";
 
@@ -202,6 +203,77 @@ describe("queryDehydrateOptions", () => {
   });
 });
 
+// What a refresh on return to the app leaves when the server does not answer.
+describe("a query whose last refresh failed", () => {
+  const row = { pages: [[{ Id: "alien" }]], pageParams: [0] };
+  const slides = [{ item: { Id: "alien" }, section: "nextUp" }];
+  // A request error is written with the headers it was sent with.
+  const failingQuery = async () => {
+    throw Object.assign(new Error("Network Error"), {
+      config: { headers: { Authorization: 'Token="secret"' } },
+    });
+  };
+
+  test.each([
+    ["a row", ["home", "resumeItems", "user-1"], row],
+    ["the hero carousel", ["home", "heroCarousel", "user-1"], slides],
+  ])(
+    "%s is there on the next start without the server",
+    async (_name, queryKey, data) => {
+      const disk = newDisk();
+      const before = newClient();
+      before.setQueryData(queryKey, data);
+      const { dataUpdatedAt } = before.getQueryState(queryKey)!;
+      await before
+        .fetchQuery({ queryKey, queryFn: failingQuery })
+        .catch(() => {});
+      expect(before.getQueryState(queryKey)?.status).toBe("error");
+      await quit(before, withFailedRefreshes(disk), queryDehydrateOptions);
+
+      expect(JSON.stringify(await disk.restoreClient())).not.toContain(
+        "secret",
+      );
+      const after = await relaunch(disk);
+      // Still the old data, to be asked for again at once.
+      expect(after.getQueryState(queryKey)).toMatchObject({
+        data,
+        dataUpdatedAt,
+        status: "success",
+        error: null,
+        fetchFailureReason: null,
+        isInvalidated: true,
+      });
+    },
+  );
+
+  test("one still being tried again leaves no error on disk either", async () => {
+    const disk = newDisk();
+    const client = newClient();
+    const queryKey = ["home", "resumeItems", "user-1"];
+    client.setQueryData(queryKey, row);
+    client
+      .fetchQuery({
+        queryKey,
+        queryFn: failingQuery,
+        retry: true,
+        // Longer than the save takes; the timer outlives cancelQueries.
+        retryDelay: 1_000,
+      })
+      .catch(() => {});
+    await flush();
+    expect(client.getQueryState(queryKey)).toMatchObject({
+      status: "success",
+      fetchFailureCount: 1,
+    });
+    await quit(client, withFailedRefreshes(disk), queryDehydrateOptions);
+
+    const written = JSON.stringify(await disk.restoreClient());
+    expect(written).toContain("alien");
+    expect(written).not.toContain("secret");
+    await client.cancelQueries();
+  });
+});
+
 const persistedKeys = (client: QueryClient) =>
   dehydrate(client, queryDehydrateOptions).queries.map(
     (query) => query.queryKey[0],
@@ -265,6 +337,8 @@ describe("which query families are persisted", () => {
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/artists.tsx",
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/albums.tsx",
     "app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/playlists.tsx",
+    // The start tab's shortcuts and its row of playlists.
+    "hooks/useRecentPlaylists.ts",
     // The download badge of each playlist card.
     "components/music/MusicPlaylistCard.tsx",
     // Settings > Audio & Subtitles, mobile and TV.

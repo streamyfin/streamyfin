@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet } from "react-native";
 import { toast } from "sonner-native";
+import { Colors } from "@/constants/Colors";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import {
   type ResetWriters,
@@ -119,6 +120,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 16,
   },
-  linkText: { fontSize: 15, color: "#C9A3FF", textAlign: "center" },
+  linkText: {
+    fontSize: 15,
+    color: Colors.primaryLightRGB,
+    textAlign: "center",
+  },
   faded: { opacity: 0.5 },
 });

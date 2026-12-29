@@ -31,6 +31,7 @@ import { AwaitTitleButton } from "@/components/seerr/AwaitTitleButton";
 import Cast from "@/components/seerr/Cast";
 import DetailFacts from "@/components/seerr/DetailFacts";
 import RequestModal from "@/components/seerr/RequestModal";
+import { SeerrDetailsError } from "@/components/seerr/SeerrDetailsError";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
@@ -127,6 +128,11 @@ const MobilePage: React.FC = () => {
         : seerrApi?.tvDetails(result.id!);
     },
   });
+
+  // Read from the details rather than isError: a query whose connection went
+  // between two tries waits for it and has not failed. Cached details stay on
+  // the page when a refetch fails.
+  const detailsUnavailable = !!seerrApi && !details && !isFetching;
 
   // Route params can be blank when the entry point never had them; the TV
   // page already prefers the fetched title and year for the same reason.
@@ -411,6 +417,8 @@ const MobilePage: React.FC = () => {
                   color='purple'
                   className='mt-4'
                 />
+              ) : detailsUnavailable ? (
+                <SeerrDetailsError onRetry={refetch} />
               ) : (
                 (jellyfinMediaId || offersRequest) && (
                   // As on Seerr's page: play, then request, then the issue
@@ -418,7 +426,7 @@ const MobilePage: React.FC = () => {
                   <View className='flex flex-row mt-4' style={{ gap: 8 }}>
                     {jellyfinMediaId && (
                       <Button
-                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-purple-100'
+                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-white'
                         onPress={() => {
                           router.push({
                             pathname:
