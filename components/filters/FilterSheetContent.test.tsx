@@ -425,6 +425,58 @@ describe("FilterSheetContent", () => {
     expect(shownTexts().filter((text) => order.includes(text))).toEqual(order);
   });
 
+  // The switch shares the room over the keyboard with the rows a search leaves,
+  // and turning the phone changes how much of it there is.
+  test("keeps the switch, its pick and the hits through a search and a rotation", async () => {
+    const atStart = {
+      window: Dimensions.get("window"),
+      screen: Dimensions.get("screen"),
+    };
+    const turnTo = (width: number, height: number) =>
+      act(async () => {
+        const size = { width, height, scale: 2, fontScale: 1 };
+        Dimensions.set({ window: size, screen: size });
+      });
+    const set = jest.fn();
+    try {
+      await turnTo(375, 667);
+      const view = await renderList({
+        data: entries(20),
+        set,
+        multiple: true,
+        matchAll: false,
+      });
+      await fireEvent(scrollView(), "contentSizeChange", 375, 1200);
+      await press("library.filters.match_all");
+      await searchFor("genre 12");
+
+      for (const [width, height] of [
+        [375, 667],
+        [667, 375],
+        [375, 667],
+      ]) {
+        await turnTo(width, height);
+        expect(shownTexts().slice(-4)).toEqual([
+          "search.search",
+          "library.filters.match_any",
+          "library.filters.match_all",
+          "Genre 12",
+        ]);
+        expect(matchMode("all")).toBeChecked();
+        expect(
+          StyleSheet.flatten(scrollView().props.contentContainerStyle)
+            .minHeight,
+        ).toBe(height * SHEET_MAX_HEIGHT_RATIO - SHEET_HANDLE_HEIGHT);
+      }
+
+      await press("Genre 12");
+      await view.unmount();
+      expect(set.mock.calls).toEqual([[["Genre 12"], true]]);
+    } finally {
+      await act(async () => Dimensions.set(atStart));
+    }
+  });
+
   test("keeps the match switch where a list is too short to search", async () => {
     await renderList({ data: entries(15), multiple: true, matchAll: true });
 
