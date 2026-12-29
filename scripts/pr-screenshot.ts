@@ -38,6 +38,8 @@ const DEVICE = {
   "Apple TV": { corner: 6, bezel: 10 },
   "Android TV": { corner: 6, bezel: 10 },
 };
+/** A phone less elongated than this, such as an iPhone SE, has a screen with square corners. */
+const SQUARE_PHONE = { ratio: 1.9, corner: 6 };
 /** The most room an upright screen gets. */
 const SCREEN_WIDTH = 960;
 const SCREEN_HEIGHT = 2052;
@@ -97,8 +99,30 @@ function pngSize(png: Buffer): { width: number; height: number } {
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 }
 
+const isPhone = (platform: Spec["platform"]) =>
+  platform === "iOS" || platform === "Android";
+
+/** The frame around a screenshot, from its device and its shape. */
+function frameOf(
+  size: { width: number; height: number },
+  platform: Spec["platform"],
+) {
+  const device = DEVICE[platform];
+  if (!device) {
+    throw new Error(`platform is one of: ${Object.keys(DEVICE).join(", ")}`);
+  }
+  const ratio =
+    Math.max(size.width, size.height) / Math.min(size.width, size.height);
+  return isPhone(platform) && ratio < SQUARE_PHONE.ratio
+    ? { ...device, corner: SQUARE_PHONE.corner }
+    : device;
+}
+
 /** Where both screens go. Wide ones are stacked, so their text stays readable in a PR. */
-function layout(size: { width: number; height: number }, platform: string) {
+function layout(
+  size: { width: number; height: number },
+  platform: Spec["platform"],
+) {
   const wide = size.width > size.height;
   const scale = wide
     ? WIDE_WIDTH / size.width
@@ -106,8 +130,7 @@ function layout(size: { width: number; height: number }, platform: string) {
   const width = size.width * scale;
   const height = size.height * scale;
   // Phones share one height, so an iOS and an Android image line up. The rest fit their screen.
-  const phone = platform === "iOS" || platform === "Android";
-  const room = !wide && phone ? SCREEN_HEIGHT : height;
+  const room = !wide && isPhone(platform) ? SCREEN_HEIGHT : height;
   const row = room + FOOTER.gap + FOOTER.height;
   const place = (index: number) => ({
     x: wide ? MARGIN : MARGIN + index * COLUMN + (COLUMN - width) / 2,
@@ -141,10 +164,6 @@ function screen(
 
 function draw(spec: Spec, folder: string): string {
   if (!spec.marks?.length) throw new Error("Mark what is new or changed");
-  const device = DEVICE[spec.platform];
-  if (!device) {
-    throw new Error(`platform is one of: ${Object.keys(DEVICE).join(", ")}`);
-  }
   const before = readFileSync(resolve(folder, spec.before));
   const after = readFileSync(resolve(folder, spec.after));
   const size = pngSize(before);
@@ -152,6 +171,7 @@ function draw(spec: Spec, folder: string): string {
   if (size.width !== afterSize.width || size.height !== afterSize.height) {
     throw new Error("Take both screenshots on the same device");
   }
+  const device = frameOf(size, spec.platform);
   const place = layout(size, spec.platform);
   const { label } = place;
 
