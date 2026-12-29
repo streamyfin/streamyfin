@@ -30,7 +30,7 @@ export const ItemTechnicalDetails: React.FC<Props> = ({ source }) => {
     <View className='px-4 mt-2 mb-4'>
       <Text className='text-lg font-bold mb-4'>{t("item_card.video")}</Text>
       <TouchableOpacity onPress={() => bottomSheetModalRef.current?.present()}>
-        <View className='flex flex-row space-x-2'>
+        <View className='flex flex-row'>
           <VideoStreamInfo source={source} />
         </View>
         <Text className='text-purple-400'>{t("item_card.more_details")}</Text>
@@ -53,12 +53,12 @@ export const ItemTechnicalDetails: React.FC<Props> = ({ source }) => {
         )}
       >
         <BottomSheetScrollView>
-          <View className='flex flex-col space-y-2 p-4 mb-4'>
+          <View className='flex flex-col gap-y-2 p-4 mb-4'>
             <View>
               <Text className='text-lg font-bold mb-4'>
                 {t("item_card.video")}
               </Text>
-              <View className='flex flex-row space-x-2'>
+              <View className='flex flex-row'>
                 <VideoStreamInfo source={source} />
               </View>
             </View>

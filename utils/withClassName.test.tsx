@@ -1,13 +1,14 @@
 import { render, screen } from "@testing-library/react-native";
-import { StyleSheet, View, type ViewProps } from "react-native";
-import { registerCSS } from "react-native-css/jest";
+import type { ComponentProps } from "react";
+import { StyleSheet, View } from "react-native";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
+import { registerCSS } from "@/test-utils/registerCSS";
 import { MediaStatus } from "@/utils/seerr/types";
 import { withClassName } from "@/utils/withClassName";
 
 describe("withClassName", () => {
-  let received: ViewProps;
-  const Witness = withClassName((props: ViewProps) => {
+  let received: ComponentProps<typeof View>;
+  const Witness = withClassName((props: ComponentProps<typeof View>) => {
     received = props;
     return <View {...props} />;
   });

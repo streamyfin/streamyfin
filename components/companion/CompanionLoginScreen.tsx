@@ -300,7 +300,7 @@ export const CompanionLoginScreen: React.FC = () => {
             {errorMessage}
           </Text>
 
-          <View className='mt-4 flex-row gap-3'>
+          <View className='flex-row gap-3'>
             <Button
               onPress={handleScanAgain}
               color='purple'

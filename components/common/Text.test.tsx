@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet } from "react-native";
-import { registerCSS } from "react-native-css/jest";
+import { registerCSS } from "@/test-utils/registerCSS";
 import { Text } from "./Text";
 
 describe.each([

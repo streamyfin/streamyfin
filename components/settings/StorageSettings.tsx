@@ -69,9 +69,9 @@ export const StorageUsage = () => {
             </View>
           )}
         </View>
-        <View className='flex flex-row gap-x-2'>
+        <View className='flex flex-row'>
           {size && (
-            <View className='flex flex-row gap-x-2'>
+            <View className='flex flex-row gap-x-2 ml-2'>
               <View className='flex flex-row items-center'>
                 <View className='w-3 h-3 rounded-full bg-purple-600 mr-1' />
                 <Text className='text-white text-xs'>

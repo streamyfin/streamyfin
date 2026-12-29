@@ -145,7 +145,7 @@ export default function Page() {
           multiple={true}
         />
       </View>
-      <View className='flex flex-col space-y-2 px-4'>
+      <View className='flex flex-col gap-y-2 px-4'>
         {filteredLogs?.map((log, index) => (
           <View className='bg-neutral-900 rounded-xl p-3' key={index}>
             <TouchableOpacity
@@ -184,7 +184,7 @@ export default function Page() {
 
             {/* Mounted only while open: a closed row skips stringifying its payload. */}
             {log.data && state[log.timestamp] && (
-              <View className='mt-2 flex flex-col space-y-2'>
+              <View className='mt-2 flex flex-col gap-y-2'>
                 <ScrollView
                   className='rounded-xl'
                   style={codeBlockStyle}

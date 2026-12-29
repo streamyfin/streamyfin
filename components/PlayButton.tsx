@@ -437,7 +437,7 @@ export const PlayButton: React.FC<Props> = ({
                   {t("player.downloaded_file_message")}
                 </Text>
               </View>
-              <View className='space-y-3'>
+              <View className='gap-y-3'>
                 <Button
                   onPress={() => {
                     hideModal();
@@ -793,7 +793,7 @@ export const PlayButton: React.FC<Props> = ({
         >
           {/* Shrinks to the pill: a receiver's name can be long, and the glyphs stay beside it. */}
           <View
-            className='flex flex-row items-center space-x-2 px-4'
+            className='flex flex-row items-center gap-x-2 px-4'
             style={{ flexShrink: 1, maxWidth: "100%" }}
           >
             <Animated.Text

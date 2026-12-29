@@ -240,7 +240,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
           )}
 
           {/* Buttons */}
-          <View className='flex-row gap-3 mt-4'>
+          <View className='flex-row gap-3 mt-7'>
             <Button onPress={handleCancel} color='black' className='flex-1'>
               {t("save_account.cancel_button")}
             </Button>

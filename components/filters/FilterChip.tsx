@@ -41,7 +41,7 @@ export const FilterChip: React.FC<Props> = ({
         height: CHIP_HEIGHT,
         paddingHorizontal: CHIP_PADDING_HORIZONTAL,
       }}
-      className={`rounded-full flex-row items-center space-x-1.5 ${
+      className={`rounded-full flex-row items-center gap-x-1.5 ${
         active ? "bg-purple-600" : UNUSED_CHIP
       } ${dimmed ? "opacity-50" : ""}`}
     >

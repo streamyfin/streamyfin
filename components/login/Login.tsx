@@ -486,7 +486,7 @@ export const Login: React.FC = () => {
         {api?.basePath ? (
           <View className='flex flex-col flex-1 justify-center'>
             <View className='px-4 w-full'>
-              <View className='flex flex-col space-y-2'>
+              <View className='flex flex-col gap-y-2'>
                 <Text className='text-2xl font-bold -mb-2'>
                   {serverName ? (
                     <>
@@ -607,7 +607,7 @@ export const Login: React.FC = () => {
           </View>
         ) : (
           <View className='flex flex-col flex-1 items-center justify-center w-full'>
-            <View className='flex flex-col gap-y-2 px-4 w-full -mt-36'>
+            <View className='flex flex-col gap-y-2 px-4 w-full -mt-34'>
               <Image
                 style={{
                   width: 100,

@@ -177,7 +177,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
             </Text>
           ) : null}
         </View>
-        <View className='flex flex-row items-end space-x-2 shrink-0 pr-2 pb-1'>
+        <View className='flex flex-row items-end shrink-0 pr-2 pb-1'>
           {hasChapters && (
             <Pressable
               onPress={() => setChapterListVisible(true)}

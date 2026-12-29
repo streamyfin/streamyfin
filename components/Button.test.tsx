@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
-import { registerCSS } from "react-native-css/jest";
+import { registerCSS } from "@/test-utils/registerCSS";
 import { Button } from "./Button";
 
 // The row a button lays its icon and label out in: the label's parent.

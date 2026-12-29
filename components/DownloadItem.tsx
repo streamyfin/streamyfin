@@ -529,7 +529,7 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
         {/* The sheet stops at the screen's height, which a phone held sideways
             reaches: Download is then a scroll away instead of out of reach. */}
         <BottomSheetScrollView>
-          <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
+          <View className='flex flex-col gap-y-4 px-4 pb-8 pt-2'>
             <View>
               <Text className='font-bold text-2xl text-neutral-100'>
                 {title}
@@ -541,7 +541,7 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
                   })}
               </Text>
             </View>
-            <View className='flex flex-col space-y-2 w-full'>
+            <View className='flex flex-col gap-y-2 w-full'>
               <View className='items-start'>
                 <BitrateSelector
                   onChange={(val) =>
@@ -585,7 +585,7 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
                     />
                   </View>
                   {selectedOptions?.mediaSource && (
-                    <View className='flex flex-col space-y-2 items-start'>
+                    <View className='flex flex-col gap-y-2 items-start'>
                       <AudioTrackSelector
                         source={selectedOptions.mediaSource}
                         onChange={(val) => {

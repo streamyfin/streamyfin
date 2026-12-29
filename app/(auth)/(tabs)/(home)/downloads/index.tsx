@@ -312,7 +312,7 @@ export default function DownloadsPage() {
         contentInsetAdjustmentBehavior='automatic'
       >
         <View style={{ paddingTop: Platform.OS === "android" ? 17 : 0 }}>
-          <View className='mb-4 flex flex-col space-y-4 px-4'>
+          <View className='mb-4 flex flex-col px-4'>
             <ActiveDownloads />
           </View>
 
@@ -401,7 +401,7 @@ export default function DownloadsPage() {
         )}
       >
         <BottomSheetView>
-          <View className='p-4 space-y-4 mb-4'>
+          <View className='p-4 gap-y-4 mb-4'>
             <Button
               color='purple'
               onPress={confirmBulkDelete(

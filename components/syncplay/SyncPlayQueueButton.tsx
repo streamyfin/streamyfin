@@ -17,11 +17,7 @@ interface Props {
   /** Tints the round button like its neighbours. */
   color?: string;
   iconColor?: string;
-  /**
-   * Space to the next control. A prop and not a style: a row that spaces its
-   * children (`space-x-*`) hands each of them a style with its margin, which
-   * would add to the gap the row already has before this button.
-   */
+  /** Space to the next control, there only when the button is. */
   trailingGap?: number;
 }
 

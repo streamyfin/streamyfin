@@ -128,7 +128,7 @@ export const HeaderControls: FC<HeaderControlsProps> = ({
         )}
       </View>
 
-      <View className='flex flex-row items-center space-x-2'>
+      <View className='flex flex-row items-center gap-x-2'>
         {/* Rotate toggle is Android-only: iOS does not reliably rotate the
             player back to portrait programmatically. */}
         {Platform.OS === "android" && (

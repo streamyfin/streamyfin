@@ -203,8 +203,6 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             </View>
 
             {/* Row 2: Speed + ETA */}
-            {/* No fragment here: NativeWind 2 spaces gap-x by cloning each direct
-                child with a style, and a fragment cannot take one. */}
             <View className='flex flex-row items-center gap-x-2 mt-0.5'>
               {isStalled && (
                 <Text className='text-xs text-yellow-400'>

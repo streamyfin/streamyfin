@@ -13,7 +13,6 @@ import { CoverGradient } from "@/components/music/CoverGradient";
 
 const ARTWORK_RADIUS = 10;
 const BUTTON_SIZE = 48;
-/** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
 const BUTTON_ROW = { gap: 14 };
 /** The artist is one short line: make it easier to hit. */
 const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };

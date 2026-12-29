@@ -299,7 +299,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 rows, the libraries tab, a deep link) but has no stream:
                 say so rather than offer a Play button that cannot work. */}
             {isPlayableItem(item) ? (
-              <View className='flex flex-row px-0 mb-2 justify-between space-x-2'>
+              <View className='flex flex-row px-0 mb-2 justify-between'>
                 <PlayButton
                   selectedOptions={selectedOptions}
                   item={playButtonItem ?? item}
@@ -310,7 +310,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // the one the season row was loaded with.
                   disabled={isVersionPending || isItemProvisional}
                 />
-                <View className='w-1' />
+                <View className='w-1 ml-2' />
                 <SyncPlayQueueButton
                   items={[item]}
                   color={itemColors.primary}

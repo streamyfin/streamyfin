@@ -123,6 +123,17 @@ describe("className", () => {
     expect(sources.flatMap((path) => check(path))).toEqual([]);
   });
 
+  // They style the children of the element, which the engine cannot do.
+  it("spaces with gap, not with space-* or divide-*", () => {
+    const found = sources.flatMap((path) =>
+      (
+        readFileSync(path, "utf8").match(/\b(?:space|divide)-[xy]-[\w.]+/g) ??
+        []
+      ).map((name) => `${path.replace(`${ROOT}/`, "")}: ${name}`),
+    );
+    expect(found).toEqual([]);
+  });
+
   const inApp = (source: string) => check(join(ROOT, "app/probe.tsx"), source);
 
   it.each([
