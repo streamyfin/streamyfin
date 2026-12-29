@@ -2,6 +2,7 @@ import { act, render } from "@testing-library/react-native";
 import { atom, createStore, Provider } from "jotai";
 import { createElement } from "react";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 
 // The real tabs layout, around stand-in navigators: the route it leaves to.
 const mockReplace = jest.fn();
@@ -45,6 +46,8 @@ const show = async () => {
   };
   const store = createStore();
   store.set(effectiveSettingsAtom, WITH_ADDRESS);
+  // Signed out, the layout mounts no tab at all.
+  store.set(userAtom, { Id: "user-1" });
   const TabsLayout = jest.requireActual("@/app/(auth)/(tabs)/_layout").default;
   await render(createElement(Provider, { store }, createElement(TabsLayout)));
   return {
