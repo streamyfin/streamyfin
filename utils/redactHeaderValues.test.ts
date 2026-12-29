@@ -82,6 +82,26 @@ describe("a value that was put on a request", () => {
     );
   });
 
+  test("goes whole when another one starts inside it", () => {
+    rememberHeaderValue("prefix-shared");
+    rememberHeaderValue("shared-very-long-secret");
+    expect(redactHeaderValues("x prefix-shared-very-long-secret x")).toBe(
+      "x [redacted] x",
+    );
+  });
+
+  test("goes whole where it overlaps itself", () => {
+    rememberHeaderValue("abcxyzabc");
+    expect(redactHeaderValues("x abcxyzabcxyzabc x")).toBe("x [redacted] x");
+  });
+
+  test("leaves one mark for each when they only touch", () => {
+    rememberHeaderValue("touching-1");
+    expect(redactHeaderValues("touching-1touching-1")).toBe(
+      "[redacted][redacted]",
+    );
+  });
+
   test("is still known once it was changed for another", () => {
     rememberHeaderValue("invented-old-8");
     rememberHeaderValue("invented-new-8");

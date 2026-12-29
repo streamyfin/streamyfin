@@ -840,4 +840,14 @@ describe("scrubDeep: the value of a custom header", () => {
       scrubDeep("GET https://media.home.example/Items?name=invented failed"),
     ).toBe("GET [redacted]/Items failed");
   });
+
+  // Both take in what replaced the address, so they overlap once it is there.
+  test("when two values each hold a piece of the server's address", () => {
+    normalizeCustomHeaders([
+      { key: "X-Left", value: "left-10.1.", enabled: true },
+      { key: "X-Right", value: "2.3-right", enabled: true },
+    ]);
+
+    expect(scrubDeep("left-10.1.2.3-right AFTER")).toBe("[redacted] AFTER");
+  });
 });
