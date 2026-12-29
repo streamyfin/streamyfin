@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { Alert, ScrollView, View } from "react-native";
 import { useMMKVString } from "react-native-mmkv";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import type { SavedServer } from "@/utils/secureCredentials";
@@ -68,31 +69,22 @@ export const TVServerSelectionScreen: React.FC<
           paddingHorizontal: scaleSize(60),
         }}
       >
-        {/* Logo */}
-        <View style={{ alignItems: "center", marginBottom: scaleSize(16) }}>
-          <Image
-            source={require("@/assets/images/icon-ios-plain.png")}
-            style={{ width: scaleSize(150), height: scaleSize(150) }}
-            contentFit='contain'
-          />
-        </View>
-
-        {/* Title */}
-        <Text
+        <Image
+          accessible
+          accessibilityRole='image'
+          accessibilityLabel='Streamyfin'
+          source={require("@/assets/images/streamyfin-horizontal--color-on-dark.svg")}
           style={{
-            fontSize: typography.title,
-            fontWeight: "bold",
-            color: "#FFFFFF",
-            textAlign: "center",
-            marginBottom: scaleSize(8),
+            height: scaleSize(110),
+            aspectRatio: 4.5,
+            marginBottom: scaleSize(32),
           }}
-        >
-          Streamyfin
-        </Text>
+          contentFit='contain'
+        />
         <Text
           style={{
             fontSize: typography.body,
-            color: "#9CA3AF",
+            color: Colors.foregroundMuted,
             textAlign: "center",
             marginBottom: scaleSize(48),
           }}

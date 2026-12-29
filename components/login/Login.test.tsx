@@ -167,6 +167,21 @@ jest.mock("expo-web-browser", () => ({
   dismissBrowser: () => mockDismissBrowser(),
 }));
 
+describe("Login without a server", () => {
+  const signedOutApi = getDefaultStore().get(apiAtom);
+  afterEach(() => {
+    getDefaultStore().set(apiAtom as never, signedOutApi as never);
+  });
+
+  // The name is drawn in the logo, so nothing else on the page says it.
+  test("a screen reader finds the app's name on the logo", async () => {
+    getDefaultStore().set(apiAtom as never, { basePath: "" } as never);
+    await render(<Login />);
+
+    expect(screen.getByRole("image", { name: "Streamyfin" })).toBeTruthy();
+  });
+});
+
 describe("Login Quick Connect", () => {
   beforeEach(() => {
     mockJellyfin.quickConnectStatus = "waiting";

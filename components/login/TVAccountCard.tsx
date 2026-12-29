@@ -3,6 +3,7 @@ import React, { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Animated, Easing, Pressable, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import type { SavedServerAccount } from "@/utils/secureCredentials";
@@ -87,7 +88,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
         style={[
           {
             transform: [{ scale }],
-            shadowColor: "#fff",
+            shadowColor: Colors.white,
             shadowOffset: { width: 0, height: 0 },
             shadowRadius: 16,
             elevation: 8,
@@ -97,9 +98,9 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
       >
         <View
           style={{
-            backgroundColor: isFocused ? "#2a2a2a" : "#262626",
+            backgroundColor: Colors.surfaceRaised,
             borderWidth: 2,
-            borderColor: isFocused ? "#FFFFFF" : "transparent",
+            borderColor: isFocused ? Colors.white : "transparent",
             borderRadius: scaleSize(16),
             paddingHorizontal: scaleSize(24),
             paddingVertical: scaleSize(20),
@@ -112,14 +113,18 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
             style={{
               width: scaleSize(56),
               height: scaleSize(56),
-              backgroundColor: "#404040",
+              backgroundColor: Colors.surfaceHigh,
               borderRadius: scaleSize(28),
               alignItems: "center",
               justifyContent: "center",
               marginRight: scaleSize(20),
             }}
           >
-            <Ionicons name='person' size={scaleSize(28)} color='white' />
+            <Ionicons
+              name='person'
+              size={scaleSize(28)}
+              color={Colors.foreground}
+            />
           </View>
 
           {/* Account Info */}
@@ -128,7 +133,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
               style={{
                 fontSize: typography.heading,
                 fontWeight: "600",
-                color: "#FFFFFF",
+                color: Colors.foreground,
               }}
             >
               {account.username}
@@ -136,7 +141,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
             <Text
               style={{
                 fontSize: typography.callout,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 marginTop: scaleSize(4),
               }}
             >
@@ -148,7 +153,7 @@ export const TVAccountCard: React.FC<TVAccountCardProps> = ({
           <Ionicons
             name={getSecurityIcon()}
             size={scaleSize(24)}
-            color='#fff'
+            color={Colors.foreground}
           />
         </View>
       </Animated.View>
