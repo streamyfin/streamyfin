@@ -1,4 +1,5 @@
 import {
+  CAST_DOUBLE_MEDIA_NAMESPACE,
   type CastDoubleState,
   castDoubleDevice,
   castDoubleTarget,
@@ -8,11 +9,13 @@ import {
   playOnDoubleTarget,
   requestRemotePlayer,
 } from "@/test-utils/cast";
+import { stubReactNative } from "@/test-utils/reactNative";
 import {
   type CastMediaStatus,
   NO_REMOTE_TARGET,
   type RemoteTargetState,
 } from "./Cast.types";
+import { CastNative } from "./CastModule";
 import {
   addCastChannel,
   castClientFor,
@@ -189,6 +192,167 @@ test("castClientFor asks its own session's receiver for a fresh status", async (
   mockCast.session = { id: "session-2", device: castDoubleDevice() };
   await expect(client.requestMediaStatus(2_000)).resolves.toEqual({
     fresh: false,
+  });
+});
+
+// The TV went on to its next track while the network was cut (#2751): the Android SDK went on naming the media session
+// before it, and the TV refused its status requests, Pause and Play until that track ended.
+describe("a receiver on other media since a cut", () => {
+  const film = {
+    ...status("playing"),
+    streamPosition: 1_200,
+    mediaInfo: {
+      contentId: "stream",
+      customData: { itemId: "film", playSessionId: "ps-1" },
+      metadata: { title: "Film", subtitle: null },
+    },
+  };
+  const next = {
+    ...film,
+    streamPosition: 9,
+    mediaInfo: {
+      ...film.mediaInfo,
+      customData: { itemId: "next", playSessionId: "ps-2" },
+    },
+  };
+  const held = { ...film, approximateStreamPosition: 1_200, fresh: false };
+  const ask = () => castClientFor(mockCast.session!).requestMediaStatus(2_000);
+  const sent = () =>
+    mockCast.sent.map(({ namespace, message }) => ({
+      namespace,
+      ...JSON.parse(message),
+    }));
+  // Past any number the SDK gives its own requests, which start under 655 360 000.
+  const unnamed = {
+    namespace: CAST_DOUBLE_MEDIA_NAMESPACE,
+    type: "GET_STATUS",
+    requestId: 2_147_483_647,
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    stubReactNative({ OS: "android" });
+    mockCast.mediaStatus = film;
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    stubReactNative();
+  });
+
+  test("is asked without naming a media session, and answers what it plays", async () => {
+    mockCast.missedMediaStatus = next;
+    const heard: (CastMediaStatus | null)[] = [];
+    const updates = castClientFor(mockCast.session!).onMediaStatusUpdated(
+      (value) => heard.push(value),
+    );
+
+    await expect(ask()).resolves.toEqual({
+      ...next,
+      approximateStreamPosition: 9,
+      fresh: true,
+    });
+    updates.remove();
+
+    expect(sent()).toEqual([unnamed]);
+    expect(heard).toEqual([next]);
+    expect(mockCast.listeners.onMediaStatusChanged).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("answers no media once it stopped meanwhile", async () => {
+    mockCast.missedMediaStatus = null;
+
+    await expect(ask()).resolves.toBeNull();
+  });
+
+  // Android holds the timers of an app in the background: none may be what ends the wait.
+  test("is asked so once: still refused, the status held is not fresh", async () => {
+    mockCast.statusRequestAnswered = false;
+
+    await expect(ask()).resolves.toEqual(held);
+    expect(sent()).toEqual([unnamed]);
+    expect(mockCast.listeners.onMediaStatusChanged).toHaveLength(0);
+  });
+
+  test("a send the session refuses leaves the status held, not fresh", async () => {
+    mockCast.missedMediaStatus = next;
+    jest
+      .mocked(CastNative!.sendMessage)
+      .mockRejectedValueOnce(new Error("No Cast session to send on"));
+
+    await expect(ask()).resolves.toEqual(held);
+    expect(mockCast.listeners.onMediaStatusChanged).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test("a send that never settles holds nothing back", async () => {
+    mockCast.statusRequestAnswered = false;
+    jest
+      .mocked(CastNative!.sendMessage)
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    await expect(ask()).resolves.toEqual(held);
+  });
+
+  test("a session gone while it is asked again says nothing of its media", async () => {
+    mockCast.missedMediaStatus = next;
+    const updates = castClientFor(mockCast.session!).onMediaStatusUpdated(
+      () => {
+        mockCast.session = null;
+      },
+    );
+
+    await expect(ask()).resolves.toMatchObject({ fresh: false });
+    updates.remove();
+  });
+
+  test("a film's status answered at once is given as it comes, nothing sent", async () => {
+    await expect(ask()).resolves.toEqual({ ...held, fresh: true });
+    expect(sent()).toEqual([]);
+  });
+
+  // Not a refusal: the TV did not answer, the session went, or its new client holds nothing and names no media.
+  test.each([
+    [
+      "a request that ran its whole wait",
+      () => {
+        jest
+          .mocked(CastNative!.requestMediaStatus)
+          .mockImplementationOnce(
+            () =>
+              new Promise((resolve) => setTimeout(() => resolve(held), 2_000)),
+          );
+      },
+    ],
+    [
+      "a session renewed meanwhile",
+      () => {
+        mockCast.renewSessionOnStatusRequest = true;
+      },
+    ],
+    [
+      "a client that holds no status",
+      () => {
+        mockCast.mediaStatus = null;
+        mockCast.statusRequestAnswered = false;
+      },
+    ],
+  ])("%s sends nothing", async (_name, arrange) => {
+    arrange();
+    const answer = ask();
+    await jest.advanceTimersByTimeAsync(2_000);
+
+    await expect(answer).resolves.toMatchObject({ fresh: false });
+    expect(sent()).toEqual([]);
+  });
+
+  // The iOS SDK drops its status with the connection, so it names no media session once back.
+  test("is left to the SDK on iOS", async () => {
+    stubReactNative({ OS: "ios" });
+    mockCast.statusRequestAnswered = false;
+
+    await expect(ask()).resolves.toEqual(held);
+    expect(sent()).toEqual([]);
   });
 });
 

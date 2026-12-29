@@ -1,3 +1,4 @@
+import NetInfo from "@react-native-community/netinfo";
 import { SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
@@ -11,6 +12,7 @@ import {
 } from "@/modules/mpv-player/src/cast";
 import { receiverItemId } from "@/utils/cast/jellyfinReceiver";
 import { isLatestPlayChoice } from "@/utils/cast/playTarget";
+import { networkKey } from "@/utils/jellyfin/bitrateTest";
 
 /**
  * What a switch carrier took to the next TV: the item, which may be unknown, and the play choice it goes with when it
@@ -24,6 +26,7 @@ type WayBack = Promise<RemoteTargetState | null>;
 let inFlight: (() => WayBack | null) | null = null;
 let latest: (() => WayBack | null) | null = null;
 let carrying: ((carried: Carried) => () => void) | null = null;
+let undecided: (() => boolean) | null = null;
 
 /** The way back of a failed Change on its way, or null when there is none. */
 export const switchBackInFlight = (): WayBack | null => inFlight?.() ?? null;
@@ -44,6 +47,9 @@ export const markSwitchCarried = (
   choice?: number,
 ): (() => void) => carrying?.({ itemId: itemId ?? null, choice }) ?? (() => {});
 
+/** The next TV holds what a Change carried and has not played it: lost now, it sends the app back to the TV left. */
+export const isSwitchUndecided = (): boolean => undecided?.() ?? false;
+
 /**
  * "Change" in the output sheet ends the session on the TV left before the next one starts
  * (cast-switch-ends-the-old-session): a next TV that never took it left nothing playing anywhere (the Streamer
@@ -56,6 +62,8 @@ export const watchSwitchBack = ({
   read = remoteTarget,
   listen = onRemoteTargetChanged,
   listenMedia = onCastMediaStatusChanged,
+  listenNetwork = (listener) =>
+    NetInfo.addEventListener((state) => listener(networkKey(state))),
   connect = connectToCastDevice,
 }: {
   /** Says the app goes back to `tv`. */
@@ -67,6 +75,8 @@ export const watchSwitchBack = ({
   listenMedia?: (listener: (status: CastMediaStatus | null) => void) => {
     remove(): void;
   };
+  /** Says which network this phone is on, at once and on a change; returns the stop. */
+  listenNetwork?: (listener: (network: string) => void) => () => void;
   connect?: (deviceId: string) => Promise<boolean>;
 }): (() => void) => {
   // The TV the session is on; during a Change, the TV it left and the one asked.
@@ -100,6 +110,13 @@ export const watchSwitchBack = ({
     ending?.end(state);
   };
 
+  const pending = () =>
+    !!loading?.carried &&
+    // A Play chosen since the carry won over what it took: the TV left has nothing to go back with.
+    (loading.carried.choice === undefined ||
+      isLatestPlayChoice(loading.carried.choice)) &&
+    Date.now() <= loading.until;
+
   const follow = (state: RemoteTargetState) => {
     const target = state.target?.kind === "cast" ? state.target : null;
     if (state.state !== "connected" || target?.id !== returned?.id)
@@ -125,6 +142,9 @@ export const watchSwitchBack = ({
         };
       } else if (target?.id !== loading?.on) {
         loading = null;
+      } else if (loading?.until === Number.POSITIVE_INFINITY) {
+        // Back from a cut, it has the bound of a load again.
+        loading.until = Date.now() + SWITCH_LOAD_WINDOW_MS;
       }
       if (state.state === "connected") taken = null;
       held = target;
@@ -133,10 +153,14 @@ export const watchSwitchBack = ({
       return;
     }
     if (state.state === "connecting") {
-      // This phone lost the next TV, which may play on (two TVs): not the next TV lost.
+      // The SDK reaching a session it lost is the same TV, not a Change. Cut in time, a next TV that never said it
+      // played stays undecided however long the SDK tries.
+      if (state.reconnecting) {
+        if (loading && pending()) loading.until = Number.POSITIVE_INFINITY;
+        else loading = null;
+        return;
+      }
       loading = null;
-      // The SDK reaching a session it lost is the same TV, not a Change.
-      if (state.reconnecting) return;
       if (held && target && target.id !== held.id) left = held;
       held = null;
       asked = target?.id ?? null;
@@ -146,13 +170,9 @@ export const watchSwitchBack = ({
     const nextFailed =
       !!left && state.error !== null && state.failedTarget?.id === asked;
     const lostLoading =
-      !!loading?.carried &&
-      // A Play chosen since the carry won over what it took: the TV left has nothing to go back with.
-      (loading.carried.choice === undefined ||
-        isLatestPlayChoice(loading.carried.choice)) &&
+      pending() &&
       state.error !== null &&
-      state.failedTarget?.id === loading.on &&
-      Date.now() <= loading.until;
+      state.failedTarget?.id === loading?.on;
     const from = nextFailed
       ? left
       : lostLoading
@@ -193,6 +213,7 @@ export const watchSwitchBack = ({
     };
   };
   carrying = carry;
+  undecided = pending;
   const subscription = listen(follow);
   // Played once, the next TV took the Change: a later loss is a TV lost, not a Change that failed. Another item playing
   // there (another phone's cast) is not what was carried.
@@ -204,13 +225,21 @@ export const watchSwitchBack = ({
     )
       loading = null;
   });
+  // A phone that left its network, even for a moment, may be what lost the next TV, which may play on (two TVs).
+  let network: string | null = null;
+  const stopNetwork = listenNetwork((now) => {
+    if (network !== null && now !== network) loading = null;
+    network = now;
+  });
   follow(read());
   return () => {
     subscription.remove();
     media.remove();
+    stopNetwork();
     endWayBack(null);
     if (inFlight === current) inFlight = null;
     if (latest === last) latest = null;
     if (carrying === carry) carrying = null;
+    if (undecided === pending) undecided = null;
   };
 };

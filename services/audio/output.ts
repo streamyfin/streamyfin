@@ -145,6 +145,8 @@ export interface OutputStart {
    * the app to show it.
    */
   reveal?: boolean;
+  /** The phone's own copy of the current entry just failed: this start streams it. */
+  skipLocalCopy?: boolean;
 }
 
 export interface NowPlayingInfo {

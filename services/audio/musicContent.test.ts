@@ -145,6 +145,68 @@ describe("music on the audio session", () => {
     ).toEqual([true]);
   });
 
+  it.each(["playNext", "addToQueue"] as const)(
+    "a song queued (%s) while a book is loaded starts a queue of its own",
+    async (queued) => {
+      const { content, session, output } = started(setup());
+      await session.playEntries("book", items("p1", "p2"), { index: 0 });
+      await flush();
+
+      content[queued](items("song"));
+      await flush();
+      const { kind, entries } = session.getSnapshot();
+      expect(kind).toBe("music");
+      expect(entries.map((entry) => entry.item.Id)).toEqual(["song"]);
+      expect(output.argsOf("start").at(-1)).toMatchObject({ play: true });
+
+      content[queued](items("other"));
+      expect(
+        session.getSnapshot().entries.map((entry) => entry.item.Id),
+      ).toEqual(["song", "other"]);
+    },
+  );
+
+  it.each([
+    ["a book", "book"],
+    ["other music", "music"],
+  ] as const)(
+    "songs queued while a start over %s waits on the buttons follow it",
+    async (_label, before) => {
+      const { content, session } = started(setup());
+      await session.playEntries(before, items("p1", "p2"), { index: 0 });
+      await flush();
+
+      if (before === "book") content.addToQueue(items("song"));
+      else void content.start(items("song"), { index: 0 });
+      content.addToQueue(items("second"));
+      content.playNext(items("third"));
+      await flush();
+      const { kind, entries, index } = session.getSnapshot();
+      expect(kind).toBe("music");
+      expect(entries.map((entry) => entry.item.Id)).toEqual([
+        "song",
+        "third",
+        "second",
+      ]);
+      expect(index).toBe(0);
+    },
+  );
+
+  it("songs queued behind a start that is stopped are dropped with it", async () => {
+    const { content, session } = started(setup());
+    await session.playEntries("book", items("p1"), { index: 0 });
+    content.addToQueue(items("song"));
+    content.addToQueue(items("second"));
+    await content.stop();
+    await flush();
+    expect(session.getSnapshot().entries).toEqual([]);
+    content.addToQueue(items("later"));
+    await flush();
+    expect(session.getSnapshot().entries.map((entry) => entry.item.Id)).toEqual(
+      ["later"],
+    );
+  });
+
   it("a shuffle asked by the screen wins over the saved one", async () => {
     const { content, session } = started(setup());
     content.setShuffled(true);
@@ -286,12 +348,28 @@ describe("music on the audio session", () => {
     expect(starts.at(-1)?.rate).toBe(1);
   });
 
+  it("a start still on its way when a book starts leaves the book playing", async () => {
+    const { content, session, output } = started(setup());
+    // Another book was there before: the music tapped replaces that one only.
+    await session.playEntries("book", items("p0"), { index: 0 });
+    const starting = content.start(items("a", "b"), { index: 0 });
+    await session.playEntries("book", items("p1"), { index: 0 });
+    await starting;
+    await flush();
+    expect(session.getSnapshot().entries[0].item.Id).toBe("p1");
+    expect(output.argsOf("start")).toHaveLength(2);
+
+    await content.start(items("a", "b"), { index: 0 });
+    expect(session.getSnapshot().kind).toBe("music");
+  });
+
   it.each([
     ["another account signs in", { Id: "user-b" }],
     ["the account signs out", null],
   ])("a start still on its way when %s does not play", async (_name, user) => {
     const { content, session, output } = started(setup());
     const starting = content.start(items("a", "b"), { index: 0 });
+    content.addToQueue(items("c"));
     store.set(userAtom, user);
     session.configure(user && { api, userId: user.Id });
     await starting;
@@ -547,6 +625,24 @@ describe("music on the audio session", () => {
       },
     );
 
+    it("arms the next track again once its copy is on its way, unless songs are streamed", async () => {
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+      const { content, session } = started(setup());
+      const rearmNext = jest.spyOn(session, "rearmNext");
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      expect(rearmNext.mock.calls).toEqual([["b"]]);
+
+      // The copy is not what plays: the next track armed is already the right one.
+      store.set(settingsAtom, { preferLocalAudio: false });
+      await content.start(items("c", "d"), { index: 0 });
+      await flush();
+      expect(downloadTrack).toHaveBeenCalledTimes(2);
+      expect(rearmNext).toHaveBeenCalledTimes(1);
+    });
+
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
       const answers: (() => void)[] = [];
       jest.mocked(getAudioStreamUrl).mockImplementation(
@@ -589,6 +685,33 @@ describe("music on the audio session", () => {
       await flush();
       expect(downloadTrack).not.toHaveBeenCalled();
     });
+  });
+
+  it("a tap on the row that plays leaves it playing; paused or finished, it plays", async () => {
+    const { content, output } = started(setup());
+    await content.start(items("a"), { index: 0 });
+    output.emit({
+      type: "state",
+      key: "k0",
+      state: "playing",
+      playWhenReady: true,
+      positionSeconds: 90,
+      durationSeconds: 200,
+      cause: "app",
+    });
+    await flush();
+    output.calls.length = 0;
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toEqual([]);
+
+    await content.toggle();
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toEqual(["pause", "play"]);
+
+    output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
+    await flush();
+    await content.jumpToIndex(0);
+    expect(output.callNames()).toContain("start");
   });
 
   it("a command is left alone for a queue restored at launch and never played", async () => {

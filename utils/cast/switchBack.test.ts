@@ -42,6 +42,8 @@ const failed = (target: RemoteTarget): RemoteTargetState => ({
 let listeners: ((state: RemoteTargetState) => void)[] = [];
 let mediaListeners: ((status: CastMediaStatus | null) => void)[] = [];
 let current: RemoteTargetState = NO_REMOTE_TARGET;
+// The network this phone is on, as the app tells one from another.
+let network = (_key: string) => {};
 const connect = jest.fn(async (_id: string) => true);
 const tell = jest.fn();
 let stop = () => {};
@@ -84,6 +86,13 @@ const watch = (initial: RemoteTargetState = on("connected", LIVING_ROOM)) => {
         remove: () => {
           mediaListeners = mediaListeners.filter((l) => l !== listener);
         },
+      };
+    },
+    listenNetwork: (listener) => {
+      network = listener;
+      listener("wifi");
+      return () => {
+        network = () => {};
       };
     },
     connect,
@@ -314,19 +323,116 @@ test("a next TV lost while it loads, with nothing carried from the TV left, does
   expect(tell).not.toHaveBeenCalled();
 });
 
-// A reconnection is this phone losing the next TV, which may well play on: not the next TV lost.
-test("a next TV this phone loses while it loads does not go back", () => {
+// The next TV unplugged 0.9 s after it was sent the music (27/12): the SDK says reconnecting 19 s after it connected, and
+// the loss 34 s after, past the bound of a load.
+const cutNextTv = { ...on("connecting", BEDROOM), reconnecting: true };
+const loadOnNextTv = () => {
+  let now = 1_000_000;
+  jest.spyOn(Date, "now").mockImplementation(() => now);
   watch();
   change();
-  markSwitchCarried(CARRIED);
-  publish(
-    on("connected", BEDROOM),
-    { ...on("connecting", BEDROOM), reconnecting: true },
-    failed(BEDROOM),
-  );
+  markSwitchCarried(CARRIED, currentPlayChoice());
+  publish(on("connected", BEDROOM));
+  return (ms: number) => {
+    now += ms;
+  };
+};
+
+test.each([
+  ["within the bound of a load", 5_000],
+  ["past it", 15_000],
+])(
+  "a next TV cut while it loads, then lost %s, goes back to the TV left, once",
+  async (_name, lostAfter) => {
+    const wait = loadOnNextTv();
+    wait(18_700);
+    publish(cutNextTv);
+    wait(lostAfter);
+    publish(failed(BEDROOM));
+    await Promise.resolve();
+
+    expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
+    expect(tell.mock.calls).toEqual([[LIVING_ROOM]]);
+    publish(on("connecting", LIVING_ROOM), on("connected", LIVING_ROOM));
+    publish({ ...on("connecting", LIVING_ROOM), reconnecting: true });
+    publish(failed(LIVING_ROOM));
+    expect(connect).toHaveBeenCalledTimes(1);
+  },
+);
+
+// This phone lost the next TV, which may well play on: going back would leave two TVs playing. A phone off its Wi-Fi
+// can be on mobile data, and back on the Wi-Fi before the SDK gives up.
+test.each([
+  ["without a network as it is cut", ["none"], []],
+  ["on mobile data before it is lost", [], ["cellular"]],
+  ["off its Wi-Fi and back before it is lost", [], ["none", "wifi"]],
+  ["off its Wi-Fi and back before it is cut", ["cellular", "wifi"], []],
+])(
+  "a next TV this phone loses while it loads does not go back: %s",
+  (_name, beforeCut, beforeLoss) => {
+    loadOnNextTv();
+    for (const key of beforeCut) network(key);
+    publish(cutNextTv);
+    for (const key of beforeLoss) network(key);
+    publish(failed(BEDROOM));
+
+    expect(connect).not.toHaveBeenCalled();
+    expect(tell).not.toHaveBeenCalled();
+  },
+);
+
+// NetInfo says the network again on every change of its signal, and a VPN stays one.
+test("a network said again keeps the way back", () => {
+  loadOnNextTv();
+  network("wifi");
+  publish(cutNextTv);
+  network("wifi");
+  publish(failed(BEDROOM));
+
+  expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
+});
+
+test.each([
+  ["played before the cut", () => media("playing"), () => {}],
+  [
+    "came back and played",
+    () => {},
+    () => {
+      publish(on("connected", BEDROOM));
+      media("playing");
+      publish(cutNextTv);
+    },
+  ],
+])("a next TV that %s does not go back", (_name, before, after) => {
+  loadOnNextTv();
+  before();
+  publish(cutNextTv);
+  after();
+  publish(failed(BEDROOM));
 
   expect(connect).not.toHaveBeenCalled();
-  expect(tell).not.toHaveBeenCalled();
+});
+
+test("a next TV cut past the bound of a load does not go back", () => {
+  const wait = loadOnNextTv();
+  wait(SWITCH_LOAD_WINDOW_MS + 1);
+  publish(cutNextTv, failed(BEDROOM));
+
+  expect(connect).not.toHaveBeenCalled();
+});
+
+// Back in time, the next TV has the bound of a load again to play what was carried.
+test("a next TV that came back keeps the Change, until it is lost before it plays", () => {
+  const wait = loadOnNextTv();
+  wait(18_700);
+  publish(cutNextTv);
+  wait(10_000);
+  publish(on("connected", BEDROOM));
+  expect(connect).not.toHaveBeenCalled();
+  wait(SWITCH_LOAD_WINDOW_MS - 1);
+  publish(failed(BEDROOM));
+
+  expect(connect.mock.calls).toEqual([[LIVING_ROOM.id]]);
 });
 
 // Never a loop: the TV left, reached again, is not a Change of its own.

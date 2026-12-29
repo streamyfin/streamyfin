@@ -71,13 +71,19 @@ export type SelectedOptions = {
 interface ItemContentProps {
   item?: BaseItemDto | null;
   itemWithSources?: BaseItemDto | null;
+  /** The full item's request failed and there is none to show. */
+  itemWithSourcesFailed?: boolean;
   isLoading?: boolean;
+  /** The item is the season row's copy, shown until the page's own is loaded. */
+  isItemProvisional?: boolean;
 }
 
 // Mobile-specific implementation
 const ItemContentMobile: React.FC<ItemContentProps> = ({
   item,
   itemWithSources,
+  itemWithSourcesFailed,
+  isItemProvisional = false,
 }) => {
   const [api] = useAtom(apiAtom);
   const isOffline = useOfflineMode();
@@ -173,9 +179,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!headerHasButtons) {
+    // An episode picked in the season row is on the page before its sources
+    // and its own state are. The buttons there still belong to the one before
+    // it.
+    if (!headerHasButtons || !itemWithSources || isItemProvisional) {
       navigation.setOptions({ headerRight: undefined });
-    } else if (!Platform.isTV && itemWithSources) {
+    } else if (!Platform.isTV) {
       navigation.setOptions({
         headerRight: () =>
           item && (
@@ -216,6 +225,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     isVersionPending,
     navigation,
     itemWithSources,
+    isItemProvisional,
     isOffline,
     headerHasButtons,
     settings.streamyStatsServerUrl,
@@ -292,8 +302,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   itemIsComplete={!!itemWithSources}
                   loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
-                  // The resume point shown is still the primary version's.
-                  disabled={isVersionPending}
+                  // The resume point shown is still the primary version's, or
+                  // the one the season row was loaded with.
+                  disabled={isVersionPending || isItemProvisional}
                 />
                 <View className='w-1' />
                 <SyncPlayQueueButton
@@ -305,7 +316,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // there always.
                   trailingGap={12}
                 />
-                {!isOffline && (
+                {/* It waits on the full item: after a failure it would spin
+                    for good. */}
+                {!isOffline && !itemWithSourcesFailed && (
                   <MediaSourceButton
                     selectedOptions={selectedOptions}
                     setSelectedOptions={setSelectedOptions}

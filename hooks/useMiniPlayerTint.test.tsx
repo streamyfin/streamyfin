@@ -23,12 +23,20 @@ it.each([
   ["the bar's by default", undefined, MINI_PLAYER_TINT_TONES],
   ["the full screen's for null", null, undefined],
 ])("the tint's tones are %s", async (_, tones, expected) => {
+  // Held back, or a slow machine has the color before the first look at the tint.
+  let read = (_color: string) => {};
+  jest.mocked(extractImageColor).mockReturnValueOnce(
+    new Promise((resolve) => {
+      read = resolve;
+    }),
+  );
   const { result } = await renderHook(
     () => useMiniPlayerTint(image, undefined, tones),
     { wrapper: QueryWrapper },
   );
 
   expect(result.current).toEqual(remoteTint(null, expected));
+  read("#3366CC");
   await waitFor(() =>
     expect(result.current).toEqual(remoteTint("#3366CC", expected)),
   );

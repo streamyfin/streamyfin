@@ -206,6 +206,7 @@ export function AudioPlayerController() {
     musicContent.sleepTimerOf(snapshot),
     isPlayingOf(snapshot),
     musicContent.sleepGeneration(),
+    musicContent.elapsedSleepMs,
   );
   // Read while the screen is up only: the artwork is larger than the bar's.
   const artwork = useMemo(() => {

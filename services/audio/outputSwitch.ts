@@ -4,6 +4,15 @@ import {
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { playOn } from "@/services/playOn";
+import {
+  currentPlayChoice,
+  isPressForTargetHeld,
+} from "@/utils/cast/playTarget";
+import {
+  isSwitchUndecided,
+  markSwitchCarried,
+  switchBackInFlight,
+} from "@/utils/cast/switchBack";
 import { logAndCaptureError } from "@/utils/log";
 import { type AudioSession, audioOutputs } from "./AudioSession";
 import type { AudioOutput, OutputEvent } from "./output";
@@ -34,6 +43,8 @@ export const watchAudioOutput = (
   let watching = true;
   /** The entry a TV lost to a Change played: the queue goes on, playing, on the next one. */
   let carry: string | null = null;
+  /** Drops the way back to the TV left, for a queue the phone plays since. */
+  let unmark = () => {};
   /** The TV the queue went to last: a loss that leaves it connected is not a move to another one. */
   let heldId: string | null = null;
   /** The first part's item of a book the TV handed back: started again, it stays on the phone while that TV is connected. */
@@ -56,10 +67,17 @@ export const watchAudioOutput = (
     if (held === null) {
       heldBack = null;
       staying = null;
-      // A Change that never connected: the next TV waits for a play. A receiver ends for a while first.
       if (target.state === "none") {
-        carry = null;
         heldId = null;
+        const carried = carry;
+        const wayBack = switchBackInFlight();
+        // A Change that never connected: the next TV waits for a play, unless
+        // the app goes back to the TV left, which plays on.
+        if (!wayBack) carry = null;
+        else
+          void wayBack.then((cameBack) => {
+            if (!cameBack && carry === carried) carry = null;
+          });
       }
       // A TV that holds the queue says where it was itself, with its loss.
       if (snapshot.output !== "phone" && !snapshot.live) {
@@ -91,7 +109,18 @@ export const watchAudioOutput = (
       !snapshot.live &&
       snapshot.entries[snapshot.index]?.key === carry;
     carry = null;
+    // A film pressed while the TV connected is on its way there: the music
+    // gives way to it, and stays on the phone.
+    if (isPressForTargetHeld()) {
+      if (snapshot.live && snapshot.playWhenReady) await session.pause();
+      return;
+    }
     heldId = held.id;
+    // Lost before it plays this, the next TV gives it back to the TV left.
+    if (play) {
+      const { item } = snapshot.entries[snapshot.index];
+      unmark = markSwitchCarried(item.Id, currentPlayChoice());
+    }
     // Music that plays moves as the press on the output sheet asked: the TV shows it in the music player once it plays.
     await session.setOutput(
       outputs[held.output],
@@ -124,12 +153,14 @@ export const watchAudioOutput = (
       return;
     }
     await session.setOutput(outputs.phone);
-    // A Change: the next TV takes the queue as it was.
+    // A Change: the next TV takes the queue as it was. The TV left may still
+    // be ending; with none after it, the end drops what is carried.
     const { entries, index } = session.getSnapshot();
-    carry =
-      event.playing && target.state !== "none"
-        ? (entries[index]?.key ?? null)
-        : null;
+    // A TV the SDK still tries to reach is a Change's only until it plays.
+    const isChange = target.reconnecting
+      ? isSwitchUndecided()
+      : target.state !== "none" || switchBackInFlight() !== null;
+    carry = event.playing && isChange ? (entries[index]?.key ?? null) : null;
   };
 
   const targetEvents = onRemoteTargetChanged(() => run(reconcile));
@@ -139,6 +170,11 @@ export const watchAudioOutput = (
   // Music started on the phone while a TV is connected goes to the TV.
   const snapshots = session.subscribe(() => {
     const snapshot = session.getSnapshot();
+    // Played on the phone once the next TV gave the queue up: it stays there.
+    if (carry !== null && snapshot.output === "phone" && snapshot.live) {
+      carry = null;
+      unmark();
+    }
     if (snapshot.output === "phone" && heldTargetOf(remoteTarget()) !== null) {
       run(reconcile);
     }

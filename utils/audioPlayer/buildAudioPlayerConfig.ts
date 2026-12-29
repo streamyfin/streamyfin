@@ -307,7 +307,10 @@ const trackShown = (input: AudioPlayerConfigInput): Shown | null => {
       ...audioPlayerArtwork(api, item),
     },
     playing: isPlayingOf(snapshot),
-    loading: snapshot.loadingKey !== null,
+    // Short of data too: the native clock runs on while nothing loads, with no sound behind it.
+    loading:
+      snapshot.loadingKey !== null ||
+      (snapshot.state === "buffering" && isPlayingOf(snapshot)),
     positionSec: input.positionSec,
     durationSec: snapshot.durationSeconds,
     capabilities: audioPlayerCapabilities("music", features, {

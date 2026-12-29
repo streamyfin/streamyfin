@@ -477,6 +477,45 @@ test.each<[string, string, LossOrder]>([
   },
 );
 
+// The next TV unplugged as it loads (27/12): the SDK says reconnecting 19 s after it connected and the loss 34 s after,
+// past the bound of a load.
+test.each<LossOrder>(["target first", "end first", "end first, loss read"])(
+  "a film goes back on the TV left when the next TV is cut while it loads and lost later, %s",
+  async (order) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await start();
+    await change();
+    mockCast.mediaStatus = status("buffering");
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    now += 18_700;
+    await act(async () =>
+      emitRemoteTarget(mockCast, {
+        ...castDoubleTarget("connecting", NEXT_TV),
+        reconnecting: true,
+      }),
+    );
+    now += 15_000;
+    await act(async () => loseNextTv(order));
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+    await act(async () => {
+      setCastSession(mockCast, "session-back", castDoubleDevice());
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    const [, play, remote] = mockSend.mock.calls[1];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: "film-1" }),
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
+    });
+    expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+  },
+);
+
 // A next TV already playing another phone's film has not taken the Change until it plays the one carried: lost
 // before, the film still goes back to the TV left.
 test("a next TV lost while it plays another item sends the film back to the TV left", async () => {

@@ -1,3 +1,4 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
@@ -34,10 +35,10 @@ jest.mock("@/hooks/useMiniPlayerTint", () => ({
 
 const album = { Id: "a1", Name: "Golden Hour", ImageTags: { Primary: "t1" } };
 
-const setup = async () => {
+const setup = async (item: BaseItemDto = album, cover?: BaseItemDto) => {
   const store = createStore();
   store.set(apiAtom, makeApi());
-  const hook = await renderHook(() => useCoverPage(album), {
+  const hook = await renderHook(() => useCoverPage(item, cover), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <Provider store={store}>{children}</Provider>
     ),
@@ -95,6 +96,15 @@ describe("useCoverPage", () => {
       expect(header().backgroundColor).toBe(color);
     },
   );
+
+  test("takes the picture and its color from another item, the name never", async () => {
+    const { result } = await setup({ Id: "artist", Name: "Mira Sol" }, album);
+
+    expect(result.current.topProps.name).toBe("Mira Sol");
+    expect(result.current.topProps.imageUrl).toContain("/Items/a1/");
+    expect(mockColorUrls.at(-1)).toContain("/Items/a1/");
+    expect(result.current.topProps.color).toBe("#112233");
+  });
 
   test("reads the color from the same image when the page changes width", async () => {
     const { result, rerender } = await setup();

@@ -6,6 +6,7 @@ import {
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
 } from "@/constants/Cast";
 import type { AudioPlaybackState } from "@/modules/mpv-player/src/audio/Audio.types";
 import {
@@ -43,6 +44,7 @@ import {
 } from "@/utils/cast/jellyfinReceiver";
 import {
   onReceiverCapabilitiesChanged,
+  parseReceiverCapabilities,
   receiverCapabilities,
   receiverRateWithin,
   requestReceiverCapabilities,
@@ -52,6 +54,7 @@ import {
   parseReceiverQueueRejection,
   planReceiverQueueEdits,
   type ReceiverQueue,
+  type ReceiverQueueEdit,
   requestReceiverQueue,
   sendReceiverQueueEdit,
 } from "@/utils/cast/receiverQueue";
@@ -153,6 +156,11 @@ const RATE_DECIMALS = 3;
 const roundRate = (rate: number) => Number(rate.toFixed(RATE_DECIMALS));
 const sameRate = (a: number, b: number) => roundRate(a) === roundRate(b);
 
+/** Loading or buffering, a status may not carry the rate the TV holds yet. */
+const showsRate = ({ playerState }: CastMediaStatus): boolean =>
+  playerState === CastMediaPlayerState.PLAYING ||
+  playerState === CastMediaPlayerState.PAUSED;
+
 /** By the server's id, as in the session: its address changes between home and away. */
 const ownerOf = (session: CastAccount | null): string | null =>
   session
@@ -187,14 +195,32 @@ const stateOf = (playerState: string): AudioPlaybackState => {
 };
 
 interface LoadState {
-  /** The play session the receiver showed when the load went out: its status is the media being replaced. */
+  /** The play session the receiver last showed of the media being replaced. */
   replacedPlaySession: string | null;
+  /** The load went out. It waits for the receiver to take the one before: no status is its own until then. */
+  sentOut: boolean;
+  /** What the TV played before plays on, until the load goes out. */
+  playsBefore: boolean;
   startIndex: number;
   startSeconds: number;
   /** The receiver has reported on this load: the controls act on it from then on. */
   reported: boolean;
   /** The output let the TV go before that report: the queue stops there if it starts after all. */
   released: boolean;
+}
+
+/** A timer sent, its end too, that the TV has not answered: it may never have come. */
+interface UnheardSleep {
+  request: ReceiverSleepTimerRequest;
+  /** The time played since it was asked, as of `at`: a duration counts no other. */
+  playedMs: number;
+  at: number;
+  /** When a status last had the TV asked for its timer, 0 before. */
+  askedAt: number;
+  /** How many questions had gone before its own: their answers come first. */
+  after: number;
+  /** It goes no more: sent again already, or the TV may have ended it. */
+  settled: boolean;
 }
 
 /** Where the receiver last played, as of its report: the position counts on from it while it plays. */
@@ -224,6 +250,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   // The queue the receiver holds, and what it last said of it.
   let receiverQueue: SessionEntry[] = [];
   let load: LoadState | null = null;
+  /** What the receiver may still name of the queues before the load, in a play session never seen. */
+  const replacedItems = new Set<string>();
   let at = -1;
   let atPlaySession: string | null = null;
   let lastMedia: ReceiverCustomData | null = null;
@@ -259,6 +287,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   /** The session's entries before the current one: where its repeat all comes back to. */
   let latestPrevious: SessionEntry[] = [];
   let pendingStart: OutputStart | null = null;
+  /** A pause pressed on the way to another track: the TV would play that one all the same. */
+  let pausesNext = false;
   // The receiver keeps its repeat for as long as its app runs, which is the Cast session.
   let knownRepeat: ReceiverRepeat = "RepeatNone";
   let repeatSessionId: string | null = null;
@@ -275,9 +305,25 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let floorVersion = -1;
   /** The version the receiver publishes once it applied the edit on its way. */
   let editing: number | null = null;
+  /** The TV was asked for its queue after that edit: one without it says the edit never came. */
+  let editChecked = false;
+  /** That edit, and the entries the TV held before it. */
+  let edited: { edit: ReceiverQueueEdit; before: SessionEntry[] } | null = null;
+  /** An edit lost went again: one lost twice leaves the queue the TV holds. */
+  let editResent = false;
+  /** Items of a PlayLast sent again: it names no version, so the first one, late after all, adds them once more. */
+  let resentItems: string[] | null = null;
+  /** When the TV was last asked for its queue. */
+  let queueCheckedAt = Number.NEGATIVE_INFINITY;
+  /** The account that edit, or the question for the queue, went out for: only it asks again. */
+  let queueOwner: string | null = null;
   /** A refusal came: the queue published next is the receiver's word. */
   let refused = false;
   let askedQueue = false;
+  /** When the TV went to the track it plays: the queue that says so comes with it. */
+  let movedAt = 0;
+  /** Back from a lost connection: a queue the TV published meanwhile never came. */
+  let missesQueue = false;
   /** A queue of the receiver being followed (items fetched): no edit meanwhile. */
   let following = false;
   let followGeneration = 0;
@@ -293,6 +339,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     receiverCapabilities().features.sleepTimer !== undefined;
   /** A clear goes out only for a timer it runs. */
   let tvTimer = NO_TIMER;
+  /** The timer last sent, until the TV says the one it runs: with the network cut, the Cast SDK says it went all the same. */
+  let unheardSleep: UnheardSleep | null = null;
+  /** The questions of `checkTimer`, whichever timer each was for: the TV answers them in order. */
+  const questions = { asked: 0, answered: 0, at: 0 };
   /** A timer asked while the TV plays no queue of ours: it goes once it plays one. */
   let wantedSleep: {
     request: ReceiverSleepTimerRequest;
@@ -307,12 +357,21 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const rateRange = () => receiverCapabilities().features.playbackRate ?? null;
   /** The speed the session asks for: the TV gets it within its range. */
   let askedRate = 1;
-  /** The speed the TV plays the queue at, as far as this output knows: a new queue starts at 1. */
+  /** The speed the TV last showed for the queue: a new one starts at 1. */
   let tvRate = 1;
+  /**
+   * The speed the Cast SDK last took, until the TV shows it. Taken is not
+   * received: with the network cut, the SDK says so all the same (#2751).
+   */
+  let sentRate: number | null = null;
+  /** Counts the speeds sent: what the TV answered before the last one says nothing of it. */
+  let ratesSent = 0;
   /** The speed the TV was last sent and has not shown yet: until it does, its status speaks of an earlier one. */
   let awaitedRate: number | null = null;
-  /** The load whose queue a speed is on its way to: one goes at a time, so `tvRate` is one the TV got. */
+  /** The load whose queue a speed is on its way to: one goes at a time. */
   let sendingRate: LoadState | null = null;
+  /** The load the TV is being asked the speed of, and whether it showed another than the one sent meanwhile. */
+  let checkingRate: { queue: LoadState; again: boolean } | null = null;
 
   const entryOf = (key: string | null) =>
     receiverQueue.find((entry) => entry.key === key);
@@ -352,14 +411,32 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     floorVersion = published?.version ?? floorVersion;
     published = null;
     editing = null;
+    editResent = false;
     refused = false;
     askedQueue = false;
+    missesQueue = false;
     following = false;
     followGeneration += 1;
     fetchedItems.clear();
   };
 
+  /**
+   * The queue the TV has goes: it can still name the entry a load it has not
+   * taken yet starts with, or the one it goes on to by itself.
+   */
+  const leaveQueue = () => {
+    if (!load || stopped || (!load.reported && !load.sentOut)) return;
+    const left = load.reported
+      ? [skipTarget, at, (at + 1) % receiverQueue.length]
+      : [load.startIndex];
+    for (const index of left) {
+      const id = receiverQueue[index ?? -1]?.item.Id;
+      if (id) replacedItems.add(id);
+    }
+  };
+
   const detach = () => {
+    leaveQueue();
     active = false;
     generation += 1;
     forgetPublished();
@@ -441,11 +518,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     let key = currentKey;
     let positionSeconds = requested?.startSeconds ?? 0;
     let wasPlaying = requested?.play ?? false;
-    const fetched = finished && goingOn ? receiverQueue[finished.next] : null;
+    const coming = finished?.next ?? skipTarget;
+    const fetched =
+      goingOn && coming !== null ? receiverQueue[coming] : undefined;
     if (fetched) {
       key = fetched.key;
       positionSeconds = 0;
-      wasPlaying = true;
+      wasPlaying = !pausesNext;
     } else if (stopped && stillHeld(stopped.key)) {
       key = stopped.key;
       positionSeconds = stopped.position;
@@ -553,7 +632,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
   };
 
-  const sendSleepTimer = async (request: ReceiverSleepTimerRequest) => {
+  const sendSleepTimer = async (
+    request: ReceiverSleepTimerRequest,
+    again = false,
+  ) => {
     if (!canSetSleepTimer()) return;
     const owner = ownerOf(deps.session());
     // No queue of ours on the TV yet (another sender's media, a load on its
@@ -575,10 +657,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       at: Date.now(),
     };
     tvTimer = asked;
+    const wasUnheard = unheardSleep;
+    unheardSleep = {
+      request,
+      playedMs: 0,
+      at: asked.at,
+      askedAt: 0,
+      after: 0,
+      settled: again,
+    };
     if (await command("SetSleepTimer", request, owner)) return;
     // The TV spoke since, or another timer was asked: that one counts.
     if (tvTimer !== asked) return;
     tvTimer = was;
+    unheardSleep = wasUnheard;
     if (!active || ownerOf(deps.session()) !== owner) return;
     // The session shows the timer asked: back to the one the TV runs.
     if (was.remainingMs === null) {
@@ -589,6 +681,88 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     emitTimer({ ...was, remainingMs: Math.max(0, remainingMs) });
     // That is a guess, a pause stops its clock: the TV answers with the time left.
     await command("GetCapabilities", {}, owner);
+  };
+
+  /** Counts the time played since the last count, by the last report: before a new one replaces it. */
+  const countPlayed = (unheard: UnheardSleep) => {
+    const now = Date.now();
+    if (report && (report.rate > 0 || load?.playsBefore)) {
+      unheard.playedMs += now - unheard.at;
+    }
+    unheard.at = now;
+  };
+
+  /** What played stops for a next track or a load: its place waits, and its time, once a load went out. */
+  const holdReport = (position: number) => {
+    if (unheardSleep) countPlayed(unheardSleep);
+    if (report) report = { ...report, position, at: Date.now(), rate: 0 };
+  };
+
+  /**
+   * On a status of the TV: asked what it can do, it also says the timer it
+   * runs, right after, if any. Asked twice, its second answer says it runs
+   * none. A burst of statuses asks once.
+   */
+  const checkTimer = async () => {
+    const unheard = unheardSleep;
+    if (!unheard) return;
+    const askedAt = Date.now();
+    if (askedAt - unheard.askedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
+    unheard.askedAt = askedAt;
+    // Answers this late never come: they hold up no other.
+    if (askedAt - questions.at >= RECEIVER_STATUS_TIMEOUT_MS) {
+      questions.answered = questions.asked;
+    }
+    questions.at = askedAt;
+    unheard.after = questions.asked;
+    const { owner } = tvTimer;
+    const ask = async () => {
+      questions.asked += 1;
+      const went = await command("GetCapabilities", {}, owner);
+      if (!went) questions.asked -= 1;
+      return went;
+    };
+    const asked =
+      (await ask()) && (unheard.request.mode === "off" || (await ask()));
+    // Refused, its session on the way out: the next status asks both again.
+    if (!asked && unheard.askedAt === askedAt) unheard.askedAt = 0;
+  };
+
+  /**
+   * The TV runs no timer, the one sent never came: it goes again, once, with
+   * the time left. One that is over, or lost again, is no longer shown.
+   */
+  const onTimerLost = async (unheard: UnheardSleep) => {
+    const { request } = unheard;
+    if (!load?.reported || ownerOf(deps.session()) !== tvTimer.owner) return;
+    const over =
+      request.mode === "position" &&
+      positionAt(Date.now()) >= request.positionSeconds;
+    if (unheard.settled || stopped || over) {
+      unheardSleep = null;
+      tvTimer = NO_TIMER;
+      emitTimer(NO_TIMER);
+      return;
+    }
+    unheard.settled = true;
+    countPlayed(unheard);
+    await sendSleepTimer(
+      request.mode === "duration"
+        ? receiverSleepDuration(request.seconds * 1000 - unheard.playedMs)
+        : request,
+      true,
+    );
+  };
+
+  /** An answer to the question of `checkTimer`. */
+  const onTimerAnswer = () => {
+    if (questions.answered < questions.asked) questions.answered += 1;
+    if (!unheardSleep?.askedAt) return;
+    const answers = questions.answered - unheardSleep.after;
+    if (answers < 1) return;
+    // A timer that still runs follows the answer, and shows again.
+    if (unheardSleep.request.mode === "off") unheardSleep = null;
+    else if (answers > 1) void onTimerLost(unheardSleep);
   };
 
   /** The TV plays our queue: the timer asked meanwhile goes, for the account that asked. */
@@ -625,9 +799,13 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * Sends the TV the speed the session asks for, within its range, when it
    * plays another. Only to our queue on the TV, once it reported, or right
    * after its load went through (`loaded`): the receiver starts a new queue
-   * at 1, a rate sent before that would be lost.
+   * at 1, a rate sent before that would be lost. `again`: the user asked, so
+   * one the TV has not shown yet goes once more.
    */
-  const syncRate = async (owner: string | null, loaded = false) => {
+  const syncRate = async (
+    owner: string | null,
+    { loaded = false, again = false } = {},
+  ) => {
     const range = rateRange();
     if (!range || !active || !load || stopped) return;
     if (!load.reported && !loaded) return;
@@ -638,7 +816,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       awaitedRate = target;
       return;
     }
-    while (!sameRate(target, tvRate)) {
+    let resend = again && sentRate !== null;
+    while (resend || !sameRate(target, sentRate ?? tvRate)) {
+      resend = false;
       sendingRate = queue;
       awaitedRate = target;
       const sent = await command(
@@ -650,12 +830,16 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       // Another queue took its place, with a speed of its own.
       if (load !== queue) return;
       sendingRate = null;
-      if (sent) tvRate = target;
+      if (sent) {
+        // The TV may have shown it already.
+        sentRate = awaitedRate === null ? null : target;
+        ratesSent += 1;
+      }
       const asked = receiverRateWithin(askedRate, range);
       if (!sent && sameRate(asked, target)) {
-        // Not sent: the TV plays on at its speed, which the session shows again.
-        awaitedRate = null;
-        emit({ type: "rate", rate: tvRate });
+        // Not sent: the TV plays on at its speed, or at the one before it on its way, which the session shows again.
+        awaitedRate = sentRate;
+        emit({ type: "rate", rate: sentRate ?? tvRate });
         return;
       }
       target = asked;
@@ -665,11 +849,46 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   };
 
   /**
+   * The TV still shows another speed than the one sent: its status may be from
+   * before, or the message was lost. Asked after that send, the TV settles it.
+   * Without an answer, its next status asks again.
+   */
+  const checkRate = async () => {
+    const queue = load;
+    const own = client;
+    if (!queue || !own || sentRate === null || sendingRate === queue) return;
+    if (checkingRate?.queue === queue) {
+      checkingRate.again = true;
+      return;
+    }
+    const check = { queue, again: false };
+    checkingRate = check;
+    const sends = ratesSent;
+    const status = await own
+      .requestMediaStatus(RECEIVER_STATUS_TIMEOUT_MS)
+      .catch(() => null);
+    if (checkingRate === check) checkingRate = null;
+    if (!active || load !== queue || sentRate === null) return;
+    const settled =
+      sends === ratesSent &&
+      sendingRate !== queue &&
+      status !== null &&
+      "playerState" in status &&
+      status.fresh !== false &&
+      showsRate(status) &&
+      parseReceiverCustomData(status.mediaInfo?.customData).playSessionId ===
+        atPlaySession;
+    if (settled) followRate(status.playbackRate, true);
+    else if (check.again) await checkRate();
+  };
+
+  /**
    * The speed in the TV's status: the session shows it once the TV played the
    * one it was last sent. One set there after (another sender, the TV's own
-   * remote) is the speed the queue goes on at on this TV.
+   * remote) is the speed the queue goes on at on this TV, and so is the one
+   * the TV answers with when asked after that send (`settled`).
    */
-  const followRate = (reported: number | undefined) => {
+  const followRate = (reported: number | undefined, settled = false) => {
     if (
       typeof reported !== "number" ||
       !Number.isFinite(reported) ||
@@ -678,17 +897,20 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     let rate: number;
-    if (awaitedRate !== null) {
-      if (!sameRate(reported, awaitedRate)) return;
+    if (awaitedRate !== null && sameRate(reported, awaitedRate)) {
       // The rate sent, not the float the status carries it as.
       rate = awaitedRate;
-      awaitedRate = null;
-    } else if (sameRate(reported, tvRate)) {
+    } else if (awaitedRate !== null && !settled) {
+      void checkRate();
+      return;
+    } else if (awaitedRate === null && sameRate(reported, tvRate)) {
       return;
     } else {
       rate = roundRate(reported);
       askedRate = rate;
     }
+    awaitedRate = null;
+    sentRate = null;
     tvRate = rate;
     emit({ type: "rate", rate });
   };
@@ -700,6 +922,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
    * TV loads no next item: its idle at the end is the end.
    */
   const onSleepTimer = (timer: ReceiverSleepTimer) => {
+    unheardSleep = null;
     tvTimer =
       timer.expired || timer.mode === "off"
         ? NO_TIMER
@@ -752,6 +975,91 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     queue.ids.length === receiverQueue.length &&
     queue.ids.every((id, at) => receiverQueue[at].item.Id === id);
 
+  const askQueue = async (account: CastAccount) => {
+    askedQueue = true;
+    queueCheckedAt = Date.now();
+    const onLoad = load;
+    const owner = ownerOf(account);
+    queueOwner = owner;
+    const asked = await requestReceiverQueue(
+      castSession(account),
+      () => !active || load !== onLoad || ownerOf(deps.session()) !== owner,
+    ).catch((error) => {
+      logAndCaptureError("Cast music GetQueue failed", error);
+      return false;
+    });
+    if (asked || load !== onLoad) return;
+    // It never went: the next edit asks again. A queue sent since asks its own.
+    askedQueue = false;
+    editChecked = false;
+    queueCheckedAt = Number.NEGATIVE_INFINITY;
+  };
+
+  /**
+   * An edit, or the question for the queue, that the TV has not answered: with
+   * the network cut, the Cast SDK says it went all the same. Asked now, the TV
+   * answers with the queue it holds: an edit it lacks goes again. One question
+   * at a time, statuses and edits come in bursts: the answer to an earlier one
+   * would say an edit just sent again is lost.
+   */
+  const checkQueue = async () => {
+    if (editing === null && (published || !askedQueue)) return;
+    if (Date.now() - queueCheckedAt < RECEIVER_STATUS_TIMEOUT_MS) return;
+    const account = deps.session();
+    if (!account || ownerOf(account) !== queueOwner) return;
+    editChecked = editing !== null;
+    await askQueue(account);
+  };
+
+  /**
+   * The TV answered without the edit: it never came. Its entries go back to
+   * what the TV holds, for the edit to be computed and sent again. `index` is
+   * the one the TV plays: it may have gone on to its own copy of a track that
+   * the edit added or removed, which is then the session's current entry.
+   */
+  const takeBackEdit = (index: number) => {
+    if (!edited) return;
+    const { edit, before } = edited;
+    const playing = receiverQueue[at];
+    receiverQueue = [...before];
+    at = before.indexOf(playing);
+    if (at !== index && before[index]?.item.Id === playing?.item.Id) {
+      if (at >= 0) receiverQueue[at] = before[index];
+      receiverQueue[index] = playing;
+      at = index;
+    }
+    editResent = true;
+    resentItems =
+      edit.command === "PlayLast"
+        ? edit.options.items.map((item) => item.Id ?? "")
+        : null;
+  };
+
+  /**
+   * The TV holds the items of a PlayLast sent again twice: the first one came
+   * too. The copies are held here too, for the next edits to remove them.
+   */
+  const holdLateCopies = (queue: ReceiverQueue) => {
+    const copies = resentItems;
+    if (!copies) return;
+    const from = receiverQueue.length;
+    if (
+      queue.ids.length !== from + copies.length ||
+      !receiverQueue.every((entry, at) => entry.item.Id === queue.ids[at]) ||
+      !copies.every((id, at) => queue.ids[from + at] === id)
+    ) {
+      return;
+    }
+    resentItems = null;
+    receiverQueue = [
+      ...receiverQueue,
+      ...copies.map((id) => ({
+        key: `${keyPrefix}-${keyCount++}`,
+        item: { Id: id },
+      })),
+    ];
+  };
+
   /**
    * Sends the next edit that brings what follows the entry playing on the TV
    * in line with the plan, computed on the queue last published. One at a time:
@@ -764,36 +1072,46 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // Repeat one plays the entry again: what follows stays for when it is off.
     if (plan.repeat === "RepeatOne") return;
     if (!active || !load?.reported || stopped || goingOn) return;
-    if (skipTarget !== null || editing !== null || following) return;
+    if (skipTarget !== null || following) return;
+    if (editing !== null) {
+      await checkQueue();
+      return;
+    }
     const account = deps.session();
     if (!account || ownerOf(account) !== owner) return;
     if (!published) {
-      if (askedQueue) return;
-      askedQueue = true;
-      const onLoad = load;
-      const asked = await requestReceiverQueue(
-        castSession(account),
-        () => !active,
-      ).catch((error) => {
-        logAndCaptureError("Cast music GetQueue failed", error);
-        return false;
-      });
-      // It never went: the next edit asks again. A queue sent since asks its own.
-      if (!asked && load === onLoad) askedQueue = false;
+      if (!askedQueue) await askQueue(account);
       return;
     }
-    // Moved on, or edited by another sender: its next publication says so.
-    if (!sameItems(published) || published.index !== at) return;
+    // Moved on, or edited by another sender: its next publication says so. One
+    // the phone missed, asleep or out of reach, is asked for.
+    if (!sameItems(published) || published.index !== at) {
+      const now = Date.now();
+      const isLate = missesQueue || now - movedAt >= RECEIVER_STATUS_TIMEOUT_MS;
+      if (
+        published.index !== at &&
+        isLate &&
+        now - queueCheckedAt >= RECEIVER_STATUS_TIMEOUT_MS
+      ) {
+        missesQueue = false;
+        await askQueue(account);
+      }
+      return;
+    }
     const { edits, steps } = planReceiverQueueEdits(
       receiverQueue,
       at,
       plan.linear,
+      plan.repeat === "RepeatAll",
     );
     if (edits.length === 0) return;
     const before = receiverQueue;
+    edited = { edit: edits[0], before };
     const beforeAt = at;
     const base = published.version;
     editing = base + 1;
+    editChecked = false;
+    queueOwner = owner;
     // An entry moved from before the one playing shifts its index.
     at = steps[0].indexOf(receiverQueue[at]);
     receiverQueue = steps[0];
@@ -810,6 +1128,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     }
     if (!sent && editing === base + 1) {
       editing = null;
+      editResent = false;
       receiverQueue = before;
       at = beforeAt;
     }
@@ -914,21 +1233,49 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (canSetSleepTimer()) onSleepTimer(timer);
       return;
     }
+    if (parseReceiverCapabilities(message)) onTimerAnswer();
     if (!canEditQueue()) return;
-    if (parseReceiverQueueRejection(message)) {
-      refused = true;
+    const rejection = parseReceiverQueueRejection(message);
+    if (rejection) {
+      // Stale on the very version our edit names: it is about another one, an
+      // earlier one of ours that came twice, or another phone's.
+      if (rejection.reason === "range" || rejection.version + 1 !== editing) {
+        refused = true;
+      }
       return;
     }
     const queue = parseReceiverQueue(message);
     if (!queue || queue.version <= floorVersion) return;
     if (published && queue.version < published.version) return;
     published = queue;
-    if (editing !== null) {
-      if (queue.version < editing && !refused) return;
+    let tookBack = false;
+    // Answered: an edit lost right after has the TV asked at once.
+    if (editing === null) queueCheckedAt = Number.NEGATIVE_INFINITY;
+    else {
+      const lacksEdit = queue.version < editing && !refused;
+      if (lacksEdit && !editChecked) return;
+      if (lacksEdit && !editResent) {
+        // On its way to another track, or stopped, nothing goes: its next status asks again.
+        if (stopped || goingOn || skipTarget !== null) {
+          queueCheckedAt = Number.NEGATIVE_INFINITY;
+          return;
+        }
+        if (ownerOf(deps.session()) !== queueOwner) return;
+        takeBackEdit(queue.index);
+        tookBack = true;
+      } else {
+        editResent = false;
+      }
       editing = null;
     }
     refused = false;
+    holdLateCopies(queue);
     void syncQueue();
+    // Nothing went again, the edit taken back is no longer wanted: the next one lost is lost once.
+    if (editing === null) {
+      editResent = false;
+      if (tookBack) resentItems = null;
+    }
   };
 
   /** Brings the receiver's repeat and its queue's end in line with the session's upcoming list. */
@@ -1064,6 +1411,18 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       }
       return;
     }
+    // Nor does one of a load replaced before the receiver named it. A load's
+    // own first status names the entry it starts with.
+    if (
+      !load.reported &&
+      media.itemId !== null &&
+      replacedItems.has(media.itemId) &&
+      (!load.sentOut ||
+        media.itemId !== receiverQueue[load.startIndex]?.item.Id)
+    ) {
+      load.replacedPlaySession = media.playSessionId;
+      return;
+    }
 
     const newLoad = media.playSessionId !== atPlaySession;
     const near = newLoad
@@ -1087,11 +1446,35 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           : 0;
     const replay = newLoad && index === at && finished?.next === index;
     const moved = index !== at || replay;
+    // Our queue was stopped there, and the TV plays neither that track nor the
+    // next one: another phone's play, of an album that holds this track too.
+    // That track is not the one it was on when a Previous outlasted the wait.
+    if (
+      newLoad &&
+      stopped &&
+      skipTarget === null &&
+      moved &&
+      key !== stopped.key &&
+      index !== (at + 1) % receiverQueue.length
+    ) {
+      handBack(false);
+      return;
+    }
     // Where the TV is, before the session hears of it: a start it answers with reads it.
     at = index;
     lastMedia = media;
     load.reported = true;
+    if (firstReport) replacedItems.clear();
     if (newLoad) {
+      movedAt = Date.now();
+      resentItems = null;
+      // Its chapter, or what it was to stop, is over.
+      if (
+        unheardSleep &&
+        (stopped || (moved && unheardSleep.request.mode === "position"))
+      ) {
+        unheardSleep.settled = true;
+      }
       atPlaySession = media.playSessionId;
       finished = null;
       stopped = null;
@@ -1101,6 +1484,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         if (index === skipTarget) skipTarget = null;
       } else if (
         moved &&
+        // Tapped since, another track waits for this report to be sent for.
+        !pendingStart &&
         currentKey !== null &&
         (key !== currentKey || replay)
       ) {
@@ -1131,6 +1516,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const now = Date.now();
     if (status && status.playerState !== CastMediaPlayerState.IDLE) {
       const playing = status.playerState === CastMediaPlayerState.PLAYING;
+      if (unheardSleep) countPlayed(unheardSleep);
       report = {
         key,
         position: receiverPositionInItem(status.streamPosition, media),
@@ -1138,13 +1524,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         rate: playing ? status.playbackRate || 1 : 0,
         playing: status.playerState !== CastMediaPlayerState.PAUSED,
       };
-      // Loading or buffering, the status may not carry the rate the TV holds yet.
-      if (
-        status.playerState === CastMediaPlayerState.PLAYING ||
-        status.playerState === CastMediaPlayerState.PAUSED
-      ) {
-        followRate(status.playbackRate);
-      }
+      if (showsRate(status)) followRate(status.playbackRate);
+      void checkQueue();
+      void checkTimer();
       emitState(
         key,
         stateOf(status.playerState),
@@ -1153,6 +1535,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       );
       followProgress();
       runPendingStart();
+      if (pausesNext && skipTarget === null && load.reported) {
+        pausesNext = false;
+        if (report.playing) void output.pause();
+      }
       return;
     }
 
@@ -1166,7 +1552,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const last = atEnd && !toRemoved;
     // The sleep timer ended with this item: the TV loads no next one.
     const sleptHere = sleptAtEnd !== null && sleptAtEnd === media.playSessionId;
+    // The track a Next or a Previous of ours leaves is stopped first.
+    const isLeft = reason === CastIdleReason.CANCELLED && skipTarget !== null;
     const goesOn =
+      isLeft ||
       reason === CastIdleReason.INTERRUPTED ||
       (reason === CastIdleReason.FINISHED &&
         !sleptHere &&
@@ -1179,15 +1568,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
           reason === CastIdleReason.FINISHED
             ? (report?.position ?? 0)
             : positionAt(now);
+        holdReport(position);
         goingOn = {
           index,
           position,
           timer: setTimeout(() => {
             if (!goingOn) return;
             const wasFinished = finished !== null;
-            const stopKey = receiverQueue[goingOn.index]?.key ?? key;
-            stopAt(stopKey, wasFinished ? 0 : goingOn.position);
+            const stopIndex = skipTarget ?? goingOn.index;
+            const stopKey = receiverQueue[stopIndex]?.key ?? key;
+            const restarts = wasFinished || skipTarget !== null;
+            stopAt(stopKey, restarts ? 0 : goingOn.position);
             finished = null;
+            skipTarget = null;
             runPendingStart();
           }, RECEIVER_NEXT_ITEM_WAIT_MS),
         };
@@ -1205,7 +1598,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         }
       }
       stopProgress();
-      emitState(key, "buffering", true, goingOn.position);
+      emitState(key, "buffering", !pausesNext, goingOn.position);
       return;
     }
 
@@ -1239,6 +1632,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (!active || state.reconnecting) return;
     if (state.state === "connected" && state.target?.id === targetId) {
       // Back from a lost connection, say: what the TV did not get goes now.
+      missesQueue = true;
       void applyPlanOfLatest();
       return;
     }
@@ -1248,8 +1642,9 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const runPendingStart = () => {
     if (!pendingStart || goingOn) return;
     const request = pendingStart;
-    pendingStart = null;
+    const pauses = pausesNext;
     void output.start(request);
+    pausesNext = pauses;
   };
 
   const applyPlanOfLatest = async () => {
@@ -1273,6 +1668,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       knownRepeat = "RepeatNone";
       tvTimer = NO_TIMER;
       sleptAtEnd = null;
+      replacedItems.clear();
       repeatSessionId = session.id;
       // Another receiver, or ours started again: its versions start over.
       floorVersion = -1;
@@ -1318,21 +1714,29 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     const sent: LoadState = {
       replacedPlaySession: parseReceiverCustomData(shown?.mediaInfo?.customData)
         .playSessionId,
+      sentOut: false,
+      playsBefore: !!load?.playsBefore || (report?.rate ?? 0) > 0,
       startIndex: window.startIndex,
       startSeconds,
       reported: false,
       released: false,
     };
+    leaveQueue();
     receiverQueue = window.items;
     // The receiver publishes the queue it loads: what it said before is not it.
     forgetPublished();
     confirmed = window.items;
     load = sent;
+    holdReport(positionAt(Date.now()));
+    // The TV may have stopped at its end: it is not to stop this one.
+    if (unheardSleep && stopped) unheardSleep.settled = true;
     stopped = null;
     at = -1;
     atPlaySession = null;
     lastMedia = null;
     skipTarget = null;
+    // What the load carries itself.
+    pausesNext = false;
     finished = null;
     clearGoingOn();
     stopProgress();
@@ -1340,6 +1744,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // is loaded: its statuses at 1 meanwhile are not the speed to show.
     const range = rateRange();
     tvRate = 1;
+    sentRate = null;
     awaitedRate = range ? receiverRateWithin(askedRate, range) : 1;
 
     let outcome: ReceiverLoadOutcome;
@@ -1355,6 +1760,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         RECEIVER_LOAD_TIMEOUT_MS,
         () =>
           gen !== generation || !active || ownerOf(deps.session()) !== owner,
+        () => {
+          sent.sentOut = true;
+          if (unheardSleep) countPlayed(unheardSleep);
+          sent.playsBefore = false;
+        },
       );
     } catch (error) {
       logAndCaptureError("Casting music failed", error);
@@ -1370,17 +1780,25 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       return;
     }
     if (gen !== generation || !active || load !== sent) return;
-    if (outcome.status === "superseded") return;
+    if (outcome.status === "superseded") {
+      // A film took its turn before it went out: the TV never gets this queue.
+      // With the Cast session gone, the target's loss gives it back.
+      if (!sent.sentOut && currentCastSession()?.id === own.sessionId) {
+        handBack(false);
+      }
+      return;
+    }
     if (outcome.status !== "loaded") {
       writeErrorLog("Chromecast did not start the music queue", outcome);
       deps.onNotStarted?.(outcome);
-      handBack(false);
+      // Out of reach, the TV may be a Change's that failed: what was asked goes on (outputSwitch).
+      handBack(remoteTarget().reconnecting ? null : false);
       return;
     }
     if (reveal) deps.onRevealed?.();
     const seekAsked = requested?.startSeconds ?? startSeconds;
     if (seekAsked !== startSeconds) await output.seekTo(seekAsked);
-    await syncRate(owner, true);
+    await syncRate(owner, { loaded: true });
     // Something else may have taken the TV while those went.
     if (gen !== generation || !active || load !== sent) return;
     if (requested?.play === false) {
@@ -1416,6 +1834,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       latestUpcoming = upcoming;
       latestPrevious = previous;
       pendingStart = null;
+      pausesNext = false;
 
       const services = playServicesState();
       if (services && services !== PlayServicesState.SUCCESS) {
@@ -1564,6 +1983,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         return;
       }
       if (requested) requested = { ...requested, play: true };
+      if (pendingStart) pendingStart = { ...pendingStart, play: true };
+      pausesNext = false;
       const own = client;
       if (!load?.reported || !own) return;
       await transport("play", () => own.play());
@@ -1573,6 +1994,10 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (requested) requested = { ...requested, play: false };
       const own = client;
       if (!active || !load?.reported || stopped || !own) return;
+      if (pendingStart) pendingStart = { ...pendingStart, play: false };
+      pausesNext = goingOn !== null || skipTarget !== null;
+      // Between two tracks the TV has nothing to pause yet.
+      if (goingOn) return;
       await transport("pause", () => own.pause());
     },
 
@@ -1620,7 +2045,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     // otherwise. Nothing goes to a TV that does not announce it.
     async setRate(rate) {
       askedRate = rate;
-      await syncRate(ownerOf(deps.session()));
+      await syncRate(ownerOf(deps.session()), { again: true });
     },
     // The TV keeps its own volume: the Cast session's.
     setVolume: async () => {},

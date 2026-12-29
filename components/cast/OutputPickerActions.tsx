@@ -58,9 +58,7 @@ const within = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
 
 /** What the TV said of where it is: null for nothing loaded, no request for media that cannot go on here. */
 type TvAnswer =
-  | "unanswered"
-  | null
-  | { request: ReturnType<typeof playRequestFromReceiver> };
+  "unanswered" | null | { request: ReturnType<typeof playRequestFromReceiver> };
 
 interface TvReader {
   /** Asks the TV where it is now. */

@@ -26,6 +26,7 @@ import {
 } from "@/utils/cast/playTarget";
 import {
   currentSwitchBack,
+  isSwitchUndecided,
   markSwitchCarried,
   watchSwitchBack,
 } from "@/utils/cast/switchBack";
@@ -377,8 +378,9 @@ export function JellyfinCastSwitchCarry() {
       wait = null;
       const target = remoteTarget();
       // A next TV lost before it played the video sent to it sends the app back to the TV left (utils/cast/switchBack):
-      // that video goes with it, from where it was sent.
-      if (sent && (!sent.on || Date.now() <= sent.until)) {
+      // that video goes with it, from where it was sent. The end can come before the target or after it.
+      const failedChange = isSwitchUndecided() || currentSwitchBack() !== null;
+      if (sent && (!sent.on || Date.now() <= sent.until || failedChange)) {
         // Not sent yet (a slow server), the video was on its way to the TV of the session that ends.
         const on = sent.on ?? deviceRef.current;
         const onNext = target.state === "connected" && target.target?.id === on;

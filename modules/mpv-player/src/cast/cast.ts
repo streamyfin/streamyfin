@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import type {
   CastChannel,
   CastClient,
@@ -13,6 +14,7 @@ import type {
   PlayServicesStateValue,
   ReceiverMessage,
   RemoteTargetState,
+  UnansweredMediaStatus,
 } from "./Cast.types";
 import { NO_REMOTE_TARGET } from "./Cast.types";
 import { CastNative, type CastNativeModule } from "./CastModule";
@@ -313,6 +315,62 @@ export const addCastChannel = async (
   };
 };
 
+const MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
+
+/**
+ * Past any number the Android SDK gives its own requests, which start under 655 360 000 and go up by one: the answer
+ * to this one settles none of them.
+ */
+const UNNAMED_STATUS_REQUEST_ID = 2_147_483_647;
+
+/**
+ * The status asked of the receiver, by an Android SDK that can be behind it: back from a cut, it names the media
+ * session it held, and a receiver that went on to its next track refuses it, as it refuses every pause. Asked once
+ * without a name, the receiver says all it plays, which the SDK takes in. The iOS SDK drops what it held with the
+ * connection, and names none.
+ */
+const requestStatus = async (
+  own: () => CastNativeModule | null,
+  sessionId: string,
+  timeoutMs: number,
+): Promise<CastMediaStatus | UnansweredMediaStatus | null> => {
+  const deadline = performance.now() + timeoutMs;
+  const ask = (waitMs: number) =>
+    // Another session by then: the one asked can no longer answer, which is not the receiver saying it has no media.
+    own()?.requestMediaStatus(sessionId, waitMs) ??
+    Promise.resolve({ fresh: false } as const);
+
+  const status = await ask(timeoutMs);
+  const module = own();
+  const leftMs = deadline - performance.now();
+  // Unanswered at the end of the wait, or with nothing held to name: not a refusal.
+  const refused =
+    status?.fresh === false && "playerState" in status && leftMs > 0;
+  if (Platform.OS !== "android" || !module || !refused) return status;
+
+  let heard = false;
+  const updates = onCastMediaStatusChanged(() => {
+    heard = true;
+  });
+  try {
+    const message = {
+      type: "GET_STATUS",
+      requestId: UNNAMED_STATUS_REQUEST_ID,
+    };
+    // One that fails brings no status, which is what is looked at.
+    module
+      .sendMessage(MEDIA_NAMESPACE, JSON.stringify(message), sessionId)
+      .catch(() => {});
+    // Sent right behind it, this one still names the old media session: its refusal says the answer is in, within a
+    // wait native keeps, where Android holds the timers of an app in the background.
+    const again = await ask(leftMs);
+    if (!heard || !own() || again?.fresh !== false) return again;
+    return "playerState" in again ? { ...again, fresh: true } : null;
+  } finally {
+    updates.remove();
+  }
+};
+
 /** The client of a session: media status and transport, nothing about discovery. */
 export const castClientFor = (
   session: Pick<CastSessionInfo, "id">,
@@ -326,10 +384,8 @@ export const castClientFor = (
     sessionId: session.id,
     getMediaStatus: () =>
       own()?.getMediaStatus(session.id) ?? Promise.resolve(null),
-    // Another session by then: the one asked can no longer answer, which is not the receiver saying it has no media.
     requestMediaStatus: (timeoutMs) =>
-      own()?.requestMediaStatus(session.id, timeoutMs) ??
-      Promise.resolve({ fresh: false }),
+      requestStatus(own, session.id, timeoutMs),
     onMediaStatusUpdated: (listener) =>
       onCastMediaStatusChanged((status) => {
         if (own()) listener(status);

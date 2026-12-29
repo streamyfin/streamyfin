@@ -16,11 +16,12 @@ import { DEFAULT_AUDIOBOOK_PLAYBACK_RATE } from "@/constants/Audiobooks";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { bookContent, setBooksOffline } from "@/services/audio/bookContent";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { useSettings } from "@/utils/atoms/settings";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import { accountKeyFor, getBookmarks } from "@/utils/audiobooks/storage";
+import { getBookmarks } from "@/utils/audiobooks/storage";
 import { sendPendingBookSaves } from "@/utils/audiobooks/sync";
 import { logAndCaptureError } from "@/utils/log";
 import {
@@ -137,12 +138,24 @@ export const SessionAudiobookPlayerProvider: React.FC<{
     if (account) bookContent.followAccount();
   }, [account]);
 
+  // The part that played, until another one loads: cut by the network, it is not a part that is not downloaded.
+  // The engine opens it again by itself before it fails, which is no other load.
+  const playedKey = useRef<string | null>(null);
+  const currentKey = snapshot.entries[snapshot.index]?.key ?? null;
+  useEffect(() => {
+    if (snapshot.state === "playing") playedKey.current = currentKey;
+    // None at all is the session stopped by the failure.
+    else if (currentKey && currentKey !== playedKey.current)
+      playedKey.current = null;
+  }, [currentKey, snapshot.state]);
   // A book that cannot load says so, as the old player did.
   useEffect(() => {
     if (!book.error) return;
     toast.error(
       i18next.t(
-        isOffline ? "audiobooks.not_downloaded" : "audiobooks.failed_to_load",
+        isOffline && playedKey.current === null
+          ? "audiobooks.not_downloaded"
+          : "audiobooks.failed_to_load",
       ),
     );
   }, [book.error]);

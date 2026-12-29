@@ -13,18 +13,19 @@ import { initReactI18next } from "react-i18next";
 import { Alert } from "react-native";
 import { toast } from "sonner-native";
 import "@/augmentations/number";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
 import {
   getIntegrationHeaderConfig,
+  getIntegrationHeaders,
   updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
-import { storage } from "@/utils/mmkv";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
 
 /**
  * The resets of the TV, of a page and of everything, and the question they and
@@ -86,6 +87,21 @@ jest.mock("expo-router", () => {
     },
   };
 });
+const mockProbe = jest.fn();
+jest.mock("@/utils/serverUrl/probes/reachability", () => ({
+  reachabilityProbe: async (
+    url: string,
+    _signal: AbortSignal,
+    headers: object,
+  ) => {
+    mockProbe(url, headers);
+    return { status: "ok" };
+  },
+}));
+// The screens are drawn without a provider: one store for them and the app.
+jest.mock("@/utils/store", () => ({
+  store: jest.requireActual("jotai").getDefaultStore(),
+}));
 const mockRequestTVFocus = jest.fn();
 jest.mock("@/utils/requestTVFocus", () => ({
   requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
@@ -94,7 +110,7 @@ jest.mock("@/utils/requestTVFocus", () => ({
 stubReactNative({ OS: "ios", isTV: true });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 const { tvConfirmAtom } =
   require("@/utils/atoms/tvConfirm") as typeof import("@/utils/atoms/tvConfirm");
@@ -133,8 +149,7 @@ beforeAll(() =>
   }),
 );
 
-const stored = (): Partial<Settings> & Record<string, unknown> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk(store.get(userAtom));
 const set = (values: Partial<Record<keyof Settings, unknown>>) =>
   store.set(settingsAtom, { ...defaultValues, ...values } as Settings);
 const serve = (
@@ -495,10 +510,14 @@ describe("the reset of every setting", () => {
   });
 
   it("keeps the private headers", async () => {
-    updateIntegrationHeaderConfig("marlin", {
-      source: "custom",
-      customHeaders: [{ key: "X-A", value: "b", enabled: true }],
-    });
+    updateIntegrationHeaderConfig(
+      "marlin",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-A", value: "b", enabled: true }],
+      },
+      undefined,
+    );
     const before = getIntegrationHeaderConfig("marlin");
     set({ skipIntro: "none" });
     await show("root");
@@ -508,6 +527,117 @@ describe("the reset of every setting", () => {
     expect(stored().skipIntro).toBe(defaultValues.skipIntro);
     expect(before.customHeaders).toHaveLength(1);
     expect(getIntegrationHeaderConfig("marlin")).toEqual(before);
+  });
+});
+
+describe("the question before the headers go to another address", () => {
+  const KEY = "streamyStatsServerUrl";
+  const HEADERS = { "X-Gate": "s3cret" };
+  const NEW = "https://stats.new.example";
+  const typeAddress = async (address: string) => {
+    await press(KEY);
+    const field = row(`${KEY}-field`)!;
+    await fireEvent.changeText(field, address);
+    await fireEvent(field, "endEditing");
+    // The row takes the focus as its field goes: only what comes after counts.
+    mockRequestTVFocus.mockClear();
+  };
+
+  beforeEach(() => {
+    set(MINE);
+    updateIntegrationHeaderConfig(
+      "streamystats",
+      {
+        source: "custom",
+        customHeaders: [{ key: "X-Gate", value: "s3cret", enabled: true }],
+      },
+      MINE.streamyStatsServerUrl,
+    );
+  });
+
+  it("is a page that names it, and sends them there at the yes", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockProbe).not.toHaveBeenCalled();
+    expect(
+      question().getByText(
+        i18n.t("custom_headers.send_question", {
+          service: "Streamystats",
+          address: NEW,
+        }),
+      ),
+    ).toBeOnTheScreen();
+    expect(question().getByText("Settings › Integrations")).toBeOnTheScreen();
+
+    await press("confirm-accept");
+    await nextFrame();
+    expect(mockProbe).toHaveBeenCalledWith(NEW, HEADERS);
+    expect(stored()[KEY]).toBe(NEW);
+    expect(focusedLast()).toBe(`setting-${KEY}`);
+  });
+
+  // Apple TV drops what is asked while the keyboard closes, and leaves the
+  // focus in the tab bar.
+  it("asks for the focus of Cancel until a row has it", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+    await waitFor(() => expect(focusedLast()).toBe("setting-confirm-cancel"));
+    const asked = mockRequestTVFocus.mock.calls.length;
+    await waitFor(() =>
+      expect(mockRequestTVFocus.mock.calls.length).toBeGreaterThan(asked),
+    );
+
+    await fireEvent(row("confirm-cancel")!, "focus");
+    mockRequestTVFocus.mockClear();
+    await act(
+      () =>
+        new Promise<void>((done) => {
+          setTimeout(done, 3 * TVSheetTiming.focusRetryMs);
+        }),
+    );
+    expect(mockRequestTVFocus).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing and keeps the old address on a no", async () => {
+    await show("integrations");
+    await typeAddress(NEW);
+    await press("confirm-cancel");
+    await nextFrame();
+
+    expect(mockProbe).not.toHaveBeenCalled();
+    expect(store.get(settingsAtom)).toMatchObject(MINE);
+    expect(focusedLast()).toBe(`setting-${KEY}`);
+  });
+
+  it("sends nothing on a yes given once another account is in", async () => {
+    const signedIn = store.get(userAtom);
+    await show("integrations");
+    await typeAddress(NEW);
+    await act(async () => store.set(userAtom, { Id: "user-2" } as never));
+    await press("confirm-accept");
+    expect(mockProbe).not.toHaveBeenCalled();
+    await act(async () => store.set(userAtom, signedIn));
+  });
+
+  it("is a row by the headers when the address came from elsewhere", async () => {
+    set({ ...MINE, [KEY]: NEW });
+    await show("integrations");
+    const send = "streamystats-send-headers";
+    expect(
+      within(screen.getByTestId(`setting-row-${send}`)).getByText(
+        i18n.t("custom_headers.send_to", { address: NEW }),
+      ),
+    ).toBeOnTheScreen();
+    expect(getIntegrationHeaders("streamystats", NEW)).toEqual({});
+
+    mockRequestTVFocus.mockClear();
+    await press(send);
+    expect(getIntegrationHeaders("streamystats", NEW)).toEqual(HEADERS);
+    expect(row(send)).toBeNull();
+    expect(focusedLast()).toBe("setting-streamystats-headers");
+    expect(row("marlin-send-headers")).toBeNull();
   });
 });
 

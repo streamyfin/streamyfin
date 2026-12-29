@@ -1,6 +1,9 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import type { CastMediaStatus } from "@/modules/mpv-player/src/cast";
+import {
+  type CastMediaStatus,
+  onCastMediaStatusChanged,
+} from "@/modules/mpv-player/src/cast";
 import type { UnansweredMediaStatus } from "@/modules/mpv-player/src/cast/Cast.types";
 import { CastNative } from "@/modules/mpv-player/src/cast/CastModule";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -1066,6 +1069,27 @@ describe("an end the receiver reported while the app was away", () => {
 
       expect(mockReport).not.toHaveBeenCalled();
     });
+  });
+
+  // The Android SDK names the media session it held before the cut, which a TV gone on to its next item refuses: every
+  // screen stayed on the item before, and Pause did nothing (#2751).
+  test("the item the TV went on to in a cut is told to the app as the session is back", async () => {
+    stubReactNative({ OS: "android" });
+    const next = { ...finishedStatus("playing"), streamPosition: 9 };
+    mockCast.freshMediaStatus = null;
+    mockCast.missedMediaStatus = next;
+    await renderReporter();
+    const heard: (CastMediaStatus | null)[] = [];
+    const updates = onCastMediaStatusChanged((status) => heard.push(status));
+
+    await act(async () => {
+      emitCastSessionEvent(mockCast, "suspended");
+      emitCastSessionEvent(mockCast, "resumed");
+    });
+    updates.remove();
+
+    expect(heard).toEqual([next]);
+    expect(mockReport).not.toHaveBeenCalled();
   });
 
   // Release builds write no native line: the app's own log says what the way back found and heard.
