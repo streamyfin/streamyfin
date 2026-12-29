@@ -147,7 +147,11 @@ jest.mock(
   "react-native-awesome-slider",
   () => jest.requireActual("@/test-utils/playerControlsNative").sliderModule,
 );
-let mockCenterProps: { goToNextChapter: () => void } | null = null;
+let mockCenterProps: {
+  goToNextChapter: () => void;
+  goToPreviousChapter: () => void;
+  handleSkipForward: () => void;
+} | null = null;
 jest.mock("@/components/video-player/controls/CenterControls", () => ({
   CenterControls: (props: typeof mockCenterProps) => {
     mockCenterProps = props;
@@ -263,6 +267,13 @@ const playUpTo = async (last: number, before = [120, 292]) => {
   for (const position of before) await tick(position);
   await tick(last);
   mockSetParams.mockClear();
+};
+
+/** Drags the slider of the controls to `seconds`. */
+const dragTo = async (seconds: number) => {
+  const slider = screen.getByTestId("slider");
+  await fireEvent(slider, "slidingStart");
+  await fireEvent(slider, "slidingComplete", seconds * 1000);
 };
 
 beforeEach(() => {
@@ -454,6 +465,66 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await reachEnd();
 
     expect(episodesAskedFor()).toEqual([]);
+  });
+
+  // The last position, near the end, is from before the seek: the stream was
+  // cut short back where the seek went.
+  test.each([
+    ["before", []],
+    ["before, one of them late", [292.9]],
+  ])(
+    "stays on it when a seek back is cut short, all positions from %s",
+    async (_when, late) => {
+      chapterAt(200);
+      await playUpTo(292, [120]);
+      await act(async () => mockCenterProps?.goToPreviousChapter());
+      expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(200);
+      for (const position of late) await tick(position);
+      await reachEnd();
+
+      expect(episodesAskedFor()).toEqual([]);
+    },
+  );
+
+  test("goes on when it plays to its end again after a seek back", async () => {
+    chapterAt(200);
+    await playUpTo(292, [120]);
+    await act(async () => mockCenterProps?.goToPreviousChapter());
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(200);
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 99_200);
+    await tick(299.2);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test("goes on after a drag into its last second", async () => {
+    await playUpTo(200, [120]);
+    await dragTo(299.5);
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(299.5);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test("goes on after a drag to five seconds from its end", async () => {
+    await playUpTo(200, [120]);
+    await dragTo(295);
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(295);
+    await tick(295.1);
+    await tick(299.1);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test("goes on after a skip forward past its end", async () => {
+    await playUpTo(285, [120]);
+    await act(async () => mockCenterProps?.handleSkipForward());
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(315);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
   });
 
   // Nothing tells such an end from a stream the network cut short.

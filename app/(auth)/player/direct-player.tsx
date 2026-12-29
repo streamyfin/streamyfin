@@ -1621,18 +1621,21 @@ export default function DirectPlayerPage() {
     );
     if (durationMs <= 0) return false;
     const reported = reportedPositionRef.current;
+    // A position that comes right after a seek can date from before it: until a
+    // later one, only where the seek went tells. A seek to the last moments can
+    // end the file before any report, one away from them has left the end.
+    const asked = askedSeekRef.current;
+    if (
+      asked?.playback === stream &&
+      !(reported && reported.at - asked.at >= UNREPORTED_END_MS)
+    ) {
+      const askedLeftMs = durationMs - asked.positionMs;
+      if (askedLeftMs <= UNREPORTED_END_MS * currentPlaybackSpeed) return true;
+      if (askedLeftMs > NEXT_EPISODE_COUNTDOWN_MS) return false;
+    }
     const reportedMs =
       reported?.stream === stream ? reported.ms : ticksToMs(stream.startTicks);
-    if (durationMs - reportedMs <= NEXT_EPISODE_COUNTDOWN_MS) return true;
-    // A seek to the last moments can end the file before any report. One that
-    // comes right after can date from before it: only a later one says that
-    // playback is elsewhere.
-    const asked = askedSeekRef.current;
-    if (asked?.playback !== stream) return false;
-    if (reported && reported.at - asked.at >= UNREPORTED_END_MS) return false;
-    return (
-      durationMs - asked.positionMs <= UNREPORTED_END_MS * currentPlaybackSpeed
-    );
+    return durationMs - reportedMs <= NEXT_EPISODE_COUNTDOWN_MS;
   };
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
