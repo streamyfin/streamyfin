@@ -66,7 +66,7 @@ test.each([
   },
 );
 
-describe("the tabs are a capsule", () => {
+describe("the tabs are a capsule the app can shorten", () => {
   const capsuleOn = (version: string) =>
     requireOnPlatform({ OS: "ios" }, () => {
       const { Platform } = require("react-native");
@@ -80,7 +80,10 @@ describe("the tabs are a capsule", () => {
 
   test.each([
     ["27.3", true],
-    ["26.0", true],
+    ["27.0", true],
+    // Shortened there, the bar never comes to rest and the app hangs.
+    ["26.7.3", false],
+    ["26.0", false],
     ["18.6", false],
     ["17.7", false],
   ])("on an iPad with iPadOS %s: %s", (version, capsule) => {
