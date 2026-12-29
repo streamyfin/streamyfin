@@ -194,8 +194,9 @@ class AudioCoreVectorsTest {
         val root = JSONObject(File(dir, file).readText())
         val tracks = root.getJSONArray("tracks").objects().associate { raw ->
             val id = raw.getString("id")
+            val from = if (raw.optBoolean("local")) "file:///" else "https://server/"
             id to AudioTrack(
-                id = id, url = "file:///$id.flac", title = id,
+                id = id, url = "$from$id.flac", title = id,
                 durationSeconds = raw.optDoubleOrNull("durationSeconds"), volume = raw.optDouble("volume", 1.0),
             )
         }

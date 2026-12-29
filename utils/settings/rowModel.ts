@@ -17,6 +17,7 @@ import {
   ORIGINAL_LANGUAGE,
   supportsOriginalAudioLanguage,
 } from "@/utils/jellyfin/serverVersion";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { defaultFor, isInternal, SETTINGS_REGISTRY } from "./registry";
 import type {
   DisplayedEntry,
@@ -124,7 +125,8 @@ const waitsOnNativePlayer = (
 /**
  * A key the app resolves itself when unset, or set outside what the platform
  * offers: videoPlayer follows the platform's player (getActiveVideoPlayer), and
- * its row names the one that plays, as the old picker did.
+ * its row names the one that plays, as the old picker did. searchEngine is the
+ * device's pick: an account without its address is answered by Jellyfin.
  */
 const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
   videoPlayer: (context) =>
@@ -135,6 +137,7 @@ const APPLIED: Partial<Record<SettingKey, (context: RowContext) => unknown>> = {
       : context.player === "native"
         ? 2
         : 0,
+  searchEngine: ({ settings }) => searchEngineInUse(settings),
 };
 
 /** The Android TV engine row says what the engine in use does not do. */

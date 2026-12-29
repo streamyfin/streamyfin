@@ -45,7 +45,7 @@ class PhoneKeyHandler(
         }
         if (!event.hasNoModifiers() || overlaysBlockKeys()) return false
         if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
-            (viewModel.showSubtitleScaleOverlay || !viewModel.isReadyToSeek || viewModel.duration <= 0.0)
+            (viewModel.showSubtitleScaleOverlay || !viewModel.isReadyToSeek || viewModel.streamDuration <= 0.0)
         ) return false
         // One press, one action: a held key's repeats are swallowed.
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) action()

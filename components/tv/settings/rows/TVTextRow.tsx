@@ -11,6 +11,7 @@ import {
 import type { RowLook } from "@/components/settings/rows/look";
 import { useTextDraft } from "@/components/settings/rows/useTextDraft";
 import { requestTVFocus } from "@/utils/requestTVFocus";
+import { pressAsOpener, pressedOpenerArm } from "@/utils/tvModalOpener";
 import { settingRowProps, type TVRowPlacement } from "./settingRowProps";
 import { TVRow, type TVRowInk } from "./TVRow";
 
@@ -119,6 +120,8 @@ export const TVTextRow = ({
   const { t } = useTranslation();
   const rowRef = useRef<ViewInstance>(null);
   const [typing, setTyping] = useState(false);
+  // The text can open a question once typed: its page gives the focus back here.
+  const armOpener = useRef<(() => void) | null>(null);
   // A lock landing while typing closes the field, and must not find it open
   // when it is lifted.
   if (typing && !look.canOpen) setTyping(false);
@@ -155,7 +158,9 @@ export const TVTextRow = ({
                 placeholder={placeholder}
                 keyboardType={keyboardType}
                 ink={ink}
-                onChange={onChange}
+                onChange={(next) =>
+                  pressAsOpener(armOpener.current, () => onChange(next))
+                }
                 // Android gives the focus of a field that lets go, or goes, to
                 // the first row in sight: it lit up until this one had it back.
                 onLeave={() => requestTVFocus(rowRef.current)}
@@ -165,7 +170,9 @@ export const TVTextRow = ({
           : undefined
       }
       onPress={() => {
-        if (look.canOpen) setTyping(true);
+        if (!look.canOpen) return;
+        armOpener.current = pressedOpenerArm();
+        setTyping(true);
       }}
     />
   );

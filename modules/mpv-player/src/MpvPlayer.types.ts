@@ -9,6 +9,8 @@ export type OnPlaybackStateChangePayload = {
   isPlaying?: boolean;
   isLoading?: boolean;
   isReadyToSeek?: boolean;
+  /** False when mpv has not caught up with the last play or pause (mpv only). */
+  isRequested?: boolean;
 };
 
 export type OnProgressEventPayload = {

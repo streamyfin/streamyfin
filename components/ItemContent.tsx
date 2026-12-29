@@ -71,6 +71,8 @@ export type SelectedOptions = {
 interface ItemContentProps {
   item?: BaseItemDto | null;
   itemWithSources?: BaseItemDto | null;
+  /** The full item's request failed and there is none to show. */
+  itemWithSourcesFailed?: boolean;
   isLoading?: boolean;
   /** The item is the season row's copy, shown until the page's own is loaded. */
   isItemProvisional?: boolean;
@@ -80,6 +82,7 @@ interface ItemContentProps {
 const ItemContentMobile: React.FC<ItemContentProps> = ({
   item,
   itemWithSources,
+  itemWithSourcesFailed,
   isItemProvisional = false,
 }) => {
   const [api] = useAtom(apiAtom);
@@ -320,7 +323,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // there always.
                   trailingGap={12}
                 />
-                {!isOffline && (
+                {/* It waits on the full item: after a failure it would spin
+                    for good. */}
+                {!isOffline && !itemWithSourcesFailed && (
                   <MediaSourceButton
                     selectedOptions={selectedOptions}
                     setSelectedOptions={setSelectedOptions}
