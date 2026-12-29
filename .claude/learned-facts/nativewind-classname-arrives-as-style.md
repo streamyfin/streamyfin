@@ -1,27 +1,27 @@
-# A className On A Custom Component Arrives As style
+# A className On A Component Of Ours Arrives As style
 
-**Date**: 2026-10-04
+**Date**: 2026-12-29
 **Category**: ui
-**Key files**: `components/common/ServerUrlStatusText.tsx`, `babel.config.js`
+**Key files**: `utils/withClassName.ts`, `utils/classNameUsage.test.ts`
 
 ## Detail
 
-The NativeWind 2 Babel plugin rewrites every JSX element that carries a
-`className`, host component or not, into
-`<StyledComponent className="..." component={X} />`. `StyledComponent`
-resolves the classes and hands `X` a `style` prop. `X` never sees `className`.
+NativeWind 5 only styles React Native's own components. A component of ours
+takes a `className` because its export is made by `withClassName`, which hands
+it the classes as `style` and takes `className` out of its props. Reading
+`className` inside gives `undefined`: forward `style`, or spread the props on
+the root.
 
-A component that declares a `className` prop and splices it into the
-`className` of what it renders therefore drops whatever its callers passed,
-with no error: the prop is simply `undefined`. `ServerUrlStatusText` did this,
-and the `mt-2`, `mt-1 px-4` of all three callers were never applied, which is
-why the status line sat against the edge of the input above it.
+Without `withClassName`, the component does receive `className`, and nothing
+styles it. If it spreads its props after a `className` of its own, the caller's
+replaces the whole string, even when it is `undefined`: the badge loses its
+fill, its size and its rounding.
 
-Take `style` and forward it (or spread `...props` onto the root, the way
-`ItemHeader` does). Keep `className` in the props type so callers type check.
+Following `className` down to the root instead does not work either: an inline
+style wins over a class, so the white `Text` sets would cover the caller's color.
 
 ## Symptom pattern
 
-Spacing or colour passed as `className` to one of the app's own components has
-no effect, while the same classes on a `View` or `Text` work. Jest shows it
-too: `StyleSheet.flatten(node.props.style)` lacks the caller's values.
+Spacing or color passed as `className` to one of the app's own components has
+no effect, while the same classes on a `View` work. `utils/classNameUsage.test.ts`
+names the file and the line.
