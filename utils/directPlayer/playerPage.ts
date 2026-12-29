@@ -81,7 +81,17 @@ export const useStopBeforeLeaving = (
   const [covered, setCovered] = useState(false);
   /** The page did not leave, for one that was on its way over it. */
   const stayedRef = useRef(false);
+  /**
+   * True while the effects of the commit that held a removal run. The router
+   * hands it over in a layout effect, so they find the page stopped already: a
+   * Back from there would close the page that replaces this one.
+   */
+  const heldRef = useRef(false);
+  useLayoutEffect(() => {
+    heldRef.current = false;
+  });
   const allowRemoval = usePreventRemove(!leaving, ({ data, repeat }) => {
+    heldRef.current = true;
     // Once only: stopping writes the position to the page on top, which is
     // already the next film's when a remote Stop came first.
     if (!isStoppedRef.current) stopRef.current();
@@ -131,7 +141,7 @@ export const useStopBeforeLeaving = (
   // The page it stayed for can be gone before it is up, with a Back sent right
   // after the play: this one was never covered, so no focus sends it back.
   useEffect(() => {
-    if (navigating) return;
+    if (navigating || (heldRef.current && isFocused)) return;
     if (stayedRef.current && isFocused && router.canGoBack()) router.back();
     stayedRef.current = false;
   }, [navigating, isFocused]);
@@ -141,7 +151,7 @@ export const useStopBeforeLeaving = (
   // have to stay up all the same, so it is listed again: a stopped page.
   useFocusEffect(
     useCallback(() => {
-      if (!isStoppedRef.current) return;
+      if (!isStoppedRef.current || heldRef.current) return;
       playerPages.add(giveWay);
       if (router.canGoBack()) router.back();
     }, [isStoppedRef, giveWay]),

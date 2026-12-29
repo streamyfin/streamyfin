@@ -131,6 +131,7 @@ type ControlsProps = {
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
   goToNextItem?: () => void;
+  onGoToItem?: (itemId: string) => void;
   mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
   audioIndex?: number;
   subtitleDelay?: number;
@@ -1095,6 +1096,79 @@ describe("direct player stop report", () => {
       mockParams.itemId = "item-1";
       mockParams.playbackPosition = String(RESUME_TICKS);
     }
+  });
+
+  // The phone changes episode in place: its controls hand the next one to the
+  // router, which merges what it is given in order and shows it a few renders
+  // later. The outgoing file can still tick meanwhile: woken at the end of an
+  // episode, the phone opened the next one at its last second.
+  describe("when the outgoing episode ticks once the next one is asked for", () => {
+    beforeEach(async () => {
+      const asked: Partial<typeof mockParams>[] = [];
+      mockRouter.setParams.mockImplementation((params) => asked.push(params));
+      mockDownloads = {
+        "item-2": {
+          item: { Id: "item-2", Type: "Episode", RunTimeTicks: RUNTIME_TICKS },
+        },
+      };
+      const { result } = await renderHook(() => usePlaybackManager(), {
+        wrapper: QueryWrapper,
+      });
+      mockSaveLocalProgress.mockImplementation((info) =>
+        result.current.saveLocalPlaybackProgress(info),
+      );
+      await openPlayer();
+      await act(async () => {
+        mockControlsProps?.onGoToItem?.("item-2");
+        mockRouter.setParams({ itemId: "item-2", playbackPosition: "0" });
+        await mockPlayerProps?.onProgress?.(progressEvent(3399.9));
+      });
+      Object.assign(mockParams, ...asked);
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(startReports()).toHaveLength(2));
+    });
+
+    afterEach(() => {
+      mockRouter.setParams.mockReset();
+      mockSaveLocalProgress.mockReset();
+      mockUpdateDownload.mockReset();
+      mockDownloads = {};
+      mockParams.itemId = "item-1";
+      mockParams.playbackPosition = String(RESUME_TICKS);
+    });
+
+    test("starts the next one at its own position", async () => {
+      expect(JSON.parse(startReports()[1].data)).toMatchObject({
+        ItemId: "item-2",
+        PositionTicks: 0,
+      });
+    });
+
+    // The server marks an item watched from the positions it is told, and a
+    // download from the one saved with it.
+    test("does not mark the next one watched", async () => {
+      await announcePlaying();
+
+      expect(mockReportProgress).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ItemId: "item-2", PositionTicks: 0 }),
+        expect.anything(),
+      );
+      const saved = mockUpdateDownload.mock.calls.filter(
+        ([id]) => id === "item-2",
+      );
+      expect(saved.length).toBeGreaterThan(0);
+      for (const [, download] of saved)
+        expect(download.item.UserData.Played).not.toBe(true);
+    });
+
+    test("keeps writing its own position once it plays", async () => {
+      mockRouter.setParams.mockClear();
+      await tick(12);
+
+      expect(mockRouter.setParams).toHaveBeenCalledWith({
+        playbackPosition: String(12 * JELLYFIN_TICKS_PER_SECOND),
+      });
+    });
   });
 
   // The media session, notification and foreground service are for this

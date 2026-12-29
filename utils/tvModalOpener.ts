@@ -5,7 +5,7 @@ let pressedOpener: (() => void) | null = null;
  * pushed during that press. The slot lives only for the synchronous call, so a
  * press that pushes no modal can never arm its control.
  */
-export function pressAsOpener(arm: () => void, onPress: () => void) {
+export function pressAsOpener(arm: (() => void) | null, onPress: () => void) {
   const previous = pressedOpener;
   pressedOpener = arm;
   try {
@@ -14,6 +14,13 @@ export function pressAsOpener(arm: () => void, onPress: () => void) {
     pressedOpener = previous;
   }
 }
+
+/**
+ * What arms the control whose press is running. For a control that opens a
+ * modal later than its press, as a text does once typed: kept from the press,
+ * it goes to `pressAsOpener` then.
+ */
+export const pressedOpenerArm = () => pressedOpener;
 
 /**
  * Call right before pushing a TV modal route. Arms the control whose press is

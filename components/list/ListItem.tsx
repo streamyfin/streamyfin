@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { PropsWithChildren, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "../common/Text";
 
 interface Props extends ViewProps {
@@ -149,7 +150,7 @@ const ListItemContent = ({
         )}
         {showArrow && (
           <View className={children ? "ml-1" : "ml-auto"}>
-            <Ionicons name='chevron-forward' size={18} color='#5A5960' />
+            <RowChevron />
           </View>
         )}
       </View>

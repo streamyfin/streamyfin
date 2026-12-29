@@ -39,6 +39,7 @@ import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
+import { plainText } from "@/utils/textTools";
 
 const HORIZONTAL_PADDING = 80;
 const TOP_PADDING = 140;
@@ -478,7 +479,7 @@ export const TVActorPage: React.FC<TVActorPageProps> = ({ personId }) => {
                 }}
                 numberOfLines={4}
               >
-                {item.Overview}
+                {plainText(item.Overview)}
               </Text>
             )}
           </View>

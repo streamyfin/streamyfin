@@ -661,9 +661,17 @@ export default function DirectPlayerPage() {
   // over the outgoing item for both the loaded item and the route param, so
   // they agree with each other and pass a comparison between the two.
   const currentItemIdRef = useRef(itemId);
+  // The item the route was last asked for, set by the phone controls before the
+  // router: it shows an in-place switch a few renders later, and merges what is
+  // written meanwhile into the next item's params.
+  const routeItemIdRef = useRef(itemId);
   useEffect(() => {
     currentItemIdRef.current = itemId;
+    routeItemIdRef.current = itemId;
   }, [itemId]);
+  const handleGoToItem = useCallback((nextItemId: string) => {
+    routeItemIdRef.current = nextItemId;
+  }, []);
 
   /** Whether MPV has reported a position for the current stream. */
   const hasLivePosition = useCallback(
@@ -1259,8 +1267,9 @@ export default function DirectPlayerPage() {
       wasJustSeekingRef.current = false;
 
       if (
-        shouldUpdateUrl ||
-        now - lastUrlUpdateTimeRef.current > URL_UPDATE_INTERVAL
+        routeItemIdRef.current === itemId &&
+        (shouldUpdateUrl ||
+          now - lastUrlUpdateTimeRef.current > URL_UPDATE_INTERVAL)
       ) {
         router.setParams({
           playbackPosition: msToTicks(currentTime).toString(),
@@ -2409,6 +2418,7 @@ export default function DirectPlayerPage() {
                   play={play}
                   pause={pause}
                   seek={seek}
+                  onGoToItem={handleGoToItem}
                   enableTrickplay={true}
                   aspectRatio={aspectRatio}
                   isZoomedToFill={isZoomedToFill}

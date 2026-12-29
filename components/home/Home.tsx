@@ -190,8 +190,9 @@ const HomeMobile = () => {
 
   const {
     data,
-    isError: e1,
+    isError,
     isLoading: l1,
+    refetch: refetchViews,
   } = useQuery({
     queryKey: ["home", "userViews", user?.Id],
     queryFn: async () => {
@@ -209,6 +210,8 @@ const HomeMobile = () => {
     staleTime: 60 * 1000,
   });
   useRemapHiddenLibraries(data, user?.Id);
+  // A refresh that fails keeps the libraries it had, and the home with them.
+  const e1 = isError && !data;
 
   const latestMediaLibraries = useMemo(() => {
     const excludedIds = new Set([
@@ -562,8 +565,17 @@ const HomeMobile = () => {
       <View className='flex flex-col items-center justify-center h-full -mt-6'>
         <Text className='text-3xl font-bold mb-2'>{t("home.oops")}</Text>
         <Text className='text-center opacity-70'>
-          {t("home.error_message")}
+          {t("companion_login.error_generic")}
         </Text>
+        <View className='mt-4'>
+          <Button
+            color='black'
+            onPress={() => refetchViews()}
+            iconRight={<Ionicons name='refresh' size={20} color='white' />}
+          >
+            {t("home.retry")}
+          </Button>
+        </View>
       </View>
     );
 

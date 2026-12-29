@@ -4,11 +4,13 @@ import type { TabBarLibrary } from "@/utils/library/tabBarLibrary";
 import { useTabBarLibrarySheet } from "./useTabBarLibrarySheet";
 
 let mockPinned: TabBarLibrary | null = null;
+let mockLocked = false;
 const mockUpdateSettings = jest.fn();
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({
     settings: { tabBarLibrary: mockPinned },
     updateSettings: mockUpdateSettings,
+    pluginSettings: { tabBarLibrary: { locked: mockLocked } },
   }),
 }));
 const mockShow = jest.fn();
@@ -28,7 +30,7 @@ const MUSIC: BaseItemDto = {
 /** Opens the sheet of the music library and picks the row at `index`. */
 const pick = async (index: number) => {
   const { result } = await renderHook(() => useTabBarLibrarySheet(MUSIC));
-  result.current();
+  result.current?.();
   const [options, onSelect] = mockShow.mock.calls[0];
   onSelect(index);
   return options.options as string[];
@@ -36,6 +38,7 @@ const pick = async (index: number) => {
 
 beforeEach(() => {
   mockPinned = null;
+  mockLocked = false;
 });
 
 describe("useTabBarLibrarySheet", () => {
@@ -57,6 +60,12 @@ describe("useTabBarLibrarySheet", () => {
   test("replaces the library that had the tab", async () => {
     mockPinned = { Id: "books-1" };
     expect((await pick(0))[0]).toBe("library.options.show_in_tab_bar");
+  });
+
+  test("has no sheet while an administrator holds the tab", async () => {
+    mockLocked = true;
+    const { result } = await renderHook(() => useTabBarLibrarySheet(MUSIC));
+    expect(result.current).toBeUndefined();
   });
 
   test("Cancel changes nothing", async () => {

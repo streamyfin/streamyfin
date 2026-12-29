@@ -1,18 +1,42 @@
+import type { BlurViewProps } from "expo-blur";
 import type { MaterialTopTabBarProps } from "expo-router/js-top-tabs";
-import { ChipRow } from "@/components/common/ChipRow";
+import { Platform } from "react-native";
+import { FloatingChipRow } from "@/components/common/FloatingChips";
+
+/** The header of a page with a `ChipTabBar`: iOS blurs what scrolls behind it. */
+export const chipTabsHeaderOptions = {
+  headerTransparent: Platform.OS === "ios",
+  headerStyle: {
+    backgroundColor: Platform.OS === "ios" ? "transparent" : "black",
+  },
+  headerShadowVisible: false,
+  // Before iOS 26 the bar goes clear where its page is at the top. It asks the
+  // pager, which always is, so the rows would scroll behind a bare title.
+  headerLargeStyle: undefined,
+} as const;
+
+type Props = MaterialTopTabBarProps & {
+  /** What scrolls behind the chips, for Android to blur. */
+  blurTarget?: BlurViewProps["blurTarget"];
+};
 
 /**
- * The tabs of a top tabs layout as chips, given as its `tabBar`. Only the bar
- * is replaced: the pages, and the swipe between them, stay the navigator's.
+ * The tabs of a top tabs layout as chips. Only the bar is replaced: the pages,
+ * and the swipe between them, stay the navigator's.
+ *
+ * It floats: the pages take the whole screen and scroll behind it, so each
+ * starts its content below it with `useChipTabsList`. See ChipTabs.
  */
-export const ChipTabBar: React.FC<MaterialTopTabBarProps> = ({
+export const ChipTabBar: React.FC<Props> = ({
   state,
   descriptors,
   emitter,
   jumpTo,
   insets,
+  blurTarget,
 }) => (
-  <ChipRow
+  <FloatingChipRow
+    blurTarget={blurTarget}
     chips={state.routes.map(({ key, name }) => ({
       key,
       label: descriptors[key].options.title ?? name,

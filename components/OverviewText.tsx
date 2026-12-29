@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
-import { tc } from "@/utils/textTools";
+import { plainText, tc } from "@/utils/textTools";
 
 interface Props extends ViewProps {
   text?: string | null;
@@ -14,10 +14,11 @@ const TVOverviewText:
   | null = Platform.isTV ? require("./tv/TVOverviewText").TVOverviewText : null;
 
 export const OverviewText: React.FC<Props> = ({
-  text,
+  text: description,
   characterLimit,
   ...props
 }) => {
+  const text = description ? plainText(description) : "";
   if (!text) return null;
 
   // Not keyed by text: a refreshed overview would replace the button that waits
