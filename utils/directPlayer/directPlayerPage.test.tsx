@@ -1673,6 +1673,25 @@ describe("direct player stop report", () => {
       expect(mockControlsProps?.showControls).toBe(false);
     });
 
+    // Stopped while a window may still open: native says no more, and the page can stay up.
+    test.each([
+      ["with the app in the background", true],
+      ["with another activity on top", false],
+    ])(
+      "shows the controls on return after a Stop during the wait, %s",
+      async (_name, background) => {
+        await openPlayer();
+        await announceWindow({ isActive: false, isExpected: true });
+        if (background) await act(async () => emitAppState("background"));
+        await act(async () => mockSocketCommands.stopPlayback?.());
+        expect(screen.getByTestId("controls")).not.toBeVisible();
+
+        await act(async () => emitAppState("active"));
+
+        expect(screen.getByTestId("controls")).toBeVisible();
+      },
+    );
+
     test("ignores a window expected before the Stop that ended the player", async () => {
       await openPlayer();
       await act(async () => mockSocketCommands.stopPlayback?.());
