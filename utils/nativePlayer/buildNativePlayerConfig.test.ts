@@ -111,11 +111,27 @@ describe("the native player's stream headers", () => {
     // A Jellyfin 12 server localizes what it answers from this header.
     expect(
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
-    ).toEqual({
-      "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="token"',
-    });
+    ).toEqual({ "Accept-Language": "sv" });
   });
+
+  // The stream's address holds the key, and a player sends its headers with
+  // every request it makes: the user's own go along, the session's does not.
+  test.each([
+    ["the file itself", undefined],
+    ["a transcode", "/videos/1/master.m3u8?ApiKey=token"],
+  ])(
+    "leave the session's Authorization out for %s",
+    async (_, transcodingUrl) => {
+      setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+      expect(
+        await streamHeaders({
+          url: `${SERVER}${transcodingUrl ?? "/Videos/1/stream?ApiKey=token"}`,
+          transcodingUrl,
+        }),
+      ).toEqual({ "Accept-Language": "sv", "X-Proxy": "secret" });
+    },
+  );
 
   test("never carry a comma", async () => {
     // mpv takes the headers as one comma separated list with no escape, so a
@@ -134,10 +150,7 @@ describe("the native player's stream headers", () => {
 
     expect(
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
-    ).toEqual({
-      "accept-language": "de",
-      Authorization: 'MediaBrowser Token="token"',
-    });
+    ).toEqual({ "accept-language": "de" });
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner

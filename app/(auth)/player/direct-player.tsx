@@ -1392,11 +1392,7 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // Add auth header only for Jellyfin API requests (not for external/remote streams)
-      if (api?.accessToken && !isRemoteStream) {
-        headers.Authorization = `MediaBrowser Token="${api.accessToken}"`;
-      }
-
+      // No Authorization: the stream's address holds the key already.
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
       // sending them with a remote/external stream would leak them.
@@ -1434,7 +1430,6 @@ export default function DirectPlayerPage() {
     stream?.startTicks,
     item?.Type,
     api?.basePath,
-    api?.accessToken,
     audioIndex,
     offline,
     settings.mpvCacheEnabled,

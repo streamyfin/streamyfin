@@ -683,15 +683,13 @@ export async function buildNativePlayerConfig(params: {
     videoStream?.Rotation,
   );
 
-  // 4. Headers — online only, auth skipped for remote/external streams
+  // 4. Headers, online only. No Authorization: the stream's address holds the
+  // key already.
   let headers: Record<string, string> | undefined;
   if (!offline) {
     const built: Record<string, string> = {};
     const isRemoteStream =
       mediaSource.IsRemote && mediaSource.Protocol === "Http";
-    if (api?.accessToken && !isRemoteStream) {
-      built.Authorization = `MediaBrowser Token="${api.accessToken}"`;
-    }
     // Custom proxy auth headers, but only when the stream really comes from
     // the Jellyfin server: MPV applies headers to every request it makes, so
     // sending them with a remote/external stream would leak them.

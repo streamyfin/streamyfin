@@ -29,6 +29,7 @@ import type {
   MpvSubtitleTrack,
 } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -2620,8 +2621,23 @@ describe("direct player stop report", () => {
 
     expect(mockPlayerProps?.source?.headers).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
     });
+  });
+
+  // The stream's address holds the key, and a player sends its headers with
+  // every request it makes: the user's own go along, the session's does not.
+  test("sends the user's own headers with the stream, and no Authorization", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" });
+    try {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.headers).toEqual({
+        "Accept-Language": "sv",
+        "X-Proxy": "secret",
+      });
+    } finally {
+      setJellyfinHeaders();
+    }
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
