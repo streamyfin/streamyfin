@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { Animated } from "react-native";
+import { Animated, Dimensions, Platform } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -59,9 +59,35 @@ const WITHOUT_IMAGE: BaseItemDto = {
   Type: "Movie",
 };
 
+const SERIES: BaseItemDto = { Id: "series", Name: "Series", Type: "Series" };
+
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
 
 const backdrops = () => screen.queryAllByTestId(/\/Images\/Backdrop/);
+
+type Answer = BaseItemDto[] | Promise<BaseItemDto[]>;
+
+/** What the server lists for the person, by type. */
+const answer = (byType: { Movie?: Answer; Series?: Answer }) =>
+  // The SDK writes the query into the URL.
+  api.mock.onGet(/\/Items\?/).reply(async (config) => {
+    const type = new URL(config.url ?? "").searchParams.get("includeItemTypes");
+    return [200, { Items: (await byType[type as "Movie" | "Series"]) ?? [] }];
+  });
+
+/**
+ * What the native scroll view reads as a poster takes the focus: the closest
+ * props of that name on the way up from the poster to the page.
+ */
+const snapOf = (testID: string) => {
+  let node = screen.getByTestId(testID).parent;
+  const read: { alignment?: string; offset?: number } = {};
+  for (; node; node = node.parent) {
+    read.alignment ??= node.props.snapToAlignment;
+    read.offset ??= node.props.scrollSnapOffset;
+  }
+  return read;
+};
 
 const advance = async (ms: number) => {
   await act(async () => {
@@ -85,17 +111,7 @@ describe("TVActorPage", () => {
         }) as Animated.CompositeAnimation,
     );
     api.mock.reset();
-    // The SDK writes the query into the URL.
-    api.mock.onGet(/\/Items\?/).reply((config) => [
-      200,
-      {
-        Items:
-          new URL(config.url ?? "").searchParams.get("includeItemTypes") ===
-          "Movie"
-            ? [WITH_BACKDROP, WITHOUT_IMAGE]
-            : [],
-      },
-    ]);
+    answer({ Movie: [WITH_BACKDROP, WITHOUT_IMAGE] });
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -117,5 +133,61 @@ describe("TVActorPage", () => {
     await advance(FADE_MS);
 
     expect(backdrops()).toHaveLength(0);
+  });
+
+  // The tvOS scroll view refuses to let the focus leave upwards while it is
+  // scrolled. The focused poster scrolled the page, so up never reached the
+  // tab bar: the first row has to keep the page at its top.
+  describe("the first row of posters", () => {
+    const top = Dimensions.get("window").height;
+
+    it("keeps the page at its top on Apple TV, where up leaves for the tab bar", async () => {
+      answer({ Movie: [WITH_BACKDROP], Series: [SERIES] });
+      await render(<TVActorPage personId='person-1' />, {
+        wrapper: QueryWrapper,
+      });
+      await screen.findByTestId("poster series");
+
+      expect(snapOf("poster with-backdrop")).toEqual({
+        alignment: "item",
+        offset: top,
+      });
+      // The second row is left to scroll as tvOS sees fit.
+      expect(snapOf("poster series").offset).toBeUndefined();
+    });
+
+    it("is the series row for a person with no movie", async () => {
+      answer({ Series: [SERIES] });
+      await render(<TVActorPage personId='person-1' />, {
+        wrapper: QueryWrapper,
+      });
+      await screen.findByTestId("poster series");
+
+      expect(snapOf("poster series")).toEqual({
+        alignment: "item",
+        offset: top,
+      });
+    });
+
+    // Still under the movies' loader, it starts too low to be seen from the top.
+    it("is not the series row while the movies are on their way", async () => {
+      answer({ Movie: new Promise(() => {}), Series: [SERIES] });
+      await render(<TVActorPage personId='person-1' />, {
+        wrapper: QueryWrapper,
+      });
+      await screen.findByTestId("poster series");
+
+      expect(snapOf("poster series").offset).toBeUndefined();
+    });
+
+    it("scrolls as before on Android TV, whose tab bar takes the focus anyway", async () => {
+      jest.replaceProperty(Platform, "OS", "android");
+      await render(<TVActorPage personId='person-1' />, {
+        wrapper: QueryWrapper,
+      });
+      await screen.findByTestId("poster with-backdrop");
+
+      expect(snapOf("poster with-backdrop")).toEqual({});
+    });
   });
 });
