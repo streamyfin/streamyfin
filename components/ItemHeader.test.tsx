@@ -47,12 +47,10 @@ describe("ItemHeader", () => {
     expect(screen.getByText(/2024 · PG-13 · .*7\.[23]/)).toBeTruthy();
   });
 
-  // It may shrink by its own style, and under a high logo went to nothing.
-  test("the awards keep their height in a full block", async () => {
+  // The badge may shrink, and under a high logo went to nothing.
+  test("the awards are a line of their own, not a badge", async () => {
     await render(<ItemHeader item={MOVIE} logoUrl={LOGO} />);
-    expect(
-      StyleSheet.flatten(screen.getByTestId("awards").props.style).flexShrink,
-    ).toBe(0);
+    expect(screen.getByTestId("awards").props.plain).toBe(true);
   });
 
   test("names a series by its years", async () => {
