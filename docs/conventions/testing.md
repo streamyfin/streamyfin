@@ -254,6 +254,10 @@ jest.mock(
   `stubReactNative()` or `requireOnPlatform()` instead.
 - `stubModules` also exports `expoWithoutNativeModule`, `onlineModule` and
   `emptyTVTypographyModule`.
+- `reportingSheetModule`: `@gorhom/bottom-sheet` with a modal that reports its moves, for a
+  spec about how a sheet closes. The library's own mock, wired by default, never says that a
+  sheet left. `sheetGone()` ends a close the app asked for, `sheetClosed()` is a swipe down,
+  and `reportingSheet` holds the props it was given.
 - `draxModule`: for `react-native-drax`, since a real drag needs gestures and layout Jest
   does not have. Rows render from drax's own copy, which a drop the parent accepts leaves
   in the old order (`shownItems()` reads the order drax shows), each sortable item keeps

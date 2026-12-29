@@ -258,9 +258,10 @@ it("puts the keyboard away when an Android sheet opens", async () => {
   }
 });
 
-// SyncPlay opens from the item page's menu, in the sheet the menu was in: the
-// menu closing after it took it away.
-it("an action's own sheet stays once the menu it was picked in has closed", async () => {
+// SyncPlay opens from the item page's menu, in the sheet the menu was in: closed
+// after the action, the menu took it away. How the one gives way to the other is
+// covered in GlobalModal.reopen.test.tsx, with the library's own modal.
+it("closes the menu before its action asks for a sheet of its own", async () => {
   const Opener = () => {
     const { showModal, isVisible } = useGlobalModal();
     return (
