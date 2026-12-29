@@ -27,6 +27,17 @@ describe("getSeriesPlaybackTarget", () => {
     expect(target?.ParentIndexNumber).toBe(3);
   });
 
+  test("passes over a missing episode, which has no file to play", () => {
+    const missing: BaseItemDto = {
+      ...episode("missing", 1, false),
+      LocationType: "Virtual",
+    };
+    expect(
+      getSeriesPlaybackTarget([missing, episode("there", 1, false)])?.Id,
+    ).toBe("there");
+    expect(getSeriesPlaybackTarget([missing])).toBeUndefined();
+  });
+
   test("falls back through the first unplayed and first episode", () => {
     expect(
       getSeriesPlaybackTarget([

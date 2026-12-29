@@ -130,6 +130,20 @@ type PlayButtonProps = {
   disabled?: boolean;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
+let mockOptionsProps: { onShowDetails?: () => void } | null = null;
+jest.mock("@/components/MediaSourceButton", () => ({
+  MediaSourceButton: (props: { onShowDetails?: () => void }) => {
+    mockOptionsProps = props;
+    return null;
+  },
+}));
+let mockHasDownload = false;
+jest.mock("@/components/DownloadItem", () => ({
+  DownloadPageItem: () => {
+    mockHasDownload = true;
+    return null;
+  },
+}));
 jest.mock("@/components/PlayButton", () => ({
   PlayButton: (props: PlayButtonProps) => {
     mockPlayButtonProps = props;
@@ -181,6 +195,8 @@ const renderPage = async (
 
 beforeEach(() => {
   mockPlayButtonProps = null;
+  mockOptionsProps = null;
+  mockHasDownload = false;
   mockVersionItem = null;
   mockFullItem = movieWithSources;
 });
@@ -288,4 +304,29 @@ test("keeps Play off while a picked episode is only the row's copy", async () =>
 
   await rerender(<ItemContent item={movie} isItemProvisional={false} />);
   expect(mockPlayButtonProps?.disabled).toBe(false);
+});
+
+test("a movie has a download, a program on Live TV has none", async () => {
+  await renderPage(movieWithSources);
+  expect(mockHasDownload).toBe(true);
+
+  mockHasDownload = false;
+  const program: BaseItemDto = { ...movie, Id: "program-1", Type: "Program" };
+  const { Wrapper } = createPerfWrapper();
+  await render(<ItemContent item={program} itemWithSources={program} />, {
+    wrapper: Wrapper,
+  });
+  expect(mockHasDownload).toBe(false);
+});
+
+// The menu opened a sheet that was not on the page.
+test("details are offered only for a file whose streams are known", async () => {
+  await renderPage(movieWithSources);
+  expect(mockOptionsProps?.onShowDetails).toBeUndefined();
+
+  await renderPage({
+    ...movieWithSources,
+    MediaSources: [{ Id: "movie-1", MediaStreams: [{ Type: "Video" }] }],
+  });
+  expect(mockOptionsProps?.onShowDetails).toBeInstanceOf(Function);
 });

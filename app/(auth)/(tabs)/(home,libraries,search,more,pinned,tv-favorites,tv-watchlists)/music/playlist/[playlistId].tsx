@@ -104,7 +104,7 @@ export default function PlaylistDetailScreen() {
       headerRight: () => (
         <HeaderButtonGroup>
           {!Platform.isTV && <OutputButton />}
-          {playlist && <AddToFavorites item={playlist} />}
+          {!Platform.isTV && playlist && <AddToFavorites item={playlist} />}
           <HeaderButton onPress={() => setPlaylistOptionsOpen(true)}>
             <HeaderIcon name='more' />
           </HeaderButton>

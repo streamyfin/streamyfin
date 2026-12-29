@@ -1,7 +1,11 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { act, render } from "@testing-library/react-native";
+import type { SelectedOptions } from "@/components/ItemContent";
 import { SeriesPlayRow } from "./SeriesPlayRow";
 
+type SetOptions = React.Dispatch<
+  React.SetStateAction<SelectedOptions | undefined>
+>;
 type Drawn = Record<string, { [prop: string]: unknown } | undefined>;
 let mockDrawn: Drawn = {};
 const mockStub = (name: string) => (props: object) => {
@@ -25,7 +29,9 @@ jest.mock("@/utils/atoms/settings", () => ({
 }));
 jest.mock("@/hooks/useDefaultPlaySettings", () => ({
   __esModule: true,
-  default: () => ({}),
+  default: (item?: BaseItemDto) => ({
+    defaultMediaSource: item?.MediaSources?.[0],
+  }),
 }));
 
 const episode = (index: number, UserData?: object): BaseItemDto => ({
@@ -78,5 +84,61 @@ describe("SeriesPlayRow", () => {
   test("a series without episodes draws nothing", async () => {
     await show([]);
     expect(mockDrawn).toEqual({});
+  });
+
+  describe("a version picked", () => {
+    const versions = (index: number, UserData?: object): BaseItemDto => ({
+      ...episode(index, UserData),
+      MediaSources: [{ Id: `a-${index}` }, { Id: `b-${index}` }],
+    });
+    const row = (episodes: BaseItemDto[]) => (
+      <SeriesPlayRow
+        episodes={episodes}
+        isOffline={false}
+        colors={{ primary: "#ffffff", text: "#000000" }}
+      />
+    );
+    const pick = (index: number) =>
+      act(async () =>
+        (
+          mockDrawn.options as { setSelectedOptions: SetOptions }
+        ).setSelectedOptions(
+          (prev) => prev && { ...prev, mediaSource: { Id: `b-${index}` } },
+        ),
+      );
+    const played = () =>
+      (mockDrawn.play as { selectedOptions: SelectedOptions }).selectedOptions
+        .mediaSource?.Id;
+
+    test("stays when the same episode comes again after a playback", async () => {
+      const { rerender } = await render(row([versions(1)]));
+      expect(played()).toBe("a-1");
+      await pick(1);
+      await rerender(row([versions(1, { PlaybackPositionTicks: 10 })]));
+      expect(played()).toBe("b-1");
+    });
+
+    test("goes when the episode has lost it, or is another one", async () => {
+      const { rerender } = await render(row([versions(1), versions(2)]));
+      await pick(1);
+      await rerender(
+        row([{ ...versions(1), MediaSources: [{ Id: "a-1" }] }, versions(2)]),
+      );
+      expect(played()).toBe("a-1");
+      await rerender(row([versions(1, WATCHED), versions(2)]));
+      expect(played()).toBe("a-2");
+    });
+  });
+
+  test("details are offered for a file whose streams are known", async () => {
+    await show([episode(1)]);
+    expect(mockDrawn.options?.onShowDetails).toBeUndefined();
+    await show([
+      {
+        ...episode(1),
+        MediaSources: [{ Id: "source-1", MediaStreams: [{ Type: "Video" }] }],
+      },
+    ]);
+    expect(mockDrawn.options?.onShowDetails).toBeInstanceOf(Function);
   });
 });

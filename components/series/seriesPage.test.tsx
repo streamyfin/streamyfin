@@ -7,10 +7,13 @@ import { render, screen } from "@testing-library/react-native";
 import { JotaiQueryWrapper } from "@/test-utils/queryWrapper";
 
 const mockItem: { current: BaseItemDto | null } = { current: null };
+let mockOffline: string | undefined;
+let mockEpisodes: BaseItemDto[] = [];
+const mockSetOptions = jest.fn();
 
 jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => ({ id: "series-1" }),
-  useNavigation: () => ({ setOptions: () => {} }),
+  useLocalSearchParams: () => ({ id: "series-1", offline: mockOffline }),
+  useNavigation: () => ({ setOptions: mockSetOptions }),
 }));
 jest.mock(
   "@/providers/JellyfinProvider",
@@ -20,13 +23,13 @@ jest.mock(
 jest.mock("@/components/series/useSeriesQueries", () => ({
   useSeriesQueries: () => ({
     item: mockItem.current,
-    allEpisodes: [],
+    allEpisodes: mockEpisodes,
     isLoading: false,
   }),
 }));
 jest.mock("@/hooks/useLeaveWhenGone", () => ({ useLeaveWhenGone: () => {} }));
 jest.mock("@/hooks/useShuffleQueue", () => ({
-  playableQueueItems: () => [],
+  playableQueueItems: (items: BaseItemDto[]) => items,
   useShuffleQueue: () => ({ startShuffle: () => {} }),
 }));
 jest.mock("@/components/ParallaxPage", () => {
@@ -91,6 +94,12 @@ const renderPage = async (item: BaseItemDto) => {
   await render(<Page />, { wrapper: JotaiQueryWrapper });
 };
 
+beforeEach(() => {
+  mockOffline = undefined;
+  mockEpisodes = [];
+  mockSetOptions.mockClear();
+});
+
 describe("series page", () => {
   // getItemImageUrl answers null for a series without artwork, where the old
   // helper built an untagged URL; the page hid itself, episodes included.
@@ -113,5 +122,18 @@ describe("series page", () => {
     expect(
       screen.getByTestId(/\/Items\/series-1\/Images\/Backdrop\?.*tag=backdrop/),
     ).toBeTruthy();
+  });
+
+  test("offline, the header has a menu once there is something to shuffle", async () => {
+    mockOffline = "true";
+    mockEpisodes = [{ Id: "e1" }];
+    await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
+    expect(mockSetOptions.mock.lastCall?.[0].headerRight).toBeUndefined();
+
+    mockEpisodes = [{ Id: "e1" }, { Id: "e2" }];
+    await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
+    expect(mockSetOptions.mock.lastCall?.[0].headerRight).toBeInstanceOf(
+      Function,
+    );
   });
 });

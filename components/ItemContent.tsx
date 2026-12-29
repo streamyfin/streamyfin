@@ -238,6 +238,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   if (!item || !selectedOptions) return null;
 
+  const hasDetails =
+    !isOffline && !!selectedOptions.mediaSource?.MediaStreams?.length;
+
   return (
     <View className='flex-1 relative'>
       <ParallaxScrollView
@@ -280,8 +283,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 className='flex-row justify-center items-center mb-2'
                 style={PLAY_ROW}
               >
-                {/* Nothing to fetch for an item with no file. */}
-                {!hasNoSource(item) && (
+                {/* Nothing to fetch for an item with no file, nor for a
+                    program on Live TV. */}
+                {!hasNoSource(item) && item.Type !== "Program" && (
                   <DownloadPageItem item={itemWithSources ?? item} />
                 )}
                 <PlayButton
@@ -304,7 +308,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                     selectedOptions={selectedOptions}
                     setSelectedOptions={setSelectedOptions}
                     item={itemWithSources}
-                    onShowDetails={showDetails}
+                    onShowDetails={hasDetails ? showDetails : undefined}
                   />
                 )}
               </View>
@@ -325,14 +329,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
             />
           )}
 
-          {!isOffline &&
-            selectedOptions.mediaSource?.MediaStreams &&
-            selectedOptions.mediaSource.MediaStreams.length > 0 && (
-              <ItemTechnicalDetailsSheet
-                ref={detailsSheet}
-                source={selectedOptions.mediaSource}
-              />
-            )}
+          {hasDetails && selectedOptions.mediaSource && (
+            <ItemTechnicalDetailsSheet
+              ref={detailsSheet}
+              source={selectedOptions.mediaSource}
+            />
+          )}
 
           {!!item.Genres?.length && (
             <Text className='text-white/70 text-sm px-4 mb-4'>

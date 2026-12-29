@@ -205,9 +205,11 @@ const BottomSheetContent: React.FC<{
       if (option.type === "action") {
         return {
           ...option,
+          // Closed first: an action can open a sheet of its own in this one's
+          // place, and closing after it took that one away.
           onPress: () => {
-            option.onPress();
             onClose?.();
+            option.onPress();
           },
         };
       }

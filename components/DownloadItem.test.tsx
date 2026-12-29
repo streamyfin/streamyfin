@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactElement } from "react";
+import { Text } from "react-native";
 import { toast } from "sonner-native";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -1308,17 +1309,19 @@ describe("DownloadItems, picking how much of a series", () => {
   ];
   const sent = () =>
     mockStartBackgroundDownload.mock.calls.map(([, item]) => item.Id);
-  const renderChoices = async () => {
+  const renderChoices = async (choices = CHOICES, items = SEASON) => {
     await render(
       <DownloadItems
-        items={SEASON}
-        choices={CHOICES}
-        MissingDownloadIconComponent={() => <></>}
-        DownloadedIconComponent={() => <></>}
+        items={items}
+        choices={choices}
+        MissingDownloadIconComponent={() => <Text>not all here</Text>}
+        DownloadedIconComponent={() => <Text>all here</Text>}
       />,
     );
     await openSheet();
   };
+  const detailOf = (kind: DownloadChoice["kind"]) =>
+    screen.getByTestId(`download-choice-${kind}`).props.accessibilityLabel;
   const isPicked = (kind: DownloadChoice["kind"]) =>
     screen.getByTestId(`download-choice-${kind}`).props.accessibilityState
       .checked;
@@ -1363,5 +1366,92 @@ describe("DownloadItems, picking how much of a series", () => {
       screen.getByTestId("download-choice-episode").props.accessibilityState,
     ).toEqual({ checked: false, disabled: true });
     expect(isPicked("season")).toBe(true);
+  });
+
+  test("an episode with no file does not keep the series from being all here", async () => {
+    mockDownloadedItems = SEASON.map((item) => ({ item }));
+    const missing: BaseItemDto = { ...episode(4), LocationType: "Virtual" };
+    await renderChoices(CHOICES, [...SEASON, missing]);
+    expect(screen.getByText("all here")).toBeTruthy();
+    expect(screen.queryByText("not all here")).toBeNull();
+  });
+
+  // With one episode left the switch counted for nothing, and was gone: the
+  // watched one came down although it was still on.
+  test("unwatched only still counts for a season with one watched episode left", async () => {
+    const watched = { ...SEASON[0], UserData: { Key: "", Played: true } };
+    const season = [watched, SEASON[1]];
+    const choices: DownloadChoice[] = [
+      { kind: "episode", items: [SEASON[1]] },
+      { kind: "season", items: season },
+    ];
+    const sheet = () => (
+      <DownloadItems
+        items={season}
+        choices={choices}
+        MissingDownloadIconComponent={() => <></>}
+        DownloadedIconComponent={() => <></>}
+      />
+    );
+    const { rerender } = await render(sheet());
+    await openSheet();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+
+    mockDownloadedItems = [{ item: SEASON[1] }];
+    await rerender(sheet());
+
+    expect(isPicked("season")).toBe(true);
+    expect(screen.getByRole("switch").props.value).toBe(true);
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual([]);
+  });
+
+  test("a season's size leaves out what unwatched only does", async () => {
+    const sized = (number: number, Played: boolean): BaseItemDto => ({
+      ...episode(number),
+      UserData: { Key: "", Played },
+      MediaSources: [
+        { Id: `source-${number}`, Size: number * 1e9, MediaStreams: [] },
+      ],
+    });
+    const season = [sized(1, true), sized(2, false), sized(4, false)];
+    await renderChoices(
+      [
+        { kind: "episode", items: [season[1]] },
+        { kind: "season", items: season },
+      ],
+      season,
+    );
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    const all = detailOf("season");
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    expect(all).toContain((7e9).bytesToReadable(1));
+    expect(detailOf("season")).toContain((6e9).bytesToReadable(1));
+  });
+
+  test("an episode's size is that of the version picked, a season's is not", async () => {
+    const versions: BaseItemDto = {
+      ...SEASON[1],
+      MediaSources: [
+        { Id: "small", Name: "Small", Size: 1e9, MediaStreams: [] },
+        { Id: "large", Name: "Large", Size: 9e9, MediaStreams: [] },
+      ],
+    };
+    const other: BaseItemDto = {
+      ...SEASON[0],
+      MediaSources: [{ Id: "other", Size: 1e9, MediaStreams: [] }],
+    };
+    await renderChoices(
+      [
+        { kind: "episode", items: [versions] },
+        { kind: "season", items: [other, versions] },
+      ],
+      [other, versions],
+    );
+    expect(detailOf("episode")).toContain((1e9).bytesToReadable(1));
+    await fireEvent.press(screen.getByText("Large"));
+    expect(detailOf("episode")).toContain((9e9).bytesToReadable(1));
+    expect(detailOf("season")).toContain((2e9).bytesToReadable(1));
   });
 });

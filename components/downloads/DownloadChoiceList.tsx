@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import type React from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,10 @@ interface Props {
   isDownloaded: (id: string | undefined) => boolean;
   /** The files come down as they are, so what they weigh is known. */
   showSizes: boolean;
+  /** Watched episodes are left out of a season and of the series. */
+  unwatchedOnly: boolean;
+  /** The version picked, which only a download of a single episode takes. */
+  pickedSource?: MediaSourceInfo;
   // The sheet's space-y column spaces its children through this.
   style?: StyleProp<ViewStyle>;
 }
@@ -38,19 +43,29 @@ const detailOf = (
   t: TFunction,
   { kind, items }: DownloadChoice,
   left: DownloadChoice["items"],
-  showSizes: boolean,
+  {
+    showSizes,
+    unwatchedOnly,
+    pickedSource,
+  }: Pick<Props, "showSizes" | "unwatchedOnly" | "pickedSource">,
 ): string => {
   if (left.length === 0) return t("item_card.download.already_downloaded");
+  const fetched =
+    unwatchedOnly && kind !== "episode"
+      ? left.filter(({ UserData }) => !UserData?.Played)
+      : left;
   const facts: string[] = [];
   if (kind === "episode") facts.push(items[0].Name ?? "");
   else {
     if (kind === "series")
       facts.push(
-        t("item_card.download.seasons", { count: countSeasons(items) }),
+        t("item_card.download.seasons", { count: countSeasons(fetched) }),
       );
-    facts.push(t("item_card.download.episodes", { count: left.length }));
+    facts.push(t("item_card.download.episodes", { count: fetched.length }));
   }
-  const size = showSizes ? totalSize(left) : null;
+  const size = showSizes
+    ? totalSize(fetched, fetched.length === 1 ? pickedSource : undefined)
+    : null;
   if (size) facts.push(size.bytesToReadable(1));
   return facts.filter(Boolean).join(" · ");
 };
@@ -62,6 +77,8 @@ export const DownloadChoiceList: React.FC<Props> = ({
   onSelect,
   isDownloaded,
   showSizes,
+  unwatchedOnly,
+  pickedSource,
   style,
 }) => {
   const { t } = useTranslation();
@@ -75,7 +92,11 @@ export const DownloadChoiceList: React.FC<Props> = ({
         const isSelected = choice.kind === selected;
         const left = choice.items.filter(({ Id }) => !isDownloaded(Id));
         const title = titleOf(t, choice);
-        const detail = detailOf(t, choice, left, showSizes);
+        const detail = detailOf(t, choice, left, {
+          showSizes,
+          unwatchedOnly,
+          pickedSource,
+        });
         return (
           <TouchableOpacity
             key={choice.kind}

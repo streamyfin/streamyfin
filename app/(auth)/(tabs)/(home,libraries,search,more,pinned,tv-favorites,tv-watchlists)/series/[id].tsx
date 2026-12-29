@@ -138,9 +138,31 @@ const page: React.FC = () => {
   }, [allEpisodes, requestedSeasonIndex]);
 
   useEffect(() => {
-    // The header buttons need the server.
+    // Counted the way the queue is built: placeholders for missing episodes
+    // have nothing to shuffle, and one episode is no shuffle.
+    const onShuffle =
+      allEpisodes && playableQueueItems(allEpisodes).length > 1
+        ? () => startShuffle(allEpisodes, { isOffline })
+        : undefined;
+
+    // The other header buttons need the server.
     if (isOffline) {
-      navigation.setOptions({ headerRight: undefined });
+      navigation.setOptions({
+        headerRight:
+          item && onShuffle && !Platform.isTV
+            ? () => (
+                <HeaderButtonGroup>
+                  <ItemMoreMenu
+                    item={item}
+                    canSyncPlay={false}
+                    onShuffle={onShuffle}
+                    canPlayRemotely={false}
+                    canAddToWatchlist={false}
+                  />
+                </HeaderButtonGroup>
+              )
+            : undefined,
+      });
       return;
     }
 
@@ -158,13 +180,7 @@ const page: React.FC = () => {
               item={item}
               canSyncPlay
               syncPlayItems={allEpisodes}
-              // Counted the way the queue is built: placeholders for missing
-              // episodes have nothing to shuffle, and one episode is no shuffle.
-              onShuffle={
-                playableQueueItems(allEpisodes).length > 1
-                  ? () => startShuffle(allEpisodes, { isOffline })
-                  : undefined
-              }
+              onShuffle={onShuffle}
               canPlayRemotely={false}
               canAddToWatchlist={false}
             />

@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { hasNoSource } from "@/utils/jellyfin/media/isPlayableItem";
 
 /** One of the things a series' download sheet can fetch. */
@@ -44,11 +47,19 @@ export const countSeasons = (episodes: BaseItemDto[]): number =>
       .map(seasonKey),
   ).size;
 
-/** The size of the original files, or null when one of them is not known. */
-export const totalSize = (episodes: BaseItemDto[]): number | null => {
+/**
+ * The size of the original files, or null when one of them is not known. Each
+ * episode's first version, except the one `picked` is a version of.
+ */
+export const totalSize = (
+  episodes: BaseItemDto[],
+  picked?: MediaSourceInfo,
+): number | null => {
   let total = 0;
-  for (const episode of episodes) {
-    const size = episode.MediaSources?.[0]?.Size;
+  for (const { MediaSources: versions } of episodes) {
+    const version =
+      versions?.find(({ Id }) => !!Id && Id === picked?.Id) ?? versions?.[0];
+    const size = version?.Size;
     if (!size) return null;
     total += size;
   }

@@ -1,6 +1,13 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
@@ -49,16 +56,35 @@ export const SeriesPlayRow: React.FC<Props> = ({
   const detailsSheet = useRef<BottomSheetModal>(null);
   const showDetails = useCallback(() => detailsSheet.current?.present(), []);
 
-  // The options belong to the episode Play starts: another one, its own.
+  // The episode something was picked for, null while all is as it came.
+  const pickedFor = useRef<string | null>(null);
+  const pickOptions = useCallback(
+    (action: SetStateAction<SelectedOptions | undefined>) => {
+      pickedFor.current = target?.Id ?? null;
+      setSelectedOptions(action);
+    },
+    [target?.Id],
+  );
+
+  // The options belong to the episode Play starts: another one, its own. The
+  // same one comes again after each playback, and keeps what was picked for it
+  // as long as it has that version.
   useEffect(() => {
-    setSelectedOptions({
-      bitrate: defaultBitrate,
-      mediaSource: defaultMediaSource ?? undefined,
-      audioIndex: defaultAudioIndex,
-      subtitleIndex: defaultSubtitleIndex ?? SUBTITLES_OFF,
+    const isPicked = !!target?.Id && pickedFor.current === target.Id;
+    setSelectedOptions((prev) => {
+      const source =
+        isPicked &&
+        target.MediaSources?.find(({ Id }) => Id === prev?.mediaSource?.Id);
+      if (prev && source) return { ...prev, mediaSource: source };
+      return {
+        bitrate: defaultBitrate,
+        mediaSource: defaultMediaSource ?? undefined,
+        audioIndex: defaultAudioIndex,
+        subtitleIndex: defaultSubtitleIndex ?? SUBTITLES_OFF,
+      };
     });
   }, [
-    target?.Id,
+    target,
     defaultAudioIndex,
     defaultBitrate,
     defaultMediaSource,
@@ -66,6 +92,8 @@ export const SeriesPlayRow: React.FC<Props> = ({
   ]);
 
   if (!target || !selectedOptions) return null;
+
+  const hasDetails = !!selectedOptions.mediaSource?.MediaStreams?.length;
 
   return (
     <View className='flex-row justify-center items-center' style={PLAY_ROW}>
@@ -92,13 +120,15 @@ export const SeriesPlayRow: React.FC<Props> = ({
           <MediaSourceButton
             item={target}
             selectedOptions={selectedOptions}
-            setSelectedOptions={setSelectedOptions}
-            onShowDetails={showDetails}
+            setSelectedOptions={pickOptions}
+            onShowDetails={hasDetails ? showDetails : undefined}
           />
-          <ItemTechnicalDetailsSheet
-            ref={detailsSheet}
-            source={selectedOptions.mediaSource}
-          />
+          {hasDetails && (
+            <ItemTechnicalDetailsSheet
+              ref={detailsSheet}
+              source={selectedOptions.mediaSource}
+            />
+          )}
         </>
       )}
     </View>

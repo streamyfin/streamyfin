@@ -1,10 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type React from "react";
-import { Keyboard, StyleSheet, type ViewProps } from "react-native";
+import { Keyboard, StyleSheet, Text, type ViewProps } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
+import { PlatformDropdown } from "@/components/PlatformDropdown";
 import { Colors } from "@/constants/Colors";
-import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
+import {
+  GlobalModalProvider,
+  useGlobalModal,
+} from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import type { Settings } from "@/utils/atoms/settings";
@@ -178,4 +182,33 @@ it("puts the keyboard away when an Android sheet opens", async () => {
   } finally {
     dismiss.mockRestore();
   }
+});
+
+// SyncPlay opens from the item page's menu, in the sheet the menu was in: the
+// menu closing after it took it away.
+it("an action's own sheet stays once the menu it was picked in has closed", async () => {
+  const Opener = () => {
+    const { showModal } = useGlobalModal();
+    return (
+      <PlatformDropdown
+        trigger={<Text>menu</Text>}
+        groups={[
+          {
+            options: [
+              {
+                type: "action",
+                label: "open another",
+                onPress: () => showModal(<Text>another sheet</Text>),
+              },
+            ],
+          },
+        ]}
+      />
+    );
+  };
+  await renderWithSheet(<Opener />);
+  await fireEvent.press(screen.getByText("menu"));
+  await fireEvent.press(screen.getByText("open another"));
+
+  expect(await screen.findByText("another sheet")).toBeTruthy();
 });

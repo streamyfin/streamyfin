@@ -135,7 +135,7 @@ interface DownloadProps extends ViewProps {
 }
 
 export const DownloadItems: React.FC<DownloadProps> = ({
-  items,
+  items: allItems,
   MissingDownloadIconComponent,
   DownloadedIconComponent,
   title = "Download",
@@ -145,6 +145,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   choices,
   ...props
 }) => {
+  // The widest choice holds all there is to fetch: `items` can have episodes
+  // with no file, which would never count as downloaded.
+  const items = choices?.at(-1)?.items ?? allItems;
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const [queue, _setQueue] = useAtom(queueAtom);
@@ -207,9 +210,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   // A pick whose last episode has come down since has nothing left to offer.
   const choice =
     choices?.find((c) => c.kind === pickedChoice && hasLeft(c)) ??
-    choices?.find(hasLeft);
+    choices?.find(hasLeft) ??
+    choices?.at(-1);
   // What the sheet is about. The button outside it stays about all of `items`.
   const sheetItems = choice?.items ?? items;
+  // Not by how many are left: a season with one episode to go is still one.
+  const isBatch = choice ? choice.kind !== "episode" : sheetItems.length > 1;
 
   const itemsNotDownloaded = useMemo(
     () => sheetItems.filter((i) => !isDownloaded(i.Id)),
@@ -249,11 +255,11 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   const itemsToDownload = useMemo(() => {
     // The switch is there for several items, and only counts for them.
-    if (downloadUnwatchedOnly && itemsNotDownloaded.length > 1) {
+    if (downloadUnwatchedOnly && isBatch) {
       return itemsNotDownloaded.filter((item) => !item.UserData?.Played);
     }
     return itemsNotDownloaded;
-  }, [itemsNotDownloaded, downloadUnwatchedOnly]);
+  }, [itemsNotDownloaded, downloadUnwatchedOnly, isBatch]);
 
   const decisionRequests = useMemo(() => {
     // Closed, a season's download buttons subscribe to nothing: every
@@ -605,6 +611,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 isDownloaded={isDownloaded}
                 // Max has no limit: the original files, whose size is known.
                 showSizes={!selectedOptions?.bitrate.value}
+                unwatchedOnly={downloadUnwatchedOnly}
+                pickedSource={
+                  itemsNotDownloaded.length === 1
+                    ? selectedOptions?.mediaSource
+                    : undefined
+                }
               />
             )}
             {/* A style, not a class: NativeWind's gap is made of margins. */}
@@ -685,7 +697,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 </>
               )}
             </View>
-            {itemsNotDownloaded.length > 1 && (
+            {isBatch && (
               <View className='flex flex-row items-center justify-between w-full py-2'>
                 <Text>{t("item_card.download.download_unwatched_only")}</Text>
                 <Switch
@@ -700,7 +712,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             <Button
               onPress={acceptDownloadOptions}
               color='purple'
-              disabled={!!choice && itemsToDownload.length === 0}
+              disabled={itemsToDownload.length === 0}
             >
               {!choice
                 ? t("item_card.download.download_button")

@@ -48,6 +48,9 @@ describe("ParallaxScrollView", () => {
   test("iOS always insets the page, and the picture goes up by as much", async () => {
     stubReactNative({ OS: "ios" });
     await show();
+    expect(
+      (screen.getByTestId("page").children[0] as { props: object }).props,
+    ).toMatchObject({ contentInsetAdjustmentBehavior: "automatic" });
     expect(pictureBox()).toMatchObject({
       height: PICTURE,
       marginTop: -HEADER,

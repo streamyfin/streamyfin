@@ -36,6 +36,7 @@ const { accessibilityLabel, background, frame, shapes } = Platform.isTV
 interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item?: BaseItemDto | null;
   selectedOptions: SelectedOptions;
+  /** Called for what is picked here alone: the page sets the defaults. */
   setSelectedOptions: React.Dispatch<
     React.SetStateAction<SelectedOptions | undefined>
   >;
@@ -52,18 +53,6 @@ export const MediaSourceButton: React.FC<Props> = ({
   const { t } = useTranslation();
   const { settings } = useSettings();
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    const firstMediaSource = item?.MediaSources?.[0];
-    if (!firstMediaSource) return;
-    setSelectedOptions((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        mediaSource: firstMediaSource,
-      };
-    });
-  }, [item, setSelectedOptions]);
 
   const getMediaSourceDisplayName = useCallback((source: MediaSourceInfo) => {
     const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
