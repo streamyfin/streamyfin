@@ -132,7 +132,8 @@ export async function buildDownloadActivityMetadata({
 
   return {
     itemId: item.Id,
-    title,
+    // The Android notification has no subtitle to tell the episodes of a series apart.
+    title: Platform.OS === "android" ? (item.Name ?? "") : title,
     subtitle,
     posterFileName,
     estimatedTotalBytes: estimatedTotalBytes ?? 0,

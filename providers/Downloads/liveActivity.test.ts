@@ -193,6 +193,21 @@ describe("on Android", () => {
     expect(fakeFiles.downloads()).toEqual([]);
   });
 
+  // It shows no subtitle: a season in the queue would be the same title every time.
+  test("names an episode by its own name, not its series", async () => {
+    stubReactNative({ OS: "android", isTV: false });
+    mockDirectory = null;
+
+    const metadata = await stage({
+      Id: "episode-1",
+      Type: "Episode",
+      Name: "Pilot",
+      SeriesName: "Lost",
+    });
+
+    expect(metadata?.title).toBe("Pilot");
+  });
+
   test("sends nothing from a TV, which shows no notification", async () => {
     stubReactNative({ OS: "android", isTV: true });
     expect(await stage({ Id: "movie-1", Type: "Movie" })).toBeUndefined();
