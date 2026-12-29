@@ -70,9 +70,12 @@ class DownloadJobService : JobService() {
     Log.i(TAG, "Stopped by the system, reason ${params.stopReason}")
     val stopped = run ?: return false
     run = null
-    return runtime.onJobStopped(
-      stopped, lostNetwork = params.stopReason == JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY
-    )
+    val cause = when (params.stopReason) {
+      JobParameters.STOP_REASON_CANCELLED_BY_APP -> StopCause.REPLACED
+      JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> StopCause.LOST_NETWORK
+      else -> StopCause.OTHER
+    }
+    return runtime.onJobStopped(stopped, cause)
   }
 
   internal companion object {
@@ -116,6 +119,9 @@ class DownloadJobService : JobService() {
 
     /** For a job that does not run yet. One that runs ends by itself, see [Run.stop]. */
     fun cancel(context: Context) = scheduler(context).cancel(JOB_ID)
+
+    /** A job that runs counts as well. */
+    fun isPending(context: Context): Boolean = scheduler(context).getPendingJob(JOB_ID) != null
 
     /** Whether the system takes no such job from the app at all, rather than not right now. */
     fun isBarred(context: Context): Boolean =

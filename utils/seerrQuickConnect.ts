@@ -35,8 +35,7 @@ export type QuickConnectDecline =
   | "session-moved-on";
 
 export type QuickConnectOutcome =
-  | { user: SeerrUser }
-  | { declined: QuickConnectDecline };
+  { user: SeerrUser } | { declined: QuickConnectDecline };
 
 export interface QuickConnectSteps {
   /** Whether the Jellyfin server allows Quick Connect at all. */

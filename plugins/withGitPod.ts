@@ -25,10 +25,10 @@ const withGitPod: ConfigPlugin<GitPodOptions> = (
     );
     const podfile = config.modResults.contents.replace(existingPod, "");
 
-    // Insert after "use_expo_modules!"
+    // Preserve arguments such as the TV autolinking exclusions.
     config.modResults.contents = podfile.replace(
-      "use_expo_modules!",
-      `use_expo_modules!\n${podLine}`,
+      /^([ \t]*use_expo_modules![^\r\n]*)/m,
+      `$1\n${podLine}`,
     );
 
     return config;
