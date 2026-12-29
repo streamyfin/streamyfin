@@ -2,6 +2,8 @@ package expo.modules.mpvplayer.audio
 
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -89,6 +91,21 @@ class AudioMpvTest {
     @Test
     fun `a load over a queued track leaves nothing of it behind`() {
         assertEquals(listOf(FAST, "", FAST), told { load(true); started(); loaded(); queue(false); load(true); started(); loaded() })
+    }
+
+    // mpv can open it before the engine reads that the file before it is loaded, and it would keep the wrong way for good.
+    @Test
+    fun `a next track that seeks another way waits for the file before it`() {
+        val seek = AudioFastSeek { }
+        seek.load(true)
+        assertFalse(seek.queue(false))
+        assertTrue(seek.queue(true) && seek.queue(null))
+        seek.started()
+        assertFalse(seek.queue(false))
+        seek.loaded()
+        assertTrue(seek.queue(false))
+        seek.closed()
+        assertFalse(seek.queue(true))
     }
 
     private companion object {

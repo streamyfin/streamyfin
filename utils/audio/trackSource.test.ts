@@ -98,6 +98,7 @@ describe("where a track plays from", () => {
     };
     const mp3 = (BitRate: number): MediaSourceInfo => ({
       Container: "mp3",
+      RunTimeTicks: 2_799_477_777,
       MediaStreams: [
         { Type: "Audio", Codec: "mp3", BitRate, SampleRate: 44100 },
       ],

@@ -42,7 +42,8 @@ final class AudioEngine: AudioPlayerPort {
 	private var requestedVolume = 1.0
 
 	// A next track whose headers differ from the playing one's is not queued in mpv: the headers are global,
-	// so it loads when the playing one ends, and the idle in between is not an end.
+	// so it loads when the playing one ends, and the idle in between is not an end. One that seeks another way waits
+	// here too, until the playing one is open (AudioFastSeek).
 	private var deferredNext: AudioTrack?
 	private var awaitingDeferred = false
 
@@ -199,14 +200,16 @@ final class AudioEngine: AudioPlayerPort {
 		tracks = tracks.filter { $0.key == core.trackId || $0.key == core.advancingTrackId }
 		if let track { tracks[track.id] = track }
 		guard let handle = mpv else { return }
-		fastSeek.queue(track?.fastSeek)
+		let seeksAsSet = fastSeek.queue(track?.fastSeek)
 		deferredNext = nil
 		if let id = nextEntryId, let index = indexOfEntry(handle, id) {
 			command(handle, ["playlist-remove", String(index)])
 		}
 		nextEntryId = nil
 		guard let track else { return }
-		if track.headers != currentHeaders || !tls.canQueueBehind(next: track.url) {
+		// Without a current entry mpv has run out of files, and an append starts nothing: the end of the last one is on its way.
+		let ranOut = (int64(handle, "playlist-current-pos") ?? 0) < 0
+		if !seeksAsSet || ranOut || track.headers != currentHeaders || !tls.canQueueBehind(next: track.url) {
 			deferredNext = track
 			return
 		}
@@ -455,6 +458,8 @@ final class AudioEngine: AudioPlayerPort {
 		case MPV_EVENT_FILE_LOADED:
 			tls.fileDidOpen()
 			fastSeek.loaded()
+			// One held until this file was open; it stays held when something else keeps it.
+			if let deferredNext { setNext(track: deferredNext) }
 			guard let handle = mpv, let trackId = core.trackId else { return }
 			core.onFileLoaded(trackId: trackId, durationSeconds: double(handle, "duration") ?? 0)
 		case MPV_EVENT_END_FILE:

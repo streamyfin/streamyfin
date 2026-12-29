@@ -44,6 +44,18 @@ enum AudioMpvTests {
 		} == [on, "", on])
 		// A load over a queued one, and nothing left behind.
 		precondition(fast { $0.load(true); $0.started(); $0.loaded(); $0.queue(false); $0.load(true); $0.started(); $0.loaded() } == [on, "", on])
+		// A next track that seeks another way waits for the file before it: mpv can open it before the engine reads that
+		// this one is loaded, and it would keep the wrong way for good.
+		let seek = AudioFastSeek { _ in }
+		seek.load(true)
+		precondition(!seek.queue(false), "given to mpv while the file before it opens")
+		precondition(seek.queue(true) && seek.queue(nil), "held for nothing")
+		seek.started()
+		precondition(!seek.queue(false))
+		seek.loaded()
+		precondition(seek.queue(false), "held once the file is open")
+		seek.closed()
+		precondition(!seek.queue(true))
 		print("PASS: audio mpv options, volume and mp3 seek")
 	}
 }

@@ -15,7 +15,9 @@ enum AudioMpv {
 /// Whether mpv computes a place in the next file it opens, or looks for it: FFmpeg reads an mp3 from its first byte to
 /// find one. mpv reads the option as it opens a file, the next track's while this one plays, and drops what it opened
 /// ahead when the option changes. So it is global, as an option of each file would change every time, and says the
-/// next track's way only once the one before it is open. The Kotlin twin is in android/.../audio/AudioMpv.kt.
+/// next track's way only once the one before it is open: a next track that seeks another way is given to mpv from then
+/// on, as mpv can open it before the engine reads that the one before it is loaded. The Kotlin twin is in
+/// android/.../audio/AudioMpv.kt.
 final class AudioFastSeek {
 	static let option = "demuxer-lavf-o"
 
@@ -34,9 +36,13 @@ final class AudioFastSeek {
 		apply(fastSeek)
 	}
 
-	func queue(_ fastSeek: Bool?) {
+	/// False when the next track has to wait for the one before it to be open: ask again then.
+	@discardableResult
+	func queue(_ fastSeek: Bool?) -> Bool {
 		next = fastSeek
-		if phase == .open, let fastSeek { apply(fastSeek) }
+		guard let fastSeek else { return true }
+		if phase == .open { apply(fastSeek) }
+		return fastSeek == current
 	}
 
 	func closed() { phase = .closed }
