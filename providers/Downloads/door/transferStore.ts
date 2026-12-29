@@ -26,6 +26,9 @@ export interface Transfer {
  */
 const tasks = new Map<string, number>();
 
+/** The last request for an address by record, until its transfer goes. */
+const renewals = new Map<string, symbol>();
+
 const keyOf = (recordId: string) =>
   `${DOWNLOAD_TRANSFER_KEY_PREFIX}${recordId}`;
 
@@ -55,8 +58,21 @@ export function putTransfer(
   storage.set(keyOf(recordId), JSON.stringify(transfer));
 }
 
+/**
+ * Says that a new address is being asked for, which makes any older request for this record late.
+ *
+ * @returns whether this request is still the last one. Deleting the transfer, as when the title is
+ * cancelled or refused, makes it late too.
+ */
+export function startRenewal(recordId: string): () => boolean {
+  const renewal = Symbol(recordId);
+  renewals.set(recordId, renewal);
+  return () => renewals.get(recordId) === renewal;
+}
+
 export function deleteTransfer(recordId: string): void {
   tasks.delete(recordId);
+  renewals.delete(recordId);
   storage.remove(keyOf(recordId));
 }
 
@@ -70,4 +86,5 @@ export function listTransferIds(): string[] {
 /** Drops what is in memory, so a spec reads the storage again as a new launch would. */
 export function resetTransferTasks(): void {
   tasks.clear();
+  renewals.clear();
 }

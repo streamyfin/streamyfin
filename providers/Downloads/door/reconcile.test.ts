@@ -37,7 +37,7 @@ import {
   resetStoreCache,
 } from "../store/store";
 import { cancelDownload, resumeDownloads } from "./door";
-import { applyCompleted, applyStarted } from "./nativeEvents";
+import { applyCompleted, applyError, applyStarted } from "./nativeEvents";
 import { giveToNative } from "./nativeQueue";
 import { reconcile } from "./reconcile";
 import {
@@ -858,4 +858,96 @@ test("a late refusal of a second new address leaves the download that got one al
   expect(enqueued()).toHaveLength(1);
   expect(getRecord(ID)?.state).toBe("queued");
   expect(getTransfer(ID)?.url).toBe(NEW_URL);
+});
+
+describe("an address asked for before another one", () => {
+  const OLD_URL = `${urlOf("film")}?api_key=token&old=1`;
+  type Answer = { url: string; mediaSource: typeof original };
+  let requests: {
+    answer: (answer: Answer) => void;
+    refuse: (status: number) => void;
+  }[];
+  /** Until every step that does not wait for the server is done. */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  beforeEach(() => {
+    requests = [];
+    mockStreamUrl.mockImplementation(
+      () =>
+        new Promise<Answer>((resolve, reject) => {
+          requests.push({
+            answer: resolve,
+            refuse: (status) =>
+              reject(
+                Object.assign(new Error("refused"), {
+                  isAxiosError: true,
+                  response: { status },
+                }),
+              ),
+          });
+        }),
+    );
+    given("queued");
+    deleteTransfer(ID);
+  });
+
+  /** The first request still waits, the second one's download was refused, a third one is out. */
+  const refusedOnce = async () => {
+    const first = giveToNative(ID, context);
+    const second = giveToNative(ID, context);
+    await settle();
+    nativeDownloads.answerEnqueue(() => 7);
+    requests[1].answer({ url: NEW_URL, mediaSource: original });
+    await second;
+    const third = applyError(
+      {
+        itemId: "film",
+        taskId: 7,
+        error: "HTTP error: 403",
+        failure: { kind: "http", status: 403 },
+      },
+      context,
+    );
+    await settle();
+    expect(requests).toHaveLength(3);
+    return { first, third };
+  };
+
+  test("does not fail the title when it is refused late", async () => {
+    const { first, third } = await refusedOnce();
+
+    requests[0].refuse(404);
+    expect(await first).toEqual({ outcome: "started" });
+    expect(getRecord(ID)?.state).toBe("queued");
+
+    const last = `${NEW_URL}&last=1`;
+    requests[2].answer({ url: last, mediaSource: original });
+    await third;
+    expect(enqueued().map(({ url }) => url)).toEqual([NEW_URL, last]);
+    expect(getRecord(ID)?.state).toBe("running");
+  });
+
+  test("is not used when it comes late", async () => {
+    const { first, third } = await refusedOnce();
+
+    requests[0].answer({ url: OLD_URL, mediaSource: original });
+    expect(await first).toEqual({ outcome: "started" });
+    expect(getTransfer(ID)).toBeUndefined();
+
+    requests[2].answer({ url: NEW_URL, mediaSource: original });
+    await third;
+    expect(enqueued().map(({ url }) => url)).toEqual([NEW_URL, NEW_URL]);
+  });
+
+  test("does not touch the title cancelled and asked for again since", async () => {
+    const first = giveToNative(ID, context);
+    await settle();
+    cancelDownload(ID);
+    given("queued");
+    deleteTransfer(ID);
+
+    requests[0].refuse(404);
+    expect(await first).toEqual({ outcome: "started" });
+    expect(getRecord(ID)?.state).toBe("queued");
+  });
 });

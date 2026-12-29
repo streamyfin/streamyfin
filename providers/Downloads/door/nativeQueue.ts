@@ -34,6 +34,7 @@ import {
   deleteTransfer,
   getTransfer,
   putTransfer,
+  startRenewal,
   type Transfer,
 } from "./transferStore";
 
@@ -144,10 +145,11 @@ function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
     : { ...next, resume: undefined };
 }
 
-/** Builds the address of a record that has none. Undefined when it was cancelled meanwhile. */
+/** Builds the address of a record that has none. Undefined when it is no longer the one to use. */
 async function renewTransfer(
   id: string,
   context: DoorContext,
+  isLatest: () => boolean,
 ): Promise<Transfer | undefined> {
   const before = getRecord(id);
   if (!before?.media) throw new Error("Nothing says what to download");
@@ -171,9 +173,8 @@ async function renewTransfer(
   const record = getRecord(id);
   // Cancelled, or its account has left and the address is of no use to the next one.
   if (!record || context.signal?.aborted) return undefined;
-  // Another hand over built one meanwhile. With two, each would stop the transfer of the other.
-  const known = getTransfer(id);
-  if (known) return known;
+  // With two addresses, each hand over would stop the transfer of the other.
+  if (!isLatest()) return undefined;
   const next = sentAs(record, mediaSource.TranscodingUrl ?? undefined);
   if (isTranscoded(next) !== isTranscoded(record)) forgetKeptBytes(record);
   putTransfer(id, transfer);
@@ -197,17 +198,22 @@ export async function giveToNative(
   if (asked && !isOfAccount(asked, context)) return { outcome: "started" };
   let transfer: Transfer | undefined;
   let headers: Record<string, string> | undefined;
+  let isLatest = () => true;
   try {
     const known = getTransfer(id);
     if (known && isLinkOfAnother(known.url, context)) deleteTransfer(id);
-    transfer = getTransfer(id) ?? (await renewTransfer(id, context));
+    transfer = getTransfer(id);
+    if (!transfer) {
+      isLatest = startRenewal(id);
+      transfer = await renewTransfer(id, context, isLatest);
+    }
     headers = transfer && transferHeaders(transfer.url, context.api);
   } catch (error) {
     writeErrorLog("A download waits for its address", error);
     const record = getRecord(id);
     if (!record) return { outcome: "cancelled" };
-    // Another hand over got one meanwhile, and that download is on its way.
-    if (getTransfer(id)) return { outcome: "started" };
+    // Asked for again since: the title is up to that request, even while it still waits.
+    if (!isLatest()) return { outcome: "started" };
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // Not a 401: that is the session, and the title goes on once signed in again.
     if (status === 403 || status === 404) {
@@ -223,9 +229,9 @@ export async function giveToNative(
   }
 
   const record = getRecord(id);
-  if (!record || !transfer) return { outcome: "cancelled" };
-  // Paused while its address was being built.
-  if (!isInQueue(record)) return { outcome: "started" };
+  if (!record) return { outcome: "cancelled" };
+  // Paused while its address was being built, or up to a later request for one.
+  if (!transfer || !isInQueue(record)) return { outcome: "started" };
 
   let taskId: number;
   try {
