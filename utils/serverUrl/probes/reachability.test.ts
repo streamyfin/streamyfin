@@ -8,7 +8,7 @@ const HTTP = "http://marlin.example.com";
 
 const resolve = () =>
   resolveServerUrl("marlin.example.com", reachabilityProbe, {
-    headers,
+    headers: () => headers,
     timeoutMs: 20,
   });
 

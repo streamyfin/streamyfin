@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { Animated, Dimensions } from "react-native";
+import { Animated, Dimensions, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
@@ -80,6 +80,7 @@ const focusCard = async (index: number) => {
   );
   await fireEvent(cards[index], "focus");
   await advance(TV_BACKDROP_DEBOUNCE_MS);
+  return cards[index];
 };
 
 describe("TVHeroCarousel", () => {
@@ -384,6 +385,31 @@ describe("TVHeroCarousel", () => {
     await unmount();
 
     expect(activeStop).toHaveBeenCalledTimes(1);
+  });
+
+  // The card's own border inset the thumb, and showed as a black edge around it
+  // while the card had no focus.
+  it("borders only the focused card, over its thumb", async () => {
+    await render(<TVHeroCarousel items={[movie("first"), movie("second")]} />, {
+      wrapper: Wrapper,
+    });
+    const borders = () =>
+      screen.container.queryAll((node) => {
+        const style = StyleSheet.flatten(node.props.style);
+        return !!(style?.borderWidth && style.borderRadius);
+      });
+
+    expect(borders()).toEqual([]);
+
+    const focusedCard = await focusCard(1);
+
+    const focusedBorders = borders();
+    expect(focusedBorders).toHaveLength(1);
+    expect(focusedCard).toContainElement(focusedBorders[0]);
+    expect(focusedBorders[0]).toHaveStyle({
+      position: "absolute",
+      borderColor: "#FFFFFF",
+    });
   });
 
   // An episode of a "Season Unknown" read "Sundefined E1100 · The Episode".

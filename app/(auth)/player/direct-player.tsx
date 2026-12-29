@@ -88,6 +88,11 @@ import {
   withDefaultBitrate,
 } from "@/utils/bitrate";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  type PausedRouteParams,
+  pausedQuery,
+  readPaused,
+} from "@/utils/directPlayer/pausedParam";
 import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
 import {
   type AskedSeek,
@@ -210,6 +215,8 @@ export default function DirectPlayerPage() {
   const isPlayingRef = useRef(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    // A drag of the slider pauses the player too, and plays on by itself.
+    if (playing || !isSeeking.get()) pausedRef.current = !playing;
     setIsPlaying(playing);
   }, []);
   const [isBuffering, setIsBuffering] = useState(true);
@@ -280,7 +287,8 @@ export default function DirectPlayerPage() {
       playbackPosition?: string;
       /** The path of the saved subtitle selected for playback. */
       subtitlePath?: string;
-    } & SubtitleDelayRouteParams
+    } & SubtitleDelayRouteParams &
+      PausedRouteParams
   >();
   const {
     itemId,
@@ -292,6 +300,14 @@ export default function DirectPlayerPage() {
     playbackPosition: playbackPositionFromUrl,
     subtitlePath,
   } = routeParams;
+  // Whether the viewer paused this item: a stream asked for again (another
+  // quality or track, a new server address) opens paused then. Not the
+  // opposite of isPlaying, which is false too while the first one loads.
+  const pausedRef = useRef(readPaused(routeParams));
+  const getIsPaused = useCallback(() => pausedRef.current, []);
+  // What the player last said of a stream that opens paused, until its file is
+  // open: the page takes that on then. Null for any other stream.
+  const openingRef = useRef<{ paused: boolean } | null>(null);
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -432,6 +448,8 @@ export default function DirectPlayerPage() {
     if (subtitleDelayRef.current.itemId === itemId) return;
     subtitleDelayRef.current = { itemId, seconds: 0 };
     setSubtitleDelay(0);
+    // Another item plays, whatever the last one was doing.
+    pausedRef.current = false;
   }, [itemId]);
   const getSubtitleDelay = useCallback(
     () =>
@@ -539,6 +557,7 @@ export default function DirectPlayerPage() {
 
   interface Stream {
     startTicks: number;
+    startPaused: boolean;
     mediaSource: MediaSourceInfo;
     sessionId: string;
     url: string;
@@ -661,9 +680,17 @@ export default function DirectPlayerPage() {
   // over the outgoing item for both the loaded item and the route param, so
   // they agree with each other and pass a comparison between the two.
   const currentItemIdRef = useRef(itemId);
+  // The item the route was last asked for, set by the phone controls before the
+  // router: it shows an in-place switch a few renders later, and merges what is
+  // written meanwhile into the next item's params.
+  const routeItemIdRef = useRef(itemId);
   useEffect(() => {
     currentItemIdRef.current = itemId;
+    routeItemIdRef.current = itemId;
   }, [itemId]);
+  const handleGoToItem = useCallback((nextItemId: string) => {
+    routeItemIdRef.current = nextItemId;
+  }, []);
 
   /** Whether MPV has reported a position for the current stream. */
   const hasLivePosition = useCallback(
@@ -770,6 +797,7 @@ export default function DirectPlayerPage() {
           if (item) {
             result = {
               startTicks,
+              startPaused: getIsPaused(),
               mediaSource: downloadedItem.mediaSource,
               sessionId: "",
               url: url,
@@ -859,6 +887,7 @@ export default function DirectPlayerPage() {
           }
           result = {
             startTicks,
+            startPaused: getIsPaused(),
             mediaSource,
             sessionId,
             url,
@@ -868,6 +897,7 @@ export default function DirectPlayerPage() {
           };
         }
         setTracksReady(false);
+        openingRef.current = result?.startPaused ? { paused: true } : null;
         setStream(result);
         setStreamStatus({ isLoading: false, isError: false });
         return result;
@@ -927,11 +957,10 @@ export default function DirectPlayerPage() {
     const start = {
       ...progressInfo,
       // This runs once the stream resolves, before MPV has produced a
-      // frame: the live state still says paused at 0:00. The source is
-      // built with autoplay, so describe the session that is starting
-      // instead, or the dashboard shows "paused at 0:00" until the first
-      // progress tick.
-      IsPaused: false,
+      // frame: the live state still says paused at 0:00. Describe the
+      // session that is starting instead, or the dashboard shows "paused at
+      // 0:00" until the first progress tick.
+      IsPaused: stream.startPaused,
       PositionTicks: stream.startTicks,
     };
     reportQueue
@@ -1259,8 +1288,9 @@ export default function DirectPlayerPage() {
       wasJustSeekingRef.current = false;
 
       if (
-        shouldUpdateUrl ||
-        now - lastUrlUpdateTimeRef.current > URL_UPDATE_INTERVAL
+        routeItemIdRef.current === itemId &&
+        (shouldUpdateUrl ||
+          now - lastUrlUpdateTimeRef.current > URL_UPDATE_INTERVAL)
       ) {
         router.setParams({
           playbackPosition: msToTicks(currentTime).toString(),
@@ -1368,7 +1398,7 @@ export default function DirectPlayerPage() {
       url: stream.url,
       startPosition: startPos,
       isLive: isLiveTvItem(item),
-      autoplay: true,
+      autoplay: !stream.startPaused,
       initialAudioId,
       // Pass cache/buffer settings from user preferences
       cacheConfig: {
@@ -1432,6 +1462,7 @@ export default function DirectPlayerPage() {
     stream?.mediaSource,
     stream?.requiredHttpHeaders,
     stream?.startTicks,
+    stream?.startPaused,
     item?.Type,
     api?.basePath,
     api?.accessToken,
@@ -1505,6 +1536,52 @@ export default function DirectPlayerPage() {
       }
     },
     [setPlaying, pauseInactivityTimer, resumeInactivityTimer],
+  );
+
+  const onPlayerState = useCallback(
+    async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
+      if (item?.Id !== currentItemIdRef.current) {
+        const handled = onPlaybackStateChanged(e);
+        // The outgoing item's player pauses on its way out: the next one plays.
+        pausedRef.current = false;
+        return handled;
+      }
+      const {
+        isPaused,
+        isPlaying: playing,
+        isReadyToSeek,
+        isRequested,
+      } = e.nativeEvent;
+      const opening = openingRef.current;
+      if (!opening) return onPlaybackStateChanged(e);
+
+      // A headset or the lock screen can play the film while it opens. Left out:
+      // mpv playing until the pause it opens with reaches it, and that pause,
+      // which would undo a play just asked for on screen. One the page already
+      // shows counts, however late: the next one is news then.
+      if (
+        isPaused !== undefined &&
+        (isRequested !== false || isPaused === pausedRef.current) &&
+        isPaused !== opening.paused
+      ) {
+        opening.paused = isPaused;
+        setPlaying(!isPaused);
+      }
+      if (!isReadyToSeek) {
+        if (playing === undefined && isPaused === undefined)
+          await onPlaybackStateChanged(e);
+        return;
+      }
+      openingRef.current = null;
+      // No "playing" lifts the loader of a film that stays paused.
+      setHasPlaybackStarted(true);
+      // Nothing awaited in between: a newer event would be undone.
+      void onPlaybackStateChanged(e);
+      return onPlaybackStateChanged({
+        nativeEvent: { isPaused: opening.paused, isPlaying: !opening.paused },
+      });
+    },
+    [item?.Id, onPlaybackStateChanged, setPlaying],
   );
 
   const _onPictureInPictureChange = useCallback(
@@ -1621,6 +1698,7 @@ export default function DirectPlayerPage() {
           bitrateValue: effectiveBitrateValue.toString(),
           playbackPosition: getSessionPositionTicks().toString(),
           ...subtitleDelayQuery(getSubtitleDelay()),
+          ...pausedQuery(getIsPaused()),
         }).toString();
         // Destroy the current mpv instance BEFORE navigating, same rationale as
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
@@ -1642,6 +1720,7 @@ export default function DirectPlayerPage() {
       router,
       getSessionPositionTicks,
       getSubtitleDelay,
+      getIsPaused,
     ],
   );
 
@@ -1743,6 +1822,7 @@ export default function DirectPlayerPage() {
         bitrateValue: params.bitrateValue ?? effectiveBitrateValue.toString(),
         playbackPosition: getSessionPositionTicks().toString(),
         ...subtitleDelayQuery(getSubtitleDelay()),
+        ...pausedQuery(getIsPaused()),
         ...(params.subtitlePath && { subtitlePath: params.subtitlePath }),
       }).toString();
       // Destroy the current mpv instance before re-navigating, same rationale as
@@ -1760,6 +1840,7 @@ export default function DirectPlayerPage() {
       router,
       getSessionPositionTicks,
       getSubtitleDelay,
+      getIsPaused,
     ],
   );
 
@@ -2230,6 +2311,7 @@ export default function DirectPlayerPage() {
         <VideoProvider
           getSubtitleDelay={getSubtitleDelay}
           getSessionPositionTicks={getSessionPositionTicks}
+          getIsPaused={getIsPaused}
           onTvSubtitleSelect={
             Platform.isTV ? handleTvSubtitleSelection : undefined
           }
@@ -2265,7 +2347,7 @@ export default function DirectPlayerPage() {
                   item?.Type === "Program" || item?.Type === "TvChannel"
                 }
                 onProgress={onProgress}
-                onPlaybackStateChange={onPlaybackStateChanged}
+                onPlaybackStateChange={onPlayerState}
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
@@ -2409,6 +2491,7 @@ export default function DirectPlayerPage() {
                   play={play}
                   pause={pause}
                   seek={seek}
+                  onGoToItem={handleGoToItem}
                   enableTrickplay={true}
                   aspectRatio={aspectRatio}
                   isZoomedToFill={isZoomedToFill}

@@ -88,7 +88,7 @@ jest.mock("@/services/audio/bookContent", () => {
   const actual = jest.requireActual("@/services/audio/bookContent");
   const { store } = jest.requireActual("@/utils/store");
   const { userAtom } = jest.requireActual("@/utils/atoms/api");
-  const { accountKeyFor } = jest.requireActual("@/utils/audiobooks/storage");
+  const { accountKeyFor } = jest.requireActual("@/utils/accountKey");
   const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
   let offline = false;
   let content: ReturnType<typeof actual.createBookContent>;

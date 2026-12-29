@@ -35,6 +35,7 @@ import {
 } from "@/components/home/TVHomeBackdrop";
 import { useHomeInitialFocus } from "@/components/home/useHomeInitialFocus";
 import { Loader } from "@/components/Loader";
+import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { getTVContentTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -210,8 +211,9 @@ export const Home = () => {
   const userViewsPolling = useTVContentPolling(userViewsKey);
   const {
     data,
-    isError: e1,
+    errorUpdateCount,
     isLoading: l1,
+    refetch: refetchViews,
   } = useQuery({
     queryKey: userViewsKey,
     queryFn: async () => {
@@ -230,6 +232,10 @@ export const Home = () => {
     refetchInterval: userViewsPolling,
   });
   useRemapHiddenLibraries(data, user?.Id);
+  // A refresh that fails keeps the libraries it had, and the home with them. With none
+  // to keep, the error stays while they are asked for again: query-core goes back to
+  // pending meanwhile, and the loader would unmount the Retry that has the focus.
+  const e1 = data === undefined && errorUpdateCount > 0;
 
   // Fetch hero items (Continue Watching + Next Up combined)
   const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
@@ -900,8 +906,11 @@ export const Home = () => {
             color: "#FFFFFF",
           }}
         >
-          {t("home.error_message")}
+          {t("companion_login.error_generic")}
         </Text>
+        <View style={{ marginTop: 24 }}>
+          <TVGridRetry onRetry={() => refetchViews()} retrying={l1} />
+        </View>
       </View>
     );
 

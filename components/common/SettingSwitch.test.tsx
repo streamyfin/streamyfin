@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { Colors, SwitchColors } from "@/constants/Colors";
-import { SettingSwitch } from "./SettingSwitch";
+import { InertSwitch, SettingSwitch } from "./SettingSwitch";
 
 afterEach(() => jest.restoreAllMocks());
 
@@ -39,5 +39,27 @@ describe("the settings switch", () => {
     );
 
     expect(screen.getByTestId("switch").props.thumbTintColor).toBe("#000000");
+  });
+});
+
+// Each platform reads its own prop, and the testing library accepts either one
+// as hidden, so a query cannot tell that one of them went missing.
+describe("the inert switch", () => {
+  it("takes no touch or focus and is hidden on both platforms", async () => {
+    await render(<InertSwitch testID='switch' value={true} />);
+
+    let parent = screen.getByTestId("switch", {
+      includeHiddenElements: true,
+    }).parent;
+    while (parent && parent.props.pointerEvents === undefined) {
+      parent = parent.parent;
+    }
+
+    expect(parent?.props).toMatchObject({
+      pointerEvents: "none",
+      tvFocusable: false,
+      accessibilityElementsHidden: true,
+      importantForAccessibility: "no-hide-descendants",
+    });
   });
 });

@@ -21,10 +21,10 @@ import {
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { logAndCaptureError } from "@/utils/log";
 import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
