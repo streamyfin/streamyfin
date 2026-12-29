@@ -290,7 +290,7 @@ const page: React.FC = () => {
       <FilterBar
         reset={
           <ResetFiltersButton
-            libraryId={collectionId}
+            savedId={collectionId}
             sortOptions={sortOptions}
             defaultSortBy={defaultSortBy}
           />

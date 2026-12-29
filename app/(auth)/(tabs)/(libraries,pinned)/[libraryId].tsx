@@ -69,6 +69,7 @@ import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemovePlaylistVideo } from "@/hooks/useRemovePlaylistVideo";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useSavedFiltersId } from "@/hooks/useSavedFiltersId";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import {
@@ -202,15 +203,14 @@ const LibraryPage = () => {
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
   const heldFilters = useLibraryFilters(screenId);
-  // What was saved for each library. The focus effect reads it from the store.
-  // useAtom all the same where only the setter is used: such an atom takes what
-  // is stored once it is mounted, and an update before that would drop what
-  // every other library saved.
+  const savedId = useSavedFiltersId(libraryId);
+  // What was saved for each tab and library. The focus effect reads it from the
+  // store. useAtom all the same, for the setter: such an atom takes what is
+  // stored once it is mounted, and an update before that would drop everything
+  // else that was saved.
   const store = useStore();
   const [, setSortByPreference] = useAtom(sortByPreferenceAtom);
-  const [filterByPreference, setFilterByPreference] = useAtom(
-    FilterByPreferenceAtom,
-  );
+  const [, setFilterByPreference] = useAtom(FilterByPreferenceAtom);
   const [, setOrderByPreference] = useAtom(sortOrderPreferenceAtom);
   const [, setGenrePreference] = useAtom(genrePreferenceAtom);
   const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
@@ -268,12 +268,12 @@ const LibraryPage = () => {
       const urlFilterBy = fromUrl(searchParams.filterBy, FilterByOption);
 
       // For each field: a new URL param, else what this screen showed last,
-      // cleared fields included, else what was saved for the library, by this
-      // screen or by another tab's. Only the sort and filterBy have params.
+      // cleared fields included, else what was saved for the library in this
+      // tab. Only the sort and filterBy have params.
       const kept = keptFiltersRef.current;
       const keptSort = kept?.sortBy === UNSETTLED_SORT ? null : kept;
       const savedSortOrder = getSortOrderPreference(
-        libraryId,
+        savedId,
         store.get(sortOrderPreferenceAtom),
       );
       _setSortOrder(
@@ -284,7 +284,7 @@ const LibraryPage = () => {
             ]),
       );
       const savedSortBy = getSortByPreference(
-        libraryId,
+        savedId,
         store.get(sortByPreferenceAtom),
       );
       _setSortBy(
@@ -294,7 +294,7 @@ const LibraryPage = () => {
               (savedSortBy ? [savedSortBy] : defaultSortRef.current)),
       );
       const savedFilterBy = getFilterByPreference(
-        libraryId,
+        savedId,
         store.get(FilterByPreferenceAtom),
       );
       _setFilterBy(
@@ -304,7 +304,7 @@ const LibraryPage = () => {
       );
 
       const saved = (preferenceAtom: typeof genrePreferenceAtom) =>
-        getMultiFilterPreference(libraryId, store.get(preferenceAtom));
+        getMultiFilterPreference(savedId, store.get(preferenceAtom));
       setSelectedGenres(kept?.genres ?? saved(genrePreferenceAtom));
       setSelectedOfficialRatings(
         kept?.officialRatings ?? saved(officialRatingPreferenceAtom),
@@ -317,9 +317,8 @@ const LibraryPage = () => {
       setSelectedSubtitleLanguages(
         kept?.subtitleLanguages ?? saved(subtitleLanguagePreferenceAtom),
       );
-      // Not run again when a choice is saved: that one may be another tab's.
     }, [
-      libraryId,
+      savedId,
       screenId,
       store,
       keptFiltersRef,
@@ -347,34 +346,25 @@ const LibraryPage = () => {
     (sortBy: SortByOption[]) => {
       _setSortBy(sortBy);
       keepPick({ sortBy });
-      setSortByPreference((saved) => ({ ...saved, [libraryId]: sortBy[0] }));
+      setSortByPreference((saved) => ({ ...saved, [savedId]: sortBy[0] }));
     },
-    [libraryId, setSortByPreference, _setSortBy, keepPick],
+    [savedId, setSortByPreference, _setSortBy, keepPick],
   );
 
   const setFilter = useCallback(
     (filterBy: FilterByOption[]) => {
       _setFilterBy(filterBy);
       keepPick({ filterBy });
-      const fp = getFilterByPreference(libraryId, filterByPreference);
-      if (filterBy[0] !== fp) {
-        setFilterByPreference({
-          ...filterByPreference,
-          [libraryId]: filterBy[0],
-        });
-      }
+      setFilterByPreference((saved) => ({
+        ...saved,
+        [savedId]: filterBy[0] ?? null,
+      }));
     },
-    [
-      libraryId,
-      filterByPreference,
-      setFilterByPreference,
-      _setFilterBy,
-      keepPick,
-    ],
+    [savedId, setFilterByPreference, _setFilterBy, keepPick],
   );
 
-  // Genres / years / tags: update the active atom then save the per-library
-  // memory (mirrors saveSortBy, and avoids a save-effect that would write the
+  // Genres / years / tags: update the active atom then save the
+  // choice (mirrors saveSortBy, and avoids a save-effect that would write the
   // outgoing library's selection onto the incoming one). A functional update
   // too: a multiple choice applies as its list closes, with the setter of the
   // render that opened it, so nothing here or in the setters below may be read
@@ -383,27 +373,27 @@ const LibraryPage = () => {
     (genres: string[]) => {
       setSelectedGenres(genres);
       keepPick({ genres });
-      setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
+      setGenrePreference((saved) => ({ ...saved, [savedId]: genres }));
     },
-    [libraryId, setGenrePreference, setSelectedGenres, keepPick],
+    [savedId, setGenrePreference, setSelectedGenres, keepPick],
   );
 
   const setYears = useCallback(
     (years: string[]) => {
       setSelectedYears(years);
       keepPick({ years });
-      setYearPreference((saved) => ({ ...saved, [libraryId]: years }));
+      setYearPreference((saved) => ({ ...saved, [savedId]: years }));
     },
-    [libraryId, setYearPreference, setSelectedYears, keepPick],
+    [savedId, setYearPreference, setSelectedYears, keepPick],
   );
 
   const setTags = useCallback(
     (tags: string[]) => {
       setSelectedTags(tags);
       keepPick({ tags });
-      setTagPreference((saved) => ({ ...saved, [libraryId]: tags }));
+      setTagPreference((saved) => ({ ...saved, [savedId]: tags }));
     },
-    [libraryId, setTagPreference, setSelectedTags, keepPick],
+    [savedId, setTagPreference, setSelectedTags, keepPick],
   );
 
   const setAudioLanguages = useCallback(
@@ -412,15 +402,10 @@ const LibraryPage = () => {
       keepPick({ audioLanguages: languages });
       setAudioLanguagePreference((saved) => ({
         ...saved,
-        [libraryId]: languages,
+        [savedId]: languages,
       }));
     },
-    [
-      libraryId,
-      setAudioLanguagePreference,
-      setSelectedAudioLanguages,
-      keepPick,
-    ],
+    [savedId, setAudioLanguagePreference, setSelectedAudioLanguages, keepPick],
   );
 
   const setSubtitleLanguages = useCallback(
@@ -429,11 +414,11 @@ const LibraryPage = () => {
       keepPick({ subtitleLanguages: languages });
       setSubtitleLanguagePreference((saved) => ({
         ...saved,
-        [libraryId]: languages,
+        [savedId]: languages,
       }));
     },
     [
-      libraryId,
+      savedId,
       setSubtitleLanguagePreference,
       setSelectedSubtitleLanguages,
       keepPick,
@@ -446,11 +431,11 @@ const LibraryPage = () => {
       keepPick({ officialRatings: ratings });
       setOfficialRatingPreference((saved) => ({
         ...saved,
-        [libraryId]: ratings,
+        [savedId]: ratings,
       }));
     },
     [
-      libraryId,
+      savedId,
       setOfficialRatingPreference,
       setSelectedOfficialRatings,
       keepPick,
@@ -538,10 +523,10 @@ const LibraryPage = () => {
       keepPick({ sortOrder });
       setOrderByPreference((saved) => ({
         ...saved,
-        [libraryId]: sortOrder[0],
+        [savedId]: sortOrder[0],
       }));
     },
-    [libraryId, setOrderByPreference, _setSortOrder, keepPick],
+    [savedId, setOrderByPreference, _setSortOrder, keepPick],
   );
 
   // While Name stands in for the saved sort, a pick of either half saves the
@@ -745,7 +730,7 @@ const LibraryPage = () => {
   const openPlaylistAsGrid = useCallback(
     (item: BaseItemDto) => {
       router.push({
-        pathname: "/[libraryId]",
+        pathname: "/playlist/[libraryId]",
         params: { libraryId: item.Id! },
       });
     },
@@ -812,7 +797,7 @@ const LibraryPage = () => {
         belowTabs={hasTabs}
         reset={
           <ResetFiltersButton
-            libraryId={libraryId}
+            savedId={savedId}
             sortOptions={sortOptions}
             defaultSortBy={defaultSortBy}
           />
@@ -928,6 +913,7 @@ const LibraryPage = () => {
     ),
     [
       libraryId,
+      savedId,
       filterOptions,
       selectedGenres,
       setGenres,
@@ -1032,6 +1018,7 @@ const LibraryPage = () => {
       <TVLibraryContent
         filterOptions={filterOptions}
         libraryId={libraryId}
+        savedId={savedId}
         library={library}
         fromSeeAll={fromSeeAll}
         ready={isReady}

@@ -64,6 +64,8 @@ let mockTopInset = 0;
 let mockWindowWidth = 1920;
 let mockListColumns: number | undefined;
 let mockFocused = true;
+let mockRouteName = "[libraryId]";
+const mockPush = jest.fn();
 const mockFocusListeners = new Set<() => void>();
 /** Inside, the page is the pinned tab's: in front while the other one is not. */
 const mockPinnedTab = createContext(false);
@@ -100,6 +102,8 @@ afterEach(() => {
   mockVersion = undefined;
   filterAnswer = ALL_FILTERS;
   libraryAnswered = undefined;
+  libraryFails = false;
+  mockRouteName = "[libraryId]";
   // What a library remembers of its filters.
   clearMmkv();
   jest.restoreAllMocks();
@@ -140,10 +144,18 @@ jest.mock("expo-router", () => {
 });
 jest.mock("expo-router/react-navigation", () => ({
   useHeaderHeight: () => 90,
+  useStateForPath: () => ({
+    routes: [
+      {
+        name: mockUsePinnedTab() ? "(pinned)" : "(libraries)",
+        state: { routes: [{ name: mockRouteName }] },
+      },
+    ],
+  }),
 }));
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
-  default: () => ({ push: () => {}, replace: () => {}, back: () => {} }),
+  default: () => ({ push: mockPush, replace: () => {}, back: () => {} }),
 }));
 // The settings read the session from utils/atoms/api and the page from the
 // provider: one pair of atoms serves both, and the real api module would load
@@ -246,17 +258,17 @@ jest.mock("@/components/filters/ResetFiltersButton", () => {
   const { useFilterReset } = jest.requireActual("@/hooks/useFilterReset");
   return {
     ResetFiltersButton: ({
-      libraryId,
+      savedId,
       sortOptions,
       defaultSortBy,
     }: {
-      libraryId: string;
+      savedId: string;
       sortOptions: unknown;
       defaultSortBy: unknown;
     }) => {
       mockFilterBarRender();
       const { resetAllFilters } = useFilterReset(
-        libraryId,
+        savedId,
         sortOptions,
         defaultSortBy,
       );
@@ -333,6 +345,7 @@ const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
 let filterAnswer: object | Promise<never> = ALL_FILTERS;
 // Holds back what the server says of the library itself, until it resolves.
 let libraryAnswered: Promise<void> | undefined;
+let libraryFails = false;
 
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
@@ -345,6 +358,7 @@ const libraryServer = (
     .reply(async () => [200, await filterAnswer]);
   api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(async () => {
     await libraryAnswered;
+    if (libraryFails) return [500];
     return [200, { Id: LIBRARY_ID, Name: "Films", ...library }];
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
@@ -595,8 +609,14 @@ test("leaves the phone filter bar alone when the page renders for something else
 });
 
 /** What an earlier session saved for the library. */
+/** Saves a choice the way the app did before each tab had its own. */
 const save = (preference: string, value: unknown) =>
   storage.set(preference, JSON.stringify({ [LIBRARY_ID]: value }));
+
+/** What the Library tab's page is saved under. */
+const LIBRARY_TAB_ID = `(libraries)/${LIBRARY_ID}`;
+const savedInLibraryTab = (preference: string) =>
+  JSON.parse(storage.getString(preference) ?? "{}")[LIBRARY_TAB_ID];
 
 /** Holds back the answer to every list asked for from now on. */
 const holdItems = (
@@ -749,7 +769,7 @@ test.each([
 
     expect(store.get(preferenceAtom)).toEqual({
       other: ["Saved"],
-      [LIBRARY_ID]: picks,
+      [LIBRARY_TAB_ID]: picks,
     });
     const asked = api.mock.history.get
       .map(({ url }) => new URL(url!))
@@ -852,12 +872,29 @@ test.each([
     await act(async () => list.set([...picks]));
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
-    expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
+    expect(store.get(preferenceAtom)[LIBRARY_TAB_ID]).toEqual(picks);
 
     await setFocused(true);
     expect(store.get(filterAtom)).toEqual(picks);
   },
 );
+
+test("opens a playlist of the library on the playlist's own page", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  mockVersion = "12.0.0";
+  await renderLibrary(LIBRARY_ID, shows(1));
+  await fireEvent.press(await screen.findByText("tab:playlists"));
+
+  const { onPressItem } = mockGrid.current as {
+    onPressItem: (item: BaseItemDto) => void;
+  };
+  onPressItem({ Id: "trailers", Type: "Playlist" });
+
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/playlist/[libraryId]",
+    params: { libraryId: "trailers" },
+  });
+});
 
 test("mounts the playlist options sheet behind a video playlist's More button", async () => {
   stubReactNative({ OS: "ios", isTV: false });
@@ -932,10 +969,10 @@ test("saves both halves of a sort that is picked on the phone", async () => {
     "library.filters.sort_by, Runtime, library.filters.desc",
   );
   expect(await sortChip()).toBeSelected();
-  const saved = (key: string) =>
-    JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
-  expect(saved("sortByPreference")).toBe(SortByOption.Runtime);
-  expect(saved("sortOrderPreference")).toBe(SortOrderOption.Descending);
+  expect(savedInLibraryTab("sortByPreference")).toBe(SortByOption.Runtime);
+  expect(savedInLibraryTab("sortOrderPreference")).toBe(
+    SortOrderOption.Descending,
+  );
 });
 
 // The list keeps the onChange of the render that opened it, and stays open for
@@ -961,9 +998,7 @@ test("saves the sort of the last press when the same one is pressed twice", asyn
   expect(await sortChip()).toHaveAccessibleName(
     "library.filters.sort_by, Name, library.filters.asc",
   );
-  expect(
-    JSON.parse(storage.getString("sortOrderPreference") ?? "{}")[LIBRARY_ID],
-  ).toBe("Ascending");
+  expect(savedInLibraryTab("sortOrderPreference")).toBe("Ascending");
 });
 
 describe("an opened playlist", () => {
@@ -1401,10 +1436,11 @@ test.each([
 
     expect(lastSort(api)).toEqual([sortBy, sortOrder]);
     // And the library opens the same way next time.
-    const kept = (key: string) =>
-      JSON.parse(storage.getString(key) ?? "{}")[LIBRARY_ID];
-    expect(kept("sortByPreference")).toBe(sortBy);
-    expect(kept("sortOrderPreference")).toBe(sortOrder);
+    expect(savedInLibraryTab("sortByPreference")).toBe(sortBy);
+    // The order on screen may still be the one an older version saved.
+    expect(
+      savedInLibraryTab("sortOrderPreference") ?? SortOrderOption.Descending,
+    ).toBe(sortOrder);
   },
 );
 
@@ -1494,8 +1530,7 @@ describe.each([
 });
 
 // The same library is open in the Library tab and in the one it is pinned to.
-// Each keeps what it shows; only the last choice is saved, for the next page
-// that opens on the library.
+// Each keeps what it shows, and finds it again when the app is started again.
 describe("a library open in two tabs", () => {
   const LIBRARY_TAB = 0;
   const PINNED_TAB = 1;
@@ -1552,6 +1587,7 @@ describe("a library open in two tabs", () => {
         {
           shown: (store: Store): Picked => store.get(atom),
           choose: (tab: number, picked: Picked) => pick(tab, filter, picked),
+          untouched: [],
           first,
           second,
         },
@@ -1562,6 +1598,7 @@ describe("a library open in two tabs", () => {
     store.get(sortOrderAtom)[0],
   ];
   const { Ascending, Descending } = SortOrderOption;
+  const BY_NAME = [SortByOption.SortName, Ascending];
   const allFields = [
     ...listFields,
     [
@@ -1569,6 +1606,7 @@ describe("a library open in two tabs", () => {
       {
         shown: sortIn,
         choose: pickSort,
+        untouched: BY_NAME,
         first: [SortByOption.Runtime, Ascending],
         second: [SortByOption.PremiereDate, Ascending],
       },
@@ -1578,8 +1616,9 @@ describe("a library open in two tabs", () => {
       {
         shown: sortIn,
         choose: pickSort,
+        untouched: BY_NAME,
         first: [SortByOption.SortName, Descending],
-        second: [SortByOption.SortName, Ascending],
+        second: BY_NAME,
       },
     ],
   ] as const;
@@ -1609,16 +1648,21 @@ describe("a library open in two tabs", () => {
     await screen.findAllByText("library.filters.genres");
     return store;
   };
+  /** Closes the app, and opens it again on the Library tab. */
+  const restart = async (library?: LibraryKind) => {
+    await screen.unmount();
+    mockFocused = true;
+    return openInBothTabs(library);
+  };
 
   test.each(allFields)(
     "keeps the %s of each tab",
-    async (_, { shown, choose, first, second }) => {
+    async (_, { shown, choose, untouched, first, second }) => {
       const store = await openInBothTabs();
       await choose(LIBRARY_TAB, first);
 
-      // Opened for the first time, so on the last choice saved.
       await openPinnedTab();
-      expect(shown(store)).toEqual(first);
+      expect(shown(store)).toEqual(untouched);
       await choose(PINNED_TAB, second);
 
       await openLibraryTab();
@@ -1656,8 +1700,120 @@ describe("a library open in two tabs", () => {
     expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
   });
 
-  test("resets the tab it is pressed in, and what is saved, not the other tab", async () => {
-    const store = await openInBothTabs();
+  // The saved filters are only read from the storage once the page is mounted.
+  test.each(allFields)(
+    "opens each tab on its own %s when the app starts again",
+    async (_, { shown, choose, untouched, first, second }) => {
+      await openInBothTabs();
+      await choose(LIBRARY_TAB, first);
+      let store = await restart();
+      expect(shown(store)).toEqual(first);
+      await openPinnedTab();
+      expect(shown(store)).toEqual(untouched);
+
+      await choose(PINNED_TAB, second);
+      store = await restart();
+
+      expect(shown(store)).toEqual(first);
+      await openPinnedTab();
+      expect(shown(store)).toEqual(second);
+    },
+  );
+
+  // Saved for the library, before each tab had its own.
+  describe("with a choice saved by an older version", () => {
+    const SAVED = {
+      genrePreference: ["Drama"],
+      yearPreference: ["2021"],
+      tagPreference: ["Family"],
+      officialRatingPreference: ["PG"],
+      audioLanguagePreference: ["eng"],
+      subtitleLanguagePreference: ["fre"],
+      filterByPreference: FilterByOption.IsUnplayed,
+      sortByPreference: SortByOption.Runtime,
+      sortOrderPreference: Descending,
+    };
+    const everyField = (store: Store) => [
+      ...LISTS.map(([, atom]) => store.get(atom)),
+      sortIn(store),
+    ];
+    const allSaved = [
+      ...LISTS.map(([, , first]) => first),
+      [SortByOption.Runtime, Descending],
+    ];
+    const nothingPicked = [...LISTS.map(() => []), BY_NAME];
+
+    beforeEach(() => {
+      for (const [preference, value] of Object.entries(SAVED)) {
+        save(preference, value);
+      }
+    });
+
+    test("opens both tabs on it, until something else is picked there", async () => {
+      let store = await openInBothTabs();
+      expect(everyField(store)).toEqual(allSaved);
+      await openPinnedTab();
+      expect(everyField(store)).toEqual(allSaved);
+
+      await pick(PINNED_TAB, "genres", ["Comedy"]);
+      store = await restart();
+
+      expect(everyField(store)).toEqual(allSaved);
+      await openPinnedTab();
+      expect(everyField(store)).toEqual([["Comedy"], ...allSaved.slice(1)]);
+    });
+
+    test.each(listFields)(
+      "does not bring back the %s cleared in a tab",
+      async (_, { shown, choose, first }) => {
+        await openInBothTabs();
+        await choose(LIBRARY_TAB, []);
+
+        const store = await restart();
+
+        expect(shown(store)).toEqual([]);
+        await openPinnedTab();
+        expect(shown(store)).toEqual(first);
+      },
+    );
+
+    // Or it would come back much later, in a tab the library is pinned to.
+    test("forgets it for every tab once one is reset", async () => {
+      let store = await openInBothTabs();
+      await reset(LIBRARY_TAB);
+      expect(everyField(store)).toEqual(nothingPicked);
+
+      store = await restart();
+
+      expect(everyField(store)).toEqual(nothingPicked);
+      await openPinnedTab();
+      expect(everyField(store)).toEqual(nothingPicked);
+    });
+
+    test("opens a playlist that was reset in its own order", async () => {
+      await openInBothTabs({ Type: "Playlist" });
+      await reset(LIBRARY_TAB);
+
+      const store = await restart({ Type: "Playlist" });
+
+      expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
+    });
+
+    // The page has its bar all the same, and takes it for a library.
+    test("opens a playlist in its own order when it was reset while the server failed", async () => {
+      libraryFails = true;
+      await openInBothTabs({ Type: "Playlist" });
+      await reset(LIBRARY_TAB);
+      libraryFails = false;
+
+      const store = await restart({ Type: "Playlist" });
+
+      expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
+    });
+  });
+
+  test("resets the tab it is pressed in, not the other one", async () => {
+    let store = await openInBothTabs();
     const newest = [SortByOption.DateCreated, Descending];
     await pick(LIBRARY_TAB, "genres", ["Drama"]);
     await pickSort(LIBRARY_TAB, newest);
@@ -1665,41 +1821,21 @@ describe("a library open in two tabs", () => {
     await pick(PINNED_TAB, "years", ["1999"]);
 
     await reset(PINNED_TAB);
-    const unfiltered = () => {
+
+    const expectEachItsOwn = async () => {
+      await openLibraryTab();
+      expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
+      expect(store.get(yearFilterAtom)).toEqual([]);
+      expect(sortIn(store)).toEqual(newest);
+      await openPinnedTab();
       expect(store.get(genreFilterAtom)).toEqual([]);
       expect(store.get(yearFilterAtom)).toEqual([]);
-      expect(sortIn(store)).toEqual([SortByOption.SortName, Ascending]);
+      expect(sortIn(store)).toEqual(BY_NAME);
     };
-    unfiltered();
-    expect(store.get(genrePreferenceAtom)).toEqual({});
-    expect(store.get(sortByPreferenceAtom)).toEqual({});
-
-    await openLibraryTab();
-    expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
-    expect(store.get(yearFilterAtom)).toEqual([]);
-    expect(sortIn(store)).toEqual(newest);
-    await openPinnedTab();
-    unfiltered();
+    await expectEachItsOwn();
+    store = await restart();
+    await expectEachItsOwn();
   });
-
-  // The saved filters are only read from the storage once the page is mounted.
-  test.each(allFields)(
-    "opens on the %s saved last when the app starts again",
-    async (_, { shown, choose, first, second }) => {
-      await openInBothTabs();
-      await choose(LIBRARY_TAB, second);
-      await openPinnedTab();
-      await choose(PINNED_TAB, first);
-      await screen.unmount();
-      mockFocused = true;
-
-      const store = await openInBothTabs();
-
-      expect(shown(store)).toEqual(first);
-      await openPinnedTab();
-      expect(shown(store)).toEqual(first);
-    },
-  );
 
   test("takes the sort of a new See all, and keeps the rest of what it showed", async () => {
     const store = await openInBothTabs();
@@ -1736,36 +1872,47 @@ describe("a library open in two tabs", () => {
   );
 
   // Until then the page is sorted by name, which nobody chose.
-  test.each([
-    ["in its own order", undefined, SortByOption.Default],
-    ["as sorted there since", SortByOption.Runtime, SortByOption.Runtime],
-  ])(
-    "shows a playlist %s when what it is arrives over another tab",
-    async (_, picked, sortBy) => {
-      let answer!: () => void;
-      libraryAnswered = new Promise((resolve) => {
-        answer = resolve;
-      });
-      const { store } = await renderLibrary(
-        LIBRARY_ID,
-        shows(1),
-        undefined,
-        { Type: "Playlist" },
-        undefined,
-        undefined,
-        true,
-      );
-      expect(sortIn(store)[0]).toBe(SortByOption.SortName);
-      await openPinnedTab();
-      await act(async () => answer());
-      await screen.findAllByText("library.filters.genres");
-      if (picked) await pickSort(PINNED_TAB, [picked, Ascending]);
+  test("shows a playlist in its own order when what it is arrives over another tab", async () => {
+    let answer!: () => void;
+    libraryAnswered = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const { store } = await renderLibrary(
+      LIBRARY_ID,
+      shows(1),
+      undefined,
+      { Type: "Playlist" },
+      undefined,
+      undefined,
+      true,
+    );
+    expect(sortIn(store)[0]).toBe(SortByOption.SortName);
+    await openPinnedTab();
+    await act(async () => answer());
+    await screen.findAllByText("library.filters.genres");
+    await pickSort(PINNED_TAB, [SortByOption.Runtime, Descending]);
 
-      await openLibraryTab();
+    await openLibraryTab();
 
-      expect(sortIn(store)[0]).toBe(sortBy);
-    },
-  );
+    expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
+  });
+
+  // Its own page can be opened from any tab, and it stays the same playlist.
+  test("opens a playlist on its one choice in every tab", async () => {
+    mockRouteName = "playlist/[libraryId]";
+    const runtime = [SortByOption.Runtime, Descending];
+    await openInBothTabs({ Type: "Playlist" });
+    await pickSort(LIBRARY_TAB, runtime);
+
+    let store = await restart({ Type: "Playlist" });
+    expect(sortIn(store)).toEqual(runtime);
+    await openPinnedTab();
+    expect(sortIn(store)).toEqual(runtime);
+
+    await reset(PINNED_TAB);
+    store = await restart({ Type: "Playlist" });
+    expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
+  });
 
   test("keeps a playlist sorted by name after a reset in the other tab", async () => {
     const store = await openInBothTabs({ Type: "Playlist" });
