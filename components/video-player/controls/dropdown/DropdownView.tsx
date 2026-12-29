@@ -96,7 +96,7 @@ const SubtitleScaleControl = ({
       </View>
       {Platform.OS === "android" ? (
         <View
-          className={`flex-row items-center${disabled ? " opacity-50" : ""}`}
+          className={`flex-row items-center ${disabled ? "opacity-50" : ""}`}
         >
           <Text className='text-sm'>A</Text>
           <View

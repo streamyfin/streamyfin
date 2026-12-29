@@ -27,7 +27,7 @@ fails on such a place and names the file.
 - `gap-*` skips a child that renders nothing. If the space must stay, put a margin on what
   comes next.
 - A class is only compiled when its whole name is written in `app/` or `components/`. A
-  name put together from pieces, `bg-${color}-500`, has no rule.
+  name put together from pieces, `bg-${color}-500`, has no rule. The same test reports it.
 - No `tv:` variant: it never matches here. Use `Platform.isTV`.
 - `withClassName` drops a prop whose value is `{}`, a `Set`, a `Map` or a `Date`, because
   the engine does. Pass it inside an array or another object.

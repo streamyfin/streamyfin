@@ -54,7 +54,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
   const releaseYear = useMemo(() => getYear(item), [item]);
   const mediaType = useMemo(() => getMediaType(item), [item]);
 
-  const size = useMemo(() => (horizontal ? "h-28" : "w-28"), [horizontal]);
+  const size = horizontal ? "h-28 aspect-[15/10]" : "w-28 aspect-[10/15]";
   const ratio = useMemo(() => (horizontal ? "15/10" : "10/15"), [horizontal]);
 
   const [canRequest] = useSeerrCanRequest(item);
@@ -70,7 +70,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
     >
       <View className='flex flex-col mr-2'>
         <View
-          className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size} aspect-[${ratio}]`}
+          className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size}`}
         >
           <Animated.View style={imageAnimatedStyle}>
             <Image

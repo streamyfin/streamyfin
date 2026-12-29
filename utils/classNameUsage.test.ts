@@ -111,6 +111,37 @@ const check = (path: string, source?: string) => {
   return problems;
 };
 
+/** The names a className glues together from pieces: no rule is made for them. */
+const gluedIn = (path: string, source?: string) => {
+  const file = parse(path, source);
+  const glued: string[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isTemplateExpression(node)) {
+      const before = [
+        node.head,
+        ...node.templateSpans.map((span) => span.literal),
+      ];
+      node.templateSpans.forEach((span, index) => {
+        if (/\S$/.test(before[index].text) || /^\S/.test(span.literal.text))
+          glued.push(
+            `${path.replace(`${ROOT}/`, "")}: ${span.expression.getText()}`,
+          );
+      });
+    }
+    ts.forEachChild(node, visit);
+  };
+  const find = (node: ts.Node) => {
+    if (
+      ts.isJsxAttribute(node) &&
+      /ClassName$|^className$/.test(node.name.getText())
+    )
+      visit(node);
+    else ts.forEachChild(node, find);
+  };
+  find(file);
+  return glued;
+};
+
 const sources = ["app", "components"].flatMap((folder) =>
   readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".tsx") && !/test\.tsx$/.test(file))
@@ -132,6 +163,15 @@ describe("className", () => {
       ).map((name) => `${path.replace(`${ROOT}/`, "")}: ${name}`),
     );
     expect(found).toEqual([]);
+  });
+
+  // Tailwind reads the files as text: aspect-[${ratio}] is not a name it knows.
+  it("writes each name whole", () => {
+    const glued = `const a = <View className={\`p-4 aspect-[\${ratio}] \${size}\`} />`;
+    expect(gluedIn(join(ROOT, "app/probe.tsx"), glued)).toEqual([
+      "app/probe.tsx: ratio",
+    ]);
+    expect(sources.flatMap((path) => gluedIn(path))).toEqual([]);
   });
 
   const inApp = (source: string) => check(join(ROOT, "app/probe.tsx"), source);
