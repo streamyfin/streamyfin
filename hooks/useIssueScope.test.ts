@@ -98,6 +98,40 @@ describe("useIssueScope", () => {
     },
   );
 
+  // Seerr's settings and the user's rights can come after the form opened, and
+  // bring a season held in 4K only.
+  test.each([
+    ["keeps the episode the user picked", true, 1, 3],
+    ["starts on all seasons when nothing was picked", false, 0, 0],
+  ])(
+    "%s when another season comes in",
+    async (_name, picks, season, episode) => {
+      const { result, rerender } = await renderHook(
+        ({ seasons }: { seasons: typeof SEASONS }) =>
+          useIssueScope({ seasons }),
+        { initialProps: { seasons: [SEASONS[0]] } },
+      );
+      if (picks) await act(() => result.current.episodeChoices[3].select());
+
+      await rerender({ seasons: SEASONS });
+
+      expect(result.current.season).toBe(season);
+      expect(result.current.episode).toBe(episode);
+    },
+  );
+
+  test("follows a season the page learns after the form mounted", async () => {
+    const { result, rerender } = await renderHook(
+      ({ seasonNumber }: { seasonNumber?: number }) =>
+        useIssueScope({ seasons: SEASONS, seasonNumber }),
+      { initialProps: {} },
+    );
+
+    await rerender({ seasonNumber: 2 });
+
+    expect(result.current.season).toBe(2);
+  });
+
   test("goes back to where it started", async () => {
     const { result } = await renderHook(() =>
       useIssueScope({ seasons: SEASONS, seasonNumber: 2, episodeNumber: 3 }),

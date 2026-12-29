@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SeerrIssueSeason } from "@/utils/seerr/issues";
 
@@ -32,15 +32,15 @@ export const useIssueScope = ({
   // An episode only means something with the season it belongs to.
   const initialEpisode =
     seasonNumber === undefined ? ALL : (episodeNumber ?? ALL);
-  const [season, setSeason] = useState(initialSeason);
-  const [episode, setEpisode] = useState(initialEpisode);
+  // What the user picked, over where the form starts: the seasons, and the
+  // page's own, can still come in while the form is open.
+  const [picked, setPicked] = useState<{ season: number; episode: number }>();
+  const { season, episode } = picked ?? {
+    season: initialSeason,
+    episode: initialEpisode,
+  };
 
-  const reset = useCallback(() => {
-    setSeason(initialSeason);
-    setEpisode(initialEpisode);
-  }, [initialSeason, initialEpisode]);
-  // The page can learn its season after the form mounted.
-  useEffect(reset, [reset]);
+  const reset = useCallback(() => setPicked(undefined), []);
 
   // A special, or a season Seerr does not list, cannot be chosen back once
   // left: it is told as it is.
@@ -54,10 +54,7 @@ export const useIssueScope = ({
       value,
       label,
       selected: season === value,
-      select: () => {
-        setSeason(value);
-        setEpisode(ALL);
-      },
+      select: () => setPicked({ season: value, episode: ALL }),
     });
     return [
       ...(seasons.length === 1 ? [] : [choice(ALL, t("seerr.all_seasons"))]),
@@ -84,7 +81,7 @@ export const useIssueScope = ({
           ? t("seerr.all_episodes")
           : t("item_card.episode_number", { episode_number: value }),
       selected: episode === value,
-      select: () => setEpisode(value),
+      select: () => setPicked({ season, episode: value }),
     }));
   }, [isFixed, season, episode, seasons, initialSeason, initialEpisode, t]);
 
