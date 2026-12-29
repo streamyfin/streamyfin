@@ -79,6 +79,7 @@ import {
   getDownloadedItemById,
 } from "../database";
 import { stopDownloads } from "../door/account";
+import { listOfOthers } from "../door/processes";
 import { toRecord } from "../store/downloadedItem";
 import {
   getRecord,
@@ -647,6 +648,46 @@ describe("startBackgroundDownload", () => {
     expect(await start()).toBeUndefined();
     expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
     expect(mockDownloader.enqueueDownload.mock.calls[0][0]).toBe(newUrl);
+  });
+
+  it("says that native refused a title whose account left and came back", async () => {
+    mockStreamUrl.mockResolvedValue({ url, mediaSource });
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(apiAtom, { ...api, accessToken: "NEW" } as Api);
+      return writeSidecars();
+    });
+    mockDownloader.enqueueDownload.mockRejectedValue(new Error("refused"));
+    const { operations, getProcesses } = await renderOperations();
+
+    await act(async () => {
+      await expect(
+        operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+      ).rejects.toThrow("refused");
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.downloads.toasts.failed_to_start_download",
+      { description: "refused" },
+    );
+    expect(getProcesses()).toEqual([]);
+  });
+
+  // Their line only reads the store again when the downloads screen is told to.
+  it("has the titles of other accounts counted again once one more waits", async () => {
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(userAtom, { Id: "user-2" });
+      return writeSidecars();
+    });
+    const waiting: number[] = [];
+    const { operations } = await renderOperations([], () =>
+      waiting.push(listOfOthers().length),
+    );
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    expect(waiting).toEqual([1]);
   });
 
   it("says nothing of it to another account, and does not start it", async () => {
