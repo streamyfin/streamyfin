@@ -70,6 +70,13 @@ export interface CastDoubleState {
   renewSessionOnStatusRequest: boolean;
   /** When false, `requestMediaStatus` answers the held report, as after a timeout or a failed request. */
   statusRequestAnswered: boolean;
+  /**
+   * Android, back from a cut in which the receiver went on to other media (null: to none): it refuses the media session
+   * the SDK still names, until a status asked without one tells the SDK. Undefined, nothing was missed.
+   */
+  missedMediaStatus: CastMediaStatus | null | undefined;
+  /** A status was asked without a media session: its answer comes ahead of the next request's, refused as well. */
+  missedStatusAsked: boolean;
   /** What `getRemoteTarget()` answers; none until a test sets it, whatever the session says. */
   remoteTarget: RemoteTargetState;
   /** What `connectToDevice` answers: false is a device discovery does not know. */
@@ -120,6 +127,9 @@ export interface CastDoubleState {
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
 
+/** The media channel's namespace, which the SDK speaks on. */
+export const CAST_DOUBLE_MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
+
 export const CAST_DOUBLE_DEVICE_ID = "4f0c2b9d8e7a6b5c4d3e2f1a0b9c8d7e";
 
 export const castDoubleDevice = (): CastDevice => ({
@@ -147,6 +157,8 @@ export const createCastDoubleState = (): CastDoubleState => ({
   renewSessionOnAdd: false,
   renewSessionOnStatusRequest: false,
   statusRequestAnswered: true,
+  missedMediaStatus: undefined,
+  missedStatusAsked: false,
   remoteTarget: NO_REMOTE_TARGET,
   connectAnswer: true,
   connectRequests: [],
@@ -430,6 +442,11 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
       }
       current.sent.push({ namespace, message });
       openChannel(current, namespace)?.sent.push(message);
+      if (namespace !== CAST_DOUBLE_MEDIA_NAMESPACE) return;
+      const { type, mediaSessionId } = JSON.parse(message);
+      if (type === "GET_STATUS" && mediaSessionId === undefined) {
+        current.missedStatusAsked = true;
+      }
     },
   ),
   // The native side acts only on the session a transport call names, and adds the SDK's estimate to every record.
@@ -450,6 +467,17 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
         id: `${current.session.id}-renewed`,
       };
       return unanswered;
+    }
+    if (current.missedMediaStatus !== undefined) {
+      if (current.missedStatusAsked) {
+        const status = current.missedMediaStatus;
+        current.mediaStatus = status;
+        current.missedMediaStatus = undefined;
+        emitCastEvent(current, "onMediaStatusChanged", { status });
+        if (current.session?.id !== sessionId) return unanswered;
+      }
+      const held = withEstimate(current.mediaStatus);
+      return held ? { ...held, fresh: false } : unanswered;
     }
     // An answer becomes the status the client holds, as the SDK keeps the last one the receiver sent.
     if (current.statusRequestAnswered && current.freshMediaStatus) {
