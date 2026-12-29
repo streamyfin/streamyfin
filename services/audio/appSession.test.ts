@@ -151,6 +151,7 @@ test("with downloaded songs not preferred, a book still plays from its download"
 });
 
 describe("settings the admin locks", () => {
+  beforeEach(() => audioSession.configure(at("https://away.example")));
   afterEach(() => {
     store.set(pluginSettingsAtom, undefined);
     store.set(settingsAtom, null);
