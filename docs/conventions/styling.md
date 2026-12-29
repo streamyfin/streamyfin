@@ -5,15 +5,17 @@ is the engine that turns the compiled sheet into React Native styles.
 
 ## Where a className goes
 
-- On a component of `react-native`: `View`, `Text`, `Pressable`, `ScrollView` and the
-  others the engine wraps. `Animated.View` and `Modal` are not among them.
+- On a component of `react-native-css/components`: `View`, `Text`, `Pressable`,
+  `ScrollView` and the others the engine wraps. `Animated.View` and `Modal` are not among
+  them. The ones of `react-native` ignore it, and are the ones to take in a file that
+  writes no `className`: the wrapper costs each element, and a slow TV shows it.
 - On a component of ours whose export is made by `withClassName` from
   `@/utils/withClassName`. The classes reach it as `style`, so forward `style`, or spread
   the props on the root.
 - Never on a third-party component. Give it a `style`.
 
 Anywhere else a class does nothing, and nothing says so. `utils/classNameUsage.test.ts`
-fails on such a place and names the file.
+fails on such a place, names the file and says what to change.
 
 ## Writing classes
 
@@ -43,8 +45,8 @@ own, which differs a little.
 
 ## In tests
 
-Jest does not compile `global.css`. On a component of `react-native`, check the
-`className` prop. When the style itself matters, for a component made by `withClassName`,
+Jest does not compile `global.css`, and gives the bare components of `react-native` for
+`react-native-css/components`. Check their `className` prop. When the style itself matters, for a component made by `withClassName`,
 register the rule with `registerCSS` from `@/test-utils/registerCSS`.
 
 ## Moving to another version
@@ -54,9 +56,8 @@ Renovate opens one pull request for `nativewind` and `tailwindcss`. In it:
 1. Set `react-native-css` to the exact version `nativewind` asks for, and
    `@tailwindcss/postcss` to the version of `tailwindcss`. `utils/stylingPackages.test.ts`
    fails until it is done, and says why the engine is one version ahead today.
-2. Make `patches/react-native-css` again for that version. It hands over the names that
-   only react-native-tvos exports; `patches/react-native-css.test.ts` says when it can go.
-3. Read the engine's changelog, compare the compiled classes before and after, and look at
+2. Read the engine's changelog, compare the compiled classes before and after, and look at
    the app on a phone and on a TV. A release candidate has changed rules before.
-4. Time a page opening on a real TV. The engine wraps every component of `react-native`,
-   with or without a class, and rc.1 made each page 130 to 220 ms later there.
+3. Keep `globalClassNamePolyfill: false` in `metro.config.js`. Without it the engine wraps
+   every component of `react-native`, with or without a class: rc.1 made each page 130 to
+   220 ms later on a real TV, and hid what only react-native-tvos exports.

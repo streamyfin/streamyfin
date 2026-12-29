@@ -81,7 +81,9 @@ const problemWith = (tag: string, file: ts.SourceFile) => {
   const { from, name } = imported;
   if (from === "react-native" || from === ENGINE) {
     if (member || !STYLED.has(name)) return "use style";
-    return from === ENGINE ? undefined : `import it from ${ENGINE}`;
+    return from === ENGINE
+      ? undefined
+      : `import ${name} from "${ENGINE}" instead of "react-native"`;
   }
   if (!/^(?:@\/|\.)/.test(from)) return "use style";
   const files = filesOf(file.fileName, from);
@@ -145,7 +147,8 @@ const gluedIn = (path: string, source?: string) => {
   return glued;
 };
 
-const sources = ["app", "components"].flatMap((folder) =>
+const FOLDERS = ["app", "components", "hooks", "modules", "providers"];
+const sources = FOLDERS.flatMap((folder) =>
   readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".tsx") && !/test\.tsx$/.test(file))
     .map((file) => join(ROOT, folder, file)),
@@ -198,7 +201,12 @@ describe("className", () => {
     [
       "a bare React Native component",
       'import { View } from "react-native"; <View className="p-4" />',
-      "import it from react-native-css/components",
+      'import View from "react-native-css/components" instead of "react-native"',
+    ],
+    [
+      "a bare one under another name",
+      'import { Text as Label } from "react-native"; <Label className="p-4" />',
+      'import Text from "react-native-css/components" instead of "react-native"',
     ],
     [
       "a React Native component the engine only passes on",

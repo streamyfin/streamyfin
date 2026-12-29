@@ -1,10 +1,25 @@
 import { render, screen } from "@testing-library/react-native";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
 import { registerCSS } from "@/test-utils/registerCSS";
 import { MediaStatus } from "@/utils/seerr/types";
 import { withClassName } from "@/utils/withClassName";
+
+const mockEngineRead = jest.fn();
+jest.mock("nativewind", () => {
+  const real = jest.requireActual("nativewind");
+  return {
+    ...real,
+    styled: (...args: unknown[]) => {
+      const Styled = real.styled(...args);
+      return (props: object) => {
+        mockEngineRead();
+        return Styled(props);
+      };
+    },
+  };
+});
 
 describe("withClassName", () => {
   let received: ComponentProps<typeof View>;
@@ -48,6 +63,31 @@ describe("withClassName", () => {
     await render(<Witness ref={ref} />);
 
     expect(ref).toHaveBeenCalledTimes(1);
+  });
+
+  // Our Text is on every TV screen, nearly always without a class.
+  it("keeps the engine for the elements that have a className", async () => {
+    const { rerender } = await render(<Witness testID='plain' />);
+    expect(received.testID).toBe("plain");
+    expect(mockEngineRead).not.toHaveBeenCalled();
+
+    await rerender(<Witness className='p-4' />);
+    expect(mockEngineRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the state of an element whose class comes and goes", async () => {
+    let mounts = 0;
+    const Counted = withClassName((props: ComponentProps<typeof View>) => {
+      useState(() => {
+        mounts += 1;
+      });
+      return <View {...props} />;
+    });
+    const { rerender } = await render(<Counted className={undefined} />);
+    await rerender(<Counted className='p-4' />);
+    await rerender(<Counted className={undefined} />);
+
+    expect(mounts).toBe(1);
   });
 });
 
