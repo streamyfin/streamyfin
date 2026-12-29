@@ -21,7 +21,7 @@ import type {
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
   advanceTo,
@@ -1519,7 +1519,8 @@ const audioStorage = () =>
 
 /** The setting is about songs: a book always plays from its copy. */
 export const prefersLocalCopies = (kind: AudioKind | null) =>
-  kind === "book" || store.get(settingsAtom)?.preferLocalAudio !== false;
+  kind === "book" ||
+  store.get(effectiveSettingsAtom).preferLocalAudio !== false;
 
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
 export const localCopyOf = (
@@ -1534,7 +1535,7 @@ let appSession: AudioSession | null = null;
 const musicVolume = (item: BaseItemDto) =>
   getNormalizationVolume(
     toTrackNormalizationGains(item),
-    store.get(settingsAtom)?.musicNormalizationMode ??
+    store.get(effectiveSettingsAtom).musicNormalizationMode ??
       DEFAULT_MUSIC_NORMALIZATION_MODE,
   );
 

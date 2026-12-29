@@ -1,10 +1,11 @@
 import type { Api } from "@jellyfin/sdk";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { AudioEngineTrack } from "@/modules/mpv-player/src/audio/Audio.types";
 import {
   type AudioDoubleState,
   emitAudioEvent,
 } from "@/test-utils/audioEngine";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import type { resolveTrackSource } from "@/utils/audio/trackSource";
 import { store } from "@/utils/store";
 import { audioSession } from "./AudioSession";
@@ -21,12 +22,15 @@ jest.mock("@/modules/mpv-player/src/audio/AudioModule", () => {
 });
 jest.mock("@/utils/audio/trackSource", () => ({
   resolveTrackSource: async (
-    ...[entry, { api, localPath }]: Parameters<typeof resolveTrackSource>
+    ...[entry, { api, localPath, volumeFor }]: Parameters<
+      typeof resolveTrackSource
+    >
   ) => ({
     track: {
       id: entry.key,
       url: localPath(entry.item.Id ?? "") ?? `${api.basePath}/${entry.item.Id}`,
       title: "",
+      volume: volumeFor?.(entry.item),
     },
     playSessionId: null,
     mediaSource: null,
@@ -142,4 +146,41 @@ test("with downloaded songs not preferred, a book still plays from its download"
     "file:///cache/kept-p1",
   ]);
   expect(urlsOf("setNext").at(-1)).toBe("file:///cache/kept-p2");
+});
+
+describe("settings the admin locks", () => {
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+  const play = async (item: BaseItemDto) => {
+    engine.calls.length = 0;
+    await audioSession.playEntries("music", [item], { index: 0 });
+    await flush();
+    const [load] = engine.calls.filter((call) => call.name === "load");
+    return load.args[0] as AudioEngineTrack;
+  };
+
+  test("downloaded songs play from the phone or the server as locked, then as the phone says", async () => {
+    store.set(settingsAtom, { preferLocalAudio: true });
+    store.set(pluginSettingsAtom, {
+      preferLocalAudio: { value: false, locked: true },
+    });
+    expect((await play({ Id: "kept-a" })).url).toBe(
+      "https://away.example/kept-a",
+    );
+    store.set(pluginSettingsAtom, undefined);
+    expect((await play({ Id: "kept-a" })).url).toBe("file:///cache/kept-a");
+  });
+
+  test("a track starts at the volume of the locked normalization, then of the phone's", async () => {
+    const loud = { Id: "loud", NormalizationGain: -6 };
+    store.set(settingsAtom, { musicNormalizationMode: "off" });
+    store.set(pluginSettingsAtom, {
+      musicNormalizationMode: { value: "track", locked: true },
+    });
+    expect((await play(loud)).volume).toBeLessThan(1);
+    store.set(pluginSettingsAtom, undefined);
+    expect((await play(loud)).volume).toBe(1);
+  });
 });
