@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type React from "react";
-import { Text } from "react-native";
+import { Dimensions, Text } from "react-native";
+import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import { QuickConnectCodeModal } from "./QuickConnectCodeModal";
 
 jest.mock("react-native-qrcode-svg", () => ({
@@ -227,6 +228,9 @@ test("sizes the sheet to its content, with or without the QR code", async () => 
   for (const _ of ["collapsed", "expanded"]) {
     expect(mockSheetProps.snapPoints).toBeUndefined();
     expect(mockSheetProps.enableDynamicSizing).not.toBe(false);
+    expect(mockSheetProps.maxDynamicContentSize).toBe(
+      Dimensions.get("window").height * SHEET_MAX_HEIGHT_RATIO,
+    );
     await fireEvent.press(screen.getByText("login.qr_code"));
   }
 });
