@@ -2029,6 +2029,35 @@ describe("direct player stop report", () => {
       },
     );
 
+    // The router shows the switch a few renders after the controls ask for it.
+    test.each(["the end", "the window"])(
+      "before the route follows a tap on Next, plays that episode (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await act(async () => mockControlsProps?.onGoToItem?.("item-2"));
+        if (last === "the window") {
+          await reachEnd(false);
+          await windowIsOpen(true);
+        } else {
+          await windowIsOpen(true);
+          await reachEnd(true);
+        }
+        expectStillPlaying();
+
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
     test("after a remote Stop, does nothing more", async () => {
       await playToTheEnd();
       await windowIsOpen(true);
