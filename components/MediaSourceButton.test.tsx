@@ -8,7 +8,9 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { render } from "@testing-library/react-native";
 import type React from "react";
 import { View } from "react-native";
+import type { SelectedOptions } from "@/components/ItemContent";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
+import type { OptionGroup } from "@/components/PlatformDropdown";
 import {
   TINTED_ROUND_BUTTON_COLOR,
   TINTED_ROUND_BUTTON_SIZE,
@@ -16,7 +18,10 @@ import {
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // What the button hands the dropdown: the native label is the part under test.
-let mockDropdownProps: { nativeLabel?: React.ReactNode } = {};
+let mockDropdownProps: {
+  nativeLabel?: React.ReactNode;
+  groups?: OptionGroup[];
+} = {};
 jest.mock("./PlatformDropdown", () => ({
   PlatformDropdown: (props: { nativeLabel?: React.ReactNode }) => {
     mockDropdownProps = props;
@@ -100,5 +105,45 @@ describe("MediaSourceButton", () => {
     await renderButton(MOVIE);
 
     expect(mockDropdownProps.nativeLabel).toBeUndefined();
+  });
+
+  // The indexes of the version left named other tracks in the new one.
+  test("another version comes with its own track indexes", async () => {
+    const version = (Id: string, audio: number) => ({
+      Id,
+      Name: Id,
+      DefaultAudioStreamIndex: audio,
+      DefaultSubtitleStreamIndex: audio + 1,
+      MediaStreams: [
+        { Type: "Audio" as const, Index: audio, Language: "eng" },
+        { Type: "Subtitle" as const, Index: audio + 1, Language: "eng" },
+      ],
+    });
+    const [first, second] = [version("First", 1), version("Second", 4)];
+    let options: SelectedOptions | undefined = {
+      bitrate: { key: "Max", value: undefined },
+      mediaSource: first,
+      audioIndex: 1,
+      subtitleIndex: 2,
+    };
+    await render(
+      <MediaSourceButton
+        item={{ ...MOVIE, MediaSources: [first, second] }}
+        selectedOptions={options}
+        setSelectedOptions={(next) => {
+          options = typeof next === "function" ? next(options) : next;
+        }}
+      />,
+    );
+    const row = mockDropdownProps.groups
+      ?.flatMap((group) => group.options)
+      .find(({ label }) => label === "Second");
+    (row as { onPress: () => void }).onPress();
+
+    expect(options).toMatchObject({
+      mediaSource: { Id: "Second" },
+      audioIndex: 4,
+      subtitleIndex: 5,
+    });
   });
 });

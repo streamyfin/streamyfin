@@ -4,10 +4,7 @@ import {
   type BottomSheetBackdropProps,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
-import type {
-  BaseItemDto,
-  MediaSourceInfo,
-} from "@jellyfin/sdk/lib/generated-client/models";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { type Href } from "expo-router";
 import { t } from "i18next";
@@ -37,13 +34,15 @@ import {
 } from "@/providers/Downloads/downloadRequest";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { queueAtom } from "@/utils/atoms/queue";
-import { type Settings, useSettings } from "@/utils/atoms/settings";
+import { useSettings } from "@/utils/atoms/settings";
 import { toDownloadBitrate } from "@/utils/bitrate";
 import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
-import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
+import {
+  type TrackPicks,
+  tracksOnVersion,
+} from "@/utils/jellyfin/tracksOnVersion";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
-import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { AudioTrackSelector } from "./AudioTrackSelector";
 import { BitrateSelector } from "./BitrateSelector";
 import { Button } from "./Button";
@@ -88,39 +87,6 @@ const PAGE_BUTTON = {
 };
 
 export type { SelectedOptions };
-
-/** A track picked in the sheet, with the version it was picked on. */
-interface TrackPick {
-  source: MediaSourceInfo;
-  index: number;
-}
-
-interface TrackPicks {
-  audio?: TrackPick;
-  subtitle?: TrackPick;
-}
-
-/**
- * The tracks to download from `version`. Stream indexes are per version, so
- * each pick is matched again from the version it was made on: a version that
- * lacks the track falls back to its own default and the pick stays as it was.
- */
-const tracksOnVersion = (
-  item: BaseItemDto,
-  version: MediaSourceInfo,
-  settings: Settings | null,
-  { audio, subtitle }: TrackPicks,
-): { audioIndex?: number; subtitleIndex: number } => {
-  const { audioIndex, subtitleIndex } = getDefaultPlaySettings(
-    { ...item, MediaSources: [version] },
-    settings,
-    {
-      indexes: { audioIndex: audio?.index, subtitleIndex: subtitle?.index },
-      pickedOn: { audio: audio?.source, subtitle: subtitle?.source },
-    },
-  );
-  return { audioIndex, subtitleIndex: subtitleIndex ?? SUBTITLES_OFF };
-};
 
 interface DownloadProps extends ViewProps {
   items: BaseItemDto[];

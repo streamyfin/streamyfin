@@ -4,7 +4,7 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -17,6 +17,7 @@ import {
   TINTED_ROUND_BUTTON_SIZE,
 } from "@/constants/TintedPage";
 import { useSettings } from "@/utils/atoms/settings";
+import { carryTracksToVersion } from "@/utils/jellyfin/tracksOnVersion";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { buildAudioMenu, buildSubtitleMenu } from "@/utils/subtitles/trackMenu";
@@ -116,8 +117,14 @@ export const MediaSourceButton: React.FC<Props> = ({
           value: source,
           selected: source.Id === selectedOptions.mediaSource?.Id,
           onPress: () =>
+            // The indexes of the version left name other tracks in this one.
             setSelectedOptions(
-              (prev) => prev && { ...prev, mediaSource: source },
+              (prev) =>
+                prev && {
+                  ...prev,
+                  mediaSource: source,
+                  ...carryTracksToVersion(item, source, settings, prev),
+                },
             ),
         })),
       });

@@ -19,7 +19,9 @@ import { PlayButton } from "@/components/PlayButton";
 import { PLAY_ROW } from "@/constants/TintedPage";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
+import { useDownload } from "@/providers/DownloadProvider";
 import { useSettings } from "@/utils/atoms/settings";
+import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import { seriesDownloadChoices } from "@/utils/downloads/seriesDownloadChoices";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
@@ -50,6 +52,15 @@ export const SeriesPlayRow: React.FC<Props> = ({
     defaultMediaSource,
     defaultSubtitleIndex,
   } = useDefaultPlaySettings(target, settings);
+  // A download has the tracks it was pulled with, which only its record names.
+  const { getDownloadedItemById } = useDownload();
+  const recorded =
+    isOffline && target?.Id
+      ? recordedTracks(getDownloadedItemById(target.Id)?.userData)
+      : undefined;
+  const audioIndex = recorded?.audioStreamIndex ?? defaultAudioIndex;
+  const subtitleIndex =
+    recorded?.subtitleStreamIndex ?? defaultSubtitleIndex ?? SUBTITLES_OFF;
   const [selectedOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
   >(undefined);
@@ -79,17 +90,11 @@ export const SeriesPlayRow: React.FC<Props> = ({
       return {
         bitrate: defaultBitrate,
         mediaSource: defaultMediaSource ?? undefined,
-        audioIndex: defaultAudioIndex,
-        subtitleIndex: defaultSubtitleIndex ?? SUBTITLES_OFF,
+        audioIndex,
+        subtitleIndex,
       };
     });
-  }, [
-    target,
-    defaultAudioIndex,
-    defaultBitrate,
-    defaultMediaSource,
-    defaultSubtitleIndex,
-  ]);
+  }, [target, audioIndex, defaultBitrate, defaultMediaSource, subtitleIndex]);
 
   if (!target || !selectedOptions) return null;
 

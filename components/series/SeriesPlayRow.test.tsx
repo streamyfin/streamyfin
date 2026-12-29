@@ -27,10 +27,18 @@ jest.mock("@/components/ItemTechnicalDetails", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: {} }),
 }));
+let mockRecord: object | undefined;
+jest.mock("@/providers/DownloadProvider", () => ({
+  useDownload: () => ({
+    getDownloadedItemById: () => mockRecord && { userData: mockRecord },
+  }),
+}));
 jest.mock("@/hooks/useDefaultPlaySettings", () => ({
   __esModule: true,
   default: (item?: BaseItemDto) => ({
     defaultMediaSource: item?.MediaSources?.[0],
+    defaultAudioIndex: 1,
+    defaultSubtitleIndex: 2,
   }),
 }));
 
@@ -79,6 +87,26 @@ describe("SeriesPlayRow", () => {
     expect(mockDrawn.play).toBeDefined();
     expect(mockDrawn.download).toBeUndefined();
     expect(mockDrawn.options).toBeUndefined();
+  });
+
+  // The server's defaults can name tracks the file on the device lacks.
+  test("offline, Play takes the tracks the episode was downloaded with", async () => {
+    mockRecord = {
+      audioStreamIndex: 5,
+      subtitleStreamIndex: -1,
+      isTranscoded: true,
+    };
+    await show([episode(1)], true);
+    expect(mockDrawn.play?.selectedOptions).toMatchObject({
+      audioIndex: 5,
+      subtitleIndex: -1,
+    });
+    await show([episode(1)]);
+    expect(mockDrawn.play?.selectedOptions).toMatchObject({
+      audioIndex: 1,
+      subtitleIndex: 2,
+    });
+    mockRecord = undefined;
   });
 
   test("a series without episodes draws nothing", async () => {
