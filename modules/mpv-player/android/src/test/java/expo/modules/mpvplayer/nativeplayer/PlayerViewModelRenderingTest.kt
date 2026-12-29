@@ -2,7 +2,9 @@ package expo.modules.mpvplayer.nativeplayer
 
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
 import expo.modules.mpvplayer.nativeplayer.engine.RemoteOnlyEngine
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +25,16 @@ class PlayerViewModelRenderingTest {
         // No video size yet: the scale reaches the engine as asked.
         assertTrue("setSubtitleScale 1.5" in engine.rendered)
         assertTrue("setSubtitleDelay 0.5" in engine.rendered)
-        assertEquals(mapOf("videoCodec" to "h264"), viewModel.technicalInfo())
+        assertEquals(mapOf("videoCodec" to "h264"), runBlocking { viewModel.technicalInfo() })
+    }
+
+    // The panel asks every second from the main thread: a slow mpv held the app on each read.
+    @Test
+    fun theTechnicalInfoIsReadOffTheCallersThread() {
+        val engine = RecordingLocalEngine()
+        val viewModel = PlayerViewModel().also { it.engine = engine }
+        assertEquals(mapOf("videoCodec" to "h264"), runBlocking { viewModel.technicalInfo() })
+        assertNotSame("the engine was read on the caller's thread", Thread.currentThread(), engine.infoThread)
     }
 
     @Test
@@ -32,7 +43,7 @@ class PlayerViewModelRenderingTest {
         viewModel.toggleZoomToFill()
         viewModel.setSubtitleScale(1.5)
         viewModel.setSubtitleDelay(0.5)
-        assertEquals(emptyMap<String, Any>(), viewModel.technicalInfo())
+        assertEquals(emptyMap<String, Any>(), runBlocking { viewModel.technicalInfo() })
     }
 
     // Auto can ask for another stream during the playback: the panel says the limit of the one that plays.
