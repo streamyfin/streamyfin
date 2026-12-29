@@ -42,6 +42,7 @@ import {
   typedHeaders,
   usableCustomHeaders,
 } from "@/utils/customHeaders";
+import { expectedErrorMessage } from "@/utils/errors";
 import {
   type CheckedServer,
   checkJellyfinServer,
@@ -468,11 +469,14 @@ export const Login: React.FC = () => {
       // Jellyfin refuses to start one with a 401 while it is turned off.
       Alert.alert(
         t("login.error_title"),
-        axios.isAxiosError(error) && error.response?.status === 401
-          ? t("companion_login.error_quick_connect_disabled", {
-              server: serverName || api?.basePath,
-            })
-          : t("login.failed_to_initiate_quick_connect"),
+        expectedErrorMessage(
+          error,
+          axios.isAxiosError(error) && error.response?.status === 401
+            ? t("companion_login.error_quick_connect_disabled", {
+                server: serverName || api?.basePath,
+              })
+            : t("login.failed_to_initiate_quick_connect"),
+        ),
       );
     } finally {
       startingRef.current = false;

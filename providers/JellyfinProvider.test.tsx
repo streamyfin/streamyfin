@@ -1102,6 +1102,48 @@ describe("JellyfinProvider account switch", () => {
     },
   );
 
+  it.each([401, 403])(
+    "names the header not sent when the gateway answers the sign-in form with %i",
+    async (status) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      savedHeaderCannotBeSent();
+      server.onPost(`${SERVER}/Users/AuthenticateByName`).reply(status);
+
+      await act(() =>
+        expect(provider.signIn(OTHER_USER.Name, "secret")).rejects.toThrow(
+          "custom_headers.not_sent",
+        ),
+      );
+    },
+  );
+
+  it.each([401, 403])(
+    "names the header not sent when the gateway answers Quick Connect with %i",
+    async (status) => {
+      const provider = await signedInWithAnotherAccountSaved();
+      savedHeaderCannotBeSent();
+      server.onPost(`${SERVER}/QuickConnect/Initiate`).reply(status);
+
+      await act(() =>
+        expect(provider.initiateQuickConnect()).rejects.toThrow(
+          "custom_headers.not_sent",
+        ),
+      );
+    },
+  );
+
+  // The screens tell from this 401 that Quick Connect is turned off.
+  it("leaves the server's own answer to Quick Connect when every header is sent", async () => {
+    const provider = await signedInWithAnotherAccountSaved();
+    server.onPost(`${SERVER}/QuickConnect/Initiate`).reply(401);
+
+    await act(() =>
+      expect(provider.initiateQuickConnect()).rejects.toMatchObject({
+        response: { status: 401 },
+      }),
+    );
+  });
+
   it("does not blame a header for a wrong password when every one is sent", async () => {
     const provider = await signedInWithAnotherAccountSaved();
     server.onPost(`${SERVER}/Users/AuthenticateByName`).reply(401);

@@ -16,6 +16,7 @@ import {
   emitAppState,
   stubReactNative,
 } from "@/test-utils/reactNative";
+import { markExpectedError } from "@/utils/errors";
 import {
   checkJellyfinServer,
   HttpNotTriedError,
@@ -244,6 +245,24 @@ describe("Login Quick Connect", () => {
     expect(screen.queryByText("close code")).toBeNull();
     expect(mockStopPolling).toHaveBeenCalled();
     expect(mockJellyfin.initiateQuickConnect).toHaveBeenCalledTimes(2);
+  });
+
+  test("says which header was not sent rather than that Quick Connect is off", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockJellyfin.initiateQuickConnect.mockRejectedValueOnce(
+      markExpectedError(new Error("X-Gateway was not sent")),
+    );
+    await render(<Login />);
+
+    await act(async () => {
+      await fireEvent.press(screen.getByText("cellphone-lock"));
+    });
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.error_title",
+      "X-Gateway was not sent",
+    );
+    alert.mockRestore();
   });
 
   // As the TV does: Jellyfin refuses to start one with a 401 while it is off.

@@ -784,6 +784,20 @@ describe("TVLogin", () => {
     );
   });
 
+  test("says which header was not sent rather than that Quick Connect is off", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockInitiateQuickConnect.mockRejectedValueOnce(
+      markExpectedError(new Error("X-Gateway was not sent")),
+    );
+    await render(<TVLogin />);
+    await startQuickConnect();
+
+    expect(alert).toHaveBeenCalledWith(
+      "login.error_title",
+      "X-Gateway was not sent",
+    );
+  });
+
   // Over http, the camera would open the web client and have the password
   // typed in clear on the local network: only the app is suggested then.
   test("suggests only the app for a server reached over http", async () => {
