@@ -74,6 +74,35 @@ describe("storeLogEntry", () => {
     );
   });
 
+  // "Got plugin settings" is logged at every launch, and an admin can give a
+  // home section the headers its endpoint asks for.
+  test("keeps the headers of a plugin's home section out of the data, whatever their length", () => {
+    storeLogEntry("INFO", "Got plugin settings", {
+      home: {
+        locked: true,
+        value: {
+          sections: [
+            {
+              title: "Picks",
+              custom: {
+                endpoint: "/Picks",
+                headers: { "X-Picks-Token": "invented-picks", "X-Pin": "1234" },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(readFromLog()[0].data.home.value.sections[0]).toEqual({
+      title: "Picks",
+      custom: {
+        endpoint: "/Picks",
+        headers: { "X-Picks-Token": "[redacted]", "X-Pin": "[redacted]" },
+      },
+    });
+  });
+
   test("takes a caught error passed as the message without throwing", () => {
     // downloads/index.tsx logs `writeToLog("ERROR", reason)` from a catch.
     const reason = new Error(`fetch /Items/1/Download?api_key=${TOKEN}`);
@@ -146,6 +175,23 @@ describe("redactStoredLog", () => {
         data: { url: "/Videos/1/stream?api_key=[redacted]" },
       },
     ]);
+  });
+
+  test("takes the headers out of plugin settings an earlier build logged", () => {
+    const headers = { "X-Picks-Token": "invented-picks" };
+    const stored = JSON.stringify([
+      {
+        timestamp: "2026-09-27T15:04:07.000Z",
+        level: "INFO",
+        message: "Got plugin settings",
+        data: { home: { value: { sections: [{ custom: { headers } }] } } },
+      },
+    ]);
+
+    const redacted = redactStoredLog(stored);
+
+    expect(redacted).toContain("X-Picks-Token");
+    expect(redacted).not.toContain("invented-picks");
   });
 
   test("gives up on a blob that is not a readable log", () => {

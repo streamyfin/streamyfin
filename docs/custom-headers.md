@@ -133,6 +133,10 @@ them.
   without its scheme (`Bearer`). A value shorter than
   `MIN_REDACTED_HEADER_VALUE_LENGTH` is only taken out of OkHttp's own message
   (`Unexpected char … value: …`), which quotes a value it refuses.
+  The headers an admin gave a home section in the plugin are held to the same
+  rule: `fetchCustomHomeSection` remembers them when it sends them, and
+  anything logged under a `headers` key keeps the names only, since the
+  plugin's settings are logged at every launch.
 - **Android cannot send a value outside ASCII everywhere.** OkHttp refuses it
   for `fetch` (the sign-in check, the reachability probe), file downloads and
   images. The session WebSocket goes without that header
