@@ -72,7 +72,8 @@ export const sendSeerrRequest = async ({
  * Whether a Seerr answer means the session is gone. Seerr answers 403 both
  * to a request without a session and to an action the user may not take,
  * such as a request past the quota: only a read refused tells the first, and
- * not the detail of another user's request.
+ * not the detail of another user's request. Nor the account itself, which the
+ * app reads on its own at launch: the first page the user opens tells.
  */
 export const endsSeerrSession = (
   status: number | undefined,
@@ -81,4 +82,4 @@ export const endsSeerrSession = (
 ): boolean =>
   status === 403 &&
   (method ?? "get").toLowerCase() === "get" &&
-  !/\/request\/\d+$/.test(path ?? "");
+  !/\/(request|user)\/\d+$/.test(path ?? "");

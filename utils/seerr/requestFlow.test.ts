@@ -181,6 +181,12 @@ describe("endsSeerrSession", () => {
     expect(endsSeerrSession(403, "get", "/api/v1/request/42")).toBe(false);
   });
 
+  // Read at launch without the user asking for anything.
+  test("keeps it when the account itself is refused", () => {
+    expect(endsSeerrSession(403, "get", "/api/v1/user/7")).toBe(false);
+    expect(endsSeerrSession(403, "get", "/api/v1/user/7/quota")).toBe(true);
+  });
+
   test("keeps it for any other answer", () => {
     expect(endsSeerrSession(401, "get", "/api/v1/discover/movies")).toBe(false);
     expect(endsSeerrSession(500, "get", "/api/v1/discover/movies")).toBe(false);

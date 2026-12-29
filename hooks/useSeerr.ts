@@ -426,6 +426,17 @@ export class SeerrApi {
       .then(({ data }) => data);
   }
 
+  /**
+   * A user's rights, undefined when what answered gives none. By id rather
+   * than /auth/me, which is the key's owner for a client that has an API key.
+   */
+  async userPermissions(userId: number): Promise<number | undefined> {
+    const { data } = await this.axios.get<Partial<SeerrUser> | undefined>(
+      `${Endpoints.API_V1}${Endpoints.USER}/${userId}`,
+    );
+    return typeof data?.permissions === "number" ? data.permissions : undefined;
+  }
+
   /** A user's quotas. Another user's takes Manage Users and Manage Requests. */
   async userQuota(userId: number): Promise<QuotaResponse | undefined> {
     return this.axios
@@ -739,7 +750,9 @@ export class SeerrApi {
   }
 }
 
-const seerrUserAtom = atom(storage.get<SeerrUser>(SEERR_USER_STORAGE_KEY));
+export const seerrUserAtom = atom(
+  storage.get<SeerrUser>(SEERR_USER_STORAGE_KEY),
+);
 
 /** The server's public settings, one query for every reader. */
 export const seerrPublicSettingsQuery = (seerrApi: SeerrApi | undefined) => ({

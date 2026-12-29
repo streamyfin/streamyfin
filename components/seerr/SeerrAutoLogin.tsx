@@ -1,6 +1,7 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useRef } from "react";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
+import { useSeerrLaunchPermissions } from "@/hooks/useSeerrLaunchPermissions";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { settingsAtom, useSettings } from "@/utils/atoms/settings";
 import { getIntegrationHeaders } from "@/utils/customHeaders";
@@ -24,7 +25,10 @@ import { store } from "@/utils/store";
  * whenever the cookie session lapses is pure friction. Users who typed their own
  * URL are left alone: nothing is stored and nothing is attempted for them.
  *
- * Renders nothing; it exists purely for the effect.
+ * A session restored from storage has its rights read again, whoever chose the
+ * server (useSeerrLaunchPermissions).
+ *
+ * Renders nothing; it exists purely for the effects.
  */
 export const SeerrAutoLogin: React.FC = () => {
   const { settings, pluginSettings } = useSettings();
@@ -34,6 +38,7 @@ export const SeerrAutoLogin: React.FC = () => {
   const user = useAtomValue(userAtom);
   const api = useAtomValue(apiAtom);
   const { seerrUser, setSeerrUser } = useSeerr();
+  useSeerrLaunchPermissions();
 
   // One attempt per app run. A failed sign-in must not become a retry loop
   // against the user's server. One cut because its account left never got its
