@@ -13,7 +13,8 @@ const LENGTH_ERROR_SECONDS = 1e-6;
 /**
  * Whether the length can be one worked out from the size and the bit rate: a whole number of bytes. That is all a
  * server has for an mp3 with no header, and its rate is then the one of the first seconds, whatever comes after them.
- * A length read in a header is one of samples, and only falls on a whole byte by chance.
+ * A length read in a header is one of samples or frames, and can be a whole number of bytes too, always so for whole
+ * frames at 48, 32 or 24 kHz: that file only keeps the slow way, at the right place.
  */
 const mayBeGuessed = (seconds: number, bitRate: number): boolean => {
   const bytesPerSecond = bitRate / 8;
