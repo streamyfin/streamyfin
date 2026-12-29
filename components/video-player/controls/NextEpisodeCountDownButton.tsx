@@ -34,7 +34,7 @@ interface NextEpisodeCountDownButtonProps extends TouchableOpacityProps {
   max: SharedValue<number>;
   isSeeking: SharedValue<boolean>;
   isPlaying: boolean;
-  /** The player closed the item's file at its end, which only iOS reports. */
+  /** The item played to its end and its file is closed. Only iOS says so. */
   hasEnded: boolean;
   /** Id of the item being played, to scope the countdown to it. */
   itemId?: string | null;
@@ -139,19 +139,19 @@ const NextEpisodeCountDownButton: React.FC<NextEpisodeCountDownButtonProps> = ({
     }
     if (remainingMs > END_OF_ITEM_MS) hasSeenItemRunningRef.current = true;
 
-    if (!show || !autoAdvance || !onFinish) return;
-    if (hasAdvancedRef.current || !hasSeenItemRunningRef.current) return;
+    if (!show || !autoAdvance || !onFinish || hasAdvancedRef.current) return;
     // Android keeps the player open at the end of a file, so it pauses itself
     // there instead of reporting a position past the end. Treat a pause inside
     // the last sample as the end of the item, and keep the plain check for
     // players that do report past the item's duration.
     const reachedEnd = remainingMs <= 0;
     const stoppedAtEnd = !isPlaying && remainingMs <= END_OF_ITEM_MS;
+    const isAtEnd =
+      hasSeenItemRunningRef.current && (reachedEnd || stoppedAtEnd);
     // iOS closes the file there instead, with neither a pause nor a last
-    // position. A stream the network cut short ends as well: away from the
-    // end, that is not the end of the item.
-    const closedAtEnd = hasEnded && remainingMs <= COUNTDOWN_WINDOW_MS;
-    if (!reachedEnd && !stoppedAtEnd && !closedAtEnd) return;
+    // position. It says so of this very item, so no sample has to come first:
+    // back from picture in picture, none would.
+    if (!hasEnded && !isAtEnd) return;
     hasAdvancedRef.current = true;
     onFinish();
   }, [

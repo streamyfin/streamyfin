@@ -12,13 +12,11 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
-import NextEpisodeCountDownButton from "@/components/video-player/controls/NextEpisodeCountDownButton";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { MpvPlayerViewProps } from "@/modules";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
-import { shared } from "@/test-utils/reanimated";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
 import { resetStillWatchingSession } from "@/utils/stillWatching";
 
@@ -330,6 +328,17 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(episodesAskedFor()).toEqual([]);
   });
 
+  // The slider still moves over a file that is closed. Dragged to the last
+  // seconds, it is not the end of the episode either.
+  test("stays on it when a stream cut short is dragged to its end", async () => {
+    await playUpTo(200);
+    await reachEnd();
+    await tick(292);
+    expect(screen.getByText("player.next_episode")).toBeTruthy();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
   test("stays on it with autoplay off", async () => {
     getDefaultStore().set(settingsAtom, {
       ...defaultValues,
@@ -385,26 +394,19 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(screen.getByText("player.next_episode")).toBeTruthy();
     expect(episodesAskedFor()).toEqual([]);
   });
-});
 
-// Controls that mount take the episode to be in its last seconds until they
-// have read its position, and the button can read it first.
-test("the button does not go on far from the end", async () => {
-  const onFinish = jest.fn();
-  await render(
-    <NextEpisodeCountDownButton
-      show
-      hasEnded
-      isPlaying
-      itemId='ep1'
-      playbackProgress={shared(200_000)}
-      max={shared(300_000)}
-      isSeeking={shared(false)}
-      onFinish={onFinish}
-    />,
-  );
+  // The controls come back with the last position already in: no other follows.
+  test("goes on when it ends on its way back from its window", async () => {
+    await playUpTo(292);
+    await windowIsOpen(true);
+    await tick(299.2);
+    await reachEnd();
+    expect(episodesAskedFor()).toEqual([]);
 
-  expect(onFinish).not.toHaveBeenCalled();
+    await windowIsOpen(false);
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
 });
 
 // What the countdown went by already, and still does.

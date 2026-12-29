@@ -32,7 +32,7 @@ interface Props {
   max: SharedValue<number>;
   isSeeking: SharedValue<boolean>;
   isPlaying: boolean;
-  /** The player closed the item's file at its end, which only iOS reports. */
+  /** The item played to its end and its file is closed. Only iOS says so. */
   hasEnded: boolean;
   /** Id of the item being played, to scope the countdown to it. */
   itemId?: string | null;

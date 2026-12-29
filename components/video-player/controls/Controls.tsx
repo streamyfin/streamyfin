@@ -84,7 +84,7 @@ import { type AspectRatio } from "./VideoScalingModeSelector";
 interface Props {
   item: BaseItemDto;
   isPlaying: boolean;
-  /** The player closed the item's file at its end, which only iOS reports. */
+  /** The item played to its end and its file is closed. Only iOS says so. */
   hasEnded?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;

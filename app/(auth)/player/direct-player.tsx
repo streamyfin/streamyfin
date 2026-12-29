@@ -54,7 +54,10 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  NEXT_EPISODE_COUNTDOWN_MS,
+  PROGRESS_REPORT_INTERVAL,
+} from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useLeavePlayer } from "@/hooks/useLeavePlayer";
@@ -1516,7 +1519,9 @@ export default function DirectPlayerPage() {
   const navigation = useNavigation();
   const leavePlayer = useLeavePlayer(() => navigation.isFocused());
   const endedStreamRef = useRef<Stream | null>(null);
-  // The same, for what renders: the phone's controls go on to the next episode.
+  // The stream that played to its item's end: the phone's controls go on to the
+  // next episode. mpv ends one the network cut short as well, so this is judged
+  // where it ended, not where the slider is dragged afterwards.
   const [endedStream, setEndedStream] = useState<Stream | null>(null);
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
@@ -2288,7 +2293,12 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onPlaybackEnd={(e) => {
                   endedStreamRef.current = stream;
-                  setEndedStream(stream);
+                  const remainingMs = ticksToMs(
+                    getPlayingRunTimeTicks(item ?? {}, stream?.mediaSource) -
+                      getSessionPositionTicks(),
+                  );
+                  if (remainingMs <= NEXT_EPISODE_COUNTDOWN_MS)
+                    setEndedStream(stream);
                   if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
                 }}
                 onLoad={() => setIsVideoLoaded(true)}
