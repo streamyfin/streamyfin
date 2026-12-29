@@ -174,6 +174,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         if (cause != AudioCause.INTERRUPTION) resumeAfterInterruption = false
         if (track == null) return
         if (fileGone) {
+            // Asked for again after a failure, the network can cut it at the same place once more.
+            if (failed) cutAt = null
             // Rule 2: after the end, play starts again from 0, or from where a seek after it put the track.
             open(resumeFrom ?: if (ended) 0.0 else positionSeconds, true)
             publishState(cause)
@@ -327,6 +329,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         // Rule 3: nothing from before a seek, nor from the file a load replaced.
         if (!started || fileGone || seeking || pendingSeek != null || advancing) return
         positionSeconds = seconds
+        // Played past its last cut, the file does not end there: another end at that place is a new cut.
+        if (cutAt?.let { seconds > it + SAME_CUT_SECONDS } == true) cutAt = null
         val from = crossedFrom
         crossedFrom = seconds
         val at = stopAt ?: return
@@ -515,6 +519,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         // A cut file opens again this long before its cut, so an end at the same place comes after some sound:
         // that one is the file's own, its announced duration was wrong.
         private const val CUT_REWIND_SECONDS = 1.0
-        private const val SAME_CUT_SECONDS = 1.0
+
+        // mpv 0.42 puts a file's own end within 0.26 s of the last one, measured up to 3x.
+        private const val SAME_CUT_SECONDS = 0.5
     }
 }

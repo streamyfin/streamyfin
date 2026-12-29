@@ -1232,6 +1232,245 @@
       }
     },
     {
+      "name": "a cut played past is forgotten, and an end repeated at once is still the file's own",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 70
+          },
+          {
+            "call": "seekTo",
+            "seconds": 39
+          },
+          {
+            "signal": "seekDone"
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 40
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "load a 39 playing",
+          "seek 39",
+          "load a 39 playing"
+        ]
+      }
+    },
+    {
+      "name": "a file cut again near its first cut opens again",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 39.25
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [],
+        "port": [
+          "load a 0 playing",
+          "load a 39 playing",
+          "load a 38.25 playing"
+        ]
+      }
+    },
+    {
+      "name": "play after a cut file could not be opened again forgets where it was cut",
+      "input": {
+        "steps": [
+          {
+            "call": "load",
+            "track": "a"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "endFile",
+            "eof": false,
+            "message": "loading failed"
+          },
+          {
+            "call": "play"
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40.25
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          },
+          {
+            "signal": "fileStarted",
+            "track": "a"
+          },
+          {
+            "signal": "fileLoaded",
+            "track": "a",
+            "duration": 90
+          },
+          {
+            "signal": "position",
+            "seconds": 40.25
+          },
+          {
+            "signal": "endFile",
+            "eof": true
+          }
+        ]
+      },
+      "expected": {
+        "only": ["ended", "error"],
+        "events": [
+          {
+            "type": "error",
+            "trackId": "a",
+            "message": "loading failed",
+            "position": 39
+          },
+          {
+            "type": "ended",
+            "trackId": "a",
+            "position": 40.25
+          }
+        ],
+        "port": [
+          "load a 0 playing",
+          "load a 39 playing",
+          "load a 39 playing",
+          "load a 39.25 playing"
+        ]
+      }
+    },
+    {
       "name": "a load forgets where the file before it was cut",
       "input": {
         "steps": [
