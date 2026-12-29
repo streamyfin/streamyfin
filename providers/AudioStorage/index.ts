@@ -404,7 +404,7 @@ function handleDownloadError(
 /**
  * Get the local file path for a track if it exists
  * Checks permanent storage first, then cache
- * Returns the path WITH file:// prefix for TrackPlayer
+ * Returns the path WITH file:// prefix, as the audio engine opens it
  */
 export function getLocalPath(itemId: string | undefined): string | null {
   if (!itemId) return null;
@@ -419,7 +419,7 @@ export function getLocalPath(itemId: string | undefined): string | null {
         const fileUri = toFileUrl(info.localPath);
         const file = new File(fileUri);
         if (file.exists) {
-          // Return the URI with file:// prefix for TrackPlayer
+          // The engine opens a local file by its file:// URI
           return fileUri;
         }
       } catch {
@@ -439,6 +439,10 @@ export function getLocalPath(itemId: string | undefined): string | null {
 
   return null;
 }
+
+/** The bytes of the copy on the device; undefined without one, or when its size was never read. */
+export const getStoredSize = (itemId: string | undefined): number | undefined =>
+  (itemId && getStorageIndex().tracks[itemId]?.size) || undefined;
 
 /**
  * Check if a track is currently being downloaded (any type)
@@ -615,6 +619,7 @@ async function startTrackDownload(
       destinationPath,
       undefined,
       options.headers,
+      permanent,
     );
     pendingStarts.set(
       itemId,
@@ -783,6 +788,27 @@ export async function clearPermanentDownloads(): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Permanent downloads cleared`);
+}
+
+const isOnDisk = (track: StoredTrackInfo): boolean => {
+  try {
+    return new File(toFileUrl(track.localPath)).exists;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The space every stored track takes: the songs and audiobooks downloaded for
+ * good, and the look-ahead cache.
+ */
+export function getAudioStorageSize(): number {
+  // Not the running totals: they count a track twice whose file went missing
+  // and was downloaded again. The system can empty the cache without the index
+  // hearing of it.
+  return Object.values(getStorageIndex().tracks)
+    .filter(isOnDisk)
+    .reduce((total, track) => total + track.size, 0);
 }
 
 /**

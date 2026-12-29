@@ -24,9 +24,9 @@ class PlayerViewModelPositionBarTest {
         val engine = RemoteOnlyEngine()
         val viewModel = viewModelAt(100.0, engine)
 
-        assertTrue(viewModel.adjustPosition(toward = 130f))
+        assertTrue(viewModel.adjustPosition(toward = 130f, said = 100.0))
         viewModel.onPositionChanged(100.0, duration = 600.0, cacheSeconds = 0.0)
-        assertTrue(viewModel.adjustPosition(toward = 40f))
+        assertTrue(viewModel.adjustPosition(toward = 40f, said = 100.0))
 
         assertEquals(
             listOf(
@@ -45,9 +45,20 @@ class PlayerViewModelPositionBarTest {
             val engine = RemoteOnlyEngine()
             val viewModel = viewModelAt(positionSec, engine)
 
-            assertEquals(published, viewModel.positionBarValue)
-            assertFalse(viewModel.adjustPosition(toward = published))
+            assertEquals(published, viewModel.positionBarValue(positionSec))
+            assertFalse(viewModel.adjustPosition(toward = published, said = positionSec))
             assertEquals("at $positionSec", emptyList<String>(), engine.seeks)
         }
+    }
+
+    // Under TalkBack's cursor the bar says where it was up to a minute ago: a step's way counts from what it said.
+    @Test
+    fun anAdjustmentCountsFromWhatTheBarSaid() {
+        val engine = RemoteOnlyEngine()
+        val viewModel = viewModelAt(115.0, engine)
+
+        assertTrue(viewModel.adjustPosition(toward = 110f, said = 100.0))
+
+        assertEquals(listOf("seekTo ${115.0 + viewModel.uiOptions.seekForwardSec}"), engine.seeks)
     }
 }

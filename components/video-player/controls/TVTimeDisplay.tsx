@@ -5,6 +5,7 @@ import type { SharedValue } from "react-native-reanimated";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { formatTimeString } from "@/utils/time";
+import { useFinishTime } from "./hooks/useFinishTime";
 import { useVideoTime } from "./hooks/useVideoTime";
 
 interface TVTimeDisplayProps {
@@ -39,14 +40,7 @@ export const TVTimeDisplay = memo(
       enabled,
     });
 
-    const getFinishTime = () => {
-      const finishTime = new Date(Date.now() + remainingTime);
-      return finishTime.toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      });
-    };
+    const finishTime = useFinishTime(remainingTime, enabled && !isLiveTV);
 
     return (
       <View style={styles.timeContainer}>
@@ -59,7 +53,7 @@ export const TVTimeDisplay = memo(
               -{formatTimeString(remainingTime, "ms")}
             </Text>
             <Text style={[styles.endsAtText, { fontSize: typography.callout }]}>
-              {t("player.ends_at", { time: getFinishTime() })}
+              {t("player.ends_at", { time: finishTime })}
             </Text>
           </View>
         )}

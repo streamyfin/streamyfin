@@ -9,15 +9,23 @@ import {
   fakeAudioOutput,
 } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { storage } from "@/utils/mmkv";
+import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import {
   type AudioAccount,
   type AudioSessionSnapshot,
   createAudioSession,
   isPlayingOf,
+  localCopyOf,
 } from "./AudioSession";
+
+jest.mock("@/providers/AudioStorage", () => ({
+  getLocalPath: (itemId: string) => `file:///cache/${itemId}`,
+}));
+
 import type { OutputEvent, OutputStart, SessionEntry } from "./output";
 
 const apiA = { basePath: "https://a.example" } as Api;
@@ -244,6 +252,61 @@ describe("the audio session", () => {
       sent.map(({ report }) => `${report.kind} ${report.playSessionId}`),
     ).toEqual(["start ps-k0-1", "stop ps-k0-1", "start ps-k0-2"]);
     expect(sent[0].report.mediaSourceId).toBe("source-a");
+  });
+
+  // After the end the engine starts the track again by itself when the lock
+  // screen, the notification or a headset asks for play (the core's rule 2).
+  it("a play the engine starts on its own after the end is taken up with a start report", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0"]);
+    expect(isPlayingOf(session.getSnapshot())).toBe(true);
+    expect(output.callNames()).toEqual([]);
+
+    // A pause that follows is reported as usual.
+    output.emit(state("k0", "paused", 3, false, "remote"));
+    await flush();
+    expect(reports()).toEqual(["start k0 0", "progress k0 30000000 paused"]);
+  });
+
+  it("an engine restart after the end arms the entries added while it sat ended", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    session.append(items("b"));
+    reset();
+
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    const armed = output.argsOf("setUpcoming") as SessionEntry[][];
+    expect(armed.map((list) => keysOf(list))).toEqual([["k1"]]);
+  });
+
+  it("an engine play after the sleep timer's end of the track starts the entry the queue moved to", async () => {
+    const { session, output, reports, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    await session.setSleepTimer("endOfTrack");
+    output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+    reset();
+
+    // The engine still holds the track that ended and starts it again: it
+    // is silenced before the entry the queue moved to starts.
+    output.emit(state("k0", "playing", 0, true, "remote"));
+    await flush();
+    expect(output.callNames().slice(0, 2)).toEqual(["pause", "start"]);
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+    expect(reports()).not.toContain("start k0 0");
   });
 
   it("holds the socket lease while play is asked and returns it on stop", async () => {
@@ -474,6 +537,56 @@ describe("the audio session", () => {
     expect(start.startSeconds).toBe(0);
     expect(start.play).toBe(true);
     expect(session.getSnapshot().index).toBe(2);
+  });
+
+  // A copy on the phone can go between its arming and its opening: the music
+  // cache cleared, an eviction past its limit, the system purging its caches.
+  it("a track that did not open from the phone's own copy is tried once more, then skipped", async () => {
+    const { session, output, reset } = setup({ autoResolve: false });
+    const resolved = (key: string, url: string): OutputEvent => ({
+      type: "resolved",
+      key,
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url,
+    });
+    const failed = (key: string) => {
+      output.emit(state(key, "error", 0, false));
+      output.emit({
+        type: "error",
+        key,
+        slot: "current",
+        message: "the next track did not start",
+      });
+    };
+    await session.playEntries("music", items("a", "b", "c"), { index: 0 });
+    await flush();
+    output.emit(resolved("k0", "stream:a"));
+    output.emit(resolved("k1", "file:///cache/streamyfin-audio-cache/b.mp3"));
+    output.emit(state("k0", "playing", 10));
+    reset();
+
+    output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 199.9,
+      toKey: "k1",
+    });
+    failed("k1");
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+    expect(startsOf(output)[0].play).toBe(true);
+    expect(session.getSnapshot().index).toBe(1);
+
+    // Once only: the same entry failing again is skipped, wherever it came from.
+    output.emit(resolved("k1", "file:///cache/streamyfin-audio-cache/b.mp3"));
+    failed("k1");
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual([
+      "k1",
+      "k2",
+    ]);
   });
 
   const failCurrent = (output: FakeAudioOutput, key: string) =>
@@ -853,6 +966,35 @@ describe("the audio session", () => {
     expect(second.reports()).toEqual(["start k1 420000000"]);
   });
 
+  // Nothing plays yet to say it: the screen read a remaining time of zero until the first play.
+  it("a restored track has its length before anything plays", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 1 });
+    first.output.emit(state("k1", "paused", 42));
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    expect(second.session.getSnapshot().durationSeconds).toBe(200);
+  });
+
+  // A queue saved when its last track ended comes back paused at the end:
+  // played from there it would end at once, with nothing heard.
+  it("a queue restored at the end of its track plays that track from 0", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a"), { index: 0 });
+    await flush();
+    first.output.emit({ type: "ended", key: "k0", positionSeconds: 199.9 });
+    await flush();
+
+    const second = setup();
+    second.session.configure(accountA);
+    await second.session.play();
+    await flush();
+    expect(startsOf(second.output)[0].startSeconds).toBe(0);
+    expect(second.reports()).toEqual(["start k0 0"]);
+  });
+
   // The app killed right after a jump reopened the new track at the old one's place.
   it("a track that starts is stored at its own position, not at the one before it", async () => {
     const { session, output } = setup();
@@ -890,6 +1032,267 @@ describe("the audio session", () => {
     expect(session.getSnapshot().output).toBe("cast");
   });
 
+  // A press that sends the queue to the TV opens the music player once the TV takes it (#2531): the output hears it
+  // with the start. A move asks for it, a queue carried to the next TV does not.
+  it("a start the user pressed for tells the output, a move only when asked", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), {
+      index: 0,
+      reveal: true,
+    });
+    output.emit(state("k0", "playing", 30));
+    await flush();
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(tv, { reveal: true });
+    await flush();
+    const other = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(other, { play: true });
+    await flush();
+
+    expect(startsOf(output).map((start) => start.reveal)).toEqual([true]);
+    expect(startsOf(tv).map((start) => start.reveal)).toEqual([true]);
+    expect(startsOf(other).map((start) => start.reveal)).toEqual([undefined]);
+  });
+
+  // A TV plays what it loads: a paused queue sent there would start on its own.
+  it("a paused queue moves to a new output without starting there, and a play starts it at the position", async () => {
+    const { session, output, reset } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "paused", 30));
+    await flush();
+    reset();
+
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(tv);
+    await flush();
+
+    expect(output.callNames()).toEqual(["stop"]);
+    expect(startsOf(tv)).toEqual([]);
+    expect(session.getSnapshot()).toEqual(
+      expect.objectContaining({ output: "cast", live: false, index: 0 }),
+    );
+    expect(session.getPosition()).toBe(30);
+
+    await session.play();
+    await flush();
+    const [start] = startsOf(tv);
+    expect(start).toEqual(
+      expect.objectContaining({ startSeconds: 30, play: true }),
+    );
+  });
+
+  it("a lost output leaves nothing loading, and tells the position", async () => {
+    const { session, output } = setup({ autoResolve: false });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    const positions: number[] = [];
+    session.subscribePosition((seconds) => positions.push(seconds));
+    output.emit({
+      type: "lost",
+      key: "k0",
+      positionSeconds: 12,
+      playing: false,
+    });
+    await flush();
+    expect(session.getSnapshot().loadingKey).toBeNull();
+    expect(positions.at(-1)).toBe(12);
+  });
+
+  it("an output that holds the queue gets every upcoming entry it can take, and every change to them", async () => {
+    const { session, output } = setup({ upcomingLimit: 100 });
+    const ids = Array.from({ length: 30 }, (_, index) => `t${index}`);
+    await session.playEntries("music", items(...ids), { index: 0 });
+    await flush();
+    expect(startsOf(output)[0].upcoming).toHaveLength(29);
+    session.append(items("x"));
+    await flush();
+    const armed = output.argsOf("setUpcoming") as SessionEntry[][];
+    expect(armed.at(-1)?.at(-1)?.item.Id).toBe("x");
+  });
+
+  it("a queue still loading when it moves paused shows nothing loading", async () => {
+    const { session } = setup({ autoResolve: false });
+    await session.playEntries("music", items("a", "b"), {
+      index: 0,
+      play: false,
+    });
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    await session.setOutput(tv);
+    await flush();
+    expect(session.getSnapshot()).toEqual(
+      expect.objectContaining({ loadingKey: null, state: "paused" }),
+    );
+  });
+
+  // The rule of one mpv at a time is the phone's: the TV plays on.
+  it("a video opened on the phone leaves the TV playing", async () => {
+    const { session, output, reset } = setup({
+      id: "cast",
+      reportsItself: true,
+    });
+    await session.playEntries("music", items("a"), { index: 0 });
+    output.emit(state("k0", "playing", 3));
+    await flush();
+    reset();
+    const leave = enterVideoSession();
+    await flush();
+    leave();
+    expect(output.callNames()).not.toContain("stop");
+  });
+
+  it("moving to an output without timers drops the one set", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 3));
+    await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+    await flush();
+    const tv = fakeAudioOutput({
+      id: "cast",
+      reportsItself: true,
+      features: { rate: null, queueEdit: false, sleepTimer: false },
+    });
+    await session.setOutput(tv);
+    await flush();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+  });
+
+  it("moving to an output that keeps timers drops the one set too", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    output.emit(state("k0", "playing", 3));
+    await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+    await flush();
+    // The phone's engine keeps the time left: the TV would start it over, or
+    // never run it, while the screen showed it.
+    const tv = fakeAudioOutput({
+      id: "cast",
+      reportsItself: true,
+      keepsSleepTimer: true,
+    });
+    await session.setOutput(tv);
+    await flush();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    expect(tv.callNames()).not.toContain("setSleepTimer");
+  });
+
+  describe("on an output that keeps the sleep timer itself", () => {
+    const onTv = async () => {
+      const tv = setup({
+        id: "cast",
+        reportsItself: true,
+        keepsSleepTimer: true,
+      });
+      await tv.session.playEntries("music", items("a", "b", "c"), { index: 0 });
+      await flush();
+      tv.reset();
+      return tv;
+    };
+
+    it("the end of the track is the output's to keep: what follows stays armed", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer("endOfTrack");
+      session.append(items("d"));
+      await flush();
+      expect(output.callNames()).toContain("setSleepAtEnd");
+      expect(
+        output
+          .argsOf("setUpcoming")
+          .every((upcoming) => (upcoming as unknown[]).length > 0),
+      ).toBe(true);
+      expect(session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
+    });
+
+    // Unlike the phone's engine, which drops it with the track.
+    it("a stop point stays through a track change until the output says otherwise", async () => {
+      const { session, output } = await onTv();
+      const mode = () => session.getSnapshot().sleepTimer.mode;
+      await session.setStopAt(100);
+      output.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 199.9,
+        toKey: "k1",
+      });
+      await session.next();
+      expect(mode()).toBe("stopAt");
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "off", remainingMs: null },
+      });
+      expect(mode()).toBe("off");
+    });
+
+    it("a TV let go takes its timer along, the end of the track included", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer("endOfTrack");
+      output.calls.length = 0;
+      // It moved to a track no longer in the queue, with nothing after it.
+      session.clearUpcoming();
+      output.emit({
+        type: "advanced",
+        fromKey: "k0",
+        fromPositionSeconds: 199.9,
+        toKey: "k1",
+      });
+      expect(output.callNames()).toEqual(["setUpcoming", "stop"]);
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    });
+
+    // The next timer replaces the one the output runs: only off clears it.
+    it("a timer replaced is not cleared first, a timer turned off is", async () => {
+      const { session, output } = await onTv();
+      await session.setSleepTimer({ durationMs: 60_000, fadeMs: 5_000 });
+      await session.setSleepTimer("endOfTrack");
+      await session.setStopAt(100);
+      await session.setSleepTimer(null);
+      expect(output.callNames()).toEqual([
+        "setSleepTimer",
+        "setSleepAtEnd",
+        "setStopAt",
+        "setSleepTimer",
+      ]);
+      expect(output.argsOf("setSleepTimer")).toEqual([
+        { durationMs: 60_000, fadeMs: 5_000 },
+        null,
+      ]);
+    });
+
+    it("the timer the output says it runs is the one the session shows", async () => {
+      const { session, output } = await onTv();
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "duration", remainingMs: 1_200_000 },
+      });
+      expect(session.getSnapshot().sleepTimer).toEqual({
+        mode: "duration",
+        remainingMs: 1_200_000,
+      });
+      output.emit({
+        type: "sleepTimerState",
+        timer: { mode: "off", remainingMs: null },
+      });
+      expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    });
+  });
+
+  it("an output that keeps its own order is not shuffled", async () => {
+    const { session } = setup({
+      features: { rate: null, queueEdit: false, sleepTimer: false },
+    });
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 0,
+    });
+    session.setShuffled(true);
+    await flush();
+    const snapshot = session.getSnapshot();
+    expect(snapshot.shuffled).toBe(false);
+    expect(snapshot.entries.map((entry) => entry.item.Id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+  });
+
   it("sends nothing while the output reports itself", async () => {
     const { session, output, sent } = setup({ reportsItself: true });
     await session.playEntries("music", items("a", "b"), { index: 0 });
@@ -923,6 +1326,123 @@ describe("the audio session", () => {
     await flush();
     expect(startsOf(output).map((start) => start.current.key)).toEqual(["k0"]);
     expect(reports()).toEqual(["stop k0 1999000000", "start k0 0"]);
+  });
+
+  it("a shuffled queue edited on the TV comes back to the album's order", async () => {
+    const { session, output } = setup();
+    // k0, k2, k3, k1: what is left of it is not in the album's order either.
+    const random = jest.spyOn(Math, "random").mockReturnValue(0);
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 0,
+      shuffled: true,
+    });
+    random.mockRestore();
+    await flush();
+    const { entries } = session.getSnapshot();
+    const removed = entries[1];
+    // Another phone removes a track, plays one next and adds one at the end.
+    const next = { key: "tv-1", item: item("n") };
+    const last = { key: "tv-2", item: item("z") };
+    const held = [entries[0], next, ...entries.slice(2), last];
+    output.emit({
+      type: "queue",
+      entries: held,
+      index: 0,
+      replaced: keysOf(entries),
+    });
+    expect(session.getSnapshot().entries).toEqual(held);
+
+    session.setShuffled(false);
+    expect(keysOf(session.getSnapshot().entries)).toEqual(
+      ["k0", "tv-1", "k1", "k2", "k3", "tv-2"].filter(
+        (key) => key !== removed.key,
+      ),
+    );
+  });
+
+  it("a music start with its modes gives the output the shuffled order and reports no mode change", async () => {
+    const { session, output, reports } = setup();
+    await session.playEntries("music", items("a", "b", "c", "d"), {
+      index: 1,
+      repeat: "all",
+      shuffled: true,
+    });
+    await flush();
+    const snapshot = session.getSnapshot();
+    expect(snapshot.shuffled).toBe(true);
+    expect(snapshot.repeat).toBe("all");
+    // The tapped track plays first, the rest follow shuffled.
+    expect(startsOf(output)[0].current.item.Id).toBe("b");
+    // Repeat all: the upcoming list wraps, the first lap is the shuffled rest.
+    expect(keysOf(startsOf(output)[0].upcoming.slice(0, 3))).toEqual(
+      keysOf(snapshot.entries.slice(1)),
+    );
+    expect(reports()).toEqual(["start k1 0"]);
+  });
+
+  it("a stop ends the sleep timer, so a new queue neither shows it nor stops after its first track", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await session.setSleepTimer("endOfTrack");
+    await session.stop();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+    output.calls.length = 0;
+    await session.playEntries("music", items("c", "d"), { index: 0 });
+    await flush();
+    expect(startsOf(output)[0].upcoming.map((entry) => entry.item.Id)).toEqual([
+      "d",
+    ]);
+    await session.setSleepTimer({ durationMs: 60_000, fadeMs: 1_000 });
+    await session.stop();
+    expect(session.getSnapshot().sleepTimer.mode).toBe("off");
+  });
+
+  it("a volume change arms the next track again, so it plays at the new volume too", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    output.calls.length = 0;
+    await session.setVolume(0.5);
+    expect(output.callNames()).toEqual(["setVolume", "setUpcoming"]);
+    expect(keysOf(output.argsOf("setUpcoming")[0])).toEqual(["k1"]);
+  });
+
+  it("says whether it plays since a start, which a session restored at launch does not", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 0 });
+    expect(first.session.getSnapshot().live).toBe(true);
+    first.output.emit(state("k0", "paused", 12));
+    const restored = setup();
+    expect(restored.session.getSnapshot().entries).toHaveLength(2);
+    expect(restored.session.getSnapshot().live).toBe(false);
+  });
+
+  // The mini player's cross: a paused queue comes back at the next launch,
+  // one that was closed does not.
+  it("a stop forgets the kept queue, so the next launch restores nothing", async () => {
+    const first = setup();
+    await first.session.playEntries("music", items("a", "b"), { index: 0 });
+    first.output.emit(state("k0", "playing", 12));
+    await flush();
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeDefined();
+
+    await first.session.stop();
+    await flush();
+    expect(storage.getString(AUDIO_SESSION_STORAGE_KEY)).toBeUndefined();
+    const relaunched = setup();
+    expect(relaunched.session.getSnapshot()).toMatchObject({
+      entries: [],
+      kind: null,
+    });
+  });
+
+  it("a volume change reaches the output only while something plays", async () => {
+    const { session, output } = setup();
+    await session.setVolume(0.5);
+    expect(output.argsOf("setVolume")).toEqual([]);
+    await session.playEntries("music", items("a"), { index: 0 });
+    await session.setVolume(0.5);
+    expect(output.argsOf("setVolume")).toEqual([0.5]);
   });
 
   it("removing the current entry while nothing plays starts the next one from its beginning", async () => {
@@ -1012,5 +1532,51 @@ describe("the audio session", () => {
     reset();
     await act(session);
     check(output);
+  });
+});
+
+describe("the phone's own copy of a track", () => {
+  afterEach(() => store.set(settingsAtom, null));
+
+  it.each([
+    [undefined, "file:///cache/a"],
+    [true, "file:///cache/a"],
+    [false, null],
+  ])("with preferLocalAudio %s plays from %s", (preferLocalAudio, expected) => {
+    store.set(settingsAtom, { preferLocalAudio });
+    expect(localCopyOf("a")).toBe(expected);
+  });
+});
+
+describe("the reports the server took", () => {
+  it("are heard with the time each was sent; one that failed is not", async () => {
+    const output = fakeAudioOutput();
+    let clock = 1_000;
+    let refuse = false;
+    let keyCount = 0;
+    const session = createAudioSession({
+      output,
+      send: async () => {
+        clock += 50;
+        if (refuse) throw new Error("offline");
+      },
+      nextKey: () => `k${keyCount++}`,
+      now: () => clock,
+    });
+    session.configure(accountA);
+    const heard: string[] = [];
+    session.subscribeReports((report, sentAt) =>
+      heard.push(`${describeReport(report)} @${sentAt}`),
+    );
+
+    await session.playEntries("music", items("a"), { index: 0, play: true });
+    await flush();
+    output.emit(state("k0", "playing", 0));
+    await flush();
+    refuse = true;
+    output.emit(state("k0", "paused", 12));
+    await flush();
+
+    expect(heard).toEqual(["start k0 0 @1000"]);
   });
 });

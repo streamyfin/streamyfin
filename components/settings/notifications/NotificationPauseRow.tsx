@@ -1,7 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
@@ -76,11 +76,11 @@ export const NotificationPauseRow: React.FC<Props> = ({
           trigger={
             <View className='flex flex-row items-center justify-between py-1.5 pl-3'>
               <Text
-                className={`mr-1 ${paused ? "text-purple-500" : "text-[#8E8D91]"}`}
+                className={`mr-1 ${paused ? "text-purple-400" : "text-[#8E8D91]"}`}
               >
                 {current}
               </Text>
-              <Ionicons name='chevron-expand-sharp' size={18} color='#5A5960' />
+              <RowChevron kind='expand' />
             </View>
           }
         />

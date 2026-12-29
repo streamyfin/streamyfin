@@ -1,3 +1,4 @@
+import { focusManager, onlineManager } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -506,5 +507,67 @@ describe("reporting an issue from the TV's Seerr page", () => {
 
     expect(screen.getByText("common.play")).toBeTruthy();
     expect(screen.queryByText("seerr.report_issue_button")).toBeNull();
+  });
+});
+
+describe("TVSeerrPage without details", () => {
+  const withoutDetails = () => {
+    mockOffer = { ...mockOffer, requestMore: false, offersRequest: false };
+  };
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    focusManager.setFocused(undefined);
+  });
+
+  test("says so, and shows the title once a retry gets them", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+    await renderPage(store);
+    await flush();
+    expect(screen.getByText("seerr.details_unavailable")).toBeTruthy();
+
+    mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
+    await fireEvent.press(screen.getByText("home.retry"));
+    await flush();
+
+    expect(screen.getByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  // The query waits for the connection and has not failed.
+  test("says so while the query waits for the network", async () => {
+    withoutDetails();
+    onlineManager.setOnline(false);
+    await renderPage(store);
+    await flush();
+
+    expect(screen.getByText("seerr.details_unavailable")).toBeTruthy();
+  });
+
+  test("says nothing while they load", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockReturnValue(new Promise(() => {}));
+    await renderPage(store);
+    await flush();
+
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  test("keeps the details it has when a later refetch fails", async () => {
+    await renderPage(store);
+    await flush();
+    mockSeerrApi.tvDetails.mockClear();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await flush();
+
+    expect(mockSeerrApi.tvDetails).toHaveBeenCalled();
+    expect(screen.getByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
   });
 });

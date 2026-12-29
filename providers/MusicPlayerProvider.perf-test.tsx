@@ -1,17 +1,34 @@
 import { act } from "@testing-library/react-native";
 import { measureRenders } from "reassure";
-import { MusicPlaybackEngine } from "@/components/music/MusicPlaybackEngine";
-import { MusicPlayerProvider } from "@/providers/MusicPlayerProvider";
+import {
+  MusicPlayerProvider,
+  useMusicPlayer,
+} from "@/providers/MusicPlayerProvider";
+import { audioSession } from "@/services/audio/AudioSession";
+import {
+  type AudioDoubleState,
+  emitPlaying,
+  emitProgress,
+} from "@/test-utils/audioEngine";
 import { makeItems } from "@/test-utils/baseItems";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
-import { storage } from "@/utils/mmkv";
 
-jest.mock(
-  "react-native-track-player",
-  () => jest.requireActual("@/test-utils/trackPlayer").pollingTrackPlayerModule,
-  { virtual: true },
-);
+// The phone's audio engine is native: the double records what it is told and
+// lets the scenario play the engine's events. Built in the factory: the app's
+// one session asks for it as it loads, before this file's own lines run.
+jest.mock("@/modules/mpv-player/src/audio/AudioModule", () => {
+  const engine = jest.requireActual("@/test-utils/audioEngine");
+  const state = engine.createAudioDoubleState();
+  return {
+    __esModule: true,
+    AudioNative: engine.audioDoubleModule(() => state),
+    mockAudio: state,
+  };
+});
+const { mockAudio } = jest.requireMock(
+  "@/modules/mpv-player/src/audio/AudioModule",
+) as { mockAudio: AudioDoubleState };
 jest.mock(
   "@/providers/NetworkStatusProvider",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
@@ -39,52 +56,63 @@ jest.mock("@/utils/atoms/settings", () =>
 const SECONDS = 5;
 const sampleTracks = makeItems(20, "Track", "Audio");
 
+let player: ReturnType<typeof useMusicPlayer> | undefined;
+
+/** Hands the scenario the provider's controls, as the screens' buttons do. */
+const ControlsCapture = () => {
+  player = useMusicPlayer();
+  return null;
+};
+
 const MusicTree = () => (
   <MusicPlayerProvider>
-    <MusicPlaybackEngine />
+    <ControlsCapture />
   </MusicPlayerProvider>
 );
 
-const resetWithSeededQueue = () => {
+// The session outlives a render: each run starts from a stopped one.
+const resetRun = async () => {
   resetPerfRunState();
-  storage.set("music_player_queue_owner", ":user-1");
-  storage.set("music_player_queue", JSON.stringify(sampleTracks));
-  storage.set("music_player_queue_index", "0");
-  storage.set("music_player_progress", "0");
+  await audioSession.stop();
+  // The session's output keeps its listeners for the life of the app.
+  mockAudio.calls.length = 0;
 };
 
-// The scenario runs several seconds of fake time so that a poll shows up as
-// commits.
-const idle = async () => {
-  for (let second = 0; second < SECONDS; second++) {
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1000);
-    });
-  }
+const flush = async (ms = 50) => {
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(ms);
+  });
 };
 
 describe("MusicPlayerProvider Performance", () => {
-  // Nothing has been played, so the native player must not be set up and the
-  // engine must not poll it: the commit count must not grow with time.
-  test("mounting with no saved queue stays idle", async () => {
+  // Nothing plays, so nothing ticks: the commit count must not grow with time.
+  test("mounting with nothing playing stays idle", async () => {
     const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<MusicTree />, {
       wrapper: Wrapper,
-      beforeEach: resetPerfRunState,
-      scenario: idle,
+      beforeEach: resetRun,
+      scenario: async () => {
+        for (let second = 0; second < SECONDS; second++) await flush(1000);
+      },
     });
   });
 
-  // A restored queue reattaches to the native player, so the engine polls it
-  // once the player is ready.
-  test("mounting with a saved queue reattaches the player and polls it", async () => {
+  // Each second of playback is one engine progress event: one commit each.
+  test("a queue that plays for a few seconds", async () => {
     const { Wrapper } = createPerfWrapper();
 
     await measureRenders(<MusicTree />, {
       wrapper: Wrapper,
-      beforeEach: resetWithSeededQueue,
-      scenario: idle,
+      beforeEach: resetRun,
+      scenario: async () => {
+        await act(async () => player?.playQueue(sampleTracks, 0));
+        await flush();
+        await act(async () => emitPlaying(mockAudio));
+        for (let second = 1; second <= SECONDS; second++) {
+          await act(async () => emitProgress(mockAudio, second));
+        }
+      },
     });
   });
 });
