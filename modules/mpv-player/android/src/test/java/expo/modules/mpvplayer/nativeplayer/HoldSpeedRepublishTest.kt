@@ -45,6 +45,26 @@ class HoldSpeedRepublishTest {
         assertEquals(1.0, rates.last(), 0.0)
     }
 
+    // The frame callback stops at a stall and the position then moves only on the once-a-second
+    // tick, so it lags mpv's clock; joining forces 1x, and its publish starts from that clock.
+    @Test
+    fun joiningAGroupIsPublishedFromTheEngineClock() {
+        val viewModel = PlayerViewModel()
+        val engine = RecordingLocalEngine()
+        viewModel.engine = engine
+        viewModel.onPositionChanged(100.0, 3600.0, 0.0)
+        engine.currentPosition = 100.8
+        val published = mutableListOf<Double>()
+        viewModel.onPlaybackStateSync = { published += viewModel.displayPosition }
+
+        viewModel.updateSyncPlay(SyncPlayStateRecord().apply {
+            groupId = "group"
+            connected = true
+        })
+
+        assertEquals(listOf(100.8), published)
+    }
+
     // A speed picked during a hold wins at once: the hold ends, and lifting the finger changes nothing.
     @Test
     fun aSpeedPickedDuringAHoldReplacesTheHold() {

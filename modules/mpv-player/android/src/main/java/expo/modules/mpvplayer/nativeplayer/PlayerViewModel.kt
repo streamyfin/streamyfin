@@ -240,6 +240,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     /** The position the bar shows: under a finger, the finger's. */
     val barPosition: Double
         get() = if (isScrubbing) scrubPosition else displayPosition
+    /** The position the media session publishes: under a finger, the playback's, not the finger's. */
+    val sessionPosition: Double
+        get() = if (isScrubbing) authoritativePosition else displayPosition
     var cacheSeconds by mutableDoubleStateOf(0.0)
     /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
@@ -429,7 +432,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if ((previous == null) != (active == null) ||
             previous?.hasPrevious != active?.hasPrevious ||
             previous?.hasNext != active?.hasNext
-        ) onPlaybackStateSync?.invoke()
+        ) {
+            // A join forces 1x: published from the engine's clock, as every rate change is.
+            anchorOnEngineClock()
+            onPlaybackStateSync?.invoke()
+        }
         if (active == null) {
             showSyncPlayQueue = false
         } else {
