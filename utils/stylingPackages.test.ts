@@ -11,9 +11,8 @@ const app = manifest(".");
 
 describe("the styling packages", () => {
   // One release candidate ahead of what NativeWind asks for, on purpose: rc.2
-  // does almost nothing for a component without a className, which is nearly
-  // every one on a TV, where rc.1 slowed each page down. When NativeWind asks
-  // for another build, take that one.
+  // costs each element it wraps about half of what rc.1 does. When NativeWind
+  // asks for another build, take that one.
   it("runs the engine that was tried with this NativeWind", () => {
     const { peerDependencies } = manifest("node_modules/nativewind");
     expect(peerDependencies["react-native-css"]).toBe("4.0.0-rc.1");
@@ -22,6 +21,15 @@ describe("the styling packages", () => {
 
   it.each(["nativewind", "react-native-css"])("pins %s exactly", (name) => {
     expect(app.dependencies[name]).toMatch(/^\d/);
+  });
+
+  // On by default in NativeWind: every import of react-native then goes through
+  // the engine's fixed list, which lacks the names only react-native-tvos has.
+  // Nearly every TV screen crashes, and no type error says so.
+  it("leaves the imports of react-native alone", () => {
+    expect(readFileSync(join(ROOT, "metro.config.js"), "utf8")).toContain(
+      "globalClassNamePolyfill: false",
+    );
   });
 
   it("compiles with the PostCSS plugin of the same Tailwind", () => {

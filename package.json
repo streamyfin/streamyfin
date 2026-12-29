@@ -194,7 +194,6 @@
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
-    "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
-    "react-native-css@4.0.0-rc.2": "patches/react-native-css@4.0.0-rc.2.patch"
+    "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch"
   }
 }
