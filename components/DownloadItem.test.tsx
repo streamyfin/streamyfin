@@ -12,6 +12,7 @@ import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import type { Settings } from "@/utils/atoms/settings";
+import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
 import { getDownloadDecision } from "@/utils/jellyfin/media/downloadDecision";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
@@ -94,6 +95,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
 jest.mock("react-native-gesture-handler", () => ({
   ...jest.requireActual("@/test-utils/gestureHandler").gestureHandlerModule,
   ScrollView: jest.requireActual("react-native").ScrollView,
+  TouchableOpacity: jest.requireActual("react-native").TouchableOpacity,
 }));
 jest.mock("@/components/common/HeaderIcon", () => ({
   HeaderIcon: ({ name }: { name: string }) => {
@@ -206,8 +208,10 @@ const renderSeasonDownload = (items: BaseItemDto[]) =>
   );
 
 /** Presses Download in the sheet and lets the wait for its dismissal pass. */
-const confirmDownload = async () => {
-  await fireEvent.press(screen.getByText("item_card.download.download_button"));
+const confirmDownload = async (
+  label = "item_card.download.download_button",
+) => {
+  await fireEvent.press(screen.getByText(label));
   await act(async () => {
     await jest.runOnlyPendingTimersAsync();
   });
@@ -1293,5 +1297,71 @@ describe("direct or transcode", () => {
 
       expect(signals["movie-1"][0]?.aborted).toBe(false);
     });
+  });
+});
+
+describe("DownloadItems, picking how much of a series", () => {
+  const SEASON = [episode(1), episode(2), episode(3)];
+  const CHOICES: DownloadChoice[] = [
+    { kind: "episode", items: [SEASON[1]] },
+    { kind: "season", items: SEASON },
+  ];
+  const sent = () =>
+    mockStartBackgroundDownload.mock.calls.map(([, item]) => item.Id);
+  const renderChoices = async () => {
+    await render(
+      <DownloadItems
+        items={SEASON}
+        choices={CHOICES}
+        MissingDownloadIconComponent={() => <></>}
+        DownloadedIconComponent={() => <></>}
+      />,
+    );
+    await openSheet();
+  };
+  const isPicked = (kind: DownloadChoice["kind"]) =>
+    screen.getByTestId(`download-choice-${kind}`).props.accessibilityState
+      .checked;
+
+  beforeEach(() => {
+    jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+      url: "http://server/download",
+      sessionId: null,
+      mediaSource: { Id: "source", MediaStreams: [] },
+    });
+  });
+
+  test("opens on the episode, and downloads that one alone", async () => {
+    await renderChoices();
+    expect(isPicked("episode")).toBe(true);
+    await confirmDownload("item_card.download.download_episode");
+    expect(sent()).toEqual(["episode-2"]);
+  });
+
+  test("downloads the season once that is picked", async () => {
+    await renderChoices();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual(["episode-1", "episode-2", "episode-3"]);
+  });
+
+  // The season picked last time would download far more than the button beside
+  // Play looks like it does.
+  test("opens on the episode again after a season was looked at", async () => {
+    await renderChoices();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    expect(isPicked("season")).toBe(true);
+    await act(async () => mockSheetProps.onDismiss?.());
+    await openSheet();
+    expect(isPicked("episode")).toBe(true);
+  });
+
+  test("an episode on the device cannot be picked, the season is", async () => {
+    mockDownloadedItems = [{ item: SEASON[1] }];
+    await renderChoices();
+    expect(
+      screen.getByTestId("download-choice-episode").props.accessibilityState,
+    ).toEqual({ checked: false, disabled: true });
+    expect(isPicked("season")).toBe(true);
   });
 });

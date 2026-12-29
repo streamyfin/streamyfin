@@ -20,10 +20,14 @@ import { SeriesPlayRow } from "@/components/series/SeriesPlayRow";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
 import { useSeriesQueries } from "@/components/series/useSeriesQueries";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { LANDSCAPE_HEADER_HEIGHT } from "@/constants/TintedPage";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
+import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
+import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -36,6 +40,12 @@ const HEADER_HEIGHT = 400;
 const page: React.FC = () => {
   const navigation = useNavigation();
   const { width: windowWidth } = usePageDimensions();
+  const insets = useSafeAreaInsets();
+  const { orientation } = useOrientation();
+  const headerHeight =
+    orientation === ScreenOrientation.OrientationLock.PORTRAIT_UP
+      ? HEADER_HEIGHT
+      : LANDSCAPE_HEADER_HEIGHT;
   const params = useLocalSearchParams();
   const {
     id: seriesId,
@@ -164,8 +174,9 @@ const page: React.FC = () => {
   }, [allEpisodes, isLoading, item, isOffline, startShuffle]);
 
   const { tint, buttonColors } = usePictureTint(
-    isOffline ? null : item,
+    item,
     "backdrop",
+    isOffline ? backdropUrl : null,
   );
 
   if (!item) return null;
@@ -187,7 +198,7 @@ const page: React.FC = () => {
   return (
     <OfflineModeProvider isOffline={isOffline}>
       <ParallaxScrollView
-        headerHeight={HEADER_HEIGHT}
+        headerHeight={headerHeight}
         headerImage={
           backdropUrl ? (
             <Image
@@ -211,7 +222,10 @@ const page: React.FC = () => {
         }
         tint={tint}
       >
-        <View className='flex flex-col'>
+        <View
+          className='flex flex-col'
+          style={{ paddingLeft: insets.left, paddingRight: insets.right }}
+        >
           <SeriesHeader item={item} logoUrl={logoUrl}>
             {!!allEpisodes?.length && (
               <SeriesPlayRow

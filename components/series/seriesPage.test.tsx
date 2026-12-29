@@ -66,9 +66,18 @@ jest.mock("@/components/series/TVSeriesPage", () => ({
 jest.mock("@/components/AddToFavorites", () => ({
   AddToFavorites: () => null,
 }));
-jest.mock("@/components/DownloadItem", () => ({ DownloadItems: () => null }));
-jest.mock("@/components/syncplay/SyncPlayButton", () => ({
-  SyncPlayButton: () => null,
+jest.mock("@/components/item/ItemMoreMenu", () => ({
+  ItemMoreMenu: () => null,
+}));
+jest.mock("@/components/series/SeriesPlayRow", () => ({
+  SeriesPlayRow: () => null,
+}));
+jest.mock("@/hooks/useOrientation", () => ({
+  useOrientation: () => ({}),
+}));
+// Reads the picture's color through a native module.
+jest.mock("@/hooks/usePictureTint", () => ({
+  usePictureTint: () => ({ tint: null, buttonColors: {} }),
 }));
 // A header button the page draws, never pressed here: its SyncPlay check loads the native player module.
 jest.mock("@/components/cast/OutputButton", () => ({

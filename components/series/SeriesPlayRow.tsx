@@ -12,6 +12,8 @@ import { PlayButton } from "@/components/PlayButton";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { useSettings } from "@/utils/atoms/settings";
+import { seriesDownloadChoices } from "@/utils/downloads/seriesDownloadChoices";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 
@@ -33,6 +35,10 @@ export const SeriesPlayRow: React.FC<Props> = ({
   const { t } = useTranslation();
   const { settings } = useSettings();
   const target = useMemo(() => getSeriesPlaybackTarget(episodes), [episodes]);
+  const choices = useMemo(
+    () => seriesDownloadChoices(episodes, target),
+    [episodes, target],
+  );
   const {
     defaultAudioIndex,
     defaultBitrate,
@@ -69,15 +75,15 @@ export const SeriesPlayRow: React.FC<Props> = ({
         <DownloadPageItems
           title={t("item_card.download.download_series")}
           items={episodes}
+          choices={choices}
         />
       )}
       <PlayButton
-        fit
         label={t(
           target.UserData?.PlaybackPositionTicks
             ? "item_card.resume_episode"
             : "item_card.play_episode",
-          { episode: `S${target.ParentIndexNumber} E${target.IndexNumber}` },
+          { episode: episodeCode(target, " ") || (target.Name ?? "") },
         )}
         item={target}
         selectedOptions={selectedOptions}

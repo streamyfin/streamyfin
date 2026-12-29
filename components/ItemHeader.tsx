@@ -7,7 +7,9 @@ import { TouchableOpacity, View } from "react-native";
 import { AwardsBadge } from "@/components/AwardsBadge";
 import { Image as ServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { episodeCode } from "@/utils/episodeLabel";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 /** From this critic score on, Rotten Tomatoes calls a title fresh. */
@@ -36,8 +38,8 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
   const isEpisode = item.Type === "Episode";
 
   const facts: ReactNode[] = [];
-  if (isEpisode && item.ParentIndexNumber != null && item.IndexNumber != null)
-    facts.push(`S${item.ParentIndexNumber} E${item.IndexNumber}`);
+  const code = isEpisode ? episodeCode(item, " ") : "";
+  if (code) facts.push(code);
   const year = years ?? item.ProductionYear?.toString();
   if (year) facts.push(year);
   if (item.Type !== "Series" && item.RunTimeTicks)
@@ -46,7 +48,7 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
   if (item.CommunityRating)
     facts.push(
       <>
-        <Ionicons name='star' size={13} color='gold' />{" "}
+        <Ionicons name='star' size={13} color={Colors.warningLight} />{" "}
         {item.CommunityRating.toFixed(1)}
       </>,
     );

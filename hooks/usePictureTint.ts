@@ -19,6 +19,8 @@ const COLOR_IMAGE_WIDTH = 300;
 export const usePictureTint = (
   item: BaseItemDto | null | undefined,
   kind: "backdrop" | "primary",
+  /** The picture itself as a data URI, where the page draws a saved one. */
+  savedPicture?: string | null,
 ) => {
   const api = useAtomValue(apiAtom);
   const url = useMemo(
@@ -32,8 +34,11 @@ export const usePictureTint = (
     [api, item, kind],
   );
   const color = useArtworkColor(
-    url,
-    url ? getJellyfinHeadersForUrl(url, api?.basePath) : undefined,
+    savedPicture ?? url,
+    !savedPicture && url
+      ? getJellyfinHeadersForUrl(url, api?.basePath)
+      : undefined,
+    savedPicture ? `saved-${item?.Id}` : url,
   );
   return useMemo(
     () => ({

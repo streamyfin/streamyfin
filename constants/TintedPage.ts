@@ -1,3 +1,6 @@
+/** The picture's height where the screen lies on its side, so the title still shows, in layout points. */
+export const LANDSCAPE_HEADER_HEIGHT = 230;
+
 /** CIELAB lightness (L*) of Play on a page colored by its picture: black text reads on it. */
 export const TINTED_BUTTON_TONE = 92;
 

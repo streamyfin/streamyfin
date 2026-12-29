@@ -34,7 +34,10 @@ import { CurrentSeries } from "@/components/series/CurrentSeries";
 import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarousel";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import { TINTED_ROUND_BUTTON_COLOR } from "@/constants/TintedPage";
+import {
+  LANDSCAPE_HEADER_HEIGHT,
+  TINTED_ROUND_BUTTON_COLOR,
+} from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
@@ -65,7 +68,6 @@ const ItemContentTV = Platform.isTV
 // Header heights, in layout points.
 const HEADER_HEIGHT = 350;
 const MOVIE_HEADER_HEIGHT = 400;
-const LANDSCAPE_HEADER_HEIGHT = 230;
 
 const OVERVIEW_LINES = 3;
 /** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
@@ -252,13 +254,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   if (!item || !selectedOptions) return null;
 
   return (
-    <View
-      className='flex-1 relative'
-      style={{
-        paddingLeft: insets.left,
-        paddingRight: insets.right,
-      }}
-    >
+    <View className='flex-1 relative'>
       <ParallaxScrollView
         className='flex-1'
         headerHeight={headerHeight}
@@ -278,7 +274,11 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
         }
         tint={tint}
       >
-        <View className='flex flex-col bg-transparent shrink'>
+        {/* The picture and its color reach the edges, what is read does not. */}
+        <View
+          className='flex flex-col bg-transparent shrink'
+          style={{ paddingLeft: insets.left, paddingRight: insets.right }}
+        >
           <View className='flex flex-col px-4 w-full pt-2 mb-2 shrink'>
             <ItemHeader item={item} logoUrl={logoUrl} />
 
@@ -295,7 +295,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   <DownloadPageItem item={itemWithSources ?? item} />
                 )}
                 <PlayButton
-                  fit
                   selectedOptions={selectedOptions}
                   item={playButtonItem ?? item}
                   itemIsComplete={!!itemWithSources}

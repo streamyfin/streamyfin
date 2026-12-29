@@ -20,6 +20,7 @@ import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Colors } from "@/constants/Colors";
+import type { Bitrate } from "@/constants/Playback";
 import {
   TINTED_ROUND_BUTTON_COLOR,
   TINTED_ROUND_BUTTON_SIZE,
@@ -38,6 +39,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { queueAtom } from "@/utils/atoms/queue";
 import { type Settings, useSettings } from "@/utils/atoms/settings";
 import { toDownloadBitrate } from "@/utils/bitrate";
+import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
 import { getDefaultPlaySettings } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
@@ -50,6 +52,7 @@ import {
   SingleItemDownloadIcon,
 } from "./common/DownloadIcons";
 import { Text } from "./common/Text";
+import { DownloadChoiceList } from "./downloads/DownloadChoiceList";
 import { DownloadDecisionSummary } from "./downloads/DownloadDecisionSummary";
 import { Loader } from "./Loader";
 import { MediaSourceSelector } from "./MediaSourceSelector";
@@ -76,6 +79,7 @@ const PROGRESS_RING_SCALE = 0.79;
 const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
 const PROGRESS_RING_WIDTH = 2.5;
 
+const PICKER_ROW = { gap: 10 };
 const PAGE_BUTTON = {
   width: TINTED_ROUND_BUTTON_SIZE,
   height: TINTED_ROUND_BUTTON_SIZE,
@@ -126,6 +130,8 @@ interface DownloadProps extends ViewProps {
   subtitle?: string;
   size?: "default" | "large";
   buttonStyle?: ViewProps["style"];
+  /** Parts of `items` to pick from in the sheet, the first one that is not downloaded picked. */
+  choices?: DownloadChoice[];
 }
 
 export const DownloadItems: React.FC<DownloadProps> = ({
@@ -136,6 +142,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   subtitle = "",
   size = "default",
   buttonStyle,
+  choices,
   ...props
 }) => {
   const [api] = useAtom(apiAtom);
@@ -148,9 +155,18 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const { processes, startBackgroundDownload, downloadedItems } = useDownload();
   const downloadedFiles = downloadedItems;
 
-  const [selectedOptions, setSelectedOptions] = useState<
+  const [sheetOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
   >(undefined);
+  // Kept apart from the options, which start over with another choice.
+  const [pickedBitrate, setPickedBitrate] = useState<Bitrate>();
+  const selectedOptions = useMemo(
+    () =>
+      sheetOptions && pickedBitrate
+        ? { ...sheetOptions, bitrate: pickedBitrate }
+        : sheetOptions,
+    [sheetOptions, pickedBitrate],
+  );
   // A default is not a choice, so only a picked track follows a version change.
   const [picks, setPicks] = useState<TrackPicks>({});
 
@@ -179,17 +195,32 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   const itemIds = useMemo(() => items.map((i) => i.Id), [items]);
 
+  const isDownloaded = useCallback(
+    (id: string | undefined) =>
+      !!downloadedFiles?.some((f) => f.item.Id === id),
+    [downloadedFiles],
+  );
+
+  const [pickedChoice, setPickedChoice] = useState<DownloadChoice["kind"]>();
+  const hasLeft = (choice: DownloadChoice) =>
+    choice.items.some(({ Id }) => !isDownloaded(Id));
+  // A pick whose last episode has come down since has nothing left to offer.
+  const choice =
+    choices?.find((c) => c.kind === pickedChoice && hasLeft(c)) ??
+    choices?.find(hasLeft);
+  // What the sheet is about. The button outside it stays about all of `items`.
+  const sheetItems = choice?.items ?? items;
+
   const itemsNotDownloaded = useMemo(
-    () =>
-      items.filter((i) => !downloadedFiles?.some((f) => f.item.Id === i.Id)),
-    [items, downloadedFiles],
+    () => sheetItems.filter((i) => !isDownloaded(i.Id)),
+    [sheetItems, isDownloaded],
   );
 
   // The sheet offers a source and tracks when one item is left to download,
   // and that item is the one they are for. In a season with the rest already
   // downloaded it is rarely the first of the list.
   const optionsItem =
-    itemsNotDownloaded.length === 1 ? itemsNotDownloaded[0] : items[0];
+    itemsNotDownloaded.length === 1 ? itemsNotDownloaded[0] : sheetItems[0];
 
   const {
     defaultAudioIndex,
@@ -217,7 +248,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   ]);
 
   const itemsToDownload = useMemo(() => {
-    if (downloadUnwatchedOnly) {
+    // The switch is there for several items, and only counts for them.
+    if (downloadUnwatchedOnly && itemsNotDownloaded.length > 1) {
       return itemsNotDownloaded.filter((item) => !item.UserData?.Played);
     }
     return itemsNotDownloaded;
@@ -262,14 +294,16 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   // Swipe, backdrop or Download: whatever closed it, nothing more is asked.
   // Disabling the checks cancels this sheet's, not another open sheet's.
+  // The next time it opens on the first choice again, the one the page is on.
   const handleSheetDismiss = useCallback(() => {
     setSheetOpen(false);
+    setPickedChoice(undefined);
   }, []);
 
   const allItemsDownloaded = useMemo(() => {
     if (items.length === 0) return false;
-    return itemsNotDownloaded.length === 0;
-  }, [items, itemsNotDownloaded]);
+    return items.every((i) => isDownloaded(i.Id));
+  }, [items, isDownloaded]);
   const itemsProcesses = useMemo(
     () =>
       processes?.filter((p) => p?.item?.Id && itemIds.includes(p.item.Id)) ||
@@ -289,11 +323,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   }, [queue, itemsProcesses, itemIds]);
 
   const itemsQueued = useMemo(() => {
+    const left = items.filter((i) => !isDownloaded(i.Id));
     return (
-      itemsNotDownloaded.length > 0 &&
-      itemsNotDownloaded.every((p) => queue.some((q) => p.Id === q.item.Id))
+      left.length > 0 &&
+      left.every((p) => queue.some((q) => p.Id === q.item.Id))
     );
-  }, [queue, itemsNotDownloaded]);
+  }, [queue, items, isDownloaded]);
 
   const itemsInProgressOrQueued = useMemo(() => {
     const inProgress = itemsProcesses.length;
@@ -551,37 +586,37 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
             <View>
               <Text className='font-bold text-2xl text-neutral-100'>
-                {title}
+                {choice ? t("item_card.download.download_button") : title}
               </Text>
-              <Text className='text-neutral-300'>
-                {subtitle ||
-                  t("item_card.download.download_x_item", {
-                    item_count: itemsToDownload.length,
-                  })}
-              </Text>
+              {!choice && (
+                <Text className='text-neutral-300'>
+                  {subtitle ||
+                    t("item_card.download.download_x_item", {
+                      item_count: itemsToDownload.length,
+                    })}
+                </Text>
+              )}
             </View>
-            <View className='flex flex-col space-y-2 w-full'>
+            {choices && choice && (
+              <DownloadChoiceList
+                choices={choices}
+                selected={choice.kind}
+                onSelect={setPickedChoice}
+                isDownloaded={isDownloaded}
+                // Max has no limit: the original files, whose size is known.
+                showSizes={!selectedOptions?.bitrate.value}
+              />
+            )}
+            {/* A style, not a class: NativeWind's gap is made of margins. */}
+            <View className='flex-row flex-wrap w-full' style={PICKER_ROW}>
               <View className='items-start'>
                 <BitrateSelector
-                  onChange={(val) =>
-                    setSelectedOptions(
-                      (prev) => prev && { ...prev, bitrate: val },
-                    )
-                  }
+                  onChange={setPickedBitrate}
                   selected={selectedOptions?.bitrate}
                 />
               </View>
-              {itemsNotDownloaded.length > 1 && (
-                <View className='flex flex-row items-center justify-between w-full py-2'>
-                  <Text>{t("item_card.download.download_unwatched_only")}</Text>
-                  <Switch
-                    onValueChange={setDownloadUnwatchedOnly}
-                    value={downloadUnwatchedOnly}
-                  />
-                </View>
-              )}
               {itemsNotDownloaded.length === 1 && (
-                <View>
+                <>
                   <View className='items-start'>
                     <MediaSourceSelector
                       item={optionsItem}
@@ -604,7 +639,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                     />
                   </View>
                   {selectedOptions?.mediaSource && (
-                    <View className='flex flex-col space-y-2 items-start'>
+                    <>
                       <AudioTrackSelector
                         source={selectedOptions.mediaSource}
                         onChange={(val) => {
@@ -645,16 +680,35 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                         }}
                         selected={selectedOptions.subtitleIndex}
                       />
-                    </View>
+                    </>
                   )}
-                </View>
+                </>
               )}
             </View>
+            {itemsNotDownloaded.length > 1 && (
+              <View className='flex flex-row items-center justify-between w-full py-2'>
+                <Text>{t("item_card.download.download_unwatched_only")}</Text>
+                <Switch
+                  onValueChange={setDownloadUnwatchedOnly}
+                  value={downloadUnwatchedOnly}
+                />
+              </View>
+            )}
 
             <DownloadDecisionSummary decisions={decisions} />
 
-            <Button onPress={acceptDownloadOptions} color='purple'>
-              {t("item_card.download.download_button")}
+            <Button
+              onPress={acceptDownloadOptions}
+              color='purple'
+              disabled={!!choice && itemsToDownload.length === 0}
+            >
+              {!choice
+                ? t("item_card.download.download_button")
+                : choice.kind === "episode"
+                  ? t("item_card.download.download_episode")
+                  : t("item_card.download.download_episodes", {
+                      count: itemsToDownload.length,
+                    })}
             </Button>
           </View>
         </BottomSheetScrollView>
@@ -686,10 +740,10 @@ export const DownloadSingleItem: React.FC<{
 };
 
 const PageDownloadIcon = () => (
-  <Ionicons name='download-outline' size={22} color='white' />
+  <Ionicons name='download-outline' size={22} color={Colors.foreground} />
 );
 const PageDownloadedIcon = () => (
-  <Ionicons name='checkmark-circle' size={24} color={Colors.primaryLightRGB} />
+  <Ionicons name='checkmark-circle' size={24} color={Colors.accent} />
 );
 
 /** The round download button beside Play, for all of `items`. */
@@ -697,6 +751,7 @@ export const DownloadPageItems: React.FC<{
   items: BaseItemDto[];
   title: string;
   subtitle?: string;
+  choices?: DownloadChoice[];
 }> = (props) =>
   Platform.isTV ? null : (
     <DownloadItems

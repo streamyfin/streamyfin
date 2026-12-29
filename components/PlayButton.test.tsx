@@ -6,7 +6,7 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   PLAY_ITEM_WAIT_LIMIT,
@@ -444,7 +444,7 @@ describe("Play button while its press is starting", () => {
     await wait(1);
     expect(isBusy()).toBe(true);
     // The label and the play icon stay, with the band over them.
-    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("glyph-play")).toBeTruthy();
     expect(screen.getByTestId("play-button-starting-sweep")).toBeTruthy();
   });
 
@@ -570,7 +570,7 @@ describe("Play button while its press is starting", () => {
     await press();
     await wait(PLAY_STARTING_DELAY);
     expect(isBusy()).toBe(true);
-    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("glyph-play")).toBeTruthy();
     expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
     // It lasts through the play that follows the wait.
     pendingPlay();
@@ -710,7 +710,7 @@ test("a connected receiver shows the cast glyph and no native Cast button", asyn
 test("without a receiver the pill carries the play glyph only", async () => {
   mockTarget = mockNoTarget;
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+  expect(screen.getByTestId("glyph-play")).toBeTruthy();
   expect(screen.queryByTestId("play-button-cast")).toBeNull();
 });
 
@@ -724,9 +724,7 @@ test("the target's name stays on one line inside the button", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   const label = screen.getByText("player.play_on");
   expect(label.props.numberOfLines).toBe(1);
-  expect(label.props.style).toEqual(
-    expect.arrayContaining([expect.objectContaining({ flexShrink: 1 })]),
-  );
+  expect(StyleSheet.flatten(label.props.style).flexShrink).toBe(1);
 });
 
 /** The receiver's status for an item it loaded, as the receiver names it in its custom data. */

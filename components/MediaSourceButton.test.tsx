@@ -9,6 +9,10 @@ import { render } from "@testing-library/react-native";
 import type React from "react";
 import { View } from "react-native";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
+import {
+  TINTED_ROUND_BUTTON_COLOR,
+  TINTED_ROUND_BUTTON_SIZE,
+} from "@/constants/TintedPage";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // What the button hands the dropdown: the native label is the part under test.
@@ -38,7 +42,6 @@ const MOVIE: BaseItemDto = {
   Type: "Movie",
   MediaSources: [{ Id: "source-1", MediaStreams: [] }],
 };
-const COLORS = { primary: "#7c3aed", text: "#ffffff" };
 
 const renderButton = async (item?: BaseItemDto) => {
   await render(
@@ -46,7 +49,6 @@ const renderButton = async (item?: BaseItemDto) => {
       item={item}
       selectedOptions={{} as never}
       setSelectedOptions={jest.fn()}
-      colors={COLORS}
     />,
   );
   return render(<View>{mockDropdownProps.nativeLabel}</View>);
@@ -61,15 +63,18 @@ describe("MediaSourceButton", () => {
   // A React Native trigger inside the SwiftUI menu is hosted in a view whose
   // frame both layout engines set, and the button could be left below its
   // place on the page. A label drawn by SwiftUI has nothing to be hosted.
-  test("draws its label in SwiftUI on iOS: the list symbol on the poster's color", async () => {
+  test("draws its label in SwiftUI on iOS: the slider symbol on a light circle", async () => {
     const { getByTestId } = await renderButton(MOVIE);
 
     const image = getByTestId("swiftui-image");
-    expect(image.props.systemName).toBe("list.bullet");
-    expect(image.props.color).toBe(COLORS.text);
+    expect(image.props.systemName).toBe("slider.horizontal.3");
+    expect(image.props.color).toBe("white");
     expect(image.props.modifiers).toEqual([
-      frame({ width: 48, height: 48 }),
-      background("#7c3aedb3", shapes.circle()),
+      frame({
+        width: TINTED_ROUND_BUTTON_SIZE,
+        height: TINTED_ROUND_BUTTON_SIZE,
+      }),
+      background(TINTED_ROUND_BUTTON_COLOR, shapes.circle()),
       accessibilityLabel("item_card.media_options"),
     ]);
   });
@@ -81,8 +86,11 @@ describe("MediaSourceButton", () => {
 
     expect(queryByTestId("swiftui-image")).toBeNull();
     expect(getByTestId("swiftui-progress").props.modifiers).toEqual([
-      frame({ width: 48, height: 48 }),
-      background("#7c3aedb3", shapes.circle()),
+      frame({
+        width: TINTED_ROUND_BUTTON_SIZE,
+        height: TINTED_ROUND_BUTTON_SIZE,
+      }),
+      background(TINTED_ROUND_BUTTON_COLOR, shapes.circle()),
       accessibilityLabel("item_card.media_options"),
     ]);
   });
