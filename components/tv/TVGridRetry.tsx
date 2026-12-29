@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { TVFocusGuideView } from "react-native";
+import { Platform, StyleSheet, TVFocusGuideView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { useScaledTVTypography } from "@/constants/TVTypography";
@@ -21,13 +21,27 @@ export function TVGridRetry({ onRetry, retrying = false }: Props) {
       style={{ alignItems: "center", paddingVertical: 12 }}
     >
       <TVButton variant='secondary' onPress={onRetry}>
-        {retrying ? (
-          <Loader accessibilityLabel={t("home.retry")} />
-        ) : (
-          <Text style={{ color: "#FFFFFF", fontSize: body }}>
+        <View>
+          {/* Keeps its room under the spinner, or the button grows and moves
+              the text above it. */}
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontSize: body,
+              opacity: retrying ? 0 : 1,
+            }}
+          >
             {t("home.retry")}
           </Text>
-        )}
+          {retrying && (
+            <Loader
+              accessibilityLabel={t("home.retry")}
+              // As tall as the label. iOS takes no size in points.
+              size={Platform.OS === "android" ? body : "large"}
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+        </View>
       </TVButton>
     </TVFocusGuideView>
   );
