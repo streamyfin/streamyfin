@@ -574,6 +574,8 @@ class MPVLayerRenderer(
         Log.i(TAG, "[PiP] attachSurface — isRunning=$isRunning, vo=$voDriver, surface=${surface.hashCode()}")
         if (isRunning) {
             surfaceCall("attachSurface") {
+                // Gone again before a slow mpv got here: a dead surface costs it the video track.
+                if (!surface.isValid) return@surfaceCall
                 it.attachSurface(surface)
                 it.setOptionString("force-window", "yes")
                 // Read back vo to confirm it's still active
@@ -695,7 +697,7 @@ class MPVLayerRenderer(
         // survived and surfaceCreated never fired). The reload below fully
         // rebuilds the pipeline anyway, but this keeps the VO target current
         // while the load is in flight.
-        surface?.takeIf { it.isValid }?.let { valid -> control { it.attachSurface(valid) } }
+        surface?.let { target -> control { if (target.isValid) it.attachSurface(target) } }
 
         // Preserve the user's current audio/subtitle selection across the
         // reload — pass them INTO load() (not via the field: load() overwrites

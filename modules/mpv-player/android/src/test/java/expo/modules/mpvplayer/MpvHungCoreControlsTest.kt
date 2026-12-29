@@ -1151,6 +1151,18 @@ class MpvHungCoreControlsTest {
         assertEquals(expected.flatMap { it.second }, mpv.received)
     }
 
+    @Test fun aSurfaceGoneBeforeMpvGetsToItIsNotHandedOver() {
+        playing("one")
+        val busy = busyWith("sub-pos=1")
+        val surface = Surface(SurfaceTexture(0))
+        renderer.recoverVideoOutput(surface)
+        renderer.attachSurface(surface)
+        surface.release()
+        busy.countDown()
+        mpvGotEverything()
+        assertFalse("attachSurface" in mpv.received)
+    }
+
     private companion object {
         /** Marks the end of the queue; no test sets it otherwise. */
         const val LAST = 77
