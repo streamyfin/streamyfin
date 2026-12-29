@@ -1,9 +1,11 @@
 import * as SecureStore from "expo-secure-store";
+import { ACCOUNT_REMOVAL_WAIT_MS } from "@/constants/Jellyfin";
 import {
   LEGACY_SEERR_PASSWORD_KEY_PREFIX,
   SEERR_PASSWORD_KEY_PREFIX,
 } from "@/constants/Seerr";
 import { writeErrorLog } from "@/utils/log";
+import { settledWithin } from "./settledWithin";
 
 function seerrPasswordKey(
   serverUrl: string,
@@ -19,15 +21,21 @@ function seerrPasswordKey(
  * kept writes the new name after a read: a deletion that ran in between would
  * see it come back.
  */
-const lastByAccount = new Map<string, Promise<unknown>>();
+const lastByAccount = new Map<string, Promise<void>>();
 const inTurn = <T>(
   serverUrl: string,
   userId: string,
   run: () => Promise<T>,
 ): Promise<T> => {
   const account = seerrPasswordKey(serverUrl, userId);
-  const turn = (lastByAccount.get(account) ?? Promise.resolve()).then(run, run);
-  lastByAccount.set(account, turn);
+  const last = lastByAccount.get(account) ?? Promise.resolve();
+  const turn = last.then(run);
+  // A keychain that never answers must not hold up the next one for good. Its
+  // time starts once it runs, not while it waits for the one before.
+  lastByAccount.set(
+    account,
+    last.then(() => settledWithin(turn, ACCOUNT_REMOVAL_WAIT_MS)),
+  );
   return turn;
 };
 
