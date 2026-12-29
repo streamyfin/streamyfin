@@ -206,6 +206,8 @@ export async function giveToNative(
     writeErrorLog("A download waits for its address", error);
     const record = getRecord(id);
     if (!record) return { outcome: "cancelled" };
+    // Another hand over got one meanwhile, and that download is on its way.
+    if (getTransfer(id)) return { outcome: "started" };
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // Not a 401: that is the session, and the title goes on once signed in again.
     if (status === 403 || status === 404) {
