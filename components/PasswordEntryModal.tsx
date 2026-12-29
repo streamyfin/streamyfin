@@ -12,6 +12,7 @@ import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
+import { expectedErrorMessage } from "@/utils/errors";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
 
@@ -84,9 +85,9 @@ export const PasswordEntryModal: React.FC<PasswordEntryModalProps> = ({
     try {
       await onSubmit(password);
       setPassword("");
-    } catch {
+    } catch (failure) {
       errorHaptic();
-      setError(t("password.invalid_password"));
+      setError(expectedErrorMessage(failure, t("password.invalid_password")));
     } finally {
       setIsLoading(false);
     }

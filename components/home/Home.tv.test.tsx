@@ -37,10 +37,24 @@ import { enterVideoSession } from "@/utils/videoSession";
 import { Home } from "./Home.tv";
 import { resetHomeInitialFocus } from "./useHomeInitialFocus";
 
-jest.mock(
-  "@/hooks/useNetworkStatus",
-  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
-);
+let mockServerConnected = true;
+beforeEach(() => {
+  mockServerConnected = true;
+});
+jest.mock("@/hooks/useNetworkStatus", () => {
+  const { networkStatusModule } = jest.requireActual(
+    "@/test-utils/appProviders",
+  );
+  return {
+    useNetworkStatus: () => ({
+      ...networkStatusModule.useNetworkStatus(),
+      serverConnected: mockServerConnected,
+    }),
+  };
+});
+jest.mock("@/hooks/useServerUnreachableMessage", () => ({
+  useServerUnreachableMessage: () => "why it is unreachable",
+}));
 
 const defaultSettings = {
   home: null as HomeLayout | null,
@@ -358,6 +372,12 @@ describe("Home.tv behaviours", () => {
   afterEach(() => {
     jest.mocked(updateTVDiscovery).mockReset();
     jest.useRealTimers();
+  });
+
+  test("says why the server is unreachable", async () => {
+    mockServerConnected = false;
+    await render(<Home />, { wrapper: Wrapper });
+    expect(screen.getByText("why it is unreachable")).toBeTruthy();
   });
 
   // Clearing the cache rebuilds Home's content under the same Home: the new

@@ -46,6 +46,7 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useServerUnreachableMessage } from "@/hooks/useServerUnreachableMessage";
 import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import {
@@ -200,6 +201,7 @@ export const Home = () => {
     loading: retryLoading,
     retryCheck,
   } = useNetworkStatus();
+  const unreachableMessage = useServerUnreachableMessage();
   const _invalidateCache = useInvalidatePlaybackProgressCache();
   const { showItemActions } = useTVItemActionModal();
 
@@ -824,7 +826,7 @@ export const Home = () => {
       subtitle = t("home.checking_server_connection_message");
     } else if (!serverConnected) {
       title = t("home.server_unreachable");
-      subtitle = t("home.server_unreachable_message");
+      subtitle = unreachableMessage;
     }
     return (
       <View

@@ -73,6 +73,7 @@ import {
   getAccountCredential,
   getCredentialOrForgetAccount,
   getServerAccounts,
+  getUnsentHeaderName,
   hashPIN,
   makeServerHeadersReadableWhileLocked,
   migrateToMultiAccount,
@@ -422,7 +423,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       (error) => {
         // A request sent before the session was left can come back after the
         // next one is in, through this interceptor still.
-        if (endsSession(error) && !leftTokensRef.current.has(token)) {
+        // Nor is a gateway's answer to a header left out an expiry: Home says so.
+        if (
+          endsSession(error) &&
+          !leftTokensRef.current.has(token) &&
+          !getUnsentHeaderName(api.basePath)
+        ) {
           handleSessionExpired();
         }
         return Promise.reject(error);
@@ -862,6 +868,16 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     [jellyfin],
   );
 
+  // What a 401 or a 403 to a saved account means while a header is left out:
+  // as far as we know its gateway answered, not Jellyfin, so neither the token
+  // nor the password is to blame.
+  const headerNotSentError = (serverUrl: string): Error | undefined => {
+    const name = getUnsentHeaderName(serverUrl);
+    return name
+      ? markExpectedError(new Error(t("custom_headers.not_sent", { name })))
+      : undefined;
+  };
+
   const loginWithSavedCredentialMutation = useMutation({
     mutationFn: async ({
       serverUrl: savedServerUrl,
@@ -969,6 +985,9 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             error.response?.status === 401 ||
             error.response?.status === 403
           ) {
+            // The token is kept until the header is corrected.
+            const notSent = headerNotSentError(serverUrl);
+            if (notSent) throw notSent;
             await deleteAccountCredential(serverUrl, userId);
             throw markExpectedError(new Error(t("server.session_expired")));
           }
@@ -1042,7 +1061,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
               : "ERROR",
             `Login (saved server) failed against ${serverUrl}: ${describeRequestError(error)}`,
           );
-          throw error;
+          const status = axios.isAxiosError(error) && error.response?.status;
+          throw (
+            ((status === 401 || status === 403) &&
+              headerNotSentError(serverUrl)) ||
+            error
+          );
         });
 
       if (auth.data.AccessToken && auth.data.User) {
@@ -1097,10 +1121,6 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         // the server does not answer.
         await refreshStreamyfinPluginSettings();
       }
-    },
-    onError: (error) => {
-      console.error("Password login failed:", error);
-      throw error;
     },
   });
 

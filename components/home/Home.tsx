@@ -37,6 +37,7 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useServerUnreachableMessage } from "@/hooks/useServerUnreachableMessage";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useIntroSheet } from "@/providers/IntroSheetProvider";
 import {
@@ -104,6 +105,7 @@ const HomeMobile = () => {
     loading: retryLoading,
     retryCheck,
   } = useNetworkStatus();
+  const unreachableMessage = useServerUnreachableMessage();
   const invalidateCache = useInvalidatePlaybackProgressCache();
   const [loadedSections, setLoadedSections] = useState<Set<string>>(new Set());
   const { showIntro } = useIntroSheet();
@@ -517,7 +519,7 @@ const HomeMobile = () => {
       subtitle = t("home.checking_server_connection_message");
     } else if (!serverConnected) {
       title = t("home.server_unreachable");
-      subtitle = t("home.server_unreachable_message");
+      subtitle = unreachableMessage;
     }
     return (
       <View className='flex flex-col items-center justify-center h-full -mt-6 px-8'>

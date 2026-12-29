@@ -20,6 +20,7 @@ import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
+import { expectedErrorMessage } from "@/utils/errors";
 import { scaleSize } from "@/utils/scaleSize";
 import { createSubmission } from "@/utils/submission";
 
@@ -243,8 +244,8 @@ export const TVPasswordEntryModal: React.FC<TVPasswordEntryModalProps> = ({
     try {
       await onSubmit(password);
       setPassword("");
-    } catch {
-      setError(t("password.invalid_password"));
+    } catch (failure) {
+      setError(expectedErrorMessage(failure, t("password.invalid_password")));
     } finally {
       submission.finish();
       setIsLoading(false);
