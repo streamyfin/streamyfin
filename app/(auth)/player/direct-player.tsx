@@ -54,6 +54,7 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
+import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -1392,7 +1393,9 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // No Authorization: the stream's address holds the key already.
+      // Only for what the Jellyfin server serves, not a remote stream.
+      if (!isRemoteStream) headers.Authorization = STREAM_AUTHORIZATION;
+
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
       // sending them with a remote/external stream would leak them.

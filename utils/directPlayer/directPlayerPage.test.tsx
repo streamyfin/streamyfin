@@ -2621,18 +2621,21 @@ describe("direct player stop report", () => {
 
     expect(mockPlayerProps?.source?.headers).toEqual({
       "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
     });
   });
 
-  // The stream's address holds the key, and a player sends its headers with
-  // every request it makes: the user's own go along, the session's does not.
-  test("sends the user's own headers with the stream, and no Authorization", async () => {
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test("sends the user's own headers, and an Authorization with no token in it", async () => {
     setJellyfinHeaders({ "X-Proxy": "secret" });
     try {
       await openPlayer();
 
       expect(mockPlayerProps?.source?.headers).toEqual({
         "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
         "X-Proxy": "secret",
       });
     } finally {

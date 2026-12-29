@@ -111,16 +111,20 @@ describe("the native player's stream headers", () => {
     // A Jellyfin 12 server localizes what it answers from this header.
     expect(
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
-    ).toEqual({ "Accept-Language": "sv" });
+    ).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
   });
 
-  // The stream's address holds the key, and a player sends its headers with
-  // every request it makes: the user's own go along, the session's does not.
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
   test.each([
     ["the file itself", undefined],
     ["a transcode", "/videos/1/master.m3u8?ApiKey=token"],
   ])(
-    "leave the session's Authorization out for %s",
+    "carry an Authorization with no token in it for %s",
     async (_, transcodingUrl) => {
       setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
 
@@ -129,7 +133,11 @@ describe("the native player's stream headers", () => {
           url: `${SERVER}${transcodingUrl ?? "/Videos/1/stream?ApiKey=token"}`,
           transcodingUrl,
         }),
-      ).toEqual({ "Accept-Language": "sv", "X-Proxy": "secret" });
+      ).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
     },
   );
 
@@ -150,7 +158,10 @@ describe("the native player's stream headers", () => {
 
     expect(
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
-    ).toEqual({ "accept-language": "de" });
+    ).toEqual({
+      "accept-language": "de",
+      Authorization: 'MediaBrowser Token=""',
+    });
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner

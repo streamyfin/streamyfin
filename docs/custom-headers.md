@@ -67,7 +67,7 @@ them.
 | Session WebSocket | third argument of RN's `WebSocket` in `WebSocketProvider` |
 | Images | `<Image>` from `components/common/ServerImage` (it carries expo-image's statics, so it is the only import a screen needs) and `getItemImage`, whose source wins when it already resolved them |
 | Image prefetch | `prefetchServerImage` |
-| Video playback | `MpvVideoSource.headers` in `direct-player`, `stream.headers` in `buildNativePlayerConfig`. No `Authorization` with them: the stream's address holds the key |
+| Video playback | `MpvVideoSource.headers` in `direct-player`, `stream.headers` in `buildNativePlayerConfig`. Next to them goes an `Authorization` with no token in it (`STREAM_AUTHORIZATION`): the stream's address holds the key |
 | Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
