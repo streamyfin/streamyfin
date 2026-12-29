@@ -484,6 +484,7 @@ const DropdownView = ({
         expoUIConfig={{}}
         bottomSheetConfig={{
           enablePanDownToClose: true,
+          closeOnUnmount: true,
         }}
       />
       {Platform.OS !== "android" && (

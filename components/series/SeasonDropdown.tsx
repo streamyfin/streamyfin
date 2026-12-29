@@ -13,6 +13,8 @@ type Props = {
   initialSeasonIndex?: number;
   state: SeasonIndexState;
   onSelect: (season: BaseItemDto) => void;
+  /** Closes the open list as this dropdown goes (Android). */
+  closeOnUnmount?: boolean;
 };
 
 type SeasonKeys = {
@@ -35,6 +37,7 @@ export const SeasonDropdown: React.FC<Props> = ({
   initialSeasonIndex,
   state,
   onSelect,
+  closeOnUnmount,
 }) => {
   const isTv = Platform.isTV;
   const [open, setOpen] = useState(false);
@@ -140,6 +143,7 @@ export const SeasonDropdown: React.FC<Props> = ({
         </TouchableOpacity>
       }
       title={t("item_card.seasons")}
+      bottomSheetConfig={{ closeOnUnmount }}
     />
   );
 };
