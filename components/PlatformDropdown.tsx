@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type Atom, atom, useAtomValue, useSetAtom } from "jotai";
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AccessibilityRole,
@@ -85,6 +85,11 @@ interface PlatformDropdownProps {
   bottomSheetConfig?: {
     enableDynamicSizing?: boolean;
     enablePanDownToClose?: boolean;
+    /**
+     * Closes the sheet as this dropdown goes. The sheet is the whole app's: it
+     * stays up otherwise, over whatever comes next.
+     */
+    closeOnUnmount?: boolean;
   };
   /**
    * What screen readers call the control, and what it is set to. On iOS the
@@ -249,10 +254,16 @@ const PlatformDropdownComponent = ({
     publishGroups(groups);
   }, [groups, publishGroups]);
 
+  const closeSheet = useRef<() => void>(undefined);
+  const closeOnUnmount = bottomSheetConfig?.closeOnUnmount;
+  useEffect(() => {
+    if (closeOnUnmount) return () => closeSheet.current?.();
+  }, [closeOnUnmount]);
+
   // Handle controlled open state for Android
   useEffect(() => {
     if (Platform.OS === "android" && controlledOpen === true && !isDisabled) {
-      showModal(
+      closeSheet.current = showModal(
         <BottomSheetContent
           title={title}
           groupsAtom={groupsAtom}
@@ -429,7 +440,7 @@ const PlatformDropdownComponent = ({
   const handlePress = () => {
     // Up for a field on the same page, it would cover the sheet.
     Keyboard.dismiss();
-    showModal(
+    closeSheet.current = showModal(
       <BottomSheetContent
         title={title}
         groupsAtom={groupsAtom}
