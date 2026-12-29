@@ -58,7 +58,7 @@ export const SeriesHeader = ({ item, logoUrl, children }: Props) => {
     <View className='px-4 pt-2 pb-5'>
       <ItemHeader item={item} logoUrl={logoUrl} years={yearString} />
       {children}
-      <OverviewText text={item.Overview} lines={3} className='mt-5' />
+      <OverviewText text={item.Overview} lines={3} className='mt-6' />
       {!!item.Genres?.length && (
         <Text className='text-white/70 text-sm mt-4'>
           {item.Genres.join(" · ")}
