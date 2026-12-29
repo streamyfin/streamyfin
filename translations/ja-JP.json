@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "設定",
       "disabled_by_admin": "管理者により無効",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "「次のエピソードを自動再生」をオンにすると変更できます。",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "「長押しで速度を変更」をオンにすると変更できます。",
         "subtitles_on_mute_off": "「ミュート時に字幕を表示」をオンにすると変更できます。",
         "subtitle_background_off": "「字幕の背景」をオンにすると変更できます。",
         "lookahead_off": "「先読みキャッシュを有効にする」をオンにすると変更できます。",
         "no_streamystats_url": "StreamystatsサーバーのURLを入力すると変更できます。",
         "hero_carousel_off": "「ヒーローカルーセル」をオンにすると変更できます。",
-        "needs_tvos_26": "tvOS 26が必要です。使用するにはApple TVをアップデートしてください。"
+        "needs_tvos_26": "tvOS 26が必要です。使用するにはApple TVをアップデートしてください。",
+        "needs_native_player": "ネイティブプレーヤーでのみ利用できます。"
+      },
+      "tv": {
+        "all_languages": "すべての言語",
+        "hint_choose": "押すと選択できます。",
+        "hint_keyboard": "押すとキーボードが開きます。",
+        "hint_number": "左右で値を変更します。押すと一覧が開きます。",
+        "hint_turn_off": "押すとオフになります。",
+        "hint_turn_on": "押すとオンになります。",
+        "phone_keyboard_android": "スマートフォンのGoogle TVアプリをキーボードとして使えます。",
+        "phone_keyboard_apple": "Apple TVの近くにあるiPhoneをキーボードとして使えます。",
+        "waiting": "サーバーの応答を待っています。"
       },
       "units": {
         "seconds": "{{value}}秒",
@@ -169,10 +183,8 @@
         "title": "ユーザーを切り替え",
         "account": "アカウント",
         "switch_user": "このサーバーでユーザーを切り替え",
+        "no_other_account": "このテレビには、このサーバーの他のアカウントは保存されていません。",
         "current": "現在"
-      },
-      "categories": {
-        "title": "カテゴリ"
       },
       "remote_quality": {
         "title": "リモート再生の画質",
@@ -258,6 +270,10 @@
         "user": "ユーザー",
         "server": "サーバー",
         "token": "トークン",
+        "token_hidden": "非表示",
+        "copy_token": "トークンをコピー",
+        "token_copied": "トークンをコピーしました",
+        "token_copy_failed": "トークンをコピーできませんでした",
         "app_version": "アプリバージョン"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "どちらも同じMPVエンジンを使用し、変わるのはプレーヤーの操作画面だけです。ネイティブプレーヤーはiOSのシステムコントロールを使い、すぐに開きます。再生に問題がある場合は元に戻してください。",
         "exoplayer_note": "ExoPlayerは高度なASS/SSA字幕スタイルや字幕の横方向の配置に対応していません。これらが必要な場合はMPVに切り替えてください。",
         "mpv_note": "TV版のMPVは現在HDRメタデータをディスプレイに渡さないため、HDR10/HDR10+コンテンツはSDRにトーンマッピングされます。HDR出力にはExoPlayerに切り替えてください。",
+        "native_apple_tv": "ネイティブプレーヤー",
         "native_tv": "ネイティブプレーヤー（実験的）",
         "native_tv_note": "完全ネイティブの新しいApple TVプレーヤーを使用します。再生に問題がある場合はオフにすると以前のプレーヤーに戻ります。",
         "native_android_tv_note": "完全ネイティブの新しいAndroid TVプレーヤーを、上で選択したMPVまたはExoPlayerエンジンのまま使用します。再生に問題がある場合はオフにすると以前のプレーヤーに戻ります。",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "ジェスチャーコントロール",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "水平方向にスワイプしてスキップ",
         "horizontal_swipe_skip_description": "コントロールが非表示の場合は左右にスワイプしてスキップします",
         "left_side_brightness": "左側の明るさコントロール",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "デフォルトのオーディオトラックを再生",
         "set_audio_track": "前のアイテムからオーディオトラックを設定",
         "audio_language": "オーディオ言語",
-        "none": "なし",
         "original_language": "オリジナル言語",
-        "language": "言語",
         "transcode_mode": {
           "title": "音声トランスコード",
           "description": "サラウンド音声（7.1、TrueHD、DTS-HD）の扱いを設定します",
@@ -387,8 +404,6 @@
           "magenta": "マゼンタ",
           "red": "赤"
         },
-        "none": "なし",
-        "language": "言語",
         "modes": {
           "Default": "デフォルト",
           "Smart": "スマート",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "その他",
         "video_orientation": "動画の向き",
-        "orientation": "向き",
         "orientations": {
           "DEFAULT": "デバイスの向きに合わせる",
           "ALL": "すべて",
@@ -431,6 +444,8 @@
         "show_large_home_carousel": "大きなホームカルーセルを表示（ベータ版）",
         "hide_libraries": "ライブラリを非表示",
         "select_libraries_you_want_to_hide": "ライブラリタブとホームページセクションから非表示にするライブラリを選択します。",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "触覚フィードバックを無効にする",
         "resume_dialog": "続きから再生するか最初から再生するかを確認",
         "confirm_before_stopping_playback": "再生を停止する前に確認する",
@@ -445,8 +460,6 @@
           "long": "長い",
           "veryLong": "とても長い"
         },
-        "segment_skip_settings": "セグメントスキップの設定",
-        "segment_skip_settings_description": "イントロ、エンドロールなどのセグメントをスキップする動作を設定します",
         "skip_intro": "イントロをスキップ",
         "skip_intro_description": "イントロが検出されたときの動作",
         "skip_outro": "エンドロールをスキップ",
@@ -583,7 +596,6 @@
         "click_for_more_info": "タップして詳細を表示",
         "level": "レベル",
         "no_logs_available": "ログがありません",
-        "delete_all_logs": "すべてのログを削除",
         "copy": "コピー",
         "copied": "クリップボードにコピーしました"
       },
@@ -639,7 +651,8 @@
           "pause": "8 時間一時停止",
           "mute_show": "この番組の通知をオフ",
           "paused": "通知を 8 時間一時停止しました",
-          "muted": "この番組の通知をオフにしました"
+          "muted": "この番組の通知をオフにしました",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "サーバーの Streamyfin プラグインは、まだ通知の設定に対応していません。",
         "load_failed": "通知の設定を読み込めませんでした。",
@@ -702,6 +715,50 @@
           "help": "通知の種類ごとに Android の設定で変更できます"
         },
         "account_footer": "これらの設定は、すべてのデバイスでアカウントに引き継がれます。"
+      },
+      "search": {
+        "clear": "検索をクリア",
+        "open_page": "{{page}}を開く",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}}件の結果",
+        "results_one": "{{count}}件の結果",
+        "results_other": "{{count}}件の結果",
+        "words": {
+          "auto_play": "自動再生, オートプレイ, autoplay, 連続再生, 一気見",
+          "orientation": "回転, 画面回転, 横向き, 縦向き",
+          "hold_to_speed": "長押し, 早送り, 倍速",
+          "haptics": "振動, バイブ, バイブレーション",
+          "safe_area": "ノッチ, 切り欠き, パンチホール",
+          "bitrate": "ビットレート, bitrate, 帯域幅, 解像度",
+          "remote_quality": "Chromecast, cast, キャスト, クロームキャスト",
+          "language": "翻訳, 地域, ロケール",
+          "seerr": "Jellyseerr, Overseerr, リクエスト",
+          "crash_reports": "テレメトリ, プライバシー, 分析, 解析, 統計",
+          "log_out": "サインアウト, 切断",
+          "local_network": "wifi, ワイファイ, 無線LAN, 自宅ネットワーク, ホームネットワーク, SSID",
+          "pair_tv": "TV, サインイン, ログイン, 接続"
+        }
+      },
+      "reset": {
+        "page": "このページの設定をリセット",
+        "page_confirm_title": "このページをリセットしますか？",
+        "erases_seerr_address": "Seerrのアドレスが消去されます。",
+        "erases_seerr_key": "SeerrのAPIキーが消去されます。",
+        "erases_streamystats_address": "Streamystatsのアドレスが消去されます。",
+        "erases_marlin_address": "Marlinのアドレスが消去されます。",
+        "erases_opensubtitles_key": "OpenSubtitlesのAPIキーが消去されます。",
+        "seerr_sign_in_again": "Seerrへの再ログインが必要になる場合があります。",
+        "all": "すべての設定をリセット",
+        "all_description": "管理者が管理している設定は変更されません。",
+        "all_confirm_title": "すべての設定をリセットしますか？",
+        "all_confirm_changes": "すべての設定がサーバーのデフォルトに戻ります。サーバーに指定がない場合は、アプリのデフォルトに戻ります。",
+        "all_confirm_integrations": "Seerr、Streamystats、Marlin、OpenSubtitlesのアドレスとキーは、サーバーに指定がない場合は消去されます。Seerrへの再ログインが必要になる場合があります。",
+        "all_confirm_integrations_tv": "Seerr、Streamystats、Marlin、OpenSubtitlesのアドレスとキーは、サーバーに指定がない場合は消去されます。テレビの設定からSeerrにログインすることはまだできません。",
+        "all_confirm_kept": "管理者が管理している設定、クラッシュレポート、アカウント、サーバー、カスタムヘッダー、ローカルネットワーク、ダウンロードは変更されません。",
+        "all_done": "設定をリセットしました",
+        "nothing_changed": "このページで変更された設定はありません。",
+        "profile_left": "サーバーが応答しなかったか拒否したため、Jellyfinプロフィールの音声と字幕の設定はリセットされませんでした。後でもう一度お試しください。",
+        "changed": "デフォルトから変更済み"
       },
       "sections": {
         "video_audio": "映像と音声",
@@ -874,6 +931,7 @@
     "no_results": "検索結果はありません",
     "no_libraries_found": "ライブラリが見つかりません",
     "jump_to_letter": "文字へジャンプ",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "並べ替え",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +956,8 @@
       "cover": "カバー",
       "show_titles": "タイトルの表示",
       "show_stats": "統計を表示",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "オプション"
     },
     "filters": {
@@ -916,7 +976,9 @@
       "title_count": "フィルター · {{count}}",
       "reset": "リセット",
       "asc": "昇順",
-      "desc": "降順"
+      "asc_short": "Asc",
+      "desc": "降順",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -946,6 +1008,7 @@
     "auto_subtitles_restart_required": "この字幕を表示するには再生の再読み込みが必要です。設定の「音声と字幕」で有効にしてください。",
     "auto_subtitles_none": "このアイテムには利用できる字幕がありません",
     "shuffle": "シャッフル",
+    "stop_and_close": "Stop and close",
     "entire_series": "シリーズ全体",
     "episode_count": "{{count}}話",
     "menu": {
@@ -977,7 +1040,12 @@
       "audio_codec": "音声コーデック",
       "stream_bitrate": "ビットレート",
       "resolution": "解像度",
+      "sample_rate": "Sample rate",
+      "size": "Size",
       "transcode_reasons": "トランスコードの理由",
+      "auto_up_to": "Auto, up to {{bitrate}}",
+      "auto_transcoded": "Auto, transcoded to fit {{bitrate}}",
+      "auto_no_limit": "Auto, no limit",
       "loading": "読み込み中..."
     },
     "mpv_player_title": "MPVプレーヤー",
@@ -1001,6 +1069,7 @@
     "play_here": "このデバイスで再生",
     "download_plays_here": "ダウンロードしたものはこのデバイスで再生されます",
     "message_from_server": "サーバーからのメッセージ: {{message}}",
+    "full_screen": "Full screen",
     "untitled_message_from_server": "サーバーからのメッセージ",
     "next_episode": "次のエピソード",
     "previous_episode": "前のエピソード",
@@ -1155,7 +1224,45 @@
       "download_movie": "映画をダウンロード",
       "download_x_item": "{{item_count}}件のアイテムをダウンロード",
       "download_unwatched_only": "未視聴のみ",
-      "download_button": "ダウンロード"
+      "download_button": "ダウンロード",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "視聴済みにする",
     "mark_unplayed": "未視聴にする",
@@ -1253,6 +1360,7 @@
     "decline": "却下",
     "requested_by": "{{user}} がリクエスト",
     "unknown_user": "不明なユーザー",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "選択",
     "select_seasons": "シーズンを選択",
     "select_all": "すべて選択",
@@ -1363,7 +1471,9 @@
       "network": "このデバイスとの接続が切れました",
       "failed": "接続に失敗しました",
       "airplay": "AirPlay…",
-      "airplay_caption": "動画は音声のみです。映像も出すには「画面ミラーリング」を使ってください。"
+      "airplay_caption": "動画は音声のみです。映像も出すには「画面ミラーリング」を使ってください。",
+      "book_stays_here_title": "Playing on this phone",
+      "book_stays_here": "This TV cannot play this audiobook's files yet, so it plays here."
     }
   },
   "not_found": {
@@ -1384,11 +1494,17 @@
   },
   "music": {
     "title": "音楽",
-    "no_track_playing": "再生中のトラックはありません",
+    "queue": "Queue",
+    "queue_track_count": "{{count}} tracks",
+    "queue_track_count_one": "{{count}} track",
+    "queue_track_count_other": "{{count}} tracks",
+    "queue_read_only_on_tv": "The order can't be changed while this TV is playing.",
     "queue_empty": "キューは空です",
-    "playing_from_queue": "キューから再生中",
     "up_next": "次に再生",
     "next_track": "次の曲",
+    "previous_track": "Previous track",
+    "remove_from_queue": "Remove from queue",
+    "reorder": "Reorder",
     "now_playing": "再生中",
     "missing_library_id": "音楽ライブラリIDがありません。",
     "tabs": {
@@ -1396,16 +1512,19 @@
       "albums": "アルバム",
       "artists": "アーティスト",
       "playlists": "プレイリスト",
-      "tracks": "曲"
+      "tracks": "曲",
+      "folders": "Folders"
     },
     "recently_added": "最近追加した曲",
     "recently_played": "最近再生した曲",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "よく再生する曲",
     "top_tracks": "人気の曲",
     "play": "再生",
     "pause": "一時停止",
     "shuffle": "シャッフル",
     "play_top_tracks": "人気の曲を再生",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "おすすめはありません",
     "no_albums": "アルバムが見つかりません",
     "no_artists": "アーティストが見つかりません",
@@ -1413,6 +1532,15 @@
     "album_not_found": "アルバムが見つかりません",
     "artist_not_found": "アーティストが見つかりません",
     "playlist_not_found": "プレイリストが見つかりません",
+    "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
+    "song_count": "{{count}} songs",
+    "song_count_one": "{{count}} song",
+    "song_count_other": "{{count}} songs",
+    "folder_empty": "This folder is empty",
+    "include_subfolders": "Include subfolders",
     "track_options": {
       "play_next": "次に再生",
       "add_to_queue": "キューに追加",
@@ -1446,6 +1574,11 @@
       "failed_to_create": "プレイリストの作成に失敗しました",
       "delete_playlist": "プレイリストを削除",
       "playlist_options": "プレイリストのオプション",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "「{{name}}」を削除しますか？この操作は取り消せません。",
       "deleted": "プレイリストを削除しました",
       "failed_to_delete": "プレイリストの削除に失敗しました"
@@ -1453,7 +1586,10 @@
     "sort": {
       "title": "並び替え",
       "alphabetical": "アルファベット順",
-      "date_created": "作成日"
+      "date_created": "作成日",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
@@ -1494,6 +1630,9 @@
     "chapter_count": "{{count}}チャプター",
     "chapter_count_one": "{{count}}チャプター",
     "chapter_count_other": "{{count}}チャプター",
+    "chapter_count_length": "{{count}} chapters, {{length}}",
+    "chapter_count_length_one": "{{count}} chapter, {{length}}",
+    "chapter_count_length_other": "{{count}} chapters, {{length}}",
     "chapter_of": "{{current}} / {{total}}",
     "length_hours": "{{hours}}時間{{minutes}}分",
     "length_minutes": "{{minutes}}分",
@@ -1517,19 +1656,22 @@
     "more": "もっと見る",
     "less": "閉じる",
     "now_playing": "再生中",
-    "nothing_playing": "再生中のブックはありません",
     "up_next": "次に再生",
     "queue_empty": "キューにブックがありません。ブックのメニューから追加できます。",
     "previous_chapter": "前のチャプター",
     "next_chapter": "次のチャプター",
     "skip_back_seconds": "{{seconds}}秒戻る",
     "skip_forward_seconds": "{{seconds}}秒進む",
-    "output": "出力",
-    "bookmark": "ブックマーク",
+    "open_panel": "Chapters, bookmarks and up next",
     "bookmarks": "ブックマーク",
     "add_bookmark": "ここにブックマークを追加",
-    "bookmark_added": "{{time}}にブックマークを追加しました",
+    "bookmark_added_short": "Bookmark added",
+    "bookmark_count": "{{count}} bookmarks",
+    "bookmark_count_one": "{{count}} bookmark",
+    "bookmark_count_other": "{{count}} bookmarks",
+    "bookmark_into_chapter": "{{time}} into chapter {{number}}",
     "no_bookmarks": "ブックマークはまだありません",
+    "no_bookmarks_hint": "Mark a moment to come back to it later.",
     "sleep": {
       "title": "スリープ",
       "off": "オフ",
@@ -1537,7 +1679,10 @@
       "minutes_one": "{{count}}分",
       "minutes_other": "{{count}}分",
       "end_of_chapter": "チャプターの終わり",
-      "chapter_short": "チャプター"
+      "chapter_short": "チャプター",
+      "end_of_track": "End of track",
+      "track_short": "Track",
+      "title_minutes_left": "Sleep, {{count}} min left"
     },
     "settings": {
       "playback_title": "再生",
@@ -1659,7 +1804,6 @@
     "open_settings": "設定を開く"
   },
   "pairing": {
-    "pair_with_phone": "スマートフォンとペアリング",
     "pair_with_phone_title": "テレビでログイン",
     "scan_quick_connect": "Streamyfin アプリまたはスマートフォンのカメラで QR コードをスキャンしてください。",
     "code_expired": "このコードは有効期限が切れています。",

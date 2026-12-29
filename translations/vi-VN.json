@@ -145,15 +145,29 @@
     "settings": {
       "settings_title": "Cài đặt",
       "disabled_by_admin": "Đã bị quản trị viên tắt",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Bật tùy chọn “Tự động phát tập kế tiếp” để thay đổi cài đặt này.",
+        "player_gestures_off": "Turn on Player gestures to change this.",
         "hold_to_speed_off": "Bật tùy chọn “Giữ để đổi tốc độ” để thay đổi cài đặt này.",
         "subtitles_on_mute_off": "Bật tùy chọn “Bật phụ đề khi tắt tiếng” để thay đổi cài đặt này.",
         "subtitle_background_off": "Bật tùy chọn “Nền phụ đề” để thay đổi cài đặt này.",
         "lookahead_off": "Bật tùy chọn “Bật lưu đệm trước” để thay đổi cài đặt này.",
         "no_streamystats_url": "Nhập URL máy chủ Streamystats của bạn để thay đổi cài đặt này.",
         "hero_carousel_off": "Bật tùy chọn “Băng chuyền nổi bật” để thay đổi cài đặt này.",
-        "needs_tvos_26": "Yêu cầu tvOS 26. Hãy cập nhật Apple TV để sử dụng."
+        "needs_tvos_26": "Yêu cầu tvOS 26. Hãy cập nhật Apple TV để sử dụng.",
+        "needs_native_player": "Chỉ hoạt động với trình phát gốc."
+      },
+      "tv": {
+        "all_languages": "Tất cả ngôn ngữ",
+        "hint_choose": "Nhấn để chọn.",
+        "hint_keyboard": "Nhấn để mở bàn phím.",
+        "hint_number": "Trái và phải để đổi giá trị. Nhấn để xem danh sách.",
+        "hint_turn_off": "Nhấn để tắt.",
+        "hint_turn_on": "Nhấn để bật.",
+        "phone_keyboard_android": "Có thể dùng ứng dụng Google TV trên điện thoại của bạn làm bàn phím.",
+        "phone_keyboard_apple": "Có thể dùng iPhone ở gần Apple TV của bạn làm bàn phím.",
+        "waiting": "Đang chờ máy chủ của bạn trả lời."
       },
       "units": {
         "seconds": "{{value}} giây",
@@ -169,10 +183,8 @@
         "title": "Đổi người dùng",
         "account": "Tài khoản",
         "switch_user": "Đổi người dùng trên máy chủ này",
+        "no_other_account": "Không có tài khoản nào khác được lưu trên TV này cho máy chủ này.",
         "current": "hiện tại"
-      },
-      "categories": {
-        "title": "Danh mục"
       },
       "remote_quality": {
         "title": "Chất lượng phát từ xa",
@@ -258,6 +270,10 @@
         "user": "Người dùng",
         "server": "Máy chủ",
         "token": "Mã thông báo",
+        "token_hidden": "Đã ẩn",
+        "copy_token": "Sao chép mã thông báo",
+        "token_copied": "Đã sao chép mã thông báo",
+        "token_copy_failed": "Không thể sao chép mã thông báo",
         "app_version": "Phiên bản ứng dụng"
       },
       "quick_connect": {
@@ -288,6 +304,7 @@
         "native_note": "Cả hai tùy chọn đều dùng cùng một engine MPV, chỉ thay đổi các điều khiển của trình phát. Trình phát gốc dùng điều khiển hệ thống của iOS và mở ngay lập tức. Hãy chuyển lại nếu bạn gặp sự cố phát lại.",
         "exoplayer_note": "ExoPlayer không hỗ trợ định dạng phụ đề ASS/SSA nâng cao hoặc căn chỉnh phụ đề theo chiều ngang. Hãy chuyển sang MPV nếu bạn cần các tính năng đó.",
         "mpv_note": "MPV trên TV hiện chưa truyền dữ liệu HDR đến màn hình, do đó nội dung HDR10/HDR10+ sẽ được chuyển đổi xuống SDR. Hãy chuyển sang ExoPlayer để có hình ảnh HDR.",
+        "native_apple_tv": "Trình phát gốc",
         "native_tv": "Trình phát gốc (thử nghiệm)",
         "native_tv_note": "Dùng trình phát Apple TV hoàn toàn gốc mới. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
         "native_android_tv_note": "Dùng trình phát Android TV hoàn toàn gốc mới với cùng engine MPV hoặc ExoPlayer bạn đã chọn ở trên. Tắt đi để quay lại trình phát trước nếu bạn gặp sự cố phát lại.",
@@ -313,6 +330,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Điều khiển bằng cử chỉ",
+        "player_gestures": "Player gestures",
+        "player_gestures_description": "Turn off to stop every swipe, hold, pinch and double tap in the player. Tapping still shows the controls",
         "horizontal_swipe_skip": "Vuốt ngang để tua",
         "horizontal_swipe_skip_description": "Vuốt trái/phải khi các điều khiển đang ẩn để tua",
         "left_side_brightness": "Điều chỉnh độ sáng bên trái",
@@ -336,9 +355,7 @@
         "play_default_audio_track": "Phát track âm thanh mặc định",
         "set_audio_track": "Chọn track âm thanh từ mục trước",
         "audio_language": "Ngôn ngữ âm thanh",
-        "none": "Không có",
         "original_language": "Ngôn ngữ gốc",
-        "language": "Ngôn ngữ",
         "transcode_mode": {
           "title": "Chuyển mã âm thanh",
           "description": "Kiểm soát cách xử lý âm thanh vòm (7.1, TrueHD, DTS-HD)",
@@ -387,8 +404,6 @@
           "magenta": "Hồng sẫm",
           "red": "Đỏ"
         },
-        "none": "Không có",
-        "language": "Ngôn ngữ",
         "modes": {
           "Default": "Mặc định",
           "Smart": "Thông minh",
@@ -410,9 +425,7 @@
         }
       },
       "other": {
-        "other_title": "Khác",
         "video_orientation": "Hướng video",
-        "orientation": "Hướng",
         "orientations": {
           "DEFAULT": "Theo hướng thiết bị",
           "ALL": "Tất cả",
@@ -431,6 +444,8 @@
         "show_large_home_carousel": "Hiện băng chuyền lớn ở trang chủ (thử nghiệm)",
         "hide_libraries": "Ẩn thư viện",
         "select_libraries_you_want_to_hide": "Chọn các thư viện muốn ẩn khỏi mục Thư viện và Trang chủ.",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "Tắt phản hồi rung",
         "resume_dialog": "Hỏi tiếp tục hay xem lại từ đầu",
         "confirm_before_stopping_playback": "Xác nhận trước khi dừng phát",
@@ -445,8 +460,6 @@
           "long": "Dài",
           "veryLong": "Rất dài"
         },
-        "segment_skip_settings": "Cài đặt bỏ qua đoạn",
-        "segment_skip_settings_description": "Thiết lập cách bỏ qua phần mở đầu, phần cuối và các đoạn khác",
         "skip_intro": "Bỏ qua phần mở đầu",
         "skip_intro_description": "Hành động khi phát hiện phần mở đầu",
         "skip_outro": "Bỏ qua phần cuối",
@@ -583,7 +596,6 @@
         "click_for_more_info": "Nhấn để xem thêm thông tin",
         "level": "Mức độ",
         "no_logs_available": "Không có nhật ký",
-        "delete_all_logs": "Xóa tất cả nhật ký",
         "copy": "Sao chép",
         "copied": "Đã sao chép vào khay nhớ tạm"
       },
@@ -639,7 +651,8 @@
           "pause": "Tạm dừng trong 8 giờ",
           "mute_show": "Tắt cho chương trình này",
           "paused": "Đã tạm dừng thông báo trong 8 giờ",
-          "muted": "Đã tắt thông báo cho chương trình này"
+          "muted": "Đã tắt thông báo cho chương trình này",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "Plugin Streamyfin trên máy chủ của bạn chưa hỗ trợ lựa chọn thông báo.",
         "load_failed": "Không thể tải lựa chọn thông báo của bạn.",
@@ -702,6 +715,50 @@
           "help": "Cho từng loại thông báo, trong cài đặt Android"
         },
         "account_footer": "Các lựa chọn này áp dụng cho tài khoản của bạn trên mọi thiết bị."
+      },
+      "search": {
+        "clear": "Xóa tìm kiếm",
+        "open_page": "Mở {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} kết quả",
+        "results_one": "{{count}} kết quả",
+        "results_other": "{{count}} kết quả",
+        "words": {
+          "auto_play": "autoplay, tự động phát, xem liên tục, cày phim",
+          "orientation": "xoay, xoay màn hình, ngang, dọc",
+          "hold_to_speed": "nhấn giữ, tua nhanh, tăng tốc",
+          "haptics": "rung, độ rung",
+          "safe_area": "tai thỏ, notch, phần khuyết, đục lỗ",
+          "bitrate": "bitrate, tốc độ bit, băng thông, độ phân giải",
+          "remote_quality": "Chromecast, cast, truyền",
+          "language": "bản dịch, dịch, khu vực",
+          "seerr": "Jellyseerr, Overseerr, yêu cầu",
+          "crash_reports": "đo từ xa, quyền riêng tư, riêng tư, phân tích, thống kê",
+          "log_out": "thoát, ngắt kết nối",
+          "local_network": "wifi, mạng gia đình, mạng nhà, SSID",
+          "pair_tv": "tivi, truyền hình, đăng nhập, kết nối"
+        }
+      },
+      "reset": {
+        "page": "Đặt lại cài đặt trên trang này",
+        "page_confirm_title": "Đặt lại trang này?",
+        "erases_seerr_address": "Địa chỉ Seerr của bạn sẽ bị xóa.",
+        "erases_seerr_key": "Khóa API Seerr của bạn sẽ bị xóa.",
+        "erases_streamystats_address": "Địa chỉ Streamystats của bạn sẽ bị xóa.",
+        "erases_marlin_address": "Địa chỉ Marlin của bạn sẽ bị xóa.",
+        "erases_opensubtitles_key": "Khóa API OpenSubtitles của bạn sẽ bị xóa.",
+        "seerr_sign_in_again": "Có thể bạn sẽ phải đăng nhập lại vào Seerr.",
+        "all": "Đặt lại tất cả cài đặt",
+        "all_description": "Các cài đặt do quản trị viên quản lý vẫn giữ nguyên.",
+        "all_confirm_title": "Đặt lại tất cả cài đặt?",
+        "all_confirm_changes": "Mỗi cài đặt trở về giá trị mặc định của máy chủ, hoặc của ứng dụng nếu máy chủ không đưa ra giá trị nào.",
+        "all_confirm_integrations": "Địa chỉ và khóa của Seerr, Streamystats, Marlin và OpenSubtitles sẽ bị xóa nếu máy chủ không cung cấp, và có thể bạn sẽ phải đăng nhập lại vào Seerr.",
+        "all_confirm_integrations_tv": "Địa chỉ và khóa của Seerr, Streamystats, Marlin và OpenSubtitles sẽ bị xóa nếu máy chủ không cung cấp. Hiện chưa thể đăng nhập vào Seerr từ phần cài đặt trên TV.",
+        "all_confirm_kept": "Các cài đặt do quản trị viên quản lý, báo cáo sự cố, tài khoản, máy chủ, header tùy chỉnh, mạng nội bộ và nội dung tải xuống vẫn giữ nguyên.",
+        "all_done": "Đã đặt lại cài đặt",
+        "nothing_changed": "Không có gì thay đổi trên trang này.",
+        "profile_left": "Cài đặt âm thanh và phụ đề trong hồ sơ Jellyfin của bạn chưa được đặt lại vì máy chủ không trả lời hoặc đã từ chối. Hãy thử lại sau.",
+        "changed": "Khác với mặc định"
       },
       "sections": {
         "video_audio": "Video và âm thanh",
@@ -874,6 +931,7 @@
     "no_results": "Không có kết quả",
     "no_libraries_found": "Không tìm thấy thư viện",
     "jump_to_letter": "Đi tới chữ cái",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "Sắp xếp",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +956,8 @@
       "cover": "Bìa",
       "show_titles": "Hiển thị tiêu đề",
       "show_stats": "Hiện thống kê",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "Tùy chọn"
     },
     "filters": {
@@ -916,7 +976,9 @@
       "title_count": "Bộ lọc · {{count}}",
       "reset": "Đặt lại",
       "asc": "Tăng dần",
-      "desc": "Giảm dần"
+      "asc_short": "Asc",
+      "desc": "Giảm dần",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -946,6 +1008,7 @@
     "auto_subtitles_restart_required": "Phụ đề này cần khởi động lại quá trình phát. Hãy cho phép việc này trong Cài đặt, Âm thanh và phụ đề.",
     "auto_subtitles_none": "Không có phụ đề cho nội dung này",
     "shuffle": "Ngẫu nhiên",
+    "stop_and_close": "Stop and close",
     "entire_series": "Toàn bộ chương trình",
     "episode_count": "{{count}} tập",
     "menu": {
@@ -977,7 +1040,12 @@
       "audio_codec": "Codec âm thanh",
       "stream_bitrate": "Tốc độ bit",
       "resolution": "Độ phân giải",
+      "sample_rate": "Sample rate",
+      "size": "Size",
       "transcode_reasons": "Lý do chuyển mã",
+      "auto_up_to": "Auto, up to {{bitrate}}",
+      "auto_transcoded": "Auto, transcoded to fit {{bitrate}}",
+      "auto_no_limit": "Auto, no limit",
       "loading": "Đang tải..."
     },
     "mpv_player_title": "Trình phát MPV",
@@ -1001,6 +1069,7 @@
     "play_here": "Phát trên thiết bị này",
     "download_plays_here": "Nội dung đã tải xuống sẽ phát trên thiết bị này",
     "message_from_server": "Thông báo từ máy chủ: {{message}}",
+    "full_screen": "Full screen",
     "untitled_message_from_server": "Thông báo từ máy chủ",
     "next_episode": "Tập tiếp theo",
     "previous_episode": "Tập trước",
@@ -1155,7 +1224,45 @@
       "download_movie": "Tải phim",
       "download_x_item": "Tải {{item_count}} nội dung",
       "download_unwatched_only": "Chỉ tập chưa xem",
-      "download_button": "Tải"
+      "download_button": "Tải",
+      "decision_checking": "Checking whether it will be transcoded…",
+      "decision_direct": "Direct download, original file",
+      "decision_transcode": "Will be transcoded: {{reasons}}",
+      "decision_transcode_no_reason": "Will be transcoded",
+      "decision_failed": "Couldn't check whether it will be transcoded",
+      "decisions_progress": "Checking {{checked}} of {{total}}…",
+      "decisions_summary": "{{direct}} direct · {{transcode}} transcoded",
+      "decisions_failed": "{{failed}} couldn't be checked",
+      "transcode_reasons": {
+        "container_not_supported": "Container not supported",
+        "video_codec_not_supported": "Video codec not supported",
+        "audio_codec_not_supported": "Audio codec not supported",
+        "subtitle_codec_not_supported": "Subtitles burned in",
+        "audio_is_external": "Audio is external",
+        "secondary_audio_not_supported": "Secondary audio not supported",
+        "video_profile_not_supported": "Video profile not supported",
+        "video_level_not_supported": "Video level not supported",
+        "video_resolution_not_supported": "Resolution not supported",
+        "video_bit_depth_not_supported": "Bit depth not supported",
+        "video_framerate_not_supported": "Frame rate not supported",
+        "ref_frames_not_supported": "Reference frames not supported",
+        "anamorphic_video_not_supported": "Anamorphic video not supported",
+        "interlaced_video_not_supported": "Interlaced video not supported",
+        "audio_channels_not_supported": "Audio channels not supported",
+        "audio_profile_not_supported": "Audio profile not supported",
+        "audio_sample_rate_not_supported": "Audio sample rate not supported",
+        "audio_bit_depth_not_supported": "Audio bit depth not supported",
+        "container_bitrate_exceeds_limit": "Bitrate over the limit",
+        "video_bitrate_not_supported": "Video bitrate over the limit",
+        "audio_bitrate_not_supported": "Audio bitrate not supported",
+        "unknown_video_stream_info": "Unknown video stream",
+        "unknown_audio_stream_info": "Unknown audio stream",
+        "direct_play_error": "Direct play error",
+        "video_range_type_not_supported": "HDR not supported",
+        "video_codec_tag_not_supported": "Video codec tag not supported",
+        "stream_count_exceeds_limit": "Too many streams",
+        "video_rotation_not_supported": "Video rotation not supported"
+      }
     },
     "mark_played": "Đánh dấu là đã xem",
     "mark_unplayed": "Đánh dấu là chưa xem",
@@ -1253,6 +1360,7 @@
     "decline": "Từ chối",
     "requested_by": "Yêu cầu bởi {{user}}",
     "unknown_user": "Người dùng không xác định",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Chọn",
     "select_seasons": "Chọn mùa",
     "select_all": "Chọn tất cả",
@@ -1363,7 +1471,9 @@
       "network": "Đã mất kết nối tới thiết bị này",
       "failed": "Kết nối thất bại",
       "airplay": "AirPlay…",
-      "airplay_caption": "Với video, chỉ truyền âm thanh. Hãy dùng Phản chiếu màn hình để có hình ảnh."
+      "airplay_caption": "Với video, chỉ truyền âm thanh. Hãy dùng Phản chiếu màn hình để có hình ảnh.",
+      "book_stays_here_title": "Playing on this phone",
+      "book_stays_here": "This TV cannot play this audiobook's files yet, so it plays here."
     }
   },
   "not_found": {
@@ -1384,11 +1494,17 @@
   },
   "music": {
     "title": "Nhạc",
-    "no_track_playing": "Không có bài hát nào đang phát",
+    "queue": "Queue",
+    "queue_track_count": "{{count}} tracks",
+    "queue_track_count_one": "{{count}} track",
+    "queue_track_count_other": "{{count}} tracks",
+    "queue_read_only_on_tv": "The order can't be changed while this TV is playing.",
     "queue_empty": "Hàng đợi trống",
-    "playing_from_queue": "Đang phát từ hàng đợi",
     "up_next": "Tiếp theo",
     "next_track": "Bài tiếp theo",
+    "previous_track": "Previous track",
+    "remove_from_queue": "Remove from queue",
+    "reorder": "Reorder",
     "now_playing": "Đang phát",
     "missing_library_id": "Thiếu ID thư viện nhạc.",
     "tabs": {
@@ -1396,16 +1512,19 @@
       "albums": "Album",
       "artists": "Nghệ sĩ",
       "playlists": "Danh sách phát",
-      "tracks": "Bài hát"
+      "tracks": "Bài hát",
+      "folders": "Folders"
     },
     "recently_added": "Thêm gần đây",
     "recently_played": "Phát gần đây",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "Nghe thường xuyên",
     "top_tracks": "Bài hát hàng đầu",
     "play": "Phát",
     "pause": "Tạm dừng",
     "shuffle": "Phát ngẫu nhiên",
     "play_top_tracks": "Phát các bài hát hàng đầu",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "Không có gợi ý",
     "no_albums": "Không tìm thấy album",
     "no_artists": "Không tìm thấy nghệ sĩ",
@@ -1413,6 +1532,15 @@
     "album_not_found": "Không tìm thấy album",
     "artist_not_found": "Không tìm thấy nghệ sĩ",
     "playlist_not_found": "Không tìm thấy danh sách phát",
+    "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
+    "song_count": "{{count}} songs",
+    "song_count_one": "{{count}} song",
+    "song_count_other": "{{count}} songs",
+    "folder_empty": "This folder is empty",
+    "include_subfolders": "Include subfolders",
     "track_options": {
       "play_next": "Phát tiếp theo",
       "add_to_queue": "Thêm vào hàng đợi",
@@ -1446,6 +1574,11 @@
       "failed_to_create": "Không thể tạo danh sách phát",
       "delete_playlist": "Xóa danh sách phát",
       "playlist_options": "Tùy chọn danh sách phát",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Bạn có chắc muốn xóa “{{name}}”? Thao tác này không thể hoàn tác.",
       "deleted": "Đã xóa danh sách phát",
       "failed_to_delete": "Không thể xóa danh sách phát"
@@ -1453,7 +1586,10 @@
     "sort": {
       "title": "Sắp xếp theo",
       "alphabetical": "Theo bảng chữ cái",
-      "date_created": "Ngày tạo"
+      "date_created": "Ngày tạo",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
@@ -1494,6 +1630,9 @@
     "chapter_count": "{{count}} chương",
     "chapter_count_one": "{{count}} chương",
     "chapter_count_other": "{{count}} chương",
+    "chapter_count_length": "{{count}} chapters, {{length}}",
+    "chapter_count_length_one": "{{count}} chapter, {{length}}",
+    "chapter_count_length_other": "{{count}} chapters, {{length}}",
     "chapter_of": "{{current}} / {{total}}",
     "length_hours": "{{hours}} giờ {{minutes}} phút",
     "length_minutes": "{{minutes}} phút",
@@ -1517,19 +1656,22 @@
     "more": "Xem thêm",
     "less": "Thu gọn",
     "now_playing": "Đang phát",
-    "nothing_playing": "Không có sách nào đang phát",
     "up_next": "Tiếp theo",
     "queue_empty": "Hàng đợi chưa có sách nào. Hãy thêm từ menu của sách.",
     "previous_chapter": "Chương trước",
     "next_chapter": "Chương tiếp theo",
     "skip_back_seconds": "Lùi {{seconds}} giây",
     "skip_forward_seconds": "Tiến {{seconds}} giây",
-    "output": "Đầu ra",
-    "bookmark": "Dấu trang",
+    "open_panel": "Chapters, bookmarks and up next",
     "bookmarks": "Dấu trang",
     "add_bookmark": "Thêm dấu trang tại đây",
-    "bookmark_added": "Đã thêm dấu trang tại {{time}}",
+    "bookmark_added_short": "Bookmark added",
+    "bookmark_count": "{{count}} bookmarks",
+    "bookmark_count_one": "{{count}} bookmark",
+    "bookmark_count_other": "{{count}} bookmarks",
+    "bookmark_into_chapter": "{{time}} into chapter {{number}}",
     "no_bookmarks": "Chưa có dấu trang nào",
+    "no_bookmarks_hint": "Mark a moment to come back to it later.",
     "sleep": {
       "title": "Hẹn giờ",
       "off": "Tắt",
@@ -1537,7 +1679,10 @@
       "minutes_one": "{{count}} phút",
       "minutes_other": "{{count}} phút",
       "end_of_chapter": "Hết chương",
-      "chapter_short": "Chương"
+      "chapter_short": "Chương",
+      "end_of_track": "End of track",
+      "track_short": "Track",
+      "title_minutes_left": "Sleep, {{count}} min left"
     },
     "settings": {
       "playback_title": "Phát",
@@ -1659,7 +1804,6 @@
     "open_settings": "Mở cài đặt"
   },
   "pairing": {
-    "pair_with_phone": "Ghép nối với điện thoại",
     "pair_with_phone_title": "Đăng nhập trên TV",
     "scan_quick_connect": "Quét mã QR bằng ứng dụng Streamyfin hoặc camera điện thoại.",
     "code_expired": "Mã này đã hết hạn.",
