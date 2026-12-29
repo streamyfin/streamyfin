@@ -240,7 +240,7 @@ export const readPluginSettings = async (
   // Neither route is a server without the plugin, if it was the server that
   // said so: a proxy answers 404 for everything while the server is restarted
   // or updated. Then this fails too, and what is stored stands.
-  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH);
+  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH, REQUEST);
   if (!isJellyfinServerInfo(info.data)) {
     throw notThePluginsAnswer(
       "The server's public info is not Jellyfin's",

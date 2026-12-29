@@ -75,14 +75,17 @@ describe("readPluginSettings", () => {
 
   // The SDK's client waits without end, and a sign-in waits for this answer.
   test("gives each request a time to answer", async () => {
-    const pluginGet = jest.fn().mockRejectedValue(httpError(404));
+    const pluginGet = jest
+      .fn()
+      .mockRejectedValueOnce(httpError(404))
+      .mockRejectedValueOnce(httpError(404))
+      .mockResolvedValue({ data: { ProductName: "Jellyfin Server" } });
     await readPluginSettings({ basePath: "https://silent.example", pluginGet });
 
     expect(pluginGet.mock.calls).toEqual(
-      [RESOLVED_SETTINGS_PATH, LEGACY_CONFIG_PATH].map((path) => [
-        path,
-        { timeout: PLUGIN_SETTINGS_TIMEOUT_MS },
-      ]),
+      [RESOLVED_SETTINGS_PATH, LEGACY_CONFIG_PATH, SERVER_INFO_PATH].map(
+        (path) => [path, { timeout: PLUGIN_SETTINGS_TIMEOUT_MS }],
+      ),
     );
   });
 
