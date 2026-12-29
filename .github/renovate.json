@@ -76,15 +76,35 @@
       "enabled": false
     },
     {
-      "description": "nativewind 2.x / tailwindcss 3.x are frozen on purpose — v4 requires a full styling refactor and is explicitly out of scope (see issue #1831)",
-      "matchPackageNames": ["nativewind", "tailwindcss"],
-      "enabled": false
-    },
-    {
       "description": "Low-risk dev tooling and type packages: automerge non-major updates once all status checks are green",
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
+    },
+    {
+      "description": "NativeWind 5 is a release candidate: follow its rc dist-tag. followTag finds no update from a range, so package.json holds an exact version. Drop followTag once nativewind 5 carries the latest tag",
+      "matchPackageNames": ["nativewind"],
+      "followTag": "rc",
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "One pull request for the styling pair, straight to the newest major. Never automerged: every bump is checked class by class and on a device",
+      "matchPackageNames": ["nativewind", "tailwindcss", "@tailwindcss/*"],
+      "groupName": "NativeWind and Tailwind CSS",
+      "groupSlug": "nativewind-tailwind",
+      "separateMajorMinor": false,
+      "automerge": false
+    },
+    {
+      "description": "react-native-css is the NativeWind engine. nativewind pins its exact version as a peer dependency, so it moves by hand inside the nativewind pull request, never on its own",
+      "matchPackageNames": ["react-native-css"],
+      "enabled": false
+    },
+    {
+      "description": "Held at the version the NativeWind engine can read: moved by hand with it",
+      "matchPackageNames": ["lightningcss"],
+      "matchDepTypes": ["overrides"],
+      "enabled": false
     },
     {
       "description": "Group minor and patch GitHub Action updates into a single PR",
