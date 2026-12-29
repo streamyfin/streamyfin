@@ -330,3 +330,17 @@ test("details are offered only for a file whose streams are known", async () => 
   });
   expect(mockOptionsProps?.onShowDetails).toBeInstanceOf(Function);
 });
+
+// Without the full item the button has nothing to open, and once that request
+// has failed nothing is on its way: it would spin for as long as the page is up.
+test("drops the media options button once the full item has failed to load", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(<ItemContent item={movie} />, {
+    wrapper: Wrapper,
+  });
+  expect(mockOptionsProps).not.toBeNull();
+
+  mockOptionsProps = null;
+  await rerender(<ItemContent item={movie} itemWithSourcesFailed />);
+  expect(mockOptionsProps).toBeNull();
+});
