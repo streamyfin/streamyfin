@@ -19,10 +19,12 @@ import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
+import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useSettings } from "@/utils/atoms/settings";
 import { recentlyAddedSeeAllParams } from "@/utils/library/seeAll";
@@ -151,6 +153,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
     [onItemFocus],
   );
 
+  const polling = useTVContentPolling(queryKey);
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } =
     useInfiniteQuery({
       queryKey: queryKey,
@@ -163,8 +166,8 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
         return allPages.reduce((acc, page) => acc + page.length, 0);
       },
       initialPageParam: 0,
-      staleTime: 60 * 1000,
-      refetchInterval: 60 * 1000,
+      staleTime: TV_CONTENT_REFRESH_MS,
+      refetchInterval: polling,
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       enabled,
@@ -227,7 +230,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
     // recently added. The `fromSeeAll` flag tells the detail page to (a) collapse
     // the libraries stack so the native tab can't auto-pop it back to the list, and
     // (b) intercept Back to route to the library list so the user can switch
-    // libraries. See app/(auth)/(tabs)/(libraries)/[libraryId].tsx.
+    // libraries. See app/(auth)/(tabs)/(libraries,pinned)/[libraryId].tsx.
     router.push({
       pathname: "/[libraryId]",
       params: {

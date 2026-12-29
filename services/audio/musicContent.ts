@@ -7,12 +7,12 @@ import {
 import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
 import { DEFAULT_MUSIC_NORMALIZATION_MODE } from "@/constants/Music";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { settingsAtom } from "@/utils/atoms/settings";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { parsePlaybackModeCommand } from "@/utils/jellyfin/playbackModes";
@@ -29,6 +29,7 @@ import {
   type AudioSessionSnapshot,
   audioSession,
   isPlayingOf,
+  prefersLocalCopies,
 } from "./AudioSession";
 
 /**
@@ -75,10 +76,23 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   // A start waits on the buttons before it plays: a newer start, or a stop,
   // made meanwhile wins over it.
   let startGeneration = 0;
+  // The songs queued while a start waits so: they go behind it, once its queue is there.
+  let queuedBehindStart: (() => void)[] | null = null;
+  // What the duration timer has counted since it was set, or since the TV last
+  // said what is left. Kept here: the screens can go while the music plays on.
+  let sleepElapsedMs = 0;
+  let sleepCountedAt: number | null = null;
+  let sleepCountedFrom: number | null = null;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
 
   const isMusic = () => session.getSnapshot().kind === "music";
+
+  /** The queue of the book on the session: a new one at each start of a book. */
+  const bookEntries = () => {
+    const { kind, entries } = session.getSnapshot();
+    return kind === "book" ? entries : null;
+  };
 
   /** Music that a command may act on: played since its start, not a queue restored and left alone. */
   const hasLiveMusic = () => {
@@ -133,6 +147,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
             container: stream.mediaSource?.Container || undefined,
             headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
           })
+          // Songs streamed by choice: the next track armed stays the right one.
+          .then(() => {
+            if (prefersLocalCopies("music")) session.rearmNext(itemId);
+          })
           .catch(() => {});
       }
     })().catch(() => {});
@@ -156,12 +174,23 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     startGeneration += 1;
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
-    session.claimPlay();
-    await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    const isLatestPlay = session.claimPlay();
+    const bookBefore = bookEntries();
+    const behind: (() => void)[] = [];
+    queuedBehindStart = behind;
+    try {
+      await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    } finally {
+      if (queuedBehindStart === behind) queuedBehindStart = null;
+    }
     if (generation !== startGeneration) return;
+    // A book asked for meanwhile is the later press; one its queue started by itself is not.
+    const book = bookEntries();
+    const bookCame = book !== null && book !== bookBefore;
+    if (bookCame && !isLatestPlay()) return;
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
-    await session.playEntries("music", items, {
+    const starting = session.playEntries("music", items, {
       index: options.index,
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
@@ -169,12 +198,34 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       // A Play on a list: on the TV, the music player opens once it plays.
       reveal: true,
     });
+    for (const add of behind) add();
+    // That book set its controls over these.
+    if (bookCame) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    await starting;
     triggerLookahead();
   };
+
+  /** A book's queue holds its parts: songs queued there start a queue of their own instead. */
+  const queueSongs = (items: BaseItemDto[], add: () => void) => {
+    if (queuedBehindStart) queuedBehindStart.push(add);
+    else if (session.getSnapshot().kind === "book")
+      void start(items, { index: 0 });
+    else add();
+  };
+  const addToQueue = (items: BaseItemDto[]) =>
+    queueSongs(items, () => session.append(items));
+  // The TV appends what it is sent at the end of its queue, PlayNext included: so does the queue shown.
+  const playNext = (items: BaseItemDto[]) =>
+    queueSongs(items, () =>
+      session.getSnapshot().features.queueEdit
+        ? session.insertNext(items)
+        : session.append(items),
+    );
 
   /** Stops the music, a start still on its way included. */
   const stop = async () => {
     startGeneration += 1;
+    queuedBehindStart = null;
     await session.stop();
   };
 
@@ -193,7 +244,15 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   };
 
   const jumpToIndex = async (index: number) => {
-    await session.jumpToIndex(index);
+    const {
+      index: current,
+      live,
+      state,
+      playWhenReady,
+    } = session.getSnapshot();
+    if (index !== current) await session.jumpToIndex(index);
+    // The row that plays is left alone; paused or stopped, it plays.
+    else if (!live || !playWhenReady || state === "error") await play();
   };
 
   const handleRemoteRequest = (request: "next" | "previous" | "play") => {
@@ -253,6 +312,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       await session.setSleepTimer("endOfTrack");
     } else if (timer.mode === "duration") {
       sleepTotalMs = timer.totalMs;
+      // The same time picked again counts from its start.
+      sleepCountedFrom = null;
       await session.setSleepTimer({
         durationMs: timer.totalMs,
         fadeMs: AUDIOBOOK_SLEEP_FADE_MS,
@@ -260,6 +321,27 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     } else {
       await session.setSleepTimer(null);
     }
+  };
+
+  /** Counts played time only, by the clock, as the engine's own timer does. */
+  const countSleepTime = () => {
+    const snapshot = session.getSnapshot();
+    const { mode, remainingMs } = snapshot.sleepTimer;
+    const now = Date.now();
+    if (remainingMs !== sleepCountedFrom) {
+      sleepCountedFrom = remainingMs;
+      sleepElapsedMs = 0;
+    } else if (sleepCountedAt !== null) {
+      sleepElapsedMs += now - sleepCountedAt;
+    }
+    // Loading and buffering are not heard: the engine does not count them.
+    const isHeard = snapshot.state === "playing";
+    sleepCountedAt = mode === "duration" && isHeard ? now : null;
+  };
+
+  const elapsedSleepMs = () => {
+    countSleepTime();
+    return sleepElapsedMs;
   };
 
   /** The timer as the shared sleep menu reads it; "chapter" is the end of the track for music. */
@@ -282,6 +364,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       if (event.type === "remoteRequest") handleRemoteRequest(event.request);
       else if (event.type === "advanced") triggerLookahead();
     });
+    const unsubscribeSleepTime = session.subscribe(countSleepTime);
     let mode = store.get(settingsAtom)?.musicNormalizationMode;
     const unsubscribeSettings = store.sub(settingsAtom, () => {
       const next = store.get(settingsAtom)?.musicNormalizationMode;
@@ -306,6 +389,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     const unsubscribeCacheSize = store.sub(settingsAtom, applyCacheSize);
     return () => {
       unsubscribeEvents();
+      unsubscribeSleepTime();
       unsubscribeSettings();
       unsubscribeCacheSize();
     };
@@ -331,7 +415,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     next,
     previous,
     jumpToIndex,
+    addToQueue,
+    playNext,
     sleepGeneration: () => sleepGeneration,
+    elapsedSleepMs,
     setRepeat,
     setShuffled,
     handleRemoteRequest,

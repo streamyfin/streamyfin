@@ -46,8 +46,7 @@ const check = (name: string, condition: unknown) => {
 };
 
 type AttemptResult<T> =
-  | { passed: true; value: T }
-  | { passed: false; detail: string };
+  { passed: true; value: T } | { passed: false; detail: string };
 
 async function runAttempt<T>(
   work: () => Promise<T>,
@@ -338,6 +337,7 @@ async function run() {
       "(libraries)",
       "(search)",
       "(more)",
+      "(pinned)",
       "(tv-favorites)",
       "(tv-watchlists)",
     ].every((group) => seerrTabGroup(["(auth)", "(tabs)", group]) === group) &&

@@ -1,9 +1,11 @@
 /** The custom headers a server or an integration is sent, in rows of the TV's pages. */
 import { useAtomValue } from "jotai";
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ViewInstance } from "react-native";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
+import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import { useTVHeaderFocus } from "@/hooks/useTVHeaderFocus";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
@@ -20,6 +22,7 @@ import {
   updateIntegrationHeaderConfig,
 } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import {
   getServerCustomHeaders,
   updateServerCustomHeaders,
@@ -194,6 +197,8 @@ export const IntegrationHeaders = ({
 }) => {
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
+  const { address, heldBack, send } = useHeldBackHeaders(integration);
+  const sourceRef = useRef<ViewInstance>(null);
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integration),
   );
@@ -202,7 +207,7 @@ export const IntegrationHeaders = ({
 
   const save = (next: HeaderConfig) => {
     setConfig(next);
-    updateIntegrationHeaderConfig(integration, next);
+    updateIntegrationHeaderConfig(integration, next, address);
   };
   const title = t("custom_headers.title");
   const about = t("custom_headers.integration_description");
@@ -231,6 +236,7 @@ export const IntegrationHeaders = ({
         }}
         about={about}
         preferred={preferred}
+        focusRef={sourceRef}
         valueLabel={labels[config.source]}
         onOpen={() =>
           showOptions<HeaderSource>({
@@ -244,6 +250,21 @@ export const IntegrationHeaders = ({
           })
         }
       />
+      {heldBack ? (
+        <TVActionRow
+          id={`${integration}-send-headers`}
+          title={t("custom_headers.send_to", { address: heldBack })}
+          panel={{
+            title,
+            description: t("custom_headers.held_back", { address: heldBack }),
+          }}
+          onPress={() => {
+            // This row goes: the focus engine would pick one far up the page.
+            requestTVFocus(sourceRef.current);
+            send();
+          }}
+        />
+      ) : null}
       {config.source === "custom" ? (
         <HeaderRows
           id={integration}

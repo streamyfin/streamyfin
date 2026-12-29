@@ -1,6 +1,6 @@
 import Foundation
 
-/// The mpv log lines the audio engine writes to the app's log file: a URL in them keeps its host and path, and loses
+/// The mpv log lines both players write to the app's log file: a URL in them keeps its host and path, and loses
 /// its userinfo and the values of the query parameters that hold a token or an id of the user or the device. The cases
 /// are the Android module's (`LogRedactionTest.kt`), plus mpv's own line for a stream it cannot open.
 @main

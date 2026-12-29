@@ -23,6 +23,7 @@ jest.mock("expo-router", () => {
     Stack,
     useLocalSearchParams: () => ({ albumId: "a", artistId: "a" }),
     useNavigation: () => mockNavigation,
+    useRouter: () => ({}),
   };
 });
 jest.mock("@tanstack/react-query", () => ({
@@ -52,6 +53,13 @@ jest.mock("@/hooks/useDefaultPlaySettings", () => ({
 }));
 jest.mock("@/hooks/useImageColorsReturn", () => ({
   useImageColorsReturn: () => ({}),
+}));
+jest.mock("expo-router/react-navigation", () => ({
+  ...jest.requireActual("expo-router/react-navigation"),
+  useHeaderHeight: () => 100,
+}));
+jest.mock("@/hooks/useMiniPlayerTint", () => ({
+  useArtworkColor: () => undefined,
 }));
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({}),
@@ -85,7 +93,7 @@ jest.mock("@/components/music/MiniPlayerTabContent", () => ({
 }));
 
 const GROUP =
-  "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)";
+  "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)";
 const pages: Record<string, () => ReactElement> = {
   album: () => {
     const Album: ComponentType = require(
