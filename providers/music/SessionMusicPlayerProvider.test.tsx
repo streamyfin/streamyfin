@@ -146,6 +146,7 @@ jest.mock("@/providers/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockNetwork,
 }));
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: { on: () => {}, off: () => {} },
   getLocalPath: jest.fn(() => null),
   isDownloading: jest.fn(() => false),
   downloadTrack: jest.fn(() => Promise.resolve()),

@@ -408,11 +408,20 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     };
     applyCacheSize();
     const unsubscribeCacheSize = store.sub(settingsAtom, applyCacheSize);
+    // The next track may be armed by the path of a copy now gone, one a download
+    // replaces included: the engine could not open it, and would skip the song.
+    const { audioStorageEvents } =
+      require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
+    const onCopyRemoved = ({ itemId }: { itemId: string }) => {
+      if (isMusic() && prefersLocalCopies("music")) session.rearmNext(itemId);
+    };
+    audioStorageEvents.on("removed", onCopyRemoved);
     return () => {
       unsubscribeEvents();
       unsubscribeSleepTime();
       unsubscribeSettings();
       unsubscribeCacheSize();
+      audioStorageEvents.off("removed", onCopyRemoved);
     };
   };
 

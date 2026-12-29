@@ -76,7 +76,9 @@ jest.mock(
 );
 jest.mock("@/modules", () => ({}));
 jest.mock("@/modules/mpv-player", () => ({}));
-jest.mock("@/providers/AudioStorage", () => ({}));
+jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: { on: () => {}, off: () => {} },
+}));
 // What the pages draw, never looked at here.
 jest.mock("@/components/PlayButton", () => ({ PlayButton: () => null }));
 jest.mock("@/components/DownloadItem", () => ({

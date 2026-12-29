@@ -1,0 +1,94 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, renderHook } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import { audioStorageEvents, downloadTrack } from "@/providers/AudioStorage";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { useTracksDownload } from "./useTracksDownload";
+
+const mockDownloaded = new Set<string>();
+const mockCached = new Set<string>();
+jest.mock("@/providers/AudioStorage", () => {
+  const { EventEmitter } = jest.requireActual("eventemitter3");
+  return {
+    audioStorageEvents: new EventEmitter(),
+    downloadTrack: jest.fn(async () => {}),
+    getLocalPath: (id: string) =>
+      mockDownloaded.has(id) || mockCached.has(id) ? `file:///${id}` : null,
+    isCached: (id: string) => mockCached.has(id),
+    isPermanentlyDownloaded: (id: string) => mockDownloaded.has(id),
+  };
+});
+jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
+  getAudioStreamUrl: jest.fn(),
+}));
+
+const tracks: BaseItemDto[] = [{ Id: "a" }, { Id: "b" }];
+const show = async (list: BaseItemDto[] | undefined = tracks) =>
+  (await renderHook(() => useTracksDownload(list))).result;
+
+/** The storage says so once a file is there. */
+const arrives = (itemId: string) =>
+  act(async () => {
+    mockDownloaded.add(itemId);
+    audioStorageEvents.emit("complete", {
+      itemId,
+      localPath: `/${itemId}`,
+      permanent: true,
+    });
+  });
+
+beforeEach(() => {
+  mockDownloaded.clear();
+  mockCached.clear();
+  jest.mocked(downloadTrack).mockClear();
+  jest
+    .mocked(getAudioStreamUrl)
+    .mockImplementation(async (_api, _user, id) => ({
+      url: `stream:${id}`,
+      sessionId: null,
+      mediaSource: { Container: "flac" },
+      isTranscoding: false,
+    }));
+  getDefaultStore().set(apiAtom, makeApi());
+  getDefaultStore().set(userAtom, { Id: "user" });
+});
+
+// The files arrive one by one, long after the button was pressed.
+test("says downloaded once the last song has arrived, and not after one is removed", async () => {
+  const result = await show();
+  expect(result.current.isDownloaded).toBe(false);
+
+  await arrives("a");
+  expect(result.current.isDownloaded).toBe(false);
+  await arrives("b");
+  expect(result.current.isDownloaded).toBe(true);
+
+  await act(async () => {
+    mockDownloaded.delete("a");
+    audioStorageEvents.emit("removed", { itemId: "a" });
+  });
+  expect(result.current.isDownloaded).toBe(false);
+});
+
+test("a list with no song, or still loading, is not downloaded", async () => {
+  expect((await show([])).current.isDownloaded).toBe(false);
+  expect((await show(undefined)).current.isDownloaded).toBe(false);
+});
+
+// The cache drops them: a playlist said to be downloaded lost its songs offline.
+test("downloads a song the look-ahead cached, and leaves one already downloaded", async () => {
+  mockCached.add("a");
+  mockDownloaded.add("b");
+  const result = await show();
+  expect(result.current.isDownloaded).toBe(false);
+
+  await act(async () => {
+    await result.current.download();
+  });
+  expect(jest.mocked(downloadTrack).mock.calls).toEqual([
+    ["a", "stream:a", expect.objectContaining({ permanent: true })],
+  ]);
+  expect(result.current.isDownloading).toBe(false);
+});

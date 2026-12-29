@@ -7,6 +7,7 @@ import {
 } from "@/constants/Audio";
 import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
 import {
+  audioStorageEvents,
   downloadTrack,
   getLocalPath,
   getStoredSize,
@@ -29,6 +30,7 @@ import { createMusicContent } from "./musicContent";
 import type { OutputEvent } from "./output";
 
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
   getLocalPath: jest.fn(() => null),
   getStoredSize: jest.fn(() => undefined),
   isDownloading: jest.fn(() => false),
@@ -662,6 +664,24 @@ describe("music on the audio session", () => {
       await content.start(items("c", "d"), { index: 0 });
       await flush();
       expect(downloadTrack).toHaveBeenCalledTimes(2);
+      expect(rearmNext).toHaveBeenCalledTimes(1);
+    });
+
+    // A download replaces the cached copy: the engine held the path of a file that is gone,
+    // and skipped the song.
+    it("arms the next track again once its copy is removed, unless songs are streamed", async () => {
+      const { content, session, detach } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      const rearmNext = jest.spyOn(session, "rearmNext");
+      audioStorageEvents.emit("removed", { itemId: "b" });
+      expect(rearmNext.mock.calls).toEqual([["b"]]);
+
+      store.set(settingsAtom, { preferLocalAudio: false });
+      audioStorageEvents.emit("removed", { itemId: "b" });
+      store.set(settingsAtom, {});
+      detach();
+      audioStorageEvents.emit("removed", { itemId: "b" });
       expect(rearmNext).toHaveBeenCalledTimes(1);
     });
 

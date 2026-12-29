@@ -1,0 +1,57 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { useAtomValue } from "jotai";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  audioStorageEvents,
+  isPermanentlyDownloaded,
+} from "@/providers/AudioStorage";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
+
+/**
+ * The download button of an album or a playlist. Only the user's own downloads
+ * count: a song fetched ahead is in the cache, which drops it later.
+ */
+export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
+  const api = useAtomValue(apiAtom);
+  const user = useAtomValue(userAtom);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  // A download is only started below: its file arrives later, or goes, with an event.
+  const [storageVersion, setStorageVersion] = useState(0);
+  useEffect(() => {
+    const reread = ({ itemId }: { itemId: string }) => {
+      if (tracks?.some((track) => track.Id === itemId))
+        setStorageVersion((version) => version + 1);
+    };
+    audioStorageEvents.on("complete", reread);
+    audioStorageEvents.on("removed", reread);
+    return () => {
+      audioStorageEvents.off("complete", reread);
+      audioStorageEvents.off("removed", reread);
+    };
+  }, [tracks]);
+
+  const isDownloaded = useMemo(
+    () =>
+      !!tracks?.length &&
+      tracks.every((track) => isPermanentlyDownloaded(track.Id)),
+    [tracks, storageVersion],
+  );
+
+  const download = useCallback(async () => {
+    if (!tracks || !api || !user?.Id || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      for (const track of tracks) {
+        if (!track.Id || isPermanentlyDownloaded(track.Id)) continue;
+        await downloadTrackPermanently(api, user.Id, track.Id);
+      }
+    } catch {
+      // Silent fail
+    }
+    setIsDownloading(false);
+  }, [tracks, api, user?.Id, isDownloading]);
+
+  return { isDownloaded, isDownloading, download };
+};

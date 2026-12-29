@@ -431,11 +431,16 @@ describe("a track stored before an iOS update moved the app's container", () => 
       `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     );
 
+    const removed: string[] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) =>
+      removed.push(itemId),
+    );
     await audio.clearCache();
 
     expect(files.deleted()).toEqual([
       `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     ]);
+    expect(removed).toEqual(["track-2"]);
   });
 
   it("evicts the oldest cached track from the current container", async () => {
@@ -466,9 +471,14 @@ describe("a track stored before an iOS update moved the app's container", () => 
       },
     );
     mockCompleteListener?.({ taskId: 1, filePath: `${now}${cached(10)}` });
+    const removed: string[] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) =>
+      removed.push(itemId),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(files.deleted()).toEqual([`file://${now}${cached(0)}`]);
+    expect(removed).toEqual(["cached-0"]);
   });
 
   // A damaged entry broke every walk over the index: the storage stats threw on it, clearing the
@@ -721,6 +731,21 @@ describe("downloaded songs next to downloaded audiobooks", () => {
 
   it("counts only the songs as downloaded songs", () => {
     expect(audio.getStorageStats().permanentCount).toBe(1);
+  });
+
+  // An album's page asks again whether its songs are downloaded when it hears that.
+  it.each([
+    ["one song", () => audio.deleteTrack("song-1")],
+    ["every song", () => audio.clearPermanentDownloads()],
+  ])("deleting %s says so once the song is gone", async (_label, remove) => {
+    const heard: [string, boolean][] = [];
+    audio.audioStorageEvents.on("removed", ({ itemId }) => {
+      heard.push([itemId, audio.isPermanentlyDownloaded(itemId)]);
+    });
+
+    await remove();
+
+    expect(heard).toEqual([["song-1", false]]);
   });
 });
 
