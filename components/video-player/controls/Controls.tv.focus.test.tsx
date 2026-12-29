@@ -123,7 +123,8 @@ const wantsFocus = (host: Host) => host.props.hasTVPreferredFocus === true;
 
 /**
  * Which view Android TV gives the focus to, and so the OK key. A view that
- * starts asking for it (hasTVPreferredFocus) gets it. Failing that, while
+ * starts asking for it gets it, mounted or not (hasTVPreferredFocus turning
+ * true calls requestFocus, ReactViewManager.kt). Failing that, while
  * nothing holds it, the first view that turns focusable does
  * (ViewRootImpl.focusableViewAvailable).
  */
@@ -319,9 +320,12 @@ describe("OK as the TV player opens", () => {
     });
     focus.pageBelowLeaves();
     await settled({ nextItem: ep2 });
+    jest.mocked(requestTVFocus).mockClear();
 
     await act(async () => progress.set(95_000));
     await settled({ nextItem: ep2 });
+    // The prop alone is not enough everywhere: play is also asked for by hand.
+    expect(requestTVFocus).toHaveBeenCalled();
     await focus.pressOK();
 
     expect(togglePlay).toHaveBeenCalledTimes(1);
