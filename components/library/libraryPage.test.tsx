@@ -1320,6 +1320,13 @@ test("fits as many posters across an Apple TV row as its width holds", async () 
   expect(last.parent).toHaveStyle({ width: "100%" });
 });
 
+// Jest's stand-in for the native view has no commands. Apple TV needs this one
+// to apply an autoFocus that changes on a mounted row.
+const mockSetDestinations = jest.fn();
+jest.requireMock(
+  "react-native/Libraries/Components/View/ViewNativeComponent",
+).Commands = { setDestinations: mockSetDestinations };
+
 const measureGrid = async () => {
   const scrollView = libraryList();
   await fireEvent(scrollView, "layout", {
@@ -1395,6 +1402,8 @@ test.each([37, 42, 43])(
     expect(screen.getByText("Show 37").parent).toBe(row);
     expect(row?.props.autoFocus).toBe(total === 37);
     expect(last.parent?.props.autoFocus).toBe(total !== 42);
+    // The total is known from the first page, so no row changes its autoFocus.
+    expect(mockSetDestinations).not.toHaveBeenCalled();
     expect(scrollToOffset).not.toHaveBeenCalled();
     // What arrives is drawn in its places, and nothing else again.
     expect(mockDrawnCards.filter((name) => name === "Show 1")).toHaveLength(1);
@@ -1415,6 +1424,8 @@ test("asks again for a TV page that failed as the grid is scrolled", async () =>
   expect(await screen.findByText("Show 37")).toBeTruthy();
   expect(screen.getByText("Show 36")).toBe(poster);
   expect(starts).toEqual([36, 36]);
+  // Android TV finds the filled row itself.
+  expect(mockSetDestinations).not.toHaveBeenCalled();
 });
 
 // Nothing can be scrolled there, which would ask for it again.

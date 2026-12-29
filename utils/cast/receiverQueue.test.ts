@@ -163,6 +163,32 @@ describe("planReceiverQueueEdits", () => {
     ]);
   });
 
+  // The insert names its version: a second copy of it is refused.
+  test("a track added after the last one is an insert", () => {
+    const { edits, result } = planReceiverQueueEdits(entries("ab"), 1, [
+      entry("x"),
+      entry("y"),
+    ]);
+    expect(edits).toEqual([
+      {
+        command: "QueueInsertNext",
+        options: { items: [{ Id: "x" }, { Id: "y" }] },
+      },
+    ]);
+    expect(result.map((held) => held.key).join("")).toBe("abxy");
+  });
+
+  // The TV may play the first one by the time an insert arrives.
+  test("a track added after the last one of a queue that comes round is a PlayLast", () => {
+    const { edits } = planReceiverQueueEdits(
+      entries("ab"),
+      1,
+      [entry("x")],
+      true,
+    );
+    expect(edits.map((edit) => edit.command)).toEqual(["PlayLast"]);
+  });
+
   test("a track added among others is an insert and one move", () => {
     const held = entries("abcd");
     const { edits } = planReceiverQueueEdits(held, 0, [

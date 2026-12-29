@@ -31,6 +31,7 @@ import {
 } from "@/components/library/TVLibraryToolbar";
 import { TVFocusablePoster } from "@/components/tv";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
+import { TVGridRow } from "@/components/tv/TVGridRow";
 import { TVPosterCard, tvPosterCardHeight } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { TVSheetTiming } from "@/constants/TVSheet";
@@ -866,7 +867,7 @@ export function TVLibraryContent({
           const first = row * columns;
           const count = Math.min(columns, length - first);
           return (
-            <TVFocusGuideView
+            <TVGridRow
               autoFocus={
                 Platform.OS === "ios" &&
                 row === rows.length - 1 &&
@@ -900,7 +901,7 @@ export function TVLibraryContent({
                   />
                 );
               })}
-            </TVFocusGuideView>
+            </TVGridRow>
           );
         }}
         onViewableItemsChanged={({ viewableItems }) => {

@@ -134,7 +134,7 @@ let watchingNetwork = false;
  * generation and carrier stand in for one, and a Wi-Fi's name needs the
  * location permission, so its address and subnet do without it.
  */
-const networkKey = (state: NetInfoState | null | undefined) => {
+export const networkKey = (state: NetInfoState | null | undefined) => {
   const details = state?.details as {
     ipAddress?: string;
     subnet?: string;

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Platform, StyleSheet, Text } from "react-native";
 import { Button } from "./Button";
 
 // The row a button lays its icon and label out in: the label's parent.
@@ -26,5 +26,85 @@ describe("Button", () => {
       justifyContent: "space-between",
     });
     expect(row.children).toHaveLength(3);
+  });
+});
+
+describe("Button on TV", () => {
+  const boxOf = (label: string) =>
+    StyleSheet.flatten(screen.getByText(label).parent!.props.style);
+
+  beforeEach(() => {
+    jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  // NativeWind hands a caller's className over as a style. The TV button never
+  // used it, so Quick Connect and the custom headers button lost their outline.
+  test("takes the look its caller gives it", async () => {
+    await render(
+      <Button className='bg-neutral-800 border border-neutral-700'>
+        Quick Connect
+      </Button>,
+    );
+
+    expect(boxOf("Quick Connect")).toMatchObject({
+      backgroundColor: "#262626",
+      borderTopWidth: 1,
+      borderTopColor: "#404040",
+    });
+  });
+
+  test("shows the focus in the outline its caller gives it", async () => {
+    await render(
+      <Button className='bg-neutral-800 border border-neutral-700'>
+        Quick Connect
+      </Button>,
+    );
+
+    await fireEvent(screen.getByText("Quick Connect"), "focus");
+
+    expect(boxOf("Quick Connect")).toMatchObject({
+      borderTopWidth: 1,
+      borderTopColor: "#FFFFFF",
+      borderBottomColor: "#FFFFFF",
+    });
+  });
+
+  // Focusable all the same: disabling a TV button drops the focus on it.
+  test.each([
+    ["disabled", { disabled: true }],
+    ["loading", { loading: true }],
+  ])(
+    "dims and ignores a press while %s, but keeps the focus",
+    async (_, state) => {
+      const onPress = jest.fn();
+      await render(
+        <Button onPress={onPress} {...state}>
+          Connect
+        </Button>,
+      );
+      const label = screen.getByText("Connect");
+
+      await fireEvent(label, "focus");
+      await fireEvent.press(label);
+
+      expect(onPress).not.toHaveBeenCalled();
+      expect(boxOf("Connect")).toMatchObject({
+        opacity: 0.5,
+        borderTopColor: expect.stringMatching(/^#(fff){1,2}$/i),
+      });
+    },
+  );
+
+  test("answers a press otherwise", async () => {
+    const onPress = jest.fn();
+    await render(<Button onPress={onPress}>Connect</Button>);
+
+    await fireEvent.press(screen.getByText("Connect"));
+
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(boxOf("Connect").opacity).toBeUndefined();
   });
 });

@@ -221,6 +221,14 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
     [removeSavedServer, setPreviousServers],
   );
 
+  const handleClearServers = async () => {
+    for (const { address } of getPreviousServers()) {
+      // One the keychain holds on to stays listed, and the others still go.
+      await removeSavedServer(address).catch(() => {});
+    }
+    refreshServers();
+  };
+
   /**
    * A saved server's proxy headers can only be reached from here: once its
    * token rotates, connecting to it fails, and Settings → Network is behind
@@ -321,9 +329,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
           />
         ))}
         <ListItem
-          onPress={() => {
-            setPreviousServers("[]");
-          }}
+          onPress={handleClearServers}
           title={t("server.clear_button")}
           textColor='red'
         />

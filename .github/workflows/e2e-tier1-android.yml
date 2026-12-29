@@ -18,6 +18,9 @@ on:
 permissions:
   contents: read
 
+# A cache saved here serves no other branch, and pushes develop's out of the 10 GB.
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -42,7 +45,11 @@ jobs:
         with:
           filters: |
             cast:
-              - 'modules/mpv-player/**'
+              # The player module without its iOS code.
+              - 'modules/mpv-player/android/**'
+              - 'modules/mpv-player/src/**'
+              - 'modules/mpv-player/index.ts'
+              - 'modules/mpv-player/expo-module.config.json'
               - 'utils/cast/**'
               - 'constants/Cast.ts'
               - 'components/cast/**'
@@ -119,7 +126,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -157,7 +164,12 @@ jobs:
           NODE_ENV: production
           # The fake receivers in place of the Cast SDK's (e2e/README.md): a tier 1 build, never a store one.
           ORG_GRADLE_PROJECT_streamyfinFakeCastDevices: "true"
+          # The emulator's architecture, in place of the three of app.json.
+          ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
         run: bun run build:android:local
+
+      - name: 📏 Count the APK's native libraries per architecture
+        run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -o ' lib/[^/]*' | sort | uniq -c
 
       - name: 🎬 Start the throwaway Jellyfin
         # The sheet flow signs in, as the Cast button shows only with a server session: the SyncPlay suite's
@@ -189,7 +201,8 @@ jobs:
         # A hung attempt has to fail, not run into the job's timeout: a cancelled job skips the
         # retry and the upload. maestro.py stops a stalled flow after 5 minutes, and the runner
         # then shuts the emulator down. This bound covers the three flows, the boot and the install,
-        # and keeps both attempts within the job: the steps before them take about 31 minutes.
+        # and keeps both attempts within the job: the steps before them took about 31 minutes when
+        # the APK held three architectures.
         timeout-minutes: 18
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

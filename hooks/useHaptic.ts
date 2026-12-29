@@ -5,13 +5,7 @@ import { useSettings } from "@/utils/atoms/settings";
 const Haptics = !Platform.isTV ? require("expo-haptics") : null;
 
 export type HapticFeedbackType =
-  | "light"
-  | "medium"
-  | "heavy"
-  | "selection"
-  | "success"
-  | "warning"
-  | "error";
+  "light" | "medium" | "heavy" | "selection" | "success" | "warning" | "error";
 
 export const useHaptic = (feedbackType: HapticFeedbackType = "selection") => {
   const { settings } = useSettings();
