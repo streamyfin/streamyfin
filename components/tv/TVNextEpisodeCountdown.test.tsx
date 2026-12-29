@@ -43,7 +43,6 @@ test.each([
           IndexNumber,
         }}
         api={null}
-        show
         isPlaying={false}
         onFinish={() => {}}
       />,

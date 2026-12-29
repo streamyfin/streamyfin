@@ -34,7 +34,6 @@ import {
 export interface TVNextEpisodeCountdownProps extends TVPlayerCardPlacement {
   nextItem: BaseItemDto;
   api: Api | null;
-  show: boolean;
   isPlaying: boolean;
   onFinish: () => void;
   /** Called when user presses the card to skip to next episode */
@@ -43,6 +42,8 @@ export interface TVNextEpisodeCountdownProps extends TVPlayerCardPlacement {
   refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component should receive initial focus */
   hasTVPreferredFocus?: boolean;
+  /** Told as the card gains and loses the focus. It cannot tell of its own unmount. */
+  onFocusChange?: (focused: boolean) => void;
   /** Destination used when moving down from this card */
   playButtonRef?: ViewInstance | null;
 }
@@ -51,7 +52,6 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
   ({
     nextItem,
     api,
-    show,
     isPlaying,
     onFinish,
     onPlayNext,
@@ -60,6 +60,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
     buttonsRight,
     refSetter,
     hasTVPreferredFocus = true,
+    onFocusChange,
     playButtonRef: downDestination,
   }) => {
     const typography = useScaledTVTypography();
@@ -71,6 +72,8 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
       useTVFocusAnimation({
         scaleAmount: 1.05,
         duration: 120,
+        onFocus: () => onFocusChange?.(true),
+        onBlur: () => onFocusChange?.(false),
       });
 
     onFinishRef.current = onFinish;
@@ -86,22 +89,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
     });
 
     // Progress animation - pause/resume without resetting
-    const prevShowRef = useRef(false);
-
     useEffect(() => {
-      const justStartedShowing = show && !prevShowRef.current;
-      prevShowRef.current = show;
-
-      if (!show) {
-        cancelAnimation(progress);
-        progress.value = 0;
-        return;
-      }
-
-      if (justStartedShowing) {
-        progress.value = 0;
-      }
-
       if (!isPlaying) {
         cancelAnimation(progress);
         return;
@@ -126,15 +114,13 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
         cancelled.value = true;
         cancelAnimation(progress);
       };
-    }, [show, isPlaying, progress, cancelled]);
+    }, [isPlaying, progress, cancelled]);
 
     const progressStyle = useAnimatedStyle(() => ({
       width: `${progress.value * 100}%`,
     }));
 
     const styles = useMemo(() => createStyles(typography), [typography]);
-
-    if (!show) return null;
 
     // A play queue can line up a movie, which has neither a series nor an
     // episode number to show.

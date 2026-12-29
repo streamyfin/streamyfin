@@ -37,7 +37,7 @@ jest.mock(
 );
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-  useIsFocused: () => true,
+  useIsFocused: () => !mockSheetOpen,
 }));
 jest.mock(
   "@/hooks/useTVEventHandler",
@@ -60,6 +60,10 @@ jest.mock("@/components/video-player/controls/contexts/VideoContext", () => ({
 }));
 
 type Host = ReturnType<typeof screen.getByText>;
+
+type TV = "Android TV" | "Apple TV";
+
+let mockSheetOpen = false;
 
 const RUNTIME_SECONDS = 1440;
 const episode = (Id: string): BaseItemDto => ({
@@ -124,54 +128,102 @@ const canFocus = (host: Host) => host.props.focusable === true;
 const wantsFocus = (host: Host) => host.props.hasTVPreferredFocus === true;
 
 /**
- * Which view Android TV gives the focus to, and so the OK key. A view that
- * starts asking for it gets it, mounted or not (hasTVPreferredFocus turning
- * true calls requestFocus, ReactViewManager.kt). Failing that, while
- * nothing holds it, the first view that turns focusable does
- * (ViewRootImpl.focusableViewAvailable).
+ * Which view the TV gives the focus to, and so the OK key. A view that starts
+ * asking for it gets it, mounted or not (hasTVPreferredFocus turning true calls
+ * requestFocus, ReactViewManager.kt). Failing that, while nothing holds it, the
+ * first view that turns focusable does (ViewRootImpl.focusableViewAvailable), on
+ * Android TV only: Apple TV left a card that came back without it.
+ *
+ * A view that goes is recycled with the prop still on, on both platforms: the
+ * next one to mount with it changes nothing, and gets the focus only through
+ * requestTVFocus. No blur reaches a view that is gone.
  */
-const androidFocus = () => {
+const tvFocus = (tv: TV) => {
   let known = new Map<Host, { can: boolean; wants: boolean }>();
   let focused: Host | null = null;
+  let recycled = 0;
   // The page under the player keeps the focus until the transition ends.
   let pageBelow = true;
-  const settle = () => {
-    const now = hosts(screen.root as Host);
-    if (focused && !(now.includes(focused) && canFocus(focused))) {
-      focused = null;
+  const mounted = () => hosts(screen.root as Host);
+  const moveTo = async (host: Host | null) => {
+    if (host === focused) return;
+    const left = focused;
+    focused = host;
+    if (left && mounted().includes(left)) await fireEvent(left, "blur");
+    if (host) await fireEvent(host, "focus");
+  };
+  let asked: Host | null = null;
+  jest.mocked(requestTVFocus).mockImplementation((view) => {
+    // The ref and the host share the press handler of their Pressable.
+    const onClick = (view as Host | null | undefined)?.props.onClick;
+    asked = mounted().find((host) => host.props.onClick === onClick) ?? asked;
+  });
+  const settle = async () => {
+    const now = mounted();
+    let next =
+      focused && now.includes(focused) && canFocus(focused) ? focused : null;
+    for (const [host, before] of known) {
+      if (before.wants && !now.includes(host)) recycled += 1;
     }
     for (const host of now) {
       const before = known.get(host);
-      if (wantsFocus(host) && !before?.wants) {
-        focused = host;
+      const reused = !before && wantsFocus(host) && recycled > 0;
+      if (reused) recycled -= 1;
+      if (wantsFocus(host) && !before?.wants && !reused) {
+        next = host;
         pageBelow = false;
-      } else if (canFocus(host) && !before?.can && !focused && !pageBelow) {
-        focused = host;
+      } else if (
+        tv === "Android TV" &&
+        canFocus(host) &&
+        !before?.can &&
+        !next &&
+        !pageBelow
+      ) {
+        next = host;
       }
     }
+    if (asked && now.includes(asked) && canFocus(asked)) next = asked;
+    asked = null;
     known = new Map(
       now.map((host) => [
         host,
         { can: canFocus(host), wants: wantsFocus(host) },
       ]),
     );
+    await moveTo(next);
   };
-  settle();
   return {
     settle,
     pageBelowLeaves: () => {
       pageBelow = false;
     },
+    /** An arrow that takes the viewer to the card. */
+    upToCard: async (label: string) => {
+      let host: Host | null = screen.getByText(label);
+      while (host && !canFocus(host)) host = host.parent;
+      await remote("up");
+      await moveTo(host);
+    },
+    /** An arrow that takes the viewer to the first of the buttons in use. */
+    downToButtons: async () => {
+      const buttons = hosts(screen.getByTestId("tv-controls-buttons"));
+      await remote("down");
+      await moveTo(buttons.find(canFocus) ?? null);
+    },
     pressOK: async () => {
       if (focused) await fireEvent.press(focused);
       await remote("select");
-      settle();
+      await settle();
     },
   };
 };
 
 /** The player as it opens on ep1, `atSeconds` in, before ep2 is known. */
-const open = async (atSeconds: number, segments?: Partial<DownloadedItem>) => {
+const open = async (
+  atSeconds: number,
+  segments?: Partial<DownloadedItem>,
+  tv: TV = "Android TV",
+) => {
   progress = makeSharedValue(
     atSeconds * 1000,
   ) as unknown as SharedValue<number>;
@@ -190,11 +242,12 @@ const open = async (atSeconds: number, segments?: Partial<DownloadedItem>) => {
   const { rerender } = await render(<Player {...route} />, {
     wrapper: JotaiQueryWrapper,
   });
-  const focus = androidFocus();
+  const focus = tvFocus(tv);
+  await focus.settle();
   const settled = async (props = {}) => {
     await rerender(<Player {...route} {...props} />);
     await act(async () => jest.advanceTimersByTime(100));
-    focus.settle();
+    await focus.settle();
   };
   return { focus, settled };
 };
@@ -305,7 +358,7 @@ describe("OK as the TV player opens", () => {
     });
     focus.pageBelowLeaves();
     await settled({ nextItem: ep2 });
-    await remote("down");
+    await focus.downToButtons();
     jest.mocked(requestTVFocus).mockClear();
 
     await act(async () => progress.set(95_000));
@@ -350,7 +403,7 @@ describe("OK as the TV player opens", () => {
     focus.pageBelowLeaves();
     await settled({ nextItem: ep2 });
     await act(async () => jest.advanceTimersByTime(6000));
-    focus.settle();
+    await focus.settle();
 
     await focus.pressOK();
 
@@ -358,6 +411,150 @@ describe("OK as the TV player opens", () => {
     expect(togglePlay).not.toHaveBeenCalled();
   });
 });
+
+// Playback goes back out of the card's range, then into it again: a seek, or the
+// position settling as playback starts right at the ten second mark.
+describe.each<TV>(["Android TV", "Apple TV"])(
+  "a card that comes back, %s",
+  (tv) => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+      mockSheetOpen = false;
+      jest.useRealTimers();
+    });
+
+    const cards = [
+      ["skip intro", 20, { introSegments: range(5, 90) }, "player.skip_intro"],
+      ["next episode", RUNTIME_SECONDS - 5, undefined, "player.next_episode"],
+    ] as const;
+
+    const openOnCard = async (
+      atSeconds: number,
+      segments?: Partial<DownloadedItem>,
+    ) => {
+      const { focus, settled } = await open(atSeconds, segments, tv);
+      focus.pageBelowLeaves();
+      await settled({ nextItem: ep2 });
+      const goTo = async (seconds: number) => {
+        await act(async () => progress.set(seconds * 1000));
+        await settled({ nextItem: ep2 });
+      };
+      const leaves = () => goTo(200);
+      const comesBack = () => goTo(atSeconds);
+      return { focus, settled, leaves, comesBack };
+    };
+    const expectCardPlayed = (label: string) => {
+      if (label === "player.skip_intro") {
+        expect(seek).toHaveBeenCalledWith(90_000);
+      } else {
+        expect(goToNextItem).toHaveBeenCalledTimes(1);
+      }
+      expect(togglePlay).not.toHaveBeenCalled();
+    };
+    const isDrawnFocused = (label: string) =>
+      stylesAbove(label).some(
+        (style) =>
+          style.shadowOpacity === 0.6 ||
+          style.borderColor === "rgba(255,255,255,0.8)",
+      );
+
+    test.each(cards)(
+      "%s has OK again, the controls hidden",
+      async (_name, atSeconds, segments, label) => {
+        const { focus, settled, leaves, comesBack } = await openOnCard(
+          atSeconds,
+          segments,
+        );
+        await act(async () => jest.advanceTimersByTime(6000));
+        await settled({ nextItem: ep2 });
+        await leaves();
+        expect(screen.queryByText(label)).toBeNull();
+        await comesBack();
+
+        expect(isDrawnFocused(label)).toBe(true);
+        await focus.pressOK();
+        expectCardPlayed(label);
+      },
+    );
+
+    test.each(cards)(
+      "%s has OK again, the controls of the opening still up",
+      async (_name, atSeconds, segments, label) => {
+        const { focus, leaves, comesBack } = await openOnCard(
+          atSeconds,
+          segments,
+        );
+        await leaves();
+        await comesBack();
+
+        await focus.pressOK();
+        expectCardPlayed(label);
+      },
+    );
+
+    test.each(cards)(
+      "%s has OK again for a viewer who was on it",
+      async (_name, atSeconds, segments, label) => {
+        const { focus, leaves, comesBack } = await openOnCard(
+          atSeconds,
+          segments,
+        );
+        await focus.upToCard(label);
+        await leaves();
+        await comesBack();
+
+        await focus.pressOK();
+        expectCardPlayed(label);
+      },
+    );
+
+    test("gives OK to play in between, for a viewer who was on it", async () => {
+      const { focus, leaves } = await openOnCard(20, {
+        introSegments: range(5, 90),
+      });
+      await focus.upToCard("player.skip_intro");
+      await leaves();
+
+      await focus.pressOK();
+      expect(togglePlay).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(cards)(
+      "%s leaves the viewer on the button they chose",
+      async (_name, atSeconds, segments, label) => {
+        const { focus, leaves, comesBack } = await openOnCard(
+          atSeconds,
+          segments,
+        );
+        await leaves();
+        await remote("left");
+        await comesBack();
+
+        expect(isDrawnFocused(label)).toBe(false);
+        await focus.pressOK();
+        expect(togglePlay).toHaveBeenCalledTimes(1);
+        expect(goToNextItem).not.toHaveBeenCalled();
+        expect(seek).not.toHaveBeenCalled();
+      },
+    );
+
+    // The controls also time out under a sheet the viewer is reading.
+    test("does not pull the focus out of an open sheet", async () => {
+      const { settled, leaves, comesBack } = await openOnCard(20, {
+        introSegments: range(5, 90),
+      });
+      await act(async () => jest.advanceTimersByTime(6000));
+      await leaves();
+      mockSheetOpen = true;
+      await settled({ nextItem: ep2 });
+      jest.mocked(requestTVFocus).mockClear();
+      await comesBack();
+
+      expect(screen.getByText("player.skip_intro")).toBeTruthy();
+      expect(requestTVFocus).not.toHaveBeenCalled();
+    });
+  },
+);
 
 /** The styles from a card's label up to the player, nearest first. */
 const stylesAbove = (label: string): ViewStyle[] => {

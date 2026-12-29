@@ -234,6 +234,25 @@ const TVTrickplayBubblePositioned: FC<TVTrickplayBubbleProps> = memo(
   },
 );
 
+/**
+ * Asks for the focus over a few frames: a single request races the native focus
+ * engine as views come and go, and is now and then ignored. Returns the cleanup.
+ */
+const keepRequestingTVFocus = (view: () => ViewInstance | null) => {
+  let raf = 0;
+  let attempts = 0;
+  const ask = () => {
+    requestTVFocus(view());
+    attempts += 1;
+    if (attempts < 5) raf = requestAnimationFrame(ask);
+  };
+  const timeout = setTimeout(ask, 50);
+  return () => {
+    clearTimeout(timeout);
+    cancelAnimationFrame(raf);
+  };
+};
+
 export const Controls: FC<Props> = ({
   item,
   seek,
@@ -578,21 +597,17 @@ export const Controls: FC<Props> = ({
     return remainingTime > 0 && remainingTime <= NEXT_EPISODE_COUNTDOWN_MS;
   }, [nextItem, remainingTime]);
 
+  // One card at a time, mounted only while it is up: a card that stayed mounted
+  // would come back looking focused, as no blur reaches a view that is gone.
+  const isSkipCardVisible = showSkipButton && !isCountdownActive;
+  // Shown when there's content after the credits, OR no next episode
+  const isSkipCreditsCardVisible =
+    showSkipCreditButton &&
+    (hasContentAfterCredits || !nextItem) &&
+    !isCountdownActive;
   // Simple boolean - when skip cards or countdown are visible, they have focus
-  const isSkipOrCountdownVisible = useMemo(() => {
-    const skipIntroVisible = showSkipButton && !isCountdownActive;
-    const skipCreditsVisible =
-      showSkipCreditButton &&
-      (hasContentAfterCredits || !nextItem) &&
-      !isCountdownActive;
-    return skipIntroVisible || skipCreditsVisible || isCountdownActive;
-  }, [
-    showSkipButton,
-    showSkipCreditButton,
-    hasContentAfterCredits,
-    nextItem,
-    isCountdownActive,
-  ]);
+  const isSkipOrCountdownVisible =
+    isSkipCardVisible || isSkipCreditsCardVisible || isCountdownActive;
 
   // Live TV detection - check for both Program (when playing from guide) and TvChannel (when playing from channels)
   const isLiveTV = isLiveTvItem(item);
@@ -1100,26 +1115,9 @@ export const Controls: FC<Props> = ({
   // NOTE: must be requestTVFocus(), not focus() — on react-native-tvos,
   // View.focus() is a silent no-op unless the enableImperativeFocus feature
   // flag is set (it only dispatches for TextInputs by default).
-  // A single call races the fade-out/native focus engine and occasionally
-  // no-ops, so retry across a few frames until it takes.
   useEffect(() => {
     if (!showControls && !isSkipOrCountdownVisible) {
-      let raf = 0;
-      let attempts = 0;
-      const tryFocus = () => {
-        requestTVFocus(focusOverlayRef.current);
-        attempts += 1;
-        // ~5 frames of retries; harmless since nothing else is focusable
-        // while the controls are hidden.
-        if (attempts < 5) {
-          raf = requestAnimationFrame(tryFocus);
-        }
-      };
-      const t = setTimeout(tryFocus, 50);
-      return () => {
-        clearTimeout(t);
-        if (raf) cancelAnimationFrame(raf);
-      };
+      return keepRequestingTVFocus(() => focusOverlayRef.current);
     }
   }, [showControls, isSkipOrCountdownVisible]);
 
@@ -1128,8 +1126,7 @@ export const Controls: FC<Props> = ({
   // honored on mount, and these buttons never unmount (they just toggle
   // focusable), so toggling the prop true→false doesn't re-grab focus — the
   // native engine otherwise leaves focus stranded on the invisible overlay.
-  // Mirror the hide-side steal (requestTVFocus, see note above) with the
-  // same frame-retry to beat the race.
+  // Mirror the hide-side steal (requestTVFocus, see note above).
   useEffect(() => {
     if (
       showControls &&
@@ -1139,20 +1136,7 @@ export const Controls: FC<Props> = ({
       !isSkipOrCountdownVisible &&
       playButtonRef
     ) {
-      let raf = 0;
-      let attempts = 0;
-      const tryFocus = () => {
-        requestTVFocus(playButtonRef);
-        attempts += 1;
-        if (attempts < 5) {
-          raf = requestAnimationFrame(tryFocus);
-        }
-      };
-      const t = setTimeout(tryFocus, 50);
-      return () => {
-        clearTimeout(t);
-        if (raf) cancelAnimationFrame(raf);
-      };
+      return keepRequestingTVFocus(() => playButtonRef);
     }
   }, [
     showControls,
@@ -1180,6 +1164,29 @@ export const Controls: FC<Props> = ({
   // Every sheet the player opens is a route above it, so the player loses the
   // navigation focus for exactly as long as one is up.
   const isPlayerFocused = useIsFocused();
+
+  // A card is asked for by hand too, like play and the overlay above. Its
+  // hasTVPreferredFocus works the first time only: a card that comes back is
+  // drawn in a recycled native view, which still holds the prop and so sees no
+  // change to act on. Not under a sheet, which has the focus.
+  const cardRef = skipSegmentRef ?? nextEpisodeRef;
+  useEffect(() => {
+    if (cardTakesFocus && isPlayerFocused && cardRef) {
+      return keepRequestingTVFocus(() => cardRef);
+    }
+  }, [cardTakesFocus, isPlayerFocused, cardRef]);
+
+  // A card that goes with the focus leaves the viewer on no button. As on
+  // opening, play has it until the next key, or the card if it comes back.
+  const isCardFocusedRef = useRef(false);
+  const handleCardFocusChange = useCallback((focused: boolean) => {
+    isCardFocusedRef.current = focused;
+  }, []);
+  useEffect(() => {
+    if (!isCardFocusedRef.current) return;
+    isCardFocusedRef.current = false;
+    if (showControls) setIsOpening(true);
+  }, [cardRef]);
 
   const { isSliding: isRemoteSliding } = useRemoteControl({
     showControls: showControls,
@@ -1340,8 +1347,6 @@ export const Controls: FC<Props> = ({
     buttonsRight: Math.max(insets.right, 48),
   };
 
-  const topOverlayFocusTarget = skipSegmentRef ?? nextEpisodeRef;
-
   return (
     <View style={styles.controlsContainer} pointerEvents='box-none'>
       <Animated.View
@@ -1383,44 +1388,43 @@ export const Controls: FC<Props> = ({
       )}
 
       {/* Generic skip card (intro / recap / commercial / preview) */}
-      <TVSkipSegmentCard
-        show={showSkipButton && !isCountdownActive}
-        onPress={handleSkipActiveCard}
-        type={activeSegmentType}
-        {...cardPlacement}
-        refSetter={setSkipSegmentRef}
-        hasTVPreferredFocus={cardTakesFocus}
-        playButtonRef={showControls ? playButtonRef : null}
-      />
+      {isSkipCardVisible && (
+        <TVSkipSegmentCard
+          onPress={handleSkipActiveCard}
+          type={activeSegmentType}
+          {...cardPlacement}
+          refSetter={setSkipSegmentRef}
+          hasTVPreferredFocus={cardTakesFocus}
+          onFocusChange={handleCardFocusChange}
+          playButtonRef={showControls ? playButtonRef : null}
+        />
+      )}
 
       <SegmentSkippedNotice segment={skippedNotice} />
 
-      {/* Skip credits card - show when there's content after credits, OR no next episode */}
-      <TVSkipSegmentCard
-        show={
-          showSkipCreditButton &&
-          (hasContentAfterCredits || !nextItem) &&
-          !isCountdownActive
-        }
-        onPress={handleSkipCreditsCard}
-        type='credits'
-        {...cardPlacement}
-        refSetter={setSkipSegmentRef}
-        hasTVPreferredFocus={cardTakesFocus}
-        playButtonRef={showControls ? playButtonRef : null}
-      />
+      {isSkipCreditsCardVisible && (
+        <TVSkipSegmentCard
+          onPress={handleSkipCreditsCard}
+          type='credits'
+          {...cardPlacement}
+          refSetter={setSkipSegmentRef}
+          hasTVPreferredFocus={cardTakesFocus}
+          onFocusChange={handleCardFocusChange}
+          playButtonRef={showControls ? playButtonRef : null}
+        />
+      )}
 
-      {nextItem && (
+      {nextItem && isCountdownActive && (
         <TVNextEpisodeCountdown
           nextItem={nextItem}
           api={api}
-          show={isCountdownActive}
           isPlaying={isPlaying && !isExiting}
           onFinish={handleAutoPlayFinish}
           onPlayNext={handleNextItemButton}
           {...cardPlacement}
           refSetter={setNextEpisodeRef}
           hasTVPreferredFocus={cardTakesFocus}
+          onFocusChange={handleCardFocusChange}
           playButtonRef={showControls ? playButtonRef : null}
         />
       )}
@@ -1554,9 +1558,9 @@ export const Controls: FC<Props> = ({
           </View>
 
           {/* Upward: control buttons → visible skip segment or next episode card */}
-          {topOverlayFocusTarget && (
+          {cardRef && (
             <TVFocusGuideView
-              destinations={[topOverlayFocusTarget]}
+              destinations={[cardRef]}
               style={styles.focusGuide}
             />
           )}

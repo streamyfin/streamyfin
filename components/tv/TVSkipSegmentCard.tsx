@@ -35,20 +35,20 @@ const SEGMENT_NAME_BY_CARD_TYPE: Record<TVSkipSegmentType, SegmentTypeName> = {
 };
 
 export interface TVSkipSegmentCardProps extends TVPlayerCardPlacement {
-  show: boolean;
   onPress: () => void;
   type: TVSkipSegmentType;
   /** Callback ref setter for focus guide destination pattern */
   refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component should receive initial focus */
   hasTVPreferredFocus?: boolean;
+  /** Told as the card gains and loses the focus. It cannot tell of its own unmount. */
+  onFocusChange?: (focused: boolean) => void;
   /** Destination used when moving down from this card */
   playButtonRef?: ViewInstance | null;
 }
 
 export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
   ({
-    show,
     onPress,
     type,
     controlsVisible,
@@ -56,6 +56,7 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
     buttonsRight,
     refSetter,
     hasTVPreferredFocus = true,
+    onFocusChange,
     playButtonRef: downDestination,
   }) => {
     const typography = useScaledTVTypography();
@@ -64,6 +65,8 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
       useTVFocusAnimation({
         scaleAmount: 1.1,
         duration: 120,
+        onFocus: () => onFocusChange?.(true),
+        onBlur: () => onFocusChange?.(false),
       });
 
     const placementStyle = useTVPlayerCardPlacement({
@@ -73,8 +76,6 @@ export const TVSkipSegmentCard: FC<TVSkipSegmentCardProps> = memo(
     });
 
     const labelText = t(SEGMENT_SKIP_KEY[SEGMENT_NAME_BY_CARD_TYPE[type]]);
-
-    if (!show) return null;
 
     return (
       <Animated.View
