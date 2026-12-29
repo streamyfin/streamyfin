@@ -47,10 +47,12 @@ export interface MissingLanguage {
 
 const STREAM_TYPE = { audio: "Audio", subtitle: "Subtitle" } as const;
 
+const forcedKey = (key: string) => `${key} forced`;
+
 export const pickKey = (pick: LanguageOption["pick"]): string => {
   if (pick === NO_SUBTITLES) return NO_SUBTITLES;
   const key = languageKey(pick.language);
-  return pick.forced ? `${key} forced` : key;
+  return pick.forced ? forcedKey(key) : key;
 };
 
 const pickOf = (
@@ -113,12 +115,15 @@ export function languageChoices({
   picks,
   kind,
   nameOf,
+  collator,
 }: {
   items: BaseItemDto[];
   settings: Settings | null;
   picks: LanguagePicks;
   kind: TrackKind;
   nameOf: (language: string) => string;
+  /** Puts the names in the order of the app's language. */
+  collator: Intl.Collator;
 }): LanguageChoices {
   const episodes = withTracks(items);
   const options = new Map<string, LanguageOption>();
@@ -172,12 +177,28 @@ export function languageChoices({
       pick === NO_SUBTITLES ? "" : nameOf(pick.language),
     ]),
   );
-  const sorted = [...options.values()].sort(
+  const inOrder = [...options.values()].sort(
     (a, b) =>
       (defaults.get(b.key) ?? 0) - (defaults.get(a.key) ?? 0) ||
       b.episodes - a.episodes ||
-      (names.get(a.key) ?? "").localeCompare(names.get(b.key) ?? ""),
+      collator.compare(names.get(a.key) ?? "", names.get(b.key) ?? ""),
   );
+  // A forced track says little by itself: its row goes under the full one of
+  // its language, and those without a full one last.
+  const isForced = ({ pick }: LanguageOption) =>
+    pick !== NO_SUBTITLES && !!pick.forced;
+  const forced = new Map(
+    inOrder.filter(isForced).map((option) => [option.key, option]),
+  );
+  const sorted = inOrder
+    .filter((option) => !isForced(option))
+    .flatMap((option) => {
+      const own = forced.get(forcedKey(option.key));
+      if (!own) return [option];
+      forced.delete(own.key);
+      return [option, own];
+    })
+    .concat([...forced.values()]);
 
   return {
     options:

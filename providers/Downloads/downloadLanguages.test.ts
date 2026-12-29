@@ -5,6 +5,7 @@ import type {
 import { SubtitlePlaybackMode } from "@jellyfin/sdk/lib/generated-client/models";
 import { clearMmkv } from "@/test-utils/mmkv";
 import type { Settings } from "@/utils/atoms/settings";
+import { textCollator } from "@/utils/collation";
 import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
 import {
@@ -70,6 +71,7 @@ const choices = (
     picks,
     kind,
     nameOf,
+    collator: textCollator("en"),
   });
 
 const counts = (result: ReturnType<typeof choices>) =>
@@ -166,6 +168,25 @@ describe("languageChoices", () => {
       ["swe forced", 1],
     ]);
     expect(result.byDefault).toBe("off");
+  });
+
+  // The server starts an episode on its forced track, which made that row the
+  // most common default and put it above the full one.
+  test("puts a forced row under the full one of its language", () => {
+    const result = choices(
+      [
+        episode(1, ["eng"], ["dan", "eng", forced("eng")], { subtitle: 4 }),
+        episode(2, ["eng"], ["dan", "eng", forced("ger")], { subtitle: 4 }),
+      ],
+      "subtitle",
+    );
+    expect(counts(result).map(([key]) => key)).toEqual([
+      "off",
+      "dan",
+      "eng",
+      "eng forced",
+      "ger forced",
+    ]);
   });
 
   test("offers nothing for episodes without subtitles", () => {

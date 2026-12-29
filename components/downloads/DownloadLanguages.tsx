@@ -26,6 +26,7 @@ import {
   type TrackKind,
 } from "@/providers/Downloads/downloadLanguages";
 import type { Settings } from "@/utils/atoms/settings";
+import { textCollator } from "@/utils/collation";
 import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
 
 /** The row for "leave each episode its own", there while the episodes differ. */
@@ -56,12 +57,20 @@ interface PickerProps {
 const LanguagePicker: React.FC<
   PickerProps & { kind: TrackKind; nameOf: NameOf; title: string }
 > = ({ items, settings, picks, onChange, kind, nameOf, title }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
 
   const { options, total, byDefault } = useMemo(
-    () => languageChoices({ items, settings, picks, kind, nameOf }),
-    [items, settings, picks, kind, nameOf],
+    () =>
+      languageChoices({
+        items,
+        settings,
+        picks,
+        kind,
+        nameOf,
+        collator: textCollator(i18n.language),
+      }),
+    [items, settings, picks, kind, nameOf, i18n.language],
   );
 
   const selected = picks[kind] ?? byDefault;
