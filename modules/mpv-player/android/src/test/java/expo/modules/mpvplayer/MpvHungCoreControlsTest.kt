@@ -123,6 +123,7 @@ class MpvHungCoreControlsTest {
         val completedSeeks = mutableListOf<Long>()
         val chapters = mutableListOf<Int>()
         var readyToSeek = 0
+        var tracksReady = 0
         var loading: Boolean? = null
         var position: Double? = null
         override fun onLoadingChanged(isLoading: Boolean) {
@@ -141,7 +142,9 @@ class MpvHungCoreControlsTest {
         override fun onReadyToSeek() {
             readyToSeek++
         }
-        override fun onTracksReady() {}
+        override fun onTracksReady() {
+            tracksReady++
+        }
         override fun onError(message: String) {}
         override fun onVideoDimensionsChanged(width: Int, height: Int) {}
     }
@@ -537,7 +540,9 @@ class MpvHungCoreControlsTest {
         val busy = busyWith("sub-pos=1")
         var tracks: List<Map<String, Any>>? = null
         val reader = thread { tracks = renderer.getSubtitleTracks() }
-        while (reader.isAlive && reader.state != Thread.State.TIMED_WAITING) Thread.sleep(5)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (reader.state != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) Thread.sleep(5)
+        assertEquals(Thread.State.TIMED_WAITING, reader.state)
         // Longer than the UI would wait.
         Thread.sleep(2_500)
         assertTrue(reader.isAlive)
@@ -841,6 +846,7 @@ class MpvHungCoreControlsTest {
         renderer.load(film("two"))
         idle()
         assertEquals(0, reports.readyToSeek)
+        assertEquals(0, reports.tracksReady)
         mpvGotEverything()
         opensAndPlays()
         idle()
@@ -875,6 +881,7 @@ class MpvHungCoreControlsTest {
         assertFalse(events.isAlive)
         idle()
         assertEquals(0, reports.readyToSeek)
+        assertEquals(0, reports.tracksReady)
         renderer.event(MPVLib.MPV_EVENT_FILE_LOADED)
         idle()
         assertEquals(1, reports.readyToSeek)
@@ -890,6 +897,7 @@ class MpvHungCoreControlsTest {
         startMpv()
         idle()
         assertEquals(0, reports.readyToSeek)
+        assertEquals(0, reports.tracksReady)
     }
 
     @Test fun everySettingReachesItsOwnProperty() {
