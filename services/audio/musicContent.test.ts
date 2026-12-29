@@ -791,6 +791,34 @@ describe("music on the audio session", () => {
       expect(getAudioStreamUrl).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ["the music is stopped", "stop"],
+      ["a book takes over", "book"],
+    ] as const)(
+      "stops caching when %s while an address is asked",
+      async (_label, how) => {
+        const answers: (() => void)[] = [];
+        jest.mocked(getAudioStreamUrl).mockImplementation(
+          (_api, _user, itemId) =>
+            new Promise((resolve) => {
+              answers.push(() => resolve(direct(itemId)));
+            }),
+        );
+        const { content, session } = started(setup());
+        store.set(settingsAtom, { audioLookaheadCount: 3 });
+        await content.start(items("a", "b", "c", "d"), { index: 0 });
+        await flush();
+        expect(answers).toHaveLength(1);
+
+        if (how === "stop") await content.stop();
+        else await session.playEntries("book", items("p1"), { index: 0 });
+        for (const answer of answers) answer();
+        await flush();
+        expect(downloadTrack).not.toHaveBeenCalled();
+        expect(getAudioStreamUrl).toHaveBeenCalledTimes(1);
+      },
+    );
+
     it("leaves a transcoded stream, a stored track, and everything when it is off", async () => {
       jest.mocked(getAudioStreamUrl).mockImplementation(async (_a, _u, id) => ({
         ...direct(id),

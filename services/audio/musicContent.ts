@@ -142,7 +142,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
           itemId,
           generateAudioProfile(),
         );
-        if (generation !== lookaheadGeneration) return;
+        // Stopped since, or a book plays now: nothing comes next.
+        if (generation !== lookaheadGeneration || !hasLiveMusic()) return;
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
