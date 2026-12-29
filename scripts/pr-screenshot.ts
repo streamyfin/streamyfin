@@ -28,6 +28,7 @@ type Spec = {
 };
 
 const PURPLE = "#A855F7";
+const OUTLINE = "#0b0712";
 const FONT = "Helvetica Neue, Helvetica, Arial, sans-serif";
 /** The frame of each device, by the name the image shows. */
 const DEVICE = {
@@ -63,8 +64,13 @@ const STACK_GAP = 110;
 const PLATFORM = { margin: 104, bottom: SCREEN_Y + 90 };
 /** Between the arrow and what it points at. */
 const ARROW_GAP = 16;
-/** How far over its target an arrow from above runs. */
-const ARROW_RISE = 34;
+/** How far over its target an arrow from above runs, and the turn it takes to come down. */
+const ARROW_RISE = 86;
+const ARROW_TURN = { width: 64, height: 42 };
+/** From the tip of an arrow to the end of its line, inside the head. */
+const ARROW_HEAD = 34;
+/** The straight end of the line, along the axis of the head. */
+const ARROW_END = 14;
 
 const escapeXml = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
@@ -162,6 +168,22 @@ function screen(
     <image x="${x}" y="${y}" width="${width}" height="${height}" clip-path="url(#screen${title})" xlink:href="data:image/png;base64,${png.toString("base64")}"/>`;
 }
 
+type Point = { x: number; y: number };
+
+/** An arrow, line and head in one color, with a thin dark outline to stand out on a light poster. */
+function arrow(from: Point, to: Point, above?: boolean): string {
+  const level = above ? to.y - ARROW_RISE : to.y;
+  const x = to.x + (above ? ARROW_TURN.width : ARROW_HEAD + ARROW_END);
+  const middle = (from.x + x) / 2;
+  const end = above
+    ? `Q${to.x} ${level} ${to.x} ${level + ARROW_TURN.height} V${to.y - ARROW_HEAD}`
+    : `H${to.x + ARROW_HEAD}`;
+  const shape = `<path d="M${from.x} ${from.y} C${middle} ${from.y} ${middle} ${level} ${x} ${level} ${end}" fill="none"/><path d="M-5 0 L-36 -19 Q-30 0 -36 19 Z" transform="translate(${to.x} ${to.y}) rotate(${above ? 90 : 180})"/>`;
+  const layer = (color: string, width: number) =>
+    `<g fill="${color}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${shape}</g>`;
+  return layer(OUTLINE, 18) + layer(PURPLE, 9);
+}
+
 function draw(spec: Spec, folder: string): string {
   if (!spec.marks?.length) throw new Error("Mark what is new or changed");
   const before = readFileSync(resolve(folder, spec.before));
@@ -211,9 +233,6 @@ function draw(spec: Spec, folder: string): string {
     const titleTop = top + TAG.line;
     const bodyTop = titleTop + titles.length * TITLE.line;
     const from = { x: label.x - 28, y: titleTop + TITLE.line / 2 };
-    const bend = mark.above
-      ? { x: to.x, y: Math.min(from.y, to.y - ARROW_RISE) }
-      : { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - 14 };
     const tag = badge(
       mark.change.toUpperCase(),
       {
@@ -236,7 +255,7 @@ function draw(spec: Spec, folder: string): string {
       ),
     ];
     return `
-    <path d="M${from.x} ${from.y} Q${bend.x} ${bend.y} ${to.x} ${to.y}" fill="none" stroke="${PURPLE}" stroke-width="7" stroke-linecap="round" marker-end="url(#head)"/>
+    ${arrow(from, to, mark.above)}
     ${tag}
     ${lines.join("\n    ")}`;
   });
@@ -244,7 +263,6 @@ function draw(spec: Spec, folder: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${WIDTH}" height="${place.bottom}" font-family="${FONT}">
     <defs>
       <radialGradient id="bg" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="#22123a"/><stop offset="0.55" stop-color="#0e0a17"/><stop offset="1" stop-color="#07060b"/></radialGradient>
-      <marker id="head" viewBox="0 0 12 12" refX="9" refY="6" markerWidth="5.5" markerHeight="5.5" orient="auto"><path d="M1 1 L11 6 L1 11 z" fill="${PURPLE}"/></marker>
     </defs>
     <rect width="${WIDTH}" height="${place.bottom}" fill="url(#bg)"/>
     <text x="${WIDTH - PLATFORM.margin}" y="${PLATFORM.margin + 46}" text-anchor="end" font-size="64" font-weight="700" fill="#fff">${spec.platform}</text>${screen(before, "Before", place.before, device)}${screen(after, "After", place.after, device)}${marks.join("")}

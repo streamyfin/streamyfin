@@ -10,7 +10,7 @@ description: Make the before/after screenshots for a Streamyfin PR, on phones, t
 - Every screen whose look changed gets a before and an after. A screen that looks the same
   gets no image.
 - One before/after pair per image, and one image for each device whose screen changed: iOS,
-  Android, iPad, Android tablet, Apple TV, Android TV.
+  Android, iPad, Android tablet, Apple TV, Android TV. A phone change shows on iOS and Android.
 - Every image is marked: Before and After under the screens, and an arrow to each change on
   the after, tagged New or Changed, with a label of a few words. Three marks at most.
 - Draw nothing else on the screenshots, so they show how the app really looks. When a whole
