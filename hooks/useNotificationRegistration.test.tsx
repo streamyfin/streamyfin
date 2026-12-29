@@ -353,3 +353,24 @@ test("opening a notification keeps its title out of the log message", async () =
     expect(message).not.toContain("Big Buck Bunny");
   }
 });
+
+// A notification posted by hand carries a route of its own, taken as it is.
+test("opening a notification keeps its route out of the log message", async () => {
+  await renderHook(() => useNotificationRegistration(), { wrapper });
+  await settle();
+  const [onResponse] =
+    mockNotifications.addNotificationResponseReceivedListener.mock.calls[0];
+  const url = "/(auth)/(tabs)/(search)?q=Big Buck Bunny";
+
+  await act(async () => {
+    onResponse({
+      actionIdentifier: mockNotifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: { request: { content: { title: "Look", data: { url } } } },
+    });
+  });
+
+  expect(mockPush).toHaveBeenCalledWith(url);
+  for (const [message] of jest.mocked(writeInfoLog).mock.calls) {
+    expect(message).not.toContain("Big Buck Bunny");
+  }
+});
