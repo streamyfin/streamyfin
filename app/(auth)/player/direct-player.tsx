@@ -1595,10 +1595,13 @@ export default function DirectPlayerPage() {
   const endedStreamRef = useRef<Stream | null>(null);
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
+    // The route has moved on to another item, and this stream is still up until
+    // the page lets go of it: a stop here would keep that item from playing.
+    if (item?.Id !== itemId) return;
     if (isPlaybackStoppedRef.current) return;
     stop();
     leavePlayer();
-  }, [stream, stop, leavePlayer]);
+  }, [stream, item?.Id, itemId, stop, leavePlayer]);
 
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
