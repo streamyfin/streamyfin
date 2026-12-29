@@ -34,8 +34,8 @@ import { resolveSort } from "@/utils/library/sortOption";
  *
  * A reset clears the active filters AND the library's saved preferences (sort,
  * order, filterBy, genres, official ratings, years, tags, audio and subtitle languages);
- * otherwise the stored preference resurfaces when the screen's focus effect
- * re-applies it the next time the screen gains focus.
+ * otherwise the stored preference resurfaces the next time the library is
+ * opened. Another tab that has the library open keeps what it shows.
  */
 export const useFilterReset = (
   libraryId: string,

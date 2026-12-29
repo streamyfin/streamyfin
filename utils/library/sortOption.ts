@@ -27,39 +27,6 @@ export const resolveSortKey = (
 export const defaultSortFor = (isPlaylist: boolean): SortByOption =>
   isPlaylist ? SortByOption.Default : SortByOption.SortName;
 
-const isSortByOption = (value: string | undefined): value is SortByOption =>
-  Object.values(SortByOption).includes(value as SortByOption);
-
-/**
- * Whether a playlist page that has just learned what it is should move the
- * shared sort from Name to Default. Only while the page owns the shared filter
- * atoms: its metadata can arrive after another library took them over, and the
- * sort then belongs to that library. A sort in the link, a saved one, or a
- * choice already made all stay as they are. A link's sort counts only when
- * the page accepts it, as the focus effect does: any other value leaves the
- * page on Name.
- */
-export const shouldSelectPlaylistDefault = ({
-  isPlaylist,
-  urlSortBy,
-  savedSort,
-  owner,
-  screenId,
-  current,
-}: {
-  isPlaylist: boolean;
-  urlSortBy: string | undefined;
-  savedSort: string | null;
-  owner: string | null;
-  screenId: string;
-  current: SortByOption | undefined;
-}): boolean =>
-  isPlaylist &&
-  !isSortByOption(urlSortBy) &&
-  !savedSort &&
-  owner === screenId &&
-  current === SortByOption.SortName;
-
 /**
  * The same as resolveSortKey for a sort and its order. The order goes with the
  * sort it was picked for: a date kept newest first would list the names from

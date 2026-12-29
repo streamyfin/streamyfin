@@ -31,18 +31,24 @@ import {
   scrollFlashList,
 } from "@/test-utils/flashList";
 import { makeApi } from "@/test-utils/jellyfinApi";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { PageFrame } from "@/test-utils/pageFrame";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
+  audioLanguageFilterAtom,
+  FilterByOption,
+  filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
   genrePreferenceAtom,
+  officialRatingFilterAtom,
   SortByOption,
   SortOrderOption,
   sortByAtom,
   sortByPreferenceAtom,
   sortOrderAtom,
+  subtitleLanguageFilterAtom,
   tagPreferenceAtom,
   tagsFilterAtom,
   yearFilterAtom,
@@ -93,9 +99,9 @@ afterEach(() => {
   mockFocused = true;
   mockVersion = undefined;
   filterAnswer = ALL_FILTERS;
-  storage.remove("sortByPreference");
-  storage.remove("sortOrderPreference");
-  storage.remove("genrePreference");
+  libraryAnswered = undefined;
+  // What a library remembers of its filters.
+  clearMmkv();
   jest.restoreAllMocks();
 });
 
@@ -232,14 +238,32 @@ jest.mock("@/components/music/PlaylistOptionsSheet", () => ({
     return <Text>{`playlist-options:${playlist?.Id}`}</Text>;
   },
 }));
-// Sits in the filter bar, so its renders are the bar's.
+// Sits in the filter bar, so its renders are the bar's. The real button is an
+// icon with no name to find it by; what it does is the app's own.
 const mockFilterBarRender = jest.fn();
-jest.mock("@/components/filters/ResetFiltersButton", () => ({
-  ResetFiltersButton: () => {
-    mockFilterBarRender();
-    return null;
-  },
-}));
+jest.mock("@/components/filters/ResetFiltersButton", () => {
+  const { Text } = jest.requireActual("react-native");
+  const { useFilterReset } = jest.requireActual("@/hooks/useFilterReset");
+  return {
+    ResetFiltersButton: ({
+      libraryId,
+      sortOptions,
+      defaultSortBy,
+    }: {
+      libraryId: string;
+      sortOptions: unknown;
+      defaultSortBy: unknown;
+    }) => {
+      mockFilterBarRender();
+      const { resetAllFilters } = useFilterReset(
+        libraryId,
+        sortOptions,
+        defaultSortBy,
+      );
+      return <Text onPress={resetAllFilters}>reset</Text>;
+    },
+  };
+});
 jest.mock("@/components/library/AlphabetRail", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -307,6 +331,8 @@ let playlistEntries: { Id: string; PlaylistItemId: string }[] = [];
 const ALL_FILTERS = { Genres: ["Drama"], Years: [2021], Tags: ["Family"] };
 // What `/Items/Filters` answers; a promise that never settles is still loading.
 let filterAnswer: object | Promise<never> = ALL_FILTERS;
+// Holds back what the server says of the library itself, until it resolves.
+let libraryAnswered: Promise<void> | undefined;
 
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
@@ -317,10 +343,9 @@ const libraryServer = (
   api.mock
     .onGet(/\/Items\/Filters2?\?/)
     .reply(async () => [200, await filterAnswer]);
-  api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(200, {
-    Id: LIBRARY_ID,
-    Name: "Films",
-    ...library,
+  api.mock.onGet(new RegExp(`/Items/${LIBRARY_ID}\\?`)).reply(async () => {
+    await libraryAnswered;
+    return [200, { Id: LIBRARY_ID, Name: "Films", ...library }];
   });
   api.mock.onGet(/\/Items\/[^/?]+\?/).reply(400, VALIDATION_PROBLEM);
   api.mock
@@ -569,6 +594,10 @@ test("leaves the phone filter bar alone when the page renders for something else
   expect(mockFilterBarRender).not.toHaveBeenCalled();
 });
 
+/** What an earlier session saved for the library. */
+const save = (preference: string, value: unknown) =>
+  storage.set(preference, JSON.stringify({ [LIBRARY_ID]: value }));
+
 /** Holds back the answer to every list asked for from now on. */
 const holdItems = (
   api: ReturnType<typeof libraryServer>,
@@ -733,15 +762,15 @@ test.each([
 // The server stops listing a genre once its last item is gone, but the library
 // still filters on it: picks add up, so it has to be there to be taken back.
 test.each([
-  ["genres", genrePreferenceAtom, "Western", ["Western", "Drama"]],
-  ["years", yearPreferenceAtom, "1950", ["1950", "2021"]],
-  ["tags", tagPreferenceAtom, "Gone", ["Gone", "Family"]],
+  ["genres", "genrePreference", "Western", ["Western", "Drama"]],
+  ["years", "yearPreference", "1950", ["1950", "2021"]],
+  ["tags", "tagPreference", "Gone", ["Gone", "Family"]],
 ] as const)(
   "offers a saved pick the server no longer lists among the %s",
-  async (filter, preferenceAtom, gone, offered) => {
+  async (filter, preference, gone, offered) => {
     stubReactNative({ OS: "ios", isTV: false });
-    const { store } = await renderLibrary(LIBRARY_ID);
-    await act(async () => store.set(preferenceAtom, { [LIBRARY_ID]: [gone] }));
+    save(preference, [gone]);
+    await renderLibrary(LIBRARY_ID);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
 
     const list = mockShowModal.mock.lastCall?.[0].props;
@@ -751,50 +780,55 @@ test.each([
 );
 
 describe.each([
-  ["genres", "Genres", genrePreferenceAtom, "Western"],
-  ["years", "Years", yearPreferenceAtom, "1950"],
-  ["tags", "Tags", tagPreferenceAtom, "Gone"],
-] as const)("with no %s left on the server", (filter, field, atom, gone) => {
-  const openPhoneList = async () => {
-    stubReactNative({ OS: "ios", isTV: false });
-    const { store } = await renderLibrary(LIBRARY_ID);
-    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
-    mockShowModal.mockClear();
-    await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
-  };
+  ["genres", "Genres", "genrePreference", "Western"],
+  ["years", "Years", "yearPreference", "1950"],
+  ["tags", "Tags", "tagPreference", "Gone"],
+] as const)(
+  "with no %s left on the server",
+  (filter, field, preference, gone) => {
+    beforeEach(() => save(preference, [gone]));
 
-  test("still offers a saved pick on the phone", async () => {
-    filterAnswer = { ...ALL_FILTERS, [field]: [] };
-    await openPhoneList();
+    const openPhoneList = async () => {
+      stubReactNative({ OS: "ios", isTV: false });
+      await renderLibrary(LIBRARY_ID);
+      mockShowModal.mockClear();
+      await fireEvent.press(
+        await screen.findByText(`library.filters.${filter}`),
+      );
+    };
 
-    expect(mockShowModal.mock.lastCall?.[0].props.data).toEqual([gone]);
-  });
+    test("still offers a saved pick on the phone", async () => {
+      filterAnswer = { ...ALL_FILTERS, [field]: [] };
+      await openPhoneList();
 
-  // A list opened now would never show what the server is about to name.
-  test("waits for the server before opening the phone list", async () => {
-    filterAnswer = new Promise(() => {});
-    await openPhoneList();
+      expect(mockShowModal.mock.lastCall?.[0].props.data).toEqual([gone]);
+    });
 
-    expect(mockShowModal).not.toHaveBeenCalled();
-  });
+    // A list opened now would never show what the server is about to name.
+    test("waits for the server before opening the phone list", async () => {
+      filterAnswer = new Promise(() => {});
+      await openPhoneList();
 
-  test("still offers a saved pick on TV", async () => {
-    stubReactNative({ OS: "android", isTV: true });
-    filterAnswer = { ...ALL_FILTERS, [field]: [] };
-    const { store } = await renderLibrary(LIBRARY_ID, shows(1));
-    await act(async () => store.set(atom, { [LIBRARY_ID]: [gone] }));
-    await screen.findByText("Show 1");
-    await fireEvent.press(screen.getByText("library.filters.title_count"));
+      expect(mockShowModal).not.toHaveBeenCalled();
+    });
 
-    const group = mockOpenSheet.mock.lastCall?.[0].groups.find(
-      ({ key }) => key === filter,
-    );
-    expect(group?.summary).toBe(gone);
-    expect(group?.options).toContainEqual(
-      expect.objectContaining({ value: gone, selected: true }),
-    );
-  });
-});
+    test("still offers a saved pick on TV", async () => {
+      stubReactNative({ OS: "android", isTV: true });
+      filterAnswer = { ...ALL_FILTERS, [field]: [] };
+      await renderLibrary(LIBRARY_ID, shows(1));
+      await screen.findByText("Show 1");
+      await fireEvent.press(screen.getByText("library.filters.title_count"));
+
+      const group = mockOpenSheet.mock.lastCall?.[0].groups.find(
+        ({ key }) => key === filter,
+      );
+      expect(group?.summary).toBe(gone);
+      expect(group?.options).toContainEqual(
+        expect.objectContaining({ value: gone, selected: true }),
+      );
+    });
+  },
+);
 
 // The list is drawn over the app, so it is still open when a link or a
 // notification brings another library or a collection to the front.
@@ -803,14 +837,14 @@ test.each([
   ["years", yearFilterAtom, yearPreferenceAtom, ["2021"]],
   ["tags", tagsFilterAtom, tagPreferenceAtom, ["Family"]],
 ] as const)(
-  "saves the %s of a list that closes over another screen, and leaves that one alone",
+  "keeps the %s of a list that closes over another screen for the way back",
   async (filter, filterAtom, preferenceAtom, picks) => {
     stubReactNative({ OS: "ios", isTV: false });
     const { store } = await renderLibrary(LIBRARY_ID);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
 
-    mockFocused = false;
+    await setFocused(false);
     await act(async () => {
       store.set(filterOwnerAtom, "other");
       store.set(filterAtom, ["Theirs"]);
@@ -819,6 +853,9 @@ test.each([
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
     expect(store.get(preferenceAtom)[LIBRARY_ID]).toEqual(picks);
+
+    await setFocused(true);
+    expect(store.get(filterAtom)).toEqual(picks);
   },
 );
 
@@ -840,6 +877,37 @@ test("offers no sort order on a playlist that keeps its own order", async () => 
   const chip = await sortChip();
   expect(chip).toHaveAccessibleName("library.filters.sort_by, Default");
   expect(chip).not.toBeSelected();
+});
+
+test.each([
+  [
+    "a sort in its link",
+    { sortBy: "DateCreated" },
+    undefined,
+    "Date Added, library.filters.asc",
+  ],
+  // Not one of ours, so the page does not take it.
+  ["another word in its link", { sortBy: "not-a-sort" }, undefined, "Default"],
+  [
+    "a saved sort",
+    undefined,
+    SortByOption.SortName,
+    "Name, library.filters.asc",
+  ],
+])("opens a playlist with %s", async (_, params, savedSort, name) => {
+  stubReactNative({ OS: "ios", isTV: false });
+  if (savedSort) save("sortByPreference", savedSort);
+  await renderLibrary(
+    LIBRARY_ID,
+    [],
+    undefined,
+    { Type: "Playlist" },
+    undefined,
+    params,
+  );
+  expect(await sortChip()).toHaveAccessibleName(
+    `library.filters.sort_by, ${name}`,
+  );
 });
 
 test("saves both halves of a sort that is picked on the phone", async () => {
@@ -1422,5 +1490,292 @@ describe.each([
       [SortByOption.Runtime],
       [SortOrderOption.Descending],
     ]);
+  });
+});
+
+// The same library is open in the Library tab and in the one it is pinned to.
+// Each keeps what it shows; only the last choice is saved, for the next page
+// that opens on the library.
+describe("a library open in two tabs", () => {
+  const LIBRARY_TAB = 0;
+  const PINNED_TAB = 1;
+
+  type Store = ReturnType<typeof createStore>;
+  type Picked = readonly string[];
+
+  /** The list a chip opens, on the page of one of the tabs. */
+  const openList = async (tab: number, chip: RegExp) => {
+    mockShowModal.mockClear();
+    // A chip opens nothing until its options are there.
+    await waitFor(async () => {
+      const chips = screen.getAllByRole("button", { name: chip });
+      await fireEvent.press(chips[tab]);
+      expect(mockShowModal).toHaveBeenCalled();
+    });
+    return mockShowModal.mock.lastCall?.[0].props;
+  };
+  const pick = async (tab: number, filter: string, picked: Picked) => {
+    const list = await openList(
+      tab,
+      new RegExp(`^library\\.filters\\.${filter}`),
+    );
+    await act(async () => list.set([...picked]));
+  };
+  const pickSort = async (tab: number, [sortBy, sortOrder]: Picked) => {
+    const list = await openList(tab, /^library\.filters\.sort_by/);
+    await act(async () => list.onChange({ sortBy, sortOrder }));
+  };
+  const reset = async (tab: number) =>
+    fireEvent.press(screen.getAllByText("reset")[tab]);
+
+  const openLibraryTab = () => setFocused(true);
+  const openPinnedTab = () => setFocused(false);
+
+  const LISTS = [
+    ["genres", genreFilterAtom, ["Drama"], ["Comedy"]],
+    ["years", yearFilterAtom, ["2021"], ["1999"]],
+    ["tags", tagsFilterAtom, ["Family"], ["Space"]],
+    ["official_ratings", officialRatingFilterAtom, ["PG"], ["R"]],
+    ["audio_languages", audioLanguageFilterAtom, ["eng"], ["jpn"]],
+    ["subtitle_languages", subtitleLanguageFilterAtom, ["fre"], ["swe"]],
+    [
+      "filter_by",
+      filterByAtom,
+      [FilterByOption.IsUnplayed],
+      [FilterByOption.IsPlayed],
+    ],
+  ] as const;
+  const listFields = LISTS.map(
+    ([filter, atom, first, second]) =>
+      [
+        filter,
+        {
+          shown: (store: Store): Picked => store.get(atom),
+          choose: (tab: number, picked: Picked) => pick(tab, filter, picked),
+          first,
+          second,
+        },
+      ] as const,
+  );
+  const sortIn = (store: Store): Picked => [
+    store.get(sortByAtom)[0],
+    store.get(sortOrderAtom)[0],
+  ];
+  const { Ascending, Descending } = SortOrderOption;
+  const allFields = [
+    ...listFields,
+    [
+      "sort",
+      {
+        shown: sortIn,
+        choose: pickSort,
+        first: [SortByOption.Runtime, Ascending],
+        second: [SortByOption.PremiereDate, Ascending],
+      },
+    ],
+    [
+      "sort order",
+      {
+        shown: sortIn,
+        choose: pickSort,
+        first: [SortByOption.SortName, Descending],
+        second: [SortByOption.SortName, Ascending],
+      },
+    ],
+  ] as const;
+
+  beforeEach(() => {
+    stubReactNative({ OS: "android", isTV: false });
+    // The language filters need Jellyfin 12.
+    mockVersion = "12.0.0";
+    filterAnswer = {
+      ...ALL_FILTERS,
+      OfficialRatings: ["PG", "R"],
+      AudioLanguages: [{ Name: "English", Value: "eng" }],
+      SubtitleLanguages: [{ Name: "French", Value: "fre" }],
+    };
+  });
+
+  const openInBothTabs = async (library?: LibraryKind) => {
+    const { store } = await renderLibrary(
+      LIBRARY_ID,
+      shows(1),
+      undefined,
+      library,
+      undefined,
+      undefined,
+      true,
+    );
+    await screen.findAllByText("library.filters.genres");
+    return store;
+  };
+
+  test.each(allFields)(
+    "keeps the %s of each tab",
+    async (_, { shown, choose, first, second }) => {
+      const store = await openInBothTabs();
+      await choose(LIBRARY_TAB, first);
+
+      // Opened for the first time, so on the last choice saved.
+      await openPinnedTab();
+      expect(shown(store)).toEqual(first);
+      await choose(PINNED_TAB, second);
+
+      await openLibraryTab();
+      expect(shown(store)).toEqual(first);
+      await openPinnedTab();
+      expect(shown(store)).toEqual(second);
+    },
+  );
+
+  test.each(listFields)(
+    "keeps the %s of a tab empty once they are cleared there",
+    async (_, { shown, choose, first, second }) => {
+      const store = await openInBothTabs();
+      await choose(LIBRARY_TAB, first);
+      await choose(LIBRARY_TAB, []);
+      await openPinnedTab();
+      await choose(PINNED_TAB, second);
+
+      await openLibraryTab();
+
+      expect(shown(store)).toEqual([]);
+    },
+  );
+
+  test("leaves the tab's other filters alone when one is picked", async () => {
+    const store = await openInBothTabs();
+    await pick(LIBRARY_TAB, "genres", ["Drama"]);
+    await openPinnedTab();
+    await pick(PINNED_TAB, "genres", ["Comedy"]);
+    await openLibraryTab();
+
+    await pick(LIBRARY_TAB, "years", ["2021"]);
+
+    expect(store.get(yearFilterAtom)).toEqual(["2021"]);
+    expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
+  });
+
+  test("resets the tab it is pressed in, and what is saved, not the other tab", async () => {
+    const store = await openInBothTabs();
+    const newest = [SortByOption.DateCreated, Descending];
+    await pick(LIBRARY_TAB, "genres", ["Drama"]);
+    await pickSort(LIBRARY_TAB, newest);
+    await openPinnedTab();
+    await pick(PINNED_TAB, "years", ["1999"]);
+
+    await reset(PINNED_TAB);
+    const unfiltered = () => {
+      expect(store.get(genreFilterAtom)).toEqual([]);
+      expect(store.get(yearFilterAtom)).toEqual([]);
+      expect(sortIn(store)).toEqual([SortByOption.SortName, Ascending]);
+    };
+    unfiltered();
+    expect(store.get(genrePreferenceAtom)).toEqual({});
+    expect(store.get(sortByPreferenceAtom)).toEqual({});
+
+    await openLibraryTab();
+    expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
+    expect(store.get(yearFilterAtom)).toEqual([]);
+    expect(sortIn(store)).toEqual(newest);
+    await openPinnedTab();
+    unfiltered();
+  });
+
+  // The saved filters are only read from the storage once the page is mounted.
+  test.each(allFields)(
+    "opens on the %s saved last when the app starts again",
+    async (_, { shown, choose, first, second }) => {
+      await openInBothTabs();
+      await choose(LIBRARY_TAB, second);
+      await openPinnedTab();
+      await choose(PINNED_TAB, first);
+      await screen.unmount();
+      mockFocused = true;
+
+      const store = await openInBothTabs();
+
+      expect(shown(store)).toEqual(first);
+      await openPinnedTab();
+      expect(shown(store)).toEqual(first);
+    },
+  );
+
+  test("takes the sort of a new See all, and keeps the rest of what it showed", async () => {
+    const store = await openInBothTabs();
+    await pick(LIBRARY_TAB, "genres", ["Drama"]);
+    await pickSort(LIBRARY_TAB, [SortByOption.Runtime, Ascending]);
+    await openPinnedTab();
+    await pick(PINNED_TAB, "genres", ["Comedy"]);
+
+    const seeAll = recentlyAddedSeeAllParams("movies");
+    mockParams.current = { libraryId: LIBRARY_ID, ...seeAll };
+    await openLibraryTab();
+
+    expect(sortIn(store)).toEqual([seeAll.sortBy, seeAll.sortOrder]);
+    expect(store.get(genreFilterAtom)).toEqual(["Drama"]);
+  });
+
+  // The storage throws when it has no room for the choice.
+  test.each(LISTS)(
+    "applies the %s that a full disk does not save",
+    async (filter, atom, picked) => {
+      const store = await openInBothTabs();
+      const list = await openList(
+        LIBRARY_TAB,
+        new RegExp(`^library\\.filters\\.${filter}`),
+      );
+      fillDisk();
+
+      await act(async () =>
+        expect(() => list.set([...picked])).toThrow("Failed to set"),
+      );
+
+      expect(store.get(atom)).toEqual(picked);
+    },
+  );
+
+  // Until then the page is sorted by name, which nobody chose.
+  test.each([
+    ["in its own order", undefined, SortByOption.Default],
+    ["as sorted there since", SortByOption.Runtime, SortByOption.Runtime],
+  ])(
+    "shows a playlist %s when what it is arrives over another tab",
+    async (_, picked, sortBy) => {
+      let answer!: () => void;
+      libraryAnswered = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const { store } = await renderLibrary(
+        LIBRARY_ID,
+        shows(1),
+        undefined,
+        { Type: "Playlist" },
+        undefined,
+        undefined,
+        true,
+      );
+      expect(sortIn(store)[0]).toBe(SortByOption.SortName);
+      await openPinnedTab();
+      await act(async () => answer());
+      await screen.findAllByText("library.filters.genres");
+      if (picked) await pickSort(PINNED_TAB, [picked, Ascending]);
+
+      await openLibraryTab();
+
+      expect(sortIn(store)[0]).toBe(sortBy);
+    },
+  );
+
+  test("keeps a playlist sorted by name after a reset in the other tab", async () => {
+    const store = await openInBothTabs({ Type: "Playlist" });
+    await pickSort(LIBRARY_TAB, [SortByOption.SortName, Ascending]);
+    await openPinnedTab();
+    await reset(PINNED_TAB);
+    expect(sortIn(store)[0]).toBe(SortByOption.Default);
+
+    await openLibraryTab();
+
+    expect(sortIn(store)[0]).toBe(SortByOption.SortName);
   });
 });

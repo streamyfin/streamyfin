@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -145,4 +146,27 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   }
 
   return own?.screenId === screenId ? own.filters : null;
+};
+
+/**
+ * The filters a screen puts back into the shared atoms when it gains focus: the
+ * ones useLibraryFilters gave it last. In a ref, since the focus effect that
+ * reads them writes them too, and must not depend on them.
+ *
+ * `keepPick` adds a pick. A phone's filter list can close once another screen
+ * holds the atoms, which then do not take it (useScreenFilter): it is kept here
+ * for the way back.
+ */
+export const useKeptFilters = (filters: LibraryFilters | null) => {
+  const keptFiltersRef = useRef(filters);
+  useEffect(() => {
+    keptFiltersRef.current = filters;
+  }, [filters]);
+
+  const keepPick = useCallback((picked: Partial<LibraryFilters>) => {
+    const kept = keptFiltersRef.current;
+    if (kept) keptFiltersRef.current = { ...kept, ...picked };
+  }, []);
+
+  return { keptFiltersRef, keepPick };
 };

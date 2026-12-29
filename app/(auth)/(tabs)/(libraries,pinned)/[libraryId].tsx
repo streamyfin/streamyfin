@@ -16,7 +16,7 @@ import {
   useNavigation,
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useAtom } from "jotai";
+import { useAtom, useStore } from "jotai";
 import React, {
   useCallback,
   useEffect,
@@ -57,6 +57,7 @@ import { useLanguageFilters } from "@/hooks/useLanguageFilters";
 import { useLetterJump } from "@/hooks/useLetterJump";
 import {
   useFilterScreenId,
+  useKeptFilters,
   useLibraryFilters,
   useScreenFilter,
 } from "@/hooks/useLibraryFilters";
@@ -124,7 +125,6 @@ import {
   defaultSortFor,
   resolveSort,
   type Sort,
-  shouldSelectPlaylistDefault,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
 import { withSelected } from "@/utils/selectedFirst";
@@ -137,6 +137,12 @@ const PAGE_SIZE = 36;
  * brings it as its own padding; a tab without one has to leave it itself.
  */
 const LIST_HEADER_GAP = 16;
+
+/**
+ * The sort of a page with none saved, until it knows whether it lists a
+ * playlist. Told from a Name that was picked by being this very array.
+ */
+const UNSETTLED_SORT = [SortByOption.SortName];
 
 const LibraryPage = () => {
   const searchParams = useLocalSearchParams() as {
@@ -196,23 +202,22 @@ const LibraryPage = () => {
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
   const heldFilters = useLibraryFilters(screenId);
-  const [sortByPreference, setSortByPreference] = useAtom(sortByPreferenceAtom);
+  // What was saved for each library. The focus effect reads it from the store.
+  // useAtom all the same where only the setter is used: such an atom takes what
+  // is stored once it is mounted, and an update before that would drop what
+  // every other library saved.
+  const store = useStore();
+  const [, setSortByPreference] = useAtom(sortByPreferenceAtom);
   const [filterByPreference, setFilterByPreference] = useAtom(
     FilterByPreferenceAtom,
   );
-  const [sortOrderPreference, setOrderByPreference] = useAtom(
-    sortOrderPreferenceAtom,
-  );
-  const [genrePreference, setGenrePreference] = useAtom(genrePreferenceAtom);
-  const [officialRatingPreference, setOfficialRatingPreference] = useAtom(
-    officialRatingPreferenceAtom,
-  );
-  const [yearPreference, setYearPreference] = useAtom(yearPreferenceAtom);
-  const [tagPreference, setTagPreference] = useAtom(tagPreferenceAtom);
-  const [audioLanguagePreference, setAudioLanguagePreference] = useAtom(
-    audioLanguagePreferenceAtom,
-  );
-  const [subtitleLanguagePreference, setSubtitleLanguagePreference] = useAtom(
+  const [, setOrderByPreference] = useAtom(sortOrderPreferenceAtom);
+  const [, setGenrePreference] = useAtom(genrePreferenceAtom);
+  const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
+  const [, setYearPreference] = useAtom(yearPreferenceAtom);
+  const [, setTagPreference] = useAtom(tagPreferenceAtom);
+  const [, setAudioLanguagePreference] = useAtom(audioLanguagePreferenceAtom);
+  const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
   );
 
@@ -226,18 +231,14 @@ const LibraryPage = () => {
   const router = useRouter();
 
   // The "See All" params describe how to open the screen. They are applied on
-  // the run that first sees them; a later run keeps what the screen shows for
-  // the fields they set, which follows a pick or a reset made since.
+  // the run that first sees them; a later run keeps what the screen shows,
+  // which follows a pick or a reset made since.
   const appliedUrlParamsRef = useRef<string | null>(null);
-  // In a ref: the focus effect writes these, so it must not depend on them.
-  const keptFiltersRef = useRef(heldFilters);
-  useEffect(() => {
-    keptFiltersRef.current = heldFilters;
-  }, [heldFilters]);
+  const { keptFiltersRef, keepPick } = useKeptFilters(heldFilters);
   // What a library with no saved sort opens on. A playlist keeps the order its
   // owner arranged, see buildLibraryItemsQuery; it is only known once the
   // library has loaded, so the focus effect reads it from a ref.
-  const defaultSortRef = useRef<SortByOption>(SortByOption.SortName);
+  const defaultSortRef = useRef(UNSETTLED_SORT);
 
   // Restoring on focus rather than on mount: every filter atom is global and
   // shared by all library screens, so a sibling library that mounts on top
@@ -255,69 +256,76 @@ const LibraryPage = () => {
       const urlParamsAreNew = appliedUrlParamsRef.current !== urlParamsKey;
       appliedUrlParamsRef.current = urlParamsKey;
 
-      const kept = urlParamsAreNew ? null : keptFiltersRef.current;
-      const fromUrl = <T,>(param: unknown, shown: T | undefined) =>
-        (urlParamsAreNew ? param : param && shown) as T | undefined;
-      const urlSortBy = fromUrl(searchParams.sortBy, kept?.sortBy[0]);
-      const urlSortOrder = fromUrl(searchParams.sortOrder, kept?.sortOrder[0]);
-      const urlFilterBy = fromUrl(searchParams.filterBy, kept?.filterBy[0]);
+      const fromUrl = <T extends string>(
+        param: string | undefined,
+        options: Record<string, T>,
+      ) =>
+        urlParamsAreNew
+          ? Object.values(options).filter((option) => option === param)
+          : [];
+      const urlSortBy = fromUrl(searchParams.sortBy, SortByOption);
+      const urlSortOrder = fromUrl(searchParams.sortOrder, SortOrderOption);
+      const urlFilterBy = fromUrl(searchParams.filterBy, FilterByOption);
 
-      // Apply sortOrder: URL param > saved preference > default
-      if (
-        urlSortOrder &&
-        Object.values(SortOrderOption).includes(urlSortOrder)
-      ) {
-        _setSortOrder([urlSortOrder]);
-      } else {
-        const sop = getSortOrderPreference(libraryId, sortOrderPreference);
-        _setSortOrder([sop || SortOrderOption.Ascending]);
-      }
-
-      // Apply sortBy: URL param > saved preference > default
-      if (urlSortBy && Object.values(SortByOption).includes(urlSortBy)) {
-        _setSortBy([urlSortBy]);
-      } else {
-        const obp = getSortByPreference(libraryId, sortByPreference);
-        _setSortBy([obp || defaultSortRef.current]);
-      }
-
-      // Apply filterBy: URL param > saved preference > default
-      if (urlFilterBy && Object.values(FilterByOption).includes(urlFilterBy)) {
-        _setFilterBy([urlFilterBy]);
-      } else {
-        const fp = getFilterByPreference(libraryId, filterByPreference);
-        _setFilterBy(fp ? [fp] : []);
-      }
-
-      // Genres / ratings / years / tags / languages have no URL params, only the
-      // per-library memory.
-      setSelectedGenres(getMultiFilterPreference(libraryId, genrePreference));
-      setSelectedOfficialRatings(
-        getMultiFilterPreference(libraryId, officialRatingPreference),
+      // For each field: a new URL param, else what this screen showed last,
+      // cleared fields included, else what was saved for the library, by this
+      // screen or by another tab's. Only the sort and filterBy have params.
+      const kept = keptFiltersRef.current;
+      const keptSort = kept?.sortBy === UNSETTLED_SORT ? null : kept;
+      const savedSortOrder = getSortOrderPreference(
+        libraryId,
+        store.get(sortOrderPreferenceAtom),
       );
-      setSelectedYears(getMultiFilterPreference(libraryId, yearPreference));
-      setSelectedTags(getMultiFilterPreference(libraryId, tagPreference));
+      _setSortOrder(
+        urlSortOrder.length > 0
+          ? urlSortOrder
+          : (keptSort?.sortOrder ?? [
+              savedSortOrder || SortOrderOption.Ascending,
+            ]),
+      );
+      const savedSortBy = getSortByPreference(
+        libraryId,
+        store.get(sortByPreferenceAtom),
+      );
+      _setSortBy(
+        urlSortBy.length > 0
+          ? urlSortBy
+          : (keptSort?.sortBy ??
+              (savedSortBy ? [savedSortBy] : defaultSortRef.current)),
+      );
+      const savedFilterBy = getFilterByPreference(
+        libraryId,
+        store.get(FilterByPreferenceAtom),
+      );
+      _setFilterBy(
+        urlFilterBy.length > 0
+          ? urlFilterBy
+          : (kept?.filterBy ?? (savedFilterBy ? [savedFilterBy] : [])),
+      );
+
+      const saved = (preferenceAtom: typeof genrePreferenceAtom) =>
+        getMultiFilterPreference(libraryId, store.get(preferenceAtom));
+      setSelectedGenres(kept?.genres ?? saved(genrePreferenceAtom));
+      setSelectedOfficialRatings(
+        kept?.officialRatings ?? saved(officialRatingPreferenceAtom),
+      );
+      setSelectedYears(kept?.years ?? saved(yearPreferenceAtom));
+      setSelectedTags(kept?.tags ?? saved(tagPreferenceAtom));
       setSelectedAudioLanguages(
-        getMultiFilterPreference(libraryId, audioLanguagePreference),
+        kept?.audioLanguages ?? saved(audioLanguagePreferenceAtom),
       );
       setSelectedSubtitleLanguages(
-        getMultiFilterPreference(libraryId, subtitleLanguagePreference),
+        kept?.subtitleLanguages ?? saved(subtitleLanguagePreferenceAtom),
       );
+      // Not run again when a choice is saved: that one may be another tab's.
     }, [
       libraryId,
       screenId,
-      sortOrderPreference,
-      sortByPreference,
+      store,
+      keptFiltersRef,
       _setSortOrder,
       _setSortBy,
-      filterByPreference,
       _setFilterBy,
-      genrePreference,
-      officialRatingPreference,
-      yearPreference,
-      tagPreference,
-      audioLanguagePreference,
-      subtitleLanguagePreference,
       setSelectedGenres,
       setSelectedOfficialRatings,
       setSelectedYears,
@@ -333,17 +341,21 @@ const LibraryPage = () => {
 
   // A functional update, here and in saveSortOrder: the list of sorts keeps the
   // setter of the render that opened it, and can be pressed again before it
-  // closes.
+  // closes. Saved last, here and in the setters below: a full disk makes the
+  // save throw.
   const saveSortBy = useCallback(
     (sortBy: SortByOption[]) => {
-      setSortByPreference((saved) => ({ ...saved, [libraryId]: sortBy[0] }));
       _setSortBy(sortBy);
+      keepPick({ sortBy });
+      setSortByPreference((saved) => ({ ...saved, [libraryId]: sortBy[0] }));
     },
-    [libraryId, setSortByPreference, _setSortBy],
+    [libraryId, setSortByPreference, _setSortBy, keepPick],
   );
 
   const setFilter = useCallback(
     (filterBy: FilterByOption[]) => {
+      _setFilterBy(filterBy);
+      keepPick({ filterBy });
       const fp = getFilterByPreference(libraryId, filterByPreference);
       if (filterBy[0] !== fp) {
         setFilterByPreference({
@@ -351,72 +363,98 @@ const LibraryPage = () => {
           [libraryId]: filterBy[0],
         });
       }
-      _setFilterBy(filterBy);
     },
-    [libraryId, filterByPreference, setFilterByPreference, _setFilterBy],
+    [
+      libraryId,
+      filterByPreference,
+      setFilterByPreference,
+      _setFilterBy,
+      keepPick,
+    ],
   );
 
-  // Genres / years / tags: save the per-library memory then update the active
-  // atom (mirrors saveSortBy, and avoids a save-effect that would write the
+  // Genres / years / tags: update the active atom then save the per-library
+  // memory (mirrors saveSortBy, and avoids a save-effect that would write the
   // outgoing library's selection onto the incoming one). A functional update
   // too: a multiple choice applies as its list closes, with the setter of the
   // render that opened it, so nothing here or in the setters below may be read
   // from that render.
   const setGenres = useCallback(
     (genres: string[]) => {
-      setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
       setSelectedGenres(genres);
+      keepPick({ genres });
+      setGenrePreference((saved) => ({ ...saved, [libraryId]: genres }));
     },
-    [libraryId, setGenrePreference, setSelectedGenres],
+    [libraryId, setGenrePreference, setSelectedGenres, keepPick],
   );
 
   const setYears = useCallback(
     (years: string[]) => {
-      setYearPreference((saved) => ({ ...saved, [libraryId]: years }));
       setSelectedYears(years);
+      keepPick({ years });
+      setYearPreference((saved) => ({ ...saved, [libraryId]: years }));
     },
-    [libraryId, setYearPreference, setSelectedYears],
+    [libraryId, setYearPreference, setSelectedYears, keepPick],
   );
 
   const setTags = useCallback(
     (tags: string[]) => {
-      setTagPreference((saved) => ({ ...saved, [libraryId]: tags }));
       setSelectedTags(tags);
+      keepPick({ tags });
+      setTagPreference((saved) => ({ ...saved, [libraryId]: tags }));
     },
-    [libraryId, setTagPreference, setSelectedTags],
+    [libraryId, setTagPreference, setSelectedTags, keepPick],
   );
 
   const setAudioLanguages = useCallback(
     (languages: string[]) => {
+      setSelectedAudioLanguages(languages);
+      keepPick({ audioLanguages: languages });
       setAudioLanguagePreference((saved) => ({
         ...saved,
         [libraryId]: languages,
       }));
-      setSelectedAudioLanguages(languages);
     },
-    [libraryId, setAudioLanguagePreference, setSelectedAudioLanguages],
+    [
+      libraryId,
+      setAudioLanguagePreference,
+      setSelectedAudioLanguages,
+      keepPick,
+    ],
   );
 
   const setSubtitleLanguages = useCallback(
     (languages: string[]) => {
+      setSelectedSubtitleLanguages(languages);
+      keepPick({ subtitleLanguages: languages });
       setSubtitleLanguagePreference((saved) => ({
         ...saved,
         [libraryId]: languages,
       }));
-      setSelectedSubtitleLanguages(languages);
     },
-    [libraryId, setSubtitleLanguagePreference, setSelectedSubtitleLanguages],
+    [
+      libraryId,
+      setSubtitleLanguagePreference,
+      setSelectedSubtitleLanguages,
+      keepPick,
+    ],
   );
 
   const setOfficialRatings = useCallback(
     (ratings: string[]) => {
+      setSelectedOfficialRatings(ratings);
+      keepPick({ officialRatings: ratings });
       setOfficialRatingPreference((saved) => ({
         ...saved,
         [libraryId]: ratings,
       }));
-      setSelectedOfficialRatings(ratings);
     },
-    [libraryId, setOfficialRatingPreference, setSelectedOfficialRatings],
+    [
+      libraryId,
+      setOfficialRatingPreference,
+      setSelectedOfficialRatings,
+      keepPick,
+    ],
   );
 
   const nrOfCols = posterGridColumns(windowWidth);
@@ -437,23 +475,18 @@ const LibraryPage = () => {
 
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
-  // sort, so the choice is made again here, and only for a playlist with no
-  // saved sort: a sort the user picked is saved and stays. The sort atoms are
-  // shared, so it is only touched while this screen owns them.
+  // sort, so the choice is made again here, once, and only where nothing else
+  // gave the page a sort. The sort atoms are shared, so they are only touched
+  // while this screen owns them.
   const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
-  const selectsPlaylistDefault = shouldSelectPlaylistDefault({
-    isPlaylist: isPlaylistPage,
-    urlSortBy: searchParams.sortBy,
-    savedSort: getSortByPreference(libraryId, sortByPreference),
-    owner: filterOwner,
-    screenId,
-    current: sortBy[0],
-  });
+  const settlesSort =
+    !!library && filterOwner === screenId && sortBy === UNSETTLED_SORT;
+  const selectsPlaylistDefault = settlesSort && isPlaylistPage;
   useEffect(() => {
-    defaultSortRef.current = defaultSortBy;
-    if (selectsPlaylistDefault) _setSortBy([SortByOption.Default]);
-  }, [defaultSortBy, selectsPlaylistDefault, _setSortBy]);
+    if (library) defaultSortRef.current = [defaultSortBy];
+    if (settlesSort) _setSortBy([defaultSortBy]);
+  }, [library, defaultSortBy, settlesSort, _setSortBy]);
 
   // Collections and playlists that hold items of this library (Jellyfin 12).
   // The policy is covered by utils/library/libraryTabs.test.ts, the counts by
@@ -501,13 +534,14 @@ const LibraryPage = () => {
 
   const saveSortOrder = useCallback(
     (sortOrder: SortOrderOption[]) => {
+      _setSortOrder(sortOrder);
+      keepPick({ sortOrder });
       setOrderByPreference((saved) => ({
         ...saved,
         [libraryId]: sortOrder[0],
       }));
-      _setSortOrder(sortOrder);
     },
-    [libraryId, setOrderByPreference, _setSortOrder],
+    [libraryId, setOrderByPreference, _setSortOrder, keepPick],
   );
 
   // While Name stands in for the saved sort, a pick of either half saves the
