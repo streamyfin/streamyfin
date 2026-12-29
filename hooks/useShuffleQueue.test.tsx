@@ -27,8 +27,8 @@ jest.mock("@/utils/jellyfin/getDefaultPlaySettings", () => ({
   // Where an item starts is covered by getDefaultPlaySettings.test.ts.
   getAdjacentStartTicks: (item: BaseItemDto) =>
     item.UserData?.PlaybackPositionTicks,
-  getDefaultPlaySettings: () => ({
-    mediaSource: { Id: "source" },
+  getDefaultPlaySettings: (item: BaseItemDto) => ({
+    mediaSource: item.MediaSources?.[0] ?? { Id: "source" },
     audioIndex: 0,
     subtitleIndex: -1,
     bitrate: mockDefaultBitrate,
@@ -122,6 +122,44 @@ describe("useShuffleQueue", () => {
       );
     },
   );
+
+  // CodeRabbit on #2958: looked for in the server's first version, the subtitle
+  // recorded for another one was taken for missing.
+  test("finds a download's subtitle in the version downloaded", async () => {
+    mockDownload = {
+      mediaSource: {
+        Id: "downloaded-version",
+        MediaStreams: [{ Type: "Subtitle", Index: 3, DeliveryMethod: "Embed" }],
+      },
+      userData: {
+        audioStreamIndex: 2,
+        subtitleStreamIndex: 3,
+        isTranscoded: false,
+      },
+    };
+    const { result } = await renderHook(() => useShuffleQueue());
+    await act(async () => {
+      result.current.startShuffle(
+        [
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            MediaSources: [{ Id: "server-version", MediaStreams: [] }],
+          },
+        ],
+        { isOffline: true },
+      );
+    });
+    mockDownload = undefined;
+
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaSourceId: "downloaded-version",
+        subtitleIndex: 3,
+      }),
+      expect.anything(),
+    );
+  });
 
   // Read as its value, Auto had none and the queue played without a cap.
   test("starts the queue at the default quality, Auto included", async () => {
