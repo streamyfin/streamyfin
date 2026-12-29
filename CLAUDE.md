@@ -59,7 +59,7 @@ Navigation:
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
 - `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
-- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again
+- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again, from iPadOS 27 only: on 26 a shortened bar hangs the app
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
@@ -341,7 +341,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   anything; a press still goes through `utils/player/openPlayerScreen.ts`. Android tablets
   keep the full screen player.
 - `modules/system-volume` holds the tabs at the bottom, where iPadOS 18 and later would put
-  them at the top, and keeps the mini player's room beside them from iPadOS 26.
+  them at the top, and keeps the mini player's room beside them from iPadOS 27.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.

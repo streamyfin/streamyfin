@@ -5,6 +5,9 @@
  * Pro 11 with iOS 27.3: the system gives none of them.
  */
 
+/** The first iOS that leaves a shortened tab bar alone. `TabBarPlacement.swift` checks for the same one. */
+export const TAB_BAR_SHORTENS_FROM_IOS = 27;
+
 /** Beside the capsule: 10 before it, 8 up to the search tab, 62 for that one, 10 after. */
 export const TAB_CAPSULE_SIDE_ROOM = 90;
 /**
