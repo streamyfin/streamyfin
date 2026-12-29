@@ -3,13 +3,17 @@ import {
   MIN_REDACTED_HEADER_VALUE_LENGTH,
   REDACTED_PLACEHOLDER,
 } from "@/constants/Privacy";
+import { type RedactionRule, redactText } from "./redactText";
 
 // OkHttp quotes the value it refuses, one with an accent for instance. This
 // takes it out at any length, and from a request made before the app read the
 // header. A value never holds a line break (normalizeCustomHeaders), so it
 // ends with the line.
-const REFUSED_VALUE_PATTERN =
-  /(Unexpected char \S+ at \d+ in \S+ value: )[^\r\n]+/gi;
+const REFUSED_VALUE: RedactionRule = {
+  pattern: /(Unexpected char \S+ at \d+ in \S+ value: )[^\r\n]+/gi,
+  replacement: REDACTED_PLACEHOLDER,
+  keep: ([, before]) => ({ head: before.length }),
+};
 
 const rememberedValues = new Set<string>();
 const redactedForms = new Set<string>();
@@ -66,10 +70,11 @@ export const rememberHeaderValue = (value: string): void => {
   );
 };
 
-/** Takes the values of the user's custom headers, which are secrets, out of a text. */
-export const redactHeaderValues = (text: string): string => {
-  const redacted = redactedFormsPattern
-    ? text.replace(redactedFormsPattern, REDACTED_PLACEHOLDER)
-    : text;
-  return redacted.replace(REFUSED_VALUE_PATTERN, `$1${REDACTED_PLACEHOLDER}`);
-};
+/**
+ * Takes the values of the user's custom headers, which are secrets, out of a
+ * text, and what `rules` find in it as it was.
+ */
+export const redactHeaderValues = (
+  text: string,
+  rules: readonly RedactionRule[] = [],
+): string => redactText(text, [REFUSED_VALUE, ...rules], redactedFormsPattern);

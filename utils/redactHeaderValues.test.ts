@@ -3,6 +3,7 @@ import {
   normalizeCustomHeaders,
   usableCustomHeaders,
 } from "./customHeaders/normalize";
+import { redactCredentials } from "./redactCredentials";
 import { redactHeaderValues, rememberHeaderValue } from "./redactHeaderValues";
 
 // Every value is invented.
@@ -102,4 +103,44 @@ describe("a value that was put on a request", () => {
 test("a value that cannot be encoded does not throw", () => {
   expect(() => rememberHeaderValue("lone \ud800 surrogate")).not.toThrow();
   expect(redactHeaderValues("lone \ud800 surrogate")).toBe("[redacted]");
+});
+
+// Nobody chooses these, but a value can be any text, and each family of rules
+// must find in the line what it looks for, whatever the other one takes out.
+describe("a value that overlaps a credential", () => {
+  test.each([
+    [
+      "the name of the parameter that holds it",
+      "access_token",
+      "GET /x?access_token=invented&y=1",
+      "GET /x?[redacted]=[redacted]&y=1",
+    ],
+    [
+      "a whole parameter and what comes before it",
+      "left&token=abc",
+      "GET /x?q=left&token=abc failed",
+      "GET /x?q=[redacted] failed",
+    ],
+    [
+      "the end of a parameter and what comes after it",
+      "tail&y=1",
+      "GET /x?token=invented-tail&y=1 failed",
+      "GET /x?token=[redacted] failed",
+    ],
+    [
+      "the @ after a password",
+      "@proxy.e",
+      "at https://user:invented@proxy.example/x",
+      "at https://[redacted][redacted]xample/x",
+    ],
+    [
+      "the end of an address typed without a scheme",
+      "pw@host",
+      "checking user:pw@host (timeout)",
+      "checking [redacted] (timeout)",
+    ],
+  ])("%s", (_, value, text, redacted) => {
+    rememberHeaderValue(value);
+    expect(redactCredentials(text)).toBe(redacted);
+  });
 });

@@ -11,8 +11,9 @@ import {
   isExpectedError,
   isStaleIdError,
 } from "@/utils/errors";
-import { redactCredentials } from "@/utils/redactCredentials";
+import { CREDENTIAL_RULES } from "@/utils/redactCredentials";
 import { redactHeaderValues } from "@/utils/redactHeaderValues";
+import type { RedactionRule } from "@/utils/redactText";
 import {
   readStoredPluginSettings,
   readStoredSettings,
@@ -153,37 +154,63 @@ const hasSentryConsent = (): boolean => {
   return readStoredSettings().sentryEnabled !== false;
 };
 
+// Jellyfin/Seerr URLs carry credentials in the query string (api_key=...,
+// the WebSocket's ApiKey=...) and the origin reveals the user's private server
+// address, so both are scrubbed from everything that leaves the app; the
+// request path survives because it's what makes an error debuggable.
+const URL_QUERY: RedactionRule = {
+  pattern: /((?:https?|wss?):\/\/[^\s"'?]+)\?[^\s"']*/g,
+  replacement: "",
+  keep: ([, before]) => ({ head: before.length }),
+};
+const URL_ORIGIN: RedactionRule = {
+  pattern: /((?:https?|wss?):\/\/)[^/\s"']+/g,
+  replacement: REDACTED_SERVER,
+  keep: ([, before]) => ({ head: before.length }),
+};
+
+// Native error strings can embed the private server address without a scheme:
+// Android's OkHttp writes "Failed to connect to host/1.2.3.4:8096". Redact the
+// known phrases plus any bare IPv4 (LAN servers are usually IPs). Android
+// quotes the host it could not resolve ('Unable to resolve host "host": …').
+const SCHEMELESS_HOST: RedactionRule = {
+  pattern:
+    /((?:failed to connect to|unable to resolve host)[: ]+["']?)[^\s"']+/gi,
+  replacement: REDACTED_SERVER,
+  keep: ([, before]) => ({ head: before.length }),
+};
+const IPV4: RedactionRule = {
+  pattern: /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g,
+  replacement: "[ip]",
+};
+
 // Media filenames are derived from titles ("Show S01E02.mp4", downloaded
 // sidecar subs, poster staging), so any path basename with a media extension
 // reveals what the user watches. Replace the basename, keep the extension —
 // the container is what makes a decode error debuggable, the title never is.
 // Apostrophes stay in the basename class: excluding them punched a hole for
 // every title containing one ("Don't Look Up").
-const MEDIA_FILENAME_PATTERN =
-  /([/\\])([^/\\"\n]+)\.(mp4|mkv|m4v|mov|avi|webm|mpg|mpeg|wmv|flv|m2ts|mts|m3u8|mpd|mp3|m4a|m4b|flac|aac|ogg|oga|opus|wav|wma|srt|ass|ssa|vtt|sub|idx|jpg|jpeg|png|webp|gif|bif|nfo)\b/gi;
+const MEDIA_FILENAME: RedactionRule = {
+  pattern:
+    /([/\\])([^/\\"\n]+)\.(mp4|mkv|m4v|mov|avi|webm|mpg|mpeg|wmv|flv|m2ts|mts|m3u8|mpd|mp3|m4a|m4b|flac|aac|ogg|oga|opus|wav|wma|srt|ass|ssa|vtt|sub|idx|jpg|jpeg|png|webp|gif|bif|nfo)\b/gi,
+  replacement: "[media]",
+  keep: ([, before, , extension]) => ({
+    head: before.length,
+    tail: extension.length + 1,
+  }),
+};
 
-// Native error strings can embed the private server address without a scheme:
-// Android's OkHttp writes "Failed to connect to host/1.2.3.4:8096". Redact the
-// known phrases plus any bare IPv4 (LAN servers are usually IPs). Android
-// quotes the host it could not resolve ('Unable to resolve host "host": …').
-const SCHEMELESS_HOST_PATTERN =
-  /((?:failed to connect to|unable to resolve host)[: ]+["']?)[^\s"']+/gi;
-const IPV4_PATTERN = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g;
+const SCRUB_RULES: readonly RedactionRule[] = [
+  URL_QUERY,
+  URL_ORIGIN,
+  ...CREDENTIAL_RULES,
+  SCHEMELESS_HOST,
+  IPV4,
+  MEDIA_FILENAME,
+];
 
-// Jellyfin/Seerr URLs carry credentials in the query string (api_key=...,
-// the WebSocket's ApiKey=...) and the origin reveals the user's private server
-// address, so both are scrubbed from everything that leaves the app; the
-// request path survives because it's what makes an error debuggable.
 const scrubUrl = (value: string): string =>
-  redactCredentials(
-    // Before the address rules, which could cut a header value in two.
-    redactHeaderValues(value)
-      .replace(/((?:https?|wss?):\/\/[^\s"'?]+)\?[^\s"']*/g, "$1")
-      .replace(/((?:https?|wss?):\/\/)[^/\s"']+/g, `$1${REDACTED_SERVER}`),
-  )
-    .replace(SCHEMELESS_HOST_PATTERN, `$1${REDACTED_SERVER}`)
-    .replace(IPV4_PATTERN, "[ip]")
-    .replace(MEDIA_FILENAME_PATTERN, "$1[media].$3");
+  redactHeaderValues(value, SCRUB_RULES);
 
 // URLs can hide anywhere in an event, not just the fields with a `url` name:
 // breadcrumbs and extra/contexts carry arbitrary payloads. So every string in
