@@ -16,11 +16,12 @@ import { DEFAULT_AUDIOBOOK_PLAYBACK_RATE } from "@/constants/Audiobooks";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { bookContent, setBooksOffline } from "@/services/audio/bookContent";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { useSettings } from "@/utils/atoms/settings";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import { accountKeyFor, getBookmarks } from "@/utils/audiobooks/storage";
+import { getBookmarks } from "@/utils/audiobooks/storage";
 import { sendPendingBookSaves } from "@/utils/audiobooks/sync";
 import { logAndCaptureError } from "@/utils/log";
 import {

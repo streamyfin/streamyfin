@@ -99,6 +99,7 @@ beforeEach(async () => {
     <VideoProvider
       getSubtitleDelay={() => subtitleDelay}
       getSessionPositionTicks={() => 0}
+      getIsPaused={() => false}
     >
       <Menu />
     </VideoProvider>,
@@ -162,7 +163,10 @@ test("names an audio track the server left without a name in the user's language
   mockMediaSource.MediaStreams.push({ Type: "Audio", Index: 9, Codec: "aac" });
   try {
     await render(
-      <VideoProvider getSessionPositionTicks={() => 0}>
+      <VideoProvider
+        getSessionPositionTicks={() => 0}
+        getIsPaused={() => false}
+      >
         <Menu />
       </VideoProvider>,
     );
@@ -204,7 +208,10 @@ describe("a subtitle saved on the TV", () => {
     fakeFiles.add(MOVED);
 
     await render(
-      <VideoProvider getSessionPositionTicks={() => 0}>
+      <VideoProvider
+        getSessionPositionTicks={() => 0}
+        getIsPaused={() => false}
+      >
         <Probe />
       </VideoProvider>,
     );
@@ -232,6 +239,7 @@ describe("a subtitle saved on the TV", () => {
       await render(
         <VideoProvider
           getSessionPositionTicks={() => 0}
+          getIsPaused={() => false}
           onTvSubtitleSelect={select}
         >
           <Probe />

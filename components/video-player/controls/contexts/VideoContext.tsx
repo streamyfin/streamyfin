@@ -62,6 +62,7 @@ import type { MpvAudioTrack } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
+import { pausedQuery } from "@/utils/directPlayer/pausedParam";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import {
@@ -90,6 +91,8 @@ interface VideoContextProps {
   getSubtitleDelay?: () => number;
   /** Where playback is, in ticks: what a reload of the stream resumes at. */
   getSessionPositionTicks: () => number;
+  /** Whether the viewer paused the video: a reload of the stream stays paused. */
+  getIsPaused: () => boolean;
 }
 
 const VideoContext = createContext<VideoContextProps | undefined>(undefined);
@@ -98,11 +101,13 @@ export const VideoProvider: React.FC<{
   children: ReactNode;
   getSubtitleDelay?: () => number;
   getSessionPositionTicks: () => number;
+  getIsPaused: () => boolean;
   onTvSubtitleSelect?: (index: number, localPath?: string) => void;
 }> = ({
   children,
   getSubtitleDelay,
   getSessionPositionTicks,
+  getIsPaused,
   onTvSubtitleSelect,
 }) => {
   const [subtitleTracks, setSubtitleTracks] = useState<Track[] | null>(null);
@@ -204,6 +209,7 @@ export const VideoProvider: React.FC<{
       // Not the route's own: the player writes it every 30 s only.
       playbackPosition: getSessionPositionTicks().toString(),
       ...subtitleDelayQuery(getSubtitleDelay?.() ?? 0),
+      ...pausedQuery(getIsPaused()),
     }).toString();
     router.replace(`player/direct-player?${queryParams}` as any);
   };
@@ -431,6 +437,7 @@ export const VideoProvider: React.FC<{
     originalAudioLabel,
     getSubtitleDelay,
     getSessionPositionTicks,
+    getIsPaused,
     onTvSubtitleSelect,
   ]);
 
@@ -440,8 +447,15 @@ export const VideoProvider: React.FC<{
       audioTracks,
       getSubtitleDelay,
       getSessionPositionTicks,
+      getIsPaused,
     }),
-    [subtitleTracks, audioTracks, getSubtitleDelay, getSessionPositionTicks],
+    [
+      subtitleTracks,
+      audioTracks,
+      getSubtitleDelay,
+      getSessionPositionTicks,
+      getIsPaused,
+    ],
   );
 
   return (
