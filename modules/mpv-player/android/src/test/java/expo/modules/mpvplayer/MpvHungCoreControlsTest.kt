@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -541,7 +542,7 @@ class MpvHungCoreControlsTest {
         val busy = busyWith("sub-pos=1")
         var tracks: List<Map<String, Any>>? = null
         val delivered = CountDownLatch(1)
-        renderer.readOffMain({ getSubtitleTracks() }) {
+        renderer.readOffMain("tracks", { getSubtitleTracks() }) {
             tracks = it
             delivered.countDown()
         }
@@ -550,6 +551,26 @@ class MpvHungCoreControlsTest {
         busy.countDown()
         assertTrue(delivered.await(5, TimeUnit.SECONDS))
         assertEquals(listOf<Any?>(1, 2), tracks?.map { it["id"] })
+    }
+
+    // The technical info overlay asks every 2 s, answered or not.
+    @Test fun readsAskedForInTheMeantimeShareOne() {
+        playing("one")
+        val busy = busyWith("sub-pos=1")
+        val reads = AtomicInteger()
+        val delivered = CountDownLatch(6)
+        fun ask() = renderer.readOffMain("tracks", {
+            reads.incrementAndGet()
+            getSubtitleTracks()
+        }) { delivered.countDown() }
+        ask()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (reads.get() == 0 && System.nanoTime() < deadline) Thread.sleep(5)
+        // The first is under way and may miss what changed since, so these get one of their own.
+        repeat(5) { ask() }
+        busy.countDown()
+        assertTrue(delivered.await(5, TimeUnit.SECONDS))
+        assertEquals(2, reads.get())
     }
 
     @Test fun theTracksOfAReplacedFilmAreNotTheNextOnes() {

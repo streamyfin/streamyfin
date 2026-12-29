@@ -589,7 +589,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     // MARK: - Subtitle Controls
 
     fun getSubtitleTracks(deliver: (List<Map<String, Any>>) -> Unit) {
-        renderer?.readOffMain({ getSubtitleTracks() }, deliver) ?: deliver(emptyList())
+        renderer?.readOffMain("getSubtitleTracks", { getSubtitleTracks() }, deliver) ?: deliver(emptyList())
     }
 
     fun setSubtitleTrack(trackId: Int) {
@@ -601,7 +601,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     fun getCurrentSubtitleTrack(deliver: (Int) -> Unit) {
-        renderer?.readOffMain({ getCurrentSubtitleTrack() }, deliver) ?: deliver(0)
+        renderer?.readOffMain("getCurrentSubtitleTrack", { getCurrentSubtitleTrack() }, deliver) ?: deliver(0)
     }
 
     fun addSubtitleFile(url: String, select: Boolean = true) {
@@ -657,7 +657,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     // MARK: - Audio Track Controls
 
     fun getAudioTracks(deliver: (List<Map<String, Any>>) -> Unit) {
-        renderer?.readOffMain({ getAudioTracks() }, deliver) ?: deliver(emptyList())
+        renderer?.readOffMain("getAudioTracks", { getAudioTracks() }, deliver) ?: deliver(emptyList())
     }
 
     fun setAudioTrack(trackId: Int) {
@@ -665,7 +665,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     }
 
     fun getCurrentAudioTrack(deliver: (Int) -> Unit) {
-        renderer?.readOffMain({ getCurrentAudioTrack() }, deliver) ?: deliver(0)
+        renderer?.readOffMain("getCurrentAudioTrack", { getCurrentAudioTrack() }, deliver) ?: deliver(0)
     }
 
     // MARK: - Video Scaling
@@ -684,7 +684,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
     // MARK: - Technical Info
 
     fun getTechnicalInfo(deliver: (Map<String, Any>) -> Unit) {
-        renderer?.readOffMain({ getTechnicalInfo() }, deliver) ?: deliver(emptyMap())
+        renderer?.readOffMain("getTechnicalInfo", { getTechnicalInfo() }, deliver) ?: deliver(emptyMap())
     }
 
     // MARK: - MPVLayerRenderer.Delegate

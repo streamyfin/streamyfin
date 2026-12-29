@@ -969,14 +969,35 @@ class MPVLayerRenderer(
 
     /**
      * Hands [deliver] what [read] returns, off the main thread. Expo runs a view's functions on
-     * the main one, which gives a slow mpv too little time to list its tracks.
+     * the main one, which gives a slow mpv too little time to list its tracks. A read of the same
+     * [name] that still waits its turn answers this call too, or they would pile up on a hung mpv.
      */
-    fun <T> readOffMain(read: MPVLayerRenderer.() -> T, deliver: (T) -> Unit) {
-        readExecutor.execute { deliver(read()) }
+    fun <T> readOffMain(name: String, read: MPVLayerRenderer.() -> T, deliver: (T) -> Unit) {
+        synchronized(waitingReads) {
+            @Suppress("UNCHECKED_CAST")
+            val waiting = waitingReads[name] as MutableList<(T) -> Unit>?
+            if (waiting != null) {
+                waiting += deliver
+                return
+            }
+            val callers = mutableListOf(deliver)
+            waitingReads[name] = callers
+            readExecutor.execute {
+                // Under way, it may miss what changes from here on: later calls get their own.
+                synchronized(waitingReads) { waitingReads.remove(name) }
+                val answer = read()
+                callers.forEach { it(answer) }
+            }
+        }
     }
+
+    private val waitingReads = HashMap<String, Any>()
 
     /** What [read] says, or [unanswered] when mpv does not answer in time. */
     private fun <T> ask(unanswered: T, read: (MPVLib) -> T): T {
+        // The queue first: off the main thread a stop() and a start() may come in between, and a
+        // read of the old mpv must not hold up the new one's queue. The old queue is closed by then.
+        val controls = this.controls
         val target = mpv ?: return unanswered
         return if (Looper.myLooper() == Looper.getMainLooper()) {
             controls.ask(UI_TIMEOUT_MS, unanswered) { read(target) }
