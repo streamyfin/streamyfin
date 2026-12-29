@@ -2,21 +2,11 @@ import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
-import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
-import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
-import {
-  SingleItemDownloadedIcon,
-  SingleItemDownloadIcon,
-} from "@/components/common/DownloadIcons";
-import {
-  HeaderButton,
-  HeaderButtonGroup,
-} from "@/components/common/HeaderButton";
-import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
-import { DownloadItems } from "@/components/DownloadItem";
+import { ItemMoreMenu } from "@/components/item/ItemMoreMenu";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
 import { SimilarItems } from "@/components/SimilarItems";
 import { NextUp } from "@/components/series/NextUp";
@@ -25,13 +15,13 @@ import {
   seasonIndexAtom,
 } from "@/components/series/SeasonPicker";
 import { SeriesHeader } from "@/components/series/SeriesHeader";
+import { SeriesPlayRow } from "@/components/series/SeriesPlayRow";
 import { TVSeriesPage } from "@/components/series/TVSeriesPage";
 import { useSeriesQueries } from "@/components/series/useSeriesQueries";
-import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
-import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
+import { usePictureTint } from "@/hooks/usePictureTint";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -43,7 +33,6 @@ const HEADER_HEIGHT = 400;
 
 const page: React.FC = () => {
   const navigation = useNavigation();
-  const { t } = useTranslation();
   const { width: windowWidth } = usePageDimensions();
   const params = useLocalSearchParams();
   const {
@@ -66,7 +55,6 @@ const page: React.FC = () => {
   }, [seasonIndex]);
 
   const [api] = useAtom(apiAtom);
-  const { startShuffle } = useShuffleQueue();
 
   // The series and its episodes, from the server or, offline, from the
   // downloads. Covered by components/series/useSeriesQueries.test.tsx.
@@ -137,54 +125,37 @@ const page: React.FC = () => {
   }, [allEpisodes, requestedSeasonIndex]);
 
   useEffect(() => {
-    // The TV page has its own Shuffle button, with a choice of season.
-    // startShuffle is covered by hooks/useLibraryPlayQueue.test.tsx.
-    // Counted the way the queue is built: a series of placeholders for
-    // missing episodes has nothing to shuffle, and one episode is no shuffle.
-    const shuffleButton =
-      !Platform.isTV &&
-      allEpisodes &&
-      playableQueueItems(allEpisodes).length > 1 ? (
-        <HeaderButton
-          onPress={() => startShuffle(allEpisodes, { isOffline })}
-          accessibilityRole='button'
-          accessibilityLabel={t("player.shuffle")}
-        >
-          <HeaderIcon name='shuffle' />
-        </HeaderButton>
-      ) : null;
-
-    // The other header buttons need the server; shuffling downloads does not.
+    // The header buttons need the server.
     if (isOffline) {
-      navigation.setOptions({
-        headerRight: () => shuffleButton,
-      });
+      navigation.setOptions({ headerRight: undefined });
       return;
     }
 
     navigation.setOptions({
       headerRight: () =>
-        !isLoading && item && allEpisodes && allEpisodes.length > 0 ? (
+        !Platform.isTV &&
+        !isLoading &&
+        item &&
+        allEpisodes &&
+        allEpisodes.length > 0 ? (
           <HeaderButtonGroup>
-            {!Platform.isTV && <OutputButton offline={isOffline} />}
-            {shuffleButton}
-            {!Platform.isTV && !isOffline && (
-              <SyncPlayButton items={allEpisodes} title={item.Name} />
-            )}
-            <AddToFavorites item={item} />
-            {!Platform.isTV && (
-              <DownloadItems
-                size='large'
-                title={t("item_card.download.download_series")}
-                items={allEpisodes}
-                MissingDownloadIconComponent={SingleItemDownloadIcon}
-                DownloadedIconComponent={SingleItemDownloadedIcon}
-              />
-            )}
+            <OutputButton offline={isOffline} />
+            <ItemMoreMenu
+              item={item}
+              canSyncPlay
+              syncPlayItems={allEpisodes}
+              canPlayRemotely={false}
+              canAddToWatchlist={false}
+            />
           </HeaderButtonGroup>
         ) : null,
     });
-  }, [allEpisodes, isLoading, item, isOffline, startShuffle]);
+  }, [allEpisodes, isLoading, item, isOffline]);
+
+  const { tint, buttonColors } = usePictureTint(
+    isOffline ? null : item,
+    "backdrop",
+  );
 
   if (!item) return null;
 
@@ -227,23 +198,18 @@ const page: React.FC = () => {
             />
           )
         }
-        logo={
-          logoUrl ? (
-            <Image
-              source={{
-                uri: logoUrl,
-              }}
-              style={{
-                height: LOGO_HEIGHT,
-                width: "100%",
-              }}
-              contentFit='contain'
-            />
-          ) : undefined
-        }
+        tint={tint}
       >
-        <View className='flex flex-col pt-4'>
-          <SeriesHeader item={item} />
+        <View className='flex flex-col'>
+          <SeriesHeader item={item} logoUrl={logoUrl}>
+            {!!allEpisodes?.length && (
+              <SeriesPlayRow
+                episodes={allEpisodes}
+                colors={buttonColors}
+                isOffline={isOffline}
+              />
+            )}
+          </SeriesHeader>
           {!isOffline && (
             <View className='mb-4'>
               <NextUp seriesId={seriesId} />

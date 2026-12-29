@@ -2,9 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Image } from "expo-image";
 import type React from "react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { AwardsBadge } from "@/components/AwardsBadge";
+import { Image as ServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { runtimeTicksToMinutes } from "@/utils/time";
@@ -12,20 +13,35 @@ import { runtimeTicksToMinutes } from "@/utils/time";
 /** From this critic score on, Rotten Tomatoes calls a title fresh. */
 const FRESH_MIN_SCORE = 60;
 
+/** The box a logo is fitted in: a wide one stops at its width, a tall one at its height. */
+const LOGO_MAX_WIDTH = 270;
+const LOGO_MAX_HEIGHT = 96;
+
 interface Props {
   item: BaseItemDto;
+  /** Drawn in place of the name. */
+  logoUrl?: string | null;
+  /** In place of the year the item came out. */
+  years?: string;
 }
 
 /** The name of a movie or an episode, centered like an album's, with one line of facts under it. */
-export const ItemHeader: React.FC<Props> = ({ item }) => {
+export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
   const router = useRouter();
+  // A logo that does not load leaves the name.
+  const [failedLogo, setFailedLogo] = useState<string | null>(null);
+  // A low, wide logo would leave a gap in a box as high as the highest.
+  const [logoHeight, setLogoHeight] = useState(LOGO_MAX_HEIGHT);
+  const logo = logoUrl && logoUrl !== failedLogo ? logoUrl : null;
   const isEpisode = item.Type === "Episode";
 
   const facts: ReactNode[] = [];
   if (isEpisode && item.ParentIndexNumber != null && item.IndexNumber != null)
     facts.push(`S${item.ParentIndexNumber} E${item.IndexNumber}`);
-  if (item.ProductionYear) facts.push(String(item.ProductionYear));
-  if (item.RunTimeTicks) facts.push(runtimeTicksToMinutes(item.RunTimeTicks));
+  const year = years ?? item.ProductionYear?.toString();
+  if (year) facts.push(year);
+  if (item.Type !== "Series" && item.RunTimeTicks)
+    facts.push(runtimeTicksToMinutes(item.RunTimeTicks));
   if (item.OfficialRating) facts.push(item.OfficialRating);
   if (item.CommunityRating)
     facts.push(
@@ -37,13 +53,37 @@ export const ItemHeader: React.FC<Props> = ({ item }) => {
 
   return (
     <View className='items-center px-2'>
-      <Text
-        selectable
-        accessibilityRole='header'
-        className='text-white text-2xl font-bold text-center'
-      >
-        {item.Name}
-      </Text>
+      {logo ? (
+        <ServerImage
+          source={{ uri: logo }}
+          accessible
+          accessibilityRole='header'
+          accessibilityLabel={item.Name ?? undefined}
+          style={{
+            width: LOGO_MAX_WIDTH,
+            height: logoHeight,
+            marginBottom: 8,
+          }}
+          contentFit='contain'
+          onLoad={({ source }) =>
+            setLogoHeight(
+              Math.min(
+                LOGO_MAX_HEIGHT,
+                (LOGO_MAX_WIDTH * source.height) / source.width,
+              ),
+            )
+          }
+          onError={() => setFailedLogo(logo)}
+        />
+      ) : (
+        <Text
+          selectable
+          accessibilityRole='header'
+          className='text-white text-2xl font-bold text-center'
+        >
+          {item.Name}
+        </Text>
+      )}
       {isEpisode && item.SeriesName ? (
         <TouchableOpacity
           className='mt-1'

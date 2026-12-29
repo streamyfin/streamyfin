@@ -692,19 +692,30 @@ const PageDownloadedIcon = () => (
   <Ionicons name='checkmark-circle' size={24} color={Colors.primaryLightRGB} />
 );
 
-/** The round download button beside Play on the item page. */
-export const DownloadPageItem: React.FC<{ item: BaseItemDto }> = ({ item }) =>
+/** The round download button beside Play, for all of `items`. */
+export const DownloadPageItems: React.FC<{
+  items: BaseItemDto[];
+  title: string;
+  subtitle?: string;
+}> = (props) =>
   Platform.isTV ? null : (
     <DownloadItems
+      {...props}
       buttonStyle={PAGE_BUTTON}
-      title={
-        item.Type === "Episode"
-          ? t("item_card.download.download_episode")
-          : t("item_card.download.download_movie")
-      }
-      subtitle={item.Name ?? ""}
-      items={[item]}
       MissingDownloadIconComponent={PageDownloadIcon}
       DownloadedIconComponent={PageDownloadedIcon}
     />
   );
+
+/** The round download button beside Play on the item page. */
+export const DownloadPageItem: React.FC<{ item: BaseItemDto }> = ({ item }) => (
+  <DownloadPageItems
+    title={
+      item.Type === "Episode"
+        ? t("item_card.download.download_episode")
+        : t("item_card.download.download_movie")
+    }
+    subtitle={item.Name ?? ""}
+    items={[item]}
+  />
+);

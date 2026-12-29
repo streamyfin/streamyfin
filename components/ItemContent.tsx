@@ -33,14 +33,14 @@ import { SimilarItems } from "@/components/SimilarItems";
 import { CurrentSeries } from "@/components/series/CurrentSeries";
 import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarousel";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
-import { MUSIC_COVER_TINT_TONES } from "@/constants/Music";
+import { LOGO_HEIGHT } from "@/constants/Images";
 import { TINTED_ROUND_BUTTON_COLOR } from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
-import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { usePictureTint } from "@/hooks/usePictureTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
@@ -48,14 +48,12 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
   canPlayInRemoteSession,
   hasNoSource,
   isPlayableItem,
 } from "@/utils/jellyfin/media/isPlayableItem";
-import { remoteTint, tintedButtonColor } from "@/utils/remotePlayer/remoteTint";
 import { ItemHeader } from "./ItemHeader";
 import { ItemTechnicalDetailsSheet } from "./ItemTechnicalDetails";
 
@@ -68,8 +66,6 @@ const HEADER_HEIGHT = 350;
 const MOVIE_HEADER_HEIGHT = 400;
 const LANDSCAPE_HEADER_HEIGHT = 230;
 
-/** Physical pixels of the picture its color is read from. */
-const COLOR_IMAGE_WIDTH = 300;
 const OVERVIEW_LINES = 3;
 /** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
 const PLAY_ROW = { gap: 14 };
@@ -118,30 +114,14 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     item?.Type === "Movie" && item.BackdropImageTags?.length
       ? "backdrop"
       : "primary";
-  const colorUrl = useMemo(
+  const { tint, buttonColors } = usePictureTint(item, headerImageKind);
+  // An episode has its show's logo: its own name is what tells it apart.
+  const logoUrl = useMemo(
     () =>
-      item
-        ? getItemImageUrl(api, item, headerImageKind, {
-            width: COLOR_IMAGE_WIDTH,
-            pixels: true,
-          })
+      item?.Type === "Movie"
+        ? getItemImageUrl(api, item, "logo", { height: LOGO_HEIGHT })
         : null,
-    [api, item, headerImageKind],
-  );
-  const color = useArtworkColor(
-    colorUrl,
-    colorUrl ? getJellyfinHeadersForUrl(colorUrl, api?.basePath) : undefined,
-  );
-  // Nothing until the color is read, so the page never turns from one color
-  // to another.
-  const tint = useMemo(
-    () =>
-      color === undefined ? null : remoteTint(color, MUSIC_COVER_TINT_TONES),
-    [color],
-  );
-  const buttonColors = useMemo(
-    () => ({ primary: tintedButtonColor(color), text: "#000000" }),
-    [color],
+    [api, item],
   );
   const detailsSheet = useRef<BottomSheetModal>(null);
   const showDetails = useCallback(() => detailsSheet.current?.present(), []);
@@ -300,7 +280,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
       >
         <View className='flex flex-col bg-transparent shrink'>
           <View className='flex flex-col px-4 w-full pt-2 mb-2 shrink'>
-            <ItemHeader item={item} />
+            <ItemHeader item={item} logoUrl={logoUrl} />
 
             {/* A Book, a Season or a folder can land on this page (home
                 rows, the libraries tab, a deep link) but has no stream:

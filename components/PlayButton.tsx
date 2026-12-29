@@ -67,6 +67,8 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   colors?: ThemeColors;
   /** As wide as its text, and says Play or Resume. */
   fit?: boolean;
+  /** With `fit`: what it says in place of Play and the time left. */
+  label?: string;
   /** The item holds everything the player reads, so it is handed over instead of fetched again. */
   itemIsComplete?: boolean;
   /** Waits for the complete item when it has not arrived yet; null or a failure leaves it to the player. */
@@ -129,6 +131,7 @@ export const PlayButton: React.FC<Props> = ({
   selectedOptions,
   colors,
   fit = false,
+  label,
   disabled,
   itemIsComplete,
   loadCompleteItem,
@@ -734,13 +737,15 @@ export const PlayButton: React.FC<Props> = ({
     ),
   }));
 
-  const fitLabel = progressTicksShown
-    ? t("item_card.resume_time_left", {
-        time: runtimeTicksToMinutes(
-          (item?.RunTimeTicks ?? 0) - progressTicksShown,
-        ),
-      })
-    : t("common.play");
+  const fitLabel = label
+    ? label
+    : progressTicksShown
+      ? t("item_card.resume_time_left", {
+          time: runtimeTicksToMinutes(
+            (item?.RunTimeTicks ?? 0) - progressTicksShown,
+          ),
+        })
+      : t("common.play");
 
   // A send to the target stays open to a long press: Play here is the way out of a stuck one.
   const pressable = !!item && !disabled && (!starting || starting.toTarget);

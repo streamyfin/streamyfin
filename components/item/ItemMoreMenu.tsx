@@ -25,6 +25,8 @@ interface Props {
   item: BaseItemDto;
   /** A downloaded copy has nothing to start a group with. */
   canSyncPlay: boolean;
+  /** What a group started here plays, when that is not the item itself. */
+  syncPlayItems?: BaseItemDto[];
   canPlayRemotely: boolean;
   canAddToWatchlist: boolean;
 }
@@ -39,6 +41,7 @@ const TRIGGER = (
 export const ItemMoreMenu: React.FC<Props> = ({
   item,
   canSyncPlay,
+  syncPlayItems,
   canPlayRemotely,
   canAddToWatchlist,
 }) => {
@@ -79,7 +82,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
         label: t("syncplay.title"),
         systemImage: "person.2",
         onPress: () => {
-          const ids = syncPlayQueueIds([item]);
+          const ids = syncPlayQueueIds(syncPlayItems ?? [item]);
           openSyncPlay(
             ids.length ? { ids, title: item.Name ?? "" } : undefined,
           );
@@ -107,6 +110,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
     toggleFavorite,
     hasWatchlists,
     canSyncPlay,
+    syncPlayItems,
     syncPlayAvailable,
     openSyncPlay,
     canPlayRemotely,
