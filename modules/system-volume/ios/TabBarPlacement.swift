@@ -7,8 +7,13 @@ import UIKit
 
  iPadOS 18 moved them to the top, except in a compact window: the controller is
  told it is in one, and each of its pages that it is not, so they keep their
- columns. From iPadOS 26 the tabs are a capsule, and the bar gives up `reserve`
- at the end of the line. Before iPadOS 18 they are at the bottom already.
+ columns. From iPadOS 27 the bar gives up `reserve` at the end of the line.
+ Before iPadOS 18 they are at the bottom already.
+
+ iPadOS 26 must keep its bar as wide as the window: each layout there compares
+ the bar's width with the width it wants, and asks for another layout when they
+ differ. Shortened on every pass, the bar never came to rest and the app hung.
+ iPadOS 27 compares the height alone.
  */
 @MainActor
 final class TabBarPlacement {
@@ -74,7 +79,7 @@ final class TabBarPlacement {
         self?.holdAtBottom()
       }
     }
-    guard #available(iOS 26.0, *) else { return }
+    guard #available(iOS 27.0, *) else { return }
     // The labels change with the app's language and the window. At each view too: a tab can bring its own.
     titleObservers = (tabs.tabBar.items ?? []).map { item in
       item.observe(\.title) { [weak self] _, _ in MainActor.assumeIsolated { self?.titleChanged() } }
@@ -89,7 +94,7 @@ final class TabBarPlacement {
   }
 
   private func place() {
-    guard #available(iOS 26.0, *), !placing, let tabs, let window = tabs.view.window else { return }
+    guard #available(iOS 27.0, *), !placing, let tabs, let window = tabs.view.window else { return }
     defer { checkLabels() }
     let bar = tabs.tabBar
     let view = tabs.view.bounds.width
