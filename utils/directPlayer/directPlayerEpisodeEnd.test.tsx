@@ -210,8 +210,9 @@ const tick = async (position: number) => {
 };
 
 const announce = async (nativeEvent: {
-  isPaused: boolean;
-  isPlaying: boolean;
+  isPaused?: boolean;
+  isPlaying?: boolean;
+  isReadyToSeek?: boolean;
 }) => {
   await act(async () => {
     await mockPlayerProps?.onPlaybackStateChange?.({
@@ -362,6 +363,27 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await reachEnd();
 
     expect(episodesAskedFor()).toEqual([]);
+  });
+
+  // Another quality opens the episode again where it was, paused as it was: the
+  // player starts there, and can end before it reports a position.
+  test("waits for a paused viewer after another quality near the end", async () => {
+    mockParams = {
+      ...mockParams,
+      paused: "true",
+      playbackPosition: String(299.2 * JELLYFIN_TICKS_PER_SECOND),
+    };
+    await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
+    await waitFor(() => expect(mockPlayerProps?.source?.autoplay).toBe(false));
+    await announce({ isPaused: true, isPlaying: false });
+    await announce({ isReadyToSeek: true });
+    expect(episodesAskedFor()).toEqual([]);
+
+    await announce({ isPaused: false, isPlaying: true });
+    expect(episodesAskedFor()).toEqual([]);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
   });
 
   // The slider still moves over a file that is closed. Dragged to the last
