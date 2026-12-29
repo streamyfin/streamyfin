@@ -27,6 +27,8 @@ interface Props {
   canSyncPlay: boolean;
   /** What a group started here plays, when that is not the item itself. */
   syncPlayItems?: BaseItemDto[];
+  /** Without it there is nothing to shuffle. */
+  onShuffle?: () => void;
   canPlayRemotely: boolean;
   canAddToWatchlist: boolean;
 }
@@ -42,6 +44,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
   item,
   canSyncPlay,
   syncPlayItems,
+  onShuffle,
   canPlayRemotely,
   canAddToWatchlist,
 }) => {
@@ -75,6 +78,13 @@ export const ItemMoreMenu: React.FC<Props> = ({
         label: t("watchlists.add_to_watchlist"),
         systemImage: "bookmark",
         onPress: () => watchlistSheet.current?.open(item),
+      });
+    if (onShuffle)
+      options.push({
+        type: "action",
+        label: t("player.shuffle"),
+        systemImage: "shuffle",
+        onPress: onShuffle,
       });
     if (canSyncPlay && syncPlayAvailable)
       options.push({
@@ -111,6 +121,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
     hasWatchlists,
     canSyncPlay,
     syncPlayItems,
+    onShuffle,
     syncPlayAvailable,
     openSyncPlay,
     canPlayRemotely,

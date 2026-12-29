@@ -22,6 +22,7 @@ import { LOGO_HEIGHT } from "@/constants/Images";
 import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
+import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -55,6 +56,7 @@ const page: React.FC = () => {
   }, [seasonIndex]);
 
   const [api] = useAtom(apiAtom);
+  const { startShuffle } = useShuffleQueue();
 
   // The series and its episodes, from the server or, offline, from the
   // downloads. Covered by components/series/useSeriesQueries.test.tsx.
@@ -144,13 +146,20 @@ const page: React.FC = () => {
               item={item}
               canSyncPlay
               syncPlayItems={allEpisodes}
+              // Counted the way the queue is built: placeholders for missing
+              // episodes have nothing to shuffle, and one episode is no shuffle.
+              onShuffle={
+                playableQueueItems(allEpisodes).length > 1
+                  ? () => startShuffle(allEpisodes, { isOffline })
+                  : undefined
+              }
               canPlayRemotely={false}
               canAddToWatchlist={false}
             />
           </HeaderButtonGroup>
         ) : null,
     });
-  }, [allEpisodes, isLoading, item, isOffline]);
+  }, [allEpisodes, isLoading, item, isOffline, startShuffle]);
 
   const { tint, buttonColors } = usePictureTint(
     isOffline ? null : item,

@@ -290,13 +290,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 className='flex-row justify-center items-center mt-4 mb-2'
                 style={PLAY_ROW}
               >
-                {!isOffline && (
-                  <MediaSourceButton
-                    selectedOptions={selectedOptions}
-                    setSelectedOptions={setSelectedOptions}
-                    item={itemWithSources}
-                    onShowDetails={showDetails}
-                  />
+                {/* Nothing to fetch for an item with no file. */}
+                {!hasNoSource(item) && (
+                  <DownloadPageItem item={itemWithSources ?? item} />
                 )}
                 <PlayButton
                   fit
@@ -314,9 +310,13 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   color={TINTED_ROUND_BUTTON_COLOR}
                   iconColor='white'
                 />
-                {/* Nothing to fetch for an item with no file. */}
-                {!hasNoSource(item) && (
-                  <DownloadPageItem item={itemWithSources ?? item} />
+                {!isOffline && (
+                  <MediaSourceButton
+                    selectedOptions={selectedOptions}
+                    setSelectedOptions={setSelectedOptions}
+                    item={itemWithSources}
+                    onShowDetails={showDetails}
+                  />
                 )}
               </View>
             ) : (

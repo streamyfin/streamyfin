@@ -1,28 +1,22 @@
-import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type React from "react";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { View } from "react-native";
+import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DownloadPageItems } from "@/components/DownloadItem";
+import type { SelectedOptions } from "@/components/ItemContent";
+import { ItemTechnicalDetailsSheet } from "@/components/ItemTechnicalDetails";
+import { MediaSourceButton } from "@/components/MediaSourceButton";
 import { PlayButton } from "@/components/PlayButton";
-import {
-  TINTED_ROUND_BUTTON_COLOR,
-  TINTED_ROUND_BUTTON_SIZE,
-} from "@/constants/TintedPage";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
-import { playableQueueItems, useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { useSettings } from "@/utils/atoms/settings";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 
 /** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
 const ROW = { gap: 14 };
-const ROUND_BUTTON = {
-  width: TINTED_ROUND_BUTTON_SIZE,
-  height: TINTED_ROUND_BUTTON_SIZE,
-  backgroundColor: TINTED_ROUND_BUTTON_COLOR,
-};
 
 interface Props {
   episodes: BaseItemDto[];
@@ -30,7 +24,7 @@ interface Props {
   isOffline: boolean;
 }
 
-/** Shuffle, Play with the episode that is up next, and the download of the series. */
+/** The download of the series, Play with the episode that is up next, and that episode's options. */
 export const SeriesPlayRow: React.FC<Props> = ({
   episodes,
   colors,
@@ -38,7 +32,6 @@ export const SeriesPlayRow: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const { settings } = useSettings();
-  const { startShuffle } = useShuffleQueue();
   const target = useMemo(() => getSeriesPlaybackTarget(episodes), [episodes]);
   const {
     defaultAudioIndex,
@@ -46,47 +39,63 @@ export const SeriesPlayRow: React.FC<Props> = ({
     defaultMediaSource,
     defaultSubtitleIndex,
   } = useDefaultPlaySettings(target, settings);
-  const canShuffle = playableQueueItems(episodes).length > 1;
+  const [selectedOptions, setSelectedOptions] = useState<
+    SelectedOptions | undefined
+  >(undefined);
+  const detailsSheet = useRef<BottomSheetModal>(null);
+  const showDetails = useCallback(() => detailsSheet.current?.present(), []);
+
+  // The options belong to the episode Play starts: another one, its own.
+  useEffect(() => {
+    setSelectedOptions({
+      bitrate: defaultBitrate,
+      mediaSource: defaultMediaSource ?? undefined,
+      audioIndex: defaultAudioIndex,
+      subtitleIndex: defaultSubtitleIndex ?? SUBTITLES_OFF,
+    });
+  }, [
+    target?.Id,
+    defaultAudioIndex,
+    defaultBitrate,
+    defaultMediaSource,
+    defaultSubtitleIndex,
+  ]);
+
+  if (!target || !selectedOptions) return null;
 
   return (
     <View className='flex-row justify-center items-center mt-4' style={ROW}>
-      {canShuffle && (
-        <TouchableOpacity
-          accessibilityRole='button'
-          accessibilityLabel={t("player.shuffle")}
-          onPress={() => startShuffle(episodes, { isOffline })}
-          style={ROUND_BUTTON}
-          className='items-center justify-center rounded-full'
-        >
-          <Ionicons name='shuffle' size={22} color='white' />
-        </TouchableOpacity>
-      )}
-      {target && (
-        <PlayButton
-          fit
-          label={t(
-            target.UserData?.PlaybackPositionTicks
-              ? "item_card.resume_episode"
-              : "item_card.play_episode",
-            {
-              episode: `S${target.ParentIndexNumber} E${target.IndexNumber}`,
-            },
-          )}
-          item={target}
-          selectedOptions={{
-            bitrate: defaultBitrate,
-            mediaSource: defaultMediaSource ?? undefined,
-            audioIndex: defaultAudioIndex,
-            subtitleIndex: defaultSubtitleIndex ?? -1,
-          }}
-          colors={colors}
-        />
-      )}
       {!isOffline && (
         <DownloadPageItems
           title={t("item_card.download.download_series")}
           items={episodes}
         />
+      )}
+      <PlayButton
+        fit
+        label={t(
+          target.UserData?.PlaybackPositionTicks
+            ? "item_card.resume_episode"
+            : "item_card.play_episode",
+          { episode: `S${target.ParentIndexNumber} E${target.IndexNumber}` },
+        )}
+        item={target}
+        selectedOptions={selectedOptions}
+        colors={colors}
+      />
+      {!isOffline && (
+        <>
+          <MediaSourceButton
+            item={target}
+            selectedOptions={selectedOptions}
+            setSelectedOptions={setSelectedOptions}
+            onShowDetails={showDetails}
+          />
+          <ItemTechnicalDetailsSheet
+            ref={detailsSheet}
+            source={selectedOptions.mediaSource}
+          />
+        </>
       )}
     </View>
   );
