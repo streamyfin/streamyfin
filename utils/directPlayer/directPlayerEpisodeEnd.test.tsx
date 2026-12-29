@@ -1,0 +1,426 @@
+// Spec for app/(auth)/player/direct-player.tsx with the phone's real controls:
+// what follows the end of an episode is decided between the two. It lives here
+// because Expo Router turns every file under app/ into a route.
+
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import DirectPlayerPage from "@/app/(auth)/player/direct-player";
+import NextEpisodeCountDownButton from "@/components/video-player/controls/NextEpisodeCountDownButton";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import type { MpvPlayerViewProps } from "@/modules";
+import type { makeApi } from "@/test-utils/jellyfinApi";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { shared } from "@/test-utils/reanimated";
+import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
+import { resetStillWatchingSession } from "@/utils/stillWatching";
+
+const RUNTIME_S = 300;
+
+const episode = (Id: string): BaseItemDto => ({
+  Id,
+  Name: Id,
+  Type: "Episode",
+  RunTimeTicks: RUNTIME_S * JELLYFIN_TICKS_PER_SECOND,
+  MediaSources: [{ Id: `source-${Id}`, MediaStreams: [] }],
+});
+
+let mockParams: Record<string, string> = {};
+const mockSetParams = jest.fn((params: Record<string, string>) => {
+  mockParams = { ...mockParams, ...params };
+});
+const mockRouter = {
+  setParams: mockSetParams,
+  push: jest.fn(),
+  replace: jest.fn(),
+  back: jest.fn(),
+  canGoBack: () => true,
+};
+const mockNoop = () => {};
+let mockPlayerProps: MpvPlayerViewProps | null = null;
+const mockPlayer = {
+  destroy: jest.fn(async () => {}),
+  startPictureInPicture: jest.fn(async () => {}),
+  stopPictureInPicture: jest.fn(async () => {}),
+  getAudioTracks: jest.fn(async () => []),
+  getSubtitleTracks: jest.fn(async () => []),
+  setSpeed: jest.fn(async () => {}),
+  pause: jest.fn(async () => {}),
+  play: jest.fn(),
+  seekTo: jest.fn(),
+};
+
+jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useLocalSearchParams: () => mockParams,
+  usePreventRemove: () => mockNoop,
+  unstable_useIsNavigating: () => false,
+  useIsFocused: () => true,
+  useNavigation: () => ({ isFocused: () => true }),
+}));
+jest.mock("@/hooks/useAppRouter", () => ({
+  __esModule: true,
+  default: () => mockRouter,
+}));
+jest.mock(
+  "expo-router/react-navigation",
+  () => jest.requireActual("@/test-utils/expoRouter").reactNavigationModule,
+);
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
+jest.mock(
+  "react-native-safe-area-context",
+  () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
+);
+jest.mock(
+  "@/hooks/useNetworkStatus",
+  () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
+);
+jest.mock("@/providers/JellyfinProvider", () => {
+  const { atom } = jest.requireActual("jotai");
+  const { makeApi: make } = jest.requireActual("@/test-utils/jellyfinApi");
+  const mockApi = make();
+  return { apiAtom: atom(mockApi), userAtom: atom({ Id: "user-1" }), mockApi };
+});
+jest.mock("@/utils/atoms/api", () => ({
+  apiAtom: jest.requireActual("jotai").atom(null),
+  userAtom: jest.requireActual("jotai").atom(null),
+}));
+jest.mock(
+  "@/providers/DownloadProvider",
+  () => jest.requireActual("@/test-utils/appProviders").downloadModule,
+);
+jest.mock("@/providers/InactivityProvider", () => ({
+  useInactivity: () => ({
+    pauseInactivityTimer: mockNoop,
+    resumeInactivityTimer: mockNoop,
+  }),
+}));
+jest.mock("@/hooks/useOrientation", () => ({
+  useOrientation: () => ({
+    lockOrientation: mockNoop,
+    unlockOrientation: mockNoop,
+  }),
+}));
+let mockNextItems: Record<string, BaseItemDto> = {};
+jest.mock("@/hooks/usePlaybackManager", () => ({
+  usePlaybackManager: ({ item }: { item?: BaseItemDto | null }) => ({
+    saveLocalPlaybackProgress: mockNoop,
+    reportRemotePlaybackProgress: async () => {},
+    nextItem: mockNextItems[item?.Id ?? ""] ?? null,
+    previousItem: null,
+  }),
+}));
+jest.mock("@/hooks/useRevalidatePlaybackProgressCache", () => ({
+  useInvalidatePlaybackProgressCache: () => mockNoop,
+}));
+jest.mock("@/hooks/useWebsockets", () => ({ useWebSocket: () => {} }));
+jest.mock("@/hooks/useServerVersion", () => ({
+  useServerVersion: () => "12.0.0",
+}));
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getStreamUrl: async ({ item }: { item: { Id: string } }) => ({
+    mediaSource: { Id: `source-${item.Id}`, MediaStreams: [] },
+    sessionId: `session-${item.Id}`,
+    url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+  }),
+}));
+jest.mock(
+  "expo-key-event",
+  () => jest.requireActual("@/test-utils/playerControlsNative").keyEventModule,
+);
+jest.mock(
+  "react-native-awesome-slider",
+  () => jest.requireActual("@/test-utils/playerControlsNative").sliderModule,
+);
+// Its menus are native, and its buttons are not what these tests press.
+let mockHeaderProps: {
+  goToNextItem: (options: { isAutoPlay?: boolean }) => void;
+  startPictureInPicture: () => Promise<void>;
+} | null = null;
+jest.mock("@/components/video-player/controls/HeaderControls", () => ({
+  HeaderControls: (props: typeof mockHeaderProps) => {
+    mockHeaderProps = props;
+    return null;
+  },
+}));
+jest.mock("@/components/video-player/controls/hooks", () => ({
+  useAutoSubtitlesOnMute: () => ({ notice: null, clearNotice: mockNoop }),
+  useMuteState: () => ({
+    isMuted: false,
+    toggleMute: mockNoop,
+    reapplyPlayerMute: mockNoop,
+  }),
+}));
+jest.mock("@/components/video-player/VideoPlayerView", () => {
+  const React = jest.requireActual("react");
+  const { View } = jest.requireActual("react-native");
+  return {
+    VideoPlayerView: React.forwardRef(
+      (props: MpvPlayerViewProps, ref: React.Ref<unknown>) => {
+        React.useImperativeHandle(ref, () => mockPlayer);
+        mockPlayerProps = props;
+        return <View testID='mpv-view' />;
+      },
+    ),
+  };
+});
+
+const api: ReturnType<typeof makeApi> = jest.requireMock(
+  "@/providers/JellyfinProvider",
+).mockApi;
+
+/** The episodes the player asked to go to, in order. */
+const episodesAskedFor = () =>
+  mockSetParams.mock.calls
+    .map(([params]) => params.itemId)
+    .filter((itemId) => itemId !== undefined);
+
+const tick = async (position: number) => {
+  await act(async () => {
+    await mockPlayerProps?.onProgress?.({
+      nativeEvent: {
+        position,
+        duration: RUNTIME_S,
+        progress: position / RUNTIME_S,
+        cacheSeconds: 0,
+      },
+    } as Parameters<NonNullable<MpvPlayerViewProps["onProgress"]>>[0]);
+  });
+};
+
+const announce = async (nativeEvent: {
+  isPaused: boolean;
+  isPlaying: boolean;
+}) => {
+  await act(async () => {
+    await mockPlayerProps?.onPlaybackStateChange?.({
+      nativeEvent,
+    } as Parameters<
+      NonNullable<MpvPlayerViewProps["onPlaybackStateChange"]>
+    >[0]);
+  });
+};
+
+/** mpv on iOS closed the file: no pause and no last position come with it. */
+const reachEnd = async (isInPictureInPicture = false) => {
+  await act(async () => {
+    mockPlayerProps?.onPlaybackEnd?.({ nativeEvent: { isInPictureInPicture } });
+  });
+};
+
+const windowIsOpen = async (isActive: boolean) => {
+  await act(async () => {
+    mockPlayerProps?.onPictureInPictureChange?.({ nativeEvent: { isActive } });
+  });
+};
+
+/** Plays the first episode up to `last`, the last position mpv reports. */
+const playUpTo = async (last: number) => {
+  await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
+  await waitFor(() => expect(screen.getByTestId("mpv-view")).toBeTruthy());
+  await announce({ isPaused: false, isPlaying: true });
+  await tick(120);
+  await tick(292);
+  await tick(last);
+  mockSetParams.mockClear();
+};
+
+beforeEach(() => {
+  stubReactNative();
+  jest.spyOn(console, "log").mockImplementation(() => {});
+  jest.spyOn(console, "debug").mockImplementation(() => {});
+  mockParams = {
+    itemId: "ep1",
+    audioIndex: "",
+    subtitleIndex: "",
+    mediaSourceId: "source-ep1",
+    bitrateValue: "",
+    playbackPosition: "0",
+  };
+  getDefaultStore().set(settingsAtom, defaultValues);
+  resetStillWatchingSession();
+  mockNextItems = { ep1: episode("ep2"), ep2: episode("ep3") };
+  mockHeaderProps = null;
+  mockPlayerProps = null;
+  api.mock.reset();
+  for (const id of ["ep1", "ep2", "ep3"]) {
+    api.mock.onGet(new RegExp(`/Items/${id}`)).reply(200, episode(id));
+  }
+  // Never answered: no test here is about them.
+  api.mock.onGet(/\/MediaSegments\//).reply(() => new Promise(() => {}));
+  api.mock.onAny().reply(204);
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe("on an iPhone, when an episode reaches its end", () => {
+  // mpv reports its position once a second at most, so the last one falls
+  // short of the end. The countdown waited for a position at the end or for a
+  // pause there, and mpv on iOS sends neither: the button froze, almost full.
+  test("goes on to the next one, once", async () => {
+    await playUpTo(299.2);
+    expect(screen.getByText("player.next_episode")).toBeTruthy();
+    expect(episodesAskedFor()).toEqual([]);
+
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test("goes on once when a position at the end comes with it", async () => {
+    await playUpTo(299.2);
+    await reachEnd();
+    await tick(RUNTIME_S);
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test("goes on once when a position at the end came before it", async () => {
+    await playUpTo(299.2);
+    await tick(RUNTIME_S);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // At 2x the last position can be two seconds short of the end.
+  test("goes on from a last position more than a second short", async () => {
+    await playUpTo(298.1);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // The end belongs to the stream that reached it: kept for the next one, it
+  // would run through a whole season.
+  test("plays the next one to its own end", async () => {
+    await playUpTo(299.2);
+    const endOfFirst = mockPlayerProps?.onPlaybackEnd;
+    await reachEnd();
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(mockPlayerProps?.source?.url).toContain("ep2"));
+    await announce({ isPaused: false, isPlaying: true });
+    await tick(120);
+    await tick(299.2);
+    await act(async () =>
+      endOfFirst?.({ nativeEvent: { isInPictureInPicture: false } }),
+    );
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2", "ep3"]);
+  });
+
+  // mpv takes a stream the network cut short for one that reached its end.
+  test("stays on it when the file ended far from the episode's end", async () => {
+    await playUpTo(200);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  test("stays on it with autoplay off", async () => {
+    getDefaultStore().set(settingsAtom, {
+      ...defaultValues,
+      autoPlayNextEpisode: false,
+    });
+    await playUpTo(299.2);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  test("stays on it with nothing to play next", async () => {
+    mockNextItems = {};
+    await playUpTo(299.2);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
+  test("leaves the answer to a due Still watching? prompt", async () => {
+    resetStillWatchingSession(Date.now() - 24 * 60 * 60 * 1000);
+    await playUpTo(299.2);
+    await reachEnd();
+    expect(episodesAskedFor()).toEqual([]);
+
+    await fireEvent.press(screen.getByText("Continue watching"));
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // The file can end before the player has let go of it.
+  test("does not go on again after a tap on Next", async () => {
+    await playUpTo(299.2);
+    await act(async () => mockHeaderProps?.goToNextItem({}));
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  test.each([
+    ["in its window", true],
+    ["just before its window opens", false],
+  ])("ends there %s", async (_when, isInPictureInPicture) => {
+    await playUpTo(298.1);
+    await act(async () => mockHeaderProps?.startPictureInPicture());
+    if (isInPictureInPicture) await windowIsOpen(true);
+    await reachEnd(isInPictureInPicture);
+    if (!isInPictureInPicture) await windowIsOpen(true);
+    expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+
+    await windowIsOpen(false);
+
+    expect(screen.getByText("player.next_episode")).toBeTruthy();
+    expect(episodesAskedFor()).toEqual([]);
+  });
+});
+
+// Controls that mount take the episode to be in its last seconds until they
+// have read its position, and the button can read it first.
+test("the button does not go on far from the end", async () => {
+  const onFinish = jest.fn();
+  await render(
+    <NextEpisodeCountDownButton
+      show
+      hasEnded
+      isPlaying
+      itemId='ep1'
+      playbackProgress={shared(200_000)}
+      max={shared(300_000)}
+      isSeeking={shared(false)}
+      onFinish={onFinish}
+    />,
+  );
+
+  expect(onFinish).not.toHaveBeenCalled();
+});
+
+// What the countdown went by already, and still does.
+describe("without an end reported by the player", () => {
+  test("a position at the end goes on to the next one, once", async () => {
+    await playUpTo(299.2);
+    await tick(RUNTIME_S);
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
+  // Android keeps the file open at its end and pauses there.
+  test("a pause in the last second goes on to the next one, once", async () => {
+    await playUpTo(299.2);
+    await announce({ isPaused: true, isPlaying: false });
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+});

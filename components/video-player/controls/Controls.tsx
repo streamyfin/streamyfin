@@ -84,6 +84,8 @@ import { type AspectRatio } from "./VideoScalingModeSelector";
 interface Props {
   item: BaseItemDto;
   isPlaying: boolean;
+  /** The player closed the item's file at its end, which only iOS reports. */
+  hasEnded?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;
   progress: SharedValue<number>;
@@ -138,6 +140,7 @@ export const Controls: FC<Props> = ({
   pause,
   togglePlay,
   isPlaying,
+  hasEnded = false,
   isSeeking,
   progress,
   isBuffering,
@@ -936,6 +939,7 @@ export const Controls: FC<Props> = ({
             max={max}
             isSeeking={isSeeking}
             isPlaying={isPlaying}
+            hasEnded={hasEnded}
             itemId={item.Id}
             nextIsEpisode={nextItem?.Type === "Episode"}
             skipIntro={onSkipSegment}

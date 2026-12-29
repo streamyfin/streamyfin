@@ -34,6 +34,8 @@ interface NextEpisodeCountDownButtonProps extends TouchableOpacityProps {
   max: SharedValue<number>;
   isSeeking: SharedValue<boolean>;
   isPlaying: boolean;
+  /** The player closed the item's file at its end, which only iOS reports. */
+  hasEnded: boolean;
   /** Id of the item being played, to scope the countdown to it. */
   itemId?: string | null;
   /** False when a play queue lines up something else, a movie for instance. */
@@ -60,6 +62,7 @@ const NextEpisodeCountDownButton: React.FC<NextEpisodeCountDownButtonProps> = ({
   max,
   isSeeking,
   isPlaying,
+  hasEnded,
   itemId,
   nextIsEpisode = true,
   ...props
@@ -144,10 +147,23 @@ const NextEpisodeCountDownButton: React.FC<NextEpisodeCountDownButtonProps> = ({
     // players that do report past the item's duration.
     const reachedEnd = remainingMs <= 0;
     const stoppedAtEnd = !isPlaying && remainingMs <= END_OF_ITEM_MS;
-    if (!reachedEnd && !stoppedAtEnd) return;
+    // iOS closes the file there instead, with neither a pause nor a last
+    // position. A stream the network cut short ends as well: away from the
+    // end, that is not the end of the item.
+    const closedAtEnd = hasEnded && remainingMs <= COUNTDOWN_WINDOW_MS;
+    if (!reachedEnd && !stoppedAtEnd && !closedAtEnd) return;
     hasAdvancedRef.current = true;
     onFinish();
-  }, [show, autoAdvance, remainingMs, isPlaying, itemId, onFinish, progress]);
+  }, [
+    show,
+    autoAdvance,
+    remainingMs,
+    isPlaying,
+    hasEnded,
+    itemId,
+    onFinish,
+    progress,
+  ]);
 
   const animatedStyle = useAnimatedStyle(() => {
     return {

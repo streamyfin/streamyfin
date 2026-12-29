@@ -1516,6 +1516,8 @@ export default function DirectPlayerPage() {
   const navigation = useNavigation();
   const leavePlayer = useLeavePlayer(() => navigation.isFocused());
   const endedStreamRef = useRef<Stream | null>(null);
+  // The same, for what renders: the phone's controls go on to the next episode.
+  const [endedStream, setEndedStream] = useState<Stream | null>(null);
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
     if (isPlaybackStoppedRef.current) return;
@@ -2286,6 +2288,7 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onPlaybackEnd={(e) => {
                   endedStreamRef.current = stream;
+                  setEndedStream(stream);
                   if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
                 }}
                 onLoad={() => setIsVideoLoaded(true)}
@@ -2420,6 +2423,13 @@ export default function DirectPlayerPage() {
                   item={item}
                   togglePlay={togglePlay}
                   isPlaying={isPlaying}
+                  // Not once the route has moved on to another episode, nor
+                  // once the end closed the window and stopped the session.
+                  hasEnded={
+                    endedStream === stream &&
+                    item.Id === itemId &&
+                    !isPlaybackStopped
+                  }
                   isSeeking={isSeeking}
                   progress={progress}
                   cacheProgress={cacheProgress}
