@@ -31,6 +31,7 @@ import {
 import { TVFocusablePoster } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
+import { TVGridRow } from "@/components/tv/TVGridRow";
 import { TVLoadError } from "@/components/tv/TVLoadError";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
@@ -742,7 +743,7 @@ export function TVLibraryContent({
         data={rows}
         keyExtractor={(row) => row.items[0].Id!}
         renderItem={({ item: row }) => (
-          <TVFocusGuideView
+          <TVGridRow
             autoFocus={
               Platform.OS === "ios" &&
               !hasNextPage &&
@@ -758,7 +759,7 @@ export function TVLibraryContent({
             }}
           >
             {row.items.map(renderTVItem)}
-          </TVFocusGuideView>
+          </TVGridRow>
         )}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}

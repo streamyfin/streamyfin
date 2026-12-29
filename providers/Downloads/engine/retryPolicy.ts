@@ -17,12 +17,7 @@ import type { TransferFailure } from "./types";
  * - "fail": trying again would get the same answer.
  */
 export type FailureRule =
-  | "wait"
-  | "count"
-  | "space"
-  | "refresh"
-  | "restart"
-  | "fail";
+  "wait" | "count" | "space" | "refresh" | "restart" | "fail";
 
 /** Request Timeout, Too Early, Too Many Requests: answers that change by themselves. */
 const TRY_LATER_STATUSES = new Set([408, 425, 429]);

@@ -71,6 +71,18 @@ const downloadingItems = new Set<string>();
 // Track permanent downloads separately for UI indicator
 const permanentDownloadingItems = new Set<string>();
 
+// Those waiting for a download to end (whenDownloaded), by item.
+const downloadWaits = new Map<string, Array<() => void>>();
+
+/** However the download ended, cancelled or never started included: nobody waits for it any more. */
+function endDownload(itemId: string): void {
+  downloadingItems.delete(itemId);
+  permanentDownloadingItems.delete(itemId);
+  const waits = downloadWaits.get(itemId) ?? [];
+  downloadWaits.delete(itemId);
+  for (const settle of waits) settle();
+}
+
 // Starts waiting for their task id from native, by item; settles either way.
 const pendingStarts = new Map<string, Promise<void>>();
 
@@ -363,8 +375,7 @@ async function handleDownloadComplete(
 
     // Clean up tracking
     activeDownloads.delete(event.taskId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
 
     // Evict old cache if needed (only for cache downloads)
     if (!permanent) {
@@ -375,8 +386,7 @@ async function handleDownloadComplete(
   } catch (error) {
     console.error(`[AudioStorage] Error handling download complete:`, error);
     activeDownloads.delete(event.taskId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
   }
 }
 
@@ -397,8 +407,7 @@ function handleDownloadError(
   });
 
   activeDownloads.delete(event.taskId);
-  downloadingItems.delete(itemId);
-  permanentDownloadingItems.delete(itemId);
+  endDownload(itemId);
 }
 
 /**
@@ -450,6 +459,14 @@ export const getStoredSize = (itemId: string | undefined): number | undefined =>
 export function isDownloading(itemId: string | undefined): boolean {
   if (!itemId) return false;
   return downloadingItems.has(itemId);
+}
+
+/** Resolves once the track is no longer on its way: stored, failed, cancelled, or never asked for. */
+export function whenDownloaded(itemId: string): Promise<void> {
+  if (!isDownloading(itemId)) return Promise.resolve();
+  return new Promise((resolve) => {
+    downloadWaits.set(itemId, [...(downloadWaits.get(itemId) ?? []), resolve]);
+  });
 }
 
 /**
@@ -637,8 +654,7 @@ async function startTrackDownload(
   } catch (error) {
     console.error(`[AudioStorage] Failed to start download:`, error);
     pendingStarts.delete(itemId);
-    downloadingItems.delete(itemId);
-    permanentDownloadingItems.delete(itemId);
+    endDownload(itemId);
   }
 }
 
@@ -654,8 +670,7 @@ export function cancelDownload(itemId: string): void {
         // Ignore cancel errors
       }
       activeDownloads.delete(taskId);
-      downloadingItems.delete(itemId);
-      permanentDownloadingItems.delete(itemId);
+      endDownload(itemId);
       console.log(`[AudioStorage] Cancelled download: ${itemId}`);
       break;
     }
@@ -788,6 +803,27 @@ export async function clearPermanentDownloads(): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Permanent downloads cleared`);
+}
+
+const isOnDisk = (track: StoredTrackInfo): boolean => {
+  try {
+    return new File(toFileUrl(track.localPath)).exists;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The space every stored track takes: the songs and audiobooks downloaded for
+ * good, and the look-ahead cache.
+ */
+export function getAudioStorageSize(): number {
+  // Not the running totals: they count a track twice whose file went missing
+  // and was downloaded again. The system can empty the cache without the index
+  // hearing of it.
+  return Object.values(getStorageIndex().tracks)
+    .filter(isOnDisk)
+    .reduce((total, track) => total + track.size, 0);
 }
 
 /**

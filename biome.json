@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
   "files": {
     "includes": [
       "**/*",
@@ -110,6 +110,16 @@
         {
           "path": "./biome-plugins/no-hand-built-image-url.grit",
           "includes": ["**", "!utils/jellyfin/image/**"]
+        },
+        {
+          "path": "./biome-plugins/no-color-literal.grit",
+          "includes": [
+            "**",
+            "!hooks/useImageColorsReturn.ts",
+            "!utils/atoms/primaryColor.ts",
+            "!utils/imageColors.ts",
+            "!utils/subtitles/**"
+          ]
         }
       ]
     },

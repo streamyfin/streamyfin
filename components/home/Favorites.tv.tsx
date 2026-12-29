@@ -18,12 +18,7 @@ const HORIZONTAL_PADDING = 60;
 const SECTION_GAP = 10;
 
 type FavoriteTypes =
-  | "Series"
-  | "Movie"
-  | "Episode"
-  | "Video"
-  | "BoxSet"
-  | "Playlist";
+  "Series" | "Movie" | "Episode" | "Video" | "BoxSet" | "Playlist";
 type EmptyState = Record<FavoriteTypes, boolean>;
 
 export const Favorites = () => {

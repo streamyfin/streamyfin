@@ -117,7 +117,7 @@ describe("TVStudioPage", () => {
     expect(screen.queryByText("search.no_results")).toBeNull();
     // Nothing else on the page can take the focus.
     expect(
-      screen.getByText("home.retry").parent?.props.hasTVPreferredFocus,
+      screen.getByText("home.retry").parent?.parent?.props.hasTVPreferredFocus,
     ).toBe(true);
     await fireEvent.press(screen.getByText("home.retry"));
     expect(mockRetryLoad).toHaveBeenCalledTimes(1);

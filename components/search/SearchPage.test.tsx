@@ -1,6 +1,12 @@
 // Spec for app/(auth)/(tabs)/(search)/index.tsx. It lives here rather than
 // next to the page because Expo Router turns every file under app/ into a route.
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
 import { initReactI18next } from "react-i18next";
@@ -58,14 +64,36 @@ jest.mock(
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "10.9.0",
 }));
+let mockSeerrApi: object | undefined;
 jest.mock("@/hooks/useSeerr", () => ({
-  useSeerr: () => ({ seerrApi: undefined }),
+  useSeerr: () => ({ seerrApi: mockSeerrApi }),
+}));
+// The Discover tab's own content, which loads and says so by itself.
+jest.mock("@/components/seerr/SeerrIndexPage", () => ({
+  SeerrIndexPage: () => null,
+  SeerrSearchSort: jest.requireActual("@/components/search/searchSort")
+    .SeerrSearchSort,
 }));
 jest.mock("@/components/search/LoadingSkeleton", () => {
   const { Text } = jest.requireActual("react-native");
   return {
     LoadingSkeleton: ({ isLoading }: { isLoading: boolean }) =>
       isLoading ? <Text>skeleton</Text> : null,
+  };
+});
+jest.mock("@/components/search/SearchTabButtons", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    SearchTabButtons: ({
+      setSearchType,
+    }: {
+      setSearchType: (type: string) => void;
+    }) => (
+      <>
+        <Text onPress={() => setSearchType("Library")}>Library tab</Text>
+        <Text onPress={() => setSearchType("Discover")}>Discover tab</Text>
+      </>
+    ),
   };
 });
 
@@ -79,7 +107,10 @@ beforeAll(() =>
   }),
 );
 
-afterEach(() => act(() => i18next.changeLanguage("en")));
+afterEach(() => {
+  mockSeerrApi = undefined;
+  return act(() => i18next.changeLanguage("en"));
+});
 
 describe("SearchPage", () => {
   // The search tab stays mounted while the language changes in the settings:
@@ -128,5 +159,26 @@ describe("SearchPage", () => {
 
     await waitFor(() => screen.getByText("Sabrina"));
     expect(screen.queryByText("skeleton")).toBeNull();
+  });
+
+  // The library requests still under way when the tab changes keep running:
+  // their skeleton stayed on top of Seerr's results (#2250).
+  test("shows the library's skeleton on the Library tab only", async () => {
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    api.mock.reset();
+    api.mock.onAny().reply(() => new Promise(() => {}));
+    mockSeerrApi = {};
+    await render(<SearchPage />, { wrapper: createPerfWrapper().Wrapper });
+
+    await act(async () =>
+      mockSearchBar.onChangeText?.({ nativeEvent: { text: "star" } }),
+    );
+    await waitFor(() => screen.getByText("skeleton"));
+
+    await fireEvent.press(screen.getByText("Discover tab"));
+    expect(screen.queryByText("skeleton")).toBeNull();
+
+    await fireEvent.press(screen.getByText("Library tab"));
+    expect(screen.getByText("skeleton")).toBeTruthy();
   });
 });

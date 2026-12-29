@@ -16,6 +16,7 @@ import { CreatePlaylistModal } from "@/components/music/CreatePlaylistModal";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { PlaylistPickerSheet } from "@/components/music/PlaylistPickerSheet";
 import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
+import useRouter from "@/hooks/useAppRouter";
 import { useCoverPage } from "@/hooks/useCoverPage";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import {
@@ -26,6 +27,7 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
+import { trackArtistId } from "@/utils/music/trackDownloads";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 export default function AlbumDetailScreen() {
@@ -33,6 +35,7 @@ export default function AlbumDetailScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const navigation = useNavigation();
+  const router = useRouter();
   const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
@@ -120,6 +123,21 @@ export default function AlbumDetailScreen() {
     }
   }, [playQueue, tracks]);
 
+  // The same artist whose name is shown. Undefined when the server has no page for them.
+  const artistId = album
+    ? album.AlbumArtist
+      ? album.AlbumArtists?.[0]?.Id
+      : trackArtistId(album)
+    : undefined;
+
+  const handleArtistPress = useCallback(() => {
+    if (!artistId) return;
+    router.push({
+      pathname: "/music/artist/[artistId]",
+      params: { artistId },
+    });
+  }, [artistId, router]);
+
   // Check if all tracks are already permanently downloaded
   const allTracksDownloaded = useMemo(() => {
     if (!tracks || tracks.length === 0) return false;
@@ -176,6 +194,7 @@ export default function AlbumDetailScreen() {
           {...topProps}
           placeholderIcon='disc'
           artist={album.AlbumArtist || album.Artists?.join(", ")}
+          onArtistPress={artistId ? handleArtistPress : undefined}
           details={[
             album.ProductionYear,
             tracks && t("music.song_count", { count: tracks.length }),

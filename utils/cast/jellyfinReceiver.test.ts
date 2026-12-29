@@ -694,12 +694,14 @@ describe("castToJellyfinReceiver", () => {
       release = resolve;
     });
 
+    const onSending = jest.fn();
     const outcome = castToJellyfinReceiver(
       client as never,
       session(),
       { items: [movie] },
       1_000,
       () => stale,
+      onSending,
     );
     await sent();
     stale = true;
@@ -707,6 +709,33 @@ describe("castToJellyfinReceiver", () => {
 
     expect(await outcome).toEqual({ status: "superseded" });
     expect(lastChannel()?.sent ?? []).toEqual([]);
+    expect(onSending).not.toHaveBeenCalled();
+  });
+
+  test("says it sends once the channel is open, before the message goes", async () => {
+    const client = makeClient();
+    let release = () => {};
+    mockCast.holdAdd = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const before = mockCast.sent.length;
+    const sentAt: number[] = [];
+
+    void castToJellyfinReceiver(
+      client as never,
+      session(),
+      { items: [movie] },
+      1_000,
+      undefined,
+      () => sentAt.push(mockCast.sent.length - before),
+    );
+    await sent();
+    expect(sentAt).toEqual([]);
+    release();
+    await sent();
+
+    expect(sentAt).toEqual([0]);
+    expect(mockCast.sent).toHaveLength(before + 1);
   });
 
   // The JS check passed, then another session became current before the native main queue ran
