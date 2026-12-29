@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { Image } from "@/components/common/ServerImage";
 import { POSTER_IMAGE_TRANSITION } from "@/constants/Values";
 

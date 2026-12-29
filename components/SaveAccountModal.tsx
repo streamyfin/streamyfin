@@ -7,7 +7,8 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";

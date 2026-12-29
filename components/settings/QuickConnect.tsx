@@ -14,14 +14,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 // React Native's Pressable rather than the gesture handler's: it takes the
 // touch, so a paste does not also reach the area that closes the keyboard.
-import {
-  AccessibilityInfo,
-  Alert,
-  Keyboard,
-  Platform,
-  Pressable,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Alert, Keyboard, Platform } from "react-native";
+import { Pressable, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useHaptic } from "@/hooks/useHaptic";

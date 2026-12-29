@@ -7,12 +7,8 @@ import type { BottomSheetModalMethods } from "@gorhom/bottom-sheet/lib/typescrip
 import { useQuery } from "@tanstack/react-query";
 import { forwardRef, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Pressable,
-  useWindowDimensions,
-  View,
-  type ViewProps,
-} from "react-native";
+import { Pressable, useWindowDimensions, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";

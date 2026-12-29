@@ -6,9 +6,9 @@ import {
   type StyleProp,
   StyleSheet,
   type TextStyle,
-  View,
   type ViewProps,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { withClassName } from "@/utils/withClassName";
 import { GlassSurface } from "./common/GlassSurface";

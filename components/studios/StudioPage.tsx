@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useNavigation } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";

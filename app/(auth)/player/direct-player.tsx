@@ -25,10 +25,9 @@ import {
   AppState,
   PixelRatio,
   Platform,
-  TouchableOpacity,
   useWindowDimensions,
-  View,
 } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import {
   runOnJS,
   useAnimatedReaction,

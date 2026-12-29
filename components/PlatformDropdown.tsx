@@ -7,9 +7,8 @@ import {
   Keyboard,
   Platform,
   StyleSheet,
-  TouchableOpacity,
-  View,
 } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";

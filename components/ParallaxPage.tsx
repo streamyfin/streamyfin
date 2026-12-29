@@ -5,7 +5,8 @@ import {
   type ReactElement,
   useMemo,
 } from "react";
-import { type NativeScrollEvent, View, type ViewProps } from "react-native";
+import { type NativeScrollEvent, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   type AnimatedRef,
   interpolate,

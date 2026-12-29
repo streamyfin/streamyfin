@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, TouchableOpacity, View } from "react-native";
+import { Keyboard } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import {
   SheetScrollView,

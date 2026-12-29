@@ -1,7 +1,8 @@
 import type { TFunction } from "i18next";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BITRATES, type Bitrate } from "@/constants/Playback";
 import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import { Text } from "./common/Text";

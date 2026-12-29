@@ -11,8 +11,8 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {

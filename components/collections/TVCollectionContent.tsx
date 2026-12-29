@@ -8,8 +8,8 @@ import {
   Platform,
   TVFocusGuideView,
   useWindowDimensions,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
 import { TVFilterButton } from "@/components/tv";

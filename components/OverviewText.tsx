@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
+import { Platform, TouchableOpacity, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { plainText, tc } from "@/utils/textTools";
 import { withClassName } from "@/utils/withClassName";

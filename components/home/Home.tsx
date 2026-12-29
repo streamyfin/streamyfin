@@ -17,8 +17,8 @@ import {
   RefreshControl,
   ScrollView,
   type ScrollViewInstance,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";

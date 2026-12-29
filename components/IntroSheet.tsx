@@ -7,7 +7,8 @@ import {
 import { Image } from "expo-image";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, Platform, TouchableOpacity, View } from "react-native";
+import { Linking, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { SettingSwitch } from "@/components/common/SettingSwitch";

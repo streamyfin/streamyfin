@@ -1,12 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  type LayoutChangeEvent,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, type LayoutChangeEvent } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CoverGradient } from "@/components/music/CoverGradient";

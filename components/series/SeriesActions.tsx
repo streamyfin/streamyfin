@@ -1,13 +1,8 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Alert,
-  Linking,
-  TouchableOpacity,
-  View,
-  type ViewProps,
-} from "react-native";
+import { Alert, Linking, TouchableOpacity, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";
 

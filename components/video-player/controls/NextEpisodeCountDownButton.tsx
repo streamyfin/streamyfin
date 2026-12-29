@@ -1,11 +1,8 @@
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  TouchableOpacity,
-  type TouchableOpacityProps,
-  View,
-} from "react-native";
+import { type TouchableOpacityProps } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import Animated, {
   cancelAnimation,
   Easing,

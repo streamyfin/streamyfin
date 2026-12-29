@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, View } from "react-native";
+import { FlatList } from "react-native";
+import { View } from "react-native-css/components";
 import type { CardData } from "@/components/cards/CardData";
 import { CardPill } from "@/components/cards/CardPill";
 import { CardRow } from "@/components/cards/CardRow";

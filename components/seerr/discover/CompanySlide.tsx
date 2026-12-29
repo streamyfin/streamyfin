@@ -1,7 +1,8 @@
 import { useSegments } from "expo-router";
 import type React from "react";
 import { useCallback } from "react";
-import { TouchableOpacity, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { TouchableOpacity } from "react-native-css/components";
 import GenericSlideCard from "@/components/seerr/discover/GenericSlideCard";
 import Slide, { type SlideProps } from "@/components/seerr/discover/Slide";
 import useRouter from "@/hooks/useAppRouter";

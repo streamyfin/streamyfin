@@ -1,6 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useMemo } from "react";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { plainText } from "@/utils/textTools";
 import { Text } from "../common/Text";
 import { ItemCredits } from "../item/ItemCredits";

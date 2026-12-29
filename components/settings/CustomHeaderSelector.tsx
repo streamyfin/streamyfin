@@ -3,7 +3,7 @@ import { useAtomValue } from "jotai";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import {

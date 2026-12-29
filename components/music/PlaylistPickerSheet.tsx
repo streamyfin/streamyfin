@@ -14,12 +14,8 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Input } from "@/components/common/Input";
 import { Text } from "@/components/common/Text";

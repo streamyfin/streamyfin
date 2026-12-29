@@ -4,7 +4,8 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import {
   audioDisplayTitle,
   tagOriginalAudioTrack,

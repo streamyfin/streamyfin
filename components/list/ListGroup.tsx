@@ -5,7 +5,8 @@ import React, {
   type PropsWithChildren,
   type ReactElement,
 } from "react";
-import { StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
+import { StyleSheet, type ViewProps, type ViewStyle } from "react-native";
+import { View } from "react-native-css/components";
 import { withClassName } from "@/utils/withClassName";
 import { Text } from "../common/Text";
 

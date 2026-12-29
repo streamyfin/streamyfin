@@ -13,9 +13,8 @@ import {
   type NativeEventSubscription,
   Platform,
   Switch,
-  TouchableOpacity,
-  View,
 } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";

@@ -4,7 +4,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, TouchableOpacity, View } from "react-native";
+import { Alert, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import Animated, {
   cancelAnimation,
   Easing,

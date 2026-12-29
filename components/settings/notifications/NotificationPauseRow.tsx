@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { ListGroup } from "@/components/list/ListGroup";

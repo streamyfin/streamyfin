@@ -1,15 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ActivityIndicator, Platform } from "react-native";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   TextInput,
   TouchableOpacity,
   View,
-} from "react-native";
+} from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";

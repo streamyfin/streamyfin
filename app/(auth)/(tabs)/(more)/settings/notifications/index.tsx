@@ -1,4 +1,5 @@
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, ScrollView } from "react-native";
+import { View } from "react-native-css/components";
 import { NotificationsSettings } from "@/components/settings/notifications/NotificationsSettings";
 import {
   useAdjustedListBottomInset,

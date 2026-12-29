@@ -1,7 +1,7 @@
 import { deactivateKeepAwake } from "expo-keep-awake";
 import { t } from "i18next";
 import React, { useEffect } from "react";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";

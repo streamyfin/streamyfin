@@ -2,12 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  TouchableOpacity,
-  type TouchableOpacityProps,
-  View,
-} from "react-native";
+import { ActivityIndicator, type TouchableOpacityProps } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";

@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { TouchableOpacity } from "react-native";
+import { TouchableOpacity } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 
 /** The title of a section on the music start tab, which opens all of it when it can. */

@@ -16,7 +16,8 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";

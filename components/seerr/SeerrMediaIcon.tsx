@@ -1,6 +1,7 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useMemo } from "react";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { MediaType } from "@/utils/seerr/types";
 import { withClassName } from "@/utils/withClassName";
 

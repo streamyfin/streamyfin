@@ -1,6 +1,7 @@
 import { FlashList, type FlashListProps } from "@shopify/flash-list";
 import React, { useImperativeHandle, useRef } from "react";
-import { View, type ViewStyle } from "react-native";
+import { type ViewStyle } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "./Text";
 
 export interface HorizontalScrollRef {

@@ -3,10 +3,12 @@ import { dirname, join } from "node:path";
 import ts from "typescript";
 
 // NativeWind only styles what it wraps: a className anywhere else does nothing,
-// and nothing says so. See docs/conventions/styling.md.
+// and nothing says so. React Native's own components are the bare ones, their
+// styled versions come from the engine. See docs/conventions/styling.md.
 const ROOT = join(__dirname, "..");
 
 /** React Native's components that the engine wraps, one file each. */
+const ENGINE = "react-native-css/components";
 const STYLED = new Set(
   readdirSync(join(ROOT, "node_modules/react-native-css/src/components"))
     .filter((file) => /^[A-Z]\w+\.tsx$/.test(file))
@@ -77,8 +79,9 @@ const problemWith = (tag: string, file: ts.SourceFile) => {
     return makes(file, root) ? undefined : "wrap it in withClassName";
   }
   const { from, name } = imported;
-  if (from === "react-native") {
-    return !member && STYLED.has(name) ? undefined : "use style";
+  if (from === "react-native" || from === ENGINE) {
+    if (member || !STYLED.has(name)) return "use style";
+    return from === ENGINE ? undefined : `import it from ${ENGINE}`;
   }
   if (!/^(?:@\/|\.)/.test(from)) return "use style";
   const files = filesOf(file.fileName, from);
@@ -193,6 +196,16 @@ describe("className", () => {
       "use style",
     ],
     [
+      "a bare React Native component",
+      'import { View } from "react-native"; <View className="p-4" />',
+      "import it from react-native-css/components",
+    ],
+    [
+      "a React Native component the engine only passes on",
+      'import { Modal } from "react-native-css/components"; <Modal className="p-4" />',
+      "use style",
+    ],
+    [
       "a React Native component the engine leaves alone",
       'import { Animated } from "react-native"; <Animated.View className="p-4" />',
       "use style",
@@ -202,7 +215,8 @@ describe("className", () => {
   });
 
   it.each([
-    'import { View } from "react-native"; <View className="p-4" />',
+    'import { View } from "react-native-css/components"; <View className="p-4" />',
+    'import { View } from "react-native"; <View />',
     'import { Text as Label } from "@/components/common/Text"; <Label className="p-4" />',
     'import Card from "@/components/seerr/PersonPoster"; <Card className="p-4" />',
     'import { Loader } from "@/components/Loader"; <Loader />',

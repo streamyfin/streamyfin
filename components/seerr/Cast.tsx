@@ -1,7 +1,8 @@
 import { FlashList } from "@shopify/flash-list";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import PersonPoster from "@/components/seerr/PersonPoster";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";

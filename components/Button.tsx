@@ -9,13 +9,15 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import {
+  Pressable,
   Text,
   TouchableOpacity,
   View,
-  type ViewStyle,
-} from "react-native";
+} from "react-native-css/components";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
 import { withClassName } from "@/utils/withClassName";

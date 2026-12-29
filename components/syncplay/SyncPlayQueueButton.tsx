@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { useActionSheet } from "@/hooks/useActionSheet";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";

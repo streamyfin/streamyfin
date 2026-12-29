@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import type { SyncPlayGroup } from "@/providers/SyncPlayProvider";

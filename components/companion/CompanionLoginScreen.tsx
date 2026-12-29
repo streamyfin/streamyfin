@@ -11,14 +11,12 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { Linking, Platform, ScrollView } from "react-native";
 import {
   KeyboardAvoidingView,
-  Linking,
-  Platform,
-  ScrollView,
   TouchableOpacity,
   View,
-} from "react-native";
+} from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { PinInput } from "@/components/inputs/PinInput";

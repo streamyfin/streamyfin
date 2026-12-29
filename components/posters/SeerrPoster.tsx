@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 
 /**

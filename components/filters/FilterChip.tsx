@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import {
   CHIP_HEIGHT,
   CHIP_PADDING_HORIZONTAL,

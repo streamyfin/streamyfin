@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { TouchableOpacity, type TouchableOpacityProps } from "react-native";
+import { type TouchableOpacityProps } from "react-native";
+import { TouchableOpacity } from "react-native-css/components";
 import { CHIP_HEIGHT } from "@/components/common/ChipRow";
 import { useFilterReset } from "@/hooks/useFilterReset";
 import type { SortByOption, SortOption } from "@/utils/atoms/filters";

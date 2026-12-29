@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
-import { TouchableOpacity, View, type ViewInstance } from "react-native";
+import { type ViewInstance } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import {
   DraxHandle,
   DraxProvider,

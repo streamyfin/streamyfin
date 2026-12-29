@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, View } from "react-native";
+import { TouchableOpacity } from "react-native-css/components";
 import { useHaptic } from "@/hooks/useHaptic";
 import { ICON_SIZES } from "./constants";
 

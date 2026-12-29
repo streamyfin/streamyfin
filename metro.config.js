@@ -47,5 +47,10 @@ if (process.env?.EXPO_TV === "1") {
 // config.resolver.unstable_enablePackageExports = false;
 
 // NativeWind wraps last: it adds the CSS transformer and the className resolver
-// on top of the config above. Left to itself it rewrites tsconfig.json each run.
-module.exports = withNativewind(config, { disableTypeScriptGeneration: true });
+// on top of the config above. Left to itself it rewrites tsconfig.json each run,
+// and sends every import of react-native through its wrappers, which costs a slow
+// TV its page openings: a file that writes a className imports them by name.
+module.exports = withNativewind(config, {
+  disableTypeScriptGeneration: true,
+  globalClassNamePolyfill: false,
+});

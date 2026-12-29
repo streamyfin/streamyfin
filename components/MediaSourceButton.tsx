@@ -6,12 +6,8 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  Platform,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Colors } from "@/constants/Colors";
 import {
   MEDIA_OPTIONS_BUTTON_FILL_OPACITY,

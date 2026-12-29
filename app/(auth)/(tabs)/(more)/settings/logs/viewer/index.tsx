@@ -5,7 +5,12 @@ import { useNavigation } from "expo-router";
 import type * as SharingType from "expo-sharing";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
+import {
+  ScrollView,
+  TouchableOpacity,
+  View,
+} from "react-native-css/components";
 import { toast } from "sonner-native";
 import { CHIP_GAP } from "@/components/common/ChipRow";
 import { HeaderButton } from "@/components/common/HeaderButton";

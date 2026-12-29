@@ -7,7 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, View, type ViewProps } from "react-native";
+import { Animated, Platform, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { ParallaxScrollView } from "@/components/ParallaxPage";

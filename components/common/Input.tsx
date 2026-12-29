@@ -6,11 +6,11 @@ import {
   Easing,
   Platform,
   Pressable,
-  TextInput,
   type TextInputInstance,
   type TextInputProps,
   View,
 } from "react-native";
+import { TextInput } from "react-native-css/components";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { withClassName } from "@/utils/withClassName";
 

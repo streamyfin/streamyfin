@@ -1,4 +1,5 @@
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { Tag } from "@/components/GenreTags";
 import type { SearchType } from "@/components/search/searchFilters";
 import { SEARCH_TAB_ROW_HEIGHT } from "@/constants/Values";
