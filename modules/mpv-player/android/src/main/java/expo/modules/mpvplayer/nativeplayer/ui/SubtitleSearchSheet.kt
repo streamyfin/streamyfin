@@ -246,7 +246,7 @@ private fun SubtitleResultRow(
                             .background(PlayerAccentColor.copy(alpha = 0.25f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     ) {
-                        Text(text = "MATCH", color = PlayerAccentColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "MATCH", color = PlayerAccentTextColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -274,7 +274,7 @@ private fun SubtitleResultRow(
         } else {
             IconButton(
                 enabled = enabled,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = PlayerAccentColor),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White),
                 onClick = onDownload,
                 modifier = Modifier.size(36.dp)
             ) {

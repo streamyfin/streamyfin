@@ -7,11 +7,12 @@ import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native";
 import { toast } from "sonner-native";
+import { CHIP_GAP } from "@/components/common/ChipRow";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { Loader } from "@/components/Loader";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { LogLevel, useLog, writeErrorLog } from "@/utils/log";
 
 // Conditionally import expo-sharing only on non-TV platforms
@@ -44,7 +45,7 @@ export default function Page() {
 
   const _orderId = useId();
   const _levelsId = useId();
-  const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
 
   const filteredLogs = useMemo(
     () =>
@@ -118,9 +119,12 @@ export default function Page() {
       // sticky header so it stays pinned just under the header while logs scroll.
       contentInsetAdjustmentBehavior='automatic'
       stickyHeaderIndices={[0]}
-      contentContainerStyle={{ paddingBottom: insets.bottom }}
+      contentContainerStyle={{ paddingBottom: bottomInset }}
     >
-      <View className='flex flex-row justify-end py-2 px-4 space-x-2 bg-black'>
+      <View
+        className='flex flex-row justify-end py-2 px-4 bg-black'
+        style={{ gap: CHIP_GAP }}
+      >
         <FilterButton
           id={orderFilterId}
           queryKey='log'
@@ -158,7 +162,7 @@ export default function Page() {
                   className={`mb-1
                       ${log.level === "INFO" && "text-blue-500"}
                       ${log.level === "ERROR" && "text-red-500"}
-                      ${log.level === "DEBUG" && "text-purple-500"}
+                      ${log.level === "DEBUG" && "text-purple-400"}
                     `}
                 >
                   {log.level}

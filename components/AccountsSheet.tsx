@@ -186,7 +186,7 @@ export const AccountsSheet: React.FC<AccountsSheetProps> = ({
                   <Ionicons
                     name={getSecurityIcon(account.securityType)}
                     size={18}
-                    color={Colors.primary}
+                    color={Colors.icon}
                   />
                 </TouchableOpacity>
               </ReanimatedSwipeable>

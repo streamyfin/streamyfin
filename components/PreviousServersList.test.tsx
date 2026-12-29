@@ -1,42 +1,52 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import type { ReactNode } from "react";
-import {
-  getRecord,
-  putRequest,
-  resetStoreCache,
-} from "@/providers/Downloads/store/store";
-import { given, ID, request, SERVER } from "@/test-utils/downloadDoor";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { addServerToList, getPreviousServers } from "@/utils/secureCredentials";
+import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
+import {
+  getPreviousServers,
+  removeServerFromList,
+  type ServerCredential,
+  saveAccountCredential,
+} from "@/utils/secureCredentials";
 import { PreviousServersList } from "./PreviousServersList";
 
-jest.mock(
-  "@/modules/background-downloader/src/BackgroundDownloaderModule",
-  () =>
-    jest
-      .requireActual("@/test-utils/backgroundDownloader")
-      .nativeDownloaderModule(),
-);
-// Over the same store as the list the screen removes from.
+// The shared double's hook reads nothing, and this list is all it reads.
 jest.mock("react-native-mmkv", () => {
+  const { useState } = jest.requireActual<typeof import("react")>("react");
   const { mmkvModule } = jest.requireActual("@/test-utils/mmkv");
-  const mockStorage = mmkvModule.createMMKV();
+  const store = mmkvModule.createMMKV();
   return {
     ...mmkvModule,
-    useMMKVString: (key: string) => [
-      mockStorage.getString(key),
-      (value: string) => mockStorage.set(key, value),
-    ],
+    useMMKVString: (key: string) => {
+      const [value, setValue] = useState<string>(store.getString(key));
+      return [
+        value,
+        (next: string) => {
+          store.set(key, next);
+          setValue(next);
+        },
+      ];
+    },
   };
 });
-jest.mock("@/providers/JellyfinProvider", () => ({ useJellyfin: () => ({}) }));
-jest.mock("@/providers/GlobalModalProvider", () => ({
-  useGlobalModal: () => ({}),
+// The provider also ends the sessions on the server, which its own spec covers.
+const mockRemoveSavedServer = jest.fn((serverUrl: string) =>
+  removeServerFromList(serverUrl),
+);
+jest.mock("@/providers/JellyfinProvider", () => ({
+  useJellyfin: () => ({
+    removeSavedServer: mockRemoveSavedServer,
+    removeSavedCredential: jest.fn(),
+  }),
 }));
+jest.mock("@/providers/GlobalModalProvider", () => ({
+  useGlobalModal: () => ({ showModal: jest.fn(), hideModal: jest.fn() }),
+}));
+jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("react-native-gesture-handler/ReanimatedSwipeable", () => ({
   __esModule: true,
-  default: ({ children }: { children: ReactNode }) => children,
+  default: ({ children }: { children: React.ReactNode }) => children,
 }));
+// Sheets of their own, closed here.
 jest.mock("./AccountsSheet", () => ({ AccountsSheet: () => null }));
 jest.mock("./PasswordEntryModal", () => ({ PasswordEntryModal: () => null }));
 jest.mock("./PINEntryModal", () => ({ PINEntryModal: () => null }));
@@ -44,27 +54,57 @@ jest.mock("./settings/CustomHeaderSheet", () => ({
   CustomHeaderSheet: () => null,
 }));
 
-const OTHER_SERVER = "https://other.example.com";
+const HOME = "https://home.example.com";
+const WORK = "https://work.example.com";
 
-beforeEach(() => {
-  clearMmkv();
-  resetStoreCache();
+const credential = (serverUrl: string, userId: string): ServerCredential => ({
+  serverUrl,
+  serverName: serverUrl,
+  token: `token-${userId}`,
+  userId,
+  username: `user-${userId}`,
+  savedAt: 1,
+  securityType: "none",
 });
 
-// As removing them one by one does: their titles would wait for good for an account nobody has.
-test("clearing the list gives up what is not finished on each server", async () => {
-  addServerToList(SERVER);
-  addServerToList(OTHER_SERVER);
-  given("queued");
-  given("queued", { itemId: "second" });
-  putRequest(request("second", { serverUrl: OTHER_SERVER }));
-  given("done", { itemId: "third" });
-  await render(<PreviousServersList onServerSelect={() => {}} />);
-
+const clearAll = async () => {
+  await render(<PreviousServersList onServerSelect={jest.fn()} />);
   await fireEvent.press(screen.getByText("server.clear_button"));
+  await act(async () => {});
+};
 
-  expect(getPreviousServers()).toEqual([]);
-  expect(getRecord(ID)).toBeUndefined();
-  expect(getRecord("second.src")).toBeUndefined();
-  expect(getRecord("third.src")).toBeDefined();
+beforeEach(async () => {
+  clearMmkv();
+  clearSecureStore();
+  mockRemoveSavedServer.mockClear();
+  await saveAccountCredential(credential(HOME, "ana"));
+  await saveAccountCredential(credential(HOME, "ben"));
+  await saveAccountCredential(credential(WORK, "ana"));
+});
+
+describe("Clear all in the server list", () => {
+  // It emptied the list and nothing else: the tokens stayed in the keychain,
+  // and their sessions on the servers.
+  test("removes every server the way one is removed", async () => {
+    expect(secureStoreValues.size).toBe(3);
+
+    await clearAll();
+
+    expect(mockRemoveSavedServer.mock.calls).toEqual([[HOME], [WORK]]);
+    expect(getPreviousServers()).toEqual([]);
+    expect(secureStoreValues.size).toBe(0);
+    expect(screen.queryByText("server.clear_button")).toBeNull();
+  });
+
+  test("goes on after a server that cannot be removed, which stays", async () => {
+    mockRemoveSavedServer.mockRejectedValueOnce(new Error("keychain"));
+
+    await clearAll();
+
+    expect(getPreviousServers().map((server) => server.address)).toEqual([
+      HOME,
+    ]);
+    expect(secureStoreValues.size).toBe(2);
+    expect(screen.getByText(HOME)).toBeTruthy();
+  });
 });

@@ -38,8 +38,7 @@ import {
 } from "./transferStore";
 
 export type HandOverOutcome =
-  | { outcome: "started" | "cancelled" }
-  | { outcome: "failed"; error: unknown };
+  { outcome: "started" | "cancelled" } | { outcome: "failed"; error: unknown };
 
 /** Whether native has the record, or should: neither paused nor over. */
 export const isInQueue = ({ state }: DownloadRecord): boolean =>

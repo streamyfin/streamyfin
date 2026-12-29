@@ -246,7 +246,8 @@ describe("downloadSubtitles", () => {
   });
 
   // The server can take a minute to extract one: time to cancel the title and ask for it again.
-  test("keeps the file of another start of the title that got it first", async () => {
+  // The first one may still be writing the file when the second is told that it is there.
+  test("leaves the file of another start of the title alone, and does not take it for a whole one", async () => {
     const start = () =>
       downloadSubtitles(
         {
@@ -268,9 +269,9 @@ describe("downloadSubtitles", () => {
     const results = await Promise.all([start(), start()]);
 
     expect([...onDisk]).toEqual([file]);
-    for (const { MediaStreams } of results) {
-      expect(MediaStreams?.[0].DeliveryUrl).toBe(file);
-    }
+    expect(
+      results.map(({ MediaStreams }) => MediaStreams?.[0].DeliveryUrl),
+    ).toEqual([file, "/Videos/item-1/subs/3/Stream.srt"]);
   });
 });
 

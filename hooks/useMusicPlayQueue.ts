@@ -13,7 +13,7 @@ import {
 } from "@/utils/music/musicQueries";
 
 /**
- * Play all and Shuffle for a music library or folder: asks the server for its
+ * Play all and Shuffle for a music library, folder or artist: asks the server for its
  * songs, queues them and starts the first one.
  */
 export const useMusicPlayQueue = (source: MusicQueueSource | null) => {

@@ -36,12 +36,7 @@ export interface DownloadRequest {
 }
 
 export type DownloadRecordState =
-  | "queued"
-  | "running"
-  | "paused"
-  | "waiting"
-  | "failed"
-  | "done";
+  "queued" | "running" | "paused" | "waiting" | "failed" | "done";
 
 /** What a `waiting` record waits for. Waiting is never a failure, it starts again by itself. */
 export type DownloadWaitReason = "wifi" | "network" | "space" | "server";

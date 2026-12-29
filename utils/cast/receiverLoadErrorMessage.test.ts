@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import {
+  castBookKeptMessage,
   castNotStartedMessage,
   receiverLoadErrorMessage,
 } from "./receiverLoadErrorMessage";
@@ -39,5 +40,13 @@ describe("castNotStartedMessage", () => {
   test("says nothing for a cast that started or was replaced", () => {
     expect(castNotStartedMessage(t, { status: "loaded" })).toBeNull();
     expect(castNotStartedMessage(t, { status: "superseded" })).toBeNull();
+  });
+});
+
+// A book the TV cannot play stays on the phone: the alert says where it plays and why.
+test("castBookKeptMessage names this phone and the TV's files", () => {
+  expect(castBookKeptMessage(t)).toEqual({
+    title: "cast.output.book_stays_here_title",
+    message: "cast.output.book_stays_here",
   });
 });

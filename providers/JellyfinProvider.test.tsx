@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render, waitFor } from "@testing-library/react-native";
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import MockAdapter from "axios-mock-adapter";
@@ -986,6 +990,27 @@ describe("JellyfinProvider account switch", () => {
     expect(store.get(userAtom)?.Id).toBe(OTHER_USER.Id);
   });
 
+  // A library the user lost access to while its card was on screen, say.
+  it("stays signed in when the server refuses a single request", async () => {
+    signedInAtLaunch();
+    await renderProvider();
+    server
+      .onGet(`${SERVER}/Items`)
+      .reply(401, "ana is not permitted to access Library Films.", {
+        "content-type": "application/json; charset=utf-8",
+      });
+
+    await act(async () => {
+      await store
+        .get(apiAtom)
+        ?.axiosInstance.get(`${SERVER}/Items`)
+        .catch(() => {});
+    });
+
+    expect(storage.getString("token")).toBe(TOKEN);
+    expect(store.get(userAtom)?.Id).toBe(USER.Id);
+  });
+
   // A saved account keeps its token through the switch, so coming back to it
   // puts that very token back in use, where a 401 is an expiry again.
   it("signs out of an account switched back to when its token is refused", async () => {
@@ -1150,6 +1175,23 @@ describe("JellyfinProvider saved account removal", () => {
       expect(left()).toEqual([]);
     },
   );
+
+  // Mutations wait for the network by default, and "Clear all" would sit there
+  // with every server still listed.
+  it("removes a server while the device is offline", async () => {
+    await saveAccount();
+    const provider = await renderProvider();
+    onlineManager.setOnline(false);
+    try {
+      await act(() =>
+        within(provider.removeSavedServer(SERVER), "waited for the network"),
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(getPreviousServers()).toEqual([]);
+  });
 
   it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
     await saveAccount();

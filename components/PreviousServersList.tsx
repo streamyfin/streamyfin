@@ -8,7 +8,6 @@ import ReanimatedSwipeable, {
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useMMKVString } from "react-native-mmkv";
 import { Colors } from "@/constants/Colors";
-import { cancelForServer } from "@/providers/Downloads/door/account";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { useJellyfin } from "@/providers/JellyfinProvider";
 import {
@@ -222,6 +221,14 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
     [removeSavedServer, setPreviousServers],
   );
 
+  const handleClearServers = async () => {
+    for (const { address } of getPreviousServers()) {
+      // One the keychain holds on to stays listed, and the others still go.
+      await removeSavedServer(address).catch(() => {});
+    }
+    refreshServers();
+  };
+
   /**
    * A saved server's proxy headers can only be reached from here: once its
    * token rotates, connecting to it fails, and Settings → Network is behind
@@ -322,11 +329,7 @@ export const PreviousServersList: React.FC<PreviousServersListProps> = ({
           />
         ))}
         <ListItem
-          onPress={() => {
-            // Before they go: each server is told by what the list has of it.
-            for (const { address } of previousServers) cancelForServer(address);
-            setPreviousServers("[]");
-          }}
+          onPress={handleClearServers}
           title={t("server.clear_button")}
           textColor='red'
         />
