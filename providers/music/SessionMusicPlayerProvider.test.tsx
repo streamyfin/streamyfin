@@ -153,6 +153,7 @@ jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: jest.fn(() => null),
   isDownloading: jest.fn(() => false),
   downloadTrack: jest.fn(() => Promise.resolve()),
+  setMaxCacheSizeMB: jest.fn(),
 }));
 const mockGetItems = jest.fn();
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({

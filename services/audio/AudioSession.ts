@@ -21,7 +21,7 @@ import type {
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
   advanceTo,
@@ -179,8 +179,8 @@ export interface AudioSession {
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
-  /** The phone started to copy a track: the next one, if it is that one, is armed again and plays from the copy. */
-  rearmNext(itemId: string): void;
+  /** Arms the next track again, as where it plays from changed: whichever it is, or only if it is `itemId`. */
+  rearmNext(itemId?: string): void;
   removeAt(index: number): void;
   move(from: number, to: number): void;
   clearUpcoming(): void;
@@ -1373,7 +1373,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     rearmNext(itemId) {
       const next = queue.entries.find((entry) => entry.key === armedNextKey);
       // A TV plays its own stream: emptied, its queue would lose what follows.
-      if (!started || output.reportsItself || next?.item.Id !== itemId) return;
+      if (!started || output.reportsItself || !next) return;
+      if (itemId !== undefined && next.item.Id !== itemId) return;
       // Off the output first, or the engine goes on fetching the stream.
       output.setUpcoming([]).catch(ignore);
       armedNextKey = null;
@@ -1411,10 +1412,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
     async setVolume(volume) {
       if (!started) return;
-      await output.setVolume(volume);
       // The next track was armed with the old volume: armed again, it resolves with the new one.
+      // Off the phone first, or the engine could advance to it meanwhile; emptied, a TV's queue would lose what follows.
+      if (!output.reportsItself) output.setUpcoming([]).catch(ignore);
+      const changing = output.setVolume(volume);
       armedNextKey = null;
       rearm();
+      await changing;
     },
 
     async setStopAt(seconds) {
@@ -1519,7 +1523,8 @@ const audioStorage = () =>
 
 /** The setting is about songs: a book always plays from its copy. */
 export const prefersLocalCopies = (kind: AudioKind | null) =>
-  kind === "book" || store.get(settingsAtom)?.preferLocalAudio !== false;
+  kind === "book" ||
+  store.get(effectiveSettingsAtom).preferLocalAudio !== false;
 
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
 export const localCopyOf = (
@@ -1534,7 +1539,7 @@ let appSession: AudioSession | null = null;
 const musicVolume = (item: BaseItemDto) =>
   getNormalizationVolume(
     toTrackNormalizationGains(item),
-    store.get(settingsAtom)?.musicNormalizationMode ??
+    store.get(effectiveSettingsAtom).musicNormalizationMode ??
       DEFAULT_MUSIC_NORMALIZATION_MODE,
   );
 

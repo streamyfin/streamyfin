@@ -57,12 +57,13 @@ export const createPhoneOutput = (deps: {
   let startLoading = false;
   let latestUpcoming: SessionEntry[] = [];
   // While the current track resolves the engine still holds the one before: a
-  // play, a seek or a speed asked meanwhile goes with the load. Once the load is sent,
-  // the engine takes what follows in order.
+  // play, a seek, a speed or a volume asked meanwhile goes with the load. Once the load
+  // is sent, the engine takes what follows in order.
   let resolvingCurrent = false;
   let playOnLoad = true;
   let seekOnLoad: number | null = null;
   let rateOnLoad = 1;
+  let volumeOnLoad: number | null = null;
   // The engine id of the armed next track, which tells its errors from the
   // current track's.
   let nextTrackId: string | null = null;
@@ -226,6 +227,7 @@ export const createPhoneOutput = (deps: {
       playOnLoad = request.play;
       seekOnLoad = null;
       rateOnLoad = request.rate;
+      volumeOnLoad = null;
       const isCurrent = () => generation === startGeneration;
       try {
         const track = await resolveFor(
@@ -239,7 +241,11 @@ export const createPhoneOutput = (deps: {
         // A load clears the engine's next slot: the next is armed after it.
         // It also drops what the lock screen was told, so the track carries it.
         await audioLoad(
-          { ...track, ...request.nowPlaying?.() },
+          {
+            ...track,
+            ...request.nowPlaying?.(),
+            volume: volumeOnLoad ?? track.volume,
+          },
           {
             startSeconds: seekOnLoad ?? request.startSeconds,
             play: playOnLoad,
@@ -286,7 +292,13 @@ export const createPhoneOutput = (deps: {
       rateOnLoad = rate;
       return audioSetRate(rate);
     },
-    setVolume: audioSetVolume,
+    setVolume(volume) {
+      if (resolvingCurrent) {
+        volumeOnLoad = volume;
+        return Promise.resolve();
+      }
+      return audioSetVolume(volume);
+    },
     setStopAt: audioSetStopAt,
     setSleepTimer: audioSetSleepTimer,
     setRemoteControls: audioSetRemoteControls,

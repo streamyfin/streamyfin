@@ -38,15 +38,39 @@ appId: com.fredrikburmester.streamyfin
     when:
       visible: "Use without an account"
     commands:
-      - tapOn: "Use without an account"
+      - tapOn:
+          text: "Use without an account"
+          waitToSettleTimeoutMs: 1
 # Jellyfin Web sends a visitor without a session to its login page first, and back to the Quick Connect page after.
 # Chrome keeps the session of an earlier run on the same emulator, and then the Quick Connect page comes up at once,
 # so the sign in only runs when the login page shows. The fixture's accounts may be listed as tiles; the manual form
 # is the same either way. Jellyfin Web asks for notifications once signed in, and Chrome's prompt hides the whole
 # page from Maestro and blocks the tab's buttons, so it is declined wherever it comes up.
-- extendedWaitUntil:
-    visible: "Sign In|Manual Login|Authorize|Block"
-    timeout: 60000
+# Chrome 113, the one of the API 34 image, remembers the children of each accessibility node it hands out. It forgets
+# them when one goes away, not when one comes in, so a page read before its login form is there can stay without it for
+# good. The page therefore loads unread: the tap that opens it does not wait for the screen to settle, and the script is
+# a 10 second pause, which Maestro has no command for. Should the form still be missing, the tab is reloaded. That often
+# helps but is not certain: Maestro reads the screen after the tap on "Refresh", so the new page can go stale as well.
+# The menu opens as the finger lands and "Refresh" lies under it, so the tap on "More options" may already reload.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            true: ${output.pageOpened}
+          commands:
+            - tapOn: "More options"
+            - runFlow:
+                when:
+                  visible: "Refresh"
+                commands:
+                  - tapOn:
+                      text: "Refresh"
+                      waitToSettleTimeoutMs: 1
+      - evalScript: ${output.pageOpened = true; for (const end = Date.now() + 10000; Date.now() < end;);}
+      - extendedWaitUntil:
+          visible: "Sign In|Manual Login|Authorize|Block"
+          timeout: 20000
 - runFlow:
     when:
       visible: "Block"
@@ -71,7 +95,8 @@ appId: com.fredrikburmester.streamyfin
       - inputText: ${USERNAME}
       - tapOn: "Password"
       - inputText: ${PASSWORD}
-      - tapOn: "Sign In"
+      # The keyboard can hide the button on the emulator's 320x640 screen, and Enter submits the form either way.
+      - pressKey: Enter
 # The code is filled in from the address, so Authorize is all that is left.
 - extendedWaitUntil:
     visible: "Authorize|Block"
