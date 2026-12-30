@@ -14,7 +14,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// Hosts add this to their layer tree and update its frame on layout.
 	private let keepingLayer = FrameKeepingDisplayLayer()
 	var displayLayer: AVSampleBufferDisplayLayer { keepingLayer }
-	var latestFrame: CVPixelBuffer? { keepingLayer.latestFrame }
+	/// None during a seek: the one kept is from where the film was, and the position is already where it goes.
+	var latestFrame: CVPixelBuffer? { renderer?.isSeeking == true ? nil : keepingLayer.latestFrame }
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
@@ -497,6 +498,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Update cached position and Now Playing immediately for smooth Control Center feedback
 		cachedPosition = position
 		syncNowPlaying(isPlaying: !isPaused())
+		keepingLayer.dropFrame()
 		renderer?.seek(to: position, exact: exact)
 	}
 
@@ -505,6 +507,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		let newPosition = max(0, min(cachedPosition + offset, cachedDuration))
 		cachedPosition = newPosition
 		syncNowPlaying(isPlaying: !isPaused())
+		keepingLayer.dropFrame()
 		renderer?.seek(by: offset)
 	}
 

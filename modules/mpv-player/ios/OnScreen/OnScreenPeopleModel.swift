@@ -17,6 +17,7 @@ final class OnScreenPeopleModel: ObservableObject {
 	var frame: () -> CVPixelBuffer? = { nil }
 	var position: () -> Double = { 0 }
 
+	private var itemId: String?
 	private var people: [OnScreenPersonRecord] = []
 	private var headers: [String: String]?
 	private var portraits: [(id: String, face: FaceEmbedding)] = []
@@ -53,21 +54,25 @@ final class OnScreenPeopleModel: ObservableObject {
 		#endif
 	}()
 
-	/// The cast of what plays. The same one again (a new quality or track) keeps what is known.
-	func setPeople(_ newPeople: [OnScreenPersonRecord], headers: [String: String]?) {
+	/// The cast of what plays. The same title again (a new quality or track) keeps who was seen, and the same
+	/// cast in another title, whose characters may differ, keeps the portraits.
+	func setPeople(_ newPeople: [OnScreenPersonRecord], of newItemId: String?, headers: [String: String]?) {
 		let newPeople = Self.isSupported ? newPeople : []
 		self.headers = headers
-		guard newPeople.map(\.id) != people.map(\.id) else { return }
-		generation += 1
-		cast += 1
-		portraitLoad?.cancel()
-		portraitLoad = nil
+		let isSameCast = newPeople.map(\.id) == people.map(\.id)
+		let isSameItem = newItemId == itemId
 		people = newPeople
-		portraits = []
+		itemId = newItemId
+		guard !isSameCast || !isSameItem else { return }
+		generation += 1
 		tracker.clear()
 		lastFrame = nil
 		recent = []
 		listed = []
+		guard !isSameCast else { return }
+		cast += 1
+		cancelPortraitLoad()
+		portraits = []
 		timer?.invalidate()
 		timer = nil
 		guard !people.isEmpty else { return }
@@ -92,6 +97,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		// A look under way would list its people after all.
 		generation += 1
 		lastFrame = nil
+		if !enabled { cancelPortraitLoad() }
 		guard enabled, isActive else { return }
 		loadPortraits()
 		lookNow()
@@ -123,7 +129,7 @@ final class OnScreenPeopleModel: ObservableObject {
 	/// The player closes.
 	func stop() {
 		setControlsShown(false)
-		setPeople([], headers: nil)
+		setPeople([], of: nil, headers: nil)
 	}
 
 	private func tick() {
@@ -183,31 +189,42 @@ final class OnScreenPeopleModel: ObservableObject {
 		if now.map(\.id) != listed.map(\.id) { listed = Array(now) }
 	}
 
-	/// Once per title. A portrait that fails to load, or shows no face, leaves its person unnamed.
+	/// Once per title, and again for what is missing when the names were turned off meanwhile. A portrait that
+	/// fails to load, or shows no face, leaves its person unnamed.
 	private func loadPortraits() {
 		guard isEnabled, portraitLoad == nil, !people.isEmpty else { return }
-		let people = people, headers = headers, cast = cast
+		let missing = people.filter { person in !portraits.contains { $0.id == person.id } }
+		let headers = headers, cast = cast
 		portraitLoad = Task { [weak self, queue, reader] in
-			await withTaskGroup(of: Void.self) { group in
-				for person in people {
+			await withTaskGroup(of: (id: String, image: CGImage)?.self) { group in
+				for person in missing {
 					guard let url = URL(string: person.imageUrl) else { continue }
 					group.addTask {
-						let image = await RemoteImageLoader.shared.load(url, headers: headers) { UIImage(data: $0)?.cgImage }
-						guard let image, !Task.isCancelled else { return }
-						let face = await withCheckedContinuation { done in
-							queue.async { done.resume(returning: reader.portrait(image)) }
-						}
-						guard let face else { return }
-						await MainActor.run { [weak self] in
-							guard let self, self.cast == cast else { return }
-							self.portraits.append((person.id, face))
-							// The paused picture may hold them: look at it again.
-							self.lastFrame = nil
-						}
+						await RemoteImageLoader.shared.load(url, headers: headers) { UIImage(data: $0)?.cgImage }
+							.map { (person.id, $0) }
+					}
+				}
+				// One face at a time, so that a cancelled load leaves none waiting on the queue.
+				for await case let (id, image)? in group {
+					guard !Task.isCancelled else { return }
+					let face = await withCheckedContinuation { done in
+						queue.async { done.resume(returning: reader.portrait(image)) }
+					}
+					guard let face else { continue }
+					await MainActor.run { [weak self] in
+						guard let self, self.cast == cast, !Task.isCancelled else { return }
+						self.portraits.append((id, face))
+						// The paused picture may hold them: look at it again.
+						self.lastFrame = nil
 					}
 				}
 			}
 		}
+	}
+
+	private func cancelPortraitLoad() {
+		portraitLoad?.cancel()
+		portraitLoad = nil
 	}
 }
 

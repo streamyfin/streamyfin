@@ -653,7 +653,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		imageHeaders = config.imageHeaders
 		onScreenPeople.frame = { [weak self] in self?.rendering?.latestFrame }
 		onScreenPeople.position = { [weak self] in self?.position ?? 0 }
-		onScreenPeople.setPeople(config.people, headers: config.imageHeaders)
+		onScreenPeople.setPeople(config.people, of: newItemId, headers: config.imageHeaders)
 		canNameOnScreenPeople = OnScreenPeopleModel.isSupported && !config.people.isEmpty
 		namesOnScreenPeople = onScreenPeople.isEnabled
 		chapters = config.chapters.sorted { $0.startSec < $1.startSec }

@@ -8,10 +8,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
-import {
-  IMAGE_QUALITY,
-  ON_SCREEN_PORTRAIT_HEIGHT_PX,
-} from "@/constants/Images";
+import { ON_SCREEN_PORTRAIT_HEIGHT_PX } from "@/constants/Images";
 import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import { type Bitrate, MAX_ON_SCREEN_PEOPLE } from "@/constants/Playback";
 import type {
@@ -52,7 +49,6 @@ import { episodeCode } from "@/utils/episodeLabel";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
-import { itemImageUrl } from "@/utils/jellyfin/image/itemImageUrl";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
 import { getStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
@@ -314,19 +310,20 @@ export const buildOnScreenPeople = (
   const people: NativePlayerPerson[] = [];
   for (const person of item.People ?? []) {
     if (person.Type !== "Actor" && person.Type !== "GuestStar") continue;
-    const { Id: id, Name: name, PrimaryImageTag: tag } = person;
+    const { Id: id, Name: name } = person;
     // An actor with two characters is listed twice.
-    if (!id || !name || !tag || seen.has(id)) continue;
+    if (!id || !name || seen.has(id)) continue;
+    const imageUrl = getItemImageUrl(api, person, "primary", {
+      height: ON_SCREEN_PORTRAIT_HEIGHT_PX,
+      pixels: true,
+    });
+    if (!imageUrl) continue;
     seen.add(id);
     people.push({
       id,
       name,
       role: person.Role || undefined,
-      imageUrl: itemImageUrl(api, id, "Primary", {
-        fillHeight: ON_SCREEN_PORTRAIT_HEIGHT_PX,
-        quality: IMAGE_QUALITY,
-        tag,
-      }),
+      imageUrl,
     });
     if (people.length === MAX_ON_SCREEN_PEOPLE) break;
   }
