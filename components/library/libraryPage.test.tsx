@@ -1345,6 +1345,40 @@ test("keeps the toolbar and dimmed posters while a letter jump lands", async () 
   expect(screen.getByText("library.letters")).toBe(letters);
 });
 
+// The page stays mounted under the collection or playlist opened from it. A
+// button that turns preferred there takes the focus into a page on its way out:
+// Android TV then closed the app on the next right press.
+test.each(["ios", "android"] as const)(
+  "asks for no focus once another page holds the filters, on %s TV",
+  async (OS) => {
+    stubReactNative({ OS, isTV: true });
+    mockVersion = "12.0.0";
+    const { store } = await renderLibrary(LIBRARY_ID, shows(2), undefined, {
+      Type: "CollectionFolder",
+      CollectionType: "boxsets",
+    });
+    await screen.findByText("Show 1");
+    const preferred = () =>
+      ["library.letters", "library.sort", "library.filters.title"].filter(
+        (label) => {
+          let node = screen.queryByText(label)?.parent;
+          while (node && node.props.hasTVPreferredFocus === undefined)
+            node = node.parent;
+          return node?.props.hasTVPreferredFocus;
+        },
+      );
+    expect(preferred()).toEqual(["library.letters"]);
+
+    // What an opened collection does in its focus effect.
+    await act(async () => {
+      store.set(filterOwnerAtom, "opened-collection");
+      store.set(sortByAtom, [SortByOption.PremiereDate]);
+    });
+
+    expect(preferred()).toEqual(["library.letters"]);
+  },
+);
+
 test("keeps the selected TV tab mounted when its items replace the grid", async () => {
   stubReactNative({ OS: "android", isTV: true });
   const scrollToOffset = jest

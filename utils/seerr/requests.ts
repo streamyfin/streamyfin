@@ -8,7 +8,10 @@ import {
   type MovieDetails,
   type MovieResult,
   type PersonCreditCast,
+  type QualityProfile,
+  type RootFolder,
   type ServarrTag,
+  type ServiceCommonServerWithDetails,
   type TvDetails,
   type TvResult,
 } from "./types";
@@ -130,6 +133,33 @@ export const requestOffer = (
     mediaType === MediaType.TV &&
     canRequestMore(title as TvDetails, permissions, { specials });
   return { canRequest: asNew, requestMore: more, offersRequest: asNew || more };
+};
+
+/**
+ * The profile, folder and tags a request starts from, as in Seerr's own form
+ * (AdvancedRequester): a server with no profile or folder set for anime gives
+ * an anime those of any other series, but no tags. A setting naming an entry
+ * the server no longer has gives none.
+ */
+export const requestDefaults = (
+  service: ServiceCommonServerWithDetails | undefined,
+  isAnime: boolean,
+): {
+  profile: QualityProfile | undefined;
+  folder: RootFolder | undefined;
+  tags: ServarrTag[];
+} => {
+  const server = service?.server;
+  const profileId =
+    (isAnime && server?.activeAnimeProfileId) || server?.activeProfileId;
+  const directory =
+    (isAnime && server?.activeAnimeDirectory) || server?.activeDirectory;
+  const tagIds = isAnime ? server?.activeAnimeTags : server?.activeTags;
+  return {
+    profile: service?.profiles.find((profile) => profile.id === profileId),
+    folder: service?.rootFolders.find((folder) => folder.path === directory),
+    tags: service?.tags.filter((tag) => tagIds?.includes(tag.id)) ?? [],
+  };
 };
 
 /**
