@@ -100,8 +100,9 @@ test("says the version item is on its way, and when it has arrived", async () =>
     },
   );
 
-  await waitFor(() => expect(result.current.isPending).toBe(true));
-  expect(result.current.versionItem).toBe(primary);
+  // Asked for by now: the wait for the server's version is over.
+  await waitFor(() => expect(mockGetItem).toHaveBeenCalled());
+  expect(result.current).toEqual({ versionItem: primary, isPending: true });
 
   await act(async () => deliver({ data: alternate }));
 

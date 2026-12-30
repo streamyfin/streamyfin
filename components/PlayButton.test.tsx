@@ -5,6 +5,7 @@ import {
   screen,
   userEvent,
 } from "@testing-library/react-native";
+import i18next from "i18next";
 import { getDefaultStore } from "jotai";
 import { Alert, StyleSheet } from "react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
@@ -27,6 +28,7 @@ import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
+import en from "../translations/en.json";
 import { PlayButton } from "./PlayButton";
 
 const mockSalon = {
@@ -728,18 +730,26 @@ test("the target's name stays on one line inside the button", async () => {
 });
 
 // "Resume · 1h 3…" on a phone of 360 dp: the time is what the label is there to say.
-test("the time left gets smaller before it is cut", async () => {
+test("the time left is said, and gets smaller before it is cut", async () => {
   mockTarget = mockNoTarget;
+  const english = i18next.createInstance();
+  await english.init({ lng: "en", resources: { en: { translation: en } } });
+  const useTranslation = jest
+    .spyOn(jest.requireActual("react-i18next"), "useTranslation")
+    .mockReturnValue({ t: english.t, i18n: english } as never);
+  const minutes = (count: number) => count * 60 * JELLYFIN_TICKS_PER_SECOND;
   await render(
     <PlayButton
       item={{
         ...(item as object),
-        UserData: { Key: "item-1", PlaybackPositionTicks: 600_000_000 },
+        RunTimeTicks: minutes(112),
+        UserData: { Key: "item-1", PlaybackPositionTicks: minutes(20) },
       }}
       selectedOptions={selectedOptions}
     />,
   );
-  const label = screen.getByText("item_card.resume_time_left");
+  useTranslation.mockRestore();
+  const label = screen.getByText("Resume · 1h 32m left");
   expect(label.props.adjustsFontSizeToFit).toBe(true);
   expect(label.props.minimumFontScale).toBeLessThan(1);
 });
