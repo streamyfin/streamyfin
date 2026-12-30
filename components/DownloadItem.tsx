@@ -186,10 +186,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     ...processes.map((p) => p.item.Id),
     ...queue.map((q) => q.item.Id),
   ].join();
-  const isOnItsWay = useCallback(
-    (id: string | undefined) => !!id && onItsWayIds.split(",").includes(id),
-    [onItsWayIds],
-  );
+  const isOnItsWay = useMemo(() => {
+    const ids = new Set(onItsWayIds.split(","));
+    return (id: string | undefined) => !!id && ids.has(id);
+  }, [onItsWayIds]);
   // One on its way is refused when asked for again, so it is not offered.
   const isLeft = useCallback(
     ({ Id }: BaseItemDto) => !isDownloaded(Id) && !isOnItsWay(Id),
