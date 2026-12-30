@@ -26,27 +26,32 @@ jest.mock(
 );
 
 let leavePage: () => void;
+let offerMatchAll: () => void;
 let nameSortLikeGenres: () => void;
 const set = jest.fn();
 const setSort = jest.fn();
 
 const Page = () => {
   const [genres, setGenres] = useState(["Drama"]);
+  const [matchAll, setMatchAll] = useState<boolean>();
+  offerMatchAll = () => setMatchAll(false);
   const [sortTitle, setSortTitle] = useState("Sort by");
   nameSortLikeGenres = () => setSortTitle("Genres");
   return (
     <>
       <FilterButton
         // The harder case: a page that builds its chip again on a choice.
-        key={genres.join()}
+        key={`${genres} ${matchAll}`}
         id='movies'
         title='Genres'
         options={["Action", "Comedy", "Drama"]}
         values={genres}
-        set={(values) => {
-          set(values);
-          setGenres(values);
+        set={(...choice) => {
+          set(...choice);
+          setGenres(choice[0]);
+          setMatchAll(choice[1]);
         }}
+        matchAll={matchAll}
         renderItemLabel={(item) => item}
         multiple
       />
@@ -216,6 +221,25 @@ test("opened again while it closes, it starts from what was just applied", async
   expect(set.mock.calls).toEqual([
     [["Drama", "Action"]],
     [["Drama", "Action", "Comedy"]],
+  ]);
+});
+
+test("opened again while it closes, it keeps how the choices combine", async () => {
+  await act(async () => offerMatchAll());
+  await openGenres();
+  await fireEvent.press(screen.getByText("library.filters.match_all"));
+  await pressDone();
+  const [chip] = screen.getAllByText("Genres");
+  await fireEvent.press(chip);
+  await sheetGone();
+
+  await pick("Action");
+  await pressDone();
+  await sheetGone();
+
+  expect(set.mock.calls).toEqual([
+    [["Drama"], true],
+    [["Drama", "Action"], true],
   ]);
 });
 
