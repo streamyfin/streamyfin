@@ -9,7 +9,10 @@ import {
   screen,
   within,
 } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { ItemContentTV } from "@/components/ItemContent.tv";
+import { apiAtom } from "@/providers/JellyfinProvider";
+import type { makeApi } from "@/test-utils/jellyfinApi";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
@@ -391,6 +394,57 @@ describe("switching to another version of the item", () => {
       mediaSourceId: "second-cut",
       subtitleIndex: localSubtitleIndex(0),
       subtitlePath: "file:///saved.srt",
+    });
+  });
+
+  test("keeps subtitles turned off by hand on the version left", async () => {
+    await renderPage(twoVersions);
+    await fireEvent.press(screen.getByText("French forced"));
+    await act(async () => {
+      store.get(tvSubtitleModalAtom)?.onDisableSubtitles?.();
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: -1,
+    });
+  });
+
+  // The list is fetched again after a download, before the page's own query
+  // brings the item back: only that list has the new track.
+  test("keeps a subtitle picked from the list fetched after its download", async () => {
+    const german = (Index: number) => ({
+      Type: "Subtitle" as const,
+      Index,
+      Language: "ger",
+      DisplayTitle: "German full",
+    });
+    const [first, second] = twoVersions.MediaSources!;
+    const withGerman = (source: typeof first, index: number) => ({
+      ...source,
+      MediaStreams: [...source.MediaStreams!, german(index)],
+    });
+    const page = {
+      ...twoVersions,
+      MediaSources: [first, withGerman(second, 9)],
+    };
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    api.mock.onGet(/\/Items\/movie-1/).reply(200, {
+      ...page,
+      MediaSources: [withGerman(first, 5), withGerman(second, 9)],
+    });
+    await renderPage(page);
+    await fireEvent.press(screen.getByText("item_card.subtitles.label"));
+    await act(async () => {
+      const tracks = await store
+        .get(tvSubtitleModalAtom)
+        ?.refreshSubtitleTracks?.();
+      tracks?.find((track) => track.name.includes("German"))?.setTrack();
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: 9,
     });
   });
 

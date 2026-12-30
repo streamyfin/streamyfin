@@ -395,8 +395,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     // below is built from a *freshly fetched* item, so an index looked up
     // against the stale list would resolve to the wrong stream — or to none at
     // all, which is why a just-downloaded subtitle used to remember nothing.
+    // The version goes with it for the same reason: its streams give the index
+    // its meaning.
     const handleSubtitleChangeRef = useRef<
-      ((row: TrackMenuRow) => void) | null
+      | ((
+          row: TrackMenuRow,
+          source: MediaSourceInfo | null | undefined,
+        ) => void)
+      | null
     >(null);
 
     // State to trigger refresh of local subtitles list
@@ -448,7 +454,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
 
     /** The modal supplies its own "None", so the off row is dropped here. */
     const rowsToTracks = useCallback(
-      (rows: TrackMenuRow[]): Track[] =>
+      (
+        rows: TrackMenuRow[],
+        source: MediaSourceInfo | null | undefined,
+      ): Track[] =>
         rows
           .filter((row) => row.kind !== "off")
           .map((row) => ({
@@ -456,14 +465,14 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             index: row.index,
             isLocal: row.kind === "sidecar",
             localPath: row.localPath,
-            setTrack: () => handleSubtitleChangeRef.current?.(row),
+            setTrack: () => handleSubtitleChangeRef.current?.(row, source),
           })),
       [],
     );
 
     const subtitleTracksForModal = useMemo(
-      () => rowsToTracks(subtitleRows),
-      [subtitleRows, rowsToTracks],
+      () => rowsToTracks(subtitleRows, selectedOptions?.mediaSource),
+      [subtitleRows, selectedOptions?.mediaSource, rowsToTracks],
     );
 
     // Get available media sources
@@ -505,13 +514,16 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     );
 
     const rememberPick = useCallback(
-      (kind: keyof TrackPicks, index: number) => {
-        const source = selectedOptions?.mediaSource;
+      (
+        kind: keyof TrackPicks,
+        index: number,
+        source: MediaSourceInfo | null | undefined,
+      ) => {
         if (source) {
           picks.current = { ...picks.current, [kind]: { source, index } };
         }
       },
-      [selectedOptions?.mediaSource],
+      [],
     );
 
     // Handlers for option changes. A pick here is as deliberate as one made
@@ -519,7 +531,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     // otherwise the next episode comes back on the server's default track.
     const handleAudioChange = useCallback(
       (row: TrackMenuRow) => {
-        rememberPick("audio", row.index);
+        rememberPick("audio", row.index, selectedOptions?.mediaSource);
         setSelectedOptions((prev) =>
           prev ? { ...prev, audioIndex: row.index } : undefined,
         );
@@ -530,12 +542,18 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           settings,
         });
       },
-      [item, itemWithSources, settings, rememberPick],
+      [
+        item,
+        itemWithSources,
+        settings,
+        rememberPick,
+        selectedOptions?.mediaSource,
+      ],
     );
 
     const handleSubtitleChange = useCallback(
-      (row: TrackMenuRow) => {
-        rememberPick("subtitle", row.index);
+      (row: TrackMenuRow, source: MediaSourceInfo | null | undefined) => {
+        rememberPick("subtitle", row.index, source);
         setSelectedOptions((prev) =>
           prev
             ? {
@@ -633,6 +651,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
             localSubs: localSubFiles,
             formatLabel: tvTrackLabel,
           }),
+          mediaSource,
         );
       } catch (error) {
         console.error("Failed to refresh subtitle tracks:", error);
@@ -1027,7 +1046,11 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
                             const offRow = subtitleRows.find(
                               (row) => row.kind === "off",
                             );
-                            if (offRow) handleSubtitleChange(offRow);
+                            if (offRow)
+                              handleSubtitleChange(
+                                offRow,
+                                selectedOptions?.mediaSource,
+                              );
                           },
                           onServerSubtitleDownloaded:
                             handleServerSubtitleDownloaded,
