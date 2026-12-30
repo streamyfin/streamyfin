@@ -202,7 +202,7 @@ export const SessionMusicPlayerProvider: React.FC<{
         logAndCaptureError("Fetching tracks for playback failed", error);
       }
     },
-    [api, user?.Id, playQueue],
+    [api, user?.Id, playQueue, store],
   );
 
   const reorderQueue = useCallback((next: BaseItemDto[]) => {
@@ -305,7 +305,8 @@ export const SessionMusicPlayerProvider: React.FC<{
       queue,
       originalQueue,
       playing,
-      entries,
+      isMusic,
+      queueEdit,
       snapshot,
       loading,
       position,

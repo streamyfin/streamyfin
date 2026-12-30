@@ -17,6 +17,7 @@ export const useSleepCountdown = (
 ): SleepTimer => {
   const [elapsedMs, setElapsedMs] = useState(readElapsedMs);
   const remaining = timer.mode === "duration" ? timer.remainingMs : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies(generation): a new timer starts the count over
   useEffect(() => {
     const read = () => setElapsedMs(readElapsedMs());
     // At once too: a new timer, even of the same time, starts the count over.
