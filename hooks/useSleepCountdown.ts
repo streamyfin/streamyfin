@@ -6,31 +6,26 @@ const SLEEP_COUNTDOWN_TICK_MS = 1_000;
 /**
  * What is left of a duration timer, counted down on screen; the engine keeps
  * the real one, which counts played time only: the countdown stops with the
- * music, and a timer set again (`generation`) starts over.
+ * music, and a timer set again (`generation`) starts over. What it has counted
+ * is read from `readElapsedMs`, which outlives the screens.
  */
 export const useSleepCountdown = (
   timer: SleepTimer,
   playing: boolean,
   generation: number,
+  readElapsedMs: () => number,
 ): SleepTimer => {
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(readElapsedMs);
   const remaining = timer.mode === "duration" ? timer.remainingMs : null;
-  // A new timer, even of the same time, starts the count over.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(generation): a new timer starts the count over
   useEffect(() => {
-    setElapsedMs(0);
-  }, [generation, remaining]);
-  useEffect(() => {
+    const read = () => setElapsedMs(readElapsedMs());
+    // At once too: a new timer, even of the same time, starts the count over.
+    read();
     if (remaining === null || !playing) return;
-    // Counted from the clock: in the background the ticks stop, the music not.
-    let last = Date.now();
-    const interval = setInterval(() => {
-      const now = Date.now();
-      const step = now - last;
-      last = now;
-      setElapsedMs((elapsed) => elapsed + step);
-    }, SLEEP_COUNTDOWN_TICK_MS);
+    const interval = setInterval(read, SLEEP_COUNTDOWN_TICK_MS);
     return () => clearInterval(interval);
-  }, [remaining, playing]);
+  }, [generation, remaining, playing, readElapsedMs]);
   if (timer.mode !== "duration") return timer;
   return {
     ...timer,

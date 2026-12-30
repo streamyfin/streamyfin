@@ -6,7 +6,7 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import { tabLabelsCutWidthsAtom } from "@/utils/atoms/tabBar";
 import { useTabLabelPad } from "./useTabLabelPad";
 
-/** iPadOS 26 and later, as playerPanel.test.ts holds. */
+/** iPadOS 27 and later, as playerPanel.test.ts holds. */
 let mockCapsule = true;
 jest.mock("@/utils/player/playerPanel", () =>
   // Not a getter beside a spread: Babel would read it once, on load.
@@ -75,7 +75,7 @@ test("a label cut at a width stays short there, and only there", async () => {
   expect(label()).toBe("Accueil");
 });
 
-test("before iPadOS 26 there is no capsule to widen", async () => {
+test("before iPadOS 27 the label keeps its own width", async () => {
   mockCapsule = false;
   onDevice(true, 1210, 834);
   expect((await home())()).toBe("Accueil");

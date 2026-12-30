@@ -21,10 +21,10 @@ import {
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { logAndCaptureError } from "@/utils/log";
 import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
@@ -141,6 +141,7 @@ export const SessionMusicPlayerProvider: React.FC<{
     musicContent.sleepTimerOf(snapshot),
     playing,
     musicContent.sleepGeneration(),
+    musicContent.elapsedSleepMs,
   );
   // Kept as they are while only the position moves: the queue's lists render from them.
   const queue = useMemo(() => entries.map((entry) => entry.item), [entries]);
@@ -201,7 +202,7 @@ export const SessionMusicPlayerProvider: React.FC<{
         logAndCaptureError("Fetching tracks for playback failed", error);
       }
     },
-    [api, user?.Id, playQueue],
+    [api, user?.Id, playQueue, store],
   );
 
   const reorderQueue = useCallback((next: BaseItemDto[]) => {
@@ -279,13 +280,9 @@ export const SessionMusicPlayerProvider: React.FC<{
       seek: (seconds) => void audioSession.seekTo(seconds),
       stop: () => void musicContent.stop(),
       addToQueue: (tracks) =>
-        audioSession.append(Array.isArray(tracks) ? tracks : [tracks]),
-      // The TV appends what it is sent at the end of its queue, PlayNext included: so does the queue shown.
-      playNext: (tracks) => {
-        const list = Array.isArray(tracks) ? tracks : [tracks];
-        if (queueEdit) audioSession.insertNext(list);
-        else audioSession.append(list);
-      },
+        musicContent.addToQueue(Array.isArray(tracks) ? tracks : [tracks]),
+      playNext: (tracks) =>
+        musicContent.playNext(Array.isArray(tracks) ? tracks : [tracks]),
       removeFromQueue: (index) => {
         if (queueEdit) audioSession.removeAt(index);
       },
@@ -308,7 +305,8 @@ export const SessionMusicPlayerProvider: React.FC<{
       queue,
       originalQueue,
       playing,
-      entries,
+      isMusic,
+      queueEdit,
       snapshot,
       loading,
       position,

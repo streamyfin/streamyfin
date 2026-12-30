@@ -31,6 +31,7 @@ import { AwaitTitleButton } from "@/components/seerr/AwaitTitleButton";
 import Cast from "@/components/seerr/Cast";
 import DetailFacts from "@/components/seerr/DetailFacts";
 import RequestModal from "@/components/seerr/RequestModal";
+import { SeerrDetailsError } from "@/components/seerr/SeerrDetailsError";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
@@ -49,7 +50,7 @@ import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { isAbortLikeError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
-import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -127,6 +128,11 @@ const MobilePage: React.FC = () => {
         : seerrApi?.tvDetails(result.id!);
     },
   });
+
+  // Read from the details rather than isError: a query whose connection went
+  // between two tries waits for it and has not failed. Cached details stay on
+  // the page when a refetch fails.
+  const detailsUnavailable = !!seerrApi && !details && !isFetching;
 
   // Route params can be blank when the entry point never had them; the TV
   // page already prefers the fetched title and year for the same reason.
@@ -281,13 +287,6 @@ const MobilePage: React.FC = () => {
     onOpen: request,
   });
 
-  const isAnime = useMemo(
-    () =>
-      (details?.keywords.some((k) => k.id === ANIME_KEYWORD_ID) || false) &&
-      mediaType === MediaType.TV,
-    [details],
-  );
-
   const issueTypeOptionGroups = useMemo(
     () => [
       {
@@ -411,6 +410,8 @@ const MobilePage: React.FC = () => {
                   color='purple'
                   className='mt-4'
                 />
+              ) : detailsUnavailable ? (
+                <SeerrDetailsError onRetry={refetch} />
               ) : (
                 (jellyfinMediaId || offersRequest) && (
                   // As on Seerr's page: play, then request, then the issue
@@ -584,7 +585,7 @@ const MobilePage: React.FC = () => {
         title={mediaTitle}
         id={result.id!}
         type={mediaType}
-        isAnime={isAnime}
+        isAnime={isAnimeSeries(details)}
         details={
           mediaType === MediaType.TV ? (details as TvDetails) : undefined
         }

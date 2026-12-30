@@ -58,10 +58,14 @@ describe("Seerr's custom headers", () => {
   test("saves under the new name, leaving nothing under the old one", () => {
     storedByAnEarlierBuild();
 
-    updateIntegrationHeaderConfig("seerr", {
-      source: "none",
-      customHeaders: [],
-    });
+    updateIntegrationHeaderConfig(
+      "seerr",
+      {
+        source: "none",
+        customHeaders: [],
+      },
+      undefined,
+    );
 
     expect(
       storage.getString("custom_headers_config_jellyseerr"),
@@ -73,10 +77,14 @@ describe("Seerr's custom headers", () => {
   });
 
   test("files the other integrations under their own names", () => {
-    updateIntegrationHeaderConfig("streamystats", {
-      source: "jellyfin",
-      customHeaders: [],
-    });
+    updateIntegrationHeaderConfig(
+      "streamystats",
+      {
+        source: "jellyfin",
+        customHeaders: [],
+      },
+      undefined,
+    );
 
     expect(
       storage.getString("custom_headers_config_streamystats"),
@@ -130,10 +138,14 @@ describe("makeIntegrationHeadersReadableWhileLocked", () => {
   });
 
   test("leaves an integration with nothing to move as it is", () => {
-    updateIntegrationHeaderConfig("marlin", {
-      source: "jellyfin",
-      customHeaders: [],
-    });
+    updateIntegrationHeaderConfig(
+      "marlin",
+      {
+        source: "jellyfin",
+        customHeaders: [],
+      },
+      undefined,
+    );
     const config = storage.getString("custom_headers_config_marlin");
 
     makeIntegrationHeadersReadableWhileLocked();

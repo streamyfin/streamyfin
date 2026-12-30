@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   SeerrSearchSort,
+  seerrSortHasOrder,
   sortLibraryResults,
   sortSeerrResults,
 } from "@/components/search/searchSort";
@@ -134,36 +135,66 @@ describe("sortSeerrResults", () => {
   const titles = (sorted?: { title: string }[]) => sorted?.map((r) => r.title);
   const title = (r: { title: string }) => r.title;
 
-  // The default puts the exact title first.
-  test("puts the exact title first by default", () => {
-    expect(
-      titles(sortSeerrResults(results, "DEFAULT", "desc", title, "barbie")),
-    ).toEqual(["Barbie", "Barbie Mysteries", "Barbie 2"]);
+  const people = [
+    { title: "Barbie Ferreira", popularity: 12 },
+    { title: "Barbie", popularity: 3 },
+  ];
+
+  // The default has no direction: ascending used to put the exact title last.
+  test("puts the exact title first by default, in both orders", () => {
+    for (const order of ["asc", "desc"] as const) {
+      expect(
+        titles(sortSeerrResults(results, "DEFAULT", order, title, "barbie")),
+      ).toEqual(["Barbie", "Barbie Mysteries", "Barbie 2"]);
+    }
   });
 
-  // lodash applies the one order to the first field only: the second one
-  // breaks ties ascending. That is how the phone has sorted so far, and the
-  // TV now sorts the same way.
-  test("sorts by vote count, then average", () => {
-    expect(
+  // The menu leaves the order out for a sort that has none, as for Relevance.
+  test("has an order for every sort but the default", () => {
+    expect(seerrSortHasOrder("DEFAULT")).toBe(false);
+    expect(seerrSortHasOrder("VOTE_COUNT_AND_AVERAGE")).toBe(true);
+    expect(seerrSortHasOrder("POPULARITY")).toBe(true);
+  });
+
+  // lodash sorts every field it gets no order for ascending, so the average
+  // broke ties the wrong way round.
+  test("sorts by vote count, then average, both in the order picked", () => {
+    const sorted = (order: "asc" | "desc") =>
       titles(
         sortSeerrResults(
           results,
           SeerrSearchSort[
             SeerrSearchSort.VOTE_COUNT_AND_AVERAGE
           ] as unknown as SeerrSearchSort,
-          "desc",
+          order,
           title,
           "barbie",
         ),
-      ),
-    ).toEqual(["Barbie", "Barbie 2", "Barbie Mysteries"]);
+      );
+    expect(sorted("desc")).toEqual(["Barbie 2", "Barbie", "Barbie Mysteries"]);
+    expect(sorted("asc")).toEqual(["Barbie Mysteries", "Barbie", "Barbie 2"]);
   });
 
-  // As the phone has sorted it so far: vote count first (#2249).
-  test("sorts by vote count, then popularity, for popularity", () => {
+  // The vote count says how many rated a title, not how popular it is now:
+  // an old film with many votes stood above what everyone watches (#2249).
+  test("sorts by popularity alone, whatever the vote count", () => {
+    const films = [
+      { title: "Old film", voteCount: 9000, popularity: 4 },
+      { title: "New film", voteCount: 12, popularity: 310 },
+      { title: "Known film", voteCount: 2500, popularity: 45 },
+    ];
     expect(
-      titles(sortSeerrResults(results, "POPULARITY", "desc", title, "barbie")),
-    ).toEqual(["Barbie 2", "Barbie", "Barbie Mysteries"]);
+      titles(sortSeerrResults(films, "POPULARITY", "desc", title, "film")),
+    ).toEqual(["New film", "Known film", "Old film"]);
+    expect(
+      titles(sortSeerrResults(films, "POPULARITY", "asc", title, "film")),
+    ).toEqual(["Old film", "Known film", "New film"]);
+  });
+
+  // Seerr's people have a popularity but no votes.
+  test("sorts people by popularity", () => {
+    expect(
+      titles(sortSeerrResults(people, "POPULARITY", "desc", title, "barbie")),
+    ).toEqual(["Barbie Ferreira", "Barbie"]);
   });
 });

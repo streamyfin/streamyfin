@@ -18,6 +18,8 @@ export const TVSheetTiming = {
    * focus request made before that.
    */
   focusReturnDelayMs: 300,
+  /** Between two requests for a focus the system may not give yet. */
+  focusRetryMs: 200,
   /** Delay before a tab's content mounts, on opening and after a tab switch. */
   tabContentDelayMs: 50,
 } as const;

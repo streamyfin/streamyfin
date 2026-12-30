@@ -43,6 +43,7 @@ import {
   LIBRARY_SORTS,
   type LibrarySort,
   type SortOrder,
+  seerrSortHasOrder,
   sortLibraryResults,
   sortSeerrResults,
 } from "@/components/search/searchSort";
@@ -66,6 +67,7 @@ import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { searchPeople, searchStudios } from "@/utils/jellyfin/search";
 import { logAndCaptureError } from "@/utils/log";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { isSeerrQuery } from "@/utils/seerr/queries";
 import { searchSeerr } from "@/utils/seerr/search";
 import { loadDiscoverSliders } from "@/utils/seerr/sliders";
@@ -145,9 +147,7 @@ export default function SearchPage() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>("Relevance");
   const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>("asc");
 
-  const searchEngine = useMemo(() => {
-    return settings?.searchEngine || "Jellyfin";
-  }, [settings]);
+  const searchEngine = searchEngineInUse(settings);
 
   useEffect(() => {
     if (q && q.length > 0) {
@@ -251,7 +251,7 @@ export default function SearchPage() {
 
         const response1 = await axios.get(url, {
           signal,
-          headers: getIntegrationHeaders("marlin"),
+          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
         });
 
         const ids = response1.data.ids;
@@ -708,7 +708,7 @@ export default function SearchPage() {
   );
 
   // The sort of the tab on screen: Seerr's for Discover, the Library's
-  // otherwise. Relevance has no order to pick.
+  // otherwise. Seerr's default and Relevance have no order to pick.
   const seerrSorts = useMemo(
     () =>
       Object.keys(SeerrSearchSort)
@@ -734,7 +734,7 @@ export default function SearchPage() {
           sort: seerrOrderBy as unknown as string,
           onSort: (value: string) =>
             setSeerrOrderBy(value as unknown as SeerrSearchSort),
-          order: seerrSortOrder as SortOrder | undefined,
+          order: seerrSortHasOrder(seerrOrderBy) ? seerrSortOrder : undefined,
           onOrder: setSeerrSortOrder,
         }
       : {
@@ -859,7 +859,7 @@ export default function SearchPage() {
         )}
 
         <View className='mt-2'>
-          <LoadingSkeleton isLoading={loading} />
+          <LoadingSkeleton isLoading={searchType === "Library" && loading} />
         </View>
 
         {searchType === "Library" ? (

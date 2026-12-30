@@ -8,6 +8,7 @@ import {
   type NativeSyntheticEvent,
   Platform,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
@@ -32,10 +33,14 @@ const LIST_PADDING_BOTTOM = 24;
 const COLOR_IMAGE_WIDTH = 300;
 
 /**
- * A page colored by its cover, an album or a playlist: the props of its list,
- * of the `CoverPageTop` the list starts with, and the options of its header.
+ * A page colored by its cover, an album, a playlist or an artist: the props of
+ * its list, of the `CoverPageTop` the list starts with, and the options of its
+ * header. `cover` is the item the picture is of, when that is another one.
  */
-export const useCoverPage = (item: BaseItemDto | null | undefined) => {
+export const useCoverPage = (
+  item: BaseItemDto | null | undefined,
+  cover: BaseItemDto | null | undefined = item,
+) => {
   const api = useAtomValue(apiAtom);
   const insets = useSafeAreaInsets();
   const bottomInset = useAdjustedListBottomInset();
@@ -59,16 +64,16 @@ export const useCoverPage = (item: BaseItemDto | null | undefined) => {
   const headerBottom = headerAddsInset ? nativeHeaderHeight : paddingTop;
 
   const imageUrl = useMemo(
-    () => getItemImageUrl(api, item, "primary", { width: artworkSize }),
-    [api, item, artworkSize],
+    () => getItemImageUrl(api, cover, "primary", { width: artworkSize }),
+    [api, cover, artworkSize],
   );
   const colorUrl = useMemo(
     () =>
-      getItemImageUrl(api, item, "primary", {
+      getItemImageUrl(api, cover, "primary", {
         width: COLOR_IMAGE_WIDTH,
         pixels: true,
       }),
-    [api, item],
+    [api, cover],
   );
   const color = useArtworkColor(
     colorUrl,
@@ -98,7 +103,7 @@ export const useCoverPage = (item: BaseItemDto | null | undefined) => {
       headerStyle: {
         backgroundColor:
           Platform.OS === "android" && isCoverUnderHeader
-            ? "black"
+            ? Colors.black
             : "transparent",
       },
       headerShadowVisible: false,

@@ -1,9 +1,11 @@
 import { act } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { createContext, type ReactNode, useState } from "react";
 import { measureRenders } from "reassure";
 import TabLayout from "@/app/(auth)/(tabs)/_layout";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { userAtom } from "@/utils/atoms/api";
 
 // The route's segments drive the layout through `useSegments`. A context
 // stands in for the router's segment store so the scenario can navigate the
@@ -94,6 +96,8 @@ describe("TabLayout performance", () => {
         beforeEach: () => {
           setSegments = () => {};
           resetPerfRunState();
+          // Signed out, the layout mounts no tabs.
+          getDefaultStore().set(userAtom, { Id: "user-1" });
         },
         scenario: async () => {
           for (let cycle = 0; cycle < NAVIGATIONS; cycle++) {

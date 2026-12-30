@@ -1,8 +1,14 @@
+import {
+  ItemFilter,
+  ItemSortBy,
+  SortOrder,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { writeToLog } from "@/utils/log";
 // The app installs api.pluginGet, which custom endpoints go through, at launch.
 import "@/augmentations/api";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import type { HomeSection } from "@/utils/atoms/settings";
+import { redactCredentials } from "@/utils/redactCredentials";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
@@ -143,6 +149,42 @@ describe("an items section", () => {
       expect(api.mock.history.get).toHaveLength(1);
     }
     expect(mockWriteToLog).not.toHaveBeenCalled();
+  });
+
+  const orderAskedFor = async (items: HomeSection["items"]) => {
+    const api = homeServer();
+    await fetchPage(api, { items });
+    const { searchParams } = new URL(api.mock.history.get[0].url ?? "");
+    return [searchParams.getAll("sortBy"), searchParams.getAll("sortOrder")];
+  };
+
+  // Jellyfin sorts by name on its own: every first episode, then every second.
+  test("puts the last watched first in a row of what was started", async () => {
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable], sortBy: [] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+  });
+
+  test("keeps the order the layout asks for", async () => {
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortBy: [ItemSortBy.DateCreated],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DateCreated"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DatePlayed"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsFavorite] }),
+    ).resolves.toEqual([[], []]);
   });
 
   // Sentry REACT-NATIVE-1M: the parentId is whatever the admin typed in the
@@ -391,6 +433,28 @@ describe("a custom endpoint section", () => {
       parentId: LIBRARY_ID,
       userId: "user-1",
     });
+  });
+
+  // Android quotes a header value it refuses, and the error reaches the log
+  // people attach to public issues.
+  test("keeps the values of its headers out of what the app writes once they are sent", async () => {
+    const api = homeServer();
+    const headers = {
+      "X-Picks-Token": " invented-picks-sécret ",
+      "X-Numbers": 12345678,
+      "X-Unset": null,
+    };
+
+    await expect(
+      fetchPage(api, { custom: { endpoint: "/Items", headers } }),
+    ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
+
+    expect(api.mock.history.get[0].headers).toMatchObject({
+      "X-Picks-Token": "invented-picks-sécret",
+    });
+    expect(
+      redactCredentials("refused invented-picks-sécret, then 12345678"),
+    ).toBe("refused [redacted], then [redacted]");
   });
 
   // The plugin sends an endpoint as the admin wrote it, parameters included,
