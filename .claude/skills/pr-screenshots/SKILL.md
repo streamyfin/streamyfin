@@ -47,7 +47,8 @@ user's yes first.
 - Start the server with `bun run e2e:setup && bun run e2e:seed`. It runs on
   `http://127.0.0.1:18096`; sign in as `syncplay-host`, password `SyncPlay-local-2026`.
 
-Set the clock to 9:41 (a TV shows none), and let the emulator reach the Mac:
+Clean the status bar, with the clock at 9:41 (a TV shows none), and let the emulator reach the
+Mac:
 
 ```bash
 xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100
@@ -55,6 +56,9 @@ xcrun simctl status_bar booted override --time 9:41 --batteryState charged --bat
 adb reverse tcp:8101 tcp:8101; adb reverse tcp:8102 tcp:8102; adb reverse tcp:18096 tcp:18096
 adb shell settings put global sysui_demo_allowed 1
 adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941
+adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
+adb shell am broadcast -a com.android.systemui.demo -e command network -e wifi show -e level 4
+adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
 ```
 
 ## 2. Take the screenshots
@@ -66,15 +70,20 @@ VERSION='streamyfin://?__expo_url=http%3A%2F%2F127.0.0.1%3A8101&__expo_disable_o
 SCREEN='streamyfin://music/artist/<id>'
 
 # iOS
+xcrun simctl terminate booted com.fredrikburmester.streamyfin
 xcrun simctl openurl booted "$VERSION"
 xcrun simctl openurl booted "$SCREEN"
 xcrun simctl io booted screenshot ios-before.png
 
 # Android
+adb shell am force-stop com.fredrikburmester.streamyfin
 adb shell "am start -a android.intent.action.VIEW -d '$VERSION'"
 adb shell "am start -a android.intent.action.VIEW -d '$SCREEN'"
 adb exec-out screencap -p > android-before.png
 ```
+
+The first time, an iPhone or iPad simulator asks "Open in Streamyfin?": tap Open. After the
+first sign-in, close the welcome sheet too, or it covers the screen.
 
 A tablet and a TV take the same commands. With more than one device running, put the
 simulator's id in place of `booted`, and `-s <serial>` after `adb`:
