@@ -4784,6 +4784,24 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       expect(shown(session)).toBe("off");
     });
 
+    test("the end of a track already over does not stop the next one", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }]);
+      expect(shown(session)).toBe("off");
+    });
+
+    // As on the phone, where Next keeps "end of track" for the track it goes to.
+    test("the end of the track goes again on the track a Next goes to", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
     test("one that ended with the TV does not stop what is played next", async () => {
       const session = await musicOnTv({ sleepTimer: {} });
       await set(session, 5);

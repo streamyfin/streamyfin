@@ -1508,10 +1508,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       if (firstReport || movedAt - resentAt >= RECEIVER_LATE_ADD_WAIT_MS) {
         resentItems = null;
       }
-      // Its chapter, or what it was to stop, is over.
+      // Its chapter, its track, or what it was to stop, is over.
       if (
         unheardSleep &&
-        (stopped || (moved && unheardSleep.request.mode === "position"))
+        (stopped ||
+          (moved &&
+            (unheardSleep.request.mode === "position" ||
+              // A Next or Previous of ours keeps it, for the track it goes to.
+              (unheardSleep.request.mode === "endOfItem" &&
+                skipTarget === null))))
       ) {
         unheardSleep.settled = true;
       }
