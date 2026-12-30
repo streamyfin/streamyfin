@@ -11,7 +11,8 @@ is the engine that turns the compiled sheet into React Native styles.
   writes no `className`: the wrapper costs each element, and a slow TV shows it.
 - On a component of ours whose export is made by `withClassName` from
   `@/utils/withClassName`. The classes reach it as `style`, so forward `style`, or spread
-  the props on the root.
+  the props on the root. `Text` alone picks the engine itself, which saves a layer
+  around each one.
 - Never on a third-party component. Give it a `style`.
 
 Anywhere else a class does nothing, and nothing says so. `utils/classNameUsage.test.ts`

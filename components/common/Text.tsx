@@ -1,17 +1,14 @@
-import { Platform, Text as RNText, type TextProps } from "react-native";
-import { withClassName } from "@/utils/withClassName";
+import { styled } from "nativewind";
+import { Text as RNText, type TextProps } from "react-native";
 
-function BaseText(props: TextProps) {
+/**
+ * What `withClassName` does, without its layer around each element: Text has no
+ * hook, so it can pick its own way. By the prop, not its value, as over there.
+ */
+export function Text(props: TextProps & { className?: string }) {
+  if ("className" in props) return <StyledText {...props} />;
+
   const { style, ...otherProps } = props;
-  if (Platform.isTV)
-    return (
-      <RNText
-        allowFontScaling={false}
-        style={[{ color: "white" }, style]}
-        {...otherProps}
-      />
-    );
-
   return (
     <RNText
       allowFontScaling={false}
@@ -21,4 +18,6 @@ function BaseText(props: TextProps) {
   );
 }
 
-export const Text = withClassName(BaseText);
+// The engine hands the classes over as `style` and drops the prop, so this
+// comes back through Text once, on its bare side.
+const StyledText = styled(Text, { className: "style" });

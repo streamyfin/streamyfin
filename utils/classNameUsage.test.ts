@@ -72,6 +72,10 @@ const filesOf = (path: string, from: string) => {
     .filter(existsSync);
 };
 
+/** It picks the engine itself, to spare a layer per element: see its test. */
+const isOurText = (path: string, name: string) =>
+  name === "Text" && path === join(ROOT, "components/common/Text.tsx");
+
 const problemWith = (tag: string, file: ts.SourceFile) => {
   const [root, member] = tag.split(".");
   const imported = importsOf(file).get(root);
@@ -87,7 +91,8 @@ const problemWith = (tag: string, file: ts.SourceFile) => {
   }
   if (!/^(?:@\/|\.)/.test(from)) return "use style";
   const files = filesOf(file.fileName, from);
-  return files.length > 0 && files.every((path) => makes(parse(path), name))
+  return files.length > 0 &&
+    files.every((path) => isOurText(path, name) || makes(parse(path), name))
     ? undefined
     : `wrap it in withClassName, in ${from}`;
 };
@@ -187,6 +192,11 @@ describe("className", () => {
       "a component of ours that is not wrapped",
       'import { Loader } from "@/components/Loader"; <Loader className="p-4" />',
       "wrap it in withClassName, in @/components/Loader",
+    ],
+    [
+      "another component of the file of our Text",
+      'import { Label } from "@/components/common/Text"; <Label className="p-4" />',
+      "wrap it in withClassName, in @/components/common/Text",
     ],
     [
       "one of the same file",
