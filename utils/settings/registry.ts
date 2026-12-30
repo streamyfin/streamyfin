@@ -713,6 +713,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   },
   subtitleColor: {
     kind: "text",
+    // biome-ignore lint/plugin: a subtitle color, stored in the settings
     default: "#FFFFFF",
     control: { kind: "select", source: "subtitleColors" },
     titleKey: "home.settings.subtitles.subtitle_color",
