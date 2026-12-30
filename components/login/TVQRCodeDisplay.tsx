@@ -169,6 +169,7 @@ export const TVQRCodeDisplay: React.FC<TVQRCodeDisplayProps> = ({
   // Counted from when the code is shown, whatever the polling is doing: a
   // stopped attempt must not leave a dead code up for good.
   const [expired, setExpired] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(code): a new code restarts the timer
   useEffect(() => {
     setExpired(false);
     const timer = setTimeout(

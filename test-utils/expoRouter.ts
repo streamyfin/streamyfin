@@ -45,4 +45,5 @@ export const expoRouterModule = {
 export const reactNavigationModule = {
   NavigationContext: createContext(undefined),
   useHeaderHeight: () => 64,
+  useStateForPath: () => undefined,
 };
