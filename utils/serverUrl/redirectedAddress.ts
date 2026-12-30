@@ -7,15 +7,23 @@ import { isHttpUrl } from "./candidates";
  *
  * That address is then given without its scheme: entered with http://, it would be sent the
  * headers in clear text at once, where without it http is only tried when https does not answer.
+ *
+ * @param endpoint What the request added to the server's address: taken off where the redirect
+ * kept it, so that a base path stays in the address to enter.
  */
 export const redirectedAddress = (
   asked: string,
   answered: string | undefined,
+  endpoint = "",
 ): string | undefined => {
   if (!answered || !isHttpUrl(answered)) return undefined;
   const from = new URL(asked);
   const to = new URL(answered);
   if (to.hostname === from.hostname && to.port === from.port) return undefined;
   const downgraded = from.protocol === "https:" && to.protocol === "http:";
-  return downgraded ? to.host : to.origin;
+  const base =
+    endpoint && to.pathname.endsWith(endpoint)
+      ? to.pathname.slice(0, -endpoint.length)
+      : "";
+  return (downgraded ? to.host : to.origin) + base;
 };
