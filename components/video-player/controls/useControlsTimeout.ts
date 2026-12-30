@@ -9,6 +9,12 @@ interface UseControlsTimeoutProps {
   disabled?: boolean;
 }
 
+const noop = () => {};
+
+/**
+ * Hides the controls once nothing was touched for `timeout`. The delay only
+ * runs while nothing is open over them, and starts over in full after that.
+ */
 export const useControlsTimeout = ({
   showControls,
   isSliding,
@@ -17,42 +23,48 @@ export const useControlsTimeout = ({
   timeout = 10000,
   disabled = false,
 }: UseControlsTimeoutProps) => {
-  const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canHide = !disabled && showControls && !isSliding && !episodeView;
+  // How many things are open (see ControlsHoldContext). Not a state: opening a
+  // menu must not draw the controls again.
+  const holdsRef = useRef(0);
+  // The current render's delay, for callbacks that outlive the render. Nothing
+  // once unmounted: what lets go last must not leave a timer behind.
+  const restartRef = useRef<() => void>(noop);
 
   useEffect(() => {
-    const resetControlsTimeout = () => {
-      if (controlsTimeoutRef.current) {
-        clearTimeout(controlsTimeoutRef.current);
-      }
-
-      if (!disabled && showControls && !isSliding && !episodeView) {
-        controlsTimeoutRef.current = setTimeout(() => {
-          onHideControls();
-        }, timeout);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restart = () => {
+      clearTimeout(timer);
+      if (canHide && holdsRef.current === 0) {
+        timer = setTimeout(onHideControls, timeout);
       }
     };
 
-    resetControlsTimeout();
+    restartRef.current = restart;
+    restart();
 
     return () => {
-      if (controlsTimeoutRef.current) {
-        clearTimeout(controlsTimeoutRef.current);
-      }
+      restartRef.current = noop;
+      clearTimeout(timer);
     };
-  }, [showControls, isSliding, episodeView, timeout, onHideControls, disabled]);
+  }, [canHide, timeout, onHideControls]);
 
-  const handleControlsInteraction = useCallback(() => {
-    if (disabled || !showControls) return;
+  const handleControlsInteraction = useCallback(() => restartRef.current(), []);
 
-    if (controlsTimeoutRef.current) {
-      clearTimeout(controlsTimeoutRef.current);
-    }
-    controlsTimeoutRef.current = setTimeout(() => {
-      onHideControls();
-    }, timeout);
-  }, [disabled, showControls, onHideControls, timeout]);
+  const holdControls = useCallback(() => {
+    let held = true;
+    holdsRef.current += 1;
+    restartRef.current();
+    return () => {
+      if (!held) return;
+      held = false;
+      holdsRef.current -= 1;
+      restartRef.current();
+    };
+  }, []);
 
   return {
     handleControlsInteraction,
+    holdControls,
   };
 };

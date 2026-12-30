@@ -29,6 +29,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useMediaSegments } from "@/hooks/useMediaSegments";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
+import { useScreenReaderEnabled } from "@/hooks/useScreenReaderEnabled";
 import { useServerVersion } from "@/hooks/useServerVersion";
 import { useTrickplay } from "@/hooks/useTrickplay";
 import type { TechnicalInfo } from "@/modules/mpv-player";
@@ -64,6 +65,7 @@ import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
 import { CONTROLS_CONSTANTS } from "./constants";
+import { ControlsHoldProvider } from "./contexts/ControlsHoldContext";
 import { usePlayerContext } from "./contexts/PlayerContext";
 import { AndroidSubtitleScaleOverlay } from "./dropdown/DropdownView";
 import { EpisodeList } from "./EpisodeList";
@@ -786,13 +788,21 @@ export const Controls: FC<Props> = ({
   const openSubtitleScale = useCallback(() => setShowSubtitleScale(true), []);
   const closeSubtitleScale = useCallback(() => setShowSubtitleScale(false), []);
 
-  const { handleControlsInteraction } = useControlsTimeout({
+  const screenReaderEnabled = useScreenReaderEnabled();
+  // The same conditions as the Native player's canAutoHide. What opens deeper
+  // in the tree (the menu, a sheet, a slider) holds them through the context.
+  const { handleControlsInteraction, holdControls } = useControlsTimeout({
     showControls,
     isSliding: isSliding || isRemoteSliding,
     episodeView,
     onHideControls: hideControls,
     timeout: CONTROLS_CONSTANTS.TIMEOUT,
-    disabled: true,
+    disabled:
+      !isPlaying ||
+      isBuffering ||
+      showSubtitleScale ||
+      showTechnicalInfo ||
+      screenReaderEnabled,
   });
 
   const switchOnEpisodeMode = useCallback(() => {
@@ -802,15 +812,17 @@ export const Controls: FC<Props> = ({
     }
   }, [isPlaying, togglePlay]);
 
-  return (
+  const overlay = (
     <View
       style={styles.controlsContainer}
       pointerEvents='box-none'
-      // Any touch on the player counts as "still watching": the idle half of
-      // the prompt's rule. The capture phase sees every touch before a child
-      // claims it, and returning false leaves the touch to that child.
+      // Any touch on the player counts as "still watching", the idle half of
+      // the prompt's rule, and gives the controls their whole delay again. The
+      // capture phase sees every touch before a child claims it, and returning
+      // false leaves the touch to that child.
       onStartShouldSetResponderCapture={() => {
         markStillWatchingInput();
+        handleControlsInteraction();
         return false;
       }}
     >
@@ -957,6 +969,10 @@ export const Controls: FC<Props> = ({
         <ContinueWatchingOverlay goToNextItem={goToNextItem} />
       )}
     </View>
+  );
+
+  return (
+    <ControlsHoldProvider value={holdControls}>{overlay}</ControlsHoldProvider>
   );
 };
 

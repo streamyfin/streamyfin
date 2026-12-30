@@ -13,7 +13,11 @@ export const networkStatusModule = {
 };
 
 export const globalModalModule = {
-  useGlobalModal: () => ({ showModal: () => {}, hideModal: () => {} }),
+  useGlobalModal: () => ({
+    showModal: () => {},
+    hideModal: () => {},
+    isVisible: false,
+  }),
 };
 
 export const downloadModule = {
