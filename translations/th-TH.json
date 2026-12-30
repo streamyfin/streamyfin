@@ -4,7 +4,7 @@
     "resolved": "→ {{url}}",
     "unreachable": "ไม่สามารถเข้าถึงเซิร์ฟเวอร์",
     "wrong_service": "เข้าถึงได้ แต่ไม่ใช่เซิร์ฟเวอร์ที่ต้องการ",
-    "invalid_url": "กรุณาใส่ที่อยู่ที่ถูกต้อง"
+    "invalid_url": "โปรดใส่ที่อยู่ที่ถูกต้อง"
   },
   "login": {
     "error_title": "ข้อผิดพลาด",
@@ -19,25 +19,25 @@
     "quick_connect": "Quick Connect",
     "login_with_browser": "เข้าสู่ระบบด้วย SSO / พาสคีย์",
     "browser_not_finished": "ยังไม่ได้เข้าสู่ระบบใช่ไหม ดำเนินการต่อในเบราว์เซอร์",
-    "quick_connect_instructions": "ป้อนรหัสนี้บนอุปกรณ์ที่เข้าสู่ระบบอยู่แล้ว ระบบจะเข้าสู่ระบบให้คุณโดยอัตโนมัติ.",
+    "quick_connect_instructions": "ป้อนรหัสนี้บนอุปกรณ์ที่เข้าสู่ระบบอยู่แล้ว ระบบจะเข้าสู่ระบบให้คุณโดยอัตโนมัติ",
     "tap_code_to_copy": "แตะที่รหัสเพื่อคัดลอก",
     "code_copied": "คัดลอกรหัสแล้ว",
     "failed_to_initiate_quick_connect": "เริ่ม Quick Connect ไม่สำเร็จ",
     "got_it": "รับทราบ",
     "connection_failed": "เชื่อมต่อไม่สำเร็จ",
-    "could_not_connect_to_server": "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ กรุณาตรวจสอบ URL และการเชื่อมต่อเครือข่ายของคุณ",
+    "could_not_connect_to_server": "ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้ โปรดตรวจสอบ URL และการเชื่อมต่อเครือข่ายของคุณ",
     "https_answered_http_not_tried": "ที่อยู่นี้ตอบกลับผ่าน https แต่ไม่ใช่เซิร์ฟเวอร์ Jellyfin ตรวจสอบที่อยู่และเฮดเดอร์ที่กำหนดเอง หากเซิร์ฟเวอร์ของคุณใช้เฉพาะ http ให้พิมพ์ http:// หน้าที่อยู่ ในกรณีนี้เฮดเดอร์ที่กำหนดเองจะถูกส่งโดยไม่เข้ารหัส",
     "an_unexpected_error_occurred": "เกิดข้อผิดพลาดที่ไม่คาดคิด",
     "change_server": "เปลี่ยนเซิร์ฟเวอร์",
     "server_changed": "มีการเลือกเซิร์ฟเวอร์อื่นก่อนที่การเข้าสู่ระบบนี้จะเสร็จสิ้น โปรดเข้าสู่ระบบอีกครั้ง",
     "invalid_username_or_password": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง",
     "user_does_not_have_permission_to_log_in": "ผู้ใช้ไม่มีสิทธิ์ในการเข้าสู่ระบบ",
-    "server_is_taking_too_long_to_respond_try_again_later": "เซิร์ฟเวอร์ตอบสนองช้าเกินไป กรุณาลองใหม่ภายหลัง",
-    "server_received_too_many_requests_try_again_later": "เซิร์ฟเวอร์ได้รับคำขอมากเกินไป กรุณาลองใหม่ภายหลัง",
+    "server_is_taking_too_long_to_respond_try_again_later": "เซิร์ฟเวอร์ตอบสนองช้าเกินไป โปรดลองใหม่ภายหลัง",
+    "server_received_too_many_requests_try_again_later": "เซิร์ฟเวอร์ได้รับคำขอมากเกินไป โปรดลองใหม่ภายหลัง",
     "there_is_a_server_error": "เกิดข้อผิดพลาดของเซิร์ฟเวอร์",
     "an_unexpected_error_occurred_did_you_enter_the_correct_url": "เกิดข้อผิดพลาดที่ไม่คาดคิด คุณใส่ URL ของเซิร์ฟเวอร์ถูกต้องหรือไม่",
     "too_old_server_text": "พบเซิร์ฟเวอร์ Jellyfin ที่ไม่รองรับ",
-    "too_old_server_description": "กรุณาอัปเดต Jellyfin เป็นเวอร์ชันล่าสุด"
+    "too_old_server_description": "โปรดอัปเดต Jellyfin เป็นเวอร์ชันล่าสุด"
   },
   "server": {
     "enter_url_to_jellyfin_server": "ใส่ URL ของเซิร์ฟเวอร์ Jellyfin ของคุณ",
@@ -52,7 +52,7 @@
     "servers": "เซิร์ฟเวอร์",
     "saved": "บันทึกแล้ว",
     "session_expired": "เซสชันหมดอายุ",
-    "please_login_again": "เซสชันที่บันทึกไว้หมดอายุแล้ว กรุณาเข้าสู่ระบบอีกครั้ง",
+    "please_login_again": "เซสชันที่บันทึกไว้หมดอายุแล้ว โปรดเข้าสู่ระบบอีกครั้ง",
     "remove_saved_login": "ลบข้อมูลเข้าสู่ระบบที่บันทึกไว้",
     "remove_saved_login_description": "การดำเนินการนี้จะลบข้อมูลเข้าสู่ระบบที่บันทึกไว้สำหรับเซิร์ฟเวอร์นี้ ครั้งต่อไปคุณจะต้องใส่ชื่อผู้ใช้และรหัสผ่านอีกครั้ง",
     "accounts_count": "{{count}} บัญชี",
@@ -107,9 +107,8 @@
     "go_to_downloads": "ไปที่ดาวน์โหลด",
     "retry": "ลองใหม่",
     "server_unreachable": "ไม่สามารถเข้าถึงเซิร์ฟเวอร์",
-    "server_unreachable_message": "ไม่สามารถเข้าถึงเซิร์ฟเวอร์ได้\nกรุณาตรวจสอบการเชื่อมต่อเครือข่ายของคุณ",
+    "server_unreachable_message": "ไม่สามารถเข้าถึงเซิร์ฟเวอร์ได้\nโปรดตรวจสอบการเชื่อมต่อเครือข่ายของคุณ",
     "oops": "อุ๊ปส์!",
-    "error_message": "เกิดข้อผิดพลาดบางอย่าง\nกรุณาออกจากระบบแล้วเข้าสู่ระบบใหม่",
     "continue_watching": "ดูต่อ",
     "continue": "ดำเนินการต่อ",
     "next_up": "ตอนถัดไป",
@@ -135,7 +134,7 @@
       "downloads_feature_description": "ดาวน์โหลดภาพยนตร์และซีรีส์เพื่อดูแบบออฟไลน์",
       "chromecast_feature_description": "แคสต์ภาพยนตร์และซีรีส์ไปยังอุปกรณ์ Chromecast ของคุณ",
       "centralised_settings_plugin_title": "ปลั๊กอินตั้งค่าแบบรวมศูนย์",
-      "centralised_settings_plugin_description": "ตั้งค่าแบบรวมศูนย์บนเซิร์ฟเวอร์ Jellyfin ของคุณ การตั้งค่าไคลเอนต์ของผู้ใช้ทุกคนจะซิงค์กันโดยอัตโนมัติ.",
+      "centralised_settings_plugin_description": "ตั้งค่าแบบรวมศูนย์บนเซิร์ฟเวอร์ Jellyfin ของคุณ การตั้งค่าไคลเอนต์ของผู้ใช้ทุกคนจะซิงค์กันโดยอัตโนมัติ",
       "done_button": "เสร็จสิ้น",
       "go_to_settings_button": "ไปที่การตั้งค่า",
       "read_more": "อ่านเพิ่มเติม",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "การตั้งค่า",
       "disabled_by_admin": "ปิดใช้งานโดยผู้ดูแลระบบ",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "เปิดตัวเลือก “เล่นตอนถัดไปอัตโนมัติ” เพื่อเปลี่ยนการตั้งค่านี้",
+        "player_gestures_off": "",
         "hold_to_speed_off": "เปิดตัวเลือก “กดค้างเพื่อเปลี่ยนความเร็ว” เพื่อเปลี่ยนการตั้งค่านี้",
         "subtitles_on_mute_off": "เปิดตัวเลือก “เปิดคำบรรยายเมื่อปิดเสียง” เพื่อเปลี่ยนการตั้งค่านี้",
         "subtitle_background_off": "เปิดตัวเลือก “พื้นหลังคำบรรยาย” เพื่อเปลี่ยนการตั้งค่านี้",
         "lookahead_off": "เปิดตัวเลือก “เปิดการแคชล่วงหน้า” เพื่อเปลี่ยนการตั้งค่านี้",
         "no_streamystats_url": "ใส่ URL ของเซิร์ฟเวอร์ Streamystats ของคุณเพื่อเปลี่ยนการตั้งค่านี้",
         "hero_carousel_off": "เปิดตัวเลือก “แบนเนอร์เด่น” เพื่อเปลี่ยนการตั้งค่านี้",
-        "needs_tvos_26": "ต้องใช้ tvOS 26 อัปเดต Apple TV ของคุณเพื่อใช้งาน"
+        "needs_tvos_26": "ต้องใช้ tvOS 26 อัปเดต Apple TV ของคุณเพื่อใช้งาน",
+        "needs_native_player": "ใช้ได้เฉพาะกับเครื่องเล่นเนทีฟ"
+      },
+      "tv": {
+        "all_languages": "ทุกภาษา",
+        "hint_choose": "กดเพื่อเลือก",
+        "hint_keyboard": "กดเพื่อเปิดแป้นพิมพ์",
+        "hint_number": "กดซ้ายหรือขวาเพื่อเปลี่ยนค่า กดเลือกเพื่อดูรายการ",
+        "hint_turn_off": "กดเพื่อปิด",
+        "hint_turn_on": "กดเพื่อเปิด",
+        "phone_keyboard_android": "ใช้แอป Google TV บนโทรศัพท์ของคุณเป็นแป้นพิมพ์ได้",
+        "phone_keyboard_apple": "ใช้ iPhone ที่อยู่ใกล้ Apple TV ของคุณเป็นแป้นพิมพ์ได้",
+        "waiting": "กำลังรอการตอบกลับจากเซิร์ฟเวอร์ของคุณ"
       },
       "units": {
         "seconds": "{{value}} วิ",
@@ -169,10 +182,8 @@
         "title": "สลับผู้ใช้",
         "account": "บัญชี",
         "switch_user": "สลับผู้ใช้บนเซิร์ฟเวอร์นี้",
+        "no_other_account": "ไม่มีบัญชีอื่นสำหรับเซิร์ฟเวอร์นี้ที่บันทึกไว้ในทีวีเครื่องนี้",
         "current": "ปัจจุบัน"
-      },
-      "categories": {
-        "title": "หมวดหมู่"
       },
       "remote_quality": {
         "title": "คุณภาพการเล่นระยะไกล",
@@ -228,7 +239,7 @@
         "local_url_hint": "ใส่ที่อยู่เซิร์ฟเวอร์ภายในของคุณ (เช่น http://192.168.1.100:8096)",
         "local_url_placeholder": "http://192.168.1.100:8096",
         "local_url_not_saved": "ไม่ได้บันทึก: ไม่มีเซิร์ฟเวอร์ Jellyfin ตอบกลับ หากต้องการบันทึกอยู่ดี ให้ขึ้นต้นที่อยู่ด้วย http:// หรือ https://",
-        "local_url_unusable": "ที่อยู่นี้ไม่ได้ถูกใช้งาน กรุณาใส่ใหม่โดยขึ้นต้นด้วย http:// หรือ https://",
+        "local_url_unusable": "ที่อยู่นี้ไม่ได้ถูกใช้งาน โปรดใส่ใหม่โดยขึ้นต้นด้วย http:// หรือ https://",
         "local_url_saved_unanswered": "บันทึกแล้ว แต่ไม่มีเซิร์ฟเวอร์ Jellyfin ตอบกลับที่ที่อยู่นี้",
         "home_wifi_networks": "เครือข่าย Wi-Fi ที่บ้าน",
         "add_current_network": "เพิ่ม “{{ssid}}”",
@@ -248,9 +259,9 @@
         "network_already_added": "มีเครือข่ายนี้อยู่แล้ว",
         "no_wifi_connected": "ไม่ได้เชื่อมต่อ Wi-Fi",
         "permission_denied": "ถูกปฏิเสธสิทธิ์เข้าถึงตำแหน่ง",
-        "permission_denied_explanation": "ต้องใช้สิทธิ์เข้าถึงตำแหน่งเพื่อตรวจหาเครือข่าย Wi-Fi สำหรับการสลับอัตโนมัติ กรุณาเปิดในการตั้งค่า",
+        "permission_denied_explanation": "ต้องใช้สิทธิ์เข้าถึงตำแหน่งเพื่อตรวจหาเครือข่าย Wi-Fi สำหรับการสลับอัตโนมัติ โปรดเปิดในการตั้งค่า",
         "ssid_hidden": "SSID ถูกซ่อนไว้",
-        "location_off_description": "เชื่อมต่อ Wi-Fi อยู่ แต่ชื่อเครือข่ายถูกซ่อนไว้ เปิดใช้งานบริการตำแหน่งของอุปกรณ์และอนุญาตสิทธิ์ตำแหน่งให้แอปเพื่อตรวจหาชื่อเครือข่าย.",
+        "location_off_description": "เชื่อมต่อ Wi-Fi อยู่ แต่ชื่อเครือข่ายถูกซ่อนไว้ เปิดใช้งานบริการตำแหน่งของอุปกรณ์และอนุญาตสิทธิ์ตำแหน่งให้แอปเพื่อตรวจหาชื่อเครือข่าย",
         "open_location_settings": "เปิดการตั้งค่าตำแหน่ง"
       },
       "user_info": {
@@ -258,6 +269,10 @@
         "user": "ผู้ใช้",
         "server": "เซิร์ฟเวอร์",
         "token": "โทเค็น",
+        "token_hidden": "ซ่อนอยู่",
+        "copy_token": "คัดลอกโทเค็น",
+        "token_copied": "คัดลอกโทเค็นแล้ว",
+        "token_copy_failed": "คัดลอกโทเค็นไม่ได้",
         "app_version": "เวอร์ชันแอป"
       },
       "quick_connect": {
@@ -286,8 +301,9 @@
         "native": "เนทีฟ (แนะนำ)",
         "classic": "คลาสสิก",
         "native_note": "ทั้งสองตัวเลือกใช้เอนจิน MPV เดียวกัน เปลี่ยนเฉพาะปุ่มควบคุมของเครื่องเล่นเท่านั้น เครื่องเล่นเนทีฟใช้ปุ่มควบคุมของระบบ iOS และเปิดได้ทันที หากพบปัญหาการเล่น ให้สลับกลับ",
-        "exoplayer_note": "ExoPlayer ไม่รองรับการจัดรูปแบบคำบรรยาย ASS/SSA ขั้นสูงหรือการจัดตำแหน่งคำบรรยายแนวนอน หากต้องการฟีเจอร์เหล่านี้ให้เปลี่ยนไปใช้ MPV.",
-        "mpv_note": "MPV บนทีวีในขณะนี้ยังไม่ส่งข้อมูลเมตา HDR ไปยังหน้าจอ ทำให้เนื้อหา HDR10/HDR10+ ถูกแปลงลงเป็น SDR หากต้องการภาพ HDR ให้เปลี่ยนไปใช้ ExoPlayer.",
+        "exoplayer_note": "ExoPlayer ไม่รองรับการจัดรูปแบบคำบรรยาย ASS/SSA ขั้นสูงหรือการจัดตำแหน่งคำบรรยายแนวนอน หากต้องการฟีเจอร์เหล่านี้ให้เปลี่ยนไปใช้ MPV",
+        "mpv_note": "MPV บนทีวีในขณะนี้ยังไม่ส่งข้อมูลเมตา HDR ไปยังหน้าจอ ทำให้เนื้อหา HDR10/HDR10+ ถูกแปลงลงเป็น SDR หากต้องการภาพ HDR ให้เปลี่ยนไปใช้ ExoPlayer",
+        "native_apple_tv": "เครื่องเล่นเนทีฟ",
         "native_tv": "เครื่องเล่นเนทีฟ (ทดลอง)",
         "native_tv_note": "ใช้เครื่องเล่น Apple TV แบบเนทีฟเต็มรูปแบบตัวใหม่ ปิดเพื่อกลับไปใช้เครื่องเล่นเดิมหากพบปัญหาการเล่น",
         "native_android_tv_note": "ใช้เครื่องเล่น Android TV แบบเนทีฟเต็มรูปแบบตัวใหม่ พร้อมเอนจิน MPV หรือ ExoPlayer ตัวเดียวกับที่คุณเลือกไว้ด้านบน ปิดเพื่อกลับไปใช้เครื่องเล่นเดิมหากพบปัญหาการเล่น",
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "การควบคุมด้วยท่าทาง",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "ปัดแนวนอนเพื่อข้าม",
         "horizontal_swipe_skip_description": "ปัดซ้าย/ขวาเมื่อซ่อนปุ่มควบคุมเพื่อข้าม",
         "left_side_brightness": "ควบคุมความสว่างด้านซ้าย",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "เล่นแทร็กเสียงเริ่มต้น",
         "set_audio_track": "ตั้งค่าแทร็กเสียงจากรายการก่อนหน้า",
         "audio_language": "ภาษาเสียง",
-        "none": "ไม่มี",
         "original_language": "ภาษาต้นฉบับ",
-        "language": "ภาษา",
         "transcode_mode": {
           "title": "การแปลงรหัสเสียง",
           "description": "ควบคุมวิธีจัดการเสียงรอบทิศทาง (7.1, TrueHD, DTS-HD)",
@@ -387,8 +403,6 @@
           "magenta": "สีม่วง",
           "red": "สีแดง"
         },
-        "none": "ไม่มี",
-        "language": "ภาษา",
         "modes": {
           "Default": "ค่าเริ่มต้น",
           "Smart": "อัจฉริยะ",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "อื่น ๆ",
         "video_orientation": "การวางแนววิดีโอ",
-        "orientation": "การวางแนวหน้าจอ",
         "orientations": {
           "DEFAULT": "ตามการหมุนของอุปกรณ์",
           "ALL": "ทั้งหมด",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "แสดงแบนเนอร์หน้าหลักขนาดใหญ่ (เบต้า)",
         "hide_libraries": "ซ่อนไลบรารี",
         "select_libraries_you_want_to_hide": "เลือกไลบรารีที่ต้องการซ่อนจากแท็บไลบรารีและส่วนต่าง ๆ ของหน้าหลัก",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "ปิดการตอบสนองแบบสัมผัส",
         "resume_dialog": "ถามว่าจะเล่นต่อหรือเริ่มใหม่",
         "confirm_before_stopping_playback": "ยืนยันก่อนหยุดการเล่น",
@@ -445,8 +459,6 @@
           "long": "ยาว",
           "veryLong": "ยาวมาก"
         },
-        "segment_skip_settings": "การตั้งค่าการข้ามช่วง",
-        "segment_skip_settings_description": "ตั้งค่าการข้ามอินโทร เครดิตท้ายเรื่อง และช่วงอื่น ๆ",
         "skip_intro": "ข้ามอินโทร",
         "skip_intro_description": "การดำเนินการเมื่อตรวจพบช่วงอินโทร",
         "skip_outro": "ข้ามเครดิตท้ายเรื่อง",
@@ -473,7 +485,7 @@
         "normalization_track": "แทร็ก",
         "normalization_album": "อัลบั้ม",
         "caching_title": "แคช",
-        "caching_description": "เก็บเพลงถัดไปในคิวไว้เป็นแคชล่วงหน้า เพลงที่แคชไว้นานที่สุดจะถูกลบออกเมื่อถึงขีดจำกัดของขนาด.",
+        "caching_description": "เก็บเพลงถัดไปในคิวไว้เป็นแคชล่วงหน้า เพลงที่แคชไว้นานที่สุดจะถูกลบออกเมื่อถึงขีดจำกัดของขนาด",
         "lookahead_enabled": "เปิดการแคชล่วงหน้า",
         "lookahead_count": "จำนวนเพลงที่แคชล่วงหน้า",
         "lookahead_songs_one": "{{count}} เพลง",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "รีเฟรชการตั้งค่าจากเซิร์ฟเวอร์แล้ว",
             "refresh_failed": "ไม่สามารถรีเฟรชการตั้งค่าจากเซิร์ฟเวอร์ได้",
-            "disabled": "ปิดใช้งาน Streamystats แล้ว"
+            "disabled": "ปิดใช้งาน Streamystats แล้ว",
+            "still_on": ""
           },
           "refresh_from_server": "รีเฟรชการตั้งค่าจากเซิร์ฟเวอร์"
         },
@@ -557,7 +570,7 @@
         "delete_all_downloaded_files_confirm": "ลบไฟล์ที่ดาวน์โหลดทั้งหมดหรือไม่?",
         "delete_all_downloaded_files_confirm_desc": "คุณแน่ใจหรือไม่ว่าต้องการลบไฟล์ที่ดาวน์โหลดทั้งหมด? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
         "music_cache_title": "แคชเพลง",
-        "music_cache_description": "เพลงจะถูกแคชโดยอัตโนมัติระหว่างการเล่น การล้างแคชจะช่วยเพิ่มพื้นที่ว่างโดยไม่กระทบเพลงที่ดาวน์โหลดไว้.",
+        "music_cache_description": "เพลงจะถูกแคชโดยอัตโนมัติระหว่างการเล่น การล้างแคชจะช่วยเพิ่มพื้นที่ว่างโดยไม่กระทบเพลงที่ดาวน์โหลดไว้",
         "clear_music_cache": "ล้างแคชเพลง",
         "music_cache_size": "แคชแล้ว {{size}}",
         "music_cache_cleared": "ล้างแคชเพลงแล้ว",
@@ -583,7 +596,6 @@
         "click_for_more_info": "แตะเพื่อดูรายละเอียด",
         "level": "ระดับ",
         "no_logs_available": "ไม่มีบันทึก",
-        "delete_all_logs": "ลบบันทึกทั้งหมด",
         "copy": "คัดลอก",
         "copied": "คัดลอกไปยังคลิปบอร์ดแล้ว"
       },
@@ -639,7 +651,8 @@
           "pause": "หยุดชั่วคราว 8 ชั่วโมง",
           "mute_show": "ปิดสำหรับรายการนี้",
           "paused": "หยุดการแจ้งเตือนชั่วคราว 8 ชั่วโมงแล้ว",
-          "muted": "ปิดการแจ้งเตือนสำหรับรายการนี้แล้ว"
+          "muted": "ปิดการแจ้งเตือนสำหรับรายการนี้แล้ว",
+          "other_account": ""
         },
         "unsupported": "ปลั๊กอิน Streamyfin บนเซิร์ฟเวอร์ของคุณยังไม่มีตัวเลือกการแจ้งเตือน",
         "load_failed": "ไม่สามารถโหลดตัวเลือกการแจ้งเตือนของคุณได้",
@@ -703,6 +716,51 @@
         },
         "account_footer": "ตัวเลือกเหล่านี้ใช้กับบัญชีของคุณในทุกอุปกรณ์"
       },
+      "search": {
+        "clear": "ล้างการค้นหา",
+        "open_page": "เปิด {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} ผลลัพธ์",
+        "results_one": "{{count}} ผลลัพธ์",
+        "results_other": "{{count}} ผลลัพธ์",
+        "words": {
+          "auto_play": "autoplay, ออโต้เพลย์, เล่นอัตโนมัติ, ดูต่อเนื่อง",
+          "orientation": "หมุน, หมุนหน้าจอ, แนวนอน, แนวตั้ง",
+          "hold_to_speed": "กดค้าง, กรอไปข้างหน้า, เร่งความเร็ว",
+          "haptics": "สั่น, การสั่น, ระบบสั่น",
+          "safe_area": "รอยบาก, notch, ติ่ง, กล้องหน้า",
+          "bitrate": "บิตเรต, bitrate, แบนด์วิดท์, ความละเอียด",
+          "remote_quality": "Chromecast, cast, แคสต์, ส่งขึ้นจอ",
+          "language": "แปล, คำแปล, การแปล, ภูมิภาค",
+          "seerr": "Jellyseerr, Overseerr, คำขอ",
+          "crash_reports": "ข้อมูลการใช้งาน, ความเป็นส่วนตัว, สถิติ, การวิเคราะห์",
+          "log_out": "ลงชื่อออก, ล็อกเอาต์, ตัดการเชื่อมต่อ",
+          "local_network": "wifi, ไวไฟ, เครือข่ายในบ้าน, SSID",
+          "pair_tv": "โทรทัศน์, เข้าสู่ระบบ, ล็อกอิน, เชื่อมต่อ"
+        }
+      },
+      "reset": {
+        "page": "รีเซ็ตการตั้งค่าในหน้านี้",
+        "page_confirm_title": "รีเซ็ตหน้านี้ไหม",
+        "erases_seerr_address": "ที่อยู่ Seerr ของคุณจะถูกลบ",
+        "erases_seerr_key": "คีย์ API ของ Seerr ของคุณจะถูกลบ",
+        "erases_streamystats_address": "ที่อยู่ Streamystats ของคุณจะถูกลบ",
+        "erases_marlin_address": "ที่อยู่ Marlin ของคุณจะถูกลบ",
+        "erases_opensubtitles_key": "คีย์ API ของ OpenSubtitles ของคุณจะถูกลบ",
+        "seerr_sign_in_again": "คุณอาจต้องเข้าสู่ระบบ Seerr อีกครั้ง",
+        "all": "รีเซ็ตการตั้งค่าทั้งหมด",
+        "all_description": "การตั้งค่าที่ผู้ดูแลจัดการจะไม่เปลี่ยนแปลง",
+        "all_confirm_title": "รีเซ็ตการตั้งค่าทั้งหมดไหม",
+        "all_confirm_changes": "การตั้งค่าทุกรายการจะกลับไปเป็นค่าเริ่มต้นของเซิร์ฟเวอร์ หรือค่าเริ่มต้นของแอปหากเซิร์ฟเวอร์ไม่ได้กำหนดไว้",
+        "all_confirm_integrations": "ที่อยู่และคีย์ของ Seerr, Streamystats, Marlin และ OpenSubtitles จะถูกลบหากเซิร์ฟเวอร์ไม่ได้กำหนดไว้ และคุณอาจต้องเข้าสู่ระบบ Seerr อีกครั้ง",
+        "all_confirm_integrations_tv": "ที่อยู่และคีย์ของ Seerr, Streamystats, Marlin และ OpenSubtitles จะถูกลบหากเซิร์ฟเวอร์ไม่ได้กำหนดไว้ ขณะนี้ยังเข้าสู่ระบบ Seerr จากการตั้งค่าบนทีวีไม่ได้",
+        "all_confirm_kept": "การตั้งค่าที่ผู้ดูแลจัดการ รายงานการแครช บัญชี เซิร์ฟเวอร์ เฮดเดอร์ที่กำหนดเอง เครือข่ายภายใน และรายการดาวน์โหลดจะไม่เปลี่ยนแปลง",
+        "all_done": "รีเซ็ตการตั้งค่าแล้ว",
+        "nothing_changed": "ไม่มีการเปลี่ยนแปลงใดๆ ในหน้านี้",
+        "profile_left": "การตั้งค่าเสียงและคำบรรยายในโปรไฟล์ Jellyfin ของคุณไม่ได้ถูกรีเซ็ต เนื่องจากเซิร์ฟเวอร์ไม่ตอบกลับหรือปฏิเสธ โปรดลองอีกครั้งภายหลัง",
+        "seerr_password_left": "",
+        "changed": "ต่างจากค่าเริ่มต้น"
+      },
       "sections": {
         "video_audio": "วิดีโอและเสียง",
         "personalization": "การปรับแต่งส่วนตัว",
@@ -746,7 +804,7 @@
       "no_active_downloads": "ไม่มีการดาวน์โหลดที่กำลังทำงาน",
       "active_downloads": "การดาวน์โหลดที่กำลังทำงาน",
       "new_app_version_requires_re_download": "แอปเวอร์ชันใหม่ต้องดาวน์โหลดใหม่",
-      "new_app_version_requires_re_download_description": "การอัปเดตใหม่จำเป็นต้องดาวน์โหลดเนื้อหาอีกครั้ง กรุณาลบเนื้อหาที่ดาวน์โหลดทั้งหมดแล้วลองใหม่",
+      "new_app_version_requires_re_download_description": "การอัปเดตใหม่จำเป็นต้องดาวน์โหลดเนื้อหาอีกครั้ง โปรดลบเนื้อหาที่ดาวน์โหลดทั้งหมดแล้วลองใหม่",
       "back": "ย้อนกลับ",
       "delete": "ลบ",
       "delete_download": "ลบรายการดาวน์โหลด",
@@ -874,6 +932,7 @@
     "no_results": "ไม่พบผลลัพธ์",
     "no_libraries_found": "ไม่พบไลบรารี",
     "jump_to_letter": "ข้ามไปที่ตัวอักษร",
+    "jump_failed": "",
     "sort": "จัดเรียง",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +957,8 @@
       "cover": "ปก",
       "show_titles": "แสดงชื่อเรื่อง",
       "show_stats": "แสดงสถิติ",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "ตัวเลือก"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "ตัวกรอง · {{count}}",
       "reset": "รีเซ็ต",
       "asc": "จากน้อยไปมาก",
-      "desc": "จากมากไปน้อย"
+      "asc_short": "",
+      "desc": "จากมากไปน้อย",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -934,7 +997,7 @@
     "boxsets": "บ็อกซ์เซ็ต",
     "playlists": "เพลย์ลิสต์",
     "noDataTitle": "ยังไม่มีรายการโปรด",
-    "noData": "สิ่งที่คุณทำเครื่องหมายเป็นรายการโปรดจะแสดงที่นี่."
+    "noData": "สิ่งที่คุณทำเครื่องหมายเป็นรายการโปรดจะแสดงที่นี่"
   },
   "custom_links": {
     "could_not_open_link": "ไม่สามารถเปิดลิงก์นี้ได้",
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "คำบรรยายนี้ต้องเริ่มการเล่นใหม่ เปิดใช้ได้ในการตั้งค่า หมวดเสียงและคำบรรยาย",
     "auto_subtitles_none": "ไม่มีคำบรรยายสำหรับรายการนี้",
     "shuffle": "สุ่ม",
+    "stop_and_close": "",
     "entire_series": "ทั้งซีรีส์",
     "episode_count": "{{count}} ตอน",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "ตัวแปลงสัญญาณเสียง",
       "stream_bitrate": "บิตเรต",
       "resolution": "ความละเอียด",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "เหตุผลที่แปลงรหัส",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "กำลังโหลด..."
     },
     "mpv_player_title": "เครื่องเล่น MPV",
@@ -1001,6 +1070,7 @@
     "play_here": "เล่นบนอุปกรณ์นี้",
     "download_plays_here": "รายการที่ดาวน์โหลดจะเล่นบนอุปกรณ์นี้",
     "message_from_server": "ข้อความจากเซิร์ฟเวอร์: {{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "ข้อความจากเซิร์ฟเวอร์",
     "next_episode": "ตอนถัดไป",
     "previous_episode": "ตอนก่อนหน้า",
@@ -1155,7 +1225,45 @@
       "download_movie": "ดาวน์โหลดภาพยนตร์",
       "download_x_item": "ดาวน์โหลด {{item_count}} รายการ",
       "download_unwatched_only": "เฉพาะที่ยังไม่ได้ดู",
-      "download_button": "ดาวน์โหลด"
+      "download_button": "ดาวน์โหลด",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "ทำเครื่องหมายว่าดูแล้ว",
     "mark_unplayed": "ทำเครื่องหมายว่ายังไม่ได้ดู",
@@ -1201,7 +1309,7 @@
     "issue_type": "ประเภทปัญหา",
     "select_an_issue": "เลือกปัญหา",
     "types": "ประเภท",
-    "issue_details": "กรุณาอธิบายปัญหาที่คุณพบโดยละเอียด",
+    "issue_details": "โปรดอธิบายปัญหาที่คุณพบโดยละเอียด",
     "submit_button": "ส่ง",
     "report_issue_button": "รายงานปัญหา",
     "request_button": "ขอ",
@@ -1253,14 +1361,15 @@
     "decline": "ปฏิเสธ",
     "requested_by": "ขอโดย {{user}}",
     "unknown_user": "ผู้ใช้ที่ไม่รู้จัก",
+    "details_unavailable": "",
     "select": "เลือก",
     "select_seasons": "เลือกซีซัน",
     "select_all": "เลือกทั้งหมด",
     "clear_selection": "ล้างการเลือก",
     "whole_series_only": "เซิร์ฟเวอร์นี้รับคำขอเฉพาะทั้งซีรีส์ ทุกซีซันที่ยังไม่มีในไลบรารีจึงถูกขอพร้อมกัน",
     "toasts": {
-      "seerr_does_not_meet_requirements": "เซิร์ฟเวอร์ Seerr ไม่ตรงตามข้อกำหนดเวอร์ชันขั้นต่ำ! กรุณาอัปเดตเป็นเวอร์ชัน 2.0.0 ขึ้นไป",
-      "seerr_test_failed": "ทดสอบ Seerr ไม่สำเร็จ กรุณาลองใหม่",
+      "seerr_does_not_meet_requirements": "เซิร์ฟเวอร์ Seerr ไม่ตรงตามข้อกำหนดเวอร์ชันขั้นต่ำ! โปรดอัปเดตเป็นเวอร์ชัน 2.0.0 ขึ้นไป",
+      "seerr_test_failed": "ทดสอบ Seerr ไม่สำเร็จ โปรดลองใหม่",
       "failed_to_test_seerr_server_url": "ทดสอบ URL เซิร์ฟเวอร์ Seerr ไม่สำเร็จ",
       "issue_submitted": "ส่งปัญหาแล้ว!",
       "requested_item": "ขอ {{item}} แล้ว!",
@@ -1363,11 +1472,13 @@
       "network": "การเชื่อมต่อกับอุปกรณ์นี้ขาดหาย",
       "failed": "การเชื่อมต่อล้มเหลว",
       "airplay": "AirPlay…",
-      "airplay_caption": "วิดีโอจะส่งเฉพาะเสียง หากต้องการภาพ ให้ใช้การสะท้อนภาพหน้าจอ"
+      "airplay_caption": "วิดีโอจะส่งเฉพาะเสียง หากต้องการภาพ ให้ใช้การสะท้อนภาพหน้าจอ",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
-    "title": "หน้าจอนี้ไม่มีอยู่จริง.",
+    "title": "หน้าจอนี้ไม่มีอยู่จริง",
     "go_home": "ไปที่หน้าหลัก!"
   },
   "tabs": {
@@ -1384,28 +1495,37 @@
   },
   "music": {
     "title": "เพลง",
-    "no_track_playing": "ไม่มีเพลงที่กำลังเล่น",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "คิวว่างเปล่า",
-    "playing_from_queue": "กำลังเล่นจากคิว",
     "up_next": "ถัดไป",
     "next_track": "เพลงถัดไป",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "กำลังเล่น",
-    "missing_library_id": "ไม่พบรหัสคลังเพลง.",
+    "missing_library_id": "ไม่พบรหัสไลบรารีเพลง",
     "tabs": {
       "suggestions": "แนะนำ",
       "albums": "อัลบั้ม",
       "artists": "ศิลปิน",
       "playlists": "เพลย์ลิสต์",
-      "tracks": "เพลง"
+      "tracks": "เพลง",
+      "folders": ""
     },
     "recently_added": "เพิ่มล่าสุด",
     "recently_played": "เล่นล่าสุด",
+    "recent_playlists": "",
     "frequently_played": "ฟังบ่อย",
     "top_tracks": "เพลงยอดนิยม",
     "play": "เล่น",
     "pause": "หยุดชั่วคราว",
     "shuffle": "สุ่ม",
     "play_top_tracks": "เล่นเพลงยอดนิยม",
+    "part_not_loaded": "",
     "no_suggestions": "ไม่มีคำแนะนำ",
     "no_albums": "ไม่พบอัลบั้ม",
     "no_artists": "ไม่พบศิลปิน",
@@ -1413,6 +1533,15 @@
     "album_not_found": "ไม่พบอัลบั้ม",
     "artist_not_found": "ไม่พบศิลปิน",
     "playlist_not_found": "ไม่พบเพลย์ลิสต์",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "เล่นถัดไป",
       "add_to_queue": "เพิ่มในคิว",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "สร้างเพลย์ลิสต์ไม่สำเร็จ",
       "delete_playlist": "ลบเพลย์ลิสต์",
       "playlist_options": "ตัวเลือกเพลย์ลิสต์",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "คุณแน่ใจหรือไม่ว่าต้องการลบ “{{name}}”? การดำเนินการนี้ไม่สามารถย้อนกลับได้",
       "deleted": "ลบเพลย์ลิสต์แล้ว",
       "failed_to_delete": "ลบเพลย์ลิสต์ไม่สำเร็จ"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "เรียงตาม",
       "alphabetical": "ตามตัวอักษร",
-      "date_created": "วันที่สร้าง"
+      "date_created": "วันที่สร้าง",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} บท",
     "chapter_count_one": "{{count}} บท",
     "chapter_count_other": "{{count}} บท",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} จาก {{total}}",
     "length_hours": "{{hours}} ชม. {{minutes}} นาที",
     "length_minutes": "{{minutes}} นาที",
@@ -1517,19 +1657,22 @@
     "more": "เพิ่มเติม",
     "less": "ย่อ",
     "now_playing": "กำลังเล่น",
-    "nothing_playing": "ไม่มีหนังสือที่กำลังเล่น",
     "up_next": "ถัดไป",
     "queue_empty": "ไม่มีหนังสือในคิว เพิ่มได้จากเมนูของหนังสือ",
     "previous_chapter": "บทก่อนหน้า",
     "next_chapter": "บทถัดไป",
     "skip_back_seconds": "ย้อนกลับ {{seconds}} วินาที",
     "skip_forward_seconds": "ข้ามไป {{seconds}} วินาที",
-    "output": "เอาต์พุต",
-    "bookmark": "บุ๊กมาร์ก",
+    "open_panel": "",
     "bookmarks": "บุ๊กมาร์ก",
     "add_bookmark": "เพิ่มบุ๊กมาร์กตรงนี้",
-    "bookmark_added": "เพิ่มบุ๊กมาร์กที่ {{time}} แล้ว",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "ยังไม่มีบุ๊กมาร์ก",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "ตั้งเวลาปิด",
       "off": "ปิด",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} นาที",
       "minutes_other": "{{count}} นาที",
       "end_of_chapter": "จบบท",
-      "chapter_short": "บท"
+      "chapter_short": "บท",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "การเล่น",
@@ -1647,19 +1793,18 @@
     "success_title": "ส่งการอนุญาตแล้ว",
     "pairing_tv_connecting": "ทีวีกำลังเชื่อมต่อกับบัญชีของคุณ",
     "error_title": "การอนุญาตล้มเหลว",
-    "error_invalid_qr": "โค้ด QR ไม่ถูกต้อง กรุณาสแกนรหัสจับคู่จากทีวี",
+    "error_invalid_qr": "โค้ด QR ไม่ถูกต้อง โปรดสแกนรหัสจับคู่จากทีวี",
     "error_old_tv": "ทีวีเครื่องนี้ใช้ Streamyfin เวอร์ชันเก่า โปรดอัปเดตแล้วลองอีกครั้ง",
     "error_code_not_waiting": "รหัสนี้ไม่ได้รออยู่บน {{server}} ตรวจสอบว่าทีวีใช้เซิร์ฟเวอร์เดียวกับโทรศัพท์เครื่องนี้ แล้วเริ่ม Quick Connect บนทีวีอีกครั้ง",
     "error_quick_connect_disabled": "Quick Connect ปิดอยู่บน {{server}} ผู้ดูแลระบบสามารถเปิดได้ในแดชบอร์ดของเซิร์ฟเวอร์",
     "error_other_server": "ทีวีเครื่องนี้กำลังเชื่อมต่อกับเซิร์ฟเวอร์อื่น {{server}} โปรดเข้าสู่ระบบเซิร์ฟเวอร์นั้นในแอปนี้ แล้วสแกนอีกครั้ง",
-    "error_generic": "เกิดข้อผิดพลาดบางอย่าง กรุณาลองใหม่",
+    "error_generic": "เกิดข้อผิดพลาดบางอย่าง โปรดลองใหม่",
     "error_permission_denied": "ต้องอนุญาตให้เข้าถึงกล้องเพื่อสแกนโค้ด QR",
     "login_as": "เข้าสู่ระบบเป็น {{username}} หรือไม่?",
     "on_server": "บน {{server}}",
     "open_settings": "เปิดการตั้งค่า"
   },
   "pairing": {
-    "pair_with_phone": "จับคู่กับโทรศัพท์",
     "pair_with_phone_title": "เข้าสู่ระบบบนทีวี",
     "scan_quick_connect": "สแกนคิวอาร์โค้ดด้วยแอป Streamyfin หรือกล้องของโทรศัพท์",
     "code_expired": "รหัสนี้หมดอายุแล้ว",
@@ -1688,6 +1833,11 @@
     "source_none": "ไม่มี",
     "using_jellyfin_headers": "ใช้เฮดเดอร์ของ Jellyfin",
     "no_jellyfin_headers": "ยังไม่ได้ตั้งค่าเฮดเดอร์สำหรับ Jellyfin",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "ไม่มีการส่งเฮดเดอร์ที่กำหนดเองไปยังบริการนี้",
     "security_note": "ค่าเฮดเดอร์จะถูกเก็บไว้ในที่เก็บข้อมูลที่ปลอดภัยของอุปกรณ์ ไม่ใช่ในพื้นที่จัดเก็บของแอปเอง",
     "done": "เสร็จสิ้น",

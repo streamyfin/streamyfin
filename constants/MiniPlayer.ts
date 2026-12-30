@@ -30,7 +30,7 @@ export const MINI_PLAYER_PAD_TABS_MIN_HEIGHT = 40;
  * would leave no way to the player.
  */
 export const MINI_PLAYER_PLACE_WAIT_MS = 1000;
-/** Beside a couched iPad's tabs from iPadOS 26: the height of their capsule. */
+/** Beside a couched iPad's tabs from iPadOS 27: the height of their capsule. */
 export const MINI_PLAYER_BESIDE_HEIGHT = 62;
 /** What a window narrower than the bar keeps on each side of it. */
 export const MINI_PLAYER_PAD_SIDE_MARGIN = 16;

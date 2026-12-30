@@ -1055,6 +1055,17 @@ describe("DownloadItems, sending one episode of a season", () => {
     );
   });
 
+  // A screen reader found a switch with no name.
+  test("names the unwatched only switch", async () => {
+    await renderSeasonDownload([episode(1), episode(2)]);
+
+    expect(
+      screen.getByRole("switch", {
+        name: "item_card.download.download_unwatched_only",
+      }),
+    ).toBeTruthy();
+  });
+
   // Not a regression of the above, and green before it was fixed: "unwatched
   // only" narrows what is sent, not what is pending. The sheet offers no
   // source or tracks then, and each episode resolves its own. Pinned so a

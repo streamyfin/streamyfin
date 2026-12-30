@@ -54,7 +54,9 @@ trusts it, so every sentence in it has to survive a look at the diff.
   or function where the fault was.
 - **Ticket**: `Fixes #123` when an issue exists. Search the tracker before deciding none
   does.
-- **Screenshots**: any UI change ships before and after images, for iOS and Android both.
+- **Screenshots**: any UI change ships before and after images, for each device whose
+  screen changed: iOS and Android phones, tablets and TVs.
+  Make them with the [pr-screenshots skill](../../.claude/skills/pr-screenshots/SKILL.md).
   A video is better than a screenshot for anything animated.
 - **Checklist**: tick only what is true. "Verified that changes behave as expected for
   all platforms" left unticked on a PR that edits Swift and Kotlin tells the reviewer
@@ -76,6 +78,10 @@ it sent.
 ## After you open the PR
 
 - Wait for CI. Every job, not just the fast ones.
+- Two slow checks run only on a label. Add `perf` when the change touches a hot path, for the
+  Reassure comparison, and `e2e` when it touches Cast code, the login through the server's web
+  page or the bench, for the Maestro flows on the Android emulator. `e2e` works on a PR into
+  `develop`; for one stacked on another branch, start the workflow by hand on your branch.
 - A red job is a claim to investigate, not a reason to push again. Reproduce it locally
   on your branch head and on the merge result. If it fails on `develop` too, it is not
   yours, and saying so in the PR saves the next person the same detour.

@@ -109,7 +109,6 @@
     "server_unreachable": "Servilo neatingebla",
     "server_unreachable_message": "Ne povis atingi la servilon.\nBonvolu kontroli vian retan konekton.",
     "oops": "Ho ve!",
-    "error_message": "Io misfunkciis.\nBonvolu elsaluti kaj reensaluti.",
     "continue_watching": "Daŭrigi spektadon",
     "continue": "Daŭrigi",
     "next_up": "Sekva",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "Agordoj",
       "disabled_by_admin": "Malŝaltita de administranto",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "Ŝaltu \"Aŭtomate ludi la sekvan epizodon\" por ŝanĝi ĉi tiun agordon.",
+        "player_gestures_off": "",
         "hold_to_speed_off": "Ŝaltu \"Teni por ŝanĝi la rapidon\" por ŝanĝi ĉi tiun agordon.",
         "subtitles_on_mute_off": "Ŝaltu \"Subtekstoj sen sono\" por ŝanĝi ĉi tiun agordon.",
         "subtitle_background_off": "Ŝaltu \"Fono de subtekstoj\" por ŝanĝi ĉi tiun agordon.",
         "lookahead_off": "Ŝaltu \"Ŝalti anticipan konservadon\" por ŝanĝi ĉi tiun agordon.",
         "no_streamystats_url": "Enigu la URL-on de via Streamystats-servilo por ŝanĝi ĉi tiun agordon.",
         "hero_carousel_off": "Ŝaltu \"Granda karuselo\" por ŝanĝi ĉi tiun agordon.",
-        "needs_tvos_26": "Postulas tvOS 26. Ĝisdatigu vian Apple TV por uzi ĝin."
+        "needs_tvos_26": "Postulas tvOS 26. Ĝisdatigu vian Apple TV por uzi ĝin.",
+        "needs_native_player": "Funkcias nur kun la denaska ludilo."
+      },
+      "tv": {
+        "all_languages": "Ĉiuj lingvoj",
+        "hint_choose": "Premu por elekti.",
+        "hint_keyboard": "Premu por malfermi la klavaron.",
+        "hint_number": "Maldekstren kaj dekstren ŝanĝas la valoron. Premu por la listo.",
+        "hint_turn_off": "Premu por malŝalti.",
+        "hint_turn_on": "Premu por ŝalti.",
+        "phone_keyboard_android": "La aplikaĵo Google TV en via telefono povas servi kiel klavaro.",
+        "phone_keyboard_apple": "iPhone proksime de via Apple TV povas servi kiel klavaro.",
+        "waiting": "Atendado de la respondo de via servilo."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +182,8 @@
         "title": "Ŝanĝi uzanton",
         "account": "Konto",
         "switch_user": "Ŝanĝi uzanton sur ĉi tiu servilo",
+        "no_other_account": "Neniu alia konto estas konservita en ĉi tiu televidilo por ĉi tiu servilo.",
         "current": "nuna"
-      },
-      "categories": {
-        "title": "Kategorioj"
       },
       "remote_quality": {
         "title": "Kvalito de fora ludado",
@@ -258,6 +269,10 @@
         "user": "Uzanto",
         "server": "Servilo",
         "token": "Ĵetono",
+        "token_hidden": "Kaŝita",
+        "copy_token": "Kopii ĵetonon",
+        "token_copied": "Ĵetono kopiita",
+        "token_copy_failed": "Ne povis kopii la ĵetonon",
         "app_version": "Aplikaĵa versio"
       },
       "quick_connect": {
@@ -288,6 +303,7 @@
         "native_note": "Ambaŭ opcioj uzas la saman MPV-motoron, nur la regiloj de la ludilo malsamas. La denaska ludilo uzas la regilojn de la sistemo kaj malfermiĝas tuj. Revenu al la alia, se vi renkontas problemojn pri ludado.",
         "exoplayer_note": "ExoPlayer ne subtenas altnivelajn ASS/SSA-stilojn de subtekstoj nek ilian horizontalan ĝisrandigon. Ŝanĝu al MPV, se vi bezonas ilin.",
         "mpv_note": "MPV sur televidilo nuntempe ne transdonas HDR-metadatumojn al la ekrano, do HDR10/HDR10+-enhavo estas konvertata al SDR. Ŝanĝu al ExoPlayer por HDR-eligo.",
+        "native_apple_tv": "Denaska ludilo",
         "native_tv": "Denaska ludilo (eksperimenta)",
         "native_tv_note": "Uzi la novan plene denaskan ludilon por Apple TV. Malŝaltu ĝin por reveni al la antaŭa ludilo, se vi renkontas problemojn pri ludado.",
         "native_android_tv_note": "Uzi la novan plene denaskan ludilon por Android TV kun la sama motoro, MPV aŭ ExoPlayer, kiun vi elektis supre. Malŝaltu ĝin por reveni al la antaŭa ludilo, se vi renkontas problemojn pri ludado.",
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gestaj regiloj",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "Horizontala ŝovo por salti",
         "horizontal_swipe_skip_description": "Ŝovu maldekstren/dekstren por salti, kiam la regiloj estas kaŝitaj",
         "left_side_brightness": "Regado de heleco maldekstre",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "Ludi la defaŭltan aŭdian trakon",
         "set_audio_track": "Elekti la aŭdian trakon laŭ la antaŭa ero",
         "audio_language": "Aŭdia lingvo",
-        "none": "Neniu",
         "original_language": "Originala lingvo",
-        "language": "Lingvo",
         "transcode_mode": {
           "title": "Transkodado de aŭdio",
           "description": "Difinas, kiel ĉirkaŭa sono (7.1, TrueHD, DTS-HD) estas traktata",
@@ -387,8 +403,6 @@
           "magenta": "Magenta",
           "red": "Ruĝa"
         },
-        "none": "Neniu",
-        "language": "Lingvo",
         "modes": {
           "Default": "Defaŭlta",
           "Smart": "Inteligenta",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "Alia",
         "video_orientation": "Video-orientiĝo",
-        "orientation": "Orientiĝo",
         "orientations": {
           "DEFAULT": "Laŭ la orientiĝo de la aparato",
           "ALL": "Ĉiuj",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "Montri la grandan hejman karuselon (beta)",
         "hide_libraries": "Kaŝi bibliotekojn",
         "select_libraries_you_want_to_hide": "Elektu la bibliotekojn, kiujn vi volas kaŝi el la langeto Biblioteko kaj el la sekcioj de la hejma ekrano.",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "Malŝalti vibran respondon",
         "resume_dialog": "Demandi, ĉu daŭrigi aŭ rekomenci",
         "confirm_before_stopping_playback": "Konfirmi antaŭ ol ĉesigi la ludadon",
@@ -445,8 +459,6 @@
           "long": "Longa",
           "veryLong": "Tre longa"
         },
-        "segment_skip_settings": "Agordoj por transsalti segmentojn",
-        "segment_skip_settings_description": "Agordi la transsaltadon de enkondukoj, finaĵoj kaj aliaj segmentoj",
         "skip_intro": "Transsalti enkondukon",
         "skip_intro_description": "Ago, kiam enkonduko estas detektita",
         "skip_outro": "Transsalti finaĵon",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "Agordoj aktualigitaj el la servilo",
             "refresh_failed": "Ne povis aktualigi la agordojn el la servilo",
-            "disabled": "Streamystats malŝaltita"
+            "disabled": "Streamystats malŝaltita",
+            "still_on": ""
           },
           "refresh_from_server": "Aktualigi la agordojn el la servilo"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "Klaku por pli da informoj",
         "level": "Nivelo",
         "no_logs_available": "Neniuj protokoloj disponeblaj",
-        "delete_all_logs": "Forigi ĉiujn protokolojn",
         "copy": "Kopii",
         "copied": "Kopiita al la tondujo"
       },
@@ -639,7 +651,8 @@
           "pause": "Paŭzigi por 8 horoj",
           "mute_show": "Malŝalti por ĉi tiu serio",
           "paused": "Sciigoj paŭzigitaj por 8 horoj",
-          "muted": "Sciigoj por ĉi tiu serio malŝaltitaj"
+          "muted": "Sciigoj por ĉi tiu serio malŝaltitaj",
+          "other_account": ""
         },
         "unsupported": "La kromprogramo Streamyfin de via servilo ankoraŭ ne proponas elektojn pri sciigoj.",
         "load_failed": "Ne povis ŝarĝi viajn elektojn pri sciigoj.",
@@ -702,6 +715,51 @@
           "help": "Por ĉiu speco de sciigo, en la agordoj de Android"
         },
         "account_footer": "Ĉi tiuj elektoj sekvas vian konton sur ĉiu aparato."
+      },
+      "search": {
+        "clear": "Viŝi serĉon",
+        "open_page": "Malfermi {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} rezultoj",
+        "results_one": "{{count}} rezulto",
+        "results_other": "{{count}} rezultoj",
+        "words": {
+          "auto_play": "autoplay, aŭtomata ludado, maratono, binge",
+          "orientation": "turni, rotacio, horizontala, vertikala",
+          "hold_to_speed": "longa premo, rapide antaŭen, plirapidigi",
+          "haptics": "vibrado, vibri, tuŝa",
+          "safe_area": "noĉo, notch, eltranĉo",
+          "bitrate": "bitrapido, bitrate, kapacito, distingivo",
+          "remote_quality": "Chromecast, cast, elsendi",
+          "language": "traduko, lingvoj, regiono",
+          "seerr": "Jellyseerr, Overseerr, petoj",
+          "crash_reports": "telemetrio, privateco, statistikoj, analizo",
+          "log_out": "eliri, malkonekti",
+          "local_network": "wifi, hejma reto, vifio, SSID",
+          "pair_tv": "televido, televidilo, ensaluti, konekti"
+        }
+      },
+      "reset": {
+        "page": "Restarigi la agordojn de ĉi tiu paĝo",
+        "page_confirm_title": "Ĉu restarigi ĉi tiun paĝon?",
+        "erases_seerr_address": "Via adreso de Seerr estos forigita.",
+        "erases_seerr_key": "Via API-ŝlosilo de Seerr estos forigita.",
+        "erases_streamystats_address": "Via adreso de Streamystats estos forigita.",
+        "erases_marlin_address": "Via adreso de Marlin estos forigita.",
+        "erases_opensubtitles_key": "Via API-ŝlosilo de OpenSubtitles estos forigita.",
+        "seerr_sign_in_again": "Eble vi devos denove ensaluti ĉe Seerr.",
+        "all": "Restarigi ĉiujn agordojn",
+        "all_description": "Agordoj administrataj de via administranto restas senŝanĝaj.",
+        "all_confirm_title": "Ĉu restarigi ĉiujn agordojn?",
+        "all_confirm_changes": "Ĉiu agordo revenas al la defaŭlta valoro de via servilo, aŭ al tiu de la aplikaĵo, se la servilo donas neniun.",
+        "all_confirm_integrations": "La adresoj kaj ŝlosiloj de Seerr, Streamystats, Marlin kaj OpenSubtitles estas forigitaj, se la servilo donas neniujn, kaj eble vi devos denove ensaluti ĉe Seerr.",
+        "all_confirm_integrations_tv": "La adresoj kaj ŝlosiloj de Seerr, Streamystats, Marlin kaj OpenSubtitles estas forigitaj, se la servilo donas neniujn. Ankoraŭ ne eblas ensaluti ĉe Seerr per la agordoj de la televidilo.",
+        "all_confirm_kept": "Agordoj administrataj de via administranto, raportoj pri kolapsoj, kontoj, serviloj, propraj kaplinioj, la loka reto kaj elŝutoj restas senŝanĝaj.",
+        "all_done": "Agordoj restarigitaj",
+        "nothing_changed": "Nenio estis ŝanĝita en ĉi tiu paĝo.",
+        "profile_left": "La agordoj pri aŭdio kaj subtekstoj de via Jellyfin-profilo ne estis restarigitaj, ĉar la servilo ne respondis aŭ rifuzis ilin. Provu denove poste.",
+        "seerr_password_left": "",
+        "changed": "Malsama ol la defaŭlta valoro"
       },
       "sections": {
         "video_audio": "Video kaj aŭdio",
@@ -874,6 +932,7 @@
     "no_results": "Neniuj rezultoj",
     "no_libraries_found": "Neniuj bibliotekoj trovitaj",
     "jump_to_letter": "Salti al litero",
+    "jump_failed": "",
     "sort": "Ordigi",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +957,8 @@
       "cover": "Kovrilo",
       "show_titles": "Montri titolojn",
       "show_stats": "Montri statistikojn",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "Opcioj"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "Filtriloj · {{count}}",
       "reset": "Restarigi",
       "asc": "Kreskanta",
-      "desc": "Malkreskanta"
+      "asc_short": "",
+      "desc": "Malkreskanta",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "Por ĉi tiuj subtekstoj la ludado devas rekomenciĝi. Ŝaltu tion en Agordoj, Aŭdio kaj subtekstoj.",
     "auto_subtitles_none": "Neniuj subtekstoj disponeblaj por ĉi tiu ero",
     "shuffle": "Miksi",
+    "stop_and_close": "",
     "entire_series": "Tuta serio",
     "episode_count": "{{count}} epizodoj",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "Aŭdia kodeko",
       "stream_bitrate": "Bitrapido",
       "resolution": "Distingivo",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "Kialoj de transkodado",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "Ŝarĝante..."
     },
     "mpv_player_title": "MPV-ludilo",
@@ -1001,6 +1070,7 @@
     "play_here": "Ludi sur ĉi tiu aparato",
     "download_plays_here": "Elŝutoj ludiĝas sur ĉi tiu aparato",
     "message_from_server": "Mesaĝo de la servilo: {{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "Mesaĝo de la servilo",
     "next_episode": "Sekva epizodo",
     "previous_episode": "Antaŭa epizodo",
@@ -1155,7 +1225,45 @@
       "download_movie": "Elŝuti filmon",
       "download_x_item": "Elŝuti {{item_count}} erojn",
       "download_unwatched_only": "Nur nespektitaj",
-      "download_button": "Elŝuti"
+      "download_button": "Elŝuti",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "Marki kiel spektitan",
     "mark_unplayed": "Marki kiel nespektitan",
@@ -1253,6 +1361,7 @@
     "decline": "Rifuzi",
     "requested_by": "Petita de {{user}}",
     "unknown_user": "Nekonata uzanto",
+    "details_unavailable": "",
     "select": "Elekti",
     "select_seasons": "Elekti sezonojn",
     "select_all": "Elekti ĉiujn",
@@ -1363,7 +1472,9 @@
       "network": "La konekto al ĉi tiu aparato perdiĝis",
       "failed": "La konekto malsukcesis",
       "airplay": "AirPlay…",
-      "airplay_caption": "Nur sono por videoj. Uzu Screen Mirroring por la bildo."
+      "airplay_caption": "Nur sono por videoj. Uzu Screen Mirroring por la bildo.",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "Muziko",
-    "no_track_playing": "Neniu kanto ludata",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "La atendovico estas malplena",
-    "playing_from_queue": "Ludata el la atendovico",
     "up_next": "Sekva",
     "next_track": "Sekva kanto",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "Nun ludata",
     "missing_library_id": "Mankas la identigilo de la muzika biblioteko.",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "Albumoj",
       "artists": "Artistoj",
       "playlists": "Ludlistoj",
-      "tracks": "Kantoj"
+      "tracks": "Kantoj",
+      "folders": ""
     },
     "recently_added": "Ĵus aldonitaj",
     "recently_played": "Ĵus luditaj",
+    "recent_playlists": "",
     "frequently_played": "Ofte ludataj",
     "top_tracks": "Plej popularaj kantoj",
     "play": "Ludi",
     "pause": "Paŭzigi",
     "shuffle": "Miksi",
     "play_top_tracks": "Ludi la plej popularajn kantojn",
+    "part_not_loaded": "",
     "no_suggestions": "Neniuj proponoj disponeblaj",
     "no_albums": "Neniuj albumoj trovitaj",
     "no_artists": "Neniuj artistoj trovitaj",
@@ -1413,6 +1533,15 @@
     "album_not_found": "Albumo ne trovita",
     "artist_not_found": "Artisto ne trovita",
     "playlist_not_found": "Ludlisto ne trovita",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "Ludi tuj poste",
       "add_to_queue": "Aldoni al la atendovico",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "Malsukcesis krei la ludliston",
       "delete_playlist": "Forigi la ludliston",
       "playlist_options": "Opcioj de la ludlisto",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "Ĉu vi certe volas forigi \"{{name}}\"? Ĉi tiu ago ne estas malfarebla.",
       "deleted": "Ludlisto forigita",
       "failed_to_delete": "Malsukcesis forigi la ludliston"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "Ordigi laŭ",
       "alphabetical": "Alfabeto",
-      "date_created": "Dato de kreo"
+      "date_created": "Dato de kreo",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} ĉapitroj",
     "chapter_count_one": "{{count}} ĉapitro",
     "chapter_count_other": "{{count}} ĉapitroj",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} el {{total}}",
     "length_hours": "{{hours}} h {{minutes}} min",
     "length_minutes": "{{minutes}} min",
@@ -1517,19 +1657,22 @@
     "more": "Pli",
     "less": "Malpli",
     "now_playing": "Nun ludata",
-    "nothing_playing": "Neniu libro ludata",
     "up_next": "Sekva",
     "queue_empty": "Neniuj libroj en la atendovico. Aldonu libron el ĝia menuo.",
     "previous_chapter": "Antaŭa ĉapitro",
     "next_chapter": "Sekva ĉapitro",
     "skip_back_seconds": "Reen {{seconds}} sekundojn",
     "skip_forward_seconds": "Antaŭen {{seconds}} sekundojn",
-    "output": "Eligo",
-    "bookmark": "Legosigno",
+    "open_panel": "",
     "bookmarks": "Legosignoj",
     "add_bookmark": "Aldoni legosignon ĉi tie",
-    "bookmark_added": "Legosigno aldonita je {{time}}",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "Ankoraŭ neniuj legosignoj",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "Dormo",
       "off": "Malŝaltita",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} minuto",
       "minutes_other": "{{count}} minutoj",
       "end_of_chapter": "Fino de ĉapitro",
-      "chapter_short": "Ĉapitro"
+      "chapter_short": "Ĉapitro",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "Ludado",
@@ -1659,7 +1805,6 @@
     "open_settings": "Malfermi Agordojn"
   },
   "pairing": {
-    "pair_with_phone": "Parigi kun telefono",
     "pair_with_phone_title": "Ensaluti sur televidilo",
     "scan_quick_connect": "Skanu la QR-kodon per la aplikaĵo Streamyfin aŭ per la fotilo de via telefono.",
     "code_expired": "Ĉi tiu kodo eksvalidiĝis.",
@@ -1688,6 +1833,11 @@
     "source_none": "Neniuj",
     "using_jellyfin_headers": "Uzante la kapliniojn de Jellyfin",
     "no_jellyfin_headers": "Neniuj kaplinioj agorditaj por Jellyfin",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "Neniuj propraj kaplinioj estas sendataj al ĉi tiu servo.",
     "security_note": "La valoroj de kaplinioj estas konservataj en la ŝlosilaro de la aparato, ne en la propra stokejo de la aplikaĵo.",
     "done": "Farite",

@@ -75,6 +75,8 @@ class MetadataRecord : Record {
     // The artwork's width over its height, known before it loads; couched, the remote screen's image takes it.
     @Field var artworkAspectRatio: Double? = null
     @Field var isEpisode: Boolean = false
+    // The item's length as the server gives it: the bar's while a stream opens (see OpeningLength).
+    @Field var durationSec: Double? = null
 }
 
 class ChapterRecord : Record {

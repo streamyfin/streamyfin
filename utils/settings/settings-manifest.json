@@ -4067,7 +4067,7 @@
       "secret": false,
       "onlyLocked": "Crash reports are the user's consent: only the user or an admin lock changes it",
       "title": "Crash reports",
-      "description": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+      "description": "Send anonymous crash and error reports to the Streamyfin developers via Sentry, and a signal each time the app is used, to know how often it crashes. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
       "page": "logs",
       "group": "diagnostics",
       "platforms": {
@@ -5475,8 +5475,8 @@
         "name": null,
         "members": null
       },
-      "declared": false,
-      "notDeclaredReason": "Each user picks the library of their own tab bar",
+      "declared": true,
+      "notDeclaredReason": null,
       "secret": false,
       "onlyLocked": null,
       "title": "Library in the tab bar",

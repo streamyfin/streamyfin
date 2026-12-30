@@ -130,6 +130,13 @@ class MPVLayerRenderer(
      */
     var onPreempted: (() -> Unit)? = null
 
+    /**
+     * mpv plays as soon as it starts: set before [start] for a file that opens
+     * paused, or a "playing" goes out before the pause, and the media session
+     * takes the audio focus from another app on it.
+     */
+    var startPaused: Boolean = false
+
     // This renderer's own mpv handle. Per-instance (not singleton) — each
     // player screen gets a fresh mpv handle, which stop() hands to the
     // teardown thread to stop and destroy (tearDownMpv). Only one player
@@ -321,9 +328,9 @@ class MPVLayerRenderer(
             mpv?.setOptionString("config-dir", mpvDir.path)
 
             applyMpvTlsOptions(caFile, mpv::setOptionString) { Log.w(TAG, it) }
-            applyMpvYtdlOption(mpv::setOptionString) { Log.w(TAG, it) }
             
             // Configure mpv options before initialization (based on Findroid)
+            if (startPaused) mpv.setOptionString("pause", "yes")
             mpv?.setOptionString("vo", voDriver)
             mpv?.setOptionString("gpu-context", "android")
             mpv?.setOptionString("opengl-es", "yes")
@@ -1326,6 +1333,9 @@ class MPVLayerRenderer(
             "pause" -> {
                 if (value != _isPaused) {
                     _isPaused = value
+                    // The first time-pos after an unpause is where mpv really
+                    // restarted: let it through the throttle at once.
+                    if (!value) lastProgressUpdateTime = 0L
                     // time-pos notifications are throttled while playing, and
                     // seekTo's cache is optimistic. Read the physical clock so
                     // an immediate pause report includes the stopped frame.
@@ -1354,6 +1364,8 @@ class MPVLayerRenderer(
                 if (!value && _isSeeking) return
                 if (value != _isLoading) {
                     _isLoading = value
+                    // Playback goes on after a stall: its first time-pos skips the throttle.
+                    if (!value) lastProgressUpdateTime = 0L
                     mainHandler.post { delegate?.onLoadingChanged(value) }
                 }
             }
@@ -1488,6 +1500,8 @@ class MPVLayerRenderer(
                 val cache = cachedCacheSeconds
                 val wasLoading = _isLoading
                 _isSeeking = false
+                // The first time-pos after a start or a seek skips the throttle.
+                lastProgressUpdateTime = 0L
                 activeSeekReportRequestId = null
                 _isLoading = false
                 // Paused seeks may have no further time-pos notification.

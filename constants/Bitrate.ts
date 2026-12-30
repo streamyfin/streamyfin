@@ -114,9 +114,10 @@ export const ADAPTIVE_LOW_CACHE_SECONDS = 2;
 export const ADAPTIVE_LOW_CACHE_MS = 3_000;
 export const ADAPTIVE_GRACE_MS = 5_000;
 /**
- * How long a start may load without an image before Auto asks for a lower
- * stream. Above the 11 seconds the slowest exact start measured on a TV took.
- * Not for a transcode, whose first image can take the server longer than this.
+ * How long a start, or the load of a seek, may go without an image before Auto
+ * asks for a lower stream. Above the 11 seconds the slowest exact start measured
+ * on a TV took. Not for a transcode, whose first image can take the server
+ * longer than this. A seek whose media comes in slowly is not waited for.
  */
 export const ADAPTIVE_START_BUDGET_MS = 15_000;
 /** How often a stall is looked at while it lasts: the player sends nothing meanwhile. */
