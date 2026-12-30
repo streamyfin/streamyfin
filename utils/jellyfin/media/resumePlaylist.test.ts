@@ -151,6 +151,11 @@ describe("localResumePlaylist", () => {
 
     test.each([
       { where: "near its start", start: 10, segment: 3 },
+      {
+        where: "where a segment starts",
+        start: Number((43 * seconds).toFixed(3)),
+        segment: 43,
+      },
       { where: "two hours in", start: 7200, segment: atTwoHours },
       {
         where: "with just enough left",

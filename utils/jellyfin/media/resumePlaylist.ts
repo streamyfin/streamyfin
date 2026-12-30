@@ -3,6 +3,7 @@ import { AUTHORIZATION_HEADER } from "@jellyfin/sdk/lib/constants";
 import { Directory, File, Paths } from "expo-file-system";
 import {
   COPIED_SEGMENT_SECONDS,
+  JELLYFIN_TICKS_PER_SECOND,
   STREAM_AUTHORIZATION,
   TRANSCODE_SEGMENT_SECONDS,
 } from "@/constants/Jellyfin";
@@ -145,8 +146,12 @@ export const localResumePlaylist = async (
     if (filmSeconds - startSeconds < RESUME_PLAYLIST_MIN_LEFT_SECONDS) {
       return null;
     }
+    // In whole ticks: 129.129 / 3.003 gives 42.99999999999999.
+    const [startTicks, segmentTicks] = [startSeconds, segmentSeconds].map(
+      (seconds) => Math.round(seconds * JELLYFIN_TICKS_PER_SECOND),
+    );
     const segment =
-      media.filter(isAddress)[Math.floor(startSeconds / segmentSeconds)];
+      media.filter(isAddress)[Math.floor(startTicks / segmentTicks)];
     if (!segment || !isServers(segment)) return null;
     // Left while the playlists were read: no file is written, no segment asked for.
     if (signal?.aborted) return null;
