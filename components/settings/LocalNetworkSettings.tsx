@@ -83,7 +83,7 @@ function StatusDisplay({
             className='mt-2 self-start'
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
-            <Text className='text-xs text-accent font-semibold'>
+            <Text className='text-xs text-info-light font-semibold'>
               {t("home.settings.network.open_location_settings")}
             </Text>
           </TouchableOpacity>

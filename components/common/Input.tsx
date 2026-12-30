@@ -11,6 +11,7 @@ import {
   type TextInputProps,
   View,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 
 interface InputProps extends TextInputProps {
@@ -80,7 +81,7 @@ export function Input(props: InputProps) {
         <TextInput
           ref={inputRef}
           allowFontScaling={false}
-          placeholderTextColor='#666'
+          placeholderTextColor={Colors.foregroundDisabled}
           style={[
             {
               flex: 1,
@@ -144,7 +145,7 @@ export function Input(props: InputProps) {
       className={`p-4 rounded-xl bg-neutral-900 ${extraClassName}`}
       allowFontScaling={false}
       style={[{ color: "white" }, style]}
-      placeholderTextColor={"#9CA3AF"}
+      placeholderTextColor={Colors.foregroundDisabled}
       clearButtonMode='while-editing'
       {...otherProps}
     />
