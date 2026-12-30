@@ -1,6 +1,7 @@
 // Spec for Seerr's search on the TV, app/(auth)/(tabs)/(search)/index.tsx down
 // to its results. It lives here rather than next to the page because Expo
 // Router turns every file under app/ into a route.
+import { onlineManager } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -95,7 +96,19 @@ const searchDiscover = async (text: string) => {
   await fireEvent.changeText(screen.getByTestId("tv-search-field"), text);
 };
 
-afterEach(() => jest.restoreAllMocks());
+// The remote presses what it is on.
+const pressRetry = async () => {
+  await fireEvent(screen.getByText("home.retry"), "focus");
+  await fireEvent.press(screen.getByText("home.retry"));
+};
+const leaveRetry = () => fireEvent(screen.getByText("home.retry"), "blur");
+const wantsFocus = (title: string) =>
+  !!screen.getByText(title).props.hasTVPreferredFocus;
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  jest.restoreAllMocks();
+});
 
 // A Seerr that did not answer read as one that knows no such title.
 test("says the search failed when Seerr does not answer", async () => {
@@ -118,7 +131,7 @@ test("keeps Retry on screen until the new answer", async () => {
     new Promise((resolve) => {
       answer = resolve;
     });
-  await fireEvent.press(screen.getByText("home.retry"));
+  await pressRetry();
   expect(screen.getByText("home.retry")).toBeTruthy();
 
   await act(async () => answer(found(dune)));
@@ -158,21 +171,64 @@ test("does not say a search failed while it is asked again", async () => {
 
 // The button that held the focus goes with the message.
 test("hands the focus to the first result of a retry, never while typing", async () => {
-  const focusOf = (title: string) =>
-    !!screen.getByText(title).props.hasTVPreferredFocus;
   mockAnswer = () => ({ status: 503 });
   await searchDiscover("dune");
   await screen.findByText(FAILED);
 
   mockAnswer = () => found(dune, duneTwo);
-  await fireEvent.press(screen.getByText("home.retry"));
+  await pressRetry();
   await screen.findByText("Dune");
-  expect(focusOf("Dune")).toBe(true);
-  expect(focusOf("Dune: Part Two")).toBe(false);
+  expect(wantsFocus("Dune")).toBe(true);
+  expect(wantsFocus("Dune: Part Two")).toBe(false);
 
   await fireEvent.changeText(screen.getByTestId("tv-search-field"), "dune 2");
-  await waitFor(() => expect(focusOf("Dune")).toBe(false));
+  await waitFor(() => expect(wantsFocus("Dune")).toBe(false));
 });
+
+// The page searches 200 ms after the last letter: until then, the answer is
+// still that of the text Retry was pressed for.
+test("leaves the focus to the search field when a retry answers while typing", async () => {
+  mockAnswer = () => ({ status: 503 });
+  await searchDiscover("dune");
+  await screen.findByText(FAILED);
+
+  let answer = (_page: ReturnType<typeof found>) => {};
+  mockAnswer = () =>
+    new Promise((resolve) => {
+      answer = resolve;
+    });
+  await pressRetry();
+  await leaveRetry();
+  await fireEvent.changeText(screen.getByTestId("tv-search-field"), "dune 2");
+  await act(async () => answer(found(dune)));
+
+  expect(await screen.findByText("Dune")).toBeTruthy();
+  expect(wantsFocus("Dune")).toBe(false);
+});
+
+// Retry failed as well, then the network came back and the search left on its
+// own.
+test.each([
+  { where: "elsewhere", left: true },
+  { where: "still on Retry", left: false },
+])(
+  "after a failed retry, results that come on their own with the focus $where",
+  async ({ left }) => {
+    mockAnswer = () => ({ status: 503 });
+    await searchDiscover("dune");
+    await screen.findByText(FAILED);
+    await pressRetry();
+    await screen.findByText(FAILED);
+    if (left) await leaveRetry();
+
+    mockAnswer = () => found(dune);
+    await act(async () => onlineManager.setOnline(false));
+    await act(async () => onlineManager.setOnline(true));
+
+    expect(await screen.findByText("Dune")).toBeTruthy();
+    expect(wantsFocus("Dune")).toBe(!left);
+  },
+);
 
 // Both the page and its results said it, one under the other.
 test("says once that nothing was found when Seerr answers with no result", async () => {

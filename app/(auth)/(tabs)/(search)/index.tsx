@@ -602,7 +602,7 @@ export default function SearchPage() {
     enabled: seerrTVSearching,
   });
   // The results Retry was pressed for, until the page shows others: only those
-  // may take the focus, which was on the button.
+  // may take the focus, if it is still on the button.
   const seerrTVShown = [
     searchType,
     debouncedSearch,

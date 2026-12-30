@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Animated,
@@ -250,7 +250,7 @@ export interface TVSeerrSearchResultsProps {
   failed: boolean;
   /** A retry of the failed search is on its way. */
   retrying: boolean;
-  /** The results are those of a retry, whose button had the focus. */
+  /** Retry was pressed for the search on screen. */
   retried: boolean;
   onRetry: () => void;
   onMoviePress: (item: MovieResult) => void;
@@ -275,6 +275,10 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  // Stays true when the button goes with the focus on it: an unmounted view
+  // reports no blur. The remote may also have left it before the answer.
+  const [retryFocused, setRetryFocused] = useState(false);
+  const takesFocus = retried && retryFocused;
 
   if (loading) {
     return null;
@@ -300,6 +304,8 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
             if (!retrying) onRetry();
           }}
           retrying={retrying}
+          onFocus={() => setRetryFocused(true)}
+          onBlur={() => setRetryFocused(false)}
         />
       </View>
     );
@@ -310,14 +316,14 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
       {/* No section requests `hasTVPreferredFocus` while typing: the native
           search field keeps the focus, otherwise the first result would re-grab
           it on every keystroke as results re-render. The user navigates down to
-          the grid manually. After a retry, the first result takes the focus its
-          button had. */}
+          the grid manually. After a retry, the first result takes the focus if
+          its button still had it. */}
       <TVSeerrTitleSection
         seerrApi={seerrApi}
         permissions={permissions}
         title={t("search.request_movies")}
         items={movieResults}
-        isFirstSection={retried}
+        isFirstSection={takesFocus}
         onItemPress={onMoviePress}
       />
       <TVSeerrTitleSection
@@ -325,7 +331,7 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
         permissions={permissions}
         title={t("search.request_series")}
         items={tvResults}
-        isFirstSection={retried && movieResults.length === 0}
+        isFirstSection={takesFocus && movieResults.length === 0}
         onItemPress={onTvPress}
       />
       <TVSeerrPersonSection
@@ -333,7 +339,7 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
         title={t("search.actors")}
         items={personResults}
         isFirstSection={
-          retried && movieResults.length === 0 && tvResults.length === 0
+          takesFocus && movieResults.length === 0 && tvResults.length === 0
         }
         onItemPress={onPersonPress}
       />
