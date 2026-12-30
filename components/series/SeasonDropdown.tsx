@@ -27,6 +27,10 @@ export type SeasonIndexState = {
   [seriesId: string]: number | string | null | undefined;
 };
 
+// Always use IndexNumber for Season objects (not keys.index which is for the item)
+const sortByIndex = (a: BaseItemDto, b: BaseItemDto) =>
+  Number(a.IndexNumber) - Number(b.IndexNumber);
+
 export const SeasonDropdown: React.FC<Props> = ({
   item,
   seasons,
@@ -61,10 +65,6 @@ export const SeasonDropdown: React.FC<Props> = ({
     [state, item, keys],
   );
 
-  // Always use IndexNumber for Season objects (not keys.index which is for the item)
-  const sortByIndex = (a: BaseItemDto, b: BaseItemDto) =>
-    Number(a.IndexNumber) - Number(b.IndexNumber);
-
   const optionGroups = useMemo(() => {
     const selectedSeason = findRememberedSeason(seasons, seasonIndex);
     return [
@@ -84,6 +84,7 @@ export const SeasonDropdown: React.FC<Props> = ({
     ];
   }, [seasons, seasonIndex, onSelect, t]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(onSelect): picks a season when none is remembered, not on each new onSelect
   useEffect(() => {
     if (isTv) return;
     if (seasons && seasons.length > 0 && seasonIndex === undefined) {
@@ -115,15 +116,7 @@ export const SeasonDropdown: React.FC<Props> = ({
         else throw Error("Initial index could not be found!");
       }
     }
-  }, [
-    isTv,
-    seasons,
-    seasonIndex,
-    item,
-    item[keys.id],
-    initialSeasonIndex,
-    keys,
-  ]);
+  }, [seasons, seasonIndex, initialSeasonIndex, keys]);
 
   if (isTv) return null;
 

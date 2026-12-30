@@ -58,6 +58,10 @@ jest.mock(
   "@/hooks/useTVEventHandler",
   () => jest.requireActual("@/test-utils/tvRemote").tvEventHandlerModule,
 );
+const mockRequestTVFocus = jest.fn();
+jest.mock("@/utils/requestTVFocus", () => ({
+  requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
+}));
 jest.mock(
   "@/providers/InactivityProvider",
   () => jest.requireActual("@/test-utils/stubModules").inactivityModule,
@@ -713,6 +717,36 @@ describe("network", () => {
 
     await fireEvent.press(screen.getByTestId("setting-jellyfin-clear-headers"));
     expect(mockSaveHeaders.mock.lastCall?.[1]).toEqual([]);
+  });
+
+  // The row that had the focus goes. Left alone, the focus landed on a dimmed
+  // row far up the page.
+  it("keeps the focus in the headers when one goes", async () => {
+    mockServerHeaders = ["X-One", "X-Two", "X-Three"].map((key) => ({
+      key,
+      value: "1",
+      enabled: true,
+    }));
+    await open();
+    const focused = async (pressed: string) => {
+      mockRequestTVFocus.mockClear();
+      await fireEvent.press(screen.getByTestId(`setting-jellyfin-${pressed}`));
+      await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+      const { testID } = mockRequestTVFocus.mock.calls[0][0].props;
+      return within(screen.getByTestId(testID));
+    };
+
+    // The next header, in the same row: one that moved up as the rows above it
+    // went ended off the screen. Then the one before when the last goes.
+    const row = screen.getByTestId("setting-row-jellyfin-header-1");
+    (await focused("header-1-remove")).getByText("X-Three");
+    expect(screen.getByTestId("setting-row-jellyfin-header-1")).toBe(row);
+    (await focused("header-1-remove")).getByText("X-One");
+    const addPreset = en.custom_headers.add_preset;
+    (await focused("header-0-remove")).getByText(addPreset);
+
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-add-header"));
+    (await focused("clear-headers")).getByText(addPreset);
   });
 
   it("adds the headers of a preset", async () => {
