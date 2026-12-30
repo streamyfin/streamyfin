@@ -93,9 +93,12 @@ jest.mock("@/components/TVSimilarItems", () => ({
 jest.mock("@/components/tv/TVCastCrewText", () => ({
   TVCastCrewText: () => null,
 }));
-jest.mock("@/components/tv/TVFavoriteButton", () => ({
-  TVFavoriteButton: () => null,
-}));
+jest.mock("@/components/tv/TVFavoriteButton", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    TVFavoriteButton: (props: object) => <View testID='favorite' {...props} />,
+  };
+});
 jest.mock("@/components/common/ItemImage", () => ({ ItemImage: () => null }));
 // SeasonPicker is imported for its seasonIndexAtom only; its syncplay button
 // reaches the native player module.
@@ -300,6 +303,26 @@ describe("TVSeriesPage play button", () => {
       expect(await screen.findByText(`home.continue${suffix}`)).toBeTruthy();
     },
   );
+
+  // It had the first focus, and a press did nothing.
+  test("is gone when no episode has a file, and leaves its focus", async () => {
+    await renderPage(createStore(), [
+      { ...EPISODES[0], LocationType: "Virtual" },
+    ]);
+    expect(screen.queryByText("common.play")).toBeNull();
+    expect(screen.getByTestId("favorite").props).toMatchObject({
+      hasTVPreferredFocus: true,
+      refSetter: expect.any(Function),
+    });
+  });
+
+  test("keeps its place and its focus while the episodes load", async () => {
+    await renderPage(createStore());
+    expect(await screen.findByText("common.play")).toBeTruthy();
+    expect(screen.getByTestId("favorite").props.hasTVPreferredFocus).toBe(
+      false,
+    );
+  });
 
   test("is for the next episode, not for an unwatched special", async () => {
     const episode = (season: number): BaseItemDto => ({
