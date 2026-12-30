@@ -1396,4 +1396,39 @@ describe("prune-compile-caches.yml", () => {
     );
     expect(saved.filter((key) => !familyOf(key))).toEqual([]);
   });
+
+  // It keeps one Gradle cache, so a commit must have one key. The install and the
+  // prebuild write .gradle files of their own, which would make a second one.
+  test("can keep one Gradle cache: every job reads it under the same key", () => {
+    const jobs = workflowFiles.flatMap((name) =>
+      withoutComments(readWorkflow(name))
+        .split(/^ {2}(?=[\w-]+:\s*$)/m)
+        .filter((job) => /^ +key: .*arch \}\}-gradle-/m.test(job))
+        .map((job) => ({ name: `${name} ${job.split(":")[0]}`, job })),
+    );
+    expect(jobs.map(({ name }) => name)).toEqual(
+      expect.arrayContaining([
+        "build-apps.yml build-android-phone",
+        "build-apps.yml build-android-tv",
+        "native-tests.yml android-unit",
+        "e2e-tier1-android.yml maestro",
+      ]),
+    );
+    const steps = jobs.map(
+      ({ job }) =>
+        job.match(
+          /^ +path: \|\n(?: +~.*\n)+ +key: .*arch \}\}-gradle-.*\n/m,
+        )?.[0],
+    );
+    expect(new Set(steps).size).toBe(1);
+    expect(steps[0]).toBeDefined();
+    expect(
+      jobs
+        .filter(
+          ({ job }) =>
+            job.search(/arch \}\}-gradle-/) > job.search(/bun install/),
+        )
+        .map(({ name }) => name),
+    ).toEqual([]);
+  });
 });
