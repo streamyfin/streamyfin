@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { TVGridRetry } from "./TVGridRetry";
 
@@ -25,7 +26,13 @@ export function TVLoadError({
     <View
       style={{ flexGrow: 1, alignSelf: "stretch", justifyContent: "center" }}
     >
-      <Text style={{ fontSize: body, color: "#737373", textAlign: "center" }}>
+      <Text
+        style={{
+          fontSize: body,
+          color: Colors.foregroundMuted,
+          textAlign: "center",
+        }}
+      >
         {t("common.something_went_wrong")}
       </Text>
       <TVGridRetry

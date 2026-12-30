@@ -18,13 +18,13 @@ export const LoadError: React.FC<Props> = ({ onRetry }) => {
 
   return (
     <View className='flex-1 justify-center items-center bg-black px-6 py-6'>
-      <Text className='text-neutral-500 text-center mb-4'>
+      <Text className='text-foreground-muted text-center mb-4'>
         {t("common.something_went_wrong")}
       </Text>
       <TouchableOpacity
         onPress={onRetry}
         accessibilityRole='button'
-        className='bg-purple-600 px-6 py-3 rounded-full'
+        className='bg-primary px-6 py-3 rounded-full'
       >
         <Text className='text-white font-semibold'>{t("home.retry")}</Text>
       </TouchableOpacity>
