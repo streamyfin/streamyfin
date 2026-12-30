@@ -1,6 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { act, render } from "@testing-library/react-native";
+import { act, render, waitFor } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { SelectedOptions } from "@/components/ItemContent";
+import { apiAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { SeriesPlayRow } from "./SeriesPlayRow";
 
 type SetOptions = React.Dispatch<
@@ -27,6 +31,11 @@ jest.mock("@/components/ItemTechnicalDetails", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   useSettings: () => ({ settings: {} }),
 }));
+jest.mock("@/providers/JellyfinProvider", () =>
+  jest
+    .requireActual("@/test-utils/jellyfinProvider")
+    .makeJellyfinAtomsModule(null, { Id: "user-1" }),
+);
 let mockRecord: object | undefined;
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
@@ -61,6 +70,7 @@ const show = (episodes: BaseItemDto[], isOffline = false) => {
       isOffline={isOffline}
       colors={{ primary: "#ffffff", text: "#000000" }}
     />,
+    { wrapper: QueryWrapper },
   );
 };
 
@@ -139,7 +149,9 @@ describe("SeriesPlayRow", () => {
         .mediaSource?.Id;
 
     test("stays when the same episode comes again after a playback", async () => {
-      const { rerender } = await render(row([versions(1)]));
+      const { rerender } = await render(row([versions(1)]), {
+        wrapper: QueryWrapper,
+      });
       expect(played()).toBe("a-1");
       await pick(1);
       await rerender(row([versions(1, { PlaybackPositionTicks: 10 })]));
@@ -147,7 +159,9 @@ describe("SeriesPlayRow", () => {
     });
 
     test("goes when the episode has lost it, or is another one", async () => {
-      const { rerender } = await render(row([versions(1), versions(2)]));
+      const { rerender } = await render(row([versions(1), versions(2)]), {
+        wrapper: QueryWrapper,
+      });
       await pick(1);
       await rerender(
         row([{ ...versions(1), MediaSources: [{ Id: "a-1" }] }, versions(2)]),
@@ -156,6 +170,62 @@ describe("SeriesPlayRow", () => {
       await rerender(row([versions(1, WATCHED), versions(2)]));
       expect(played()).toBe("a-2");
     });
+  });
+
+  // From Jellyfin 12 on, each version keeps its own resume point: B started
+  // where A was left.
+  test("a version picked starts at its own resume point", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/System\/Info\/Public/).reply(200, { Version: "13.0.0" });
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    api.mock.onGet(/\/Items\/b-1/).reply(async () => {
+      await asked;
+      return [
+        200,
+        {
+          Id: "b-1",
+          RunTimeTicks: 900,
+          UserData: { PlaybackPositionTicks: 0 },
+        },
+      ];
+    });
+    getDefaultStore().set(apiAtom, api);
+    await show([
+      {
+        ...episode(1, { PlaybackPositionTicks: 300 }),
+        RunTimeTicks: 600,
+        MediaSources: [{ Id: "e1" }, { Id: "b-1" }],
+      },
+    ]);
+    expect(mockDrawn.play?.label).toBe("item_card.resume_episode");
+    await waitFor(() => expect(api.mock.history.get).toHaveLength(1));
+
+    await act(async () =>
+      (
+        mockDrawn.options as { setSelectedOptions: SetOptions }
+      ).setSelectedOptions(
+        (prev) => prev && { ...prev, mediaSource: { Id: "b-1" } },
+      ),
+    );
+    await waitFor(() => expect(mockDrawn.play?.disabled).toBe(true));
+    await act(async () => answer());
+
+    await waitFor(() => expect(mockDrawn.play?.disabled).toBe(false));
+    expect(mockDrawn.play?.label).toBe("item_card.play_episode");
+    expect(mockDrawn.play?.item).toMatchObject({
+      Id: "e1",
+      RunTimeTicks: 900,
+      UserData: { PlaybackPositionTicks: 0 },
+    });
+    getDefaultStore().set(apiAtom, null);
+  });
+
+  test("a series with no file yet draws nothing", async () => {
+    await show([{ ...episode(1), LocationType: "Virtual" }]);
+    expect(mockDrawn).toEqual({});
   });
 
   test("details are offered for a file whose streams are known", async () => {

@@ -19,11 +19,13 @@ import { PlayButton } from "@/components/PlayButton";
 import { PLAY_ROW } from "@/constants/TintedPage";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
+import { useVersionItemState } from "@/hooks/useVersionItem";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import { seriesDownloadChoices } from "@/utils/downloads/seriesDownloadChoices";
 import { episodeCode } from "@/utils/episodeLabel";
+import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 
@@ -96,7 +98,27 @@ export const SeriesPlayRow: React.FC<Props> = ({
     });
   }, [target, audioIndex, defaultBitrate, defaultMediaSource, subtitleIndex]);
 
-  if (!target || !selectedOptions) return null;
+  // On Jellyfin 12 each version keeps its own resume point. A download has the
+  // episode's, as on the item page.
+  const isDownloaded = !!target?.Id && !!getDownloadedItemById(target.Id);
+  const { versionItem, isPending: isVersionPending } = useVersionItemState(
+    target,
+    target?.MediaSources,
+    isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
+  );
+  const playItem = useMemo(
+    () =>
+      target && versionItem && versionItem !== target
+        ? {
+            ...target,
+            RunTimeTicks: getPlayingRunTimeTicks(target, versionItem),
+            UserData: versionItem.UserData,
+          }
+        : target,
+    [target, versionItem],
+  );
+
+  if (!target || !playItem || !selectedOptions) return null;
 
   const hasDetails = !!selectedOptions.mediaSource?.MediaStreams?.length;
 
@@ -111,14 +133,15 @@ export const SeriesPlayRow: React.FC<Props> = ({
       )}
       <PlayButton
         label={t(
-          target.UserData?.PlaybackPositionTicks
+          playItem.UserData?.PlaybackPositionTicks
             ? "item_card.resume_episode"
             : "item_card.play_episode",
           { episode: episodeCode(target, " ") || (target.Name ?? "") },
         )}
-        item={target}
+        item={playItem}
         selectedOptions={selectedOptions}
         colors={colors}
+        disabled={isVersionPending}
       />
       {!isOffline && (
         <>
