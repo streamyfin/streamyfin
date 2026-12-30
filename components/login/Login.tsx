@@ -703,6 +703,7 @@ export const Login: React.FC = () => {
       {/* Dismissing only hides the code — polling continues so the login still
           completes if the code is authorized from another device afterwards. */}
       <QuickConnectCodeModal
+        serverUrl={api?.basePath || ""}
         code={quickConnectCode}
         status={quickConnectStatus}
         serverName={serverName || api?.basePath || ""}

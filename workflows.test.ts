@@ -889,29 +889,78 @@ describe("the caches", () => {
 const nameOf = (file: string) =>
   readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
 
+/** The `action.yml` of each local action, without its comments. */
+const localActions = new Map(
+  readdirSync(join(root, ".github/actions")).map((name) => [
+    name,
+    withoutComments(
+      readFileSync(join(root, ".github/actions", name, "action.yml"), "utf8"),
+    ),
+  ]),
+);
+
 // It runs on develop and on every pull request, and no other branch can restore
 // what a pull request saves: those copies pushed develop's out of the 10 GB.
 test("build-apps.yml saves its caches on develop only", () => {
-  const uses = [
-    withoutComments(readWorkflow("build-apps.yml")),
-    ...["setup-ccache", "setup-android-cache"].map((action) =>
-      readFileSync(join(root, `.github/actions/${action}/action.yml`), "utf8"),
-    ),
-  ].join("\n");
-  expect(uses).toContain("uses: ./.github/actions/cache-on-develop");
-  expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
-  const steps = readFileSync(
-    join(root, ".github/actions/cache-on-develop/action.yml"),
-    "utf8",
-  );
+  const workflow = withoutComments(readWorkflow("build-apps.yml"));
+  expect(workflow).toContain("uses: ./.github/actions/cache-on-develop");
+  expect(workflow).not.toMatch(/uses: actions\/cache(\/save)?@/);
+
+  const cacheSteps = (name: string) =>
+    [
+      ...(localActions.get(name) ?? "").matchAll(
+        /- if: (.+)\n\s+uses: (actions\/cache\S*)@(\S+).*\n\s+with:\n((?: {8}.*\n|\s*\n)+)/g,
+      ),
+    ].map(([, condition, action, pin, inputs]) => ({
+      condition,
+      action,
+      pin,
+      inputs: inputs.replace(/\s+/g, " ").trim(),
+    }));
+  const [{ pin }] = cacheSteps("cache-on-develop");
+  for (const name of [
+    "cache-on-develop",
+    "setup-ccache",
+    "setup-android-cache",
+  ]) {
+    const steps = cacheSteps(name);
+    // Both steps name the same cache, or a pull request restores another one
+    // than develop saves.
+    const inputs = steps[0]?.inputs;
+    expect({ name, steps }).toEqual({
+      name,
+      steps: [
+        {
+          condition: "github.ref == 'refs/heads/develop'",
+          action: "actions/cache",
+          pin,
+          inputs,
+        },
+        {
+          condition: "github.ref != 'refs/heads/develop'",
+          action: "actions/cache/restore",
+          pin,
+          inputs,
+        },
+      ],
+    });
+    // No other step of the action touches a cache.
+    expect(localActions.get(name)?.match(/uses: actions\/cache/g)).toHaveLength(
+      steps.length,
+    );
+  }
+});
+
+// Two composite actions deep, the post step of actions/cache gets empty inputs:
+// it saves nothing and the job stays green. develop kept no compile cache that
+// way (run 52715831921).
+test("no composite action calls cache-on-develop", () => {
+  expect(localActions.has("cache-on-develop")).toBe(true);
   expect(
-    [...steps.matchAll(/- if: (.+)\n\s+uses: (actions\/cache\S*)@/g)].map(
-      ([, condition, action]) => [condition, action],
-    ),
-  ).toEqual([
-    ["github.ref == 'refs/heads/develop'", "actions/cache"],
-    ["github.ref != 'refs/heads/develop'", "actions/cache/restore"],
-  ]);
+    [...localActions]
+      .filter(([, text]) => /uses: .*\/cache-on-develop\b/.test(text))
+      .map(([name]) => name),
+  ).toEqual([]);
 });
 
 // A pull request runs the workflow of its merge with develop on the files of its

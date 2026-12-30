@@ -24,6 +24,7 @@ import { useSeerrSeasonRequest } from "@/hooks/useSeerrSeasonRequest";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seasonQuotaText } from "@/utils/seerr/quota";
 import { type SeasonRow, seasonRowStatus } from "@/utils/seerr/seasons";
 import { seerrStatusBadge } from "@/utils/seerr/statusBadge";
@@ -235,6 +236,7 @@ export default function TVSeasonSelectModalPage() {
         title: modalState.title,
         id: modalState.mediaId,
         mediaType: MediaType.TV,
+        isAnime: isAnimeSeries(modalState.series),
         onRequested: modalState.onRequested,
       });
       return;

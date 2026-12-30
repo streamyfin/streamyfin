@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import useRouter from "@/hooks/useAppRouter";
+import { useLeavePlayer } from "@/hooks/useLeavePlayer";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
   blockRemotePlayForDownload,
   canHandleRemoteCommand,
 } from "@/utils/directPlayer/remoteCommands";
-import { onAppForeground } from "@/utils/onAppForeground";
 
 interface UseWebSocketProps {
   isPlaying: () => boolean;
@@ -68,17 +68,7 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       return offline ? blockRemotePlayForDownload() : retainInBackground();
   }, [offline, isPlaybackStopped, retainInBackground]);
 
-  const dismissOnReturn = useRef(false);
-  useEffect(
-    () =>
-      onAppForeground(() => {
-        if (!dismissOnReturn.current) return;
-        dismissOnReturn.current = false;
-        const { router } = latest.current;
-        if (router.canGoBack()) router.back();
-      }),
-    [],
-  );
+  const leavePlayer = useLeavePlayer();
 
   useEffect(() => {
     const handleMessage: Parameters<typeof subscribe>[1] = (data, message) => {
@@ -144,8 +134,7 @@ export const useWebSocket = (props: UseWebSocketProps) => {
         stopPlayback();
         // A stopped page under this one kept it as well: it is played now.
         consumePendingStop();
-        if (AppState.currentState !== "active") dismissOnReturn.current = true;
-        else if (router.canGoBack()) router.back();
+        leavePlayer();
       } else if (command === "Pause") {
         console.log("Command ~ Pause");
         if (isPlaying()) {
@@ -330,5 +319,5 @@ export const useWebSocket = (props: UseWebSocketProps) => {
       offGeneral();
       offPlaystate();
     };
-  }, [subscribe, holdStop, consumePendingStop]);
+  }, [subscribe, holdStop, consumePendingStop, leavePlayer]);
 };
