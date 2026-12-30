@@ -352,7 +352,7 @@ function MobileNotificationEffects({ language }: { language: string }) {
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
   const expoPushToken = useNotificationRegistration();
-  usePushRegistration(expoPushToken?.data, language);
+  usePushRegistration(expoPushToken, language);
   return null;
 }
 

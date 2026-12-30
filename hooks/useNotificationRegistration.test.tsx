@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import {
   registerBackgroundFetchAsyncSessions,
   unregisterBackgroundFetchAsyncSessions,
@@ -56,13 +57,24 @@ const settle = async () => {
   await act(async () => {});
 };
 
+const answerPermission = (status: string) =>
+  mockNotifications.getPermissionsAsync.mockResolvedValue({ status });
+
+/** Leaves the app and comes back to it, as a visit to the system settings does. */
+const comeBack = async () => {
+  await act(async () => {
+    emitAppState("background");
+    emitAppState("active");
+  });
+  await settle();
+};
+
 const setTV = (isTV: boolean) =>
   Object.defineProperty(Platform, "isTV", { value: isTV, configurable: true });
 
 beforeEach(() => {
   store = createStore();
-  setTV(false);
-  Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  stubReactNative({ OS: "ios" });
   jest.spyOn(console, "log").mockImplementation(() => {});
   mockNotifications.getPermissionsAsync.mockResolvedValue({
     status: "granted",
@@ -105,7 +117,7 @@ test("a new user object with the same Id re-runs nothing", async () => {
     wrapper,
   });
   await settle();
-  expect(result.current?.data).toBe("tok");
+  expect(result.current).toBe("tok");
 
   await signIn({ Id: "u1", Name: "refreshed" });
   await settle();
@@ -165,7 +177,7 @@ test("a failed token fetch is tried again on the next run", async () => {
   await settle();
 
   expect(mockNotifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
-  expect(result.current?.data).toBe("tok");
+  expect(result.current).toBe("tok");
 });
 
 test("the token fetch is not started twice while one is in flight", async () => {
@@ -222,7 +234,7 @@ test("a rolled device token refreshes the expo token", async () => {
     wrapper,
   });
   await settle();
-  expect(result.current?.data).toBe("tok");
+  expect(result.current).toBe("tok");
 
   const listener = mockNotifications.addPushTokenListener.mock.calls[0][0];
   await act(async () => {
@@ -236,7 +248,7 @@ test("a rolled device token refreshes the expo token", async () => {
       devicePushToken: { type: "ios", data: "device-token-2" },
     }),
   );
-  expect(result.current?.data).toBe("tok2");
+  expect(result.current).toBe("tok2");
 });
 
 // The native side resolves the app's own device token request and then emits
@@ -262,7 +274,7 @@ test("the token the app asked for is not fetched a second time", async () => {
   await settle();
 
   expect(mockNotifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
-  expect(result.current?.data).toBe("tok");
+  expect(result.current).toBe("tok");
 });
 
 // Android hands a new FCM token to the listener whatever the permission
@@ -281,7 +293,93 @@ test("a device token arriving before any expo token fetches nothing", async () =
   await settle();
 
   expect(mockNotifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+  expect(result.current).toBeNull();
+});
+
+test("says that notifications are refused, once the phone has answered", async () => {
+  let answer: (permission: { status: string }) => void = () => {};
+  mockNotifications.getPermissionsAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
   expect(result.current).toBeUndefined();
+
+  await act(async () => answer({ status: "denied" }));
+
+  expect(result.current).toBeNull();
+});
+
+// The caller has the server forget a device that refused: a permission that
+// cannot be read must not do that to one that still shows its notifications.
+test("a permission that cannot be read is not a refusal", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  mockNotifications.getPermissionsAsync.mockRejectedValue(new Error("no"));
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+
+  expect(result.current).toBeUndefined();
+});
+
+test("notices a refusal made in the system settings when the app comes back", async () => {
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+  expect(result.current).toBe("tok");
+
+  answerPermission("denied");
+  await comeBack();
+
+  expect(result.current).toBeNull();
+});
+
+test("gets a token again once notifications are allowed again", async () => {
+  answerPermission("denied");
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+
+  answerPermission("granted");
+  await comeBack();
+
+  expect(result.current).toBe("tok");
+});
+
+test("coming back with the same permission fetches no other token", async () => {
+  await renderHook(() => useNotificationRegistration(), { wrapper });
+  await settle();
+
+  await comeBack();
+
+  expect(mockNotifications.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+  expect(offerSettingsLinkOnce).toHaveBeenCalledTimes(1);
+});
+
+test("a token that arrives after a refusal is not kept", async () => {
+  let resolveToken: (token: { data: string }) => void = () => {};
+  mockNotifications.getExpoPushTokenAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveToken = resolve;
+    }),
+  );
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+
+  answerPermission("denied");
+  await comeBack();
+  await act(async () => resolveToken({ data: "tok" }));
+
+  expect(result.current).toBeNull();
 });
 
 // A revoked permission must not keep the task polling sessions under the

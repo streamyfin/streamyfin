@@ -28,11 +28,15 @@ import { storage } from "@/utils/mmkv";
 import { offerSettingsLinkOnce } from "@/utils/notificationPermissions";
 import { isPlainTap, notificationRoute } from "@/utils/notificationRoute";
 import { Notifications } from "@/utils/notifications";
+import { onAppForeground } from "@/utils/onAppForeground";
 
 /**
- * Asks for notifications once per install, and says whether they are allowed.
+ * Asks for notifications once per install, and says whether they are allowed:
+ * undefined when that cannot be read, which is not a refusal.
  */
-const checkAndRequestPermissions = async (Notifications: any) => {
+const checkAndRequestPermissions = async (
+  Notifications: any,
+): Promise<boolean | undefined> => {
   try {
     const hasAskedBefore = storage.getString(PERMISSION_ASKED_KEY);
     let granted = false;
@@ -72,13 +76,14 @@ const checkAndRequestPermissions = async (Notifications: any) => {
       error,
     );
     console.error("Error checking/requesting notification permissions:", error);
-    return false;
+    return undefined;
   }
 };
 
 /**
  * Listens for notifications from mount on, and registers this device for them.
- * Returns the Expo push token once it is known.
+ * Returns the Expo push token once it is known, and null when notifications are
+ * refused: the server then has to forget the one it was given.
  *
  * The listeners are registered once on mount and never re-added: a response
  * must never be missed. The registration runs in the effect, not after the
@@ -86,11 +91,12 @@ const checkAndRequestPermissions = async (Notifications: any) => {
  * `setImmediate`, which is a microtask, so deferring through it changes
  * nothing. It re-runs for a different user or a changed admin flag only, not
  * for each new `user` object: `userAtom` takes a new object with the same Id
- * twice per launch. The push token is fetched once per mount of the hook, not
- * per process. A failed fetch is retried only when the user or the admin flag
- * changes.
+ * twice per launch, and when the app comes back from the system settings with
+ * another answer. The push token is fetched once per mount of the hook, not per
+ * process, and again once notifications are allowed again. A failed fetch is
+ * retried only when the registration runs again.
  */
-export const useNotificationRegistration = (): ExpoPushToken | undefined => {
+export const useNotificationRegistration = (): string | null | undefined => {
   const user = useAtomValue(userAtom);
   const userId = user?.Id;
   const isAdministrator = !!user?.Policy?.IsAdministrator;
@@ -100,8 +106,11 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
   const latestRouter = useRef(router);
   latestRouter.current = router;
 
-  const [expoPushToken, setExpoPushToken] = useState<ExpoPushToken>();
+  const [expoPushToken, setExpoPushToken] = useState<string | null>();
   const tokenFetch = useRef<"idle" | "pending" | "done">("idle");
+  // The last answer read, undefined until there is one.
+  const allowed = useRef<boolean | undefined>(undefined);
+  const [permissionChanges, setPermissionChanges] = useState(0);
   // A newer registration run supersedes one still awaiting: only the latest
   // may register or unregister the sessions task.
   const registrationRunRef = useRef(0);
@@ -157,8 +166,10 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
             devicePushToken,
           })
           .then((token: ExpoPushToken) => {
+            // Refused while the refresh was out.
+            if (!allowed.current) return;
             tokenFetch.current = "done";
-            setExpoPushToken(token);
+            setExpoPushToken(token.data);
           })
           .catch((reason: any) => {
             writeErrorLog("Failed to refresh Expo push token", reason);
@@ -166,10 +177,24 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
       },
     );
 
+    // The system settings can change the answer while the app is away.
+    const stopForeground = onAppForeground(() => {
+      if (allowed.current === undefined) return;
+      notifications
+        .getPermissionsAsync()
+        .then(({ status }) => {
+          if ((status === "granted") !== allowed.current) {
+            setPermissionChanges((changes) => changes + 1);
+          }
+        })
+        .catch(() => {});
+    });
+
     return () => {
       received?.remove();
       response?.remove();
       pushToken?.remove();
+      stopForeground();
     };
   }, []);
 
@@ -208,7 +233,12 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
       }
 
       const granted = await checkAndRequestPermissions(notifications);
+      if (granted !== undefined) allowed.current = granted;
       if (!granted) {
+        if (granted === false && run === registrationRunRef.current) {
+          tokenFetch.current = "idle";
+          setExpoPushToken(null);
+        }
         // The task only sets the app badge, which shows nothing without the
         // permission, and it would keep polling sessions in the background.
         if (isAdministrator && run === registrationRunRef.current) {
@@ -236,12 +266,13 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
           })
           .then((token: ExpoPushToken) => {
             // The roll listener may already have refreshed it: that token is
-            // newer than the one this fetch was started with.
-            if (tokenFetch.current === "done") return;
+            // newer than the one this fetch was started with. Or notifications
+            // were refused while the fetch was out.
+            if (tokenFetch.current === "done" || !allowed.current) return;
             if (token) {
               console.log("Expo push token obtained");
               tokenFetch.current = "done";
-              setExpoPushToken(token);
+              setExpoPushToken(token.data);
             } else {
               tokenFetch.current = "idle";
             }
@@ -255,7 +286,7 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
     };
 
     void registerNotifications();
-  }, [userId, isAdministrator]);
+  }, [userId, isAdministrator, permissionChanges]);
 
   return expoPushToken;
 };
