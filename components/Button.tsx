@@ -16,6 +16,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
 import { Loader } from "./Loader";
@@ -29,24 +30,22 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-transparent border-2 border-purple-400"
-          : "bg-transparent border-2 border-purple-600";
+          ? "bg-transparent border-2 border-accent"
+          : "bg-transparent border-2 border-primary";
       case "red":
         return focused
-          ? "bg-transparent border-2 border-red-400"
-          : "bg-transparent border-2 border-red-600";
+          ? "bg-transparent border-2 border-danger-light"
+          : "bg-transparent border-2 border-danger-dark";
       case "black":
         return focused
-          ? "bg-transparent border-2 border-neutral-700"
-          : "bg-transparent border-2 border-neutral-900";
+          ? "bg-transparent border-2 border-outline"
+          : "bg-transparent border-2 border-surface";
       case "white":
-        return focused
-          ? "bg-transparent border-2 border-gray-100"
-          : "bg-transparent border-2 border-white";
+        return "bg-transparent border-2 border-white";
       case "transparent":
         return focused
-          ? "bg-transparent border-2 border-gray-400"
-          : "bg-transparent border-2 border-gray-600";
+          ? "bg-transparent border-2 border-white/50"
+          : "bg-transparent border-2 border-outline";
       default:
         return "";
     }
@@ -54,16 +53,16 @@ const getColorClasses = (
     switch (color) {
       case "purple":
         return focused
-          ? "bg-purple-600 border-2 border-white"
-          : "bg-purple-600 border border-purple-600";
+          ? "bg-primary border-2 border-white"
+          : "bg-primary border border-primary";
       case "red":
-        return "bg-red-600";
+        return "bg-danger-dark";
       case "black":
-        return "bg-neutral-900";
+        return "bg-surface";
       case "white":
         return focused
-          ? "bg-gray-100 border-2 border-gray-300"
-          : "bg-white border border-gray-200";
+          ? "bg-white border-2 border-black/10"
+          : "bg-white border border-black/10";
       case "transparent":
         return "bg-transparent";
       default:
@@ -72,17 +71,27 @@ const getColorClasses = (
   }
 };
 
+// On a color fill the text is white: `foreground` falls under 4.5:1 on red.
+const SOLID_TEXT_CLASSES = {
+  purple: "text-white",
+  red: "text-white",
+  black: "text-foreground",
+  transparent: "text-foreground",
+  white: "text-black",
+} as const;
+
 // Each side on its own, as NativeWind writes them: they win over borderColor.
 const FOCUSED_BORDER = {
-  borderTopColor: "#FFFFFF",
-  borderRightColor: "#FFFFFF",
-  borderBottomColor: "#FFFFFF",
-  borderLeftColor: "#FFFFFF",
+  borderTopColor: Colors.white,
+  borderRightColor: Colors.white,
+  borderBottomColor: Colors.white,
+  borderLeftColor: Colors.white,
 };
 
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
+  /** For callers only: NativeWind hands these classes over as `style`. */
   className?: string;
   style?: StyleProp<ViewStyle>;
   textClassName?: string;
@@ -98,7 +107,6 @@ export interface ButtonProps
 
 export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   onPress,
-  className = "",
   textClassName = "",
   disabled = false,
   loading = false,
@@ -127,7 +135,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
   const lightHapticFeedback = useHaptic("light");
 
   const textColorClass =
-    color === "white" && variant === "solid" ? "text-black" : "text-white";
+    variant === "solid" ? SOLID_TEXT_CLASSES[color] : "text-foreground";
 
   return Platform.isTV ? (
     <Pressable
@@ -152,7 +160,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
       <Animated.View
         style={{
           transform: [{ scale }],
-          shadowColor: "#ffffff",
+          shadowColor: Colors.white,
           shadowOffset: { width: 0, height: 0 },
           shadowOpacity: focused ? 0.5 : 0,
           shadowRadius: focused ? scaleSize(10) : 0,
@@ -191,7 +199,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         p-3 rounded-xl items-center justify-center
         ${inactive && "opacity-50"}
         ${colorClasses}
-        ${className}
       `}
       onPress={() => {
         if (!inactive && onPress) {
@@ -204,7 +211,14 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     >
       {loading ? (
         <View className='p-0.5'>
-          <Loader />
+          <Loader
+            testID='button-loader'
+            color={
+              variant === "solid" && (color === "purple" || color === "red")
+                ? Colors.white
+                : undefined
+            }
+          />
         </View>
       ) : (
         // Styles rather than classes: the row carried both justify classes, and
@@ -223,7 +237,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
           <Text
             className={`
           ${textColorClass} font-bold text-base
-          ${disabled ? "text-gray-300" : ""}
           ${textClassName}
           ${iconRight ? "mr-2" : ""}
           ${iconLeft ? "ml-2" : ""}

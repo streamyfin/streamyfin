@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TVPinPad } from "@/components/inputs/TVPinPad";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -73,7 +74,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   label: {
-    color: "rgba(255,255,255,0.6)",
+    color: Colors.white60,
     marginBottom: scaleSize(12),
   },
   pinDotsContainer: {
@@ -86,11 +87,11 @@ const styles = StyleSheet.create({
     height: scaleSize(20),
     borderRadius: scaleSize(10),
     borderWidth: scaleSize(2),
-    borderColor: "rgba(255,255,255,0.4)",
+    borderColor: Colors.white50,
     backgroundColor: "transparent",
   },
   pinDotFilled: {
-    backgroundColor: "#fff",
-    borderColor: "#fff",
+    backgroundColor: Colors.white,
+    borderColor: Colors.white,
   },
 });

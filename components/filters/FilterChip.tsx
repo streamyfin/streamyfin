@@ -7,7 +7,7 @@ import {
 import { Text } from "@/components/common/Text";
 
 /** Not filled, so the row that filters is not taken for the tabs above it. */
-const UNUSED_CHIP = "border border-neutral-700";
+const UNUSED_CHIP = "border border-outline";
 
 interface Props {
   title: string;
@@ -42,10 +42,12 @@ export const FilterChip: React.FC<Props> = ({
         paddingHorizontal: CHIP_PADDING_HORIZONTAL,
       }}
       className={`rounded-full flex-row items-center space-x-1.5 ${
-        active ? "bg-purple-600" : UNUSED_CHIP
+        active ? "bg-primary" : UNUSED_CHIP
       } ${dimmed ? "opacity-50" : ""}`}
     >
-      <Text className='text-sm font-semibold'>{title}</Text>
+      <Text className={`text-sm font-semibold ${active ? "text-white" : ""}`}>
+        {title}
+      </Text>
       {icon}
     </View>
   </TouchableOpacity>

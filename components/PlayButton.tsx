@@ -18,6 +18,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { SheetScrollView } from "@/components/common/SheetContent";
+import { Colors } from "@/constants/Colors";
 import {
   PLAY_STARTING_DELAY,
   PLAY_STARTING_OPACITY,
@@ -121,7 +122,7 @@ const StartingSweep: React.FC = () => {
       ]}
     >
       <LinearGradient
-        colors={["transparent", "rgba(255,255,255,0.35)", "transparent"]}
+        colors={["transparent", Colors.white30, "transparent"]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={{ flex: 1 }}
@@ -845,7 +846,7 @@ export const PlayButton: React.FC<Props> = ({
         </View>
       </TouchableOpacity>
       {downloadHere && (
-        <Text className='text-xs text-neutral-400 text-center mt-1'>
+        <Text className='text-xs text-foreground-muted text-center mt-1'>
           {t("player.download_plays_here")}
         </Text>
       )}

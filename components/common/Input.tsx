@@ -61,9 +61,7 @@ export function Input(props: InputProps) {
       height,
       borderRadius: 50,
       borderWidth: isFocused ? 1.5 : 1,
-      borderColor: isFocused
-        ? "rgba(255, 255, 255, 0.3)"
-        : "rgba(255, 255, 255, 0.1)",
+      borderColor: isFocused ? Colors.white30 : Colors.white10,
       overflow: "hidden" as const,
       flexDirection: "row" as const,
       alignItems: "center" as const,
@@ -75,7 +73,7 @@ export function Input(props: InputProps) {
         <Ionicons
           name='search'
           size={iconSize}
-          color={isFocused ? "#999" : "#666"}
+          color={isFocused ? Colors.foregroundMuted : Colors.foregroundDisabled}
           style={{ marginRight: iconMarginRight }}
         />
         <TextInput
@@ -88,7 +86,7 @@ export function Input(props: InputProps) {
               height,
               fontSize,
               fontWeight: "400",
-              color: "#FFFFFF",
+              color: Colors.foreground,
               backgroundColor: "transparent",
             },
             style,
@@ -124,9 +122,7 @@ export function Input(props: InputProps) {
               style={[
                 containerStyle,
                 {
-                  backgroundColor: isFocused
-                    ? "rgba(255, 255, 255, 0.12)"
-                    : "rgba(255, 255, 255, 0.08)",
+                  backgroundColor: isFocused ? Colors.white20 : Colors.white10,
                 },
               ]}
             >
@@ -142,9 +138,9 @@ export function Input(props: InputProps) {
   return (
     <TextInput
       ref={inputRef}
-      className={`p-4 rounded-xl bg-neutral-900 ${extraClassName}`}
+      className={`p-4 rounded-xl bg-surface ${extraClassName}`}
       allowFontScaling={false}
-      style={[{ color: "white" }, style]}
+      style={[{ color: Colors.foreground }, style]}
       placeholderTextColor={Colors.foregroundMuted}
       clearButtonMode='while-editing'
       {...otherProps}

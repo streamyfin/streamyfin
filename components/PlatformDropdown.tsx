@@ -125,7 +125,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
         })}
         className={`px-4 py-3 flex flex-row items-center justify-between ${option.disabled ? "opacity-50" : ""}`}
       >
-        <Text className='flex-1 text-white'>{option.label}</Text>
+        <Text className='flex-1 text-foreground'>{option.label}</Text>
         {isToggle ? (
           <InertSwitch
             testID='option-switch'
@@ -135,7 +135,11 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
         ) : isAction ? null : option.selected ? (
           <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
         ) : (
-          <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
+          <Ionicons
+            name='ellipse-outline'
+            size={24}
+            color={Colors.foregroundDisabled}
+          />
         )}
       </TouchableOpacity>
       {!isLast && (
@@ -143,7 +147,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
           style={{
             height: StyleSheet.hairlineWidth,
           }}
-          className='bg-neutral-700 mx-4'
+          className='bg-surface-high mx-4'
         />
       )}
     </>
@@ -153,7 +157,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
 const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
   <View className='mb-6'>
     {group.title && (
-      <Text className='text-lg font-semibold mb-3 text-neutral-300'>
+      <Text className='text-lg font-semibold mb-3 text-foreground-soft'>
         {group.title}
       </Text>
     )}
@@ -162,7 +166,7 @@ const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
         borderRadius: 12,
         overflow: "hidden",
       }}
-      className='bg-neutral-800 rounded-xl overflow-hidden'
+      className='bg-surface-raised rounded-xl overflow-hidden'
     >
       {group.options.map((option, index) => (
         <OptionItem
@@ -454,7 +458,9 @@ const PlatformDropdownComponent = ({
           : { text: accessibilityValue ?? "" }
       }
     >
-      {trigger || <Text className='text-white'>{t("common.open_menu")}</Text>}
+      {trigger || (
+        <Text className='text-foreground'>{t("common.open_menu")}</Text>
+      )}
     </TouchableOpacity>
   );
 };

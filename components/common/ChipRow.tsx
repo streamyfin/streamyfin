@@ -60,7 +60,11 @@ const ChipButton: React.FC<ChipButtonProps> = ({
   blurTarget,
   ...props
 }) => {
-  const text = <Text className='text-sm font-semibold'>{label}</Text>;
+  const text = (
+    <Text className={`text-sm font-semibold ${selected ? "text-white" : ""}`}>
+      {label}
+    </Text>
+  );
 
   // Glass answers a press by itself, and loses its effect when it is faded.
   if (floating && HAS_GLASS) {
@@ -85,11 +89,11 @@ const ChipButton: React.FC<ChipButtonProps> = ({
   const isBlurred = floating && !!blurTarget;
   // Floating, it is lighter than the tiles that pass behind it.
   const unselected = isBlurred
-    ? "bg-neutral-500/50"
+    ? "bg-foreground-disabled/50"
     : floating
-      ? "bg-neutral-700"
-      : "bg-neutral-800";
-  const color = selected ? "bg-purple-600" : unselected;
+      ? "bg-surface-high"
+      : "bg-surface-raised";
+  const color = selected ? "bg-primary" : unselected;
 
   return (
     <TouchableOpacity

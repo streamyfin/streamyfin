@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { Button } from "./Button";
 
 // The row a button lays its icon and label out in: the label's parent.
@@ -9,6 +10,21 @@ const rowOf = (label: string) => screen.getByText(label).parent!;
 // on the side without an icon, narrower than the icon, left Request more 20
 // pixels from its left edge and 61 from its right on Android.
 describe("Button", () => {
+  test.each(["purple", "red"] as const)(
+    "shows a white loading indicator on a solid %s fill",
+    async (color) => {
+      await render(
+        <Button color={color} loading>
+          Connect
+        </Button>,
+      );
+
+      expect(screen.getByTestId("button-loader").props.color).toBe(
+        Colors.white,
+      );
+    },
+  );
+
   test("centers an icon and its label as one block", async () => {
     await render(
       <Button iconLeft={<Text testID='icon'>i</Text>}>Request more</Button>,
@@ -27,6 +43,24 @@ describe("Button", () => {
     });
     expect(row.children).toHaveLength(3);
   });
+
+  // The foreground is an off-white that falls under 4.5:1 on the red fill.
+  test.each([
+    ["purple", "solid", Colors.white],
+    ["red", "solid", Colors.white],
+    ["black", "solid", Colors.foreground],
+    ["white", "solid", Colors.black],
+    ["purple", "border", Colors.foreground],
+  ] as const)("a %s %s button's label", async (color, variant, expected) => {
+    await render(
+      <Button color={color} variant={variant}>
+        Connect
+      </Button>,
+    );
+    expect(
+      StyleSheet.flatten(screen.getByText("Connect").props.style).color,
+    ).toBe(expected);
+  });
 });
 
 describe("Button on TV", () => {
@@ -44,21 +78,21 @@ describe("Button on TV", () => {
   // used it, so Quick Connect and the custom headers button lost their outline.
   test("takes the look its caller gives it", async () => {
     await render(
-      <Button className='bg-neutral-800 border border-neutral-700'>
+      <Button className='bg-surface-raised border border-outline'>
         Quick Connect
       </Button>,
     );
 
     expect(boxOf("Quick Connect")).toMatchObject({
-      backgroundColor: "#262626",
+      backgroundColor: Colors.surfaceRaised,
       borderTopWidth: 1,
-      borderTopColor: "#404040",
+      borderTopColor: Colors.outline,
     });
   });
 
   test("shows the focus in the outline its caller gives it", async () => {
     await render(
-      <Button className='bg-neutral-800 border border-neutral-700'>
+      <Button className='bg-surface-raised border border-outline'>
         Quick Connect
       </Button>,
     );
@@ -67,8 +101,8 @@ describe("Button on TV", () => {
 
     expect(boxOf("Quick Connect")).toMatchObject({
       borderTopWidth: 1,
-      borderTopColor: "#FFFFFF",
-      borderBottomColor: "#FFFFFF",
+      borderTopColor: Colors.white,
+      borderBottomColor: Colors.white,
     });
   });
 
@@ -93,7 +127,7 @@ describe("Button on TV", () => {
       expect(onPress).not.toHaveBeenCalled();
       expect(boxOf("Connect")).toMatchObject({
         opacity: 0.5,
-        borderTopColor: expect.stringMatching(/^#(fff){1,2}$/i),
+        borderTopColor: Colors.white,
       });
     },
   );
