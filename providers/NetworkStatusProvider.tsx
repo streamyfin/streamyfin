@@ -16,6 +16,7 @@ import {
   customHeadersVersionAtom,
   getJellyfinHeaders,
 } from "@/utils/customHeaders";
+import { refetchUnanswered } from "@/utils/query/refetchUnanswered";
 import { jellyfinProbe } from "@/utils/serverUrl/probes/jellyfin";
 
 interface NetworkStatusContextType {
@@ -98,10 +99,12 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
     };
   }, [validateConnection]);
 
-  // Refetch active queries when server becomes reachable
+  // Refetch active queries when server becomes reachable. What was under way
+  // starts over first, and the refetch joins it.
   useEffect(() => {
     if (serverConnected && wasServerConnected.current === false) {
-      queryClient.refetchQueries({ type: "active" });
+      refetchUnanswered(queryClient);
+      queryClient.refetchQueries({ type: "active" }, { cancelRefetch: false });
     }
     wasServerConnected.current = serverConnected;
   }, [serverConnected, queryClient]);

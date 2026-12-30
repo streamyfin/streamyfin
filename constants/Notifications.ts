@@ -25,8 +25,8 @@ export const MY_NOTIFICATIONS_QUERY = "myNotifications";
 export const NOTIFICATIONS_OFFERED_QUERY = "notificationsOffered";
 
 /**
- * How long that answer holds, in ms: the first visit to Settings after that asks
- * again. It only changes with a plugin update.
+ * How long that answer holds, in ms: Settings asks again the next time it opens
+ * after that, not while it stays open. It only changes with a plugin update.
  */
 export const NOTIFICATIONS_OFFERED_STALE_MS = 60 * 60 * 1000;
 

@@ -1,4 +1,4 @@
-import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import type React from "react";
 import {
@@ -15,6 +15,7 @@ import { Platform } from "react-native";
 import { useWifiSSID } from "@/hooks/useWifiSSID";
 import { apiAtom, useJellyfin } from "@/providers/JellyfinProvider";
 import { storage } from "@/utils/mmkv";
+import { refetchUnanswered } from "@/utils/query/refetchUnanswered";
 import { getServerLocalConfig } from "@/utils/secureCredentials";
 import { isHttpUrl } from "@/utils/serverUrl/candidates";
 
@@ -123,27 +124,11 @@ function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   // What still waits on the address left, or failed there, is asked again on the
   // new one: a remote address out of reach at home can take a minute to give up.
   // Runs once every screen has rendered with the new api, as their effects come
-  // before this one. A refetch alone joins a first read still on its way.
+  // before this one.
   useEffect(() => {
     if (!api || movingToRef.current !== api.basePath) return;
     movingToRef.current = null;
-    const unanswered = queryClient
-      .getQueryCache()
-      .findAll({ type: "active" })
-      .filter(
-        ({ state }) => state.fetchStatus !== "idle" || state.status === "error",
-      );
-    notifyManager.batch(() => {
-      for (const query of unanswered) {
-        // Says which page a list was loading: a plain refetch only asks for the
-        // pages it already has.
-        const { fetchMeta } = query.state;
-        void query.cancel({ revert: true });
-        query
-          .fetch(undefined, { meta: fetchMeta ?? undefined })
-          .catch(() => {});
-      }
-    });
+    refetchUnanswered(queryClient);
   }, [api, queryClient]);
 
   // Manual refresh function for when config changes
