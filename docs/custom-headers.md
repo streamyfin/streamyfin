@@ -131,7 +131,8 @@ them.
   Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
   session WebSocket does not follow such a redirect, and ExoPlayer follows none
   from https to http. On iOS and tvOS: API calls, `fetch`, images, trickplay,
-  the lock screen artwork and the home carousel.
+  the lock screen artwork, the home carousel and the address mpv opens (a patch
+  on MPVKit's FFmpeg).
   - Another server is another host or port than the address first asked, or http
     when that address is https. Each scheme's default port counts as none.
     `http://host` to `https://host` is the same server, `http://host:8096` to
