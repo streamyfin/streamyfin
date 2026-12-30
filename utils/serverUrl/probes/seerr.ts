@@ -1,3 +1,4 @@
+import { redirectedAddress } from "../redirectedAddress";
 import type { ServerProbe } from "../types";
 import { fetchProbe } from "./fetchProbe";
 
@@ -18,11 +19,14 @@ const parseJson = (text: string) => {
  */
 export const seerrProbe: ServerProbe = async (url, signal, headers) => {
   let answered: "refused" | "failed" | undefined;
+  let redirectedTo: string | undefined;
   try {
-    const response = await fetchProbe(`${url}/api/v1/status`, signal, headers);
+    const statusUrl = `${url}/api/v1/status`;
+    const response = await fetchProbe(statusUrl, signal, headers);
+    redirectedTo = redirectedAddress(statusUrl, response.url);
     // Set before the body is read: a 200 that never ends has answered too.
     answered = response.ok || response.status >= 500 ? "failed" : "refused";
-    if (!response.ok) return { status: "unreachable", answered };
+    if (!response.ok) return { status: "unreachable", answered, redirectedTo };
 
     const text = await response.text();
     const data = parseJson(text);
@@ -38,7 +42,7 @@ export const seerrProbe: ServerProbe = async (url, signal, headers) => {
       !!data &&
       typeof data === "object" &&
       (typeof data.version === "string" || "commitTag" in data);
-    if (!looksLikeSeerr) return { status: "wrong-service" };
+    if (!looksLikeSeerr) return { status: "wrong-service", redirectedTo };
 
     return { status: "ok", meta: { version: data.version } };
   } catch {

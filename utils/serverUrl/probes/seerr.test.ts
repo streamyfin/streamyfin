@@ -76,3 +76,24 @@ test.each([403, 502])(
     ).resolves.toEqual({ ok: false, reason: "unreachable" });
   },
 );
+
+// The headers do not follow a redirect to another server, which then refuses.
+test.each<[string, FakeAnswer]>([
+  ["refuses", { status: 403, url: "https://www.seerr.example.com/api" }],
+  [
+    "shows a login page",
+    { status: 200, body: "<html>", url: "https://www.seerr.example.com/login" },
+  ],
+])("names where a redirect led when that server %s", async (_, https) => {
+  serveOrigins({ [HTTPS]: https, [HTTP]: SEERR });
+
+  await expect(
+    resolveServerUrl("seerr.example.com", seerrProbe, {
+      headers: () => headers,
+    }),
+  ).resolves.toEqual({
+    ok: false,
+    reason: "wrong-service",
+    redirectedTo: "https://www.seerr.example.com",
+  });
+});
