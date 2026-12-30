@@ -131,10 +131,12 @@ them.
   Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
   session WebSocket does not follow such a redirect. On iOS and tvOS: API calls,
   `fetch`, images, trickplay, the lock screen artwork and the home carousel.
-  The same host and port keep them, unless the redirect goes from https to http.
-  A scheme's default port counts as none: `http://host` to `https://host` keeps
-  them, `http://host:8096` to `https://host` does not. On iOS and tvOS,
-  URLSession drops `Authorization` at every redirect all the same.
+  What counts is the address the request was first sent to: they stay on its
+  host and port, unless it is https and the redirect leads to http. A scheme's
+  default port counts as none: `http://host` to `https://host` keeps them,
+  `http://host:8096` to `https://host` does not.
+  On iOS and tvOS, URLSession drops `Authorization` at every redirect all the
+  same.
   The rule is `HeaderScope` (`modules/network-session`, one per platform),
   applied at each hop to `Authorization` and to any other header the app set.
   `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range` are
