@@ -63,6 +63,11 @@ jest.mock("@/hooks/useSeerr", () => {
   };
   return { SeerrApi: class {}, useSeerr: () => seerr };
 });
+// A refused sign-in names the header at fault.
+jest.mock(
+  "react-i18next",
+  () => jest.requireActual("@/test-utils/i18next").translationWithValuesModule,
+);
 // The TV home screen tiles live in native modules.
 jest.mock("@/utils/tvDiscovery/sync", () => ({
   clearTVDiscoverySafely: () => {},
@@ -1040,7 +1045,7 @@ describe("JellyfinProvider account switch", () => {
       await act(() =>
         expect(
           provider.loginWithSavedCredential(SERVER, OTHER_USER.Id),
-        ).rejects.toThrow("custom_headers.not_sent"),
+        ).rejects.toThrow("custom_headers.not_sent: X-Gateway"),
       );
 
       expect(await getAccountCredential(SERVER, OTHER_USER.Id)).toMatchObject({
@@ -1097,7 +1102,7 @@ describe("JellyfinProvider account switch", () => {
       await act(() =>
         expect(
           provider.loginWithPassword(SERVER, OTHER_USER.Name, "secret"),
-        ).rejects.toThrow("custom_headers.not_sent"),
+        ).rejects.toThrow("custom_headers.not_sent: X-Gateway"),
       );
     },
   );
@@ -1111,7 +1116,7 @@ describe("JellyfinProvider account switch", () => {
 
       await act(() =>
         expect(provider.signIn(OTHER_USER.Name, "secret")).rejects.toThrow(
-          "custom_headers.not_sent",
+          "custom_headers.not_sent: X-Gateway",
         ),
       );
     },
@@ -1126,7 +1131,7 @@ describe("JellyfinProvider account switch", () => {
 
       await act(() =>
         expect(provider.initiateQuickConnect()).rejects.toThrow(
-          "custom_headers.not_sent",
+          "custom_headers.not_sent: X-Gateway",
         ),
       );
     },

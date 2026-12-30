@@ -13,10 +13,16 @@ import {
   useServerUnreachableMessage,
 } from "./useServerUnreachableMessage";
 
+jest.mock(
+  "react-i18next",
+  () => jest.requireActual("@/test-utils/i18next").translationWithValuesModule,
+);
+
 const wrapper = ({ children }: PropsWithChildren) => (
   <Provider store={store}>{children}</Provider>
 );
 const SERVER = "https://jellyfin.example.com";
+const NOT_SENT = "custom_headers.not_sent: X-Gateway";
 const savedWith = (value: string) =>
   storage.set(
     "previousServers",
@@ -52,7 +58,7 @@ test("names the header that was not sent, until it is corrected", async () => {
   const { result } = await renderHook(() => useServerUnreachableMessage(), {
     wrapper,
   });
-  expect(result.current).toBe("custom_headers.not_sent");
+  expect(result.current).toBe(NOT_SENT);
 
   await act(async () =>
     updateServerCustomHeaders(SERVER, [
@@ -68,7 +74,6 @@ describe("when the server answers and a request fails", () => {
     new AxiosError("refused", undefined, undefined, undefined, {
       status,
     } as AxiosResponse);
-  const NOT_SENT = "custom_headers.not_sent";
   const GENERIC = "companion_login.error_generic";
 
   test.each([
