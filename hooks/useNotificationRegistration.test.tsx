@@ -327,6 +327,20 @@ test("a permission that cannot be read is not a refusal", async () => {
   expect(result.current).toBeUndefined();
 });
 
+test("a permission that could not be read is read again when the app comes back", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  mockNotifications.getPermissionsAsync.mockRejectedValueOnce(new Error("no"));
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+
+  answerPermission("denied");
+  await comeBack();
+
+  expect(result.current).toBeNull();
+});
+
 test("notices a refusal made in the system settings when the app comes back", async () => {
   const { result } = await renderHook(() => useNotificationRegistration(), {
     wrapper,
@@ -380,6 +394,61 @@ test("a token that arrives after a refusal is not kept", async () => {
   await act(async () => resolveToken({ data: "tok" }));
 
   expect(result.current).toBeNull();
+});
+
+test("an answer read for the previous account does not replace a newer one", async () => {
+  let answerFirst: (permission: { status: string }) => void = () => {};
+  mockNotifications.getPermissionsAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answerFirst = resolve;
+    }),
+  );
+  let resolveToken: (token: { data: string }) => void = () => {};
+  mockNotifications.getExpoPushTokenAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveToken = resolve;
+    }),
+  );
+  await signIn({ Id: "u1" });
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await signIn({ Id: "u2" });
+  await settle();
+
+  await act(async () => answerFirst({ status: "denied" }));
+  await act(async () => resolveToken({ data: "tok" }));
+
+  expect(result.current).toBe("tok");
+});
+
+test("a token fetch that fails late does not undo the one that followed", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  let failFirst: (reason: Error) => void = () => {};
+  mockNotifications.getExpoPushTokenAsync.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      failFirst = reject;
+    }),
+  );
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+  answerPermission("denied");
+  await comeBack();
+  answerPermission("granted");
+  await comeBack();
+  expect(result.current).toBe("tok");
+
+  await act(async () => failFirst(new Error("no network")));
+  mockNotifications.getExpoPushTokenAsync.mockResolvedValueOnce({
+    data: "tok2",
+  });
+  const listener = mockNotifications.addPushTokenListener.mock.calls[0][0];
+  await act(async () => listener({ type: "ios", data: "device-token-2" }));
+  await settle();
+
+  expect(result.current).toBe("tok2");
 });
 
 // A revoked permission must not keep the task polling sessions under the

@@ -32,11 +32,11 @@ import { onAppForeground } from "@/utils/onAppForeground";
 
 /**
  * Asks for notifications once per install, and says whether they are allowed:
- * undefined when that cannot be read, which is not a refusal.
+ * null when that cannot be read, which is not a refusal.
  */
 const checkAndRequestPermissions = async (
   Notifications: any,
-): Promise<boolean | undefined> => {
+): Promise<boolean | null> => {
   try {
     const hasAskedBefore = storage.getString(PERMISSION_ASKED_KEY);
     let granted = false;
@@ -76,7 +76,7 @@ const checkAndRequestPermissions = async (
       error,
     );
     console.error("Error checking/requesting notification permissions:", error);
-    return undefined;
+    return null;
   }
 };
 
@@ -108,8 +108,9 @@ export const useNotificationRegistration = (): string | null | undefined => {
 
   const [expoPushToken, setExpoPushToken] = useState<string | null>();
   const tokenFetch = useRef<"idle" | "pending" | "done">("idle");
-  // The last answer read, undefined until there is one.
-  const allowed = useRef<boolean | undefined>(undefined);
+  // The last answer read: undefined until there is one, null when it could not
+  // be read.
+  const allowed = useRef<boolean | null | undefined>(undefined);
   const [permissionChanges, setPermissionChanges] = useState(0);
   // A newer registration run supersedes one still awaiting: only the latest
   // may register or unregister the sessions task.
@@ -167,7 +168,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
           })
           .then((token: ExpoPushToken) => {
             // Refused while the refresh was out.
-            if (!allowed.current) return;
+            if (allowed.current === false) return;
             tokenFetch.current = "done";
             setExpoPushToken(token.data);
           })
@@ -179,6 +180,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
 
     // The system settings can change the answer while the app is away.
     const stopForeground = onAppForeground(() => {
+      // Still being asked, and the prompt itself brings the app back.
       if (allowed.current === undefined) return;
       notifications
         .getPermissionsAsync()
@@ -233,15 +235,18 @@ export const useNotificationRegistration = (): string | null | undefined => {
       }
 
       const granted = await checkAndRequestPermissions(notifications);
-      if (granted !== undefined) allowed.current = granted;
+      // A newer run started while the permission check was out: it owns the
+      // answer and whatever comes next.
+      if (run !== registrationRunRef.current) return;
+      allowed.current = granted;
       if (!granted) {
-        if (granted === false && run === registrationRunRef.current) {
+        if (granted === false) {
           tokenFetch.current = "idle";
           setExpoPushToken(null);
         }
         // The task only sets the app badge, which shows nothing without the
         // permission, and it would keep polling sessions in the background.
-        if (isAdministrator && run === registrationRunRef.current) {
+        if (isAdministrator) {
           void unregisterBackgroundFetchAsyncSessions();
         }
         console.log(
@@ -249,9 +254,6 @@ export const useNotificationRegistration = (): string | null | undefined => {
         );
         return;
       }
-      // A newer run started while the permission check was out: it owns
-      // whatever comes next.
-      if (run !== registrationRunRef.current) return;
 
       if (isAdministrator) {
         await registerBackgroundFetchAsyncSessions();
@@ -268,7 +270,9 @@ export const useNotificationRegistration = (): string | null | undefined => {
             // The roll listener may already have refreshed it: that token is
             // newer than the one this fetch was started with. Or notifications
             // were refused while the fetch was out.
-            if (tokenFetch.current === "done" || !allowed.current) return;
+            if (tokenFetch.current === "done" || allowed.current === false) {
+              return;
+            }
             if (token) {
               console.log("Expo push token obtained");
               tokenFetch.current = "done";
@@ -278,7 +282,8 @@ export const useNotificationRegistration = (): string | null | undefined => {
             }
           })
           .catch((reason: any) => {
-            tokenFetch.current = "idle";
+            // A fetch started after this one may have its token already.
+            if (tokenFetch.current === "pending") tokenFetch.current = "idle";
             console.error("Failed to get push token:", reason);
             writeErrorLog("Failed to get Expo push token", reason);
           });
