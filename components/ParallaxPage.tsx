@@ -89,6 +89,9 @@ const [firstShade, secondShade, ...otherShades] = PICTURE_SHADE.opacities.map(
 );
 const SHADE_COLORS = [firstShade, secondShade, ...otherShades] as const;
 
+/** The share of a scroll the picture stays behind by. */
+const PICTURE_LAG = 0.75;
+
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
 
@@ -161,7 +164,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           translateY: interpolate(
             scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
-            [-headerHeight / 2, 0, headerHeight * 0.75],
+            [-headerHeight / 2, 0, headerHeight * PICTURE_LAG],
           ),
         },
         {
@@ -174,6 +177,17 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
       ],
     };
   });
+
+  // The header does not move, so neither does its shade: it goes back down by
+  // what the picture goes up, or the icons lose it as the page scrolls.
+  const shadeAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY:
+          Math.max(0, scrollOffset.value + topInset) * (1 - PICTURE_LAG),
+      },
+    ],
+  }));
 
   function isCloseToBottom({
     layoutMeasurement,
@@ -226,19 +240,26 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         >
           {headerImage}
           {headerOverPicture && !Platform.isTV && (
-            <LinearGradient
+            <Animated.View
               testID='parallax-shade'
               pointerEvents='none'
-              colors={SHADE_COLORS}
-              locations={PICTURE_SHADE.locations}
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: 0,
-                height: headerInset + PICTURE_SHADE_REACH,
-              }}
-            />
+              style={[
+                {
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: headerInset + PICTURE_SHADE_REACH,
+                },
+                shadeAnimatedStyle,
+              ]}
+            >
+              <LinearGradient
+                colors={SHADE_COLORS}
+                locations={PICTURE_SHADE.locations}
+                style={{ flex: 1 }}
+              />
+            </Animated.View>
           )}
         </Animated.View>
 

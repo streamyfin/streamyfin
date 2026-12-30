@@ -6,12 +6,18 @@ import {
 import { StyleSheet, Text, View } from "react-native";
 import { Colors } from "@/constants/Colors";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { luminanceContrast } from "@/utils/remotePlayer/remoteTint";
 import { ParallaxScrollView } from "./ParallaxPage";
 
-jest.mock(
-  "react-native-reanimated",
-  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
-);
+let mockScrolled: number | undefined;
+jest.mock("react-native-reanimated", () => {
+  const { reanimatedModule } = jest.requireActual("@/test-utils/reanimated");
+  return {
+    ...reanimatedModule,
+    useScrollViewOffset: (_ref: unknown, resting: { value: number }) =>
+      mockScrolled === undefined ? resting : { value: mockScrolled },
+  };
+});
 
 const HEADER = 116;
 const PICTURE = 350;
@@ -51,6 +57,7 @@ const pictureBox = () =>
 beforeEach(() => {
   jest.useFakeTimers();
   mockSetOptions.mockClear();
+  mockScrolled = undefined;
 });
 afterEach(() => jest.useRealTimers());
 
@@ -114,6 +121,39 @@ describe("ParallaxScrollView", () => {
       screen.getByTestId("parallax-shade").props.style,
     );
     expect(height).toBeGreaterThan(HEADER);
+  });
+
+  // The picture goes up slower than the page, and took its shade along: the
+  // icons were lost again before Android's header turned black.
+  test.each([
+    ["at rest", 0],
+    ["as the title gets to the header", PICTURE - 90 - HEADER],
+  ])("the icons read on a white picture %s", async (_name, scrolled) => {
+    stubReactNative({ OS: "android" });
+    mockScrolled = scrolled;
+    await show({ headerOverPicture: true });
+    const box = screen.getByTestId("parallax-shade");
+    const { height, transform } = StyleSheet.flatten(box.props.style);
+    const translateOf = (moves: unknown) =>
+      (moves as { translateY: number }[] | undefined)?.[0].translateY ?? 0;
+    const shadeTop =
+      translateOf(pictureBox().transform) + translateOf(transform) - scrolled;
+
+    const { colors, locations } = (box.children[0] as { props: object })
+      .props as { colors: string[]; locations: number[] };
+    // Black, as #rrggbbaa.
+    const opacities = colors.map(
+      (color) => Number.parseInt(color.slice(7), 16) / 255,
+    );
+    // The header is 56 high under the clock, its icons in the middle.
+    const at = (HEADER - 28 - shadeTop) / height;
+    const next = locations.findIndex((location) => location >= at);
+    const share =
+      (at - locations[next - 1]) / (locations[next] - locations[next - 1]);
+    const opacity =
+      opacities[next - 1] + share * (opacities[next] - opacities[next - 1]);
+    const shaded = ((1 - opacity + 0.055) / 1.055) ** 2.4;
+    expect(luminanceContrast(1, shaded)).toBeGreaterThanOrEqual(3);
   });
 
   test("the black fade makes way for the picture's color", async () => {
