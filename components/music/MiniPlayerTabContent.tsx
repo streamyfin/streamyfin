@@ -66,6 +66,7 @@ const useTabBottomInset = (added: RefObject<number>) => {
   const measured = sizeKey(frame);
   // Once per measure, with what was added when iOS took it: what this render
   // adds or removes shows in the next one only.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(measured): a new measure reads what was added again
   const bottom = useMemo(
     () => Math.max(0, total - added.current),
     [total, measured, added],
