@@ -2,6 +2,8 @@ import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 
 export const CONTROLS_CONSTANTS = {
   TIMEOUT: 4000,
+  // How often iOS is asked whether a menu is open. Same value as the Native player.
+  MENU_LOOK_INTERVAL: 250,
   SCRUB_INTERVAL_MS: 30 * 1000, // 30 seconds in ms
   SCRUB_INTERVAL_TICKS: 10 * JELLYFIN_TICKS_PER_SECOND, // 10 seconds in ticks
   TILE_WIDTH: 150,

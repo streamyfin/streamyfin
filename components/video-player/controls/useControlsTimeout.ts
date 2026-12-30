@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { useOpenMenuHold } from "./hooks/useOpenMenuHold";
 
 interface UseControlsTimeoutProps {
   showControls: boolean;
@@ -62,6 +63,8 @@ export const useControlsTimeout = ({
       restartRef.current();
     };
   }, []);
+
+  useOpenMenuHold(canHide, holdControls);
 
   return {
     handleControlsInteraction,

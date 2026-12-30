@@ -13,6 +13,8 @@ declare class MpvPlayerModule extends NativeModule<MpvPlayerModuleEvents> {
    * older-binary cases.
    */
   supportsAv1HardwareDecode(): boolean;
+  /** iOS only: whether a menu drawn by the system is open. See `useOpenMenuHold`. */
+  hasOpenMenu?(): Promise<boolean>;
 }
 
 // This call loads the native module object from the JSI.

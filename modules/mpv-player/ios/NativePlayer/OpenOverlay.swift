@@ -12,7 +12,7 @@ extension UIViewController {
 	}
 }
 
-private extension UIView {
+extension UIView {
 	/// iOS draws a `Menu` as a UIButton, held while its menu is open. tvOS draws another control, whose open menu only
 	/// shows as a presented controller.
 	var hasHeldButton: Bool {
