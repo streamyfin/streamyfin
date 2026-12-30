@@ -332,6 +332,8 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+On Android TV a flow moves the remote's focus from `testID` to `testID` and never taps, so the
+`testID` goes on the element that takes the focus (`e2e/suites/playback/README.md`).
 
 ### TV modal focus checklist
 
