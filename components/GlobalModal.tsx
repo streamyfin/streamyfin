@@ -2,11 +2,29 @@ import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
 } from "@gorhom/bottom-sheet";
-import { useCallback, useMemo } from "react";
-import { useWindowDimensions } from "react-native";
+import { type PropsWithChildren, useCallback, useMemo } from "react";
+import { Platform, useWindowDimensions, View } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
+import { usePanelReserve } from "@/hooks/usePanelReserve";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
+
+/** The page's width, as for the sheets the pages mount themselves (PageSheets): the panel would cover the sheet's end. */
+const BesidePanel = ({ children }: PropsWithChildren) => (
+  <View
+    testID='global-modal-page'
+    pointerEvents='box-none'
+    style={{
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      start: 0,
+      end: usePanelReserve(),
+    }}
+  >
+    {children}
+  </View>
+);
 
 const DEFAULT_OPTIONS = {
   enableDynamicSizing: true,
@@ -62,6 +80,9 @@ export const GlobalModal = () => {
       <BottomSheetModal
         key={sheetKey}
         ref={modalRef}
+        containerComponent={
+          Platform.OS === "ios" && Platform.isPad ? BesidePanel : undefined
+        }
         enableDynamicSizing={modalOptions.enableDynamicSizing}
         maxDynamicContentSize={maxDynamicContentSize}
         onAnimate={(_from, to) => onSheetAnimate(sheetKey, to)}
@@ -77,7 +98,9 @@ export const GlobalModal = () => {
         // something when the window actually resizes for the keyboard, and this
         // app draws edge to edge, so it never does — setting it drove the sheet
         // down behind the keyboard instead. Sheets with inputs scroll their own
-        // content out of the way (see CustomHeaderSheet).
+        // content out of the way (see CustomHeaderSheet), or use gorhom's input
+        // and say what the sheet does for it (see FilterButton).
+        keyboardBehavior={modalOptions.keyboardBehavior}
         keyboardBlurBehavior='restore'
         stackBehavior='push'
         style={{ zIndex: 1000 }}

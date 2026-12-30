@@ -17,6 +17,9 @@ export const AUDIO_REPORT_TIMEOUT_MS = 10_000;
  */
 export const AUDIO_REPORT_INTERVAL_SECONDS = PROGRESS_REPORT_INTERVAL / 1000;
 
+/** The error of a load Android's engine refuses because a video holds mpv (`AudioEngine.BUSY`). */
+export const AUDIO_ENGINE_BUSY = "busy";
+
 /** MMKV key of the audio session restored at launch: entries, index, position. */
 export const AUDIO_SESSION_STORAGE_KEY = "audio_session.v1";
 
@@ -34,3 +37,16 @@ export const AUDIO_PHONE_RATE_RANGE = {
  * phone arms only the first; a TV holds a short queue of its own.
  */
 export const AUDIO_UPCOMING_LIMIT = 20;
+
+/**
+ * A track restored or paused this close to its end plays again from 0: from
+ * there it would end at once, with nothing heard (a queue saved at its end).
+ */
+export const AUDIO_RESTART_NEAR_END_SECONDS = 1;
+
+/**
+ * The music modes the user last chose, kept across queues and launches, under
+ * the keys the old player used: the modes chosen before the session stay.
+ */
+export const MUSIC_REPEAT_STORAGE_KEY = "music_player_repeat_mode";
+export const MUSIC_SHUFFLE_STORAGE_KEY = "music_player_shuffle_enabled";

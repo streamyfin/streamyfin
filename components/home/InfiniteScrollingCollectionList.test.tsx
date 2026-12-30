@@ -1,6 +1,17 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { InfiniteScrollingCollectionList } from "./InfiniteScrollingCollectionList";
 
@@ -17,10 +28,12 @@ jest.mock("@/components/cards/CardRow", () => {
       title,
       loading,
       items = [],
+      onEndReached,
     }: {
       title?: string;
       loading?: boolean;
       items?: BaseItemDto[];
+      onEndReached?: () => void;
     }) => (
       <View>
         {title ? <Text>{title}</Text> : null}
@@ -28,6 +41,7 @@ jest.mock("@/components/cards/CardRow", () => {
         {items.map((item) => (
           <Text key={item.Id}>{item.Name}</Text>
         ))}
+        <Text onPress={onEndReached}>scroll to the end</Text>
       </View>
     ),
   };
@@ -60,6 +74,14 @@ const renderWithClient = async (client: QueryClient, ui: ReactNode) => {
         <QueryClientProvider client={client}>{nextUi}</QueryClientProvider>,
       ),
   };
+};
+
+/** The app comes back after more than the minute its data counts as fresh. */
+const returnToApp = async () => {
+  const away = Date.now() + 61_000;
+  const now = jest.spyOn(Date, "now").mockImplementation(() => away);
+  await act(async () => focusManager.onFocus());
+  now.mockRestore();
 };
 
 describe("InfiniteScrollingCollectionList", () => {
@@ -354,6 +376,123 @@ describe("InfiniteScrollingCollectionList", () => {
     await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(3));
     await flushQueryUpdates();
     expect(onLoaded).toHaveBeenCalledTimes(3);
+  });
+
+  // The socket is closed while the app is in the background, so nothing tells
+  // the row what was watched on another device meanwhile.
+  it("shows what changed while the app was in the background", async () => {
+    const queryFn = jest
+      .fn()
+      .mockResolvedValueOnce([makeItem("m1", "Movie One")])
+      .mockResolvedValue([makeItem("m2", "Movie Two")]);
+
+    await renderWithClient(
+      createClient(),
+      <InfiniteScrollingCollectionList
+        title='Continue Watching'
+        queryKey={["home", "resumeItems"]}
+        queryFn={queryFn}
+      />,
+    );
+    await screen.findByText("Movie One");
+
+    await returnToApp();
+
+    await screen.findByText("Movie Two");
+    expect(screen.queryByText("Movie One")).toBeNull();
+  });
+
+  describe("scrolled to its end during the refresh on return", () => {
+    const refresh = {
+      answer: (_items: BaseItemDto[]) => {},
+      fail: (_error: Error) => {},
+    };
+    const openAndScroll = async () => {
+      const queryFn = jest
+        .fn()
+        .mockResolvedValueOnce([makeItem("m1", "Movie One")])
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              refresh.answer = resolve;
+              refresh.fail = reject;
+            }),
+        )
+        .mockResolvedValue([makeItem("m3", "Movie Three")]);
+      const view = await renderWithClient(
+        createClient(),
+        <InfiniteScrollingCollectionList
+          title='Continue Watching'
+          queryKey={["home", "resumeItems"]}
+          queryFn={queryFn}
+          pageSize={1}
+        />,
+      );
+      await screen.findByText("Movie One");
+      await returnToApp();
+      await flushQueryUpdates();
+      await act(async () =>
+        fireEvent.press(screen.getByText("scroll to the end")),
+      );
+      const pages = () =>
+        queryFn.mock.calls.map(([{ pageParam }]) => pageParam);
+      return { ...view, pages };
+    };
+
+    it("loads the next page after it, not instead of it", async () => {
+      const { pages } = await openAndScroll();
+      await act(async () => refresh.answer([makeItem("m2", "Movie Two")]));
+
+      await screen.findByText("Movie Three");
+      expect(screen.getByText("Movie Two")).toBeTruthy();
+      expect(screen.queryByText("Movie One")).toBeNull();
+      expect(pages()).toEqual([0, 0, 1]);
+    });
+
+    it("loads the next page after one that failed too", async () => {
+      const { pages } = await openAndScroll();
+      await act(async () => refresh.fail(new Error("Network Error")));
+
+      await screen.findByText("Movie Three");
+      expect(screen.getByText("Movie One")).toBeTruthy();
+      expect(pages()).toEqual([0, 0, 1]);
+    });
+
+    it("loads nothing more once it is gone", async () => {
+      const { pages, unmount } = await openAndScroll();
+      await unmount();
+      await act(async () => refresh.answer([makeItem("m2", "Movie Two")]));
+      await flushQueryUpdates();
+
+      expect(pages()).toEqual([0, 0]);
+    });
+  });
+
+  it("asks for nothing on return while offline", async () => {
+    const queryFn = jest.fn().mockResolvedValue([makeItem("m1", "Movie One")]);
+    const client = createClient();
+    // As in the app: a first attempt is made offline too.
+    client.setDefaultOptions({
+      queries: {
+        ...client.getDefaultOptions().queries,
+        networkMode: "offlineFirst",
+      },
+    });
+    await renderWithClient(
+      client,
+      <InfiniteScrollingCollectionList
+        title='Continue Watching'
+        queryKey={["home", "resumeItems"]}
+        queryFn={queryFn}
+      />,
+    );
+    await screen.findByText("Movie One");
+
+    onlineManager.setOnline(false);
+    await returnToApp();
+    onlineManager.setOnline(true);
+
+    expect(queryFn).toHaveBeenCalledTimes(1);
   });
 
   // A failed section still counts as loaded: onLoaded fires once the query

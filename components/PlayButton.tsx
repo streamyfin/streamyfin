@@ -24,7 +24,6 @@ import {
   PLAY_STARTING_SWEEP_DURATION,
 } from "@/constants/Playback";
 import { useActionSheet } from "@/hooks/useActionSheet";
-import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
@@ -55,7 +54,7 @@ import {
 import { logAndCaptureError } from "@/utils/log";
 import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
-import { openRemotePlayer } from "@/utils/remotePlayer/openRemotePlayer";
+import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
 import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
@@ -160,13 +159,25 @@ export const PlayButton: React.FC<Props> = ({
   const inGroupRef = useRef(inSyncPlayGroup);
   inGroupRef.current = inSyncPlayGroup;
   const store = useStore();
-  const router = useRouter();
-  // The press waiting for a connection: one at a time, dropped with the button.
+  // The press waiting for a connection: one at a time, dropped with the button and with another episode picked on
+  // the page, which keeps this button.
   const pendingWait = useRef<AbortController | null>(null);
-  useEffect(() => () => pendingWait.current?.abort(), []);
+  useEffect(
+    () => () => {
+      pendingWait.current?.abort();
+      pendingWait.current = null;
+    },
+    [item?.Id],
+  );
   // The send on its way to the receiver: nothing shows it until the receiver's first status, and a second press
-  // would load the item again on the TV.
-  const sending = useRef(false);
+  // would load the item again on the TV. Another episode picked on the page can be sent over it.
+  const sending = useRef<object | null>(null);
+  useEffect(
+    () => () => {
+      sending.current = null;
+    },
+    [item?.Id],
+  );
   // A play here is the last choice: the press still waiting for the receiver goes, and so does a load that has
   // not sent yet, from this page or one left under it.
   const dropReceiverPress = useCallback(() => {
@@ -252,7 +263,8 @@ export const PlayButton: React.FC<Props> = ({
   const playOnTarget = useCallback(
     async (positionTicks: number, remote: RemoteTarget, choice: number) => {
       if (sending.current) return;
-      sending.current = true;
+      const send = {};
+      sending.current = send;
       const run = beginStarting(choice, true);
       try {
         if (!api || !user?.Id || !item?.Id) {
@@ -296,7 +308,7 @@ export const PlayButton: React.FC<Props> = ({
           Alert.alert(t("player.client_error"), result.message);
         }
       } finally {
-        sending.current = false;
+        if (sending.current === send) sending.current = null;
         endStarting(run);
       }
     },
@@ -503,7 +515,7 @@ export const PlayButton: React.FC<Props> = ({
 
   const play = useCallback(
     (longPress: boolean) => {
-      if (!item) return;
+      if (!item || disabled) return;
       const { where } = resolvePlay({ target, offline: isOffline, longPress });
       const running = startingRun.current;
       if (running && !(running.toTarget && where === "here")) return;
@@ -524,14 +536,12 @@ export const PlayButton: React.FC<Props> = ({
           userId: user.Id,
           store,
           t,
-          // The route the music mini player opens.
-          openMusicPlayer: () => router.push("/(auth)/now-playing"),
         };
         const remote = target.target;
         // Another film in its picture in picture window is still the player native presents: the remote would be
         // refused over it.
         closePictureInPicture()
-          .then(() => openRemotePlayer(deps, remote))
+          .then(() => openPlayerScreen(deps, { tv: remote }))
           .catch((error) => {
             logAndCaptureError("The remote player failed to open", error);
           })
@@ -583,6 +593,7 @@ export const PlayButton: React.FC<Props> = ({
     },
     [
       item,
+      disabled,
       lightHapticFeedback,
       receiverPlaysItem,
       target,
@@ -596,7 +607,6 @@ export const PlayButton: React.FC<Props> = ({
       api,
       user,
       store,
-      router,
       beginStarting,
       endStarting,
     ],
@@ -613,7 +623,8 @@ export const PlayButton: React.FC<Props> = ({
   // With a target the long press offers this device; without one there is
   // nothing else to offer.
   const onLongPress = useCallback(() => {
-    if (destination.where === "here") return;
+    // A screen reader's action comes through on a button that is off.
+    if (disabled || destination.where === "here") return;
     showActionSheetWithOptions(
       {
         options: [t("player.play_here"), t("common.cancel")],
@@ -623,7 +634,7 @@ export const PlayButton: React.FC<Props> = ({
         if (selectedIndex === 0) play(true);
       },
     );
-  }, [destination.where, showActionSheetWithOptions, play, t]);
+  }, [disabled, destination.where, showActionSheetWithOptions, play, t]);
 
   const targetLabel =
     destination.where === "target"

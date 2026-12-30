@@ -11,12 +11,7 @@ import { sessionEndsSettled } from "@/utils/jellyfin/endSession";
 import { writeErrorLog } from "@/utils/log";
 
 export type QuickConnectStatus =
-  | "idle"
-  | "waiting"
-  | "authenticating"
-  | "expired"
-  | "disabled"
-  | "signed-in";
+  "idle" | "waiting" | "authenticating" | "expired" | "disabled" | "signed-in";
 
 interface AuthenticationResult {
   AccessToken: string;

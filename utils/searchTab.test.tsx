@@ -1,6 +1,9 @@
 import { render } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import type { ReactNode } from "react";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { userAtom } from "@/utils/atoms/api";
 
 jest.mock("@/components/tv/TVNavBar", () => ({ TVNavBar: () => null }));
 // The unit config maps expo-router to a stub with no navigators. The layout
@@ -15,12 +18,12 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
-jest.mock("@/components/music/MiniPlayerBar", () => ({
-  MiniPlayerBar: () => null,
-}));
-jest.mock("@/components/music/MusicPlaybackEngine", () => ({
-  MusicPlaybackEngine: () => null,
+
+// It reads the navigator above the tabs, which is not here either.
+jest.mock("@/hooks/usePinnedLibraryRoot", () => ({
+  usePinnedLibraryRoot: () => {},
 }));
 
 // The native tab bar is not in Jest: a stand-in that keeps the props each
@@ -39,6 +42,7 @@ jest.mock("expo-router/native-tabs", () => {
   };
   Trigger.Label = () => null;
   Trigger.Icon = () => null;
+  Trigger.VectorIcon = () => null;
   const NativeTabs = ({ children }: { children?: ReactNode }) => children;
   NativeTabs.Trigger = Trigger;
   return { NativeTabs };
@@ -46,13 +50,14 @@ jest.mock("expo-router/native-tabs", () => {
 
 const renderTabs = async () => {
   const TabsLayout = jest.requireActual("@/app/(auth)/(tabs)/_layout").default;
-  await render(<TabsLayout />);
+  await render(<TabsLayout />, { wrapper: QueryWrapper });
   return mockTriggers["(search)"];
 };
 
 beforeEach(() => {
   for (const name of Object.keys(mockTriggers)) delete mockTriggers[name];
   stubReactNative();
+  getDefaultStore().set(userAtom, { Id: "user-1" });
 });
 
 describe("the Search tab", () => {

@@ -10,7 +10,10 @@ import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useMediaPreferences } from "@/hooks/useMediaPreferences";
 import type { ResetWriters } from "@/hooks/useResetSettings";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import {
+  useAdjustedListBottomInset,
+  useSafeAreaInsets,
+} from "@/hooks/useSafeAreaInsets";
 import { type SettingRowEnv, useRowContext } from "@/hooks/useSettingRow";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import {
@@ -187,6 +190,7 @@ const PageBody = ({
 }: PageProps & { readonly profile: Profile }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const bottomInset = useAdjustedListBottomInset();
   const { available: syncPlay } = useSyncPlay();
   const platform = platformFamilyOf(Platform);
   const env: SettingRowEnv = useMemo(
@@ -288,7 +292,7 @@ const PageBody = ({
       contentContainerStyle={{
         paddingLeft: insets.left + 16,
         paddingRight: insets.right + 16,
-        paddingBottom: insets.bottom + 16,
+        paddingBottom: bottomInset + 16,
         paddingTop: Platform.OS === "android" ? 10 : 0,
         gap: SETTINGS_GROUP_GAP,
       }}

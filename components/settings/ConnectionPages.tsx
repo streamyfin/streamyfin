@@ -166,8 +166,9 @@ export const IntegrationsSettingsPage = ({
       firstGroup={firstGroup}
       groupPieces={{ seerr: <SeerrSettings key={seerrResets} /> }}
       resetSeerr={(seerr) => {
-        resetSeerr(seerr);
+        const passwordGone = resetSeerr(seerr);
         setSeerrResets((count) => count + 1);
+        return passwordGone;
       }}
       textFields={{
         streamyStatsServerUrl: StreamystatsUrlField,

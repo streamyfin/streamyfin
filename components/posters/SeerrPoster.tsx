@@ -42,17 +42,17 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
 
   const backdropSrc = useMemo(
     () => seerrApi?.imageProxy(item?.backdropPath, SEERR_BACKDROP_SIZE),
-    [item, seerrApi, horizontal],
+    [item, seerrApi],
   );
 
   const posterSrc = useMemo(
     () => seerrApi?.imageProxy(item?.posterPath, "w300_and_h450_face"),
-    [item, seerrApi, horizontal],
+    [item, seerrApi],
   );
 
-  const title = useMemo(() => getTitle(item), [item]);
-  const releaseYear = useMemo(() => getYear(item), [item]);
-  const mediaType = useMemo(() => getMediaType(item), [item]);
+  const title = useMemo(() => getTitle(item), [item, getTitle]);
+  const releaseYear = useMemo(() => getYear(item), [item, getYear]);
+  const mediaType = useMemo(() => getMediaType(item), [item, getMediaType]);
 
   const size = useMemo(() => (horizontal ? "h-28" : "w-28"), [horizontal]);
   const ratio = useMemo(() => (horizontal ? "15/10" : "10/15"), [horizontal]);

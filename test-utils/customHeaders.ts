@@ -8,6 +8,7 @@ import {
   optionsWithOptionalHeaders,
   sourceWithOptionalHeaders,
 } from "@/utils/customHeaders/optionalHeaders";
+import { INTEGRATION_ADDRESS_KEYS } from "@/utils/customHeaders/origins";
 import { HEADER_PRESETS, presetRows } from "@/utils/customHeaders/presets";
 import {
   isUrlForBaseUrl,
@@ -84,6 +85,10 @@ export const customHeadersModule = () => ({
   },
   getHeadersForUrl: () => undefined,
   getIntegrationHeaders: () => ({}),
+  heldBackOrigin: () => null,
+  originToAskAbout: () => null,
+  acceptOrigin: () => {},
+  INTEGRATION_ADDRESS_KEYS,
   getIntegrationHeaderConfig: () => undefined,
   updateIntegrationHeaderConfig: () => {},
   makeIntegrationHeadersReadableWhileLocked: () => {},

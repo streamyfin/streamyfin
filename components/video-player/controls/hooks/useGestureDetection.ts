@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { GestureResponderEvent } from "react-native";
+import {
+  GESTURE_START_DISTANCE,
+  HORIZONTAL_GESTURE_DISTANCE,
+} from "@/constants/PlayerGestures";
 
 export interface SwipeGestureOptions {
   minDistance?: number;
@@ -133,14 +137,17 @@ export const useGestureDetection = ({
       const absY = Math.abs(deltaY);
       const totalDistance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
 
-      // Lower threshold for starting gestures - make it more sensitive
-      if (!hasMovedEnough.current && totalDistance > 8) {
+      // Tried again at each move until the direction is clear: a finger that
+      // starts slowly crosses the start distance before it shows one
+      if (
+        gestureType.current === "none" &&
+        totalDistance > GESTURE_START_DISTANCE
+      ) {
         hasMovedEnough.current = true;
         // Movement means this is a swipe or drag, not a long press
         cancelLongPressTimer();
 
-        // Determine gesture type based on initial movement direction
-        if (absY > absX && absY > 5) {
+        if (absY > absX) {
           // Vertical gesture - start drag immediately
           gestureType.current = "vertical";
           const side =
@@ -148,7 +155,7 @@ export const useGestureDetection = ({
           isDragging.current = true;
           dragSide.current = side;
           onVerticalDragStart?.(side, touchStartPosition.current.y);
-        } else if (absX > absY && absX > 10) {
+        } else if (absX > absY && absX > HORIZONTAL_GESTURE_DISTANCE) {
           // Horizontal gesture - mark for discrete swipe
           gestureType.current = "horizontal";
         }

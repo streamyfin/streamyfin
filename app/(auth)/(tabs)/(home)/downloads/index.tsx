@@ -30,10 +30,10 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useDownload } from "@/providers/DownloadProvider";
 import { type DownloadedItem } from "@/providers/Downloads/types";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
+import { accountKeyFor } from "@/utils/accountKey";
 import { userAtom } from "@/utils/atoms/api";
 import { queueAtom } from "@/utils/atoms/queue";
 import {
-  accountKeyFor,
   downloadedBookFor,
   getDownloadedBooks,
 } from "@/utils/audiobooks/storage";
@@ -212,7 +212,7 @@ export default function DownloadsPage() {
 
   const countPill = useCallback(
     (count: number) => (
-      <View className='bg-purple-600 rounded-full h-6 w-6 flex items-center justify-center'>
+      <View className='bg-neutral-700 rounded-full h-6 w-6 flex items-center justify-center'>
         <Text className='text-xs font-bold'>{count}</Text>
       </View>
     ),

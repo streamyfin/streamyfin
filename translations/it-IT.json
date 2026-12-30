@@ -109,7 +109,6 @@
     "server_unreachable": "Server Non Raggiunto",
     "server_unreachable_message": "Impossibile raggiungere il server.\nSi prega di controllare la connessione di rete.",
     "oops": "Ops!",
-    "error_message": "Qualcosa è andato storto. \nDisconnettersi e riaccedere.",
     "continue_watching": "Continua a guardare",
     "continue": "Continua",
     "next_up": "Prossimo",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "Impostazioni",
       "disabled_by_admin": "Disattivato dall'amministratore",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "Attiva l'opzione \"Riproduci automaticamente l'episodio successivo\" per modificare questa impostazione.",
+        "player_gestures_off": "",
         "hold_to_speed_off": "Attiva l'opzione \"Tieni premuto per cambiare velocità\" per modificare questa impostazione.",
         "subtitles_on_mute_off": "Attiva l'opzione \"Attiva i sottotitoli quando l'audio è disattivato\" per modificare questa impostazione.",
         "subtitle_background_off": "Attiva l'opzione \"Sfondo dei sottotitoli\" per modificare questa impostazione.",
         "lookahead_off": "Attiva l'opzione \"Attiva il precaricamento\" per modificare questa impostazione.",
         "no_streamystats_url": "Inserisci l'URL del tuo server Streamystats per modificare questa impostazione.",
         "hero_carousel_off": "Attiva l'opzione \"Carosello in evidenza\" per modificare questa impostazione.",
-        "needs_tvos_26": "Richiede tvOS 26. Aggiorna la tua Apple TV per usarlo."
+        "needs_tvos_26": "Richiede tvOS 26. Aggiorna la tua Apple TV per usarlo.",
+        "needs_native_player": "Funziona solo con il lettore nativo."
+      },
+      "tv": {
+        "all_languages": "Tutte le lingue",
+        "hint_choose": "Premi per scegliere.",
+        "hint_keyboard": "Premi per aprire la tastiera.",
+        "hint_number": "Sinistra e destra cambiano il valore. Premi per vedere l'elenco.",
+        "hint_turn_off": "Premi per disattivare.",
+        "hint_turn_on": "Premi per attivare.",
+        "phone_keyboard_android": "L'app Google TV sul tuo telefono può fare da tastiera.",
+        "phone_keyboard_apple": "Un iPhone vicino alla tua Apple TV può fare da tastiera.",
+        "waiting": "In attesa della risposta del server."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +182,8 @@
         "title": "Cambia utente",
         "account": "Account",
         "switch_user": "Cambia utente su questo server",
+        "no_other_account": "Nessun altro account è salvato su questa TV per questo server.",
         "current": "attuale"
-      },
-      "categories": {
-        "title": "Categorie"
       },
       "remote_quality": {
         "title": "Qualità di riproduzione remota",
@@ -258,6 +269,10 @@
         "user": "Utente",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Nascosto",
+        "copy_token": "Copia token",
+        "token_copied": "Token copiato",
+        "token_copy_failed": "Impossibile copiare il token",
         "app_version": "Versione dell'App"
       },
       "quick_connect": {
@@ -288,6 +303,7 @@
         "native_note": "Entrambe le opzioni usano lo stesso motore MPV, cambiano solo i controlli del lettore. Il lettore nativo usa i controlli di sistema di iOS e si apre subito. Torna indietro se riscontri problemi di riproduzione.",
         "exoplayer_note": "ExoPlayer non supporta lo styling avanzato dei sottotitoli ASS/SSA o l'allineamento orizzontale dei sottotitoli. Passa a MPV se ne hai bisogno.",
         "mpv_note": "MPV su TV al momento non trasmette i metadati HDR al display, quindi i contenuti HDR10/HDR10+ vengono convertiti in SDR tramite tone mapping. Passa a ExoPlayer per l'output HDR.",
+        "native_apple_tv": "Lettore nativo",
         "native_tv": "Lettore nativo (sperimentale)",
         "native_tv_note": "Usa il nuovo lettore Apple TV completamente nativo. Disattivalo per tornare al lettore precedente se riscontri problemi di riproduzione.",
         "native_android_tv_note": "Usa il nuovo lettore Android TV completamente nativo con lo stesso motore MPV o ExoPlayer selezionato sopra. Disattivalo per tornare al lettore precedente se riscontri problemi di riproduzione.",
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Controlli Gesture",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "Scorrimento orizzontale per saltare",
         "horizontal_swipe_skip_description": "Scorri verso sinistra/destra quando i comandi sono nascosti per saltare",
         "left_side_brightness": "Controllo Luminosità Laterale Sinistra",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "Riproduci la traccia audio predefinita",
         "set_audio_track": "Imposta la traccia audio dall'elemento precedente",
         "audio_language": "Lingua Audio",
-        "none": "Nessuno",
         "original_language": "Lingua originale",
-        "language": "Lingua",
         "transcode_mode": {
           "title": "Transcodifica audio",
           "description": "Controlla come viene gestito l'audio surround (7.1, TrueHD, DTS-HD)",
@@ -387,8 +403,6 @@
           "magenta": "Magenta",
           "red": "Rosso"
         },
-        "none": "Nessuno",
-        "language": "Lingua",
         "modes": {
           "Default": "Predefinito",
           "Smart": "Intelligente",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "Altro",
         "video_orientation": "Orientamento del video",
-        "orientation": "Orientamento",
         "orientations": {
           "DEFAULT": "Segui l'orientamento del dispositivo",
           "ALL": "Tutto",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "Mostra Carosello Grande nella Home (beta)",
         "hide_libraries": "Nascondi Librerie",
         "select_libraries_you_want_to_hide": "Seleziona le librerie che vuoi nascondere dalla scheda Libreria e dalle sezioni della pagina iniziale.",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "Disabilita il feedback aptico",
         "resume_dialog": "Chiedi se riprendere o ricominciare",
         "confirm_before_stopping_playback": "Conferma prima di interrompere la riproduzione",
@@ -445,8 +459,6 @@
           "long": "Lungo",
           "veryLong": "Molto lungo"
         },
-        "segment_skip_settings": "Salto dei segmenti",
-        "segment_skip_settings_description": "Configura il salto di introduzioni, titoli di coda e altri segmenti",
         "skip_intro": "Salta l'introduzione",
         "skip_intro_description": "Azione quando viene rilevato il segmento di introduzione",
         "skip_outro": "Salta i titoli di coda",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "Impostazioni aggiornate dal server",
             "refresh_failed": "Impossibile aggiornare le impostazioni dal server",
-            "disabled": "Streamystats disabilitato"
+            "disabled": "Streamystats disabilitato",
+            "still_on": ""
           },
           "refresh_from_server": "Aggiorna le impostazioni dal server"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "Clicca per maggiori informazioni",
         "level": "Livello",
         "no_logs_available": "Nessun log disponibile",
-        "delete_all_logs": "Cancella tutti i log",
         "copy": "Copia",
         "copied": "Copiato negli appunti"
       },
@@ -639,7 +651,8 @@
           "pause": "Sospendi per 8 ore",
           "mute_show": "Disattiva per questa serie",
           "paused": "Notifiche sospese per 8 ore",
-          "muted": "Notifiche disattivate per questa serie"
+          "muted": "Notifiche disattivate per questa serie",
+          "other_account": ""
         },
         "unsupported": "Il plugin Streamyfin del tuo server non offre ancora preferenze di notifica.",
         "load_failed": "Impossibile caricare le tue preferenze di notifica.",
@@ -702,6 +715,51 @@
           "help": "Per ogni tipo di notifica, nelle impostazioni di Android"
         },
         "account_footer": "Queste scelte seguono il tuo account su tutti i dispositivi."
+      },
+      "search": {
+        "clear": "Cancella ricerca",
+        "open_page": "Apri {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} risultati",
+        "results_one": "{{count}} risultato",
+        "results_other": "{{count}} risultati",
+        "words": {
+          "auto_play": "autoplay, riproduzione automatica, maratona, binge",
+          "orientation": "ruotare, rotazione, orizzontale, verticale",
+          "hold_to_speed": "pressione prolungata, avanti veloce, accelerare",
+          "haptics": "vibrazione, vibrare",
+          "safe_area": "notch, tacca, ritaglio",
+          "bitrate": "bitrate, larghezza di banda, risoluzione",
+          "remote_quality": "Chromecast, cast, trasmettere",
+          "language": "traduzione, lingue, regione",
+          "seerr": "Jellyseerr, Overseerr, richieste",
+          "crash_reports": "telemetria, privacy, statistiche, analisi",
+          "log_out": "disconnetti, scollega, logout",
+          "local_network": "wifi, rete domestica, casa, SSID",
+          "pair_tv": "televisione, televisore, accedi, accesso, collega, connetti"
+        }
+      },
+      "reset": {
+        "page": "Ripristina le impostazioni di questa pagina",
+        "page_confirm_title": "Ripristinare questa pagina?",
+        "erases_seerr_address": "Il tuo indirizzo di Seerr verrà cancellato.",
+        "erases_seerr_key": "La tua chiave API di Seerr verrà cancellata.",
+        "erases_streamystats_address": "Il tuo indirizzo di Streamystats verrà cancellato.",
+        "erases_marlin_address": "Il tuo indirizzo di Marlin verrà cancellato.",
+        "erases_opensubtitles_key": "La tua chiave API di OpenSubtitles verrà cancellata.",
+        "seerr_sign_in_again": "Potresti dover accedere di nuovo a Seerr.",
+        "all": "Ripristina tutte le impostazioni",
+        "all_description": "Le impostazioni gestite dall'amministratore restano invariate.",
+        "all_confirm_title": "Ripristinare tutte le impostazioni?",
+        "all_confirm_changes": "Ogni impostazione torna al valore predefinito del server, o a quello dell'app se il server non ne indica uno.",
+        "all_confirm_integrations": "Gli indirizzi e le chiavi di Seerr, Streamystats, Marlin e OpenSubtitles vengono cancellati se il server non li fornisce, e potresti dover accedere di nuovo a Seerr.",
+        "all_confirm_integrations_tv": "Gli indirizzi e le chiavi di Seerr, Streamystats, Marlin e OpenSubtitles vengono cancellati se il server non li fornisce. Non è ancora possibile accedere a Seerr dalle impostazioni della TV.",
+        "all_confirm_kept": "Le impostazioni gestite dall'amministratore, le segnalazioni dei crash, gli account, i server, gli header personalizzati, la rete locale e i contenuti scaricati restano invariati.",
+        "all_done": "Impostazioni ripristinate",
+        "nothing_changed": "In questa pagina non è stato modificato nulla.",
+        "profile_left": "Le impostazioni di audio e sottotitoli del tuo profilo Jellyfin non sono state ripristinate, perché il server non ha risposto o le ha rifiutate. Riprova più tardi.",
+        "seerr_password_left": "",
+        "changed": "Diverso dal valore predefinito"
       },
       "sections": {
         "video_audio": "Video e audio",
@@ -874,6 +932,7 @@
     "no_results": "Nessun risultato",
     "no_libraries_found": "Nessuna libreria trovata",
     "jump_to_letter": "Vai alla lettera",
+    "jump_failed": "",
     "sort": "Ordina",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +957,8 @@
       "cover": "Copertina",
       "show_titles": "Mostra titoli",
       "show_stats": "Mostra statistiche",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "Opzioni"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "Filtri · {{count}}",
       "reset": "Ripristina",
       "asc": "Crescente",
-      "desc": "Decrescente"
+      "asc_short": "",
+      "desc": "Decrescente",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "Questi sottotitoli richiedono il riavvio della riproduzione. Attivalo in Impostazioni, Audio & Sottotitoli.",
     "auto_subtitles_none": "Nessun sottotitolo disponibile per questo elemento",
     "shuffle": "Riproduzione casuale",
+    "stop_and_close": "",
     "entire_series": "Intera serie",
     "episode_count": "{{count}} episodi",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "Codec audio",
       "stream_bitrate": "Bitrate",
       "resolution": "Risoluzione",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "Motivi della transcodifica",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "Caricamento in corso..."
     },
     "mpv_player_title": "Lettore MPV",
@@ -1001,6 +1070,7 @@
     "play_here": "Riproduci su questo dispositivo",
     "download_plays_here": "I download vengono riprodotti su questo dispositivo",
     "message_from_server": "Messaggio dal server: {{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "Messaggio dal server",
     "next_episode": "Prossimo Episodio",
     "previous_episode": "Episodio precedente",
@@ -1155,7 +1225,45 @@
       "download_movie": "Scarica Film",
       "download_x_item": "Scarica {{item_count}} elementi",
       "download_unwatched_only": "Solo Non Visti",
-      "download_button": "Scarica"
+      "download_button": "Scarica",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "Segna come visto",
     "mark_unplayed": "Segna come non visto",
@@ -1253,6 +1361,7 @@
     "decline": "Rifiuta",
     "requested_by": "Richiesto da {{user}}",
     "unknown_user": "Utente sconosciuto",
+    "details_unavailable": "",
     "select": "Seleziona",
     "select_seasons": "Seleziona le stagioni",
     "select_all": "Seleziona tutto",
@@ -1363,7 +1472,9 @@
       "network": "La connessione a questo dispositivo è stata persa",
       "failed": "Connessione non riuscita",
       "airplay": "AirPlay…",
-      "airplay_caption": "Solo audio per i video. Usa Duplica schermo per l'immagine."
+      "airplay_caption": "Solo audio per i video. Usa Duplica schermo per l'immagine.",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "Musica",
-    "no_track_playing": "Nessuna traccia in riproduzione",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "La coda è vuota",
-    "playing_from_queue": "In riproduzione dalla coda",
     "up_next": "Prossimo",
     "next_track": "Traccia successiva",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "In riproduzione",
     "missing_library_id": "ID libreria musicale mancante.",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "Album",
       "artists": "Artisti",
       "playlists": "Playlist",
-      "tracks": "Brani"
+      "tracks": "Brani",
+      "folders": ""
     },
     "recently_added": "Aggiunti di recente",
     "recently_played": "Ascoltati di recente",
+    "recent_playlists": "",
     "frequently_played": "Ascoltati di frequente",
     "top_tracks": "Brani più ascoltati",
     "play": "Riproduci",
     "pause": "Pausa",
     "shuffle": "Riproduzione casuale",
     "play_top_tracks": "Riproduci i brani più ascoltati",
+    "part_not_loaded": "",
     "no_suggestions": "Nessun suggerimento disponibile",
     "no_albums": "Nessun album trovato",
     "no_artists": "Artista non trovato",
@@ -1413,6 +1533,15 @@
     "album_not_found": "Album non trovato",
     "artist_not_found": "Artista non trovato",
     "playlist_not_found": "Playlist non trovata",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "Riproduci dopo",
       "add_to_queue": "Aggiungi alla coda",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "Impossibile creare la playlist",
       "delete_playlist": "Elimina playlist",
       "playlist_options": "Opzioni della playlist",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "Sei sicuro di voler eliminare \"{{name}}\"? Questa azione non può essere annullata.",
       "deleted": "Playlist eliminata",
       "failed_to_delete": "Impossibile eliminare la playlist"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "Ordina per",
       "alphabetical": "Alfabetico",
-      "date_created": "Data di creazione"
+      "date_created": "Data di creazione",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} capitoli",
     "chapter_count_one": "{{count}} capitolo",
     "chapter_count_other": "{{count}} capitoli",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} di {{total}}",
     "length_hours": "{{hours}} h {{minutes}} min",
     "length_minutes": "{{minutes}} min",
@@ -1517,19 +1657,22 @@
     "more": "Altro",
     "less": "Meno",
     "now_playing": "In riproduzione",
-    "nothing_playing": "Nessun libro in riproduzione",
     "up_next": "Prossimo",
     "queue_empty": "Nessun libro in coda. Aggiungine uno dal suo menu.",
     "previous_chapter": "Capitolo precedente",
     "next_chapter": "Capitolo successivo",
     "skip_back_seconds": "Indietro di {{seconds}} secondi",
     "skip_forward_seconds": "Avanti di {{seconds}} secondi",
-    "output": "Uscita",
-    "bookmark": "Segnalibro",
+    "open_panel": "",
     "bookmarks": "Segnalibri",
     "add_bookmark": "Aggiungi un segnalibro qui",
-    "bookmark_added": "Segnalibro aggiunto a {{time}}",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "Ancora nessun segnalibro",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "Timer",
       "off": "Disattivato",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} minuto",
       "minutes_other": "{{count}} minuti",
       "end_of_chapter": "Fine del capitolo",
-      "chapter_short": "Capitolo"
+      "chapter_short": "Capitolo",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "Riproduzione",
@@ -1567,7 +1713,7 @@
     "remove_button": "Rimuovi",
     "cancel_button": "Annulla",
     "name_label": "Nome",
-    "name_placeholder": "Inserisci il nome della lista \"Da vedere\"",
+    "name_placeholder": "Inserisci il nome della lista di visione",
     "description_label": "Descrizione",
     "description_placeholder": "Inserisci descrizione (opzionale)",
     "is_public_label": "Lista di visione pubblica",
@@ -1583,7 +1729,7 @@
     "sort_date_added": "Data di aggiunta",
     "sort_release_date": "Data di uscita",
     "empty_title": "Nessuna lista di visione",
-    "empty_description": "Crea una lista \"Da vedere\" per raggruppare i contenuti che vuoi guardare",
+    "empty_description": "Crea una lista di visione per raggruppare i contenuti che vuoi guardare",
     "empty_watchlist": "Questa lista è vuota",
     "empty_watchlist_hint": "Aggiungi elementi dalla tua libreria a questa lista",
     "not_configured_title": "Streamystats non è configurato",
@@ -1602,7 +1748,7 @@
     "private": "Privato",
     "you": "Tu",
     "by_owner": "Da un altro utente",
-    "not_found": "\"Da vedere\" non trovata",
+    "not_found": "Lista di visione non trovata",
     "delete_confirm_title": "Elimina lista di visione",
     "delete_confirm_message": "Sei sicuro di voler eliminare \"{{name}}\"? Questa azione non può essere annullata.",
     "remove_item_title": "Rimuovi dalla lista di visione",
@@ -1659,7 +1805,6 @@
     "open_settings": "Apri le impostazioni"
   },
   "pairing": {
-    "pair_with_phone": "Associa al telefono",
     "pair_with_phone_title": "Accedi sulla TV",
     "scan_quick_connect": "Scansiona il QR code con l'app Streamyfin o con la fotocamera del telefono.",
     "code_expired": "Questo codice è scaduto.",
@@ -1688,6 +1833,11 @@
     "source_none": "Nessuno",
     "using_jellyfin_headers": "In uso gli header di Jellyfin",
     "no_jellyfin_headers": "Nessun header configurato per Jellyfin",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "Nessun header personalizzato è stato inviato a questo servizio.",
     "security_note": "I valori dell'header sono memorizzati nel portachiavi del dispositivo, non nella memoria dell'app.",
     "done": "Fatto",

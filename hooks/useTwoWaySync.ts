@@ -20,11 +20,7 @@ import { useNetworkStatus } from "./useNetworkStatus";
  * failed).
  */
 export type PlaybackSyncResult =
-  | "pushed"
-  | "pulled"
-  | "unchanged"
-  | "missing"
-  | "failed";
+  "pushed" | "pulled" | "unchanged" | "missing" | "failed";
 
 export const useTwoWaySync = () => {
   const api = useAtomValue(apiAtom);
