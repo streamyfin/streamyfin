@@ -129,15 +129,22 @@ them.
   `normalizeCustomHeaders` is the single gate.
 - **On Android, some requests drop them when a redirect leads to another
   server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
-  session WebSocket does not follow such a redirect. Same host and port, or http
-  to https, keeps them: the rule is `HeaderScope` (`modules/network-session`),
-  and its clients apply it at each hop, to `Authorization` and to any other
-  header the app set. ExoPlayer loads through `UpgradeRedirectDataSource`, the
-  images of our native views through `ImageRequests`. A server that needs them
-  after a redirect, from `www` to the bare name for instance, has to be entered
-  at the address it redirects to. The check of a Jellyfin or Seerr address names
-  it; the one for Marlin and Streamystats accepts any answer. A download
-  by `File.downloadFileAsync` has a client of its own: `downloadFile`
+  session WebSocket does not follow such a redirect. The same host and port keep
+  them, unless the redirect goes from https to http. A scheme's default port
+  counts as none: `http://host` to `https://host` keeps them, `http://host:8096`
+  to `https://host` does not. The rule is `HeaderScope`
+  (`modules/network-session`), and its clients apply it at each hop, to
+  `Authorization` and to any other header the app set.
+  `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range` are
+  the exception: the request depends on them, so they reach the other server
+  too, even set by the user. Never put a secret in one.
+  ExoPlayer loads through `UpgradeRedirectDataSource`, the images of our native
+  views through `ImageRequests`. A server that needs the headers after a
+  redirect, from `www` to the bare name for instance, has to be entered at the
+  address it redirects to. The check of a Jellyfin or Seerr address names that
+  address when it fails; one that succeeds there says nothing, and the one for
+  Marlin and Streamystats accepts any answer. A download by
+  `File.downloadFileAsync` has a client of its own: `downloadFile`
   (`utils/customHeaders/downloadFile.ts`) stands in for it.
 - **A value never reaches the log or Sentry.** `normalizeCustomHeaders` hands
   each value it lets through to `rememberHeaderValue`, and `redactCredentials`
