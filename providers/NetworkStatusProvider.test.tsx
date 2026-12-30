@@ -176,9 +176,9 @@ describe("NetworkStatusProvider", () => {
     mockProbe.mockResolvedValue({ status: "ok" });
     const changeNetwork = mockAddEventListener.mock.calls[0][0];
     await act(async () => changeNetwork({ isConnected: true }));
-    await act(async () => {
-      for (const answer of answers) answer();
-    });
+    // The request sent before the server came back never gets its answer.
+    expect(answers).toHaveLength(2);
+    await act(async () => answers[1]());
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
