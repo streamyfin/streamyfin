@@ -80,6 +80,9 @@ class NativePlayerSessionLateDataTest {
         PlayerTestLooper.run()
     }
 
+    private fun keepsScreenOn() =
+        activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+
     @Test
     fun theNextEpisodeIsKept() {
         viewModel.updateNextEpisode(NextEpisodeRecord().apply { itemId = "second" })
@@ -174,8 +177,6 @@ class NativePlayerSessionLateDataTest {
     // Another quality picked in a pause: the film opens paused, and nothing ever plays to say the screen may sleep.
     @Test
     fun aReloadOfAPausedFilmLetsTheScreenSleepOnceLoaded() {
-        fun keepsScreenOn() =
-            activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
         startTheEngine()
         createTheSurface()
         viewModel.onLoadingChanged(false)
@@ -188,6 +189,29 @@ class NativePlayerSessionLateDataTest {
         assertTrue("the screen stays on while the stream loads", keepsScreenOn())
         viewModel.onLoadingChanged(false)
         assertFalse("loaded and still paused, the screen may sleep", keepsScreenOn())
+    }
+
+    // The same, asked for before the engine started: the stream only waits, and its pause is as long.
+    @Test
+    fun aPausedLoadBeforeTheEngineStartsLetsTheScreenSleepOnceLoaded() {
+        session.load(config("first").apply { stream.autoplay = false })
+        PlayerTestLooper.run()
+        assertTrue("the screen stays on while the engine starts", keepsScreenOn())
+
+        startTheEngine()
+        createTheSurface()
+        viewModel.onLoadingChanged(false)
+        assertFalse("loaded and still paused, the screen may sleep", keepsScreenOn())
+    }
+
+    // Replaced by one that plays before the engine started: it stays on, as for a first stream.
+    @Test
+    fun aPlayingLoadAfterAPausedOneKeepsTheScreenOn() {
+        session.load(config("first").apply { stream.autoplay = false })
+        session.load(config("first"))
+        PlayerTestLooper.run()
+        viewModel.onLoadingChanged(false)
+        assertTrue("not started yet, the screen stays on", keepsScreenOn())
     }
 
     // No engine will load what comes next: the error stays, rather than a spinner nothing ends.

@@ -797,6 +797,8 @@ class NativePlayerSession(
             if (!isDismissing && !rendererStarted) {
                 // Nothing has played yet, so nothing to reset: an engine that failed to start keeps its error up.
                 pendingConfig = config
+                // As below: a stream that opens paused never plays to let the screen sleep.
+                playbackStarted = !config.stream.autoplay
                 viewModel.apply(config)
                 followCastIfAllowed(hostActivity)
             } else if (!isDismissing) {
