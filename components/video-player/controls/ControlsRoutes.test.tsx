@@ -1,7 +1,7 @@
 // The TV's Classic controls and the sheets they open, on real routes: what is
 // left in the stack is the router's answer.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { Stack } from "expo-router";
+import { router, Stack, useLocalSearchParams } from "expo-router";
 import {
   act,
   fireEvent,
@@ -9,12 +9,13 @@ import {
   screen,
 } from "expo-router/testing-library";
 import { Provider } from "jotai";
-import { createRef, useRef } from "react";
+import { createRef, useEffect, useRef } from "react";
 import { Text } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import TVOptionModal from "@/app/(auth)/tv-option-modal";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 import { openRoutes, pressMenu } from "@/test-utils/tvModalRoutes";
@@ -29,7 +30,15 @@ import { store } from "@/utils/store";
 
 // The unit config maps expo-router to a stub with no navigators, and this
 // spec renders real routes: it takes the package itself, which loads in Jest.
-jest.mock("expo-router", () => jest.requireActual("expo-router/build/index"));
+jest.mock("expo-router", () => {
+  // The router reports a held removal from a layout effect on a device, before
+  // the player takes the focus, and after it in Node, which this tells apart.
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { product: "ReactNative" },
+  });
+  return jest.requireActual("expo-router/build/index");
+});
 // The router's testing library puts this one in for react-native-reanimated.
 jest.mock(
   "react-native-reanimated/mock",
@@ -90,17 +99,34 @@ const episode = (Id: string): BaseItemDto => ({
 
 const progress = makeSharedValue(0);
 const mockSetShowControls = jest.fn();
+/** Every stream a player page opened, in order. */
+const opened: string[] = [];
 const menuPressRef = createRef<() => void>();
 
 /** The player page (app/(auth)/player/direct-player.tsx), down to its controls. */
 function PlayerPage() {
+  const { itemId, bitrateValue } = useLocalSearchParams<{
+    itemId: string;
+    bitrateValue?: string;
+  }>();
+  const isStoppedRef = useRef(false);
   useStopBeforeLeaving(
-    useRef(() => {}),
-    useRef(false),
+    useRef(() => {
+      isStoppedRef.current = true;
+    }),
+    isStoppedRef,
   );
+  useEffect(() => {
+    opened.push(bitrateValue ? `${itemId}@${bitrateValue}` : itemId);
+  }, [itemId, bitrateValue]);
   return (
     <TVControls
-      item={episode("ep1")}
+      item={episode(itemId)}
+      onBitrateChange={(bitrate) =>
+        router.replace(
+          `/player/direct-player?itemId=${itemId}&bitrateValue=${bitrate}`,
+        )
+      }
       nextItem={episode("ep2")}
       mediaSource={episode("ep1").MediaSources?.[0]}
       isPlaying
@@ -165,6 +191,7 @@ const pressMenuUnderTheSheet = async () => {
 const play = async () => {
   store.set(settingsAtom, defaultValues);
   progress.value = 0;
+  opened.length = 0;
   const app = await renderApp();
   await fireEvent.press(screen.getByText("Play"));
   await settle();
@@ -241,4 +268,32 @@ test("Menu handed over by the video view hides the controls and stays", async ()
 
   expect(mockSetShowControls.mock.calls).toEqual([[false]]);
   expect(openRoutes(app)).toEqual(["index", PLAYER]);
+});
+
+/** Picks a card of the sheet that is up, once it has drawn them. */
+const choose = async (label: string) => {
+  await act(async () => jest.advanceTimersByTime(TVSheetTiming.contentDelayMs));
+  await fireEvent.press(screen.getByText(label));
+  await settle();
+};
+
+// The sheet closes and the player is replaced in the same render: the page took
+// the focus already stopped, went back on it, and the new one never came up.
+test("Continue watching plays the next episode in the player's place", async () => {
+  const app = await ask();
+  await choose("player.continue_watching");
+
+  expect(openRoutes(app)).toEqual(["index", PLAYER]);
+  expect(opened).toEqual(["ep1", "ep2"]);
+});
+
+test("a quality picked in its sheet plays in the player's place", async () => {
+  const app = await play();
+  await fireEvent.press(screen.getByText("speedometer"));
+  await settle();
+  expect(openRoutes(app)).toEqual(["index", PLAYER, SHEET]);
+  await choose("Max");
+
+  expect(openRoutes(app)).toEqual(["index", PLAYER]);
+  expect(opened).toEqual(["ep1", "ep1@max"]);
 });
