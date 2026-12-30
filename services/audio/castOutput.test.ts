@@ -4,6 +4,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   RECEIVER_EARLIER_PLAY_WAIT_MS,
+  RECEIVER_LATE_ADD_WAIT_MS,
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
@@ -2178,6 +2179,22 @@ describe("the queue on a TV that edits it", () => {
       },
     );
 
+    test("an add that reaches the TV after it was sent again and the track changed is there once", async () => {
+      const { session, shown, idsOf, lose, report, settle, finish, deliver } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      const [late] = lose();
+      await report(149);
+      await settle();
+      await finish();
+      expect(session.getSnapshot().index).toBe(1);
+      await deliver(late);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+    });
+
     test("a track added goes at the end when the TV went on meanwhile", async () => {
       const { tv, session, shown, idsOf, lose, settle, finish } =
         await start(0);
@@ -2616,6 +2633,7 @@ describe("the queue on a TV that edits it", () => {
     });
 
     test("the same track added by another phone later stays", async () => {
+      jest.useFakeTimers();
       const { tv, session, idsOf, lose, report, settle, finish } =
         await start(0);
       session.append([track("n")]);
@@ -2623,6 +2641,7 @@ describe("the queue on a TV that edits it", () => {
       lose();
       await report(40);
       await settle();
+      jest.advanceTimersByTime(RECEIVER_LATE_ADD_WAIT_MS);
       await finish();
       tv.entries.push({ id: "n" });
       tv.version += 1;

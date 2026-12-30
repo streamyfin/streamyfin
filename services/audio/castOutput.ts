@@ -3,6 +3,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   MUSIC_CAST_PROGRESS_TICK_MS,
   MUSIC_CAST_RESUME_END_MARGIN_SECONDS,
+  RECEIVER_LATE_ADD_WAIT_MS,
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
@@ -345,6 +346,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let editResent = false;
   /** Items of a PlayLast sent again: it names no version, so the first one, late after all, adds them once more. */
   let resentItems: string[] | null = null;
+  /** When that PlayLast went again. */
+  let resentAt = 0;
   /** When the TV was last asked for its queue. */
   let queueCheckedAt = Number.NEGATIVE_INFINITY;
   /** The account that edit, or the question for the queue, went out for: only it asks again. */
@@ -1065,6 +1068,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       edit.command === "PlayLast"
         ? edit.options.items.map((item) => item.Id ?? "")
         : null;
+    resentAt = Date.now();
   };
 
   /**
@@ -1499,7 +1503,11 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (firstReport) replacedItems.clear();
     if (newLoad) {
       movedAt = Date.now();
-      resentItems = null;
+      // The first add may still come just after a track change. Later, the same
+      // tracks at the end of the queue are another phone's add.
+      if (firstReport || movedAt - resentAt >= RECEIVER_LATE_ADD_WAIT_MS) {
+        resentItems = null;
+      }
       // Its chapter, or what it was to stop, is over.
       if (
         unheardSleep &&
