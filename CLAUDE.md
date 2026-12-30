@@ -372,8 +372,9 @@ PersistQueryClientProvider
 `ActionSheetProvider` is not mounted on TV.
 
 **Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
-`exoplayer-player`, `background-downloader`, `hero-carousel`, `network-session` (the URLSession
-configuration of JavaScript's requests, iOS and tvOS), `notification-settings-link`
+`exoplayer-player`, `background-downloader`, `hero-carousel`, `network-session` (which
+addresses may receive a request's headers, Android, and the URLSession configuration of
+JavaScript's requests, iOS and tvOS), `notification-settings-link`
 (the iOS Settings link to the Notifications screen), `system-log` (the app log in the OS log), `system-volume`, `top-shelf-cache`,
 `tv-recommendations`, `tv-search`, `tv-user-profile`, `wifi-ssid`.
 

@@ -29,6 +29,7 @@ android {
 }
 
 dependencies {
+  implementation project(':network-session')
   // Jetpack Compose, pinned to the versions @expo/ui resolves so the app
   // ends up with one Compose runtime rather than two.
   implementation 'androidx.compose.foundation:foundation-android:1.12.1'
