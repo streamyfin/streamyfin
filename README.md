@@ -1,6 +1,12 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/brand/exports/github/banner@2x.png" alt="Streamyfin: your Jellyfin library, beautifully at home on every screen" width="100%">
+  <a href="https://www.buymeacoffee.com/fredrikbur3"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" height="41"></a>
 </p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/streamyfin-github-banner.png" alt="Streamyfin" width="100%">
+</p>
+
+<h3 align="center">A free and open source Jellyfin client</h3>
 
 <p align="center">
   Movies and shows on iPhone, iPad, Android, Apple TV and Android TV, plus music and audiobooks on phones.<br>
@@ -198,8 +204,6 @@ Streamyfin is developed by [Fredrik Burmester](https://github.com/fredrikburmest
 
 [Hexabyte](https://hexabyte.se/en/vps/?currency=eur) and [SweHosting](https://swehosting.se/en/#tj%C3%A4nster) provide the VPS hosting.
 
-<a href="https://www.buymeacoffee.com/fredrikbur3"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" height="41"></a>
-
 ## ⭐ Star history
 
 [![Star History Chart](https://star-history.dera.page/svg?repos=streamyfin/streamyfin&type=Date)](https://star-history.dera.page/#streamyfin/streamyfin&Date)
@@ -207,5 +211,7 @@ Streamyfin is developed by [Fredrik Burmester](https://github.com/fredrikburmest
 ## 📄 License
 
 Streamyfin is licensed under the [Mozilla Public License 2.0](./LICENSE.txt). You can use, change and share it. If you share a changed version, publish your changes to the MPL-licensed files under the same license. A larger work may combine those files with code under other licenses.
+
+The license does not cover the Streamyfin name and logo. See the [brand guide](https://github.com/streamyfin/.github/tree/main/brand#license-of-the-name-and-logo).
 
 <p align="center"><sub>Streamyfin is for streaming media you own and control, and it contains no media of its own. Piracy is not supported: questions about it, and links to tools or sites for it, are not allowed in any Streamyfin channel.</sub></p>
