@@ -28,14 +28,14 @@ export function OtherAccountDownloads() {
     });
 
   return (
-    <View className='mx-4 mb-4 flex-row items-center bg-neutral-900 rounded-2xl pl-4'>
+    <View className='mx-4 mb-4 flex-row items-center bg-surface rounded-2xl pl-4'>
       <Text className='flex-1 opacity-50'>{title}</Text>
       <TouchableOpacity
         accessibilityRole='button'
         className='p-4'
         onPress={onDelete}
       >
-        <Text className='text-red-600'>{t("home.downloads.delete")}</Text>
+        <Text className='text-danger'>{t("home.downloads.delete")}</Text>
       </TouchableOpacity>
     </View>
   );
