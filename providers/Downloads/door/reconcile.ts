@@ -217,11 +217,15 @@ export function onceCompared(change: () => void): void {
 }
 
 /** All of it in order: a network that went and came back has gone all the same. */
-function endReading(): void {
-  isReading = false;
+function applyHeard(): void {
   const changes = heardMeanwhile;
   heardMeanwhile = [];
   for (const change of changes) change();
+}
+
+function endReading(): void {
+  isReading = false;
+  applyHeard();
 }
 
 async function compareWithNative(
@@ -256,9 +260,14 @@ async function compareWithNative(
   const unwanted = active.filter(isUnwanted);
   finishRemovals();
 
+  const toSettle = before.filter(isUnchanged).map(({ id }) => id);
+  // First: a conversion found cut short needs the try a network loss gives back.
+  applyHeard();
+  const records = toSettle.flatMap((id) => getRecord(id) ?? []);
+
   let settled: Settled = { finished: [], failed: [] };
   const remaining: Remaining = { pause: [], give: [] };
-  for (const record of before) {
+  for (const record of records) {
     if (!isUnchanged(record)) continue;
     await attempt(() =>
       settle(

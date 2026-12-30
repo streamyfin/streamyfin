@@ -481,6 +481,30 @@ describe("a conversion cut on the way", () => {
     expect(options?.retry.limit).toBe(1);
   });
 
+  // Its video is found cut short by the very comparison the loss was heard in.
+  test("still has it for a short file found once native has answered", async () => {
+    await cut();
+    nativeDownloads.setActive([]);
+    const video = `${DOCUMENTS}/film.src.mkv`;
+    fakeFiles.add(video);
+    fakeFiles.setContent(video, transcodedMp4({ mediaSeconds: 600 }));
+    mockStreamUrl.mockResolvedValue({
+      url: `${urlOf("film")}?again=1`,
+      mediaSource: source,
+    });
+    jest
+      .spyOn(native, "takeFailedDownloads")
+      .mockImplementationOnce(async () => {
+        say(false);
+        say(true);
+        return [];
+      });
+    leaveAndReturn();
+    await settle();
+    expect(getRecord(ID)?.state).not.toBe("failed");
+    expect(enqueued()).toHaveLength(1);
+  });
+
   test("still has it for a file that then ends short", async () => {
     await cut();
     say(false);
