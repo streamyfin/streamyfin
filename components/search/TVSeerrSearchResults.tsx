@@ -11,7 +11,9 @@ import {
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { TVButton } from "@/components/tv/TVButton";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
+import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import {
   TVHorizontalListBatching,
   useScaledTVSizes,
@@ -238,8 +240,10 @@ export interface TVSeerrSearchResultsProps {
   tvResults: TvResult[];
   personResults: PersonResult[];
   loading: boolean;
-  noResults: boolean;
-  searchQuery: string;
+  failed: boolean;
+  /** A retry of the failed search is on its way. */
+  retrying: boolean;
+  onRetry: () => void;
   onMoviePress: (item: MovieResult) => void;
   onTvPress: (item: TvResult) => void;
   onPersonPress: (item: PersonResult) => void;
@@ -252,8 +256,9 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
   tvResults,
   personResults,
   loading,
-  noResults,
-  searchQuery,
+  failed,
+  retrying,
+  onRetry,
   onMoviePress,
   onTvPress,
   onPersonPress,
@@ -265,27 +270,31 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
     return null;
   }
 
-  if (noResults && searchQuery.length > 0) {
+  // Never asks for the focus, like the results below. A retry only dims the
+  // button: disabled, it would send the focus away.
+  if (failed) {
     return (
-      <View style={{ alignItems: "center", paddingTop: 40 }}>
-        <Text
-          style={{
-            fontSize: typography.heading,
-            fontWeight: "bold",
-            color: "#FFFFFF",
-            marginBottom: 8,
-          }}
-        >
-          {t("search.no_results_found_for")}
+      <View style={{ alignItems: "center", paddingTop: 40, gap: 16 }}>
+        <Text style={{ fontSize: typography.body, color: "#9CA3AF" }}>
+          {t("seerr.search_unavailable")}
         </Text>
-        <Text
-          style={{
-            fontSize: typography.callout,
-            color: "rgba(255,255,255,0.6)",
+        <TVButton
+          variant='secondary'
+          onPress={() => {
+            if (!retrying) onRetry();
           }}
+          style={retrying ? { opacity: SEERR_BLOCKED_OPACITY } : undefined}
         >
-          "{searchQuery}"
-        </Text>
+          <Text
+            style={{
+              fontSize: typography.callout,
+              fontWeight: "bold",
+              color: "#FFFFFF",
+            }}
+          >
+            {t("home.retry")}
+          </Text>
+        </TVButton>
       </View>
     );
   }

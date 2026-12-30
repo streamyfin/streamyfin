@@ -585,17 +585,31 @@ export default function SearchPage() {
   );
 
   // Seerr search for TV
-  const { data: seerrTVResults, isFetching: seerrTVLoading } = useQuery({
+  const seerrTVSearching =
+    Platform.isTV &&
+    !!seerrApi &&
+    searchType === "Discover" &&
+    debouncedSearch.length > 0;
+  const {
+    data: seerrTVResults,
+    isFetching: seerrTVFetching,
+    errorUpdateCount: seerrTVFailures,
+    refetch: searchSeerrAgain,
+  } = useQuery({
     queryKey: ["search", "seerr", "tv", debouncedSearch],
     queryFn: async () => {
       return await searchSeerr(seerrApi, debouncedSearch);
     },
-    enabled:
-      Platform.isTV &&
-      !!seerrApi &&
-      searchType === "Discover" &&
-      debouncedSearch.length > 0,
+    enabled: seerrTVSearching,
   });
+  // No answer, and none on its way, as on the phone (SeerrIndexPage). It stays
+  // up while a retry runs: the focus is on its button, and losing it would send
+  // the remote back to the tab bar.
+  // Covered by components/search/TVSeerrSearch.test.tsx.
+  const seerrTVFailed =
+    seerrTVSearching &&
+    !seerrTVResults &&
+    (!seerrTVFetching || seerrTVFailures > 0);
 
   // Seerr's results for TV, sorted as the phone sorts them.
   const seerrMovieResults = useMemo(
@@ -806,8 +820,11 @@ export default function SearchPage() {
         seerrMovies={seerrMovieResults}
         seerrTv={seerrTvResults}
         seerrPersons={seerrPersonResults}
-        seerrLoading={seerrTVLoading}
-        seerrNoResults={seerrTVNoResults}
+        seerrLoading={seerrTVFetching && !seerrTVFailed}
+        seerrNoResults={seerrTVNoResults && !seerrTVFailed}
+        seerrFailed={seerrTVFailed}
+        seerrRetrying={seerrTVFailed && seerrTVFetching}
+        onSeerrRetry={searchSeerrAgain}
         onSeerrMoviePress={handleSeerrMoviePress}
         onSeerrTvPress={handleSeerrTvPress}
         onSeerrPersonPress={handleSeerrPersonPress}
