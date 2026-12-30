@@ -119,12 +119,14 @@ describe("ParallaxScrollView", () => {
     expect(pictureBox().marginTop).toBeCloseTo(0);
   });
 
+  // The stack asks for the top one already, and the same value again changes
+  // nothing: the left one is what makes iOS apply it to a late page.
   test("asks for the header's soft blur once the page is in place", async () => {
     stubReactNative({ OS: "ios" });
     await show();
     jest.runOnlyPendingTimers();
     expect(mockSetOptions).toHaveBeenCalledWith({
-      scrollEdgeEffects: expect.objectContaining({ top: "soft" }),
+      scrollEdgeEffects: { top: "soft", left: "soft" },
     });
   });
 });

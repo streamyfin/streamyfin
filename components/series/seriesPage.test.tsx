@@ -30,8 +30,10 @@ jest.mock("@/components/series/useSeriesQueries", () => ({
   }),
 }));
 jest.mock("@/hooks/useLeaveWhenGone", () => ({ useLeaveWhenGone: () => {} }));
+// Reaches the native player module, and nothing is played here.
+jest.mock("@/hooks/usePlayMedia", () => ({ usePlayMedia: () => () => {} }));
 jest.mock("@/hooks/useShuffleQueue", () => ({
-  playableQueueItems: (items: BaseItemDto[]) => items,
+  ...jest.requireActual("@/hooks/useShuffleQueue"),
   useShuffleQueue: () => ({ startShuffle: () => {} }),
 }));
 jest.mock("@/components/ParallaxPage", () => {
@@ -159,6 +161,11 @@ describe("series page", () => {
   test("offline, the header has a menu once there is something to shuffle", async () => {
     mockOffline = "true";
     mockEpisodes = [{ Id: "e1" }];
+    await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
+    expect(mockSetOptions.mock.lastCall?.[0].headerRight).toBeUndefined();
+
+    // The server lists an episode it has no file for.
+    mockEpisodes = [{ Id: "e1" }, { Id: "e2", LocationType: "Virtual" }];
     await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
     expect(mockSetOptions.mock.lastCall?.[0].headerRight).toBeUndefined();
 

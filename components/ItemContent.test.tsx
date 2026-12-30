@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -150,6 +150,7 @@ jest.mock("@/components/PlayButton", () => ({
 // What the page's own item query answers when something asks for it.
 let mockFullItem: BaseItemDto | null = null;
 jest.mock("@/hooks/useItemQuery", () => ({
+  ...jest.requireActual("@/hooks/useItemQuery"),
   useItemQueryOptions: () => ({
     queryKey: ["item", "movie-1", "all"],
     queryFn: async () => mockFullItem,
@@ -314,6 +315,22 @@ test("a movie has a download, a program on Live TV has none", async () => {
     wrapper: Wrapper,
   });
   expect(mockHasDownload).toBe(false);
+});
+
+test("an episode's page names the season its row of episodes is from", async () => {
+  const episode: BaseItemDto = {
+    ...movie,
+    Id: "episode-1",
+    Type: "Episode",
+    SeriesId: "series-1",
+    SeasonId: "season-2",
+    SeasonName: "The Second Season",
+  };
+  const { Wrapper } = createPerfWrapper();
+  await render(<ItemContent item={episode} itemWithSources={episode} />, {
+    wrapper: Wrapper,
+  });
+  expect(screen.getByText("The Second Season")).toBeTruthy();
 });
 
 // The menu opened a sheet that was not on the page.
