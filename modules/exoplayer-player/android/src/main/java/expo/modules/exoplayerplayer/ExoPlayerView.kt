@@ -45,6 +45,7 @@ import androidx.media3.ui.SubtitleView
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.networksession.UpgradeRedirectDataSource
 
 /**
  * Configuration for loading a video. Mirrors MpvPlayerView.VideoLoadConfig —
