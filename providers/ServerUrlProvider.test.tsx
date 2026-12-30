@@ -1,5 +1,11 @@
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react-native";
-import { getDefaultStore } from "jotai";
+import { getDefaultStore, useAtomValue } from "jotai";
+import type { ReactNode } from "react";
 import { Text } from "react-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -38,6 +44,13 @@ const atHomeWith = (localNetworkConfig: LocalNetworkConfig) => {
   );
 };
 
+let client: QueryClient;
+const Wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={client}>
+    <ServerUrlProvider>{children}</ServerUrlProvider>
+  </QueryClientProvider>
+);
+
 const UrlInUse = () => (
   <Text>{useServerUrl().isUsingLocalUrl ? "local" : "remote"}</Text>
 );
@@ -45,9 +58,9 @@ const UrlInUse = () => (
 /** Mounts the provider and lets the SSID debounce run out. */
 const settle = async () => {
   await render(
-    <ServerUrlProvider>
+    <Wrapper>
       <UrlInUse />
-    </ServerUrlProvider>,
+    </Wrapper>,
   );
   await act(async () => {
     jest.runOnlyPendingTimers();
@@ -58,6 +71,11 @@ describe("ServerUrlProvider", () => {
   beforeEach(() => {
     jest.useFakeTimers();
     clearMmkv();
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      },
+    });
     mockSwitchServerUrl.mockReset();
     // The real switch replaces the api, which is what the next evaluation reads.
     mockSwitchServerUrl.mockImplementation(apiOn);
@@ -65,6 +83,7 @@ describe("ServerUrlProvider", () => {
   });
 
   afterEach(() => {
+    client.clear();
     jest.useRealTimers();
   });
 
@@ -122,9 +141,9 @@ describe("ServerUrlProvider", () => {
       return null;
     };
     await render(
-      <ServerUrlProvider>
+      <Wrapper>
         <Refresher />
-      </ServerUrlProvider>,
+      </Wrapper>,
     );
     await act(async () => {
       jest.runOnlyPendingTimers();
@@ -194,5 +213,50 @@ describe("ServerUrlProvider", () => {
     expect(mockSwitchServerUrl).toHaveBeenCalledTimes(1);
     expect(mockSwitchServerUrl).toHaveBeenLastCalledWith(REMOTE_URL);
     expect(screen.getByText("remote")).toBeTruthy();
+  });
+
+  // #2090: what the home asks as the app opens goes to the remote address, which
+  // can take a minute to give up at home without a VPN.
+  test("asks again on the local URL what still waits on the remote one", async () => {
+    atHomeWith({ enabled: true, localUrl: LOCAL_URL, homeWifiSSIDs: ["Home"] });
+    const asked: string[] = [];
+    const Home = () => {
+      const basePath = useAtomValue(apiAtom)?.basePath ?? "";
+      const waiting = useQuery({
+        queryKey: ["waiting"],
+        queryFn: () => {
+          asked.push(basePath);
+          return basePath === LOCAL_URL
+            ? "from the local URL"
+            : new Promise<string>(() => {});
+        },
+      });
+      useQuery({
+        queryKey: ["answered"],
+        queryFn: () => {
+          asked.push("answered");
+          return "answered";
+        },
+      });
+      return <Text>{waiting.data ?? "loading"}</Text>;
+    };
+    await render(
+      <Wrapper>
+        <Home />
+      </Wrapper>,
+    );
+    expect(screen.getByText("loading")).toBeTruthy();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1_000);
+    });
+    // The answer reaches the screen a tick after the cache.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+
+    expect(screen.getByText("from the local URL")).toBeTruthy();
+    // Nothing that was answered is asked twice.
+    expect(asked).toEqual([REMOTE_URL, "answered", LOCAL_URL]);
   });
 });

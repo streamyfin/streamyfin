@@ -1,3 +1,8 @@
+import {
+  notifyManager,
+  type Query,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import type React from "react";
 import {
@@ -57,6 +62,7 @@ export function ServerUrlProvider({ children }: Props): React.ReactElement {
 function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   const api = useAtomValue(apiAtom);
   const { switchServerUrl } = useJellyfin();
+  const queryClient = useQueryClient();
   const { ssid, connectedToWifi, permissionStatus } = useWifiSSID();
 
   const [isUsingLocalUrl, setIsUsingLocalUrl] = useState(false);
@@ -71,6 +77,8 @@ function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   // cleanup would drop a pending evaluation.
   const basePathRef = useRef(api?.basePath);
   basePathRef.current = api?.basePath;
+  // The address the session is being moved to, until the api carries it.
+  const movingToRef = useRef<string | null>(null);
 
   // Sync remoteUrl from storage when api changes
   useEffect(() => {
@@ -107,12 +115,37 @@ function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
 
     // A switch builds a new api, which reopens the WebSocket. The api drops one
     // trailing slash from its base path, so compare without it.
-    if (targetUrl.replace(/\/$/, "") !== basePathRef.current) {
+    const targetBasePath = targetUrl.replace(/\/$/, "");
+    if (targetBasePath !== basePathRef.current) {
+      movingToRef.current = targetBasePath;
       switchServerUrl(targetUrl);
     }
     setIsUsingLocalUrl(shouldUseLocal);
     setEffectiveServerUrl(targetUrl);
   }, [ssid, switchServerUrl]);
+
+  // What still waits on the address left, or failed there, is asked again on the
+  // new one: a remote address out of reach at home can take a minute to give up.
+  // Runs once every screen has rendered with the new api, as their effects come
+  // before this one. A refetch alone joins a first read still on its way.
+  useEffect(() => {
+    if (!api || movingToRef.current !== api.basePath) return;
+    movingToRef.current = null;
+    const unanswered = new Set<Query>(
+      queryClient
+        .getQueryCache()
+        .findAll({ type: "active" })
+        .filter(
+          ({ state }) =>
+            state.fetchStatus !== "idle" || state.status === "error",
+        ),
+    );
+    const filters = { predicate: (query: Query) => unanswered.has(query) };
+    notifyManager.batch(() => {
+      void queryClient.cancelQueries(filters);
+      void queryClient.refetchQueries(filters);
+    });
+  }, [api, queryClient]);
 
   // Manual refresh function for when config changes
   const refreshUrlState = useCallback(() => {
