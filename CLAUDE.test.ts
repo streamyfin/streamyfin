@@ -136,6 +136,15 @@ const githubSlug = (heading: string) =>
     .replace(/ /g, "-");
 
 describe("CLAUDE.md stays true", () => {
+  // Shared music routes mount closed sheets even when TV hides the opener.
+  test("the root stack keeps the bottom sheet context on TV", () => {
+    const layout = readFileSync(join(root, "app/_layout.tsx"), "utf8");
+    expect(layout.match(/<\w*BottomSheetModalProvider>/)?.[0]).toBe(
+      "<BottomSheetModalProvider>",
+    );
+    expect(claudeMd).toContain("BottomSheetModalProvider  all platforms");
+  });
+
   const modules = directories("modules");
   const documentedModules = documentedNames("**Native modules**", MODULE_NAME);
 
@@ -196,6 +205,17 @@ describe("CLAUDE.md stays true", () => {
 
   test("no indexed learned fact is missing its file", () => {
     expect(missing(indexedFacts, factFiles)).toEqual([]);
+  });
+
+  // A path named in a pattern sends the reader to the code it describes: one
+  // that moved or was deleted (the old music player's, among them) misleads.
+  test("every repo path the key patterns name exists", () => {
+    const patterns = withoutFences(section(claudeMd, "Key patterns"));
+    const paths = backtickedTokens(patterns)
+      .map((token) => literalRepoPath(token, { requireKnownRoot: true }))
+      .filter((path): path is string => path !== undefined);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.filter((path) => !exists(path))).toEqual([]);
   });
 
   test("every convention document referenced exists", () => {
@@ -307,7 +327,12 @@ describe("the review-pr skill stays true", () => {
     );
     const matrixCommands = listUnder(linting, "command");
     expect(matrixCommands.length).toBeGreaterThan(0);
-    expect(missing(scriptNames, matrixCommands)).toEqual([]);
+    const sharedJobCommands = [
+      ...linting.matchAll(/^ +run: bun run ([\w:-]+)$/gm),
+    ].map((match) => match[1]);
+    expect(
+      missing(scriptNames, [...matrixCommands, ...sharedJobCommands]),
+    ).toEqual([]);
 
     const scriptPaths = [
       ...runnable.matchAll(/(?:bun|bash) (scripts\/[\w./-]+)/g),
@@ -326,6 +351,7 @@ describe("agent and contributor doc links resolve", () => {
     ".github/copilot-instructions.md",
     ".claude/agents/tv-validator.md",
     "CONTRIBUTING.md",
+    ".claude/skills/pr-screenshots/SKILL.md",
     ".claude/skills/review-pr/SKILL.md",
     ".claude/skills/review-pr/references/lenses.md",
   ];

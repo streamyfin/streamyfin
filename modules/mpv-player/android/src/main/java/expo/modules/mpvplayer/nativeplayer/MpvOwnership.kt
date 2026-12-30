@@ -15,28 +15,38 @@ package expo.modules.mpvplayer.nativeplayer
  * the renderer to stop. Without that, a preview on a screen under the player
  * held it for as long as that screen stayed, and the player never started. A
  * player is never asked to stop, and keeps its turn behind the players before it.
+ *
+ * Audio never waits: [tryClaim] takes mpv only when no player holds it or waits
+ * for it, and a player's claim preempts it (the audio engine stops, then
+ * releases), so starting a video stops the music and the music never plays over
+ * a video. A preview is silent: it runs beside the audio.
  */
 object MpvOwnership {
     enum class Owner {
         NONE,
         EMBEDDED_VIEW,
         NATIVE_SESSION,
+        AUDIO,
     }
 
-    private data class Claim(
+    private class Claim(
         val owner: Owner,
         val token: Any,
         val onPreempted: (() -> Unit)?,
         val onAcquired: () -> Unit,
     ) {
         val isPreview: Boolean get() = owner == Owner.EMBEDDED_VIEW && onPreempted != null
+
+        // The audio engine is asked once: its stop already releases the token.
+        var audioPreempted = false
     }
 
     private var currentClaim: Claim? = null
+    private var audioClaim: Claim? = null
     private val pendingClaims = mutableListOf<Claim>()
 
     val owner: Owner
-        @Synchronized get() = currentClaim?.owner ?: Owner.NONE
+        @Synchronized get() = (currentClaim ?: audioClaim)?.owner ?: Owner.NONE
 
     /**
      * [onPreempted] makes an embedded view's claim a preview: it runs when a
@@ -49,43 +59,60 @@ object MpvOwnership {
         onPreempted: (() -> Unit)? = null,
         onAcquired: () -> Unit,
     ) {
-        var preempt: (() -> Unit)? = null
+        val preempts = mutableListOf<() -> Unit>()
         val acquired = synchronized(this) {
             val claim = Claim(owner, token, onPreempted, onAcquired)
-            val current = currentClaim
-            if (current == null) {
-                currentClaim = claim
-                return@synchronized true
-            }
-            if (!claim.isPreview) {
+            if (claim.isPreview) {
+                pendingClaims.add(claim)
+            } else {
                 // Behind every claim that is not a preview, ahead of the previews after them.
                 pendingClaims.add(pendingClaims.indexOfLast { !it.isPreview } + 1, claim)
-                if (current.isPreview) preempt = current.onPreempted
-            } else {
-                pendingClaims.add(claim)
+                currentClaim?.takeIf { it.isPreview }?.onPreempted?.let(preempts::add)
+                audioClaim?.takeIf { !it.audioPreempted }?.let {
+                    it.audioPreempted = true
+                    it.onPreempted?.let(preempts::add)
+                }
             }
-            false
+            nextClaim()
         }
 
-        if (acquired) onAcquired()
-        preempt?.invoke()
+        acquired?.onAcquired?.invoke()
+        preempts.forEach { it() }
     }
 
-    @Synchronized
+    /** For audio: false at once when a player holds mpv or waits for it, never queued. */
+    fun tryClaim(owner: Owner, token: Any, onPreempted: () -> Unit): Boolean = synchronized(this) {
+        val player = currentClaim?.isPreview == false || pendingClaims.any { !it.isPreview }
+        if (audioClaim != null || player) return false
+        audioClaim = Claim(owner, token, onPreempted) {}
+        true
+    }
+
     fun cancel(token: Any) {
-        pendingClaims.removeAll { it.token === token }
+        val acquired = synchronized(this) {
+            pendingClaims.removeAll { it.token === token }
+            nextClaim()
+        }
+        acquired?.onAcquired?.invoke()
     }
 
     fun release(token: Any) {
-        val nextClaim = synchronized(this) {
-            val current = currentClaim
-            if (current?.token !== token) return
-
-            val next = pendingClaims.removeFirstOrNull()
-            currentClaim = next
-            next
+        val acquired = synchronized(this) {
+            when {
+                currentClaim?.token === token -> currentClaim = null
+                audioClaim?.token === token -> audioClaim = null
+                else -> return
+            }
+            nextClaim()
         }
+        acquired?.onAcquired?.invoke()
+    }
 
-        nextClaim?.onAcquired?.invoke()
+    /** The first claim waiting, once nothing it cannot run beside is left; a player waits for the audio too. */
+    private fun nextClaim(): Claim? {
+        val next = pendingClaims.firstOrNull() ?: return null
+        if (currentClaim != null || (audioClaim != null && !next.isPreview)) return null
+        currentClaim = next
+        return pendingClaims.removeAt(0)
     }
 }

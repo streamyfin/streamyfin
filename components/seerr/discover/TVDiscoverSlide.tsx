@@ -24,7 +24,8 @@ export const TVDiscoverSlide: React.FC<TVDiscoverSlideProps> = ({
 }) => {
   const { t } = useTranslation();
   const router = useRouter();
-  const { seerrApi, isSeerrMovieOrTvResult } = useSeerr();
+  const { seerrApi, seerrUser, isSeerrMovieOrTvResult } = useSeerr();
+  const permissions = seerrUser?.permissions ?? 0;
 
   const handleItemPress = useCallback(
     (item: MovieResult | TvResult) => {
@@ -96,6 +97,19 @@ export const TVDiscoverSlide: React.FC<TVDiscoverSlideProps> = ({
     `search.${DiscoverSliderType[slide.type].toString().toLowerCase()}`,
   );
 
+  const renderItem = useCallback(
+    (item: MovieResult | TvResult, index: number) => (
+      <TVSeerrPosterCard
+        item={item}
+        seerrApi={seerrApi}
+        permissions={permissions}
+        onPress={handleItemPress}
+        hasTVPreferredFocus={isFirstSlide && index === 0}
+      />
+    ),
+    [seerrApi, permissions, handleItemPress, isFirstSlide],
+  );
+
   if (!flatData || flatData.length === 0) return null;
 
   return (
@@ -106,13 +120,7 @@ export const TVDiscoverSlide: React.FC<TVDiscoverSlideProps> = ({
       onEndReached={() => {
         if (hasNextPage) fetchNextPage();
       }}
-      renderItem={(item, index) => (
-        <TVSeerrPosterCard
-          item={item}
-          onPress={() => handleItemPress(item)}
-          hasTVPreferredFocus={isFirstSlide && index === 0}
-        />
-      )}
+      renderItem={renderItem}
     />
   );
 };

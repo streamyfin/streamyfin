@@ -26,8 +26,9 @@ jest.mock("expo-linking", () => ({
   getLinkingURL: () => mockLaunchUrl,
 }));
 
-// Android opens the app with this link when the music notification or the
-// system media controls are tapped: react-native-track-player's MusicService.
+// Android opened the app with this link when the music notification or the
+// system media controls were tapped, while react-native-track-player played
+// music (its MusicService).
 const MUSIC_NOTIFICATION_LINK = "trackplayer://notification.click";
 const TOP_SHELF_LINK =
   "streamyfin://topshelf/item?id=f137a2dd21bbc1b99aa5c0f6bf02a805";
@@ -173,4 +174,96 @@ describe("the app's own links", () => {
 
     expect(landing(linking, launchedWith).at(-1)?.name).toBe("topshelf/item");
   });
+});
+
+// #2494: the link an admin sends to onboard a user. It reaches the login
+// screen with the address whole, even unencoded, port and path included.
+describe("a login link", () => {
+  test("opens the login screen with the server it names", () => {
+    const routes = landing(
+      appLinking(),
+      "streamyfin://login?server=https://jellyfin.example.com:8096/jf",
+    );
+
+    expect(routes.at(-1)).toEqual(
+      expect.objectContaining({
+        name: "login",
+        params: { server: "https://jellyfin.example.com:8096/jf" },
+      }),
+    );
+  });
+});
+
+// The phone's settings sit in the More tab, which a TV does not have: Android TV
+// showed the phone's page there, whose Account row then crashed, and the native
+// tabs of Apple TV sent the link to Home.
+describe("a link to the settings", () => {
+  const SETTINGS_LINKS = [
+    "streamyfin:///settings",
+    "streamyfin://settings",
+    "streamyfin:///settings?from=docs",
+    "streamyfin:///settings/account",
+    "streamyfin://settings/logs/viewer",
+    // A page only the phone has.
+    "streamyfin:///settings/gestures",
+    "streamyfin:///(auth)/(tabs)/(more)/settings",
+  ];
+  // The first is what sends a signed-out user to the login page
+  // (redirectForAuth in JellyfinProvider).
+  const landingNames = (url: string | null | undefined) => {
+    const names = landing(appLinking(), url).map((route) => route.name);
+    return [names[1], names[2], names.at(-1)];
+  };
+  const launchedWith = (link: string) => {
+    mockLaunchUrl = link;
+    jest.mocked(Linking.getInitialURL).mockResolvedValueOnce(link);
+    return appLinking().getInitialURL?.();
+  };
+  afterEach(() => jest.mocked(Linking.getInitialURL).mockReset());
+
+  const TV_MENU = ["(auth)/(tabs)", "(tv-settings)", "index"];
+
+  describe.each(["android", "ios"] as const)("on a TV running %s", (OS) => {
+    beforeEach(() => stubReactNative({ OS, isTV: true }));
+
+    test.each(SETTINGS_LINKS)(
+      "%s opens the TV's Settings tab in a running app",
+      async (link) => {
+        const navigate = await openWhileRunning(link);
+
+        expect(navigate).toHaveBeenCalledTimes(1);
+        expect(landingNames(navigate.mock.calls[0][0])).toEqual(TV_MENU);
+      },
+    );
+
+    test.each(SETTINGS_LINKS)(
+      "%s starts the app on the TV's Settings tab",
+      async (link) => {
+        expect(landingNames(await launchedWith(link))).toEqual(TV_MENU);
+      },
+    );
+
+    test.each([
+      "streamyfin://settingsfoo",
+      // Already the TV's own.
+      "streamyfin:///(auth)/(tabs)/(tv-settings)",
+      "streamyfin:///(auth)/(tabs)/(tv-settings)/account",
+      "streamyfin:///(auth)/(tabs)/(tv-settings)/settings-search",
+    ])("leaves %s alone", async (link) => {
+      expect(await openWhileRunning(link)).toHaveBeenCalledWith(link);
+    });
+  });
+
+  test.each(["android", "ios"] as const)(
+    "still opens the page itself on a phone or tablet running %s",
+    async (OS) => {
+      stubReactNative({ OS });
+      const link = "streamyfin:///settings/account";
+      const page = ["(auth)/(tabs)", "(more)", "settings/account/index"];
+
+      expect(await openWhileRunning(link)).toHaveBeenCalledWith(link);
+      expect(landingNames(link)).toEqual(page);
+      expect(landingNames(await launchedWith(link))).toEqual(page);
+    },
+  );
 });

@@ -32,8 +32,7 @@ export const toPlaybackOrder = (shuffleEnabled: boolean): PlaybackOrder =>
   shuffleEnabled ? PlaybackOrder.Shuffle : PlaybackOrder.Default;
 
 export type PlaybackModeChange =
-  | { repeatMode: MusicRepeatMode }
-  | { shuffleEnabled: boolean };
+  { repeatMode: MusicRepeatMode } | { shuffleEnabled: boolean };
 
 /**
  * Reads the `Data` of a `GeneralCommand` socket message. Null for every other
@@ -91,9 +90,10 @@ export const nextRepeatMode = (
  */
 export const supportedCommands = (isTV: boolean): GeneralCommandType[] =>
   isTV
-    ? [GeneralCommandType.Play]
+    ? [GeneralCommandType.Play, GeneralCommandType.DisplayMessage]
     : [
         GeneralCommandType.Play,
+        GeneralCommandType.DisplayMessage,
         GeneralCommandType.SetRepeatMode,
         GeneralCommandType.SetShuffleQueue,
       ];

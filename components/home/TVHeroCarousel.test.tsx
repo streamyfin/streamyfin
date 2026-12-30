@@ -8,15 +8,16 @@ import {
 } from "@testing-library/react-native";
 import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { Animated, Dimensions } from "react-native";
+import { Animated, Dimensions, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
-  TVOS_TAB_BAR_TOP_INSET,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import * as scaleSizeModule from "@/utils/scaleSize";
 
@@ -58,7 +59,9 @@ const WITHOUT_IMAGE: BaseItemDto = {
 };
 
 const Wrapper = ({ children }: { children: ReactNode }) => (
-  <JotaiProvider>{children}</JotaiProvider>
+  <JotaiProvider>
+    <UnderNativeTabs>{children}</UnderNativeTabs>
+  </JotaiProvider>
 );
 
 const heroBackdrops = () => screen.queryAllByTestId(/\/Images\/Backdrop/);
@@ -77,6 +80,7 @@ const focusCard = async (index: number) => {
   );
   await fireEvent(cards[index], "focus");
   await advance(TV_BACKDROP_DEBOUNCE_MS);
+  return cards[index];
 };
 
 describe("TVHeroCarousel", () => {
@@ -196,7 +200,7 @@ describe("TVHeroCarousel", () => {
       Dimensions.get("window").height * result.current.padding.heroHeight +
       scaleSizeModule.scaleSize(TVOS_TAB_BAR_TOP_INSET) +
       scaleSizeModule.scaleSize(145);
-    await render(<TVHeroCarouselSkeleton />);
+    await render(<TVHeroCarouselSkeleton />, { wrapper: UnderNativeTabs });
 
     const skeleton = screen.getByTestId("tv-hero-carousel-skeleton");
     expect(skeleton).toHaveStyle({ height: heroBoxHeight, width: "100%" });
@@ -382,4 +386,60 @@ describe("TVHeroCarousel", () => {
 
     expect(activeStop).toHaveBeenCalledTimes(1);
   });
+
+  // The card's own border inset the thumb, and showed as a black edge around it
+  // while the card had no focus.
+  it("borders only the focused card, over its thumb", async () => {
+    await render(<TVHeroCarousel items={[movie("first"), movie("second")]} />, {
+      wrapper: Wrapper,
+    });
+    const borders = () =>
+      screen.container.queryAll((node) => {
+        const style = StyleSheet.flatten(node.props.style);
+        return !!(style?.borderWidth && style.borderRadius);
+      });
+
+    expect(borders()).toEqual([]);
+
+    const focusedCard = await focusCard(1);
+
+    const focusedBorders = borders();
+    expect(focusedBorders).toHaveLength(1);
+    expect(focusedCard).toContainElement(focusedBorders[0]);
+    expect(focusedBorders[0]).toHaveStyle({
+      position: "absolute",
+      borderColor: "#FFFFFF",
+    });
+  });
+
+  // An episode of a "Season Unknown" read "Sundefined E1100 · The Episode".
+  it.each([
+    ["both numbers", 1, 2, "S1 E2 · The Episode"],
+    ["a special", 0, 2, "S0 E2 · The Episode"],
+    ["no season", undefined, 1100, "E1100 · The Episode"],
+    ["a null season", null, 1100, "E1100 · The Episode"],
+    ["no episode", 1, undefined, "The Episode"],
+    ["neither", undefined, undefined, "The Episode"],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, expected) => {
+      await render(
+        <TVHeroCarousel
+          items={[
+            {
+              ...WITH_BACKDROP,
+              Type: "Episode",
+              Name: "The Episode",
+              SeriesName: "Example Show",
+              ParentIndexNumber,
+              IndexNumber,
+            },
+          ]}
+        />,
+        { wrapper: Wrapper },
+      );
+
+      expect(screen.getByText(expected)).toBeOnTheScreen();
+    },
+  );
 });

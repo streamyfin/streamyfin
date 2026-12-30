@@ -84,4 +84,24 @@ describe("sessionEndsSettled", () => {
       expect(await statesOf(LOCAL, HOME)).toEqual(["settled", "settled"]);
     },
   );
+
+  // A sign-out during a switch of account files a second end while the switch
+  // waits on the first: the next account must not go live before both.
+  it("waits for an end filed while it waits", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    endOn(HOME, first.promise);
+    let settled = false;
+    const waited = sessionEndsSettled(HOME).then(() => {
+      settled = true;
+    });
+    endOn(HOME, second.promise);
+
+    first.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+
+    second.resolve();
+    await waited;
+  });
 });

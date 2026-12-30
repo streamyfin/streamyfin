@@ -2,18 +2,18 @@ import { Feather, Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import { Image } from "expo-image";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, Platform, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button } from "@/components/Button";
-import { SettingSwitch } from "@/components/common/SettingSwitch";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSettings } from "@/utils/atoms/settings";
 import { storage } from "@/utils/mmkv";
 
@@ -62,12 +62,9 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
     router.push("/settings");
   }, []);
 
-  // iOS groups the sheet by default, hiding its controls from the accessibility tree.
-  // https://reactnative.dev/docs/accessibility#accessible
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
-      accessible={Platform.OS === "ios" && !Platform.isTV ? false : undefined}
       enableDynamicSizing
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: "#171717" }}
@@ -190,7 +187,7 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                       );
                     }}
                   >
-                    <Text className='text-xs text-purple-600 underline'>
+                    <Text className='text-xs text-purple-400 underline'>
                       {t("home.intro.read_more")}
                     </Text>
                   </TouchableOpacity>
@@ -212,6 +209,13 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                 updateSettings({ sentryEnabled: !settings?.sentryEnabled })
               }
               className='flex flex-row items-center mt-2'
+              accessibilityRole='switch'
+              accessibilityLabel={t("home.settings.plugins.crash_reports")}
+              accessibilityHint={t("home.intro.crash_reports_description")}
+              accessibilityState={{
+                checked: settings?.sentryEnabled === true,
+                disabled: sentryLocked,
+              }}
             >
               <View
                 style={{
@@ -227,18 +231,11 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                   {t("home.intro.crash_reports_description")}
                 </Text>
               </View>
-              {/* Presentational only — the row press above is the single
-                  mutation path. The inertness has to come from a wrapping
-                  View: a Switch ignores its own pointerEvents on Android, so
-                  its native touch handler flipped it and the controlled value
-                  snapped it straight back — a toggle that couldn't be
-                  disabled by tapping the one control that looks tappable. */}
-              <View pointerEvents='none'>
-                <SettingSwitch
-                  value={settings?.sentryEnabled === true}
-                  disabled={sentryLocked}
-                />
-              </View>
+              <InertSwitch
+                testID='crash-reports-switch'
+                value={settings?.sentryEnabled === true}
+                disabled={sentryLocked}
+              />
             </TouchableOpacity>
             {sentryLocked && (
               <Text className='text-xs text-red-500 mt-1'>
@@ -256,7 +253,7 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
               {t("home.intro.done_button")}
             </Button>
             <TouchableOpacity onPress={handleGoToSettings} className='mt-4'>
-              <Text className='text-purple-600 text-center'>
+              <Text className='text-purple-400 text-center'>
                 {t("home.intro.go_to_settings_button")}
               </Text>
             </TouchableOpacity>

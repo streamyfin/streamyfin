@@ -8,6 +8,7 @@
         "accessToken": "tok-123",
         "userId": "user-1",
         "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1",
         "maxBitrate": 8000000
       },
       "command": "PlayNow",
@@ -35,6 +36,7 @@
         "accessToken": "tok-123",
         "userId": "user-1",
         "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1",
         "maxBitrate": 8000000,
         "options": {
           "startIndex": 0,
@@ -97,7 +99,8 @@
         "basePath": "https://jellyfin.example.test",
         "accessToken": "tok-123",
         "userId": "user-1",
-        "receiverName": "Living Room TV"
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1"
       },
       "command": "PlayNow",
       "request": {
@@ -118,6 +121,7 @@
         "accessToken": "tok-123",
         "userId": "user-1",
         "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1",
         "maxBitrate": 120000000,
         "options": {
           "items": [
@@ -138,7 +142,8 @@
         "basePath": "https://jellyfin.example.test",
         "accessToken": "tok-123",
         "userId": "user-1",
-        "receiverName": "Living Room TV"
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1"
       },
       "command": "PlayNow",
       "request": {
@@ -159,6 +164,7 @@
         "accessToken": "tok-123",
         "userId": "user-1",
         "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1",
         "maxBitrate": 120000000,
         "options": {
           "mediaSourceId": "ms-live-1",
@@ -181,7 +187,30 @@
         "basePath": "https://jellyfin.example.test",
         "accessToken": "tok-123",
         "userId": "user-1",
-        "receiverName": "Living Room TV"
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1"
+      },
+      "command": "Pause",
+      "options": {},
+      "expected": {
+        "command": "Pause",
+        "serverAddress": "https://jellyfin.example.test",
+        "accessToken": "tok-123",
+        "userId": "user-1",
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1",
+        "maxBitrate": 120000000,
+        "options": {}
+      }
+    },
+    {
+      "name": "a device without an id sends no receiverId, and the receiver makes its DeviceId from the name",
+      "session": {
+        "basePath": "https://jellyfin.example.test",
+        "accessToken": "tok-123",
+        "userId": "user-1",
+        "receiverName": "Living Room TV",
+        "receiverId": ""
       },
       "command": "Pause",
       "options": {},
@@ -237,7 +266,8 @@
         "basePath": "https://jellyfin.example.test",
         "accessToken": "tok-123",
         "userId": "user-1",
-        "receiverName": "Living Room TV"
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1"
       },
       "command": "PlayNow",
       "request": {
@@ -258,7 +288,8 @@
         "basePath": "https://jellyfin.example.test",
         "accessToken": "tok-123",
         "userId": "user-1",
-        "receiverName": "Living Room TV"
+        "receiverName": "Living Room TV",
+        "receiverId": "cast-device-1"
       },
       "command": "PlayNow",
       "request": {

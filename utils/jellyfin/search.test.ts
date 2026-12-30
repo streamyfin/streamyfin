@@ -267,6 +267,13 @@ describe("nextStartIndex", () => {
     expect(nextStartIndex([page(18, 40), page(18, 40)])).toBe(36);
   });
 
+  test("uses the actual offset after a short nonterminal page", () => {
+    expect(nextStartIndex([page(36, 60), page(7, 60)])).toBe(43);
+    expect(
+      nextStartIndex([page(36, 60), page(7, 60), page(0, 60)]),
+    ).toBeUndefined();
+  });
+
   test("stops once every item is loaded", () => {
     expect(nextStartIndex([page(18, 22), page(4, 22)])).toBeUndefined();
     expect(nextStartIndex([page(18, 18)])).toBeUndefined();

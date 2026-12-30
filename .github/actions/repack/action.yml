@@ -3,7 +3,8 @@ description: >-
   Download an IPA or APK that an earlier run built from the same native
   fingerprint, put this commit's JS bundle into it with `@expo/repack-app`,
   and write the result to `output`. Runs on Linux, so an iOS repack needs no
-  macOS runner and an Android repack skips the Gradle build.
+  macOS runner and an Android repack skips the Gradle build. If a signed iOS
+  repack fails, Build Apps signs its current unsigned IPA on Linux.
   `scripts/ci/find-native-build.ts` decides which earlier run is safe to reuse.
 
 inputs:
@@ -53,8 +54,7 @@ runs:
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
         EXTENSION: ${{ inputs.platform == 'ios' && 'ipa' || 'apk' }}
       run: |
-        # A flake or a just-expired artifact must not fail the job at once: the
-        # caller falls back to a full build on a real failure.
+        # Retry transient download failures before the caller uses its fallback.
         for attempt in 1 2 3; do
           gh run download "$SOURCE_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$ARTIFACT_NAME" -D "$RUNNER_TEMP/source" && break
           [ "$attempt" = 3 ] && exit 1
@@ -94,7 +94,7 @@ runs:
       if: inputs.platform == 'ios' && inputs.bundle-identifiers != '' && inputs.expo-token == ''
       shell: bash
       run: |
-        echo "::error::A signed repack needs expo-token; the full build signs this IPA instead."
+        echo "::error::A signed repack needs expo-token to fetch EAS signing credentials."
         exit 1
 
     - name: 🔏 Fetch the signing files from EAS
@@ -126,6 +126,8 @@ runs:
           # Through repack-app's API, which keeps the app's entitlements; zsign
           # signs in process, with no Xcode.
           bun scripts/ci/repack-signed-ios.ts "$RUNNER_TEMP/source.ipa" "$RUNNER_TEMP/signing" "$OUTPUT" "$RUNNER_TEMP/repack"
+          # zsign can exit zero with an empty CMS signature.
+          bun scripts/ci/assert-signed-ios.ts "$OUTPUT" "$RUNNER_TEMP/signing"
           exit 0
         fi
         if [ "$PLATFORM" = "ios" ]; then

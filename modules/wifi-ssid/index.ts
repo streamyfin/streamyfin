@@ -1,5 +1,5 @@
-import { Platform, requireNativeModule } from "expo-modules-core";
-import { Linking } from "react-native";
+import { requireNativeModule } from "expo-modules-core";
+import { Linking, Platform } from "react-native";
 
 export interface WifiSsidResult {
   ssid: string | null;
@@ -14,6 +14,7 @@ export interface WifiSsidResult {
 // Load the native module on iOS and Android (not TV/web). Wrapped so a
 // missing/unlinked module degrades to null instead of crashing the bundle.
 const WifiSsidModule = (() => {
+  if (Platform.isTV) return null;
   if (Platform.OS !== "ios" && Platform.OS !== "android") return null;
   try {
     return requireNativeModule("WifiSsid");

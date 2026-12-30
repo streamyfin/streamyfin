@@ -3,9 +3,8 @@
  * and should move only when those do, or groups shared with Web clients drift.
  */
 
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import type { SyncPlayRepeatMode } from "@/utils/syncplay/types";
-
-const TICKS_PER_SECOND = 10_000_000;
 
 /** The repeat modes, in the order a press steps through them. */
 export const SYNCPLAY_REPEAT_MODES: readonly SyncPlayRepeatMode[] = [
@@ -35,14 +34,14 @@ export const SYNCPLAY_READY_TIMEOUT_MS = 30_000;
  * Furthest a Ready report may be from the position the group asked for, in
  * ticks. Jellyfin: the server rejects readiness beyond its MaxPlaybackOffset.
  */
-export const SYNCPLAY_READY_TOLERANCE_TICKS = TICKS_PER_SECOND / 2;
+export const SYNCPLAY_READY_TOLERANCE_TICKS = JELLYFIN_TICKS_PER_SECOND / 2;
 
 /**
  * A pause or seek command closer to the decoder than this is not seeked to,
  * in ticks: seeking a paused decoder to where it already is makes it report
  * buffering, which sends the whole group back to waiting.
  */
-export const SYNCPLAY_SEEK_TOLERANCE_TICKS = TICKS_PER_SECOND / 10;
+export const SYNCPLAY_SEEK_TOLERANCE_TICKS = JELLYFIN_TICKS_PER_SECOND / 10;
 
 /** Clock samples kept; the one with the lowest delay wins. Jellyfin Web. */
 export const SYNCPLAY_CLOCK_SAMPLES = 8;
@@ -52,7 +51,7 @@ export const SYNCPLAY_CLOCK_FAST_INTERVAL_MS = 1_000;
 export const SYNCPLAY_CLOCK_INTERVAL_MS = 60_000;
 
 /** Drift from the group's timeline that is worth a local seek, in ticks. */
-export const SYNCPLAY_DRIFT_THRESHOLD_TICKS = TICKS_PER_SECOND * 0.75;
+export const SYNCPLAY_DRIFT_THRESHOLD_TICKS = JELLYFIN_TICKS_PER_SECOND * 0.75;
 /** No drift check this soon after a command: the decoder is still settling. */
 export const SYNCPLAY_DRIFT_GRACE_MS = 1_500;
 /** Shortest gap between two drift corrections, in ms. */

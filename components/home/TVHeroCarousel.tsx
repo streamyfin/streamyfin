@@ -21,6 +21,7 @@ import { ProgressBar } from "@/components/common/ProgressBar";
 import { Image, prefetchServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
+import { TVFocusBorder } from "@/components/tv/TVFocusBorder";
 import {
   type ScaledTVSizes,
   TV_BACKDROP_CROSSFADE_MS,
@@ -29,13 +30,15 @@ import {
 } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
-import { useTVTopInset } from "@/hooks/useTVTopInset";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import {
   getItemImageUrl,
   resolveItemImageUrl,
 } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 interface TVHeroCarouselProps {
@@ -60,6 +63,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
     const api = useAtomValue(apiAtom);
     const [focused, setFocused] = useState(false);
     const scale = useRef(new Animated.Value(1)).current;
+    const borderRadius = scaleSize(24);
 
     const poster = useMemo(
       () =>
@@ -119,49 +123,49 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             width: sizes.posters.episode,
             aspectRatio: 16 / 9,
             backgroundColor: "#1a1a1a",
-            borderRadius: scaleSize(24),
-            overflow: "hidden",
+            borderRadius,
             transform: [{ scale }],
-            borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
             shadowColor: "#FFFFFF",
             shadowOffset: { width: 0, height: 0 },
             shadowOpacity: focused ? 0.6 : 0,
             shadowRadius: focused ? scaleSize(20) : 0,
           }}
         >
-          {posterSource ? (
-            <Image
-              source={posterSource}
-              style={{ width: "100%", height: "100%" }}
-              contentFit='cover'
-              recyclingKey={item.Id}
-              cachePolicy='memory-disk'
-              priority='high'
-              placeholder={
-                poster?.ref.blurhash
-                  ? { blurhash: poster.ref.blurhash }
-                  : undefined
-              }
-            />
-          ) : (
-            <View
-              style={{
-                width: "100%",
-                height: "100%",
-                backgroundColor: "rgba(255,255,255,0.1)",
-                justifyContent: "center",
-                alignItems: "center",
-              }}
-            >
-              <Ionicons
-                name='film-outline'
-                size={scaleSize(48)}
-                color='rgba(255,255,255,0.3)'
+          <View style={{ flex: 1, borderRadius, overflow: "hidden" }}>
+            {posterSource ? (
+              <Image
+                source={posterSource}
+                style={{ width: "100%", height: "100%" }}
+                contentFit='cover'
+                recyclingKey={item.Id}
+                cachePolicy='memory-disk'
+                priority='high'
+                placeholder={
+                  poster?.ref.blurhash
+                    ? { blurhash: poster.ref.blurhash }
+                    : undefined
+                }
               />
-            </View>
-          )}
-          <ProgressBar item={item} />
+            ) : (
+              <View
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: "rgba(255,255,255,0.1)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons
+                  name='film-outline'
+                  size={scaleSize(48)}
+                  color='rgba(255,255,255,0.3)'
+                />
+              </View>
+            )}
+            <ProgressBar item={item} />
+          </View>
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
     );
@@ -169,7 +173,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 );
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
-  const topInset = useTVTopInset();
+  const { top: topInset } = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   // Extra top padding for tvOS to clear the menu bar
   const tvosTopPadding = scaleSize(145);
@@ -447,7 +451,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   // Get subtitle for episodes
   const episodeSubtitle = useMemo(() => {
     if (activeItem?.Type !== "Episode") return null;
-    return `S${activeItem.ParentIndexNumber} E${activeItem.IndexNumber} · ${activeItem.Name}`;
+    return (
+      [episodeCode(activeItem, " "), activeItem.Name]
+        .filter(Boolean)
+        .join(" · ") || null
+    );
   }, [activeItem]);
 
   // Memoize renderItem for FlatList
@@ -643,7 +651,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             }}
             numberOfLines={2}
           >
-            {activeItem.Overview}
+            {plainText(activeItem.Overview)}
           </Text>
         )}
 

@@ -4,13 +4,14 @@ import type {
   DeviceProfile,
   MediaSourceInfo,
   PlaybackInfoDto,
+  SubtitleDeliveryMethod,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
-import type { AudioTranscodeModeType } from "../../profiles/native";
+import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
 import { isPlayableItem } from "./isPlayableItem";
 
 interface StreamResult {
@@ -112,6 +113,78 @@ const getPlaybackUrl = (
   return directPlayUrl;
 };
 
+/**
+ * Jellyfin embeds every text track it could convert to an Embed format, but a
+ * direct play converts nothing: the track stays as it is in the file. A profile
+ * that limits Embed to a container (ExoPlayer's) lists all the formats its
+ * player reads there, so the other ones go back to the sidecar the server
+ * serves without that Embed entry. mpv's entries have no container: it reads
+ * them all.
+ */
+const withSidecarsForUnreadTracks = (
+  mediaSource: MediaSourceInfo,
+  deviceProfile: DeviceProfile,
+  itemId: string,
+  accessToken: string,
+): MediaSourceInfo => {
+  const embedded = (deviceProfile.SubtitleProfiles ?? []).filter(
+    (profile) => profile.Method === "Embed",
+  );
+  if (!embedded.length || embedded.some((profile) => !profile.Container)) {
+    return mediaSource;
+  }
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+      stream.DeliveryMethod !== "Embed" ||
+      embedded.some((profile) => profile.Format === stream.Codec?.toLowerCase())
+        ? stream
+        : {
+            ...stream,
+            DeliveryMethod: "External" as SubtitleDeliveryMethod,
+            DeliveryUrl: `/Videos/${itemId}/${mediaSource.Id}/Subtitles/${stream.Index}/0/Stream.srt?ApiKey=${accessToken}`,
+          },
+    ),
+  };
+};
+
+/**
+ * The source as its original file holds it, for the answers that play that file under labels that
+ * do not fit it. When the server planned a transcode it cannot offer (an account that may not
+ * transcode), the answer has neither direct play nor a TranscodingUrl: the app plays or downloads
+ * the original file, yet every subtitle is labelled for that planned transcode, files to fetch or
+ * burned in. A forced original has no transcode to come either, and even a file the server would
+ * direct play has a format the profile does not name (DVB) labelled to be burned in. mpv reads
+ * every subtitle format from the container, so it gets every subtitle inside the file as Embed,
+ * and the files kept next to the source keep their labels. ExoPlayer keeps the server's labels:
+ * which formats it reads from the container is its own profile's to say. Any other answer is
+ * returned as the server gave it.
+ */
+const asOriginalFile = (
+  mediaSource: MediaSourceInfo,
+  player: PlayerType,
+  forceOriginal = false,
+): MediaSourceInfo => {
+  const needsTheFileLabels =
+    !mediaSource.TranscodingUrl &&
+    (forceOriginal || mediaSource.SupportsDirectPlay === false);
+  if (!needsTheFileLabels || player !== "mpv") {
+    return mediaSource;
+  }
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+      stream.Type === "Subtitle" && !stream.IsExternal
+        ? {
+            ...stream,
+            DeliveryMethod: "Embed" as SubtitleDeliveryMethod,
+            DeliveryUrl: undefined,
+          }
+        : stream,
+    ),
+  };
+};
+
 const getDownloadUrl = (
   api: Api,
   mediaSource: MediaSourceInfo,
@@ -121,7 +194,9 @@ const getDownloadUrl = (
     return {
       url: getLibraryApi(api).getDownloadUrl({ itemId: mediaSource.Id! }),
       sessionId: sessionId || null,
-      mediaSource,
+      // Downloads play in mpv: their profile is mpv's, and TVs, where
+      // ExoPlayer runs, have no downloads.
+      mediaSource: asOriginalFile(mediaSource, "mpv"),
     };
   }
 
@@ -133,6 +208,24 @@ const getDownloadUrl = (
   };
 };
 
+/**
+ * A forced original is asked for with no transcode to come, so a subtitle the server still
+ * labels to be burned in (a picture subtitle) would never be drawn: it is left out of the
+ * source. With a TranscodingUrl all the same (a server policy), the transcode burns it in.
+ */
+const withoutUndrawableSubtitles = (
+  mediaSource: MediaSourceInfo,
+  forceOriginal: boolean,
+): MediaSourceInfo => {
+  if (!forceOriginal || mediaSource.TranscodingUrl) return mediaSource;
+  return {
+    ...mediaSource,
+    MediaStreams: mediaSource.MediaStreams?.filter(
+      (stream) => stream.DeliveryMethod !== "Encode",
+    ),
+  };
+};
+
 export const getStreamUrl = async ({
   api,
   item,
@@ -141,11 +234,13 @@ export const getStreamUrl = async ({
   maxStreamingBitrate,
   playSessionId,
   deviceProfile,
+  player,
   audioStreamIndex = 0,
   subtitleStreamIndex = undefined,
   mediaSourceId,
   deviceId,
   autoOpenLiveStream = true,
+  forceOriginal = false,
 }: {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
@@ -154,6 +249,8 @@ export const getStreamUrl = async ({
   maxStreamingBitrate?: number;
   playSessionId?: string | null;
   deviceProfile: DeviceProfile;
+  /** The engine the profile was made for, as `getActivePlayerType` gives it. */
+  player: PlayerType;
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
   height?: number;
@@ -164,6 +261,8 @@ export const getStreamUrl = async ({
    * a source that needs opening would be opened and never closed.
    */
   autoOpenLiveStream?: boolean;
+  /** Play the original file: the server is asked to plan no transcode. */
+  forceOriginal?: boolean;
 }): Promise<{
   url: string | null;
   sessionId: string | null;
@@ -189,6 +288,13 @@ export const getStreamUrl = async ({
   let mediaSource: MediaSourceInfo | undefined;
   let sessionId: string | null | undefined;
 
+  // With no transcoding profile the server has nothing to plan a transcode
+  // with, so it hands out no TranscodingUrl. `EnableTranscoding: false` does
+  // not stop it.
+  const profile = forceOriginal
+    ? { ...deviceProfile, TranscodingProfiles: [] }
+    : deviceProfile;
+
   // Please do not remove this we need this for live TV to be working correctly.
   if (item.Type === BaseItemKind.Program) {
     console.log("Item is of type program...");
@@ -201,7 +307,7 @@ export const getStreamUrl = async ({
         maxStreamingBitrate,
         audioStreamIndex,
         playbackInfoDto: {
-          DeviceProfile: deviceProfile,
+          DeviceProfile: profile,
         },
       },
       {
@@ -223,6 +329,7 @@ export const getStreamUrl = async ({
         ),
       );
     }
+    mediaSource = asOriginalFile(mediaSource, player, forceOriginal);
     const url = getPlaybackUrl(api, item.ChannelId!, mediaSource, {
       subtitleStreamIndex,
       audioStreamIndex,
@@ -237,7 +344,7 @@ export const getStreamUrl = async ({
     return {
       url,
       sessionId: sessionId || null,
-      mediaSource,
+      mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
       requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as
         | Record<string, string>
         | undefined,
@@ -246,7 +353,7 @@ export const getStreamUrl = async ({
 
   const playbackInfoDto: PlaybackInfoRequest = {
     UserId: userId,
-    DeviceProfile: deviceProfile,
+    DeviceProfile: profile,
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: startTimeTicks,
     isPlayback: true,
@@ -286,6 +393,14 @@ export const getStreamUrl = async ({
       ),
     );
   }
+  mediaSource = asOriginalFile(mediaSource, player, forceOriginal);
+
+  mediaSource = withSidecarsForUnreadTracks(
+    mediaSource,
+    deviceProfile,
+    item.Id,
+    api.accessToken,
+  );
 
   const url = getPlaybackUrl(api, item.Id!, mediaSource, {
     subtitleStreamIndex,
@@ -301,23 +416,14 @@ export const getStreamUrl = async ({
   return {
     url,
     sessionId: sessionId || null,
-    mediaSource,
+    mediaSource: withoutUndrawableSubtitles(mediaSource, forceOriginal),
     requiredHttpHeaders: mediaSource?.RequiredHttpHeaders as
       | Record<string, string>
       | undefined,
   };
 };
 
-export const getDownloadStreamUrl = async ({
-  api,
-  item,
-  userId,
-  maxStreamingBitrate,
-  audioStreamIndex = 0,
-  subtitleStreamIndex = undefined,
-  mediaSourceId,
-  audioMode = "auto",
-}: {
+export type DownloadRequestParams = {
   api: Api | null | undefined;
   item: BaseItemDto | null | undefined;
   userId: string | null | undefined;
@@ -326,10 +432,32 @@ export const getDownloadStreamUrl = async ({
   subtitleStreamIndex?: number;
   mediaSourceId?: string | null;
   audioMode?: AudioTranscodeModeType;
-}): Promise<{
-  url: string | null;
+  /** Off for the sheet's check, as for {@link getStreamUrl}. */
+  autoOpenLiveStream?: boolean;
+};
+
+/**
+ * The PlaybackInfo request a download is made from. The download and the
+ * sheet's direct-or-transcode check both send it, so the check can never
+ * answer for a request the download would not make. The check only leaves the
+ * source unopened, which changes nothing in the answer.
+ */
+export const requestDownloadPlaybackInfo = async (
+  {
+    api,
+    item,
+    userId,
+    maxStreamingBitrate,
+    audioStreamIndex = 0,
+    subtitleStreamIndex = undefined,
+    mediaSourceId,
+    audioMode = "auto",
+    autoOpenLiveStream = true,
+  }: DownloadRequestParams,
+  signal?: AbortSignal,
+): Promise<{
   sessionId: string | null;
-  mediaSource: MediaSourceInfo | undefined;
+  mediaSource: MediaSourceInfo;
 } | null> => {
   if (!api || !userId || !item?.Id) {
     console.warn("Missing required parameters for getStreamUrl");
@@ -342,26 +470,40 @@ export const getDownloadStreamUrl = async ({
     SubtitleStreamIndex: subtitleStreamIndex,
     StartTimeTicks: 0,
     isPlayback: true,
-    AutoOpenLiveStream: true,
+    AutoOpenLiveStream: autoOpenLiveStream,
     MaxStreamingBitrate: maxStreamingBitrate,
     AudioStreamIndex: audioStreamIndex,
     MediaSourceId: mediaSourceId,
   };
-  const res = await getMediaInfoApi(api).getPostedPlaybackInfo({
-    itemId: item.Id,
-    playbackInfoDto,
-  });
+  const res = await getMediaInfoApi(api).getPostedPlaybackInfo(
+    {
+      itemId: item.Id,
+      playbackInfoDto,
+    },
+    { signal },
+  );
 
   if (res.status !== 200) {
     console.error("Error getting playback info:", res.status, res.statusText);
   }
 
-  const sessionId = res.data.PlaySessionId || null;
   const mediaSource = res.data.MediaSources?.[0];
   if (!mediaSource) {
     console.warn("No media source offered for download");
     return null;
   }
 
-  return getDownloadUrl(api, mediaSource, sessionId);
+  return { sessionId: res.data.PlaySessionId || null, mediaSource };
+};
+
+export const getDownloadStreamUrl = async (
+  params: DownloadRequestParams,
+): Promise<{
+  url: string | null;
+  sessionId: string | null;
+  mediaSource: MediaSourceInfo | undefined;
+} | null> => {
+  const info = await requestDownloadPlaybackInfo(params);
+  if (!info || !params.api) return null;
+  return getDownloadUrl(params.api, info.mediaSource, info.sessionId);
 };

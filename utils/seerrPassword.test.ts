@@ -1,6 +1,11 @@
-import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
+import {
+  clearSecureStore,
+  refuseSecureStoreDeletes,
+  secureStoreValues,
+} from "@/test-utils/secureStore";
 import {
   deleteSeerrPassword,
+  forgetSeerrPassword,
   getSeerrPassword,
   saveSeerrPassword,
 } from "./seerrPassword";
@@ -54,4 +59,48 @@ test("deletes it under both names", async () => {
   await deleteSeerrPassword("https://media.example", "user-1");
 
   expect(secureStoreValues.size).toBe(0);
+});
+
+// The launch reads it, and moves the copy an earlier build kept: writing the
+// new name after a reset had cleared both brought the password back.
+test("a password being moved does not come back after it is deleted", async () => {
+  secureStoreValues.set(`jellyseerrpw_${account}`, "correct horse");
+
+  const moving = getSeerrPassword("https://media.example", "user-1");
+  await deleteSeerrPassword("https://media.example", "user-1");
+  await moving;
+
+  expect(secureStoreValues.size).toBe(0);
+});
+
+describe("forgetting it, for a message that has to be true", () => {
+  test("says it is gone", async () => {
+    secureStoreValues.set(`seerrpw_${account}`, "a");
+
+    expect(await forgetSeerrPassword("https://media.example", "user-1")).toBe(
+      true,
+    );
+    expect(secureStoreValues.size).toBe(0);
+  });
+
+  test.each([`seerrpw_${account}`, `jellyseerrpw_${account}`])(
+    "says it stayed when %s could not be deleted",
+    async (key) => {
+      secureStoreValues.set(key, "a");
+      refuseSecureStoreDeletes();
+
+      expect(await forgetSeerrPassword("https://media.example", "user-1")).toBe(
+        false,
+      );
+    },
+  );
+
+  // Most accounts have none: nothing stayed, whatever the keychain answers.
+  test("says it is gone when there was none to delete", async () => {
+    refuseSecureStoreDeletes();
+
+    expect(await forgetSeerrPassword("https://media.example", "user-1")).toBe(
+      true,
+    );
+  });
 });

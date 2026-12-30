@@ -19,10 +19,12 @@ import { Colors } from "@/constants/Colors";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { episodeCode } from "@/utils/episodeLabel";
 import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
 import { runtimeTicksToMinutes } from "@/utils/time";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVPosterCardProps {
   item: BaseItemDto;
@@ -174,6 +176,7 @@ const TVPosterCardContentComponent: React.FC<
   const scale = useRef(new Animated.Value(1)).current;
 
   const width = resolvedWidth;
+  const borderRadius = scaleSize(24);
 
   const aspectRatio = orientation === "horizontal" ? 16 / 9 : 10 / 15;
 
@@ -236,7 +239,7 @@ const TVPosterCardContentComponent: React.FC<
     onBlurProp?.(item);
   }, [animateTo, onBlurProp, item]);
 
-  const shadowColor = glowColor === "white" ? "#ffffff" : "#a855f7";
+  const shadowColor = glowColor === "white" ? "#ffffff" : Colors.primary;
 
   // Text rendering helpers
   const renderSubtitle = () => {
@@ -244,10 +247,7 @@ const TVPosterCardContentComponent: React.FC<
 
     // Episode: S#:E# • duration
     if (item.Type === "Episode") {
-      const season = item.ParentIndexNumber;
-      const ep = item.IndexNumber;
-      const episodeLabel =
-        season !== undefined && ep !== undefined ? `S${season}:E${ep}` : null;
+      const episodeLabel = episodeCode(item, ":");
       const duration = item.RunTimeTicks
         ? runtimeTicksToMinutes(item.RunTimeTicks)
         : null;
@@ -268,7 +268,7 @@ const TVPosterCardContentComponent: React.FC<
             gap: scaleSize(8),
           }}
         >
-          {episodeLabel && (
+          {!!episodeLabel && (
             <Text
               style={{
                 fontSize: resolvedCalloutFontSize,
@@ -281,11 +281,16 @@ const TVPosterCardContentComponent: React.FC<
           )}
           {trailingText && (
             <>
-              <Text
-                style={{ fontSize: resolvedCalloutFontSize, color: textColor }}
-              >
-                •
-              </Text>
+              {!!episodeLabel && (
+                <Text
+                  style={{
+                    fontSize: resolvedCalloutFontSize,
+                    color: textColor,
+                  }}
+                >
+                  •
+                </Text>
+              )}
               <Text
                 numberOfLines={1}
                 style={{
@@ -473,10 +478,8 @@ const TVPosterCardContentComponent: React.FC<
           style={{
             width,
             aspectRatio,
-            borderRadius: scaleSize(24),
+            borderRadius,
             backgroundColor: "#1a1a1a",
-            borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
           }}
         >
           {overlay}
@@ -493,11 +496,9 @@ const TVPosterCardContentComponent: React.FC<
           position: "relative",
           width,
           aspectRatio,
-          borderRadius: scaleSize(24),
+          borderRadius,
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
-          borderWidth: scaleSize(2),
-          borderColor: focused ? "#FFFFFF" : "transparent",
         }}
       >
         <TVPosterArtwork
@@ -605,6 +606,7 @@ const TVPosterCardContentComponent: React.FC<
           }}
         >
           {renderPosterImage()}
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
 

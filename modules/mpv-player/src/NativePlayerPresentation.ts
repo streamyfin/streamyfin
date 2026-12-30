@@ -46,18 +46,25 @@ export const isRemotePlayerEvent = (payload: unknown): boolean =>
   payload !== null &&
   (payload as { remote?: unknown }).remote === true;
 
+/** Whether a native event came from the audio player's screen, which marks every body it sends. */
+export const isAudioPlayerEvent = (payload: unknown): boolean =>
+  typeof payload === "object" &&
+  payload !== null &&
+  (payload as { audio?: unknown }).audio === true;
+
 /**
  * Attach a NativePlayer event listener. IMPORTANT: attach every listener
  * BEFORE calling presentNativePlayer — module events emitted with no
- * listener are dropped. The remote player's events share these names and
- * never reach it: the local player must not report a playback on the TV.
+ * listener are dropped. The remote and audio players' events share these
+ * names and never reach it: the local player must not report a playback on
+ * the TV, nor one of the audio session.
  */
 export const addNativePlayerListener = <K extends keyof NativePlayerEvents>(
   event: K,
   listener: NativePlayerEvents[K],
 ): EventSubscription | null =>
   NativePlayerNativeModule?.addListener(event, ((payload: unknown) => {
-    if (isRemotePlayerEvent(payload)) return;
+    if (isRemotePlayerEvent(payload) || isAudioPlayerEvent(payload)) return;
     (listener as (value: unknown) => void)(payload);
   }) as NativePlayerEvents[K]) ?? null;
 
@@ -90,6 +97,14 @@ export const dismissNativePlayer = (): Promise<void> =>
 
 export const isNativePlayerPresented = (): boolean =>
   NativePlayerNativeModule?.isPresented() ?? false;
+
+/**
+ * Full screen again for a player whose screen closed for picture in picture
+ * (onPlayerScreenChange). Does nothing with the app in the background, where
+ * the return to the app does it, nor on Android, whose player never closes.
+ */
+export const showNativePlayer = (): Promise<void> =>
+  NativePlayerNativeModule?.showPlayer?.() ?? Promise.resolve();
 
 export const updateNativePlayerSegments = (
   segments: NativePlayerSegment[],

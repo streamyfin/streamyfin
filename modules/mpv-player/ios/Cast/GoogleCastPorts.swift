@@ -76,7 +76,7 @@ enum GoogleCastChannelBinding {
   private static var listener: SessionListener?
 
   static func install(hub: ReceiverChannelHub = .shared) {
-    guard listener == nil else { return }
+    guard listener == nil, GCKCastContext.isSharedInstanceInitialized() else { return }
     let listener = SessionListener(hub: hub)
     self.listener = listener
     let manager = GCKCastContext.sharedInstance().sessionManager
@@ -218,7 +218,9 @@ final class GoogleCastMediaPort: NSObject, CastMediaPort, GCKRemoteMediaClientLi
       customData: info?.customData as? [String: Any],
       // Live media has an infinite duration.
       streamDuration: duration.isFinite ? duration : 0,
-      hasTextTracks: CastMapping.hasTextTracks(info?.mediaTracks?.map { $0.type.rawValue } ?? [])
+      hasTextTracks: CastMapping.hasTextTracks(info?.mediaTracks?.map { $0.type.rawValue } ?? []),
+      title: info?.metadata?.string(forKey: kGCKMetadataKeyTitle),
+      imageUrl: (info?.metadata?.images().first as? GCKImage)?.url.absoluteString
     )
   }
 

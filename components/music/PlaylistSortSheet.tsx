@@ -2,53 +2,45 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
-  BottomSheetView,
 } from "@gorhom/bottom-sheet";
-import React, { useCallback, useMemo, useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  StyleSheet,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
+import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
-
-export type PlaylistSortOption = "SortName" | "DateCreated";
-
-export type PlaylistSortOrder = "Ascending" | "Descending";
+import {
+  hasDirection,
+  PLAYLIST_SORTS,
+  type PlaylistSort,
+  type PlaylistSortOption,
+  playlistSortChoice,
+} from "@/utils/music/playlistSort";
 
 interface Props {
   open: boolean;
   setOpen: (open: boolean) => void;
-  sortBy: PlaylistSortOption;
-  sortOrder: PlaylistSortOrder;
-  onSortChange: (
-    sortBy: PlaylistSortOption,
-    sortOrder: PlaylistSortOrder,
-  ) => void;
+  sort: PlaylistSort;
+  onSortChange: (sort: PlaylistSort) => void;
 }
-
-const SORT_OPTIONS: { key: PlaylistSortOption; label: string; icon: string }[] =
-  [
-    { key: "SortName", label: "music.sort.alphabetical", icon: "text-outline" },
-    {
-      key: "DateCreated",
-      label: "music.sort.date_created",
-      icon: "time-outline",
-    },
-  ];
 
 export const PlaylistSortSheet: React.FC<Props> = ({
   open,
   setOpen,
-  sortBy,
-  sortOrder,
+  sort,
   onSortChange,
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
-  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { t } = useTranslation();
-
-  const snapPoints = useMemo(() => ["40%"], []);
 
   const handleDismissed = useSheetOpenState(bottomSheetModalRef, open);
 
@@ -73,30 +65,26 @@ export const PlaylistSortSheet: React.FC<Props> = ({
   );
 
   const handleSortSelect = useCallback(
-    (option: PlaylistSortOption) => {
-      // If selecting same option, toggle order; otherwise use sensible default
-      if (option === sortBy) {
-        onSortChange(
-          option,
-          sortOrder === "Ascending" ? "Descending" : "Ascending",
-        );
-      } else {
-        // Default order based on sort type
-        const defaultOrder: PlaylistSortOrder =
-          option === "SortName" ? "Ascending" : "Descending";
-        onSortChange(option, defaultOrder);
-      }
+    (by: PlaylistSortOption) => {
+      // Picked again, a sort turns around. A random one draws a new order.
+      const order =
+        by !== sort.by
+          ? playlistSortChoice(by).order
+          : sort.order === "Ascending"
+            ? "Descending"
+            : "Ascending";
+      onSortChange({ by, order });
       setOpen(false);
     },
-    [sortBy, sortOrder, onSortChange, setOpen],
+    [sort, onSortChange, setOpen],
   );
 
   return (
     <BottomSheetModal
       ref={bottomSheetModalRef}
       onDismiss={handleDismissed}
-      index={0}
-      snapPoints={snapPoints}
+      enableDynamicSizing
+      maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
       onChange={handleSheetChanges}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{
@@ -106,50 +94,61 @@ export const PlaylistSortSheet: React.FC<Props> = ({
         backgroundColor: "#171717",
       }}
     >
-      <BottomSheetView
-        style={{
-          flex: 1,
-          paddingLeft: Math.max(16, insets.left),
-          paddingRight: Math.max(16, insets.right),
-          paddingBottom: insets.bottom,
-        }}
-      >
+      <SheetScrollView>
         <Text className='text-white text-lg font-semibold mb-4'>
           {t("music.sort.title")}
         </Text>
         <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
-          {SORT_OPTIONS.map((option, index) => {
-            const isSelected = sortBy === option.key;
+          {PLAYLIST_SORTS.map((option, index) => {
+            const isSelected = sort.by === option.key;
+            const showsDirection = isSelected && hasDirection(option.key);
             return (
               <React.Fragment key={option.key}>
                 {index > 0 && <View style={styles.separator} />}
                 <TouchableOpacity
                   onPress={() => handleSortSelect(option.key)}
+                  accessibilityRole='button'
+                  // Android reads the value in place of the row's own text.
+                  accessibilityLabel={t(option.label)}
+                  accessibilityState={{ selected: isSelected }}
+                  accessibilityValue={{
+                    text: showsDirection
+                      ? t(
+                          sort.order === "Ascending"
+                            ? "library.filters.asc"
+                            : "library.filters.desc",
+                        )
+                      : "",
+                  }}
                   className='flex-row items-center px-4 py-3.5'
                 >
                   <Ionicons
-                    name={option.icon as any}
+                    name={option.icon}
                     size={22}
-                    color={isSelected ? "#9334E9" : "#fff"}
+                    color={isSelected ? Colors.primaryLightRGB : "white"}
                   />
                   <Text
-                    className={`ml-4 text-base flex-1 ${isSelected ? "text-purple-500 font-medium" : "text-white"}`}
+                    className={`ml-4 text-base flex-1 ${isSelected ? "text-purple-400 font-medium" : "text-white"}`}
                   >
                     {t(option.label)}
                   </Text>
                   {isSelected && (
                     <View className='flex-row items-center'>
-                      <Ionicons
-                        name={
-                          sortOrder === "Ascending" ? "arrow-up" : "arrow-down"
-                        }
-                        size={18}
-                        color='#9334E9'
-                      />
+                      {showsDirection && (
+                        <Ionicons
+                          name={
+                            sort.order === "Ascending"
+                              ? "arrow-up"
+                              : "arrow-down"
+                          }
+                          size={18}
+                          color={Colors.primaryLightRGB}
+                        />
+                      )}
                       <Ionicons
                         name='checkmark'
                         size={22}
-                        color='#9334E9'
+                        color={Colors.primaryLightRGB}
                         style={{ marginLeft: 8 }}
                       />
                     </View>
@@ -159,7 +158,7 @@ export const PlaylistSortSheet: React.FC<Props> = ({
             );
           })}
         </View>
-      </BottomSheetView>
+      </SheetScrollView>
     </BottomSheetModal>
   );
 };

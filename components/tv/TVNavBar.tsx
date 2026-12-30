@@ -8,11 +8,11 @@ import {
   View,
   ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { scaleSize } from "@/utils/scaleSize";
 
 export interface TVNavBarTab {

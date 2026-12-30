@@ -3,20 +3,25 @@ import Foundation
 import UIKit
 
 /// The device proof of the remote screen, in debug builds only: `-RemotePlayerProbe YES` at launch arms it,
-/// and each `expo.modules.mpvplayer.REMOTE_PLAYER_PROBE` Darwin notification then opens the remote chrome over
-/// a fake TV of its own, with a fixed config, whatever the build's fake receivers flag says. On a simulator:
+/// and each `expo.modules.mpvplayer.REMOTE_PLAYER_PROBE` Darwin notification then opens the remote chrome, with a
+/// fixed config, over the engine the holder keeps with a Cast session when one holds, and over a fake TV of its
+/// own otherwise, whatever the build's fake receivers flag says. On a simulator:
 /// `xcrun simctl spawn <udid> notifyutil -p expo.modules.mpvplayer.REMOTE_PLAYER_PROBE`. It is not presented
 /// at launch: the dev client swaps the window's root once the bundle loads, which would take the screen with
 /// it. It goes around the module, so a presentPlayer from JS while it is up is not refused. Its lines go
 /// through Logger under [RemotePlayerProbe], in `tmp/logs.txt` of the app's container: the commands with the
-/// fake's position, the position every few seconds, the close, and the fake's stop, which only the lease's
-/// release may call. `-RemotePlayerProbeEnd YES` as well gives the fake one short item and a next episode at
+/// fake's position, the position every few seconds, the close, and the fake's stop, which only the end of its
+/// holder's session may cause. `-RemotePlayerProbeEnd YES` as well gives the fake one short item and a next episode at
 /// the still watching cap: the end of the TV's list, a few seconds in. `-RemotePlayerProbeArtwork <url>`,
 /// `-RemotePlayerProbeTint '#top,#bottom,#accent'`, `-RemotePlayerProbeHeaderName <name>` and
 /// `-RemotePlayerProbeHeaderValue <value>` add an artwork, its tint and an image header, as Android's extras do.
 /// `-RemotePlayerProbeTintDelay <s>` opens the screen neutral and sends the tint that many seconds later, as JS
 /// does once it has the artwork's colors, so the fade can be watched. `-RemotePlayerProbeNoChapters YES` plays an
 /// item without chapters (the remote "more" menu with nothing in it), as Android's `--ez chapters false`.
+/// `-RemotePlayerProbeTitle <title>` and `-RemotePlayerProbeArtworkShape <width over height>` give the item another
+/// title and its artwork's shape, as JS sends it. `-RemotePlayerProbePlayHereLabel <label>` fails a send and shows it
+/// with Play here under that label; empty, the message alone. `-RemotePlayerProbeIntro YES` makes the whole item an
+/// intro, for the skip band.
 enum RemotePlayerProbe {
 	static let launchArgument = "RemotePlayerProbe"
 	static let notification = "expo.modules.mpvplayer.REMOTE_PLAYER_PROBE"
@@ -33,7 +38,15 @@ enum RemotePlayerProbe {
 	static let headerNameArgument = "RemotePlayerProbeHeaderName"
 	static let headerValueArgument = "RemotePlayerProbeHeaderValue"
 	static let noChaptersArgument = "RemotePlayerProbeNoChapters"
+	static let titleArgument = "RemotePlayerProbeTitle"
+	static let artworkShapeArgument = "RemotePlayerProbeArtworkShape"
+	static let playHereLabelArgument = "RemotePlayerProbePlayHereLabel"
+	static let introArgument = "RemotePlayerProbeIntro"
+	private static let introEndSec: Double = 3_600
 
+	private static let server = ReceiverServer(
+		serverAddress: "https://probe.invalid", accessToken: "probe", userId: "probe", receiverName: target
+	)
 	private static var current: RemotePlayerSession?
 	private static var cancelPositionLog: (() -> Void)?
 	private static let log: (String) -> Void = { Logger.shared.log($0, type: "RemotePlayerProbe") }
@@ -51,17 +64,30 @@ enum RemotePlayerProbe {
 	static func run() {
 		if current != nil { return log("already presented") }
 		let ending = UserDefaults.standard.bool(forKey: endArgument)
-		let fake = FakeRemoteEngine(
-			deliver: mainQueueSchedule,
-			items: ending ? [FakeRemoteItem(id: "fake-short", durationSec: endItemSec)] : FakeRemoteEngine.defaultItems
-		)
-		let engine = LoggingRemoteEngine(inner: fake, log: log)
-		let lease = RemoteEngineLease(engine: engine) {
-			log("lease released")
-			engine.shutdown()
+		// The session's engine is the holder's: the screen hands it back and the TV plays on.
+		let onSession = RemotePlayback.shared.engine
+		let playback: RemotePlayback
+		let engine: ChromeEngine
+		var fakeTV: RemoteEngine?
+		if let onSession {
+			playback = .shared
+			engine = onSession
+		} else {
+			let fake = FakeRemoteEngine(
+				deliver: mainQueueSchedule,
+				items: ending ? [FakeRemoteItem(id: "fake-short", durationSec: endItemSec)] : FakeRemoteEngine.defaultItems
+			)
+			let logging = LoggingRemoteEngine(inner: fake, log: log)
+			// A holder of its own, its session made up: the screen borrows the fake as it would the Cast engine, and
+			// the fake stops only when that session ends, after the screen handed it back.
+			playback = RemotePlayback(engineFactory: { _ in logging })
+			playback.setServer(server)
+			fakeTV = logging
+			playback.targetChanged(connected: true, suspended: false)
+			engine = logging
 		}
 		let session = RemotePlayerSession(
-			lease: lease,
+			playback: playback,
 			emit: { name, body in
 				if name == "onDismiss" { log("dismissed: \(body["reason"] ?? "-")") }
 			},
@@ -69,6 +95,9 @@ enum RemotePlayerProbe {
 				cancelPositionLog?()
 				cancelPositionLog = nil
 				current = nil
+				guard onSession == nil else { return }
+				log("lease released")
+				playback.targetChanged(connected: false, suspended: false)
 			}
 		)
 		current = session
@@ -76,11 +105,18 @@ enum RemotePlayerProbe {
 		// Every slot the screen draws from its config is filled, so the proof can hold each layout to the mockups
 		// (same config as Android's RemotePlayerProbe.config()). The artwork comes from the bench's server.
 		let metadata = MetadataRecord()
-		metadata.title = title
+		let itemTitle = UserDefaults.standard.string(forKey: titleArgument) ?? title
+		metadata.title = itemTitle
 		metadata.subtitle = "S1 E1, Bench"
+		// The item the TV holds, as every config of ours says: the screen counts only its own item's playback.
+		metadata.itemId = onSession?.currentItemId ?? (ending ? "fake-short" : FakeRemoteEngine.defaultItems.first?.id)
 		let defaults = UserDefaults.standard
 		metadata.artworkUri = defaults.string(forKey: artworkArgument)
+		let shape = defaults.double(forKey: artworkShapeArgument)
+		if shape > 0 { metadata.artworkAspectRatio = shape }
 		config.metadata = metadata
+		let playHereLabel = defaults.string(forKey: playHereLabelArgument)
+		if let playHereLabel, !playHereLabel.isEmpty { config.ui.strings = ["playHere": playHereLabel] }
 		let tintDelay = defaults.double(forKey: tintDelayArgument)
 		var lateTint: RemoteTintRecord?
 		if let parts = defaults.string(forKey: tintArgument)?.split(separator: ","), parts.count == 3 {
@@ -100,6 +136,12 @@ enum RemotePlayerProbe {
 			chapter.name = name
 			chapter.startSec = start
 			return chapter
+		}
+		if defaults.bool(forKey: introArgument) {
+			let intro = MediaSegmentRecord()
+			intro.type = "Intro"
+			intro.endSec = introEndSec
+			config.segments = [intro]
 		}
 		let tracks = TrackMenusRecord()
 		tracks.audio = [track("English", 1, selected: true), track("French", 2, selected: false)]
@@ -122,7 +164,18 @@ enum RemotePlayerProbe {
 			log("ending: one \(endItemSec) s item, next episode at the still watching cap")
 		}
 		do {
-			try session.present(config: config) { log("presented: \(title) on \(target)") }
+			try session.present(config: config) {
+				log("presented: \(title) on \(onSession == nil ? target : "the session's engine")")
+				guard let playHereLabel, let fakeTV else { return }
+				let refused = ReceiverPlayRequest(items: [ReceiverItem(id: PlayerConstants.fakeRemoteFailId)])
+				fakeTV.load(server: server, request: refused) { _ in
+					log("send failed")
+					let failure = RemotePlayerFailureRecord()
+					failure.message = "\(itemTitle) could not play there."
+					failure.canPlayHere = !playHereLabel.isEmpty
+					session.showFailure(failure)
+				}
+			}
 		} catch {
 			session.teardownImmediately()
 			current = nil
@@ -154,11 +207,11 @@ enum RemotePlayerProbe {
 }
 
 /// The fake TV with every command the chrome sends logged, and the position each one leaves.
-private final class LoggingRemoteEngine: ChromeEngine {
-	private let inner: ChromeEngine
+private final class LoggingRemoteEngine: RemoteEngine {
+	private let inner: RemoteEngine
 	private let log: (String) -> Void
 
-	init(inner: ChromeEngine, log: @escaping (String) -> Void) {
+	init(inner: RemoteEngine, log: @escaping (String) -> Void) {
 		self.inner = inner
 		self.log = log
 	}
@@ -167,6 +220,20 @@ private final class LoggingRemoteEngine: ChromeEngine {
 		get { inner.delegate }
 		set { inner.delegate = newValue }
 	}
+	var onStateChanged: (() -> Void)? {
+		get { inner.onStateChanged }
+		set { inner.onStateChanged = newValue }
+	}
+	var phase: RemotePhase { inner.phase }
+	var stopRequested: Bool { inner.stopRequested }
+	var afterFailedLoad: Bool { inner.afterFailedLoad }
+	var reconnecting: Bool { inner.reconnecting }
+	var queueItemIds: [String] { inner.queueItemIds }
+	var playingIndex: Int { inner.playingIndex }
+	var foreign: Bool { inner.foreign }
+	var mediaTitle: String? { inner.mediaTitle }
+	var mediaImageUrl: String? { inner.mediaImageUrl }
+	var playMethod: String? { inner.playMethod }
 	var intendedPlayState: Bool { inner.intendedPlayState }
 	var canChangeSpeed: Bool { inner.canChangeSpeed }
 	var currentItemId: String? { inner.currentItemId }
@@ -211,6 +278,29 @@ private final class LoggingRemoteEngine: ChromeEngine {
 		let from = inner.getCurrentPosition()
 		send()
 		log("\(what): \(from) -> \(inner.getCurrentPosition())")
+	}
+
+	// The server's envelope carries the account's token: the log names the request, never the server.
+	func useServer(_ server: ReceiverServer) { inner.useServer(server) }
+	func load(
+		server: ReceiverServer, request: ReceiverPlayRequest, sessionId: String?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
+		log("load of \(request.items.count) items")
+		inner.load(server: server, request: request, sessionId: sessionId) { [log] result in
+			log("load answered \(result)")
+			completion(result)
+		}
+	}
+	func reloadCurrentItem(
+		server: ReceiverServer, subtitleStreamIndex: Int?, audioStreamIndex: Int?,
+		completion: @escaping (CastLoadResult) -> Void
+	) {
+		log("reload")
+		inner.reloadCurrentItem(
+			server: server, subtitleStreamIndex: subtitleStreamIndex, audioStreamIndex: audioStreamIndex,
+			completion: completion
+		)
 	}
 
 	func loadVideo(config: VideoLoadConfig, force: Bool) { inner.loadVideo(config: config, force: force) }

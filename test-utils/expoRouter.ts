@@ -17,8 +17,8 @@ export const router = {
 
 // Stable across renders, as the real navigator object is: a hook that puts
 // `useNavigation()` in a callback's deps would loop on a fresh one each time.
-const navigation = {
-  setOptions: () => {},
+export const navigation = {
+  setOptions: (_options: { headerRight?: unknown }) => {},
   addListener: () => () => {},
   getState: () => ({ routes: [] }),
   reset: () => {},
@@ -35,6 +35,7 @@ export const expoRouterModule = {
   useNavigation: () => navigation,
   useLocalSearchParams: () => ({}),
   useGlobalSearchParams: () => ({}),
+  useIsFocused: () => true,
   useFocusEffect: (callback: () => undefined | (() => void)) => {
     useEffect(() => callback?.(), [callback]);
   },

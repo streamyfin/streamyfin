@@ -10,7 +10,14 @@ import {
   SubtitlePlaybackMode,
 } from "@jellyfin/sdk/lib/generated-client";
 import { isAxiosError } from "axios";
-import { atom, useAtom, useAtomValue, useStore } from "jotai";
+import {
+  atom,
+  type SetStateAction,
+  useAtom,
+  useAtomValue,
+  useStore,
+} from "jotai";
+import isEqual from "lodash/isEqual";
 import { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import {
@@ -34,13 +41,28 @@ import {
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
-import { apiAtom } from "@/utils/atoms/api";
+// From where it is defined, not from the Cast module's types: importing those counts this file as Cast code,
+// and every settings change would run the Cast end-to-end job (workflows.test.ts). Type-only, nothing is bundled.
+import type { CastReceiverChannel } from "@/plugins/withCast";
+import { accountKeyFor } from "@/utils/accountKey";
+import {
+  readSettingsByAccount,
+  type SettingsByAccount,
+  saveAccountRecord,
+  splitByOwner,
+  withAccountRecord,
+} from "@/utils/accountSettings";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import {
   NO_REMOTE_QUALITY,
   type RemotePlaybackQuality,
 } from "@/utils/cast/remoteQuality";
 import { isExpectedError, isPlainObject } from "@/utils/errors";
+import {
+  pluginTabBarLibrary,
+  type TabBarLibrary,
+} from "@/utils/library/tabBarLibrary";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -48,6 +70,7 @@ import {
 } from "@/utils/stillWatching";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
+  PLUGIN_SETTINGS_ACCOUNT_KEY,
   PLUGIN_SETTINGS_KEY,
   readStoredSettings,
   SETTINGS_KEY,
@@ -55,6 +78,7 @@ import {
 import { storage } from "../mmkv";
 import {
   type AppliedPluginDefaults,
+  appliedAfterReset,
   dropSeededSecrets,
   hasMeaningfulSettingValue,
   pluginRefreshOverlay,
@@ -66,13 +90,6 @@ import {
 
 const _STREAMYFIN_PLUGIN_ID = "1e9e5d386e6746158719e98a5c34f004";
 const STREAMYFIN_PLUGIN_SETTINGS = PLUGIN_SETTINGS_KEY;
-
-export type DownloadQuality = "original" | "high" | "low";
-
-export type DownloadOption = {
-  label: string;
-  value: DownloadQuality;
-};
 
 export const ScreenOrientationEnum: Record<
   (typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock],
@@ -100,21 +117,6 @@ export const ScreenOrientationEnum: Record<
     "home.settings.other.orientations.UNKNOWN",
 };
 
-export const DownloadOptions: DownloadOption[] = [
-  {
-    label: "Original quality",
-    value: "original",
-  },
-  {
-    label: "High quality",
-    value: "high",
-  },
-  {
-    label: "Small file size",
-    value: "low",
-  },
-];
-
 export type LibraryOptions = {
   display: "row" | "list";
   cardStyle: "compact" | "detailed";
@@ -138,6 +140,7 @@ export type HomeSection = {
   items?: HomeSectionItemResolver;
   nextUp?: HomeSectionNextUpResolver;
   latest?: HomeSectionLatestResolver;
+  upcoming?: HomeSectionUpcomingResolver;
   custom?: HomeSectionCustomEndpointResolver;
 };
 
@@ -157,6 +160,11 @@ export type HomeSectionCustomEndpointResolver = {
   endpoint: string;
   headers?: any;
   query?: any;
+};
+
+export type HomeSectionUpcomingResolver = {
+  parentId?: string;
+  limit?: number;
 };
 
 export type HomeSectionNextUpResolver = {
@@ -187,6 +195,8 @@ const normalizePluginValue = (
   if (settingsKey === "stillWatchingPreset") {
     return coerceStillWatchingPreset(value) ?? value;
   }
+
+  if (settingsKey === "tabBarLibrary") return pluginTabBarLibrary(value);
 
   // Not type-checked on the server: a locked quality missing a part or carrying
   // null/wrong-typed subfields reads them as empty, or the receiver's quality
@@ -455,8 +465,6 @@ export type HomeHeroMediaType = "movie" | "tv";
 
 export type Settings = {
   home?: Home | null;
-  deviceProfile?: "Expo" | "Native" | "Old";
-  mediaListCollectionIds?: string[];
   preferedLanguage?: string;
   searchEngine: "Marlin" | "Jellyfin" | "Streamystats";
   /** Video player backend. Defaults to MPV when unset (see getActiveVideoPlayer). */
@@ -466,12 +474,15 @@ export type Settings = {
   streamyStatsMovieRecommendations?: boolean;
   streamyStatsSeriesRecommendations?: boolean;
   streamyStatsPromotedWatchlists?: boolean;
-  downloadQuality?: DownloadOption;
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
   defaultBitrate?: Bitrate;
+  /** Max asks for the original file, never a transcode; not for live TV, casts or downloads. */
+  neverTranscodeAtMax: boolean;
   /** The quality a receiver plays at; the item page's and the default one stay this device's. */
   remotePlaybackQuality: RemotePlaybackQuality;
+  /** The Cast receiver the app launches; null is no choice, and the build's default applies. */
+  castReceiverChannel: CastReceiverChannel | null;
   /** Auto: the share of the measured speed a stream may take. */
   autoBitrateRatio: number;
   /** Auto: how long a measure is used before the next, in minutes. */
@@ -495,7 +506,6 @@ export type Settings = {
    * a volume key press should never interrupt playback.
    */
   subtitlesOnMuteAllowRestart: boolean;
-  showHomeTitles: boolean;
   defaultVideoOrientation: (typeof ScreenOrientation.OrientationLock)[keyof typeof ScreenOrientation.OrientationLock];
   forwardSkipTime: number;
   rewindSkipTime: number;
@@ -523,6 +533,8 @@ export type Settings = {
   autoLoginSeerr: boolean;
   useKefinTweaks: boolean;
   hiddenLibraries?: string[];
+  /** The library with a tab of its own in the phone's tab bar. */
+  tabBarLibrary: TabBarLibrary | null;
   /** "Still watching?" prompt, see constants/StillWatching.ts. */
   stillWatchingPreset: StillWatchingPreset;
   autoPlayNextEpisode: boolean;
@@ -550,6 +562,8 @@ export type Settings = {
   // MPV video output driver (Android only)
   mpvVoDriver?: MpvVoDriver;
   // Gesture controls
+  /** Master switch: false turns off every player gesture below; a tap still toggles the controls. */
+  enablePlayerGestures: boolean;
   enableHorizontalSwipeSkip: boolean;
   enableLeftSideBrightnessSwipe: boolean;
   enableRightSideVolumeSwipe: boolean;
@@ -559,7 +573,6 @@ export type Settings = {
   enableDoubleTapToSeek: boolean;
   hideVolumeSlider: boolean;
   hideBrightnessSlider: boolean;
-  usePopularPlugin: boolean;
   mergeNextUpAndContinueWatching: boolean;
   /** Home row of episodes about to air, from every TV library. Off by default. */
   showUpcomingOnHome: boolean;
@@ -685,8 +698,6 @@ const withoutSignIns = (
 
 export const defaultValues: Settings = {
   home: null,
-  deviceProfile: "Expo",
-  mediaListCollectionIds: [],
   preferedLanguage: undefined,
   searchEngine: "Jellyfin",
   // videoPlayer intentionally undefined — resolved at runtime via
@@ -696,10 +707,12 @@ export const defaultValues: Settings = {
   streamyStatsMovieRecommendations: false,
   streamyStatsSeriesRecommendations: false,
   streamyStatsPromotedWatchlists: false,
-  downloadQuality: DownloadOptions[0],
   showDownloadLiveActivity: true,
   defaultBitrate: AUTO_BITRATE,
+  neverTranscodeAtMax: false,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
+  // No choice: the build decides, and a build that moves its default carries the user along.
+  castReceiverChannel: null,
   autoBitrateRatio: DETECTED_BITRATE_RATIO,
   autoBitrateTtlMinutes: BITRATE_DETECTION_TTL_MS / 60_000,
   autoBitrateInNetworkMin: IN_NETWORK_MIN_BITRATE,
@@ -719,7 +732,6 @@ export const defaultValues: Settings = {
   rememberSubtitleSelections: true,
   subtitlesOnMute: true,
   subtitlesOnMuteAllowRestart: false,
-  showHomeTitles: true,
   defaultVideoOrientation: ScreenOrientation.OrientationLock.DEFAULT,
   forwardSkipTime: 30,
   rewindSkipTime: 10,
@@ -740,6 +752,7 @@ export const defaultValues: Settings = {
   autoLoginSeerr: true,
   useKefinTweaks: false,
   hiddenLibraries: [],
+  tabBarLibrary: null,
   stillWatchingPreset: DEFAULT_STILL_WATCHING_PRESET,
   autoPlayNextEpisode: true,
   confirmBeforeStoppingPlayback: false,
@@ -768,6 +781,7 @@ export const defaultValues: Settings = {
   // MPV video output driver defaults (Android only)
   mpvVoDriver: "gpu-next",
   // Gesture controls
+  enablePlayerGestures: true,
   enableHorizontalSwipeSkip: true,
   enableLeftSideBrightnessSwipe: true,
   enableRightSideVolumeSwipe: true,
@@ -777,7 +791,6 @@ export const defaultValues: Settings = {
   enableDoubleTapToSeek: false,
   hideVolumeSlider: false,
   hideBrightnessSlider: false,
-  usePopularPlugin: true,
   mergeNextUpAndContinueWatching: false,
   showUpcomingOnHome: false,
   hiddenHomeHeroSections: [],
@@ -930,6 +943,15 @@ export const migrateStillWatchingSetting = (
   return true;
 };
 
+/** Settings nothing in the app reads any more. */
+const UNREAD_SETTINGS = [
+  "deviceProfile",
+  "downloadQuality",
+  "mediaListCollectionIds",
+  "showHomeTitles",
+  "usePopularPlugin",
+];
+
 const loadSettings = (): Partial<Settings> => {
   const stored = readStoredSettings() as LegacySubtitleSettings & {
     showTVHeroCarousel?: boolean;
@@ -962,6 +984,15 @@ const loadSettings = (): Partial<Settings> => {
     changed = true;
   }
 
+  // Every earlier build stored these with the rest, and each write carries
+  // the stored settings along, so they leave here or never do.
+  for (const key of UNREAD_SETTINGS) {
+    if (key in stored) {
+      delete (stored as Record<string, unknown>)[key];
+      changed = true;
+    }
+  }
+
   // Seerr's settings were stored under the names they had as Jellyseerr.
   if (renameLegacySeerrSettings(stored as Record<string, unknown>)) {
     changed = true;
@@ -970,7 +1001,7 @@ const loadSettings = (): Partial<Settings> => {
   // An earlier build seeded the plugin's secrets here, where they stayed for
   // every account signed in after the one they were served to. The record of
   // what was seeded is read under the same names as the settings.
-  const applied = { ...loadAppliedPluginDefaults() } as Record<string, unknown>;
+  const applied = { ...loadDeviceAppliedDefaults() } as Record<string, unknown>;
   renameLegacySeerrSettings(applied);
   if (dropSeededSecrets(stored as Record<string, unknown>, applied)) {
     storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, applied);
@@ -1002,9 +1033,11 @@ const loadSettings = (): Partial<Settings> => {
 
 const EXCLUDE_FROM_SAVE = ["home"];
 
-const saveSettings = (settings: Settings) => {
+const saveSettings = (settings: Settings, account: string | null) => {
   try {
-    const persistedSettings = { ...settings };
+    const { own, device } = splitByOwner(settings);
+    saveAccountRecord(account, { settings: own });
+    const persistedSettings: Partial<Settings> = { ...device };
     for (const key of Object.keys(persistedSettings)) {
       if (EXCLUDE_FROM_SAVE.includes(key)) {
         delete persistedSettings[key as keyof Settings];
@@ -1018,7 +1051,46 @@ const saveSettings = (settings: Settings) => {
   }
 };
 
-export const settingsAtom = atom<Partial<Settings> | null>(null);
+/** What the device holds, and what each account keeps to itself. */
+const storedSettingsAtom = atom<{
+  readonly device: Partial<Settings>;
+  readonly byAccount: SettingsByAccount;
+} | null>(null);
+
+const accountAtom = atom((get) => accountKeyFor(get(userAtom)));
+
+/**
+ * The user's settings: the device's, with the ones the account signed in keeps
+ * to itself. Null until they are read from storage. A write tells them apart
+ * the same way, and without an account drops those.
+ */
+export const settingsAtom = atom(
+  (get): Partial<Settings> | null => {
+    const stored = get(storedSettingsAtom);
+    if (!stored) return null;
+    const account = get(accountAtom);
+    const own = account === null ? {} : stored.byAccount[account]?.settings;
+    return { ...stored.device, ...own };
+  },
+  (get, set, update: SetStateAction<Partial<Settings> | null>) => {
+    const current = get(settingsAtom);
+    const next = typeof update === "function" ? update(current) : update;
+    if (next === current) return;
+    if (next === null) {
+      set(storedSettingsAtom, null);
+      return;
+    }
+    const { own, device } = splitByOwner(next);
+    set(storedSettingsAtom, {
+      device,
+      byAccount: withAccountRecord(
+        get(storedSettingsAtom)?.byAccount ?? {},
+        get(accountAtom),
+        { settings: own },
+      ),
+    });
+  },
+);
 
 /**
  * Server-side counterpart to the `showTVHeroCarousel` migration in
@@ -1105,6 +1177,20 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
   loadPluginSettings(),
 );
 
+/** The account they were given to. Unknown before the first answer. */
+export const pluginSettingsAccountAtom = atom<string | null>(
+  storage.getString(PLUGIN_SETTINGS_ACCOUNT_KEY) ?? null,
+);
+
+/**
+ * True from an account's sign-in to the answer of its plugin. Of the same
+ * server too: the plugin can aim a setting at one account alone.
+ */
+export const pluginSettlingAtom = atom((get) => {
+  const account = get(accountAtom);
+  return account !== null && get(pluginSettingsAccountAtom) !== account;
+});
+
 /**
  * User settings with the admin's plugin overrides applied — the same value
  * `useSettings().settings` returns, as an atom.
@@ -1112,15 +1198,27 @@ export const pluginSettingsAtom = atom<PluginLockableSettings | undefined>(
  * Components that need a single setting should subscribe to this (or a
  * `selectAtom` of it) instead of calling `useSettings`, which also pulls in the
  * mutation helpers and a load effect.
+ *
+ * The plugin's settings outlive a switch of account until the next account's
+ * arrive. Its Streamystats and Marlin addresses do not apply meanwhile: the
+ * account's token would go to a server that may not be its own.
  */
-export const effectiveSettingsAtom = atom<Settings>((get) =>
-  resolveEffectiveSettings(
+export const effectiveSettingsAtom = atom<Settings>((get) => {
+  const plugin = get(pluginSettingsAtom);
+  return resolveEffectiveSettings(
     get(settingsAtom),
-    get(pluginSettingsAtom),
+    plugin && get(pluginSettlingAtom) ? splitByOwner(plugin).device : plugin,
     defaultValues,
     normalizePluginValue,
-  ),
-);
+  );
+});
+
+/**
+ * How the app reads a value the plugin sends, for the settings rows: a free
+ * default is the value a row resets to. An alias, because the plugin's
+ * generator reads the function under its own name, where it stands.
+ */
+export const readPluginValue = normalizePluginValue;
 
 /**
  * The plugin's settings under the app's names, logged with their secrets
@@ -1143,17 +1241,66 @@ export const fetchPluginSettings = (api: {
     return migratePluginSettings(settings);
   });
 
-const loadAppliedPluginDefaults = (): AppliedPluginDefaults => {
+const loadDeviceAppliedDefaults = (): AppliedPluginDefaults => {
   try {
     const applied =
       storage.get<AppliedPluginDefaults>(PLUGIN_APPLIED_DEFAULTS_KEY) ?? {};
     // Under the old name, a default applied then would be applied again over
     // whatever the user has chosen since.
     migrateStillWatchingSetting(applied as Record<string, unknown>);
-    return applied;
+    return splitByOwner(applied).device;
   } catch {
     return {};
   }
+};
+
+/** The defaults applied so far to the device, and to this account. */
+const loadAppliedPluginDefaults = (
+  account: string | null,
+): AppliedPluginDefaults => ({
+  ...loadDeviceAppliedDefaults(),
+  ...(account === null ? {} : readSettingsByAccount()[account]?.applied),
+});
+
+const saveAppliedPluginDefaults = (
+  applied: AppliedPluginDefaults,
+  account: string | null,
+) => {
+  const { own, device } = splitByOwner(applied);
+  saveAccountRecord(account, { applied: own });
+  storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, device);
+};
+
+/** Records what a reset of these settings did to the server's defaults applied so far. */
+export const recordDefaultsReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+  account: string | null,
+): void =>
+  saveAppliedPluginDefaults(
+    appliedAfterReset(
+      keys,
+      plugin,
+      loadAppliedPluginDefaults(account),
+      normalizePluginValue,
+    ),
+    account,
+  );
+
+/** A request for the plugin's settings: whose session, and its turn among them. */
+interface PluginRequest {
+  readonly token: string;
+  readonly turn: number;
+}
+/**
+ * A sign-in, a launch and a return to the foreground each ask, without waiting
+ * for one another: their answers come back in any order.
+ */
+const pluginRequests = {
+  asked: 0,
+  onTheirWay: new Set<PluginRequest>(),
+  /** The one whose answer applies. */
+  applied: undefined as PluginRequest | undefined,
 };
 
 export const useSettings = () => {
@@ -1163,10 +1310,13 @@ export const useSettings = () => {
 
   useEffect(() => {
     if (_settings === null) {
-      const loadedSettings = loadSettings();
-      setSettings(loadedSettings);
+      jotaiStore.set(storedSettingsAtom, {
+        // An address an older build put back there is nobody's.
+        device: splitByOwner(loadSettings()).device,
+        byAccount: readSettingsByAccount(),
+      });
     }
-  }, [_settings, setSettings]);
+  }, [_settings, jotaiStore]);
 
   const setPluginSettings = useCallback(
     (settings: PluginLockableSettings | undefined) => {
@@ -1184,86 +1334,118 @@ export const useSettings = () => {
     setPluginSettings(withoutSignIns(jotaiStore.get(pluginSettingsAtom)));
   }, [jotaiStore, setPluginSettings]);
 
-  const refreshStreamyfinPluginSettings = useCallback(
-    async ({ atSignIn = false }: { atSignIn?: boolean } = {}) => {
-      // Read when called, not when rendered: a sign-in sets the new api and
-      // refreshes straight away, before a render hands this callback the new
-      // one.
-      const api = jotaiStore.get(apiAtom);
-      if (!api) {
-        return;
+  const refreshStreamyfinPluginSettings = useCallback(async () => {
+    // Read when called, not when rendered: a sign-in sets the new api and
+    // refreshes straight away, before a render hands this callback the new
+    // one.
+    const api = jotaiStore.get(apiAtom);
+    if (!api) {
+      return;
+    }
+    // The answer belongs to the session that asked. A sign-out or an account
+    // switch while it was on its way has moved on, and writing it now would
+    // hand the previous user's settings, credentials included, to the next.
+    // Compared by session rather than by object: the same session's api is
+    // rebuilt at launch, once the stored session is read back, and when the
+    // network changes the server's address, and its answer is still its own.
+    const stillCurrent = () => {
+      const current = jotaiStore.get(apiAtom);
+      return !!current && current.accessToken === api.accessToken;
+    };
+    // What applies now is this account's, nothing included.
+    const recordAccount = () => {
+      const account = jotaiStore.get(accountAtom);
+      if (account) storage.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
+      else storage.remove(PLUGIN_SETTINGS_ACCOUNT_KEY);
+      jotaiStore.set(pluginSettingsAccountAtom, account);
+    };
+    const request = { token: api.accessToken, turn: ++pluginRequests.asked };
+    pluginRequests.onTheirWay.add(request);
+    let newPluginSettings: PluginLockableSettings | undefined;
+    try {
+      newPluginSettings = await fetchPluginSettings(api);
+    } catch (error) {
+      // No answer about the plugin, so what is stored stands. This runs on
+      // every return to the foreground, where a request fails for no better
+      // reason than the network not being back yet, and clearing here
+      // dropped the admin's locks and the tabs the plugin turns on until a
+      // later refresh got through.
+      //
+      // An HTTP failure is the server's or the network's and is left quiet,
+      // and so is an answer that is not the plugin's, which the transport
+      // marks expected: something in front of the server sent it. Anything
+      // else broke while reading an answer that did arrive, and would
+      // otherwise fail the same way on every refresh without a trace.
+      if (!isAxiosError(error) && !isExpectedError(error)) {
+        logAndCaptureError("Refreshing plugin settings failed", error);
       }
-      // The answer belongs to the session that asked. A sign-out or an account
-      // switch while it was on its way has moved on, and writing it now would
-      // hand the previous user's settings, credentials included, to the next.
-      // Compared by session rather than by object: the same session's api is
-      // rebuilt at launch, once the stored session is read back, and when the
-      // network changes the server's address, and its answer is still its own.
-      const stillCurrent = () => {
-        const current = jotaiStore.get(apiAtom);
-        return !!current && current.accessToken === api.accessToken;
-      };
-      let newPluginSettings: PluginLockableSettings | undefined;
-      try {
-        newPluginSettings = await fetchPluginSettings(api);
-      } catch (error) {
-        // No answer about the plugin, so what is stored stands. This runs on
-        // every return to the foreground, where a request fails for no better
-        // reason than the network not being back yet, and clearing here
-        // dropped the admin's locks and the tabs the plugin turns on until a
-        // later refresh got through.
-        //
-        // An HTTP failure is the server's or the network's and is left quiet,
-        // and so is an answer that is not the plugin's, which the transport
-        // marks expected: something in front of the server sent it. Anything
-        // else broke while reading an answer that did arrive, and would
-        // otherwise fail the same way on every refresh without a trace.
-        if (!isAxiosError(error) && !isExpectedError(error)) {
-          logAndCaptureError("Refreshing plugin settings failed", error);
-        }
-        // Except at a sign-in: what is stored is then the previous account's,
-        // kept only until this answer.
-        if (atSignIn && stillCurrent()) {
-          setPluginSettings(undefined);
-        }
-        return undefined;
+      // Except when it was given to another account, and kept only until this
+      // answer. Another request of the same session can still bring it.
+      const stillAsked = [...pluginRequests.onTheirWay].some(
+        (other) => other !== request && other.token === request.token,
+      );
+      if (!stillAsked && jotaiStore.get(pluginSettlingAtom) && stillCurrent()) {
+        setPluginSettings(undefined);
+        recordAccount();
       }
-      if (!stillCurrent()) {
-        return undefined;
-      }
+      return undefined;
+    } finally {
+      pluginRequests.onTheirWay.delete(request);
+    }
+    if (!stillCurrent()) {
+      return undefined;
+    }
+    // A later request of this session has been answered already, and its answer
+    // still applies: a switch of account and back can have dropped it.
+    const { applied: last } = pluginRequests;
+    if (
+      last &&
+      last.token === request.token &&
+      last.turn > request.turn &&
+      !jotaiStore.get(pluginSettlingAtom)
+    ) {
+      return jotaiStore.get(pluginSettingsAtom);
+    }
+    pluginRequests.applied = request;
+
+    // This runs at launch and on every return to the foreground: an answer
+    // equal to what is applied would render every useSettings() consumer
+    // again for nothing.
+    if (!isEqual(jotaiStore.get(pluginSettingsAtom), newPluginSettings)) {
       setPluginSettings(newPluginSettings);
+    }
+    recordAccount();
 
-      // Write against the atom's value at apply time, not the hook's render
-      // snapshot: this runs while the user can be changing settings (the intro
-      // sheet is up during first-run login), and a merge built from the
-      // snapshot resurrected whatever the user had just overwritten.
-      if (newPluginSettings) {
-        setSettings((currentSettings) => {
-          if (!currentSettings) return currentSettings;
+    // Write against the atom's value at apply time, not the hook's render
+    // snapshot: this runs while the user can be changing settings (the intro
+    // sheet is up during first-run login), and a merge built from the
+    // snapshot resurrected whatever the user had just overwritten.
+    if (newPluginSettings) {
+      setSettings((currentSettings) => {
+        if (!currentSettings) return currentSettings;
 
-          const applied = loadAppliedPluginDefaults();
-          const result = pluginRefreshOverlay(
-            newPluginSettings,
-            applied,
-            normalizePluginValue,
-          );
-          if (!result) return currentSettings;
+        const account = jotaiStore.get(accountAtom);
+        const applied = loadAppliedPluginDefaults(account);
+        const result = pluginRefreshOverlay(
+          newPluginSettings,
+          applied,
+          normalizePluginValue,
+        );
+        if (!result) return currentSettings;
 
-          const newSettings = {
-            ...defaultValues,
-            ...currentSettings,
-            ...result.overlay,
-          } as Settings;
-          saveSettings(newSettings);
-          storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, result.applied);
-          return newSettings;
-        });
-      }
+        const newSettings = {
+          ...defaultValues,
+          ...currentSettings,
+          ...result.overlay,
+        } as Settings;
+        saveSettings(newSettings, account);
+        saveAppliedPluginDefaults(result.applied, account);
+        return newSettings;
+      });
+    }
 
-      return newPluginSettings;
-    },
-    [jotaiStore, setPluginSettings, setSettings],
-  );
+    return newPluginSettings;
+  }, [jotaiStore, setPluginSettings, setSettings]);
 
   const updateSettings = (update: Partial<Settings>) => {
     // Admin-locked settings are enforced at write time too: a control that
@@ -1296,7 +1478,7 @@ export const useSettings = () => {
         ...currentSettings,
         ...sanitizedUpdate,
       } as Settings;
-      saveSettings(newSettings);
+      saveSettings(newSettings, jotaiStore.get(accountAtom));
       return newSettings;
     });
   };

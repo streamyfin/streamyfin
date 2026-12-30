@@ -1,5 +1,17 @@
 package expo.modules.mpvplayer.nativeplayer
 
+import expo.modules.mpvplayer.nativeplayer.audio.AudioBookInput
+import expo.modules.mpvplayer.nativeplayer.audio.AudioCapabilities
+import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuGroup
+import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
+import expo.modules.mpvplayer.nativeplayer.audio.AudioRateRange
+import expo.modules.mpvplayer.nativeplayer.audio.AudioRepeat
+import expo.modules.mpvplayer.nativeplayer.audio.AudioScreenInput
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerList
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListActionRow
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListPrompt
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListRow
+import expo.modules.mpvplayer.nativeplayer.audio.PlayerListTab
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
@@ -21,6 +33,8 @@ class StreamConfigRecord : Record {
     @Field var initialAudioMpvId: Int? = null
     @Field var playMethod: String? = null     // "DirectPlay" | "DirectStream" | "Transcode"
     @Field var transcodeReasons: List<String> = emptyList()
+    /** What Auto asked the server for, as the technical info says it; none for a picked quality. */
+    @Field var autoQuality: String? = null
     @Field var cacheConfig: CacheConfigRecord? = null
     @Field var videoWidth: Int? = null
     @Field var videoHeight: Int? = null
@@ -55,7 +69,11 @@ class MetadataRecord : Record {
     @Field var artworkUri: String? = null
     // Typed loosely: a value Expo cannot convert would reject the whole config.
     @Field var artworkHeaders: Map<String, Any?>? = null
+    // The artwork's width over its height, known before it loads; couched, the remote screen's image takes it.
+    @Field var artworkAspectRatio: Double? = null
     @Field var isEpisode: Boolean = false
+    // The item's length as the server gives it: the bar's while a stream opens (see OpeningLength).
+    @Field var durationSec: Double? = null
 }
 
 class ChapterRecord : Record {
@@ -95,6 +113,8 @@ class NextEpisodeRecord : Record {
 
 class TrackMenuItemRecord : Record {
     @Field var label: String = ""
+    /** Format, codec and flags, drawn under the label; null when the label says it all. */
+    @Field var detail: String? = null
     @Field var jellyfinIndex: Int = -1
     @Field var selected: Boolean = false
     @Field var requiresReload: Boolean = false
@@ -210,6 +230,21 @@ class RemoteTintRecord : Record {
     @Field var accent: String? = null
 }
 
+/** One line of the remote screen's technical info panel, what the TV plays (JS: RemoteTechnicalLine). */
+class RemoteTechnicalLineRecord : Record {
+    @Field var label: String = ""
+    @Field var value: String = ""
+}
+
+/** A send that failed, as the remote screen says it (JS: RemotePlayerFailure). */
+class RemotePlayerFailureRecord : Record {
+    @Field var message: String = ""
+    /** Offers Play here, which plays on the phone from where the TV is. */
+    @Field var canPlayHere: Boolean = false
+    /** The `failureMark` of the onError this failure answers; null for a send's own failure. */
+    @Field var mark: Int? = null
+}
+
 class RemotePlayerConfigRecord : Record {
     @Field var metadata: MetadataRecord? = null
     /** The TV's name, under the transport. */
@@ -225,6 +260,8 @@ class RemotePlayerConfigRecord : Record {
     @Field var tint: RemoteTintRecord? = null
     /** Custom proxy auth headers for the images the screen loads itself, when the artwork has none of its own. */
     @Field var imageHeaders: Map<String, String>? = null
+    /** The TV plays media our server does not know: the reduced player (RemoteScreenModel). */
+    @Field var reduced: Boolean = false
 
     /** The config the chrome's view model takes, with an empty stream it never loads. */
     fun toPresentConfig(): PlayerPresentConfigRecord {
@@ -240,4 +277,204 @@ class RemotePlayerConfigRecord : Record {
             ui = remote.ui
         }
     }
+}
+
+class AudioRateRangeRecord : Record {
+    @Field var min: Double = 1.0
+    @Field var max: Double = 1.0
+}
+
+/** Which buttons the audio screen draws, and which answer (JS: AudioPlayerCapabilities). */
+class AudioPlayerCapabilitiesRecord : Record {
+    @Field var shuffle: Boolean = false
+    @Field var shuffleEnabled: Boolean = false
+    @Field var repeat: Boolean = false
+    @Field var favorite: Boolean = false
+    @Field var queue: Boolean = false
+    @Field var queueEdit: Boolean = false
+    @Field var sleepTimer: Boolean = false
+    @Field var speed: AudioRateRangeRecord? = null
+    @Field var bookmark: Boolean = false
+    @Field var bookPanel: Boolean = false
+    @Field var showsPreviousNext: Boolean = false
+    @Field var canGoNext: Boolean = false
+}
+
+/** A line of one of the audio screen's menus (JS: AudioPlayerMenuLine). */
+class AudioPlayerMenuLineRecord : Record {
+    @Field var id: String = ""
+    /** "more" | "sleepTimer" | "speed". */
+    @Field var group: String = ""
+    @Field var label: String = ""
+    /** "title" for the menu's heading. */
+    @Field var role: String? = null
+    @Field var icon: String? = null
+    @Field var checked: Boolean = false
+    @Field var enabled: Boolean = true
+    @Field var destructive: Boolean = false
+    @Field var separatorBefore: Boolean = false
+
+    /** Null for a button this version does not have. */
+    internal fun toLine(): AudioMenuLine? = AudioMenuGroup.of(group)?.let {
+        AudioMenuLine(id, it, label, role == "title", icon, checked, enabled, destructive, separatorBefore)
+    }
+}
+
+class AudioPlayerListTabRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+}
+
+class AudioPlayerListRowRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+    @Field var subtitle: String? = null
+    @Field var imageUri: String? = null
+    @Field var number: String? = null
+    @Field var icon: String? = null
+    @Field var trailing: String? = null
+    @Field var busy: String? = null
+    @Field var check: String? = null
+}
+
+class AudioPlayerListActionRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+    @Field var showsPosition: Boolean = false
+}
+
+class AudioPlayerListPromptRecord : Record {
+    @Field var title: String = ""
+    @Field var value: String = ""
+    @Field var placeholder: String = ""
+    @Field var confirm: String = ""
+    @Field var cancel: String = ""
+    @Field var error: String? = null
+    @Field var busy: String? = null
+}
+
+/** The list the audio screen's panel shows (JS: AudioPlayerList). */
+class AudioPlayerListRecord : Record {
+    @Field var id: String = ""
+    @Field var title: String = ""
+    @Field var tabs: List<AudioPlayerListTabRecord> = emptyList()
+    @Field var caption: String? = null
+    @Field var note: String? = null
+    @Field var emptyTitle: String? = null
+    @Field var emptyText: String = ""
+    @Field var editable: Boolean = false
+    @Field var reorder: Boolean = true
+    @Field var showsProgress: Boolean = false
+    @Field var currentId: String? = null
+    @Field var currentLabel: String? = null
+    @Field var nextLabel: String? = null
+    @Field var offset: Int = 0
+    @Field var first: Int = 0
+    @Field var total: Int = 0
+    @Field var rows: List<AudioPlayerListRowRecord> = emptyList()
+    @Field var action: AudioPlayerListActionRecord? = null
+    @Field var prompt: AudioPlayerListPromptRecord? = null
+    @Field var error: String? = null
+
+    internal fun toList() = PlayerList(
+        id = id, title = title, tabs = tabs.map { PlayerListTab(it.id, it.title) }, caption = caption, note = note,
+        emptyTitle = emptyTitle, emptyText = emptyText, editable = editable, reorder = reorder, showsProgress = showsProgress,
+        currentId = currentId, currentLabel = currentLabel, nextLabel = nextLabel, offset = offset, total = total,
+        first = first,
+        rows = rows.map {
+            PlayerListRow(it.id, it.title, it.subtitle, it.imageUri, it.number, it.icon, it.trailing, it.busy, it.check)
+        },
+        action = action?.let { PlayerListActionRow(it.id, it.title, it.showsPosition) },
+        prompt = prompt?.let { PlayerListPrompt(it.title, it.value, it.placeholder, it.confirm, it.cancel, it.error, it.busy) },
+        error = error,
+    )
+}
+
+/** What only a book shows (JS: AudioPlayerBook). */
+class AudioPlayerBookRecord : Record {
+    @Field var chapterTitle: String? = null
+    @Field var chapterCount: String? = null
+    @Field var note: String? = null
+    @Field var speedLabel: String = ""
+    @Field var speedOn: Boolean = false
+    @Field var bookmarked: Boolean = false
+
+    internal fun toBookInput() = AudioBookInput(chapterTitle, chapterCount, note, speedLabel, speedOn, bookmarked)
+}
+
+/**
+ * What JS sends of the audio session, music or a book (JS: AudioPlayerPresentConfig). No stream and no engine: the
+ * session plays, on this device or on a TV.
+ */
+class AudioPlayerConfigRecord : Record {
+    /** "music" | "book". */
+    @Field var kind: String = "music"
+    @Field var metadata: MetadataRecord? = null
+    @Field var playing: Boolean = false
+    @Field var loading: Boolean = false
+    @Field var positionSec: Double = 0.0
+    @Field var durationSec: Double = 0.0
+    @Field var capabilities: AudioPlayerCapabilitiesRecord = AudioPlayerCapabilitiesRecord()
+    @Field var shuffled: Boolean = false
+    /** "off" | "all" | "one". */
+    @Field var repeat: String = "off"
+    @Field var favorite: Boolean = false
+    /** The time left under the moon; null when the timer is off. */
+    @Field var sleepTimerLabel: String? = null
+    /** The same as TalkBack says it, in minutes; null when the timer is off. */
+    @Field var sleepTimerSpoken: String? = null
+    @Field var rate: Double = 1.0
+    /** The TV's name; null on this device. */
+    @Field var outputName: String? = null
+    /** The TV's session is coming back. */
+    @Field var reconnecting: Boolean = false
+    @Field var menu: List<AudioPlayerMenuLineRecord>? = null
+    /** The list panel is open as long as there is one. */
+    @Field var list: AudioPlayerListRecord? = null
+    /** Null for music. */
+    @Field var book: AudioPlayerBookRecord? = null
+    /** The technical info panel's lines, sent while it is open. */
+    @Field var technicalLines: List<RemoteTechnicalLineRecord>? = null
+    /** Null until JS knows the artwork's color: the screen starts on the neutral. */
+    @Field var tint: RemoteTintRecord? = null
+    @Field var ui: UIOptionsRecord = UIOptionsRecord()
+    /** Custom proxy auth headers for the images the screen loads itself, when the artwork has none of its own. */
+    @Field var imageHeaders: Map<String, String>? = null
+
+    /** The config the chrome's view model takes, with an empty stream it never loads. */
+    fun toPresentConfig(): PlayerPresentConfigRecord {
+        val audio = this
+        return PlayerPresentConfigRecord().apply {
+            metadata = audio.metadata
+            ui = audio.ui
+        }
+    }
+
+    internal fun toScreenInput() = AudioScreenInput(
+        kind = kind,
+        loading = loading,
+        durationSec = durationSec,
+        capabilities = AudioCapabilities(
+            shuffle = capabilities.shuffle,
+            shuffleEnabled = capabilities.shuffleEnabled,
+            repeatMode = capabilities.repeat,
+            favorite = capabilities.favorite,
+            queue = capabilities.queue,
+            queueEdit = capabilities.queueEdit,
+            sleepTimer = capabilities.sleepTimer,
+            speed = capabilities.speed?.let { AudioRateRange(it.min, it.max) },
+            bookmark = capabilities.bookmark,
+            bookPanel = capabilities.bookPanel,
+            showsPreviousNext = capabilities.showsPreviousNext,
+            canGoNext = capabilities.canGoNext,
+        ),
+        shuffled = shuffled,
+        repeatMode = AudioRepeat.of(repeat),
+        favorite = favorite,
+        sleepTimerLabel = sleepTimerLabel,
+        outputName = outputName,
+        reconnecting = reconnecting,
+        menu = menu.orEmpty().mapNotNull { it.toLine() },
+        book = book?.toBookInput(),
+    )
 }

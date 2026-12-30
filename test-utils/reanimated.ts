@@ -7,6 +7,7 @@ import {
   useRef,
 } from "react";
 import { ScrollView, Text, View } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 
 // Reanimated's interpolation module has no native code, so the double runs the
 // real one rather than a copy: past the range it extends unless told to clamp.
@@ -90,6 +91,10 @@ export const makeSharedValue = <Value>(initial: Value) => {
   };
 };
 
+/** A shared value double, typed as the prop or argument it stands in for. */
+export const shared = <Value>(value: Value) =>
+  makeSharedValue(value) as unknown as SharedValue<Value>;
+
 const Animated = {
   View,
   Text,
@@ -126,6 +131,7 @@ const Animated = {
 export const reanimatedModule = {
   default: Animated,
   ...Animated,
+  FadeOut: {},
   // A worklet asking for a function to run on the JS thread: here it is
   // already there.
   runOnJS:
@@ -154,6 +160,7 @@ export const reanimatedModule = {
       return () => {
         reactions.delete(runner);
       };
+      // biome-ignore lint/correctness/useExhaustiveDependencies: the list belongs to the caller, as in the real one
     }, deps);
   },
   useSharedValue: <Value>(initial: Value) =>

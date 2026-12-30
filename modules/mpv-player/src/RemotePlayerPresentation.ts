@@ -1,11 +1,14 @@
 import type { EventSubscription } from "expo-modules-core";
 import { Platform } from "react-native";
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import { NativePlayerNativeModule } from "./NativePlayerModule";
 import { isRemotePlayerEvent } from "./NativePlayerPresentation";
 import type { NativePlayerEvents } from "./NativePlayerPresentation.types";
 import type {
+  RemotePlayerFailure,
   RemotePlayerPresentConfig,
   RemotePlayerTint,
+  RemoteTechnicalLine,
 } from "./RemotePlayerPresentation.types";
 
 /**
@@ -37,6 +40,48 @@ export const updateRemotePlayerTint = async (
 ): Promise<void> => {
   if (!isRemotePlayerAvailable() || !NativePlayerNativeModule) return;
   await NativePlayerNativeModule.updateRemotePlayerTint(tint);
+};
+
+/**
+ * A new send while the remote screen is up: the whole config replaces the one it shows, in place, and its
+ * failure goes. False when no remote screen is up, or where none opens.
+ */
+export const updateRemotePlayer = async (
+  config: RemotePlayerPresentConfig,
+): Promise<boolean> => {
+  if (!isRemotePlayerAvailable() || !NativePlayerNativeModule) return false;
+  return NativePlayerNativeModule.updateRemotePlayer(config);
+};
+
+/** The remote screen in the iPad's panel or full screen, moved without a new config: that one clears a failure shown. */
+export const updateRemotePlayerPlace = async (
+  place: PlayerScreenPlace,
+  closesToPanel: boolean,
+): Promise<void> => {
+  if (!isRemotePlayerAvailable()) return;
+  await NativePlayerNativeModule?.updateRemotePlayerPlace?.(
+    place,
+    closesToPanel,
+  );
+};
+
+/**
+ * What the remote screen says of a send that failed, under the title, with Play here when `canPlayHere`;
+ * null takes it away. It also goes as the TV loads or plays again.
+ */
+export const showRemotePlayerFailure = async (
+  failure: RemotePlayerFailure | null,
+): Promise<void> => {
+  if (!isRemotePlayerAvailable() || !NativePlayerNativeModule) return;
+  await NativePlayerNativeModule.showRemotePlayerFailure(failure);
+};
+
+/** The lines of the remote screen's technical info panel, what the TV plays; nothing where no remote screen opens. */
+export const updateRemoteTechnicalInfo = async (
+  lines: RemoteTechnicalLine[],
+): Promise<void> => {
+  if (!isRemotePlayerAvailable() || !NativePlayerNativeModule) return;
+  await NativePlayerNativeModule.updateRemoteTechnicalInfo(lines);
 };
 
 /**

@@ -13,6 +13,7 @@ import {
   ADAPTIVE_RETRY_AFTER_FAILURE_MS,
   ADAPTIVE_STALL_BUDGET_MS,
   ADAPTIVE_STALL_WINDOW_MS,
+  ADAPTIVE_START_BUDGET_MS,
   ADAPTIVE_STEP_DOWN_FACTOR,
   ADAPTIVE_STEP_UP_MARGIN,
   ADAPTIVE_THROUGHPUT_MIN_SPAN_MS,
@@ -45,6 +46,7 @@ export const streamBitrateOf = (
 /** The stream a playback plays now, as Auto asked for it. */
 export type AdaptiveStream = {
   now: number;
+  playMethod: PlayMethod;
   /** The cap the stream was asked at; none sets no cap. */
   cap: number | undefined;
   /** What the stream carries, in bits/s: the transcode's bitrate, or the file's. */
@@ -97,6 +99,7 @@ export class AdaptiveAuto {
   private readonly ratio: number;
   private stream: AdaptiveStream = {
     now: 0,
+    playMethod: "DirectPlay",
     cap: undefined,
     streamBitrate: undefined,
     mediaBitrate: undefined,
@@ -108,6 +111,13 @@ export class AdaptiveAuto {
   private playing = false;
   private loading = false;
   private loadingSince: number | undefined;
+  private soughtAt: number | undefined;
+  /** What the player loads now, it loads for a seek. */
+  private seekLoad = false;
+  /** Since when a stream that has shown no image yet loads. */
+  private startingSince: number | undefined;
+  /** This stream replaces one that showed no image: a start is lowered once. */
+  private startLowered = false;
   private lowSince: number | undefined;
   /** In the last seconds of a file, where the cache empties by itself. */
   private nearEnd = false;
@@ -125,6 +135,7 @@ export class AdaptiveAuto {
 
   /** A stream starts: the first one, or one asked for since. */
   startStream(stream: AdaptiveStream): void {
+    this.startLowered = !this.started && (this.startLowered || this.busy);
     this.stream = stream;
     this.samples = [];
     this.stalls = [];
@@ -132,6 +143,9 @@ export class AdaptiveAuto {
     this.playing = false;
     this.loading = false;
     this.loadingSince = undefined;
+    this.soughtAt = undefined;
+    this.seekLoad = false;
+    this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
     this.busy = false;
@@ -140,14 +154,27 @@ export class AdaptiveAuto {
     this.nextProbeAt ??= stream.now + this.probeDelay;
   }
 
-  /** The player sought: what it loads next says nothing of the link. */
+  /** The player seeks: what it loads next says nothing of the link. */
   seeked(now: number): void {
+    this.moved(now);
+    this.soughtAt = now;
+    this.seekLoad = this.loading;
+  }
+
+  /** The seek is over, or its load is about to be. */
+  landed(now: number): void {
+    this.moved(now);
+    this.soughtAt = undefined;
+  }
+
+  private moved(now: number): void {
     this.closeStall(now);
     this.graceUntil = now + ADAPTIVE_GRACE_MS;
     this.samples = [];
     this.lowSince = undefined;
     this.nearEnd = false;
     this.loadingSince = this.playing && this.loading ? now : undefined;
+    if (this.startingSince !== undefined) this.startingSince = now;
   }
 
   /**
@@ -175,8 +202,17 @@ export class AdaptiveAuto {
       this.started = true;
       this.graceUntil = Math.max(this.graceUntil, now + ADAPTIVE_GRACE_MS);
     }
+    // Some players say they load before they say they seek, others after.
+    this.seekLoad =
+      loading &&
+      (this.seekLoad ||
+        (!this.loading &&
+          this.soughtAt !== undefined &&
+          now < this.soughtAt + ADAPTIVE_GRACE_MS));
     this.playing = playing;
     this.loading = loading;
+    if (!this.started && playing) this.startingSince ??= now;
+    else this.startingSince = undefined;
     if (this.started && playing && loading) {
       this.loadingSince ??= now;
     } else {
@@ -188,6 +224,11 @@ export class AdaptiveAuto {
 
   tick(tick: AdaptiveTick): AdaptiveAction | null {
     if (this.started && this.playing) {
+      // Nothing came since the seek: that wait is the server's, not the link's.
+      const first = this.samples[0];
+      if (this.seekLoad && first && tick.cacheSeconds <= first.cache) {
+        this.samples = [];
+      }
       this.samples.push({
         at: tick.now,
         position: tick.position,
@@ -261,18 +302,37 @@ export class AdaptiveAuto {
   private evaluate(now: number): AdaptiveAction | null {
     // Nothing to replace while paused, nor while the end of the file drains
     // the cache by itself.
-    if (this.busy || !this.started || !this.playing || this.nearEnd) {
-      return null;
-    }
-    // A load that outlasts the grace counts from its end.
-    if (
-      this.loadingSince !== undefined &&
-      now >= this.graceUntil &&
-      !this.stalls.some((stall) => stall.to === undefined)
-    ) {
-      this.stalls.push({ from: Math.max(this.loadingSince, this.graceUntil) });
+    if (this.busy || !this.playing || this.nearEnd) return null;
+    if (!this.started) {
+      // A transcode's first image waits on the server, not on the link: a
+      // lower one would only make it start over. So would asking again a
+      // server that sent the same file back.
+      return this.stream.playMethod !== "Transcode" &&
+        !this.startLowered &&
+        this.startingSince !== undefined &&
+        now >= this.graceUntil &&
+        now - this.startingSince >= ADAPTIVE_START_BUDGET_MS
+        ? this.stepDown(now)
+        : null;
     }
     if (now < this.graceUntil) return null;
+    if (this.loadingSince !== undefined) {
+      // A load that outlasts the grace counts from its end.
+      const from = Math.max(this.loadingSince, this.graceUntil);
+      // A seek's never counts as a stall: it waits on the server like a start.
+      if (this.seekLoad) {
+        const slowLink =
+          now - from >= ADAPTIVE_STALL_BUDGET_MS &&
+          this.slowThroughput(now) !== undefined;
+        const overdue =
+          this.stream.playMethod !== "Transcode" &&
+          now - this.loadingSince >= ADAPTIVE_START_BUDGET_MS;
+        return slowLink || overdue ? this.stepDown(now) : null;
+      }
+      if (!this.stalls.some((stall) => stall.to === undefined)) {
+        this.stalls.push({ from });
+      }
+    }
     const dry =
       this.lowSince !== undefined &&
       now - this.lowSince >= ADAPTIVE_LOW_CACHE_MS;
@@ -290,13 +350,7 @@ export class AdaptiveAuto {
     const effective = this.stream.streamBitrate ?? this.stream.cap;
     if (effective !== undefined && effective <= ADAPTIVE_MIN_BITRATE)
       return null;
-    const throughput = this.throughput(now);
-    const reading =
-      throughput !== undefined &&
-      effective !== undefined &&
-      throughput < effective * ADAPTIVE_MIN_STEP
-        ? throughput
-        : undefined;
+    const reading = this.slowThroughput(now);
     let cap =
       reading !== undefined
         ? reading * this.ratio
@@ -319,6 +373,17 @@ export class AdaptiveAuto {
     return reading !== undefined
       ? { kind: "stepDown", cap, throughput: Math.round(reading) }
       : { kind: "stepDown", cap };
+  }
+
+  /** What the link carried, when that is less than the stream needs. */
+  private slowThroughput(now: number): number | undefined {
+    const throughput = this.throughput(now);
+    const { streamBitrate } = this.stream;
+    return throughput !== undefined &&
+      streamBitrate !== undefined &&
+      throughput < streamBitrate * ADAPTIVE_MIN_STEP
+      ? throughput
+      : undefined;
   }
 
   /**

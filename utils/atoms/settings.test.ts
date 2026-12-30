@@ -49,13 +49,14 @@ const {
   fetchPluginSettings,
   isNativeChromeActive,
   migrateStillWatchingSetting,
+  pluginSettingsAccountAtom,
   pluginSettingsAtom,
   redactPluginSettings,
   settingsAtom,
   useSettings,
   VideoPlayer,
 } = require("./settings") as typeof import("./settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 
 /** The failure axios raises once the server has answered with `status`. */
@@ -383,11 +384,15 @@ describe("refreshing the plugin settings", () => {
     clearMmkv();
     storage.setAny(PLUGIN_SETTINGS_KEY, stored);
     store.set(pluginSettingsAtom, stored);
+    store.set(userAtom, { Id: "bob", ServerId: "home" } as never);
+    store.set(pluginSettingsAccountAtom, "home:bob");
   });
 
   // The default store outlives the test: hand it back the way it was found.
-  afterEach(() => {
+  afterEach(async () => {
+    await cleanup();
     store.set(apiAtom, null);
+    store.set(userAtom, null);
     store.set(pluginSettingsAtom, undefined);
   });
 
@@ -461,6 +466,19 @@ describe("refreshing the plugin settings", () => {
       expect(mockLogAndCaptureError).not.toHaveBeenCalled();
     },
   );
+
+  test("keeps the atom reference only while the plugin settings are unchanged", async () => {
+    const before = store.get(pluginSettingsAtom);
+    await refreshAgainst(async () => ({
+      showCustomMenuLinks: { locked: true, value: true },
+    }));
+    expect(store.get(pluginSettingsAtom)).toBe(before);
+
+    const changed = { showCustomMenuLinks: { locked: true, value: false } };
+    await refreshAgainst(async () => changed);
+    expect(store.get(pluginSettingsAtom)).not.toBe(before);
+    expect(store.get(pluginSettingsAtom)).toEqual(changed);
+  });
 
   test("forgets what is stored when the server has no plugin", async () => {
     await refreshAgainst(async () => undefined);
@@ -649,6 +667,7 @@ describe("refreshing the plugin settings", () => {
   test.each(failuresThatSayNothing)(
     "leaves nothing of the previous account when the sign-in's refresh fails because %s",
     async (_case, failure) => {
+      store.set(pluginSettingsAccountAtom, "home:alice");
       store.set(apiAtom, {
         accessToken: "bob",
         getStreamyfinPluginSettings: async () => {
@@ -658,9 +677,7 @@ describe("refreshing the plugin settings", () => {
       const { result } = await renderHook(() => useSettings());
 
       await act(async () => {
-        await result.current.refreshStreamyfinPluginSettings({
-          atSignIn: true,
-        });
+        await result.current.refreshStreamyfinPluginSettings();
       });
 
       expect(store.get(pluginSettingsAtom)).toBeUndefined();
@@ -672,6 +689,7 @@ describe("refreshing the plugin settings", () => {
   // is stored by then is the next sign-in's business.
   test("leaves the next session's settings alone when a sign-in's refresh fails late", async () => {
     let fail: (error: Error) => void = () => {};
+    store.set(pluginSettingsAccountAtom, "home:alice");
     store.set(apiAtom, {
       accessToken: "bob",
       getStreamyfinPluginSettings: () =>
@@ -682,9 +700,7 @@ describe("refreshing the plugin settings", () => {
     const { result } = await renderHook(() => useSettings());
 
     await act(async () => {
-      const pending = result.current.refreshStreamyfinPluginSettings({
-        atSignIn: true,
-      });
+      const pending = result.current.refreshStreamyfinPluginSettings();
       store.set(apiAtom, {
         accessToken: "carol",
         getStreamyfinPluginSettings: async () => undefined,
@@ -786,6 +802,45 @@ describe("loading the settings", () => {
     expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({});
   });
 
+  // Five settings nothing in the app read. Every earlier build wrote their
+  // defaults to storage, so they must leave it, and never come back.
+  test("drops the five settings nothing reads and keeps the rest", async () => {
+    const unread = [
+      "downloadQuality",
+      "deviceProfile",
+      "mediaListCollectionIds",
+      "showHomeTitles",
+      "usePopularPlugin",
+    ];
+    const unreadIn = (settings: object) =>
+      Object.keys(settings).filter((key) => unread.includes(key));
+    const stored = () => JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        downloadQuality: { label: "Original quality", value: "original" },
+        deviceProfile: "Expo",
+        mediaListCollectionIds: [],
+        showHomeTitles: true,
+        usePopularPlugin: true,
+        forwardSkipTime: 15,
+      }),
+    );
+
+    const { result } = await renderHook(() => useSettings());
+
+    expect(unreadIn(result.current.settings)).toEqual([]);
+    expect(result.current.settings.forwardSkipTime).toBe(15);
+    expect(stored()).toEqual({ forwardSkipTime: 15 });
+
+    await act(async () =>
+      result.current.updateSettings({ forwardSkipTime: 20 }),
+    );
+
+    expect(stored().forwardSkipTime).toBe(20);
+    expect(unreadIn(stored())).toEqual([]);
+  });
+
   // A develop build seeded the plugin's remote quality with its values unchecked: one that is not a key stayed in the
   // settings and threw on the quality page (review of #2580).
   test("keeps only the keys of a stored remote quality", async () => {
@@ -819,6 +874,12 @@ describe("the stop playback confirmation", () => {
     // Jellyfin's Android TV app, Wholphin, Swiftfin and Plex all leave
     // playback on Back without asking.
     expect(defaultValues.confirmBeforeStoppingPlayback).toBe(false);
+  });
+});
+
+describe("the Cast receiver channel", () => {
+  test("is no choice until the user makes one: the build decides", () => {
+    expect(defaultValues.castReceiverChannel).toBeNull();
   });
 });
 
@@ -903,6 +964,27 @@ describe("the default quality", () => {
   });
 });
 
+describe("never transcoding at Max", () => {
+  const store = getDefaultStore();
+  afterEach(() => {
+    store.set(pluginSettingsAtom, undefined);
+    store.set(settingsAtom, null);
+  });
+
+  test("is off until it is turned on", () => {
+    expect(defaultValues.neverTranscodeAtMax).toBe(false);
+  });
+
+  test.each([true, false])("is %s when the admin locks it so", (value) => {
+    store.set(settingsAtom, { neverTranscodeAtMax: !value });
+    store.set(pluginSettingsAtom, {
+      neverTranscodeAtMax: { locked: true, value },
+    } as unknown as PluginLockableSettings);
+
+    expect(store.get(effectiveSettingsAtom).neverTranscodeAtMax).toBe(value);
+  });
+});
+
 describe("a setting the admin locked meanwhile", () => {
   const store = getDefaultStore();
   afterEach(() => store.set(pluginSettingsAtom, undefined));
@@ -924,6 +1006,57 @@ describe("a setting the admin locked meanwhile", () => {
     await act(async () => updateFromThatRender({ forwardSkipTime: 45 }));
 
     expect(store.get(settingsAtom)?.forwardSkipTime).toBe(30);
+  });
+});
+
+describe("a tab bar library the admin picked", () => {
+  const store = getDefaultStore();
+  afterEach(() => store.set(pluginSettingsAtom, undefined));
+  const ID = "f137a2dd21bbc1b99aa5c0f6bf02a805";
+  const served = (setting: object) => {
+    store.set(pluginSettingsAtom, { tabBarLibrary: setting } as never);
+    return store.get(effectiveSettingsAtom).tabBarLibrary;
+  };
+
+  test("locked, replaces the user's, or takes the tab away", () => {
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: true, value: ID })).toEqual({ Id: ID });
+    // Jellyfin leaves a null out of the plugin's JSON.
+    expect(served({ locked: true })).toBeNull();
+  });
+
+  test("unlocked, gives way to the user's", () => {
+    store.set(settingsAtom, { ...defaultValues, tabBarLibrary: { Id: "own" } });
+    expect(served({ locked: false, value: ID })).toEqual({ Id: "own" });
+  });
+
+  // "None" and "Remove from tab bar" store null, which reads as nothing set.
+  test("unlocked, is suggested once: the user can take the tab away", async () => {
+    clearMmkv();
+    store.set(settingsAtom, { ...defaultValues });
+    store.set(apiAtom, {
+      getStreamyfinPluginSettings: async () => ({
+        tabBarLibrary: { locked: false, value: ID },
+      }),
+    } as never);
+    const { result } = await renderHook(() => useSettings());
+    const refresh = () =>
+      act(async () => {
+        await result.current.refreshStreamyfinPluginSettings();
+      });
+
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toEqual({ Id: ID });
+
+    await act(async () =>
+      result.current.updateSettings({ tabBarLibrary: null }),
+    );
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+    await refresh();
+    expect(result.current.settings.tabBarLibrary).toBeNull();
+
+    await cleanup();
+    store.set(apiAtom, null);
   });
 });
 

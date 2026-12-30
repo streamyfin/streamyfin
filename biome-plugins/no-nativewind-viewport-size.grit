@@ -1,0 +1,13 @@
+language js
+
+JsxAttribute(name=$name, initializer=$initializer) as $attribute where {
+  $name <: r"^className$",
+  $initializer <: contains or {
+    JsxString() as $classList,
+    JsStringLiteralExpression() as $classList,
+    JsTemplateChunkElement() as $classList
+  } where {
+    $classList <: r"(?s)^['\x22]?(?:.*\s)?(?:[^\s:]+:)*!?(?:w-screen|h-screen)(?:\s.*)?['\x22]?$"
+  },
+  register_diagnostic(span=$attribute, message="NativeWind caches w-screen and h-screen at stylesheet registration. Size to the parent, or use useWindowDimensions() when you need the live window size.", severity="error")
+}

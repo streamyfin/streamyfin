@@ -1,10 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { focusManager, onlineManager } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { CanceledError } from "axios";
 import type React from "react";
+import { toast } from "sonner-native";
 import "@/augmentations";
-import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/seerr/page";
+import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/seerr/page";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { appRouter } from "@/test-utils/stubModules";
-import { MediaType, type TvDetails } from "@/utils/seerr/types";
+import { Permission } from "@/utils/seerr/permissions";
+import {
+  MediaRequestStatus,
+  MediaType,
+  type TvDetails,
+} from "@/utils/seerr/types";
 
 // The route of a "Request more" arrival: lightweight params, with no
 // overview nor votes of their own, and the tab group the series page sat in.
@@ -35,14 +43,18 @@ jest.mock(
 const mockSeerrApi = {
   tvDetails: jest.fn(),
   tvRatings: jest.fn(),
+  approveRequest: jest.fn(),
+  declineRequest: jest.fn(),
   imageProxy: (path: string) => `proxy:${path}`,
 };
+let mockPermissions = 32;
+const mockRefreshAfterRequest = jest.fn();
 jest.mock("@/hooks/useSeerr", () => ({
   useSeerr: () => ({
     seerrApi: mockSeerrApi,
-    seerrUser: { id: 7, permissions: 32 },
+    seerrUser: { id: 7, permissions: mockPermissions },
     requestMedia: jest.fn(),
-    refreshAfterRequest: jest.fn(),
+    refreshAfterRequest: mockRefreshAfterRequest,
     getTitle: jest.requireActual("@/utils/seerr/media").titleOf,
     getYear: jest.requireActual("@/utils/seerr/media").yearOf,
     getMediaType: jest.requireActual("@/utils/seerr/media").mediaTypeOf,
@@ -180,5 +192,130 @@ describe("Seerr page on a lightweight Request-more arrival", () => {
     };
     await view.rerender(tree());
     expect(mockPresentRequestModal).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A sign-out cuts the answer on its way, and whoever asked has left.
+describe("a pending request answered from the page", () => {
+  beforeEach(() => {
+    mockPermissions = 32 | Permission.MANAGE_REQUESTS;
+    mockRefreshAfterRequest.mockReset();
+    jest.mocked(toast.error).mockClear();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSeerrApi.tvDetails.mockResolvedValue({
+      ...DETAILS,
+      mediaInfo: {
+        ...DETAILS.mediaInfo,
+        requests: [{ id: 5, status: MediaRequestStatus.PENDING }],
+      },
+    });
+  });
+
+  afterEach(() => {
+    mockPermissions = 32;
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ["an approval", "seerr.approve", "approveRequest"],
+    ["a decline", "seerr.decline", "declineRequest"],
+  ] as const)(
+    "says nothing of %s that was cut",
+    async (_what, button, route) => {
+      mockSeerrApi[route].mockRejectedValue(new CanceledError());
+      await renderPage();
+
+      await fireEvent.press(await screen.findByText(button));
+
+      expect(mockSeerrApi[route]).toHaveBeenCalledWith(5);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(console.error).not.toHaveBeenCalled();
+      expect(mockRefreshAfterRequest).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    [
+      "an approval",
+      "seerr.approve",
+      "approveRequest",
+      "seerr.toasts.failed_to_approve_request",
+    ],
+    [
+      "a decline",
+      "seerr.decline",
+      "declineRequest",
+      "seerr.toasts.failed_to_decline_request",
+    ],
+  ] as const)(
+    "reports %s that failed",
+    async (_what, button, route, message) => {
+      mockSeerrApi[route].mockRejectedValue(new Error("refused"));
+      await renderPage();
+
+      await fireEvent.press(await screen.findByText(button));
+
+      expect(toast.error).toHaveBeenCalledWith(message);
+    },
+  );
+});
+
+describe("details Seerr did not give", () => {
+  // What the page really offers without details: nothing to play or request.
+  const withoutDetails = () => {
+    mockOffer = { ...mockOffer, requestMore: false, offersRequest: false };
+  };
+  const refetchOnFocus = () =>
+    act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    focusManager.setFocused(undefined);
+  });
+
+  test("says so, and shows the title once a retry gets them", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+    await renderPage();
+    expect(await screen.findByText("seerr.details_unavailable")).toBeTruthy();
+
+    mockSeerrApi.tvDetails.mockResolvedValue(DETAILS);
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  // The query waits for the connection and has not failed.
+  test("says so while the query waits for the network", async () => {
+    withoutDetails();
+    onlineManager.setOnline(false);
+    await renderPage();
+
+    expect(await screen.findByText("seerr.details_unavailable")).toBeTruthy();
+  });
+
+  test("says nothing while they load", async () => {
+    withoutDetails();
+    mockSeerrApi.tvDetails.mockReturnValue(new Promise(() => {}));
+    await renderPage();
+
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
+  });
+
+  test("keeps the details it has when a later refetch fails", async () => {
+    await renderPage();
+    await screen.findByText("common.play");
+    mockSeerrApi.tvDetails.mockClear();
+    mockSeerrApi.tvDetails.mockRejectedValue(new Error("Network Error"));
+
+    await refetchOnFocus();
+
+    expect(mockSeerrApi.tvDetails).toHaveBeenCalled();
+    expect(await screen.findByText("common.play")).toBeTruthy();
+    expect(screen.queryByText("seerr.details_unavailable")).toBeNull();
   });
 });

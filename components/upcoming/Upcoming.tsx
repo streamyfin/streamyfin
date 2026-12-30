@@ -1,13 +1,13 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CardData } from "@/components/cards/CardData";
 import { CardPill } from "@/components/cards/CardPill";
 import { CardRow } from "@/components/cards/CardRow";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { useEpisodeAirLabels } from "@/hooks/useEpisodeAirLabels";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useUpcomingEpisodes } from "@/hooks/useUpcomingEpisodes";
 
 type Props = {

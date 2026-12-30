@@ -1,7 +1,7 @@
 import { BottomSheetScrollView, BottomSheetView } from "@gorhom/bottom-sheet";
 import type { ComponentProps } from "react";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SHEET_PADDING, SHEET_PADDING_TOP } from "@/constants/Values";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
 /** Sheet content padding that keeps clear of the navigation bar. */

@@ -20,11 +20,32 @@ from them (`const columns = windowWidth < 600 ? 3 : 5`), and list them in `useMe
 `useEffect` deps like any other reactive value. A `useMemo` keyed on `windowWidth`
 is correct; caching the dimension itself, or a derivation whose deps omit it, is not.
 
+## A page is not always as wide as the window
+
+On an iPad held sideways the player can stand in a panel beside the page. A page, or a
+component drawn in one, reads `usePageDimensions` (`hooks/usePageDimensions.ts`) in place
+of `useWindowDimensions`: the width of its tab, and the window's height. Everywhere else
+it gives the window's own size.
+
+```typescript
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+
+const { width: windowWidth } = usePageDimensions();
+```
+
+The name stays `windowWidth`, so the rest of the page does not change.
+
+`useWindowDimensions` stays right for what covers the window: a sheet's height, the full
+screen player, a TV page. `hooks/usePageDimensions.test.tsx` lists the files of the tabs
+and of `components/` that read it, TV files aside, and fails on any other.
+
+## Artwork
+
 A square sized on the window, artwork for one, goes through `squareArtworkSide`
 (`utils/artworkSize.ts`). It takes the window's short side: sized on the width, a
 phone turned to landscape got a square far taller than the window. The square fits
 the window now, but what a page puts under it can still be a scroll away in
-landscape: on the now playing screen the title and controls start just below it.
+landscape.
 
 ## What not to do
 
@@ -32,6 +53,10 @@ landscape: on the now playing screen the title and controls start just below it.
   captures the launch-time value forever.
 - Do not bake `Dimensions.get` results into `StyleSheet.create` or constants computed
   once at import time.
+- Avoid NativeWind's `w-screen` and `h-screen` in native UI. These classes can
+  retain the dimensions resolved at stylesheet registration after a window
+  resize. Use `flex: 1` for a view that fills its parent, or
+  `StyleSheet.absoluteFill` for an overlay.
 
 `utils/scaleSize.ts` is a known exception in progress: it snapshots the window at
 module load to scale TV sizes. It is shared infrastructure, not a pattern to copy —
@@ -50,6 +75,9 @@ It is still a snapshot; for reactive screen layout in React, subscribe to
 `Dimensions` changes as described in `docs/research/dimensions-vs-usewindowdimensions.md`.
 
 ## Enforcement
+
+`biome-plugins/no-nativewind-viewport-size.grit` flags literal `w-screen` and
+`h-screen` classes in JSX `className` values, including variant-prefixed classes.
 
 `biome-plugins/no-dimensions-window-in-ui.grit` errors on `Dimensions.get("window")`
 in `app/`, `components/`, `hooks/` and `providers/`, `.ts` and `.tsx` files alike.

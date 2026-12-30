@@ -26,6 +26,7 @@ import {
   findRememberedSeason,
   replacementSeason,
 } from "@/utils/seasonSelection";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToSeconds } from "@/utils/time";
 import { buildItemCards, type CardData } from "../cards/CardData";
 import { CardListRow } from "../cards/CardListRow";
@@ -111,16 +112,18 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
     [seasons, seasonIndex],
   );
 
-  // For offline mode, we use season index number instead of ID
-  const selectedSeasonNumber = useMemo(() => {
+  // Offline, the season's number instead of its ID, or its name when it has no
+  // number. Null is only for no season picked yet.
+  const selectedOfflineSeason = useMemo(() => {
     if (!isOffline) return null;
-    return findRememberedSeason(seasons, seasonIndex)?.IndexNumber ?? null;
+    const season = findRememberedSeason(seasons, seasonIndex);
+    return season?.IndexNumber ?? season?.Name ?? null;
   }, [isOffline, seasons, seasonIndex]);
 
   const episodesKey = [
     "episodes",
     item.Id,
-    isOffline ? selectedSeasonNumber : selectedSeasonId,
+    isOffline ? selectedOfflineSeason : selectedSeasonId,
     isOffline,
     downloadsKeyPart(isOffline, refreshKey),
   ];
@@ -132,7 +135,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         return getDownloadedEpisodesForSeason(
           getDownloadedItems(),
           item.Id!,
-          selectedSeasonNumber!,
+          selectedOfflineSeason!,
         );
       }
 
@@ -158,7 +161,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
     },
     staleTime: isOffline ? Infinity : 0,
     enabled: isOffline
-      ? !!item.Id && selectedSeasonNumber !== null
+      ? !!item.Id && selectedOfflineSeason !== null
       : !!api && !!user?.Id && !!item.Id && !!selectedSeasonId,
   });
   const { data: episodes } = episodesQuery;
@@ -166,7 +169,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
   // seasons arrive: until a season is on screen, its episodes are not asked for.
   const awaitingSeason =
     seasons.length > 0 &&
-    (isOffline ? selectedSeasonNumber === null : selectedSeasonId === null);
+    (isOffline ? selectedOfflineSeason === null : selectedSeasonId === null);
   const episodeRow = episodeRowState(
     seasonsQuery,
     episodesQuery,
@@ -228,7 +231,7 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         if (!overview) return null;
         return (
           <Text numberOfLines={3} className='text-xs text-neutral-500 mt-2'>
-            {overview}
+            {plainText(overview)}
           </Text>
         );
       },

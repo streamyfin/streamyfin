@@ -1,13 +1,34 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { useLocales } from "expo-localization";
+import { useAtomValue } from "jotai";
+import { selectAtom } from "jotai/utils";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 import i18n from "@/i18n";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { deviceAppLanguage } from "@/utils/deviceLanguage";
 import { registerNotificationCategories } from "@/utils/notificationActions";
 import { createNotificationChannels } from "@/utils/notificationChannels";
 import { invalidateQueriesWhenOnline } from "@/utils/query/networkAwareInvalidate";
 
 type Notifications = Parameters<typeof createNotificationChannels>[0] &
   Parameters<typeof registerNotificationCategories>[0];
+
+// useSettings() would render the root again on every change of any setting.
+const preferredLanguageAtom = selectAtom(
+  effectiveSettingsAtom,
+  (settings) => settings.preferedLanguage,
+);
+
+/**
+ * The language picked in the settings, else the device's own. Android keeps the
+ * app running through a change of the device's language, hence the subscription.
+ */
+export const useShownLanguage = (): string => {
+  const preferred = useAtomValue(preferredLanguageAtom);
+  const [deviceLocale] = useLocales();
+  return preferred ?? deviceAppLanguage(deviceLocale);
+};
 
 /**
  * Shows the app in `language` once the stored settings have hydrated, and

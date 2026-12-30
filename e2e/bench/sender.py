@@ -1,9 +1,11 @@
-"""Cast sender for the Jellyfin receiver, without the app.
+"""Cast sender for the Streamyfin receiver, without the app.
 
-Talks to the receiver (`F007D354`) over its command channel exactly as the app does, so the
-receiver and the server can be tested on their own, and every message is replayed against the
-shared vectors in e2e/fixtures/receiver-protocol. pychromecast is imported lazily: the pure
-parts (message building, names, bus parsing, waiting) work without it.
+Talks to the receiver, the Streamyfin stable receiver (`RECEIVER_APP_ID`) unless `--app-id` names
+another, over its command channel exactly as the app does, so the receiver and the server can be
+tested on their own, and every message is replayed against the shared vectors in
+e2e/fixtures/receiver-protocol.
+pychromecast is imported lazily: the pure parts (message building, names, bus parsing, waiting)
+work without it.
 """
 
 from __future__ import annotations
@@ -23,18 +25,27 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from bench.jellyfin import TICKS_PER_SECOND
+
 try:
     import fcntl
 except ImportError:  # Windows has no flock: there the token store goes unlocked.
     fcntl = None
 
-RECEIVER_APP_ID = "F007D354"
+RECEIVER_APP_ID = "49156D1F"
+# Jellyfin's receiver, the one the bench drove before it recorded an app with each token (14/11): a
+# token kept without one was handed to it.
+JELLYFIN_RECEIVER_APP_ID = "F007D354"
+# What the Cast console hands out for an application: eight hexadecimal digits.
+APP_ID_PATTERN = re.compile(r"[0-9A-Fa-f]{8}")
 RECEIVER_NAMESPACE = "urn:x-cast:com.connectsdk"
 FALLBACK_NAME = "Chromecast"
 FALLBACK_ID_LENGTH = 8
 CAST_PORT = 8009
 PLAYER_STATE_PLAYING = "PLAYING"
-TICKS_PER_SECOND = 10_000_000
 # The cap every message carries unless one is asked for, as the app sends it when the user picked
 # none: the ceiling the receiver puts on its own bandwidth measurement. The receiver keeps the last
 # cap it was given while its app runs, so a message without one would leave an earlier cap in place.
@@ -48,13 +59,27 @@ NOT_KEPT_BY_RECEIVER = re.compile(rf"[^A-Za-z0-9_{JS_WHITESPACE}]")
 # What the receiver sends on its channel when a load fails: the PlaybackInfo error code, a failed
 # PlaybackInfo request, or a message it rejected.
 ERROR_TYPES = ("playbackerror", "connectionerror", "error")
-# The states in which the receiver answers Identify with a playbackstop, and plays on.
+# The states in which the receiver answers Identify with its state, and plays on.
 IDENTIFY_ANSWERED_STATES = frozenset({"PLAYING", "PAUSED"})
+# That answer: a playbackstart from the Streamyfin receiver, a playbackstop from the Jellyfin one.
+IDENTIFY_ANSWER_TYPES = frozenset({"playbackstart", "playbackstop"})
 # How long the summary waits for that answer once the status says one comes, polling every step.
 IDENTIFY_ANSWER_WAIT_SECONDS = 5.0
 IDENTIFY_ANSWER_POLL_SECONDS = 0.1
+# How the receiver begins its answer to a command it does not know, the command's name after it: a
+# receiver older than GetCapabilities answers it so (RECEIVER_UNKNOWN_COMMAND in constants/Cast.ts).
+UNKNOWN_COMMAND = "Unknown command: "
+# The features whose details this sender reads as they come; a newer receiver's others are left out,
+# and the speed range is checked on its own.
+DETAIL_FEATURES = ("queueEdit", "sleepTimer", "m4b")
+# How long an answer to GetCapabilities may take, as the app waits for it (RECEIVER_STATUS_TIMEOUT_MS),
+# polling every step.
+CAPABILITIES_TIMEOUT_SECONDS = 2.0
+CAPABILITIES_POLL_SECONDS = 0.1
 # What the receiver plays through children it picks itself when handed one first, as it does any folder.
 CONTAINER_TYPES = frozenset({"Playlist", "MusicArtist", "MusicGenre"})
+# The modes of SetSleepTimer and of the timer the receiver publishes.
+SLEEP_TIMER_MODES = frozenset({"duration", "endOfItem", "position", "off"})
 # The token each receiver was handed and the bitrate cap of its session, kept between runs. It holds
 # live tokens: git and Biome ignore it.
 TOKENS_PATH = Path(__file__).resolve().parent / "receiver-tokens.local.json"
@@ -115,6 +140,147 @@ def parse_bus_message(raw: str) -> BusMessage:
     return BusMessage(type=str(payload.get("type", "unknown")), message=payload.get("message"), data=payload.get("data"))
 
 
+def _is_speed(value: Any) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except OverflowError:  # An integer past what a float holds: the app reads it as Infinity.
+        return False
+
+
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def read_capabilities(message: BusMessage) -> dict | None:
+    """What the receiver says it can do, as the app reads it: its capabilities answer with the features
+    this sender knows, no feature for its Unknown command answer to GetCapabilities, None for any other
+    message."""
+    if message.type == "error" and message.message == f"{UNKNOWN_COMMAND}GetCapabilities":
+        return {"version": None, "features": {}}
+    if message.type != "capabilities" or not isinstance(message.data, dict):
+        return None
+    given = message.data.get("features")
+    given = given if isinstance(given, dict) else {}
+    features = {name: given[name] for name in DETAIL_FEATURES if isinstance(given.get(name), dict)}
+    rate = given.get("playbackRate")
+    if isinstance(rate, dict) and _is_speed(rate.get("min")) and _is_speed(rate.get("max")) and rate["min"] <= rate["max"]:
+        features["playbackRate"] = {"min": rate["min"], "max": rate["max"]}
+    version = message.data.get("version")
+    return {"version": version if isinstance(version, str) else None, "features": features}
+
+
+def wait_for_capabilities(
+    bus: list[BusMessage], since: int, timeout: float = CAPABILITIES_TIMEOUT_SECONDS, every: float = CAPABILITIES_POLL_SECONDS
+) -> dict:
+    """The answer to a GetCapabilities sent when the bus held `since` messages; no feature once the wait
+    runs out."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for message in bus[since:]:
+            read = read_capabilities(message)
+            if read is not None:
+                return read
+        if time.monotonic() >= deadline:
+            return {"version": None, "features": {}}
+        time.sleep(every)
+
+
+def read_queue(message: BusMessage) -> dict | None:
+    """The queue our receiver publishes, as the app reads it: the version of its items, the index of the
+    item playing (-1 for none) and the ids in order; None for any other message or one that does not
+    read."""
+    if message.type != "queue" or not isinstance(message.data, dict):
+        return None
+    data = message.data
+    version, index, items = data.get("version"), data.get("index"), data.get("items")
+    if not _is_integer(version) or not _is_integer(index) or not isinstance(items, list):
+        return None
+    ids = [item.get("id") if isinstance(item, dict) else None for item in items]
+    if any(not isinstance(item_id, str) for item_id in ids) or not -1 <= index < len(ids):
+        return None
+    return {"version": version, "index": index, "ids": ids}
+
+
+def read_queue_rejected(message: BusMessage) -> dict | None:
+    """The receiver's refusal of a queue edit, which the queue follows on the bus; None otherwise."""
+    if message.type != "queueRejected" or not isinstance(message.data, dict):
+        return None
+    version, reason = message.data.get("version"), message.data.get("reason")
+    if not _is_integer(version) or reason not in ("stale", "range"):
+        return None
+    return {"reason": reason, "version": version}
+
+
+def wait_for_queue(
+    bus: list[BusMessage], since: int, timeout: float = CAPABILITIES_TIMEOUT_SECONDS, every: float = CAPABILITIES_POLL_SECONDS
+) -> dict | None:
+    """The last queue published since the bus held `since` messages, once one came; None when none did
+    within the wait."""
+    deadline = time.monotonic() + timeout
+    while True:
+        published = [read for read in (read_queue(message) for message in bus[since:]) if read is not None]
+        if published:
+            return published[-1]
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(every)
+
+
+def queue_insert_next_options(items: list[dict], base_version: int) -> dict:
+    """QueueInsertNext's options: the items, slimmed, go right after the item playing."""
+    return {"items": [slim_item(item) for item in items], "baseVersion": base_version}
+
+
+def queue_remove_options(index: int, item_id: str, base_version: int) -> dict:
+    """QueueRemove's options: the item at `index`, refused unless `item_id` is the one there."""
+    return {"index": index, "id": item_id, "baseVersion": base_version}
+
+
+def queue_move_options(from_index: int, to_index: int, item_id: str, base_version: int) -> dict:
+    """QueueMove's options: the item at `from_index`, refused unless `item_id` is the one there, to `to_index`."""
+    return {"from": from_index, "to": to_index, "id": item_id, "baseVersion": base_version}
+
+
+def read_sleep_timer(message: BusMessage) -> dict | None:
+    """The sleep timer our receiver publishes, as the app reads it: a known mode, whether it ended, and the
+    time played a duration has left (None for the other modes); None for any other message or one that
+    does not read."""
+    if message.type != "sleepTimer" or not isinstance(message.data, dict):
+        return None
+    mode, remaining, expired = message.data.get("mode"), message.data.get("remainingSeconds"), message.data.get("expired")
+    if not isinstance(mode, str) or mode not in SLEEP_TIMER_MODES or not isinstance(expired, bool):
+        return None
+    if mode != "duration":
+        return {"mode": mode, "remainingSeconds": None, "expired": expired}
+    is_number = isinstance(remaining, (int, float)) and not isinstance(remaining, bool)
+    if not is_number or not math.isfinite(remaining) or remaining < 0:
+        return None
+    return {"mode": mode, "remainingSeconds": remaining, "expired": expired}
+
+
+def sleep_timer_options(mode: str, value: float | None = None) -> dict:
+    """SetSleepTimer's options: `value` is the seconds of a duration, or the position in the item playing."""
+    if mode == "duration":
+        return {"mode": mode, "seconds": value}
+    if mode == "position":
+        return {"mode": mode, "positionSeconds": value}
+    return {"mode": mode}
+
+
+def playback_rate_options(rate: float) -> dict:
+    """SetPlaybackRate's options: the TV plays `rate`, clamped to the range it announces, over the next items of
+    its queue; a new queue starts at 1."""
+    return {"rate": rate}
+
+
+def rate_on_receiver(rate: float, feature: dict) -> float:
+    """The speed the TV plays when asked for `rate`: clamped to the `playbackRate` range it announces, as the app
+    clamps what it sends."""
+    return min(max(rate, feature["min"]), feature["max"])
+
+
 def build_message(
     command: str,
     server_url: str,
@@ -123,12 +289,16 @@ def build_message(
     options: dict,
     receiver_name: str | None = None,
     max_bitrate: int | None = None,
+    receiver_id: str | None = None,
 ) -> dict:
     """The envelope the receiver expects on every message, keys in the order the app sends them, with
-    a bitrate cap on every one: uncapped unless `max_bitrate` is given."""
+    a bitrate cap on every one: uncapped unless `max_bitrate` is given. `receiver_id` is the Cast
+    device's own id, which the receiver takes as its DeviceId instead of one made from the name."""
     message: dict[str, Any] = {"command": command, "serverAddress": server_url, "accessToken": token, "userId": user_id}
     if receiver_name:
         message["receiverName"] = receiver_name
+    if receiver_id:
+        message["receiverId"] = receiver_id
     message["maxBitrate"] = max_bitrate or UNCAPPED_BITRATE
     message["options"] = in_whole_seconds(options) if command == "Seek" else options
     return message
@@ -347,6 +517,10 @@ class ReceiverTokens:
     cap the session was started with. An uncapped session is kept with UNCAPPED_BITRATE, and an
     entry without a cap is one whose cap is unknown.
 
+    Each token also records the receiver app it was handed to, Jellyfin's for an entry without,
+    kept before apps were recorded: a device runs one app at a time, and only the app holding the
+    token plays with it.
+
     The same file keeps the orphans, tokens no receiver holds whose sign-out failed: still valid,
     so kept until one goes through. Both live in one file, so a change to the two is one write: in
     two files, a run stopped between them left the same token held and orphaned, and the next run
@@ -425,7 +599,11 @@ class ReceiverTokens:
         entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
         return entry.get("maxBitrate") if entry else None
 
-    def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None) -> None:
+    def held_app(self, server: str, profile: str, target: str) -> str | None:
+        entry = self._read()["held"].get(server, {}).get(profile, {}).get(target)
+        return entry.get("appId", JELLYFIN_RECEIVER_APP_ID) if entry else None
+
+    def put(self, server: str, profile: str, target: str, session, max_bitrate: int | None = None, *, app_id: str = RECEIVER_APP_ID) -> None:
         with self._locked():
             data = self._read()
             held = data["held"].setdefault(server, {}).setdefault(profile, {})
@@ -434,7 +612,7 @@ class ReceiverTokens:
                 # Still valid on the server: kept for a later sign-out rather than forgotten. Its
                 # session's cap stays behind, an orphan drives no receiver.
                 self._add_orphan(data, server, profile, {"token": replaced["token"], "userId": replaced["userId"]})
-            entry = {"token": session.token, "userId": session.user_id}
+            entry = {"token": session.token, "userId": session.user_id, "appId": app_id}
             if max_bitrate:
                 entry["maxBitrate"] = max_bitrate
             held[target] = entry
@@ -488,12 +666,12 @@ def answers_identify(final: MediaSample | None) -> bool:
 
 
 def identify_answer(bus: list[BusMessage], identified_at: int | None, final: MediaSample | None) -> int | None:
-    """Where the playbackstop answering an Identify sits in the bus, or None: it carries the play
-    session the final status names."""
+    """Where the message answering an Identify sits in the bus, or None: it carries the play session
+    the final status names."""
     if identified_at is None or not answers_identify(final):
         return None
     return next(
-        (index for index in range(identified_at, len(bus)) if bus[index].type == "playbackstop" and play_session_of(bus[index]) == final.play_session_id),
+        (index for index in range(identified_at, len(bus)) if bus[index].type in IDENTIFY_ANSWER_TYPES and play_session_of(bus[index]) == final.play_session_id),
         None,
     )
 
@@ -513,10 +691,10 @@ def summarize_bus(bus: list[BusMessage], identified_at: int | None = None, final
     needs. Every status message carries the receiver's state, not only the progress reports.
 
     `identified_at` is where the bus stood when an Identify was sent, and `final` the status read after
-    it. A receiver that plays or pauses answers Identify with a playbackstop carrying its state, its
-    play session among it, and plays on. So when the final status still plays or pauses, the
-    playbackstop of its play session is that answer, reported as `identifyAnswered` and not counted as
-    a stop. The state read before the send does not tell: it can change before the Identify arrives."""
+    it. A receiver that plays or pauses answers Identify with its state, its play session among it, and
+    plays on: a playbackstart from the Streamyfin receiver, a playbackstop from the Jellyfin one. So
+    when the final status still plays or pauses, the first of those of its play session after the send
+    is that answer, reported as `identifyAnswered` and counted as neither a start nor a stop. The state read before the send does not tell: it can change before the Identify arrives."""
     answer = identify_answer(bus, identified_at, final)
     counts: dict[str, int] = {}
     last_progress = None
@@ -541,13 +719,13 @@ def summarize_bus(bus: list[BusMessage], identified_at: int | None = None, final
     return summary
 
 
-def receiver_controller_class():
+def receiver_controller_class(app_id: str = RECEIVER_APP_ID):
     from pychromecast.controllers import BaseController
 
     class JellyfinReceiverController(BusCollector, BaseController):
         def __init__(self) -> None:
             BusCollector.__init__(self)
-            BaseController.__init__(self, RECEIVER_NAMESPACE, supporting_app_id=RECEIVER_APP_ID)
+            BaseController.__init__(self, RECEIVER_NAMESPACE, supporting_app_id=app_id)
 
         def receive_message(self, message, data: dict) -> bool:  # noqa: ARG002 - pychromecast callback shape
             self.collect(message.payload_utf8)
@@ -562,22 +740,52 @@ def receiver_controller_class():
 
 def connect(target, timeout: float = 10.0):
     import pychromecast
+    from pychromecast.dial import get_device_info
 
-    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, None, None, None), timeout=timeout)
+    # pychromecast takes a device's id from its mDNS record only: reached by its address, the cast
+    # would have none to send as the app does (receiver_id_of). None when the device does not say.
+    device = get_device_info(target.host, timeout=timeout)
+    cast = pychromecast.get_chromecast_from_host((target.host, CAST_PORT, device.uuid if device else None, None, None), timeout=timeout)
     cast.wait(timeout=timeout)
     return cast
 
 
-def launch(cast, timeout: float = 20.0, fresh: bool = False) -> None:
-    """Starts the receiver unless it runs. `fresh` quits a running one first: the receiver keeps the
-    device name of the first message it gets, so a receiver another sender started would be measured
-    under that sender's name."""
-    if fresh and cast.app_id == RECEIVER_APP_ID:
+def receiver_id_of(cast) -> str | None:
+    """The Cast device's own id as the Cast SDK hands it to the app, 32 lowercase hexadecimal digits,
+    which the app sends as receiverId and the receiver takes as its DeviceId. None when unknown."""
+    uuid = getattr(cast, "uuid", None)
+    return uuid.hex if uuid else None
+
+
+class LaunchRefused(Exception):
+    """The device would not start the app: an id it does not know, or one it is not registered to
+    run yet."""
+
+    def __init__(self, app_id: str, reason: str):
+        super().__init__(f"the device refused to launch {app_id}: {reason}")
+        self.app_id = app_id
+        self.reason = reason
+
+
+def parse_app_id(value: str) -> str:
+    if not APP_ID_PATTERN.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a Cast app id, eight hexadecimal digits")
+    return value.upper()
+
+
+def launch(cast, app_id: str = RECEIVER_APP_ID, timeout: float = 20.0, fresh: bool = False) -> None:
+    """Starts the receiver app unless it runs. `fresh` quits a running one first: the receiver keeps
+    the device name of the first message it gets, so a receiver another sender started would be
+    measured under that sender's name."""
+    if fresh and cast.app_id == app_id:
         cast.quit_app(timeout=timeout)
-        _wait_until(lambda: cast.app_id != RECEIVER_APP_ID, timeout, f"receiver app {RECEIVER_APP_ID} to quit")
-    if cast.app_id != RECEIVER_APP_ID:
-        cast.start_app(RECEIVER_APP_ID, timeout=timeout)
-    _wait_until(lambda: cast.app_id == RECEIVER_APP_ID, timeout, f"receiver app {RECEIVER_APP_ID}")
+        _wait_until(lambda: cast.app_id != app_id, timeout, f"receiver app {app_id} to quit")
+    if cast.app_id != app_id:
+        try:
+            cast.start_app(app_id, timeout=timeout)
+        except Exception as error:  # noqa: BLE001 - pychromecast raises its own types, not imported here
+            raise LaunchRefused(app_id, str(error)) from error
+    _wait_until(lambda: cast.app_id == app_id, timeout, f"receiver app {app_id}")
 
 
 def _wait_until(condition: Callable[[], bool], timeout: float, what: str) -> None:
@@ -588,9 +796,9 @@ def _wait_until(condition: Callable[[], bool], timeout: float, what: str) -> Non
         time.sleep(0.5)
 
 
-def attach(cast, timeout: float = 10.0):
+def attach(cast, app_id: str = RECEIVER_APP_ID, timeout: float = 10.0):
     """Registers the receiver channel on a running app and waits until both channels are usable."""
-    controller = receiver_controller_class()()
+    controller = receiver_controller_class(app_id)()
     cast.register_handler(controller)
     cast.media_controller.block_until_active(timeout=timeout)
     return controller
@@ -635,6 +843,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", default="test")
     parser.add_argument("--target", required=True, help="Cast target name from the bench configuration")
     parser.add_argument("--keep", help="Copy the report to the keep directory under this subject")
+    parser.add_argument(
+        "--app-id", type=parse_app_id, default=RECEIVER_APP_ID, help=f"Cast receiver app to drive, eight hexadecimal digits; {RECEIVER_APP_ID}, the Streamyfin stable receiver, by default"
+    )
     sub = parser.add_subparsers(dest="action", required=True)
     play = sub.add_parser("play-now")
     play.add_argument("--item", required=True, help="Lab code or name prefix, or a channel name with --channel")
@@ -770,15 +981,29 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         cast = connect(target)
         note("connected", target=target.name, app=cast.app_display_name)
         # Only a play starts the receiver: any other action would close what the TV shows for nothing.
+        refused = None
         if args.action == "play-now":
-            launch(cast)
-        if cast.app_id != RECEIVER_APP_ID:
+            try:
+                launch(cast, args.app_id)
+            except LaunchRefused as error:
+                refused = error
+                note("launch refused", app_id=error.app_id, reason=error.reason)
+        # A held token goes once the app it was handed to no longer runs, and only then: a command to
+        # one app must not revoke the token another app plays with.
+        held_app = tokens.held_app(*key)
+        if held is not None and held_app != cast.app_id:
+            revoke_held(f"receiver app {held_app} not running")
+            # Its sign-out failed: still valid, it stays on record for a later one, an orphan once this
+            # run's token takes its place, and goes to no other app.
+            held = None
+        if refused is not None:
+            cast.disconnect(timeout=5)
+            return 1
+        if cast.app_id != args.app_id:
             note("receiver", running=False)
-            if held is not None:
-                revoke_held("receiver not running")
             cast.disconnect(timeout=5)
             return 0 if args.action in ("status", "stop") else 1
-        controller = attach(cast)
+        controller = attach(cast, args.app_id)
         before = refresh_status(cast)
         note("receiver", app_id=cast.app_id, state=before.player_state, answered=before.answered)
         if held is not None and should_sign_out(before):
@@ -805,7 +1030,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
         def send(command: str, options: dict | None = None) -> None:
             nonlocal handed, session_cap
             handed = session
-            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate)
+            message = build_message(command, server.url, session.token, session.user_id, options or {}, receiver_name, max_bitrate, receiver_id_of(cast))
             controller.send(message)
             if cap_known:
                 session_cap = message["maxBitrate"]
@@ -841,8 +1066,8 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
             pass
         else:
             if args.action == "identify":
-                # A playing receiver answers with a playbackstop and plays on: the summary tells it
-                # apart, from the status read after the send.
+                # A playing receiver answers with its state and plays on, a playbackstart from the
+                # Streamyfin receiver: the summary tells it apart, from the status read after the send.
                 identified_at = len(controller.bus)
             send({"identify": "Identify", "pause": "Pause", "unpause": "Unpause", "stop": "Stop"}[args.action])
         if args.action == "stop":
@@ -875,7 +1100,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
                 tokens.orphan(args.server, args.profile, own)
             if handed is not None:
                 if not should_sign_out(final):
-                    tokens.put(*key, handed, session_cap)
+                    tokens.put(*key, handed, session_cap, app_id=args.app_id)
                     if final is None or not final.answered:
                         state = "state unknown after sending"
                     else:
@@ -884,7 +1109,7 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
                 else:
                     # On record before the wait, which a Ctrl-C can cut short, and until its sign-out: a token
                     # still valid on the server is revoked by the next run to this receiver.
-                    tokens.put(*key, handed, session_cap)
+                    tokens.put(*key, handed, session_cap, app_id=args.app_id)
                     if not wait_for_stop_report(client, handed.token, receiver_name, handed.user_id):
                         note("stop report", seen=False, after_seconds=STOP_REPORT_TIMEOUT_SECONDS)
                     if revoke(handed, f"receiver {final.player_state} after {args.action}"):
@@ -898,5 +1123,4 @@ def _drive(args, config, server, target, account, tokens: ReceiverTokens) -> int
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     sys.exit(main())

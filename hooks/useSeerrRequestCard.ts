@@ -28,7 +28,7 @@ export const useSeerrRequestCard = (request: MediaRequest) => {
   const mediaType = request.media?.mediaType ?? request.type;
   const tmdbId = request.media?.tmdbId;
 
-  const { data: details } = useSeerrTitleDetails(mediaType, tmdbId);
+  const { data: details } = useSeerrTitleDetails(seerrApi, mediaType, tmdbId);
 
   // Asked again only while one of its downloads runs, to move the badge
   // along: the list, asked again on each visit, brings the rest.

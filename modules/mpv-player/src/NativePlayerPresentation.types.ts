@@ -6,12 +6,12 @@
  * anything down; native never sees ticks.
  */
 
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
+import type { AudioPlayerPress } from "./AudioPlayerPresentation.types";
 import type { OutputPickerStrings } from "./cast/Cast.types";
 
 export type NativePlayerPlayMethod =
-  | "DirectPlay"
-  | "DirectStream"
-  | "Transcode";
+  "DirectPlay" | "DirectStream" | "Transcode";
 
 export type NativePlayerStreamConfig = {
   url: string;
@@ -24,6 +24,8 @@ export type NativePlayerStreamConfig = {
   initialAudioMpvId?: number;
   playMethod?: NativePlayerPlayMethod;
   transcodeReasons?: string[];
+  /** What Auto asked the server for, as the technical info says it; none for a picked quality. */
+  autoQuality?: string;
   cacheConfig?: {
     enabled?: "auto" | "yes" | "no";
     cacheSeconds?: number;
@@ -59,7 +61,17 @@ export type NativePlayerMetadata = {
   artworkUri?: string;
   /** Custom proxy auth headers for `artworkUri`, when it needs them. */
   artworkHeaders?: Record<string, string>;
+  /**
+   * The artwork's width over its height, when known before it loads: the
+   * remote screen sizes its image's box to it lying down.
+   */
+  artworkAspectRatio?: number;
   isEpisode?: boolean;
+  /**
+   * The item's length as the server gives it, in seconds: the scrubber's length
+   * while a stream opens, until the player reads the file's own.
+   */
+  durationSec?: number;
 };
 
 export type NativePlayerChapter = {
@@ -68,11 +80,7 @@ export type NativePlayerChapter = {
 };
 
 export type NativePlayerSegmentType =
-  | "Intro"
-  | "Outro"
-  | "Recap"
-  | "Commercial"
-  | "Preview";
+  "Intro" | "Outro" | "Recap" | "Commercial" | "Preview";
 
 /**
  * What the player does with a segment. Resolved on the JS side from the
@@ -124,6 +132,8 @@ export type NativePlayerNextEpisode = {
 
 export type NativePlayerTrackMenuItem = {
   label: string;
+  /** A second line under the label: format, codec and flags. Absent when the label says it all. */
+  detail?: string;
   jellyfinIndex: number;
   selected?: boolean;
   /**
@@ -216,6 +226,7 @@ export type NativePlayerStrings = Partial<
     | "segmentSkippedCommercial"
     | "segmentSkippedPreview"
     | "nextEpisode"
+    | "previousEpisode"
     | "playNow"
     | "cancel"
     | "episodes"
@@ -226,6 +237,8 @@ export type NativePlayerStrings = Partial<
     | "technicalInfo"
     | "playbackError"
     | "close"
+    /** The iPad panel's button for a screen reader. */
+    | "fullScreen"
     | "reset"
     | "off"
     | "quality"
@@ -240,11 +253,13 @@ export type NativePlayerStrings = Partial<
     | "unlock"
     | "stillWatching"
     | "continueWatching"
+    | "playHere"
     | "goBack"
     | "endsAt"
     | "live"
     | "zoomToFill"
     | "pictureInPicture"
+    | "playingOnExternalDisplay"
     | "stop"
     | "stopPlayback"
     | "stopPlayingTitle"
@@ -261,6 +276,7 @@ export type NativePlayerStrings = Partial<
     | "play"
     | "pause"
     | "castConnecting"
+    | "reconnecting"
     | "playbackPosition",
     string
   >
@@ -436,7 +452,8 @@ export type NativePlayerTrackSelectionRequest = {
 };
 
 export type NativePlayerNextEpisodeRequest = {
-  reason: "userTap" | "countdown";
+  /** `nextUp`: Continue on the remote player's card, at the end of the list the TV got. */
+  reason: "userTap" | "countdown" | "nextUp";
   positionSec: number;
 };
 
@@ -444,7 +461,11 @@ export type NativePlayerDismissReason =
   | "closeButton"
   | "programmatic"
   | "playbackEnded"
-  | "error";
+  | "error"
+  /** The remote player only: the connection to the TV is over. */
+  | "remoteEnded"
+  /** The remote player only: the TV was stopped, from its remote or a sender. */
+  | "remoteStopped";
 
 export type NativePlayerDismissPayload = {
   positionSec: number;
@@ -465,13 +486,20 @@ export type NativePlayerEvents = {
   }) => void;
   onProgress: (payload: NativePlayerProgressPayload) => void;
   onPlaybackStateChange: (payload: NativePlayerStateChangePayload) => void;
-  onError: (payload: { error: string }) => void;
+  /** `failureMark`: the remote player's, which the failure shown for this error carries back. */
+  onError: (payload: { error: string; failureMark?: number }) => void;
   /**
    * Fired after embedded track enumeration AND again after each external
    * sub-add — re-run the subtitle identity resolution on every fire.
    */
   onTracksReady: (payload: Record<string, never>) => void;
   onPictureInPictureChange: (payload: { isActive: boolean }) => void;
+  /**
+   * iOS only: the player's screen closed while its video plays in the picture
+   * in picture window, over the page it covered, or is back. The player is
+   * still presented (isNativePlayerPresented), and plays on.
+   */
+  onPlayerScreenChange: (payload: { isShown: boolean }) => void;
   onTrackSelectionRequested: (
     payload: NativePlayerTrackSelectionRequest,
   ) => void;
@@ -498,6 +526,8 @@ export type NativePlayerEvents = {
   /** EOF with no next episode configured; native auto-dismisses after this. */
   onPlaybackEnded: (payload: { positionSec: number }) => void;
   onDismiss: (payload: NativePlayerDismissPayload) => void;
+  /** The audio or remote screen asks for the other place, by its full screen button or its chevron. iOS only. */
+  onPlaceRequested: (payload: { place: PlayerScreenPlace }) => void;
   /** Search sheet opened / language changed; answer via updateSubtitleSearch. */
   onSubtitleSearchRequested: (payload: { language: string }) => void;
   /** A result row was tapped; resultId keys into the last pushed results. */
@@ -524,4 +554,12 @@ export type NativePlayerEvents = {
     itemId?: string | null;
     wasPlaying?: boolean;
   }) => void;
+  /** The remote player only: Play here under a failed send, from the TV's position. */
+  onPlayHereRequested: (payload: { positionSec: number }) => void;
+  /** The remote player only: its technical info panel opened, and JS writes it (`updateRemoteTechnicalInfo`). */
+  onTechnicalInfoRequested: (payload: Record<string, unknown>) => void;
+  /** The remote player only: the panel closed, the screen with it included. */
+  onTechnicalInfoClosed: (payload: Record<string, unknown>) => void;
+  /** The audio player only: a press on its screen, which JS answers through the audio session. */
+  onAudioPlayerAction: (payload: AudioPlayerPress) => void;
 };

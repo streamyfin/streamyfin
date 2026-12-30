@@ -36,6 +36,12 @@ internal final class RemotePlayerUnsupportedException: Exception, @unchecked Sen
 	}
 }
 
+internal final class AudioPlayerUnsupportedException: Exception, @unchecked Sendable {
+	override var reason: String {
+		"This device does not present an audio player"
+	}
+}
+
 /// Module-level (non-view) player: presents a full-screen native
 /// UIViewController with SwiftUI controls over the engine the config names.
 /// Compiles for both iOS and tvOS; the view controller hosts the platform's
@@ -45,7 +51,7 @@ internal final class RemotePlayerUnsupportedException: Exception, @unchecked Sen
 /// JS must attach every event listener BEFORE calling presentPlayer: module
 /// events emitted with no listener are dropped.
 public class NativePlayerModule: Module {
-	/// The player presented, local or remote: one at a time.
+	/// The player presented, local, remote or audio: one at a time.
 	private var presented: PresentedPlayer?
 
 	/// The local player, for its own calls: load, mpv tracks, SyncPlay, technical info, Now Playing.
@@ -61,22 +67,17 @@ public class NativePlayerModule: Module {
 		case let .unsupportedEngine(name): return UnsupportedEngineException(name)
 		case .noRemoteEngine: return NoRemoteEngineException()
 		case .remoteUnsupported: return RemotePlayerUnsupportedException()
+		case .audioUnsupported: return AudioPlayerUnsupportedException()
 		}
 	}
 
-	/// The remote engine a screen borrows, nil without one. Tier 1 builds (fake Cast receivers) lend a fake
-	/// TV, shut down when the screen hands it back; the engine bound to a real Cast session comes later.
-	private static func remoteEngineLease() -> RemoteEngineLease? {
-		#if os(iOS) && !targetEnvironment(macCatalyst)
-		guard RemoteTargets.fakeDevices else { return nil }
-		let fake = FakeRemoteEngine(deliver: mainQueueSchedule)
-		return RemoteEngineLease(engine: fake) { fake.shutdown() }
-		#else
-		return nil
-		#endif
+	/// Whether the holder has an engine to lend: the one it keeps with the Cast session (the fake receivers' fake
+	/// one in a tier 1 build); none without a session, or in a published build, where JS gives it no server.
+	private static var hasRemoteEngine: Bool {
+		RemotePlayback.shared.engine != nil
 	}
 
-	/// tvOS and Catalyst do not cast, so they never present the remote player.
+	/// tvOS and Catalyst do not cast, so they never present the remote player, nor the audio one drawn on its screen.
 	private static var castsFromThisDevice: Bool {
 		#if os(tvOS) || targetEnvironment(macCatalyst)
 		return false
@@ -91,13 +92,16 @@ public class NativePlayerModule: Module {
 		Events(
 			"onLoad", "onProgress", "onPlaybackStateChange", "onError",
 			"onTracksReady", "onPictureInPictureChange",
+			"onPlayerScreenChange",
 			"onTrackSelectionRequested", "onSpeedChange",
 			"onQualitySelected", "onSubtitleScaleChange",
 			"onOrientationChangeRequested",
 			"onNextEpisodeRequested", "onPreviousEpisodeRequested",
 			"onEpisodeSelected", "onPlaybackEnded", "onDismiss",
 			"onSubtitleSearchRequested", "onSubtitleDownloadRequested",
-			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested"
+			"onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
+			"onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed",
+			"onAudioPlayerAction", "onPlaceRequested"
 		)
 
 		// MARK: - Lifecycle
@@ -140,21 +144,15 @@ public class NativePlayerModule: Module {
 		AsyncFunction("presentRemotePlayer") { (config: RemotePlayerConfigRecord, promise: Promise) in
 			let isTv = !Self.castsFromThisDevice
 			let alreadyPresented = self.presented != nil
-			let lease = !alreadyPresented && !isTv ? Self.remoteEngineLease() : nil
 			if let refusal = PresentRefusal(
-				presented: alreadyPresented, hasRemoteEngine: lease != nil, isTv: isTv
+				presented: alreadyPresented, hasRemoteEngine: Self.hasRemoteEngine, isTv: isTv
 			) {
 				promise.reject(Self.exception(for: refusal))
 				return
 			}
 			#if os(iOS)
-			// The refusal above already turned a missing lease away: this only unwraps it.
-			guard let lease else {
-				promise.reject(NoRemoteEngineException())
-				return
-			}
 			let remote = RemotePlayerSession(
-				lease: lease,
+				playback: RemotePlayback.shared,
 				emit: { [weak self] name, body in
 					self?.sendEvent(name, body)
 				},
@@ -185,6 +183,95 @@ public class NativePlayerModule: Module {
 			#endif
 		}.runOnQueue(.main)
 
+		// A new send while the remote screen is up: its whole config, in place. False when none is up.
+		AsyncFunction("updateRemotePlayer") { (config: RemotePlayerConfigRecord) -> Bool in
+			#if os(iOS)
+			return (self.presented as? RemotePlayerSession)?.update(config: config) ?? false
+			#else
+			return false
+			#endif
+		}.runOnQueue(.main)
+
+		// The remote screen from the iPad's panel to full screen and back: nothing else of it changes.
+		AsyncFunction("updateRemotePlayerPlace") { (place: String, closesToPanel: Bool) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.updatePlace(place, closesToPanel: closesToPanel)
+			#endif
+		}.runOnQueue(.main)
+
+		// What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+		AsyncFunction("updateRemoteTechnicalInfo") { (lines: [RemoteTechnicalLineRecord]) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.viewModel.technicalLines = lines.map { (label: $0.label, value: $0.value) }
+			#endif
+		}.runOnQueue(.main)
+
+		// What JS says of a send that failed, nil to take it away: nothing when no remote screen is up.
+		AsyncFunction("showRemotePlayerFailure") { (failure: RemotePlayerFailureRecord?) in
+			#if os(iOS)
+			(self.presented as? RemotePlayerSession)?.showFailure(failure)
+			#endif
+		}.runOnQueue(.main)
+
+		// The audio player: the remote's screen over the app's audio session, which JS publishes.
+		AsyncFunction("presentAudioPlayer") { (config: AudioPlayerConfigRecord, promise: Promise) in
+			if let refusal = PresentRefusal.audio(presented: self.presented != nil, isTv: !Self.castsFromThisDevice) {
+				promise.reject(Self.exception(for: refusal))
+				return
+			}
+			#if os(iOS)
+			let audio = AudioPlayerSession(
+				emit: { [weak self] name, body in
+					self?.sendEvent(name, body)
+				},
+				onTornDown: { [weak self] in
+					self?.presented = nil
+				},
+				presenterProvider: { [weak self] in
+					self?.appContext?.utilities?.currentViewController()
+				}
+			)
+			self.presented = audio
+			do {
+				try audio.present(config: config) { promise.resolve() }
+			} catch {
+				audio.teardownImmediately()
+				self.presented = nil
+				promise.reject(error)
+			}
+			#else
+			promise.reject(AudioPlayerUnsupportedException())
+			#endif
+		}.runOnQueue(.main)
+
+		// What the session became, its whole config, in place. False when no audio screen is up.
+		AsyncFunction("updateAudioPlayer") { (config: AudioPlayerConfigRecord) -> Bool in
+			#if os(iOS)
+			return (self.presented as? AudioPlayerSession)?.update(config: config) ?? false
+			#else
+			return false
+			#endif
+		}.runOnQueue(.main)
+
+		AsyncFunction("updateAudioPlayerPosition") { (positionSec: Double, durationSec: Double) in
+			#if os(iOS)
+			(self.presented as? AudioPlayerSession)?.updatePosition(positionSec: positionSec, durationSec: durationSec)
+			#endif
+		}.runOnQueue(.main)
+
+		// The audio screen only: dismiss() would close a movie.
+		AsyncFunction("dismissAudioPlayer") { (promise: Promise) in
+			#if os(iOS)
+			guard let audio = self.presented as? AudioPlayerSession else {
+				promise.resolve()
+				return
+			}
+			audio.dismiss(reason: .programmatic) { promise.resolve() }
+			#else
+			promise.resolve()
+			#endif
+		}.runOnQueue(.main)
+
 		AsyncFunction("load") { (config: PlayerPresentConfigRecord, promise: Promise) in
 			guard let session = self.session else {
 				promise.reject(NoActivePlayerException())
@@ -212,6 +299,13 @@ public class NativePlayerModule: Module {
 		Function("isPresented") { () -> Bool in
 			return self.presented != nil
 		}
+
+		// iPhone and iPad: a player whose screen closed for picture in picture, back full screen.
+		AsyncFunction("showPlayer") {
+			#if os(iOS)
+			self.session?.showPlayer()
+			#endif
+		}.runOnQueue(.main)
 
 		// MARK: - Late-arriving data pushes
 
@@ -349,10 +443,23 @@ public class NativePlayerModule: Module {
 		}.runOnQueue(.main)
 
 		OnDestroy {
-			// App reload / module teardown while a player is up: tear down
-			// synchronously so the mpv handle and audio session are released.
-			self.presented?.teardownImmediately()
-			self.presented = nil
+			// App reload / module teardown while a player is up: the player is
+			// dismissed and the mpv handle and audio session released. That is
+			// UIKit work (the presented player, the external display's window),
+			// and Expo can destroy a module off the main thread. Every async
+			// function of this module runs on the main queue, so a teardown queued
+			// there still comes before anything a new JS instance asks for; mpv
+			// itself is destroyed off the main thread either way
+			// (MPVLayerRenderer.stop).
+			let teardown = {
+				self.presented?.teardownImmediately()
+				self.presented = nil
+			}
+			if Thread.isMainThread {
+				teardown()
+			} else {
+				DispatchQueue.main.async(execute: teardown)
+			}
 		}
 	}
 

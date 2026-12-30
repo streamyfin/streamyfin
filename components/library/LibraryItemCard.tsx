@@ -2,46 +2,26 @@ import { Ionicons } from "@expo/vector-icons";
 import type {
   BaseItemDto,
   BaseItemKind,
-  CollectionType,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  type TouchableOpacityProps,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { type TouchableOpacityProps, View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { useTabBarLibrarySheet } from "@/hooks/useTabBarLibrarySheet";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { libraryIcon } from "@/utils/library/libraryIcons";
 import { TouchableItemRouter } from "../common/TouchableItemRouter";
 
 interface Props extends TouchableOpacityProps {
   library: BaseItemDto;
 }
-
-type IconName = React.ComponentProps<typeof Ionicons>["name"];
-
-const icons: Record<CollectionType, IconName> = {
-  movies: "film",
-  tvshows: "tv",
-  music: "musical-notes",
-  books: "book",
-  homevideos: "videocam",
-  boxsets: "albums",
-  playlists: "list",
-  folders: "folder",
-  livetv: "tv",
-  musicvideos: "musical-notes",
-  photos: "images",
-  trailers: "videocam",
-  unknown: "help-circle",
-} as const;
 
 /** The card's height (`h-20`), in points. */
 const CARD_HEIGHT = 80;
@@ -53,10 +33,11 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const { settings } = useSettings();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const isCover = settings?.libraryOptions?.imageStyle === "cover";
 
   const { t } = useTranslation();
+  const showSheet = useTabBarLibrarySheet(library);
 
   const url = useMemo(
     () =>
@@ -103,7 +84,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
     }
 
     return nameStr;
-  }, [library.CollectionType]);
+  }, [library.CollectionType, t]);
 
   const { data: itemsCount } = useQuery({
     queryKey: ["library-count", library.Id],
@@ -134,13 +115,13 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
 
   if (settings?.libraryOptions?.display === "row") {
     return (
-      <TouchableItemRouter item={library} className='w-full px-4'>
+      <TouchableItemRouter
+        item={library}
+        onLongPress={showSheet}
+        className='w-full px-4'
+      >
         <View className='flex flex-row items-center w-full relative '>
-          <Ionicons
-            name={icons[library.CollectionType!] || "folder"}
-            size={22}
-            color={"#e5e5e5"}
-          />
+          <Ionicons name={libraryIcon(library)} size={22} color={"#e5e5e5"} />
           <Text className='text-start px-4 text-neutral-200'>
             {library.Name}
           </Text>
@@ -156,7 +137,11 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
 
   if (isCover) {
     return (
-      <TouchableItemRouter item={library} className='w-full'>
+      <TouchableItemRouter
+        item={library}
+        onLongPress={showSheet}
+        className='w-full'
+      >
         <View className='flex justify-center rounded-xl w-full relative border border-neutral-900 h-20 '>
           <View
             style={{
@@ -207,7 +192,7 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
   }
 
   return (
-    <TouchableItemRouter item={library} {...props}>
+    <TouchableItemRouter item={library} onLongPress={showSheet} {...props}>
       <View className='flex flex-row items-center justify-between rounded-xl w-full relative border bg-neutral-900 border-neutral-900 h-20'>
         <View className='flex flex-col'>
           <Text className='font-bold text-lg text-start px-4'>

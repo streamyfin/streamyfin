@@ -17,6 +17,7 @@ export const makeSettingsModule = (overrides: Record<string, unknown> = {}) => {
     TVTypographyScale,
     settingsAtom: atom(settings),
     effectiveSettingsAtom: atom(settings),
+    pluginSettlingAtom: atom(false),
     useSettings: () => ({
       settings,
       updateSettings: () => {},

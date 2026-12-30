@@ -1,3 +1,4 @@
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   isPlaceholderTick,
   resolveSessionPositionTicks,
@@ -5,7 +6,7 @@ import {
 } from "./sessionPosition";
 
 /** 19m 18s. */
-const RESUME_TICKS = 11_580_000_000;
+const RESUME_TICKS = 1_158 * JELLYFIN_TICKS_PER_SECOND;
 
 describe("isPlaceholderTick", () => {
   test("drops a tick at 0 for a session that resumes further in", () => {

@@ -1,4 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { bookFromParts } from "./books";
 import {
   bookProgress,
@@ -9,7 +10,7 @@ import {
 } from "./progress";
 
 const HOUR = 3600;
-const ticks = (seconds: number) => seconds * 10_000_000;
+const ticks = (seconds: number) => seconds * JELLYFIN_TICKS_PER_SECOND;
 
 const part = (
   id: string,

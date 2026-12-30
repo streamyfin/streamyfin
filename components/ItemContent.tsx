@@ -5,19 +5,17 @@ import type {
 import { useNavigation } from "expo-router";
 import { useAtom } from "jotai";
 import React, { useEffect, useMemo, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Platform, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Image } from "@/components/common/ServerImage";
-import { Text } from "@/components/common/Text";
 import { DownloadSingleItem } from "@/components/DownloadItem";
 import { ItemCollections } from "@/components/ItemCollections";
 import { ItemCredits } from "@/components/item/ItemCredits";
 import { ItemPeopleSections } from "@/components/item/ItemPeopleSections";
+import { UnplayableNotice } from "@/components/item/UnplayableNotice";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
 import { OverviewText } from "@/components/OverviewText";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
@@ -29,9 +27,13 @@ import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarous
 import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
 import { LOGO_HEIGHT } from "@/constants/Images";
+import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
+import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
 import { useImageColorsReturn } from "@/hooks/useImageColorsReturn";
 import { useOrientation } from "@/hooks/useOrientation";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
 import { useDownload } from "@/providers/DownloadProvider";
@@ -41,9 +43,9 @@ import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
   canPlayInRemoteSession,
+  hasNoSource,
   isPlayableItem,
 } from "@/utils/jellyfin/media/isPlayableItem";
-import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { AddToFavorites } from "./AddToFavorites";
 import { AddToWatchlist } from "./AddToWatchlist";
 import { ItemHeader } from "./ItemHeader";
@@ -69,16 +71,21 @@ export type SelectedOptions = {
 interface ItemContentProps {
   item?: BaseItemDto | null;
   itemWithSources?: BaseItemDto | null;
+  /** The full item's request failed and there is none to show. */
+  itemWithSourcesFailed?: boolean;
   isLoading?: boolean;
+  /** The item is the season row's copy, shown until the page's own is loaded. */
+  isItemProvisional?: boolean;
 }
 
 // Mobile-specific implementation
 const ItemContentMobile: React.FC<ItemContentProps> = ({
   item,
   itemWithSources,
+  itemWithSourcesFailed,
+  isItemProvisional = false,
 }) => {
   const [api] = useAtom(apiAtom);
-  const { t } = useTranslation();
   const isOffline = useOfflineMode();
   const { getDownloadedItemById } = useDownload();
   // A download pins the tracks it was pulled with, and only the record knows
@@ -91,6 +98,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   const { settings } = useSettings();
   const { orientation } = useOrientation();
   const navigation = useNavigation();
+  // A Live TV program has the Cast button alone.
+  const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
   const insets = useSafeAreaInsets();
   const [user] = useAtom(userAtom);
 
@@ -98,7 +107,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   const [loadingLogo, setLoadingLogo] = useState(true);
   const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
 
   // The header image is requested for the portrait header in either
   // orientation. The orientation settles a render after mount, so a request
@@ -120,18 +129,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     itemWithSources?.MediaSources,
     isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
   );
-  const playButtonItem = useMemo(
-    () =>
-      item && versionItem && versionItem !== item
-        ? {
-            ...item,
-            // A version's resume point is against its own runtime.
-            RunTimeTicks: getPlayingRunTimeTicks(item, versionItem),
-            UserData: versionItem.UserData,
-          }
-        : item,
-    [item, versionItem],
-  );
+  const { handoffItem: playButtonItem, loadCompleteItem } =
+    useCompleteItemHandoff(item, itemWithSources, versionItem, isOffline);
 
   // Use itemWithSources for play settings since it has MediaSources data
   const {
@@ -175,7 +174,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   ]);
 
   useEffect(() => {
-    if (!Platform.isTV && itemWithSources) {
+    // An episode picked in the season row is on the page before its sources
+    // and its own state are. The buttons there still belong to the one before
+    // it.
+    if (!headerHasButtons || !itemWithSources || isItemProvisional) {
+      navigation.setOptions({ headerRight: undefined });
+    } else if (!Platform.isTV) {
       navigation.setOptions({
         headerRight: () =>
           item && (
@@ -188,7 +192,8 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
               )}
               {item.Type !== "Program" && (
                 <>
-                  {!Platform.isTV && (
+                  {/* Nothing to fetch for an item with no file. */}
+                  {!Platform.isTV && !hasNoSource(item) && (
                     <DownloadSingleItem item={itemWithSources} size='large' />
                   )}
                   {/* Sends the item's id to another session as a Play
@@ -226,7 +231,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     navigation,
     user,
     itemWithSources,
+    isItemProvisional,
     isOffline,
+    headerHasButtons,
     settings.hideRemoteSessionButton,
     settings.streamyStatsServerUrl,
     settings.hideWatchlistsTab,
@@ -299,9 +306,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 <PlayButton
                   selectedOptions={selectedOptions}
                   item={playButtonItem ?? item}
+                  itemIsComplete={!!itemWithSources}
+                  loadCompleteItem={loadCompleteItem}
                   colors={itemColors}
-                  // The resume point shown is still the primary version's.
-                  disabled={isVersionPending}
+                  // The resume point shown is still the primary version's, or
+                  // the one the season row was loaded with.
+                  disabled={isVersionPending || isItemProvisional}
                 />
                 <View className='w-1' />
                 <SyncPlayQueueButton
@@ -313,7 +323,9 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // there always.
                   trailingGap={12}
                 />
-                {!isOffline && (
+                {/* It waits on the full item: after a failure it would spin
+                    for good. */}
+                {!isOffline && !itemWithSourcesFailed && (
                   <MediaSourceButton
                     selectedOptions={selectedOptions}
                     setSelectedOptions={setSelectedOptions}
@@ -323,9 +335,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 )}
               </View>
             ) : (
-              <Text className='mb-2 text-neutral-400'>
-                {t("player.unsupported_item_type")}
-              </Text>
+              <UnplayableNotice item={item} className='mb-2' />
             )}
           </View>
           {item.Type === "Episode" && (

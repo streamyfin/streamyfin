@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert, AppState } from "react-native";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   type CastDevice,
   type CastMediaStatus,
@@ -23,6 +24,10 @@ import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { JellyfinCastSwitchCarry } from "./JellyfinCastSwitchCarry";
 
 let mockCast: CastDoubleState = createCastDoubleState();
+// The real provider loads the native player module, which the test runtime has none of.
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ enabled: false }),
+}));
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
   __esModule: true,
   CastNative: require("@/test-utils/cast").castDoubleModule(() => mockCast),
@@ -35,10 +40,11 @@ jest.mock("@/providers/JellyfinProvider", () => ({
     .requireActual("jotai")
     .atom({ Id: "user-1", ServerId: "server-1" }),
 }));
-// What reaches the receiver is the send's own spec; here, what is sent and to which TV.
+// What reaches the receiver, and the remote player it opens, are the remote play's own spec; here, what is sent and to
+// which TV.
 const mockSend = jest.fn(async (..._args: unknown[]) => ({ status: "loaded" }));
-jest.mock("@/utils/cast/sendToReceiver", () => ({
-  sendToReceiver: (...args: unknown[]) => mockSend(...args),
+jest.mock("@/utils/remotePlayer/playOnRemote", () => ({
+  playOnRemote: (...args: unknown[]) => mockSend(...args),
 }));
 
 const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
@@ -179,12 +185,31 @@ test("a film playing on the TV left goes on on the TV a Change connects", async 
     item: expect.objectContaining({ Id: "film-1" }),
     // Where the TV left was at its end: its last estimate, 100 s, and the 5 s it played on. The 3 s the next TV took
     // to connect are not played time.
-    positionTicks: 105 * 10_000_000,
+    positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
     mediaSourceId: "source-1",
     audioIndex: 2,
     subtitleIndex: 5,
   });
   expect(remote).toMatchObject({ id: "next-tv" });
+});
+
+// The remote player says a load the next TV refuses, unless the iPad's panel was closed by hand: no screen opens then.
+test.each([
+  ["with no screen to say it on is said here", { noScreen: true }, 1],
+  ["before any screen is only logged", {}, 0],
+])("a film the next TV did not take, %s", async (_label, where, alerts) => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  mockSend.mockResolvedValueOnce({
+    status: "failed",
+    message: "The TV said no",
+    ...where,
+  } as never);
+  await start();
+  await change();
+
+  expect(alert.mock.calls.map(([, message]) => message)).toEqual(
+    Array(alerts).fill("The TV said no"),
+  );
 });
 
 // The Streamer unplugged as it was tapped (03/12): the film had stopped on the TV left and played nowhere. The app
@@ -226,7 +251,7 @@ test.each([
     const [, play, remote] = mockSend.mock.calls[0];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: itemId }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
       mediaSourceId: "source-1",
       audioIndex: 2,
       subtitleIndex: 5,
@@ -352,10 +377,49 @@ test.each<[string, string, LossOrder]>([
     const [, play, remote] = mockSend.mock.calls[1];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: itemId }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
       mediaSourceId: "source-1",
       audioIndex: 2,
       subtitleIndex: 5,
+    });
+    expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
+  },
+);
+
+// The next TV unplugged as it loads (27/12): the SDK says reconnecting 19 s after it connected and the loss 34 s after,
+// past the bound of a load.
+test.each<LossOrder>(["target first", "end first", "end first, loss read"])(
+  "a film goes back on the TV left when the next TV is cut while it loads and lost later, %s",
+  async (order) => {
+    jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await start();
+    await change();
+    mockCast.mediaStatus = status("buffering");
+    await act(async () => {
+      setCastSession(mockCast, "session-next", NEXT_TV);
+      emitCastSessionEvent(mockCast, "started");
+    });
+    now += 18_700;
+    await act(async () =>
+      emitRemoteTarget(mockCast, {
+        ...castDoubleTarget("connecting", NEXT_TV),
+        reconnecting: true,
+      }),
+    );
+    now += 15_000;
+    await act(async () => loseNextTv(order));
+    expect(mockCast.connectRequests).toEqual([castDoubleDevice().deviceId]);
+    await act(async () => {
+      setCastSession(mockCast, "session-back", castDoubleDevice());
+      emitRemoteTarget(mockCast, castDoubleTarget("connecting"));
+      emitRemoteTarget(mockCast, castDoubleTarget("connected"));
+    });
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    const [, play, remote] = mockSend.mock.calls[1];
+    expect(play).toMatchObject({
+      item: expect.objectContaining({ Id: "film-1" }),
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
     });
     expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
   },
@@ -594,7 +658,7 @@ test.each<[string, LossOrder]>([
     const [, play, remote] = mockSend.mock.calls[0];
     expect(play).toMatchObject({
       item: expect.objectContaining({ Id: "film-1" }),
-      positionTicks: 105 * 10_000_000,
+      positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
     });
     expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
   },
@@ -624,7 +688,9 @@ test("a way back over while a slow server reads the film still takes the film to
 
   expect(mockSend).toHaveBeenCalledTimes(1);
   const [, play, remote] = mockSend.mock.calls[0];
-  expect(play).toMatchObject({ positionTicks: 105 * 10_000_000 });
+  expect(play).toMatchObject({
+    positionTicks: 105 * JELLYFIN_TICKS_PER_SECOND,
+  });
   expect(remote).toMatchObject({ id: castDoubleDevice().deviceId });
 });
 

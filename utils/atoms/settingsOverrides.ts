@@ -50,6 +50,15 @@ const NEVER_SEED_KEYS: ReadonlySet<keyof Settings> = new Set([
 ]);
 
 /**
+ * Settings where nothing is an answer, which the app stores as null: no
+ * library in the tab bar. An unlocked default reaches these by the seed alone.
+ * As a fallback too, it came back each time the user took it away.
+ */
+const EMPTY_IS_A_CHOICE_KEYS: ReadonlySet<keyof Settings> = new Set([
+  "tabBarLibrary",
+] as const);
+
+/**
  * Effective settings, in precedence order:
  *
  *   app defaults → unlocked plugin values (fallback only) → the user's stored
@@ -90,6 +99,7 @@ export const resolveEffectiveSettings = (
     if (setting.locked) {
       lockedOverrides[key] = value;
     } else if (
+      !EMPTY_IS_A_CHOICE_KEYS.has(settingsKey) &&
       !hasMeaningfulSettingValue(merged[key]) &&
       hasMeaningfulSettingValue(value)
     ) {
@@ -165,6 +175,28 @@ export const pluginRefreshOverlay = (
     overlay: pending,
     applied: { ...applied, ...pending },
   };
+};
+
+/**
+ * The applied-defaults record once these settings are back to their reference:
+ * the defaults the server gives now count as applied, and any other is
+ * forgotten, so one the admin sets later applies as on a new install. Without
+ * the first half, the next refresh would seed over what the user picks since.
+ */
+export const appliedAfterReset = (
+  keys: readonly (keyof Settings)[],
+  plugin: PluginLockableSettings | undefined,
+  recorded: AppliedPluginDefaults,
+  normalize: NormalizePluginValue,
+): AppliedPluginDefaults => {
+  const applied = { ...recorded } as Record<string, unknown>;
+  renameLegacySeerrSettings(applied);
+  const inForce = pendingPluginDefaults(plugin, {}, normalize);
+  for (const key of keys) {
+    if (key in inForce) applied[key] = inForce[key];
+    else delete applied[key];
+  }
+  return applied as AppliedPluginDefaults;
 };
 
 /**

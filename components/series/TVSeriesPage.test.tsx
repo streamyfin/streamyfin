@@ -1,7 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
+import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
 import { tvSeriesSeasonModalAtom } from "@/utils/atoms/tvSeriesSeasonModal";
+import { store as appStore } from "@/utils/store";
 import { TVSeriesPage } from "./TVSeriesPage";
 
 let mockRequestMore: (() => void) | undefined;
@@ -9,8 +14,15 @@ jest.mock("@/hooks/useSeerrSeriesRequest", () => ({
   useSeerrSeriesRequest: () => mockRequestMore,
 }));
 
+let mockScreenFocus: (() => void) | undefined;
+let mockIsFocused = true;
 jest.mock("expo-router", () => ({
+  ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
+  useIsFocused: () => mockIsFocused,
   useSegments: () => ["(auth)", "(tabs)", "(home)"],
+  useFocusEffect: (callback: () => void) => {
+    mockScreenFocus = callback;
+  },
 }));
 jest.mock(
   "@/hooks/useAppRouter",
@@ -54,9 +66,27 @@ jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({
 jest.mock("@/components/series/TVSeriesHeader", () => ({
   TVSeriesHeader: () => null,
 }));
-jest.mock("@/components/series/TVEpisodeList", () => ({
-  TVEpisodeList: () => null,
-}));
+// Says which of its three states the page put it in.
+jest.mock("@/components/series/TVEpisodeList", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    TVEpisodeList: ({
+      episodes,
+      isLoading,
+      emptyText,
+    }: {
+      episodes: BaseItemDto[];
+      isLoading: boolean;
+      emptyText: string;
+    }) => (
+      <Text>
+        {isLoading
+          ? "episodes loading"
+          : episodes.map(({ Id }) => Id).join() || emptyText}
+      </Text>
+    ),
+  };
+});
 jest.mock("@/components/TVSimilarItems", () => ({
   TVSimilarItems: () => null,
 }));
@@ -90,11 +120,27 @@ const SERIES = {
   Name: "Show",
 } as never;
 
-const renderPage = async (store: ReturnType<typeof createStore>) =>
+const SEASONS = [1, 2].map((n) => ({
+  Id: `season-${n}`,
+  Name: `Season ${n}`,
+  Type: "Season",
+  IndexNumber: n,
+})) as BaseItemDto[];
+const EPISODES = [1, 2].map((n) => ({
+  Id: `episode-${n}`,
+  Type: "Episode",
+  ParentIndexNumber: n,
+  IndexNumber: 1,
+})) as BaseItemDto[];
+
+const renderPage = async (
+  store: ReturnType<typeof createStore>,
+  allEpisodes: BaseItemDto[] = [],
+) =>
   render(
     <QueryWrapper>
       <JotaiProvider store={store}>
-        <TVSeriesPage item={SERIES} allEpisodes={[]} />
+        <TVSeriesPage item={SERIES} allEpisodes={allEpisodes} />
       </JotaiProvider>
     </QueryWrapper>,
   );
@@ -139,4 +185,119 @@ describe("TVSeriesPage Request more", () => {
 
     expect(mockRequestMore).not.toHaveBeenCalled();
   });
+});
+
+describe("TVSeriesPage Shuffle", () => {
+  afterEach(() => jest.useRealTimers());
+
+  test("takes the focus back once its option sheet has closed on Android TV", async () => {
+    stubReactNative({ OS: "android", isTV: true });
+    const store = createStore();
+    store.set(apiAtom, makeApi({ Items: SEASONS }));
+    store.set(userAtom, { Id: "user-1" });
+    await renderPage(store, EPISODES);
+    // Shuffle only opens its sheet once there are two seasons to choose from.
+    await screen.findByRole("button", { name: "Season 1" });
+    const shuffleButton = () =>
+      screen.getByRole("button", { name: /player\.shuffle/ });
+    expect(shuffleButton().props.hasTVPreferredFocus).toBe(false);
+
+    jest.useFakeTimers();
+    await fireEvent.press(shuffleButton());
+    await act(async () => {
+      mockScreenFocus?.();
+      jest.advanceTimersByTime(1000);
+    });
+
+    expect(shuffleButton().props.hasTVPreferredFocus).toBe(true);
+  });
+});
+
+// The season modal applies the pick before it closes: the page changes season
+// while it has no route focus, and must not call the new season empty.
+describe("TVSeriesPage season change", () => {
+  afterEach(() => {
+    mockIsFocused = true;
+  });
+
+  test("shows the new season loading while the season modal still covers the page", async () => {
+    const api = makeApi();
+    const { promise: season2Answered, resolve: answerSeason2 } =
+      Promise.withResolvers<void>();
+    api.mock.onGet(/\/Seasons/).reply(200, { Items: SEASONS });
+    api.mock.onGet(/seasonId=season-1/).reply(200, { Items: [EPISODES[0]] });
+    api.mock.onGet(/seasonId=season-2/).reply(async () => {
+      await season2Answered;
+      return [200, { Items: [EPISODES[1]] }];
+    });
+    const store = createStore();
+    store.set(apiAtom, api);
+    store.set(userAtom, { Id: "user-1" });
+    const page = () => (
+      <QueryWrapper>
+        <JotaiProvider store={store}>
+          <TVSeriesPage item={SERIES} allEpisodes={EPISODES} />
+        </JotaiProvider>
+      </QueryWrapper>
+    );
+    const { rerender } = await render(page());
+    await screen.findByText("episode-1");
+
+    await fireEvent.press(screen.getByRole("button", { name: "Season 1" }));
+    mockIsFocused = false;
+    await rerender(page());
+    await act(async () => {
+      appStore.get(tvSeriesSeasonModalAtom)?.onSeasonSelect(2);
+    });
+
+    expect(screen.getByText("episodes loading")).toBeTruthy();
+
+    await act(async () => {
+      answerSeason2();
+    });
+    expect(await screen.findByText("episode-2")).toBeTruthy();
+    appStore.set(tvSeriesSeasonModalAtom, null);
+  });
+});
+
+// An episode of a "Season Unknown" read "Play Sundefined:E1100".
+describe("TVSeriesPage play button", () => {
+  test.each([
+    ["both numbers", 1, 2, " S1:E2"],
+    ["a special", 0, 2, " S0:E2"],
+    ["no season", undefined, 1100, " E1100"],
+    ["a null season", null, 1100, " E1100"],
+    ["no episode", 1, undefined, ""],
+    ["neither", undefined, undefined, ""],
+  ])(
+    "names an episode with %s",
+    async (_name, ParentIndexNumber, IndexNumber, suffix) => {
+      const page = (PlaybackPositionTicks: number) => (
+        <QueryWrapper>
+          <JotaiProvider store={createStore()}>
+            <TVSeriesPage
+              item={SERIES}
+              allEpisodes={[
+                {
+                  Id: "episode-1",
+                  Type: "Episode",
+                  Name: "The Episode",
+                  ParentIndexNumber,
+                  IndexNumber,
+                  UserData: { Key: "episode-1", PlaybackPositionTicks },
+                },
+              ]}
+            />
+          </JotaiProvider>
+        </QueryWrapper>
+      );
+
+      const { unmount } = await render(page(0));
+      expect(await screen.findByText(`common.play${suffix}`)).toBeTruthy();
+      await unmount();
+
+      await render(page(600_000_000));
+      expect(await screen.findByText(`home.continue${suffix}`)).toBeTruthy();
+    },
+  );
 });

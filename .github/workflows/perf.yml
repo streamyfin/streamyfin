@@ -3,31 +3,13 @@ name: 🐢 Performance
 # Measures the Reassure scenarios (*.perf-test.tsx) on the PR's base and on the
 # PR, and compares them. Runs with a read-only token, so a PR from a fork is
 # measured like any other; perf-comment.yml posts the result once this ends.
+# It takes 12 to 40 minutes and gates nothing, so a PR is measured only while it
+# has the `perf` label, and then only in the scenarios its changes can reach. A
+# manual run measures them all.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
-    # Each scenario runs on the base and on the PR, so a PR that cannot move
-    # them (translations, docs) does not pay for it.
-    paths:
-      - "app/**"
-      - "components/**"
-      - "hooks/**"
-      - "providers/**"
-      - "services/**"
-      - "utils/**"
-      - "constants/**"
-      - "modules/**"
-      - "i18n*"
-      - "test-utils/**"
-      - "**/*.perf-test.*"
-      - "jest.config.js"
-      - "jest.perf.config.js"
-      - "scripts/reassure-*.ts"
-      - "package.json"
-      - "bun.lock"
-      - "patches/**/*.patch"
-      - ".github/workflows/perf*.yml"
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       check_stability:
@@ -38,15 +20,19 @@ on:
 permissions:
   contents: read
 
+# A cache saved here serves no other branch, and pushes develop's out of the 10 GB.
+cache-mode: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   reassure:
     name: 🐢 Reassure
+    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'perf') && (github.event.action != 'labeled' || github.event.label.name == 'perf'))
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       BASE_REF: ${{ github.event.pull_request.base.ref || 'develop' }}
     steps:
@@ -65,7 +51,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: 💾 Cache Bun dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -76,12 +62,15 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: 📦 Install dependencies
-        if: inputs.check_stability == true
         run: bun install --frozen-lockfile
 
       - name: 🧪 Check stability
         if: inputs.check_stability == true
         run: bun run perf:stability
+
+      - name: 🎯 Select affected scenarios
+        if: github.event_name == 'pull_request'
+        run: bun scripts/reassure-scope.ts "origin/$BASE_REF"
 
       - name: 📏 Measure the base
         if: inputs.check_stability != true
@@ -91,7 +80,20 @@ jobs:
 
       - name: 📏 Measure the PR
         if: inputs.check_stability != true
-        run: bun run perf
+        run: |
+          empty='{"metadata":{},"significant":[],"meaningless":[],"countChanged":[],"added":[],"removed":[]}'
+          if [ ! -f .reassure/scope.txt ] || [ "$(cat .reassure/scope.txt)" = all ]; then
+            bun run perf
+          elif [ ! -s .reassure/scope.txt ]; then
+            printf '%s\n' "$empty" > .reassure/output.json
+            printf '%s\n' "$empty" > .reassure/control.json
+          else
+            scenarios=()
+            while IFS= read -r scenario; do
+              [ -n "$scenario" ] && scenarios+=("$scenario")
+            done < .reassure/scope.txt
+            bun run perf --runTestsByPath "${scenarios[@]}"
+          fi
 
       - name: 📝 Job summary
         if: always()
@@ -104,7 +106,9 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: echo "$PR_NUMBER" > .reassure/pr-number
+        run: |
+          mkdir -p .reassure
+          echo "$PR_NUMBER" > .reassure/pr-number
 
       - name: 📦 Upload results artifact
         if: github.event_name == 'pull_request'
@@ -113,5 +117,6 @@ jobs:
           name: reassure
           path: |
             .reassure/output.json
+            .reassure/control.json
             .reassure/pr-number
           retention-days: 7

@@ -1,0 +1,26 @@
+language js
+
+or {
+  `import $bindings from "react-native-safe-area-context"` as $use where {
+    $bindings <: contains or {
+      JsShorthandNamedImportSpecifier(local_name=r"^useSafeAreaInsets$"),
+      JsNamedImportSpecifier(name=r"^useSafeAreaInsets$")
+    }
+  },
+  `const $bindings = require("react-native-safe-area-context")` as $use where {
+    $bindings <: contains `useSafeAreaInsets`
+  },
+  `require("react-native-safe-area-context").useSafeAreaInsets` as $use,
+  `require("react-native-safe-area-context")["useSafeAreaInsets"]` as $use,
+  or {
+    `$namespace.useSafeAreaInsets`,
+    `$namespace["useSafeAreaInsets"]`
+  } as $use where {
+    $use <: within contains or {
+      `import * as $namespace from "react-native-safe-area-context"`,
+      `const $namespace = require("react-native-safe-area-context")`
+    }
+  }
+} where {
+  register_diagnostic(span=$use, message="Use useSafeAreaInsets() from @/hooks/useSafeAreaInsets.", severity="error")
+}

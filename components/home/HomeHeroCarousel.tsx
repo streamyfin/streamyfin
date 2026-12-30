@@ -4,15 +4,16 @@ import type {
   BaseItemKind,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi, getShowApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { useSegments } from "expo-router";
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useWindowDimensions } from "react-native";
+import { MAX_IMAGE_SIDE_PX } from "@/constants/Images";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useHeadersForUrl } from "@/hooks/useHeadersForUrl";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
   type HeroCarouselFilterSection,
   type HeroCarouselFilterToggleEvent,
@@ -27,29 +28,32 @@ import {
   type HomeHeroSection,
   useSettings,
 } from "@/utils/atoms/settings";
+import { episodeCode } from "@/utils/episodeLabel";
 import { heroCardMaxFontScale } from "@/utils/heroCardFontScale";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { toImagePixels } from "@/utils/jellyfin/image/imagePixels";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 import { getItemNavigation } from "../common/TouchableItemRouter";
 
 // Space the native view reserves under the cards for the page dots.
 const DOTS_AREA = 24;
 
+/** Tallest hero card layout height, in points. */
+const HERO_MAX_CARD_HEIGHT = 440;
+
 /**
  * Card geometry for the current window width. Derived per render rather than
- * once at import: on iPad the width changes with rotation and Split View.
+ * once at import: on iPad and foldables the width changes with rotation,
+ * Split View, and unfolding.
  */
 const heroMetrics = (windowWidth: number) => {
   // Matches the 36pt page margin inside the native view.
   const cardWidth = Math.max(windowWidth - 72, 1);
-  const cardHeight = Math.round(Math.min(cardWidth * 1.15, 440));
-  return {
-    cardHeight,
-    // The backdrop covers the whole card, which on a phone is taller than
-    // 16:9: the request has to carry both sides.
-    backdropWidth: cardWidth,
-    backdropHeight: cardHeight,
-  };
+  const cardHeight = Math.round(
+    Math.min(cardWidth * 1.15, HERO_MAX_CARD_HEIGHT),
+  );
+  return { cardHeight };
 };
 
 /** Height of the title logo in the native card's info panel, in points. */
@@ -213,38 +217,29 @@ const mediaTypeOf = (item: BaseItemDto): HomeHeroMediaType =>
 
 const buildSubtitle = (item: BaseItemDto): string | null => {
   if (item.Type === "Episode") {
-    const season = item.ParentIndexNumber;
-    const episode = item.IndexNumber;
-    const code =
-      season != null && episode != null ? `S${season}E${episode}` : null;
-    if (code && item.Name) return `${code} · ${item.Name}`;
-    return item.Name || code;
+    return [episodeCode(item), item.Name].filter(Boolean).join(" · ") || null;
   }
   if (item.Type === "Season") return item.Name || null;
   return null;
 };
 
-const buildBackdropUrl = (
-  api: Api,
-  item: BaseItemDto,
-  width: number,
-  height: number,
-): string | null => {
+const buildBackdropUrl = (api: Api, item: BaseItemDto): string | null => {
+  // Independent of the window width, so `backdropUrl` stays identical across
+  // resizes and the HTTP and native caches stay warm.
+  const size = {
+    width: MAX_IMAGE_SIDE_PX,
+    height: toImagePixels(HERO_MAX_CARD_HEIGHT),
+    pixels: true,
+  };
   // Episodes/seasons: prefer the series backdrop over the episode still.
   if (
     isTvChild(item) &&
     item.ParentBackdropItemId &&
     item.ParentBackdropImageTags?.length
   ) {
-    return getItemImageUrl(api, item, "parentBackdrop", {
-      width: width || undefined,
-      height: height || undefined,
-    });
+    return getItemImageUrl(api, item, "parentBackdrop", size);
   }
-  return getItemImageUrl(api, item, "backdrop", {
-    width: width || undefined,
-    height: height || undefined,
-  });
+  return getItemImageUrl(api, item, "backdrop", size);
 };
 
 const buildLogoUrl = (api: Api, item: BaseItemDto): string | null =>
@@ -288,7 +283,7 @@ export const HomeHeroCarousel = () => {
   const { t } = useTranslation();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const metrics = useMemo(() => heroMetrics(windowWidth), [windowWidth]);
   const segments = useSegments();
   const from = (segments as string[])[2] || "(home)";
@@ -350,6 +345,8 @@ export const HomeHeroCarousel = () => {
     };
   }, [hiddenSections, hiddenMediaTypes]);
 
+  // A source that did not answer: its slides are older than the query says.
+  const hasOldSlides = useRef(false);
   const { data: entries, isLoading } = useQuery({
     queryKey: [
       "home",
@@ -358,16 +355,30 @@ export const HomeHeroCarousel = () => {
       hiddenSections?.join(",") ?? "",
       hiddenMediaTypes?.join(",") ?? "",
     ],
-    queryFn: async (): Promise<HeroEntry[]> => {
+    queryFn: async ({ client, queryKey }): Promise<HeroEntry[]> => {
       if (!api || !user?.Id) return [];
+      const shown = client.getQueryData<HeroEntry[]>(queryKey) ?? [];
 
       const resumeTypes: BaseItemKind[] = [
         ...(filters.showMovies ? (["Movie"] as const) : []),
         ...(filters.showTv ? (["Episode"] as const) : []),
       ];
 
-      // Each source degrades independently: a failing endpoint drops its
-      // slides instead of blanking the whole carousel.
+      // Each source degrades independently: a failing endpoint keeps the
+      // slides it had instead of blanking the whole carousel.
+      const failures: unknown[] = [];
+      const keepSlides = (error: unknown) => {
+        failures.push(error);
+        return null;
+      };
+      const shownFrom = (section: HeroSection, mediaType?: HomeHeroMediaType) =>
+        shown
+          .filter(
+            (entry) =>
+              entry.section === section &&
+              (!mediaType || mediaTypeOf(entry.item) === mediaType),
+          )
+          .map(({ item }) => item);
       const [resume, nextUp, latestMovies, latestTv] = await Promise.all([
         filters.showContinueWatching
           ? getLibraryApi(api)
@@ -379,7 +390,7 @@ export const HomeHeroCarousel = () => {
                 enableImageTypes: [...IMAGE_TYPES],
                 imageTypeLimit: 1,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showNextUp
           ? getShowApi(api)
@@ -391,7 +402,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 enableResumable: false,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedMovies
           ? getLibraryApi(api)
@@ -404,7 +415,7 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: false,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
         filters.showRecentlyAddedTv
           ? getLibraryApi(api)
@@ -418,9 +429,21 @@ export const HomeHeroCarousel = () => {
                 imageTypeLimit: 1,
                 groupItems: true,
               })
-              .catch(() => null)
+              .catch(keepSlides)
           : null,
       ]);
+
+      hasOldSlides.current = failures.length > 0;
+
+      // With no answer at all the slides on screen stay and the refresh is
+      // tried again: back from the background, the network can still be missing
+      // for a moment.
+      if (
+        shown.length > 0 &&
+        failures.length > 0 &&
+        !(resume || nextUp || latestMovies || latestTv)
+      )
+        throw failures[0];
 
       const result: HeroEntry[] = [];
       const seenIds = new Set<string>();
@@ -452,22 +475,24 @@ export const HomeHeroCarousel = () => {
       const buckets = [
         {
           section: "continueWatching" as const,
-          candidates: resume?.data.Items ?? [],
+          candidates: resume
+            ? (resume.data.Items ?? [])
+            : shownFrom("continueWatching"),
           quota: filters.continueWatchingQuota,
         },
         {
           section: "nextUp" as const,
-          candidates: nextUp?.data.Items ?? [],
+          candidates: nextUp ? (nextUp.data.Items ?? []) : shownFrom("nextUp"),
           quota: filters.nextUpQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestMovies?.data ?? [],
+          candidates: latestMovies?.data ?? shownFrom("recentlyAdded", "movie"),
           quota: filters.recentlyAddedMovieQuota,
         },
         {
           section: "recentlyAdded" as const,
-          candidates: latestTv?.data ?? [],
+          candidates: latestTv?.data ?? shownFrom("recentlyAdded", "tv"),
           quota: filters.recentlyAddedTvQuota,
         },
       ];
@@ -518,6 +543,8 @@ export const HomeHeroCarousel = () => {
     enabled:
       isHeroCarouselAvailable() && showHeroCarousel && !!api && !!user?.Id,
     staleTime: 60 * 1000,
+    refetchOnWindowFocus: () =>
+      onlineManager.isOnline() && (hasOldSlides.current ? "always" : true),
   });
 
   const items = useMemo<HeroCarouselItem[]>(() => {
@@ -526,15 +553,10 @@ export const HomeHeroCarousel = () => {
       id: item.Id!,
       title: (isTvChild(item) ? item.SeriesName : item.Name) || item.Name || "",
       subtitle: buildSubtitle(item),
-      overview: item.Overview || "",
+      overview: plainText(item.Overview || ""),
       label: t(SECTION_LABEL_KEYS[section]),
       labelIcon: SECTION_ICONS[section],
-      backdropUrl: buildBackdropUrl(
-        api,
-        item,
-        metrics.backdropWidth,
-        metrics.backdropHeight,
-      ),
+      backdropUrl: buildBackdropUrl(api, item),
       logoUrl: buildLogoUrl(api, item),
       posterUrl: buildPosterUrl(api, item),
       badges: buildBadges(item),
@@ -543,7 +565,7 @@ export const HomeHeroCarousel = () => {
         ? item.UserData.PlayedPercentage / 100
         : null,
     }));
-  }, [api, entries, t, metrics.backdropWidth, metrics.backdropHeight]);
+  }, [api, entries, t]);
 
   // An admin-locked setting is dropped by updateSettings, so offering its row
   // would just be a dead tap. Omit those rows the way the settings screen

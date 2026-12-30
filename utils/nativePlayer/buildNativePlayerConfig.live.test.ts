@@ -92,7 +92,9 @@ const build = async (
     getDownloadedItemById: () => undefined,
     strings,
     originalLabel: "Original",
+    burnedInLabel: (subtitle: string) => subtitle,
     qualityLabel: (bitrate: { key: string }) => bitrate.key,
+    trackTags: { forced: "Forced", default: "Default", external: "External" },
   });
   return { result, request: api.mock.history.post[0] };
 };

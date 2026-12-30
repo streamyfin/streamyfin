@@ -39,12 +39,14 @@ import { useSettings } from "@/utils/atoms/settings";
 import { hasChapterMarkers } from "@/utils/chapters";
 import { routeTrackSelection } from "@/utils/directPlayer/routeTrackIndexes";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import {
   getAdjacentStartTicks,
   getDefaultPlaySettings,
 } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
+import { sourceListingSubtitle } from "@/utils/jellyfin/subtitleUtils";
 import { SEGMENT_SKIP_KEY, useSegments } from "@/utils/segments";
 import {
   decideStillWatchingOnce,
@@ -56,6 +58,8 @@ import {
   releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
+import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
@@ -90,6 +94,8 @@ interface Props {
   setShowControls: (shown: boolean) => void;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
+  /** Another item was picked: said before the router is asked for it. */
+  onGoToItem?: (itemId: string) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -111,6 +117,7 @@ interface Props {
   getTechnicalInfo?: () => Promise<TechnicalInfo>;
   playMethod?: "DirectPlay" | "DirectStream" | "Transcode";
   transcodeReasons?: string[];
+  autoQuality?: string;
 }
 
 const CONTROLS_ANIMATION_CONFIG = {
@@ -128,6 +135,7 @@ const HOLD_SPEED_DIM_CONFIG = {
 export const Controls: FC<Props> = ({
   item,
   seek,
+  onGoToItem,
   startPictureInPicture,
   play,
   pause,
@@ -156,6 +164,7 @@ export const Controls: FC<Props> = ({
   getTechnicalInfo,
   playMethod,
   transcodeReasons,
+  autoQuality,
 }) => {
   const offline = useOfflineMode();
   const { downloadedItem } = usePlayerContext();
@@ -183,12 +192,10 @@ export const Controls: FC<Props> = ({
     isOffline: offline,
   });
 
-  const {
-    trickPlayUrl,
-    calculateTrickplayUrl,
-    trickplayInfo,
-    prefetchAllTrickplayImages,
-  } = useTrickplay(item, mediaSource?.Id);
+  const { trickPlayUrl, calculateTrickplayUrl, trickplayInfo } = useTrickplay(
+    item,
+    mediaSource?.Id,
+  );
 
   const min = useSharedValue(0);
   // Regular value for use during render (avoids Reanimated warning)
@@ -200,10 +207,6 @@ export const Controls: FC<Props> = ({
   const controlsOpacity = useSharedValue(showControls ? 1 : 0);
   const headerTranslateY = useSharedValue(showControls ? 0 : -50);
   const bottomTranslateY = useSharedValue(showControls ? 0 : 50);
-
-  useEffect(() => {
-    prefetchAllTrickplayImages();
-  }, [prefetchAllTrickplayImages]);
 
   // Animate controls visibility
   useEffect(() => {
@@ -333,11 +336,17 @@ export const Controls: FC<Props> = ({
     }
   });
 
-  // Time management hook
+  // The root position feed serves the still-watching/countdown predicates
+  // only — the time displays subscribe to the shared values on their own
+  // (BottomControls, NextEpisodeCountDownButton). No per-second state updates
+  // re-render this tree while the controls are hidden; liveNearEndMs keeps
+  // the last seconds live because both predicates live in that window.
   const { currentTime, remainingTime } = useVideoTime({
     progress,
     max,
     isSeeking,
+    enabled: false,
+    liveNearEndMs: NEXT_EPISODE_COUNTDOWN_MS,
   });
 
   // Chapter navigation hook
@@ -435,7 +444,6 @@ export const Controls: FC<Props> = ({
         }
       }
     },
-    [],
   );
 
   const { playbackPosition, bitrateValue, subtitleIndex, audioIndex } =
@@ -469,7 +477,7 @@ export const Controls: FC<Props> = ({
     skippedNotice,
   } = useMediaSegments({
     segments,
-    currentTime,
+    progress,
     maxMs,
     seek,
     play,
@@ -509,10 +517,13 @@ export const Controls: FC<Props> = ({
   // with the session, not this component, so a track change that remounts
   // the player keeps it. Taken without the autoplay gate, so a next item that
   // resolves late still gets the prompt.
+  // Read the shared values, not the remainingTime state above: the decision
+  // window opens at outro entry, which can sit minutes before the tail, and
+  // there the gated feed would still hold the stale position from mount.
   const isDueNow = () =>
     isStillWatchingDueAtEnd({
       preset: settings.stillWatchingPreset,
-      remainingMs: remainingTime,
+      remainingMs: max.get() - progress.get(),
       playbackRate: playbackSpeed,
       tracksInput: true,
     });
@@ -614,6 +625,9 @@ export const Controls: FC<Props> = ({
     item.Id,
   ]);
 
+  // goToItemCommon's `item` is the one it goes to; this one is playing.
+  const playingItem = item;
+
   const goToItemCommon = useCallback(
     (item: BaseItemDto) => {
       if (!item || !settings) {
@@ -641,12 +655,16 @@ export const Controls: FC<Props> = ({
         carried,
       } = getDefaultPlaySettings(
         nextDownload?.mediaSource
-          ? { ...item, MediaSources: [nextDownload.mediaSource] }
+          ? { ...item, MediaSources: [listedMediaSource(nextDownload)] }
           : item,
         settings,
         {
           indexes: previousIndexes,
-          source: mediaSource ?? undefined,
+          source: sourceListingSubtitle(
+            playingItem,
+            mediaSource,
+            previousIndexes.subtitleIndex,
+          ),
           offline,
         },
       );
@@ -656,11 +674,23 @@ export const Controls: FC<Props> = ({
         recorded && !carried?.audio
           ? recorded.audioStreamIndex
           : defaultAudioIndex;
+      // The one it recorded can be missing: its file never reached the device.
+      const recordedSubtitleMissing =
+        recorded?.subtitleStreamIndex !== undefined &&
+        recorded.subtitleStreamIndex !== SUBTITLES_OFF &&
+        !newMediaSource?.MediaStreams?.some(
+          ({ Type, Index }) =>
+            Type === "Subtitle" && Index === recorded.subtitleStreamIndex,
+        );
+      // A subtitle burned into the next file shows whatever carries over:
+      // another one would draw over it, with no row in the menu to turn it off.
       const nextSubtitleIndex =
-        recorded && !carried?.subtitle
+        burnedInDownloadSubtitle(nextDownload)?.Index ??
+        (recorded && !carried?.subtitle && !recordedSubtitleMissing
           ? recorded.subtitleStreamIndex
-          : defaultSubtitleIndex;
+          : defaultSubtitleIndex);
 
+      onGoToItem?.(item.Id ?? "");
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -685,11 +715,13 @@ export const Controls: FC<Props> = ({
       audioIndex,
       downloadedItem,
       getDownloadedItemById,
+      playingItem,
       mediaSource,
       bitrateValue,
       router,
       offline,
       serverVersion,
+      onGoToItem,
     ],
   );
 
@@ -815,6 +847,7 @@ export const Controls: FC<Props> = ({
               getTechnicalInfo={getTechnicalInfo}
               playMethod={playMethod}
               transcodeReasons={transcodeReasons}
+              autoQuality={autoQuality}
               mediaSource={mediaSource}
               item={item}
             />
@@ -875,8 +908,8 @@ export const Controls: FC<Props> = ({
               showControls={showControls}
               isSliding={isSliding}
               showRemoteBubble={showRemoteBubble}
-              currentTime={currentTime}
-              remainingTime={remainingTime}
+              progress={progress}
+              isSeeking={isSeeking}
               handleControlsInteraction={handleControlsInteraction}
               min={min}
               max={max}
@@ -904,7 +937,9 @@ export const Controls: FC<Props> = ({
             willShowNextEpisode={willShowNextEpisode}
             showNextEpisode={showNextEpisode}
             autoAdvanceNextEpisode={autoAdvanceNextEpisode}
-            remainingTime={remainingTime}
+            progress={progress}
+            max={max}
+            isSeeking={isSeeking}
             isPlaying={isPlaying}
             itemId={item.Id}
             nextIsEpisode={nextItem?.Type === "Episode"}

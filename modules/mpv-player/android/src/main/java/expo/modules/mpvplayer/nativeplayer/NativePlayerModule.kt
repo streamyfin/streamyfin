@@ -3,17 +3,14 @@ package expo.modules.mpvplayer.nativeplayer
 import android.app.Activity
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.mpvplayer.DeviceKind
-import expo.modules.mpvplayer.cast.engine.mainLooperSchedule
-import expo.modules.mpvplayer.cast.target.RemoteTargets
-import expo.modules.mpvplayer.nativeplayer.remote.FakeRemoteEngine
-import expo.modules.mpvplayer.nativeplayer.remote.RemoteEngineLease
+import expo.modules.mpvplayer.cast.playback.RemotePlayback
+import expo.modules.mpvplayer.nativeplayer.audio.AudioPlayerSession
 import expo.modules.mpvplayer.nativeplayer.remote.RemotePlayerSession
 import expo.modules.mpvplayer.nativeplayer.engine.NativeEngineKind
 import expo.modules.mpvplayer.nativeplayer.engine.technicalInfoOf
@@ -37,6 +34,9 @@ class NoRemoteEngineException :
 class RemotePlayerUnsupportedException :
     CodedException("This device does not present a remote player")
 
+class AudioPlayerUnsupportedException :
+    CodedException("This device does not present an audio player")
+
 /**
  * Why presentRemotePlayer refuses, checked in this order: a player already up (local or remote), a TV (TVs
  * do not cast), then no remote engine to drive; null when it presents.
@@ -45,6 +45,16 @@ internal fun remotePresentRefusal(presented: Boolean, hasRemoteEngine: Boolean, 
     presented -> PlayerAlreadyPresentedException()
     isTv -> RemotePlayerUnsupportedException()
     !hasRemoteEngine -> NoRemoteEngineException()
+    else -> null
+}
+
+/**
+ * Why presentAudioPlayer refuses, checked in this order: a player already up, whatever it plays, then a TV, which has
+ * no audio screen; null when it presents. It drives no engine, so it needs none.
+ */
+internal fun audioPresentRefusal(presented: Boolean, isTv: Boolean): CodedException? = when {
+    presented -> PlayerAlreadyPresentedException()
+    isTv -> AudioPlayerUnsupportedException()
     else -> null
 }
 
@@ -59,8 +69,8 @@ internal fun presentRefusal(presented: Boolean, config: PlayerPresentConfigRecor
 class NativePlayerModule : Module() {
 
     /**
-     * The player presented, local or remote: one at a time. presentPlayer runs on Expo's default queue and
-     * presentRemotePlayer on main, so a player takes the slot by compareAndSet, never by a check then a write.
+     * The player presented, local, remote or audio: one at a time. presentPlayer runs on Expo's default queue and
+     * the two others on main, so a player takes the slot by compareAndSet, never by a check then a write.
      */
     private val slot = AtomicReference<PresentedPlayer?>()
     private val presented: PresentedPlayer? get() = slot.get()
@@ -74,20 +84,6 @@ class NativePlayerModule : Module() {
     // HandlerThread for off-main MPV property reads to prevent UI thread blockage
     private val propsThread = HandlerThread("mpv-props").apply { start() }
     private val propsHandler = Handler(propsThread.looper)
-
-    /**
-     * The remote engine a screen borrows, null without one. Tier 1 builds (fake Cast receivers) lend a fake
-     * TV, stopped when the screen hands it back; the engine bound to a real Cast session comes later.
-     */
-    private fun remoteEngineLease(): RemoteEngineLease? {
-        if (!RemoteTargets.fakeDevices) return null
-        val main = Handler(Looper.getMainLooper())
-        val fake = FakeRemoteEngine(
-            schedule = mainLooperSchedule(),
-            runOnMain = { block -> if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block) },
-        )
-        return RemoteEngineLease(fake) { fake.stop() }
-    }
 
     internal fun presentPlayer(
         config: PlayerPresentConfigRecord,
@@ -117,36 +113,35 @@ class NativePlayerModule : Module() {
         newSession.present(config, promise)
     }
 
-    /** The remote player: the chrome over a remote engine, apart from the local player's entry. */
+    /**
+     * The remote player: the chrome over a remote engine, apart from the local player's entry. The engine is the
+     * holder's, kept with the Cast session: the screen borrows nothing, so a refused one has nothing to give back.
+     */
     internal fun presentRemotePlayer(
         config: RemotePlayerConfigRecord,
         promise: Promise,
         isTv: Boolean,
-        leaseProvider: () -> RemoteEngineLease?,
+        playback: RemotePlayback,
         presenterProvider: () -> Activity?,
-        emit: (String, Map<String, Any?>) -> Unit
+        newSession: (onTornDown: () -> Unit) -> RemotePlayerSession
     ) {
         val alreadyPresented = presented != null
-        val lease = if (!alreadyPresented && !isTv) leaseProvider() else null
-        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = lease != null, isTv = isTv)?.let {
+        // The engine the holder keeps with the Cast session (the fake receivers' fake one in a tier 1 build);
+        // none without a session, or in a published build, where JS gives the holder no server.
+        val hasRemoteEngine = playback.engine != null
+        remotePresentRefusal(presented = alreadyPresented, hasRemoteEngine = hasRemoteEngine, isTv = isTv)?.let {
             promise.reject(it)
             return
         }
         val activity = presenterProvider()
-        if (lease == null || activity == null) {
-            lease?.release()
+        if (activity == null) {
             promise.reject("NO_PRESENTER", "Could not find an Activity to present the remote player from", null)
             return
         }
         lateinit var remote: RemotePlayerSession
-        remote = RemotePlayerSession(
-            lease = lease,
-            emit = emit,
-            onTornDown = { slot.compareAndSet(remote, null) },
-        )
-        // The local player can have taken the slot since the check above: the engine goes back unused.
+        remote = newSession { slot.compareAndSet(remote, null) }
+        // The local player can have taken the slot since the check above.
         if (!slot.compareAndSet(null, remote)) {
-            lease.release()
             promise.reject(PlayerAlreadyPresentedException())
             return
         }
@@ -156,6 +151,40 @@ class NativePlayerModule : Module() {
         } catch (e: Exception) {
             remote.teardownImmediately()
             slot.compareAndSet(remote, null)
+            promise.reject("PRESENT_FAILED", e.message, e)
+        }
+    }
+
+    /** The audio player: the remote's screen over the app's audio session, which JS publishes. */
+    internal fun presentAudioPlayer(
+        config: AudioPlayerConfigRecord,
+        promise: Promise,
+        isTv: Boolean,
+        presenterProvider: () -> Activity?,
+        newSession: (onTornDown: () -> Unit) -> AudioPlayerSession
+    ) {
+        audioPresentRefusal(presented = presented != null, isTv = isTv)?.let {
+            promise.reject(it)
+            return
+        }
+        val activity = presenterProvider()
+        if (activity == null) {
+            promise.reject("NO_PRESENTER", "Could not find an Activity to present the audio player from", null)
+            return
+        }
+        lateinit var audio: AudioPlayerSession
+        audio = newSession { slot.compareAndSet(audio, null) }
+        // The local player can have taken the slot since the check above.
+        if (!slot.compareAndSet(null, audio)) {
+            promise.reject(PlayerAlreadyPresentedException())
+            return
+        }
+        try {
+            audio.present(activity, config)
+            promise.resolve(null)
+        } catch (e: Exception) {
+            audio.teardownImmediately()
+            slot.compareAndSet(audio, null)
             promise.reject("PRESENT_FAILED", e.message, e)
         }
     }
@@ -172,7 +201,9 @@ class NativePlayerModule : Module() {
             "onNextEpisodeRequested", "onPreviousEpisodeRequested",
             "onEpisodeSelected", "onPlaybackEnded", "onDismiss",
             "onSubtitleSearchRequested", "onSubtitleDownloadRequested",
-            "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested"
+            "onMuteStateChanged", "onSyncPlayAction", "onCastHandOffRequested",
+            "onPlayHereRequested", "onTechnicalInfoRequested", "onTechnicalInfoClosed",
+            "onAudioPlayerAction"
         )
 
         // MARK: - Lifecycle
@@ -187,15 +218,62 @@ class NativePlayerModule : Module() {
                 config,
                 promise,
                 isTv = context != null && DeviceKind.isTelevision(context),
-                leaseProvider = { remoteEngineLease() },
+                playback = RemotePlayback.shared,
                 presenterProvider = { appContext.currentActivity },
-                emit = ::sendEvent
-            )
+            ) { onTornDown ->
+                RemotePlayerSession(
+                    playback = RemotePlayback.shared,
+                    emit = { name, body -> sendEvent(name, body) },
+                    onTornDown = onTornDown,
+                )
+            }
         }.runOnQueue(Queues.MAIN)
 
         // The remote screen's colors, once JS knows the artwork's: nothing when no remote screen is up.
         AsyncFunction("updateRemotePlayerTint") { tint: RemoteTintRecord ->
             (this@NativePlayerModule.presented as? RemotePlayerSession)?.updateTint(tint)
+        }.runOnQueue(Queues.MAIN)
+
+        // A new send while the remote screen is up: its whole config, in place. False when none is up.
+        AsyncFunction("updateRemotePlayer") { config: RemotePlayerConfigRecord ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.update(config) ?: false
+        }.runOnQueue(Queues.MAIN)
+
+        // What the TV plays, for the remote screen's technical info panel: nothing when no remote screen is up.
+        AsyncFunction("updateRemoteTechnicalInfo") { lines: List<RemoteTechnicalLineRecord> ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.viewModel?.technicalLines =
+                lines.map { it.label to it.value }
+        }.runOnQueue(Queues.MAIN)
+
+        // What JS says of a send that failed, null to take it away: nothing when no remote screen is up.
+        AsyncFunction("showRemotePlayerFailure") { failure: RemotePlayerFailureRecord? ->
+            (this@NativePlayerModule.presented as? RemotePlayerSession)?.showFailure(failure)
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("presentAudioPlayer") { config: AudioPlayerConfigRecord, promise: Promise ->
+            val context = appContext.reactContext
+            presentAudioPlayer(
+                config,
+                promise,
+                isTv = context != null && DeviceKind.isTelevision(context),
+                presenterProvider = { appContext.currentActivity },
+            ) { onTornDown -> AudioPlayerSession(emit = { name, body -> sendEvent(name, body) }, onTornDown = onTornDown) }
+        }.runOnQueue(Queues.MAIN)
+
+        // What the session became, its whole config, in place. False when no audio screen is up.
+        AsyncFunction("updateAudioPlayer") { config: AudioPlayerConfigRecord ->
+            (this@NativePlayerModule.presented as? AudioPlayerSession)?.update(config) ?: false
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("updateAudioPlayerPosition") { positionSec: Double, durationSec: Double ->
+            (this@NativePlayerModule.presented as? AudioPlayerSession)?.updatePosition(positionSec, durationSec)
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        // The audio screen only: dismiss() would close a movie.
+        AsyncFunction("dismissAudioPlayer") { promise: Promise ->
+            val audio = this@NativePlayerModule.presented as? AudioPlayerSession
+            if (audio == null) promise.resolve(null) else audio.dismiss("programmatic") { promise.resolve(null) }
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("load") { config: PlayerPresentConfigRecord, promise: Promise ->
@@ -208,8 +286,7 @@ class NativePlayerModule : Module() {
                 promise.reject(InvalidStreamUrlException())
                 return@AsyncFunction
             }
-            s.load(config)
-            promise.resolve(null)
+            s.load(config) { promise.resolve(null) }
         }
 
         AsyncFunction("dismiss") { promise: Promise ->

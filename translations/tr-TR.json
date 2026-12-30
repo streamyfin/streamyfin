@@ -7,7 +7,6 @@
     "invalid_url": "Geçerli bir adres girin"
   },
   "login": {
-    "username_required": "Kullanıcı adı gereklidir",
     "error_title": "Hata",
     "login_title": "Giriş yap",
     "login_to_title": "E giriş yap",
@@ -18,6 +17,8 @@
     "password_placeholder": "Şifre",
     "login_button": "Giriş yap",
     "quick_connect": "Hızlı Bağlan",
+    "login_with_browser": "SSO / geçiş anahtarı ile giriş yap",
+    "browser_not_finished": "Henüz giriş yapmadınız mı? Tarayıcıda devam edin",
     "quick_connect_instructions": "Bu kodu, oturum açmış olan bir cihazda girin. Otomatik olarak giriş yapacaksınız.",
     "tap_code_to_copy": "Kopyalamak için koda dokunun",
     "code_copied": "Kod kopyalandı",
@@ -25,8 +26,10 @@
     "got_it": "Anlaşıldı",
     "connection_failed": "Bağlantı başarısız",
     "could_not_connect_to_server": "Sunucuya bağlanılamadı. Lütfen sunucu adresini ve ağ bağlantınızı kontrol edin.",
+    "https_answered_http_not_tried": "Bu adres https üzerinden yanıt verdi, ancak bir Jellyfin sunucusu olarak değil. Adresi ve özel başlıklarınızı kontrol edin. Sunucunuz yalnızca http kullanıyorsa adresin başına http:// yazın: özel başlıklarınız o zaman şifrelenmeden gönderilir.",
     "an_unexpected_error_occurred": "Beklenmedik bir hata oluştu",
     "change_server": "Sunucu değiştir",
+    "server_changed": "Bu giriş tamamlanmadan başka bir sunucu seçildi. Tekrar giriş yapın.",
     "invalid_username_or_password": "Geçersiz kullanıcı adı veya şifre",
     "user_does_not_have_permission_to_log_in": "Kullanıcının giriş yapma izni yok",
     "server_is_taking_too_long_to_respond_try_again_later": "Sunucunun yanıt vermesi çok uzun sürüyor, lütfen daha sonra tekrar deneyin",
@@ -82,6 +85,7 @@
     "enter_pin": "PIN kodunu girin",
     "enter_pin_for": "{{username}} için PIN kodunu girin",
     "enter_4_digits": "4 hane girin",
+    "digits_entered": "{{total}} rakamdan {{count}} tanesi girildi",
     "invalid_pin": "Geçersiz PIN kodu",
     "setup_pin": "PIN kodunu ayarla",
     "confirm_pin": "PIN kodunu onayla",
@@ -105,7 +109,6 @@
     "server_unreachable": "Sunucuya ulaşılamıyor",
     "server_unreachable_message": "Sunucuya bağlanılamadı. Lütfen ağ bağlantınızı kontrol edin.",
     "oops": "Hups!",
-    "error_message": "Bir şeyler ters gitti.\nLütfen çıkış yapıp tekrar giriş yapın.",
     "continue_watching": "İzlemeye Devam Et",
     "continue": "Devam et",
     "next_up": "Sonraki",
@@ -128,7 +131,7 @@
       "features_description": "Streamyfin birçok özelliğe sahip ve başka yazılımlarla çalışabiliyor. Bunları ayarlar menüsünde bulabilirsiniz:",
       "seerr_feature_description": "Seerr sunucunuza bağlanın ve doğrudan uygulama içinden film isteğinde bulunun.",
       "downloads_feature_title": "İndirmeler",
-      "downloads_feature_description": "Filmleri ve TV dizilerini çevrimdışı izlemek için indirin. Varsayılan yöntemi veya dosyaları arka planda indirmek için optimize sunucuyu kurabilirsiniz.",
+      "downloads_feature_description": "Filmleri ve TV dizilerini çevrimdışı izlemek için indirin.",
       "chromecast_feature_description": "Filmleri ve TV dizilerini Chromecast cihazlarınıza aktarın.",
       "centralised_settings_plugin_title": "Merkezi Ayarlar Eklentisi",
       "centralised_settings_plugin_description": "Ayarları Jellyfin sunucunuzda merkezi olarak yapılandırın. Her kullanıcının istemci ayarları otomatik olarak senkronize edilir.",
@@ -141,18 +144,63 @@
     "settings": {
       "settings_title": "Ayarlar",
       "disabled_by_admin": "Yönetici tarafından devre dışı bırakıldı",
+      "profile_not_saved": "",
+      "disabled_reasons": {
+        "autoplay_off": "Bunu değiştirmek için \"Otomatik Sonraki Bölümü Oynat\" ayarını açın.",
+        "player_gestures_off": "",
+        "hold_to_speed_off": "Bunu değiştirmek için \"Hızı değiştirmek için basılı tut\" ayarını açın.",
+        "subtitles_on_mute_off": "Bunu değiştirmek için \"Ses kapalıyken altyazıları aç\" ayarını açın.",
+        "subtitle_background_off": "Bunu değiştirmek için \"Alt yazı arkaplanı\" ayarını açın.",
+        "lookahead_off": "Bunu değiştirmek için \"Önceden Yüklemeli Önbelleklemeyi Etkinleştir\" ayarını açın.",
+        "no_streamystats_url": "Bunu değiştirmek için Streamystats sunucunuzun URL'sini girin.",
+        "hero_carousel_off": "Bunu değiştirmek için \"Öne Çıkanlar Atlıkarıncası\" ayarını açın.",
+        "needs_tvos_26": "tvOS 26 gerektirir. Kullanmak için Apple TV'nizi güncelleyin.",
+        "needs_native_player": "Yalnızca yerel oynatıcıyla çalışır."
+      },
+      "tv": {
+        "all_languages": "Tüm diller",
+        "hint_choose": "Seçmek için basın.",
+        "hint_keyboard": "Klavyeyi açmak için basın.",
+        "hint_number": "Sol ve sağ değeri değiştirir. Liste için basın.",
+        "hint_turn_off": "Kapatmak için basın.",
+        "hint_turn_on": "Açmak için basın.",
+        "phone_keyboard_android": "Telefonunuzdaki Google TV uygulaması klavye olarak kullanılabilir.",
+        "phone_keyboard_apple": "Apple TV'nizin yakınındaki bir iPhone klavye olarak kullanılabilir.",
+        "waiting": "Sunucunuzun yanıtı bekleniyor."
+      },
+      "units": {
+        "seconds": "{{value}} sn",
+        "minutes": "{{value}} dk",
+        "megabytes": "{{value}} MB",
+        "gigabytes": "{{value}} GB",
+        "percent": "%{{value}}",
+        "megabits": "{{value}} Mb/sn",
+        "speed": "{{value}}x"
+      },
       "log_out_button": "Çıkış Yap",
       "switch_user": {
         "title": "Kullanıcı değiştir",
         "account": "Hesap",
         "switch_user": "Bu sunucuda kullanıcı değiştir",
+        "no_other_account": "Bu TV'de bu sunucu için kayıtlı başka hesap yok.",
         "current": "güncel"
       },
-      "categories": {
-        "title": "Kategoriler"
+      "remote_quality": {
+        "title": "Uzaktan oynatma kalitesi",
+        "description": "Alıcının oynattığı kalite. Bir ögenin sayfasında seçilen kalite yalnızca bu cihaz için geçerlidir.",
+        "chromecast": "Chromecast",
+        "same_as_chromecast": "Chromecast ile aynı",
+        "chromecast_stick_auto": "HDMI'ya takılan Chromecast çubuğunda Otomatik en fazla {{bitrate}} kullanır: çubuk, sunucunun dönüştürmeden göndereceği daha ağır yayınlarda donuyor.",
+        "forget": "Bu cihazı unut"
       },
-      "playback_controls": {
-        "title": "Oynatma & Kontroller"
+      "cast_receiver": {
+        "title": "Cast alıcısı",
+        "version": "Sürüm",
+        "stable": "Kararlı",
+        "beta": "Beta",
+        "beta_warning": "Beta her değişikliği önce alır ve düzgün çalışmayabilir.",
+        "applies_next_launch": "Streamyfin'i bir sonraki açışınızda geçerli olur.",
+        "ends_cast_in_progress": "Değiştirmek devam eden yansıtmayı sonlandırır."
       },
       "audio_subtitles": {
         "title": "Ses & Altyazı"
@@ -171,14 +219,16 @@
         "hide_remote_session_button_hint": "Ana sayfa üst bilgisindeki uzak oturumlar butonunu gizleyin.",
         "show_home_backdrop": "Dinamik Ana Sayfa Arka Planı",
         "show_hero_carousel": "Öne Çıkanlar Atlıkarıncası",
-        "show_hero_carousel_hint": "Ana ekranın üst kısmındaki büyük kaydırılabilir vitrini göster.",
+        "show_hero_carousel_hint": "Ana ekranın üst kısmında, \"İzlemeye Devam Et\", \"Sonraki\" ve \"Son eklenenler\" içerikleriyle dolan, kaydırılabilir büyük bir satır.",
         "show_series_poster_on_episode": "Bölümlerde Dizi Afişini Göster",
         "theme_music": "Tema Müziği",
         "display_size": "Ekran Boyutu",
         "display_size_small": "Küçük",
         "display_size_default": "Varsayılan",
         "display_size_large": "Büyük",
-        "display_size_extra_large": "Çok Büyük"
+        "display_size_extra_large": "Çok Büyük",
+        "hero_sections": "Öne Çıkanlar Atlıkarıncasındaki bölümleri gizle",
+        "hero_media_types": "Öne Çıkanlar Atlıkarıncasındaki medyaları gizle"
       },
       "network": {
         "title": "Ağ",
@@ -219,6 +269,10 @@
         "user": "Kullanıcı",
         "server": "Sunucu",
         "token": "Erişim Anahtarı",
+        "token_hidden": "Gizli",
+        "copy_token": "Erişim anahtarını kopyala",
+        "token_copied": "Erişim anahtarı kopyalandı",
+        "token_copy_failed": "Erişim anahtarı kopyalanamadı",
         "app_version": "Uygulama Sürümü"
       },
       "quick_connect": {
@@ -238,8 +292,7 @@
       "media_controls": {
         "media_controls_title": "Medya Kontrolleri",
         "forward_skip_length": "İleri Sarma Uzunluğu",
-        "rewind_length": "Geri Sarma Uzunluğu",
-        "seconds_unit": "sn"
+        "rewind_length": "Geri Sarma Uzunluğu"
       },
       "video_player": {
         "title": "Video Oynatıcı",
@@ -250,9 +303,13 @@
         "native_note": "Her iki seçenek de aynı MPV motorunu kullanır, yalnızca oynatıcı denetimleri değişir. Yerel oynatıcı iOS sistem denetimlerini kullanır ve anında açılır. Oynatma sorunlarıyla karşılaşırsanız geri dönün.",
         "exoplayer_note": "ExoPlayer gelişmiş ASS/SSA altyazı biçimlendirmesini veya yatay altyazı hizalamasını desteklemez. Bunlara ihtiyacınız varsa MPV'ye geçin.",
         "mpv_note": "MPV, TV'de şu anda HDR meta verilerini ekrana iletmiyor, bu yüzden HDR10/HDR10+ içerik SDR'ye dönüştürülür (tone-mapped). HDR çıkışı için ExoPlayer'a geçin.",
+        "native_apple_tv": "Yerel oynatıcı",
         "native_tv": "Yerel oynatıcı (deneysel)",
         "native_tv_note": "Yeni, tamamen yerel Apple TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
-        "native_android_tv_note": "Yukarıda seçtiğiniz MPV veya ExoPlayer motoruyla yeni, tamamen yerel Android TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın."
+        "native_android_tv_note": "Yukarıda seçtiğiniz MPV veya ExoPlayer motoruyla yeni, tamamen yerel Android TV oynatıcısını kullanın. Oynatma sorunlarıyla karşılaşırsanız önceki oynatıcıya dönmek için kapatın.",
+        "match_refresh_rate": "Ekran yenileme hızını eşleştir",
+        "match_refresh_rate_note": "Hareketin takılmadan akıcı olması için TV'yi videonun kare hızına uyan bir yenileme hızına geçirir, örneğin 25 fps için 50 Hz. Hız değişirken ekran kısa süre yanıp söner. Yalnızca Android TV.",
+        "engine": "Oynatma motoru"
       },
       "buffer": {
         "title": "Ara Bellek Ayarları",
@@ -272,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Hareketle Kontrol",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "Atlamak için yatay kaydırma",
         "horizontal_swipe_skip_description": "Kontroller gizliyken sola/sağa kaydırarak atlama",
         "left_side_brightness": "Sol Taraf Parlaklık Kontrolü",
@@ -293,11 +352,9 @@
       "audio": {
         "audio_title": "Ses",
         "play_default_audio_track": "Varsayılan ses parçasını oynat",
-        "set_audio_track": "Önceki Öğeden Ses Parçası Ayarla",
+        "set_audio_track": "Önceki Ögeden Ses Parçası Ayarla",
         "audio_language": "Ses Dili",
-        "none": "Yok",
         "original_language": "Orijinal dil",
-        "language": "Dil",
         "transcode_mode": {
           "title": "Ses Kod Dönüştürmesi",
           "description": "Surround sesin (7.1, TrueHD, DTS-HD) nasıl işleneceğini kontrol eder.",
@@ -309,20 +366,18 @@
       },
       "subtitles": {
         "subtitle_title": "Altyazılar",
-        "language_behavior_title": "Dil ve Davranış",
-        "language_behavior_hint": "Tercih edilen ses ve alt yazılarını ve nasıl hatırlanacağını seçin.",
         "subtitle_appearance_title": "Alt yazı görünümü",
         "subtitle_appearance_hint": "Alt yazı rengini, pozisyonunu, boyutunu, arka planını ve rengini değiştirin.",
         "subtitle_language": "Altyazı Dili",
         "subtitle_mode": "Altyazı Modu",
-        "set_subtitle_track": "Önceki Öğeden Altyazı Parçası Ayarla",
+        "set_subtitle_track": "Önceki Ögeden Altyazı Parçası Ayarla",
         "subtitles_on_mute": "Ses kapalıyken altyazıları aç",
         "subtitles_on_mute_hint": "Ses kapalıyken alt yazıları otomatik olarak aç ve ses geldiğinde otomatik olarak kapat.",
         "subtitles_on_mute_allow_restart": "Baştan başlatmaya izin ver",
         "subtitles_on_mute_allow_restart_hint": "Bazı altyazı biçimleri, sunucu akışı yeniden işlemeden etkinleştirilemez; bu durum oynatmada kısa süreli bir kesintiye neden olur. Bu seçeneği açmak, ses kapatıldığında altyazıların otomatik olarak devreye girmesini sağlar.",
         "subtitle_size": "Altyazı Boyutu",
         "subtitle_margin_y": "Dikey Kenar Boşluğu",
-        "subtitle_align_x": "Yatay Kenar Boşluğu",
+        "subtitle_align_x": "Yatay hizalama",
         "subtitle_align_y": "Dikey hizalama",
         "subtitle_background": "Alt yazı arkaplanı",
         "subtitle_background_hint": "Alt yazıların arkasına siyah yarı transparan arka plan ekler",
@@ -331,8 +386,8 @@
         "subtitle_font": "Alt yazı yazı tipi",
         "subtitle_color": "Altyazı Rengi",
         "unknown_language": "Bilinmeyen",
+        "preview_title": "Altyazı önizlemesi",
         "preview_load_error": "Önizleme yüklenemedi",
-        "color_accessibility_label": "Alt yazı rengi: {{color}}",
         "fonts": {
           "system": "Sistem",
           "sans_serif": "Sans Serif",
@@ -348,8 +403,6 @@
           "magenta": "Macenta",
           "red": "Kırmızı"
         },
-        "none": "Yok",
-        "language": "Dil",
         "modes": {
           "Default": "Varsayılan",
           "Smart": "Akıllı",
@@ -371,11 +424,9 @@
         }
       },
       "other": {
-        "other_title": "Diğer",
         "video_orientation": "Video Yönü",
-        "orientation": "Yön",
         "orientations": {
-          "DEFAULT": "Varsayılan",
+          "DEFAULT": "Cihazın yönünü izle",
           "ALL": "Tümü",
           "PORTRAIT": "Dikey",
           "PORTRAIT_UP": "Dikey Yukarı",
@@ -392,6 +443,8 @@
         "show_large_home_carousel": "Büyük Ana Sayfa Atlıkarıncasını Göster (beta)",
         "hide_libraries": "Kütüphaneleri Gizle",
         "select_libraries_you_want_to_hide": "Kütüphane sekmesinden ve ana sayfa bölümlerinden gizlemek istediğiniz kütüphaneleri seçin.",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "Dokunsal Geri Bildirimi Devre Dışı Bırak",
         "resume_dialog": "Kaldığı yerden mi baştan mı sorulsun",
         "confirm_before_stopping_playback": "Oynatmayı durdurmadan önce onayla",
@@ -406,8 +459,6 @@
           "long": "Uzun",
           "veryLong": "Çok uzun"
         },
-        "segment_skip_settings": "Bölüm atlama ayarları",
-        "segment_skip_settings_description": "Giriş, jenerik ve diğer bölümleri atlama davranışını ayarlayın",
         "skip_intro": "Girişi Atla",
         "skip_intro_description": "Giriş jeneriği algılandığında yapılacak işlem",
         "skip_outro": "Jeneriği atla",
@@ -437,6 +488,9 @@
         "caching_description": "Kuyruktaki şarkıları önceden önbelleğe alır. Boyut sınırına ulaşıldığında en eski olanlar kaldırılır.",
         "lookahead_enabled": "Önceden Yüklemeli Önbelleklemeyi Etkinleştir",
         "lookahead_count": "Önden Önbelleklenecek Parça Sayısı",
+        "lookahead_songs_one": "{{count}} şarkı",
+        "lookahead_songs_other": "{{count}} şarkı",
+        "lookahead_songs": "{{count}} şarkı",
         "max_cache_size": "Maksimum Önbellek Boyutu"
       },
       "plugins": {
@@ -476,25 +530,17 @@
           }
         },
         "marlin_search": {
-          "enable_marlin_search": "Marlin Aramasını Etkinleştir ",
           "url": "URL",
           "server_url_placeholder": "http(s)://domain.org:port",
           "marlin_search_hint": "Marlin sunucu URL'sini girin. URL, http veya https içermeli ve isteğe bağlı olarak portu içerebilir.",
-          "read_more_about_marlin": "Marlin hakkında daha fazla oku.",
-          "save_button": "Kaydet",
-          "toasts": {
-            "saved": "Kaydedildi"
-          }
+          "read_more_about_marlin": "Marlin hakkında daha fazla oku."
         },
         "streamystats": {
           "disable_streamystats": "Streamystats'ı Devre Dışı Bırak",
-          "enable_search": "Arama için kullan",
           "url": "URL Adresi",
           "server_url_placeholder": "http(s)://streamystats.example.com",
           "streamystats_search_hint": "Streamystats sunucu URL'sini girin. URL, http veya https içermeli ve isteğe bağlı olarak portu içerebilir.",
           "read_more_about_streamystats": "Streamystats hakkında daha fazla bilgi.",
-          "save": "Kaydet",
-          "features_title": "Özellikler",
           "enable_movie_recommendations": "Film Önerileri",
           "enable_series_recommendations": "Dizi Önerileri",
           "enable_promoted_watchlists": "Öne Çıkarılan İzleme Listeleri",
@@ -503,16 +549,17 @@
           "recommended_movies": "Önerilen Filmler",
           "recommended_series": "Önerilen Diziler",
           "toasts": {
-            "saved": "Kaydedildi",
             "refreshed": "Ayarlar sunucudan yeniden alındı",
             "refresh_failed": "Ayarlar sunucudan yenilenemedi",
-            "disabled": "Streamystats devre dışı"
+            "disabled": "Streamystats devre dışı",
+            "still_on": ""
           },
           "refresh_from_server": "Ayarları Sunucudan Yeniden Al"
         },
         "kefinTweaks": {
           "watchlist_enabler": "İzleme Listesi entegrasyonumuzu etkinleştirin"
-        }
+        },
+        "search_engine": "Arama motoru"
       },
       "storage": {
         "storage_title": "Depolama",
@@ -530,6 +577,9 @@
         "delete_all_downloaded_songs": "Tüm İndirilen Müzikleri Sil",
         "downloaded_songs_size": "{{size}} indirildi",
         "downloaded_songs_deleted": "İndirilen müzikler silindi",
+        "clear_cache": "Önbelleği temizle",
+        "clear_cache_description": "Afişler, arka planlar ve bunlardan alınan renkler sunucudan yeniden yüklenir. İndirilenler, hesaplar, ayarlar ve geçmiş silinmez.",
+        "cache_cleared": "Önbellek temizlendi",
         "clear_all_cache": "Tüm Önbelleği Temizle",
         "clear_all_cache_confirm": "Tüm Önbellek Temizlensin mi?",
         "clear_all_cache_confirm_desc": "Tüm önbelleğe alınmış verileri temizlemek istediğinizden emin misiniz? Bu işlem önbellekteki görselleri, müzik dosyalarını, altyazıları ve sorgu önbelleklerini temizleyecektir. Ayarlarınız ve oturumunuz korunacaktır.",
@@ -546,7 +596,6 @@
         "click_for_more_info": "Daha fazla bilgi için tıklayın",
         "level": "Düzey",
         "no_logs_available": "Günlükler mevcut değil",
-        "delete_all_logs": "Tüm günlükleri sil",
         "copy": "Kopyala",
         "copied": "Panoya kopyalandı"
       },
@@ -557,6 +606,23 @@
       },
       "toasts": {
         "error_deleting_files": "Dosyalar silinirken hata oluştu"
+      },
+      "quality": {
+        "title": "Kalite",
+        "description": "Otomatik, oynatmadan önce sunucu bağlantısını ölçer ve bağlantıya sığan bir yayın ister. Oynatma sırasında yayın takılırsa kaliteyi düşürür, bağlantı izin verince yeniden yükseltir. İlk anahtarın altındaki satırlar ölçümün nasıl yapılacağını belirler.",
+        "never_transcode_at_max": "Max kalitesinde asla kod dönüştürme",
+        "never_transcode_at_max_hint": "Özgün dosyayı oynatır. Bazı dosyalar oynatılamayabilir.",
+        "share": "Ölçülen hızın kullanılan payı",
+        "remeasure_after": "Yeniden ölçme aralığı",
+        "in_network_min": "Sunucunun ağında en düşük",
+        "in_network_min_none": "Yok",
+        "adapt": "Oynatma sırasında uyarla",
+        "last_measure": "Otomatik yayın hızı",
+        "last_measure_none": "Henüz ölçülmedi",
+        "last_measure_failed": "Ölçülemedi: {{cause}}",
+        "last_measure_kept": "{{bitrate}}, son ölçüm başarısız oldu: {{cause}}",
+        "measure_now": "Şimdi ölç",
+        "measuring": "Ölçülüyor…"
       },
       "security": {
         "title": "Güvenlik",
@@ -585,7 +651,8 @@
           "pause": "8 saat duraklat",
           "mute_show": "Bu dizi için kapat",
           "paused": "Bildirimler 8 saat duraklatıldı",
-          "muted": "Bu dizinin bildirimleri kapatıldı"
+          "muted": "Bu dizinin bildirimleri kapatıldı",
+          "other_account": ""
         },
         "unsupported": "Sunucunuzdaki Streamyfin eklentisi henüz bildirim tercihleri sunmuyor.",
         "load_failed": "Bildirim tercihleriniz yüklenemedi.",
@@ -648,6 +715,69 @@
           "help": "Her bildirim türü için, Android ayarlarında"
         },
         "account_footer": "Bu tercihler, hesabınızla birlikte tüm cihazlarda geçerlidir."
+      },
+      "search": {
+        "clear": "Aramayı temizle",
+        "open_page": "{{page}} sayfasını aç",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} sonuç",
+        "results_one": "{{count}} sonuç",
+        "results_other": "{{count}} sonuç",
+        "words": {
+          "auto_play": "autoplay, otomatik oynatma, maraton, binge",
+          "orientation": "döndür, döndürme, yatay, dikey",
+          "hold_to_speed": "uzun basma, ileri sarma, hızlandırma",
+          "haptics": "titreşim, titretme",
+          "safe_area": "çentik, notch, kesik",
+          "bitrate": "bit hızı, bitrate, bant genişliği, çözünürlük",
+          "remote_quality": "Chromecast, cast, yayınlama",
+          "language": "çeviri, diller, bölge",
+          "seerr": "Jellyseerr, Overseerr, istekler, talepler",
+          "crash_reports": "telemetri, gizlilik, istatistik, analiz",
+          "log_out": "oturumu kapat, bağlantıyı kes",
+          "local_network": "wifi, ev ağı, kablosuz, SSID",
+          "pair_tv": "televizyon, oturum aç, giriş yap, bağlan"
+        }
+      },
+      "reset": {
+        "page": "Bu sayfadaki ayarları sıfırla",
+        "page_confirm_title": "Bu sayfa sıfırlansın mı?",
+        "erases_seerr_address": "Seerr adresiniz silinecek.",
+        "erases_seerr_key": "Seerr API anahtarınız silinecek.",
+        "erases_streamystats_address": "Streamystats adresiniz silinecek.",
+        "erases_marlin_address": "Marlin adresiniz silinecek.",
+        "erases_opensubtitles_key": "OpenSubtitles API anahtarınız silinecek.",
+        "seerr_sign_in_again": "Seerr'de yeniden oturum açmanız gerekebilir.",
+        "all": "Tüm ayarları sıfırla",
+        "all_description": "Yöneticinizin yönettiği ayarlar değişmez.",
+        "all_confirm_title": "Tüm ayarlar sıfırlansın mı?",
+        "all_confirm_changes": "Her ayar sunucunuzun varsayılan değerine, sunucu bir değer vermiyorsa uygulamanınkine döner.",
+        "all_confirm_integrations": "Sunucu vermiyorsa Seerr, Streamystats, Marlin ve OpenSubtitles adresleri ve anahtarları silinir ve Seerr'de yeniden oturum açmanız gerekebilir.",
+        "all_confirm_integrations_tv": "Sunucu vermiyorsa Seerr, Streamystats, Marlin ve OpenSubtitles adresleri ve anahtarları silinir. TV'deki ayarlardan Seerr'de henüz oturum açılamıyor.",
+        "all_confirm_kept": "Yöneticinizin yönettiği ayarlar, çökme raporları, hesaplar, sunucular, özel başlıklar, yerel ağ ve indirilenler değişmez.",
+        "all_done": "Ayarlar sıfırlandı",
+        "nothing_changed": "Bu sayfada hiçbir şey değiştirilmedi.",
+        "profile_left": "Sunucu yanıt vermediği veya reddettiği için Jellyfin profilinizin ses ve alt yazı ayarları sıfırlanmadı. Daha sonra tekrar deneyin.",
+        "seerr_password_left": "",
+        "changed": "Varsayılandan farklı"
+      },
+      "sections": {
+        "video_audio": "Video ve ses",
+        "personalization": "Kişiselleştirme",
+        "connections": "Bağlantılar",
+        "advanced": "Gelişmiş"
+      },
+      "pages": {
+        "playback": "Oynatma",
+        "gestures": "Hareketler ve kontroller",
+        "segment_skip": "Bölüm atlama",
+        "home": "Ana Sayfa",
+        "interface": "Arayüz",
+        "downloads": "İndirilenler",
+        "integrations": "Entegrasyonlar",
+        "storage": "Depolama ve önbellek",
+        "logs": "Günlükler ve tanılama",
+        "about": "Hakkında"
       }
     },
     "sessions": {
@@ -665,7 +795,7 @@
       "series": "Diziler",
       "movies": "Filmler",
       "other_media": "Diğer medya",
-      "no_downloaded_items": "İndirilen öğe yok",
+      "no_downloaded_items": "İndirilen öge yok",
       "delete_all_movies_button": "Tüm Filmleri Sil",
       "delete_all_series_button": "Tüm Dizileri Sil",
       "delete_all_button": "Tümünü Sil",
@@ -681,6 +811,7 @@
       "something_went_wrong": "Bir şeyler ters gitti",
       "could_not_get_stream_url_from_jellyfin": "Jellyfin'den yayın URL'si alınamadı",
       "eta": "Tahmini Süre {{eta}}",
+      "stalled": "Veri bekleniyor",
       "live_activity": {
         "downloading": "İndiriliyor",
         "completed": "İndirildi",
@@ -699,7 +830,6 @@
         "could_not_delete_download": "İndirme Silinemedi",
         "download_completed": "İndirme tamamlandı",
         "download_failed": "İndirme başarısız oldu",
-        "download_failed_for_item": "{{item}} için indirme başarısız oldu - {{error}}",
         "download_completed_for_item": "{{item}} için indirme tamamlandı",
         "download_started_for_item": "{{item}} için indirme başladı",
         "failed_to_start_download": "İndirme başlatılamadı",
@@ -709,6 +839,13 @@
         "could_not_get_download_url_for_item": "{{itemName}} için indirme URL'si alınamadı",
         "no_media_source_to_download": "Bu öge indirilemiyor",
         "file_deleted": "{{item}} silindi"
+      },
+      "failure": {
+        "conversion": "Sunucu, {{item}} ögesini indirme için dönüştüremedi. Tekrar deneyin veya Max kalitesinde indirin.",
+        "refused": "Sunucu, {{item}} ögesini göndermeyi reddetti (HTTP {{status}}).",
+        "no_space": "Bu cihazda {{item}} için yeterli boş alan yok.",
+        "connection": "{{item}} indirilirken sunucu bağlantısı kesildi.",
+        "other": "{{item}} indirilirken bir sorun oluştu. Ayrıntılar uygulama günlüklerinde."
       }
     }
   },
@@ -724,6 +861,9 @@
     "none": "Hiçbiri",
     "track": "Parça",
     "original_audio": "Orijinal",
+    "track_forced": "Zorunlu",
+    "track_default": "Varsayılan",
+    "track_external": "Harici",
     "cancel": "Vazgeç",
     "stop": "Durdur",
     "open_menu": "Menüyü aç",
@@ -743,7 +883,7 @@
   },
   "search": {
     "search": "Ara...",
-    "x_items": "{{count}} öge(ler)",
+    "x_items": "{{count}} öge",
     "library": "Kütüphane",
     "discover": "Keşfet",
     "no_results": "Sonuç bulunamadı",
@@ -779,12 +919,20 @@
     "tmdb_studio": "TMDB Stüdyo",
     "tmdb_network": "TMDB Ağ",
     "tmdb_movie_streaming_services": "TMDB Film Yayın Servisleri",
-    "tmdb_tv_streaming_services": "TMDB Dizi Yayın Servisleri"
+    "tmdb_tv_streaming_services": "TMDB Dizi Yayın Servisleri",
+    "library_sort": {
+      "Relevance": "Alaka düzeyi",
+      "Name": "Ad",
+      "CommunityRating": "Puan",
+      "ProductionYear": "Yıl",
+      "DateCreated": "Eklenme tarihi"
+    }
   },
   "library": {
     "no_results": "Sonuç bulunamadı",
     "no_libraries_found": "Kütüphane bulunamadı",
     "jump_to_letter": "Harfe atla",
+    "jump_failed": "",
     "sort": "Sırala",
     "letters": "A–Z",
     "tabs": {
@@ -809,6 +957,8 @@
       "cover": "Kapak",
       "show_titles": "Başlıkları göster",
       "show_stats": "İstatistikleri göster",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "Seçenekler"
     },
     "filters": {
@@ -827,7 +977,9 @@
       "title_count": "Filtreler · {{count}}",
       "reset": "Sıfırla",
       "asc": "Artan",
-      "desc": "Azalan"
+      "asc_short": "",
+      "desc": "Azalan",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -845,11 +997,11 @@
     "boxsets": "Koleksiyonlar",
     "playlists": "Çalma listeleri",
     "noDataTitle": "Henüz favori yok",
-    "noData": "Favori olarak işaretlediğiniz öğeler burada görünür."
+    "noData": "Favori olarak işaretlediğiniz ögeler burada görünür."
   },
   "custom_links": {
-    "no_links": "Bağlantı yok",
-    "could_not_open_link": "Bu bağlantı açılamadı"
+    "could_not_open_link": "Bu bağlantı açılamadı",
+    "load_failed": "Özel bağlantılar yüklenemedi"
   },
   "player": {
     "live": "CANLI",
@@ -857,6 +1009,7 @@
     "auto_subtitles_restart_required": "Alt yazılar oynatmanın tekrardan başlatılmasını gerektiriyor. Ayarlar, Ses ve Alt Yazılar kısmından etkinleştirin.",
     "auto_subtitles_none": "Bu içerik için kullanılabilir alt yazı yok",
     "shuffle": "Karıştır",
+    "stop_and_close": "",
     "entire_series": "Tüm dizi",
     "episode_count": "{{count}} bölüm",
     "menu": {
@@ -867,7 +1020,8 @@
       "speed": "Hız",
       "playback_options": "Oynatma Seçenekleri",
       "show_technical_info": "Teknik Bilgiyi Göster",
-      "hide_technical_info": "Teknik Bilgiyi Gizle"
+      "hide_technical_info": "Teknik Bilgiyi Gizle",
+      "subtitle_burned_in": "{{subtitle}} (görüntüye gömülü)"
     },
     "technical_info": {
       "video": "Video:",
@@ -881,6 +1035,18 @@
       "transcode_progress": "Dönüştürülen: %{{percent}}",
       "transcode_speed": "Dönüştürme hızı: {{fps}} fps",
       "transcode_hardware": "Donanım hızlandırması: {{type}}",
+      "play_method": "Oynatma yöntemi",
+      "container": "Kapsayıcı",
+      "video_codec": "Video kodeği",
+      "audio_codec": "Ses kodeği",
+      "stream_bitrate": "Bit hızı",
+      "resolution": "Çözünürlük",
+      "sample_rate": "",
+      "size": "",
+      "transcode_reasons": "Kod dönüştürme nedenleri",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "Yükleniyor..."
     },
     "mpv_player_title": "MPV Oynatıcı",
@@ -890,15 +1056,24 @@
     "still_watching": "Hala izliyor musunuz?",
     "error": "Hata",
     "failed_to_get_stream_url": "Yayın URL'si alınamadı",
-    "unsupported_item_type": "Streamyfin bu öğe türünü oynatamıyor",
+    "unsupported_item_type": "Streamyfin bu öge türünü oynatamıyor",
+    "no_playable_source": "Bu öge için oynatılabilir kaynak yok",
     "an_error_occurred_while_playing_the_video": "Video oynatılırken bir hata oluştu. Ayarlardaki günlüklere bakın.",
     "client_error": "İstemci hatası",
     "could_not_create_stream_for_chromecast": "Chromecast için yayın oluşturulamadı",
-    "chromecast_playback_failed": "Ekran yansıtma bu akışı oynatamaz",
-    "chromecast_server_unreachable": "Chromecast, Jellyfin sunucunuza ulaşamadı",
+    "chromecast_playback_failed": "Chromecast bu akışı oynatamadı",
+    "chromecast_playback_request_failed": "Chromecast'in Jellyfin sunucunuza gönderdiği oynatma isteği başarısız oldu",
     "chromecast_did_not_start": "Chromecast oynatmaya başlamadı. Jellyfin sunucunuza ulaşabildiğinden emin olun.",
+    "remote_did_not_start": "Chromecast oynatmaya başlamadı. Yeniden bağlanın veya Jellyfin sunucunuza ulaşabildiğinden emin olun.",
+    "play_on": "Şurada oynat: {{name}}",
+    "connecting_to": "Bağlanılıyor: {{name}}…",
+    "play_here": "Bu cihazda oynat",
+    "download_plays_here": "İndirilenler bu cihazda oynatılır",
     "message_from_server": "Sunucudan mesaj: {{message}}",
+    "full_screen": "",
+    "untitled_message_from_server": "Sunucudan mesaj",
     "next_episode": "Sonraki bölüm",
+    "previous_episode": "Önceki bölüm",
     "up_next": "Sıradaki",
     "continue_watching": "İzlemeye devam et",
     "go_back": "Geri",
@@ -906,10 +1081,14 @@
     "downloaded_file_message": "İndirilmiş dosyayı oynatmak ister misiniz?",
     "downloaded_file_yes": "Evet",
     "downloaded_file_no": "Hayır",
+    "play_downloaded_file": "İndirilen dosyayı oynat",
+    "stream_file": "Sunucudan oynat",
     "downloaded_file_cancel": "Vazgeç",
     "swipe_down_settings": "Ayarlar için aşağı kaydırın",
     "ends_at": "Bitiş saati: {{time}}",
     "zoom_to_fill": "Ekranı dolduracak şekilde yakınlaştır",
+    "picture_in_picture": "Resim içinde resim",
+    "playing_on_external_display": "Harici ekranda oynatılıyor",
     "subtitle_sync": "Altyazı senkronizasyonu",
     "audio_sync": "Ses senkronizasyonu",
     "volume_boost": "Ses yükseltme",
@@ -960,17 +1139,18 @@
   },
   "item_card": {
     "next_up": "Sıradaki",
-    "no_items_to_display": "Görüntülenecek öğe yok",
+    "no_items_to_display": "Görüntülenecek öge yok",
     "cast_and_crew": "Oyuncular & Ekip",
     "series": "Dizi",
     "seasons": "Sezonlar",
-    "season": "Sezon",
+    "episode_number": "{{episode_number}}. Bölüm",
     "from_this_series": "Bu Diziden",
     "more_from_this_season": "Bu Sezondan Daha Fazla",
     "view_series": "Diziyi Görüntüle",
     "view_season": "Sezonu Görüntüle",
     "select_season": "Sezon Seç",
     "no_episodes_for_this_season": "Bu sezona ait bölüm yok",
+    "episodes_load_failed": "Bölümler yüklenemedi.",
     "missing": "Eksik",
     "not_yet_aired": "Henüz yayınlanmadı",
     "overview": "Özet",
@@ -982,6 +1162,7 @@
     "more_details": "Daha fazla detay",
     "media_options": "Medya Seçenekleri",
     "quality": "Kalite",
+    "quality_auto": "Otomatik",
     "audio": "Ses",
     "subtitles": {
       "label": "Altyazı",
@@ -1044,7 +1225,45 @@
       "download_movie": "Filmi indir",
       "download_x_item": "{{item_count}} tane ögeyi indir",
       "download_unwatched_only": "Yalnızca İzlenmemişler",
-      "download_button": "İndir"
+      "download_button": "İndir",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "İzlendi Olarak İşaretle",
     "mark_unplayed": "İzlenmedi Olarak İşaretle",
@@ -1124,10 +1343,11 @@
     "production_country": "Yapım Ülkesi",
     "studios": "Stüdyolar",
     "network": "Yayın Ağı",
-    "currently_streaming_on": "Şu anda yayınlanıyor",
+    "currently_streaming_on": "Şu anda yayınlandığı platformlar",
     "advanced": "Gelişmiş",
     "request_as": "Şu olarak iste",
     "tags": "Etiketler",
+    "no_tags": "Etiket yok",
     "quality_profile": "Kalite Profili",
     "root_folder": "Kök Klasör",
     "season_all": "Sezon (tümü)",
@@ -1141,6 +1361,7 @@
     "decline": "Reddet",
     "requested_by": "İsteyen: {{user}}",
     "unknown_user": "Bilinmeyen Kullanıcı",
+    "details_unavailable": "",
     "select": "Seç",
     "select_seasons": "Sezonları Seç",
     "select_all": "Tümünü Seç",
@@ -1207,8 +1428,54 @@
   "accessibility": {
     "play_button": "Oynat butonu",
     "play_hint": "Medyayı oynatmak için dokunun",
+    "cast_button": "Cast düğmesi",
+    "cast_connected": "Bağlı",
+    "cast_not_connected": "Bağlı değil",
+    "playback_position": "Oynatma konumu",
     "toggle_orientation": "Ekran yönünü değiştir",
     "toggle_orientation_hint": "Ekran yönünü dikey ve yatay arasında değiştirir"
+  },
+  "cast": {
+    "output": {
+      "title": "Şurada oynat",
+      "this_phone": "Bu telefon",
+      "this_tablet": "Bu tablet",
+      "this_iphone": "Bu iPhone",
+      "this_ipad": "Bu iPad",
+      "playing": "Oynatılıyor",
+      "continue_here": "Burada devam et",
+      "continue_here_failed": "Bu video burada devam edemedi, bu yüzden alıcıda oynatılmayı sürdürüyor.",
+      "continue_here_stopped": "Bu video alıcıda durdu ancak burada devam edemedi.",
+      "switch_failed_going_back": "O TV'ye geçilemedi, oynatma şuraya geri dönüyor: {{name}}.",
+      "receiver_failed_title": "Oynatma şurada durdu: {{name}}",
+      "receiver_failed": "{{title}} orada oynatılamadı.",
+      "receiver_failed_play_here": "Durduğu yerden burada oynatabilirsiniz.",
+      "cast_caption": "Chromecast",
+      "searching": "Cihazlar aranıyor",
+      "no_devices": "Cihaz bulunamadı",
+      "play_services_missing": "Yansıtma için Google Play hizmetleri gerekir",
+      "play_services_update": "Yansıtma için Google Play hizmetleri güncellenmelidir",
+      "play_services_action": "Edin",
+      "connecting": "Bağlanıyor",
+      "connected": "Chromecast, bağlı",
+      "reconnecting": "Yeniden bağlanıyor",
+      "change": "Değiştir",
+      "mute": "Sesi kapat",
+      "unmute": "Sesi aç",
+      "volume": "Ses düzeyi",
+      "remote": "Kumanda",
+      "remote_player_busy": "Başka bir oynatıcı açıkken kumanda açılamaz.",
+      "remote_nothing_playing": "Şurada hiçbir şey oynatılmıyor: {{name}}.",
+      "disconnect": "Bağlantıyı kes",
+      "device_gone": "Bu cihaz artık ağda değil",
+      "receiver_unavailable": "Streamyfin alıcısı bu cihazda başlatılamadı",
+      "network": "Bu cihazla bağlantı koptu",
+      "failed": "Bağlantı kurulamadı",
+      "airplay": "AirPlay…",
+      "airplay_caption": "Videolarda yalnızca ses. Görüntü için Ekran Yansıtma'yı kullanın.",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
+    }
   },
   "not_found": {
     "title": "Bu ekran mevcut değil.",
@@ -1220,14 +1487,25 @@
     "library": "Kütüphane",
     "custom_links": "Özel Bağlantılar",
     "favorites": "Favoriler",
-    "settings": "Ayarlar"
+    "settings": "Ayarlar",
+    "more": "Daha fazla"
+  },
+  "more": {
+    "your_media": "Medyanız"
   },
   "music": {
     "title": "Müzik",
-    "no_track_playing": "Çalınan parça yok",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "Kuyruk boş",
-    "playing_from_queue": "Kuyruktan çalınıyor",
     "up_next": "Sıradaki",
+    "next_track": "Sonraki parça",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "Şu an oynatılıyor",
     "missing_library_id": "Eksik müzik kütüphanesi kimliği.",
     "tabs": {
@@ -1235,15 +1513,19 @@
       "albums": "Albümler",
       "artists": "Sanatçılar",
       "playlists": "Çalma listeleri",
-      "tracks": "parçalar"
+      "tracks": "parçalar",
+      "folders": ""
     },
     "recently_added": "Son Eklenenler",
     "recently_played": "Son Oynatılanlar",
+    "recent_playlists": "",
     "frequently_played": "Sık Oynatılanlar",
     "top_tracks": "En Popülar Parçalar",
     "play": "Oynat",
+    "pause": "Duraklat",
     "shuffle": "Karıştır",
     "play_top_tracks": "En Çok Oynatılan Parçaları Oynat",
+    "part_not_loaded": "",
     "no_suggestions": "Öneri mevcut değil",
     "no_albums": "Hiç albüm bulunamadı",
     "no_artists": "Hiç sanatçı bulunamadı",
@@ -1251,6 +1533,15 @@
     "album_not_found": "Albüm bulunamadı",
     "artist_not_found": "Sanatçı bulunamadı",
     "playlist_not_found": "Çalma listesi bulunamadı",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "Sıradakini Çal",
       "add_to_queue": "Sıraya Ekle",
@@ -1283,6 +1574,12 @@
       "failed_to_remove": "Çalma listesinden kaldırılamadı",
       "failed_to_create": "Çalma listesi oluşturulamadı",
       "delete_playlist": "Çalma Listesini Sil",
+      "playlist_options": "Çalma listesi seçenekleri",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "\"{{name}}\" adlı çalma listesini silmek istediğinize emin misiniz? Bu işlem geri alınamaz.",
       "deleted": "Çalma listesi silindi",
       "failed_to_delete": "Çalma listesi oluşturulamadı"
@@ -1290,7 +1587,118 @@
     "sort": {
       "title": "Sırala",
       "alphabetical": "Alfabetik",
-      "date_created": "Oluşturulma Tarihi"
+      "date_created": "Oluşturulma Tarihi",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
+    }
+  },
+  "audiobooks": {
+    "title": "Sesli kitaplar",
+    "tabs": {
+      "listen_now": "Dinle",
+      "books": "Kitaplar",
+      "authors": "Yazarlar"
+    },
+    "continue_listening": "Dinlemeye devam et",
+    "recently_added": "Son eklenenler",
+    "downloaded": "İndirilenler",
+    "no_books": "Bu kütüphanede sesli kitap yok",
+    "no_downloaded_books": "İndirilmiş sesli kitap yok. Çevrimdışı dinlemek için bir kitap indirin.",
+    "no_authors": "Yazar bulunamadı. Yazarlar, dosyaların albüm sanatçısı etiketinden alınır.",
+    "failed_to_load_library": "Kütüphane yüklenemedi",
+    "failed_to_load": "Bu kitap yüklenemedi",
+    "not_downloaded": "Bu kitap indirilmemiş",
+    "book_not_found": "Kitap bulunamadı",
+    "search_placeholder": "Kitap, yazar veya anlatıcı ara",
+    "sort": {
+      "title": "Sırala",
+      "by_title": "Başlık",
+      "by_author": "Yazar",
+      "by_added": "Son eklenenler",
+      "by_listened": "Son dinlenenler"
+    },
+    "filter": {
+      "title": "Göster",
+      "all": "Tüm kitaplar",
+      "unstarted": "Başlanmamış",
+      "started": "Devam eden",
+      "finished": "Bitmiş"
+    },
+    "book_count": "{{count}} kitap",
+    "book_count_one": "{{count}} kitap",
+    "book_count_other": "{{count}} kitap",
+    "chapter_count": "{{count}} bölüm",
+    "chapter_count_one": "{{count}} bölüm",
+    "chapter_count_other": "{{count}} bölüm",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
+    "chapter_of": "{{current}} / {{total}}",
+    "length_hours": "{{hours}} sa {{minutes}} dk",
+    "length_minutes": "{{minutes}} dk",
+    "time_left_hours": "{{hours}} sa {{minutes}} dk kaldı",
+    "time_left_minutes": "{{minutes}} dk kaldı",
+    "book_left_percent": "{{left}} · %{{percent}}",
+    "read_by": "Seslendiren: {{names}}",
+    "play": "Oynat",
+    "pause": "Duraklat",
+    "resume": "Devam et",
+    "listen_again": "Tekrar dinle",
+    "play_from_start": "Baştan oynat",
+    "finished": "Bitti",
+    "mark_finished": "Bitmiş olarak işaretle",
+    "mark_unfinished": "Bitmemiş olarak işaretle",
+    "download": "İndir",
+    "cancel_download": "İndirmeyi iptal et",
+    "delete_download": "İndirmeyi sil",
+    "download_unavailable": "Bazı kısımlar yalnızca kod dönüştürmeyle oynatılabiliyor ve indirilmedi",
+    "go_to_author": "Yazara git",
+    "more": "Daha fazla",
+    "less": "Daha az",
+    "now_playing": "Şu an oynatılıyor",
+    "up_next": "Sıradaki",
+    "queue_empty": "Kuyrukta kitap yok. Bir kitabı menüsünden ekleyin.",
+    "previous_chapter": "Önceki bölüm",
+    "next_chapter": "Sonraki bölüm",
+    "skip_back_seconds": "{{seconds}} saniye geri",
+    "skip_forward_seconds": "{{seconds}} saniye ileri",
+    "open_panel": "",
+    "bookmarks": "Yer imleri",
+    "add_bookmark": "Buraya yer imi ekle",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
+    "no_bookmarks": "Henüz yer imi yok",
+    "no_bookmarks_hint": "",
+    "sleep": {
+      "title": "Uyku",
+      "off": "Kapalı",
+      "minutes": "{{count}} dakika",
+      "minutes_one": "{{count}} dakika",
+      "minutes_other": "{{count}} dakika",
+      "end_of_chapter": "Bölüm sonu",
+      "chapter_short": "Bölüm",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
+    },
+    "settings": {
+      "playback_title": "Oynatma",
+      "playback_description": "Atlama düğmeleri, kilit ekranının ve kulaklığın ne kadar atlayacağını da belirler.",
+      "skip_back": "Geri atla",
+      "skip_forward": "İleri atla",
+      "auto_rewind": "Devam ederken geri sar",
+      "auto_rewind_hint": "Duraklatmadan sonra birkaç saniye geri gider, duraklatma uzadıkça daha fazla.",
+      "storage_title": "İndirilenler ve önbellek",
+      "storage_description": "Birden çok dosyadan oluşan kitabın sonraki kısmı, müzikle ortak kullanılan ses önbelleğine önceden alınır.",
+      "cache_next_part": "Sonraki kısmı önbelleğe al",
+      "delete_downloads": "İndirilen sesli kitapları sil",
+      "delete_downloads_confirm": "İndirilen tüm sesli kitaplar bu cihazdan silinsin mi?",
+      "downloads_deleted": "İndirilen sesli kitaplar silindi",
+      "delete_downloads_failed": "İndirilen bazı sesli kitaplar silinemedi"
     }
   },
   "watchlists": {
@@ -1311,7 +1719,15 @@
     "is_public_label": "Herkese açık izleme listesi",
     "is_public_description": "Başkalarının da bu izleme listesini görmesine izin ver",
     "allowed_type_label": "İçerik Türü",
+    "all_types": "Tüm türler",
+    "movies_only": "Yalnızca filmler",
+    "series_only": "Yalnızca diziler",
+    "episodes_only": "Yalnızca bölümler",
     "sort_order_label": "Varsayılan Sıralama",
+    "sort_custom": "Özel sıra",
+    "sort_name": "Ad",
+    "sort_date_added": "Eklenme tarihi",
+    "sort_release_date": "Yayın tarihi",
     "empty_title": "İzleme listesi yok",
     "empty_description": "İzlemek istediğiniz içerikleri gruplamak için bir izleme listesi oluşturun",
     "empty_watchlist": "Bu izleme listesi boş",
@@ -1319,12 +1735,15 @@
     "not_configured_title": "Streamystats ayarlanmamış",
     "not_configured_description": "İzleme listelerini kullanmak için ayarlardan Streamystats'ı ayarlayın",
     "go_to_settings": "Ayarlara git",
+    "load_failed_title": "İzleme listeleriniz yüklenemedi",
+    "load_failed_description": "Streamystats sunucusuna ulaşılamadı veya sunucu hata döndürdü. Tekrar deneyin.",
     "add_to_watchlist": "İzleme Listesine Ekle",
     "remove_from_watchlist": "İzleme Listesinden Kaldır",
     "select_watchlist": "İzleme Listesi Seç",
     "create_new": "Yeni İzleme Listesi Oluştur",
-    "item": "öğe",
-    "items": "öğeler",
+    "item_count_one": "{{count}} öge",
+    "item_count_other": "{{count}} öge",
+    "item_count": "{{count}} öge",
     "public": "Herkese Açık",
     "private": "Özel",
     "you": "Siz",
@@ -1336,7 +1755,21 @@
     "remove_item_message": "{{name}} bu izleme listesinden kaldırılsın mı?",
     "loading": "İzleme listeleri yükleniyor...",
     "no_compatible_watchlists": "Uyumlu izleme listesi yok",
-    "create_one_first": "Bu içerik türünü kabul eden bir izleme listesi oluşturun"
+    "create_one_first": "Bu içerik türünü kabul eden bir izleme listesi oluşturun",
+    "toasts": {
+      "created": "İzleme listesi oluşturuldu",
+      "updated": "İzleme listesi güncellendi",
+      "deleted": "İzleme listesi silindi",
+      "added_to": "Şu listeye eklendi: {{name}}",
+      "added": "İzleme listesine eklendi",
+      "removed_from": "Şu listeden kaldırıldı: {{name}}",
+      "removed": "İzleme listesinden kaldırıldı",
+      "create_failed": "İzleme listesi oluşturulamadı",
+      "update_failed": "İzleme listesi kaydedilemedi",
+      "delete_failed": "İzleme listesi silinemedi",
+      "add_failed": "İzleme listesine eklenemedi",
+      "remove_failed": "İzleme listesinden kaldırılamadı"
+    }
   },
   "playback_speed": {
     "title": "Oynatma Hızı",
@@ -1372,7 +1805,6 @@
     "open_settings": "Ayarları Aç"
   },
   "pairing": {
-    "pair_with_phone": "Telefonla Eşleştir",
     "pair_with_phone_title": "TV'de oturum aç",
     "scan_quick_connect": "QR kodunu Streamyfin uygulamasıyla veya telefonunuzun kamerasıyla tarayın.",
     "code_expired": "Bu kodun süresi doldu.",
@@ -1401,8 +1833,13 @@
     "source_none": "Hiçbiri",
     "using_jellyfin_headers": "Jellyfin başlıkları kullanılıyor",
     "no_jellyfin_headers": "Jellyfin için hiçbir başlık ayarlanmadı",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "Bu servise hiçbir özel başlık gönderilmedi.",
-    "security_note": "Header değerleri uygulamanın yerel depolama alanında değil, doğrudan cihazın güvenli anahtar zincirinde saklanır.",
+    "security_note": "Başlık değerleri uygulamanın yerel depolama alanında değil, doğrudan cihazın güvenli anahtar zincirinde saklanır.",
     "done": "Tamam",
     "show_value": "Değeri göster",
     "hide_value": "Değeri gizle",

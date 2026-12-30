@@ -13,14 +13,17 @@ android {
     versionCode 1
     versionName "0.1.0"
   }
+  testOptions {
+    // The view test inflates the player layout.
+    unitTests.includeAndroidResources = true
+  }
 }
 
 dependencies {
   // Media3 (ExoPlayer). plugins/withExcludeMedia3Dash.ts aligns every
-  // androidx.media3 artifact on this release, react-native-track-player's
-  // included, so the classpath never mixes two. The
-  // DASH/SmoothStreaming/RTSP artifacts that RNTP pulls in are excluded
-  // globally via plugins/withExcludeMedia3Dash.js.
+  // androidx.media3 artifact on this release, expo-audio's included, so the
+  // classpath never mixes two. The DASH/SmoothStreaming/RTSP artifacts that
+  // expo-audio pulls in are excluded globally by the same plugin.
   def media3Version = rootProject.ext.has('media3Version') ? rootProject.ext.get('media3Version') : '1.11.1'
   implementation "androidx.media3:media3-exoplayer:${media3Version}"
   implementation "androidx.media3:media3-exoplayer-hls:${media3Version}"
@@ -32,19 +35,18 @@ dependencies {
   //
   // This is the Jellyfin-published distribution of media3-decoder-ffmpeg
   // with prebuilt native libraries (the upstream androidx artifact is a
-  // stub that requires building FFmpeg yourself). RNTP already pulls
-  // 1.9.0+1 in transitively, so declaring it here is mostly defensive —
-  // it guarantees we still get it if RNTP ever drops the dep.
+  // stub that requires building FFmpeg yourself).
   //
-  // Version skew: this is built against media3 1.9.0 but RNTP (and we)
-  // resolve media3 core to 1.10.1. RNTP ships the same combination in
-  // production, and Media3 maintains binary compat for Renderer /
-  // RenderersFactory APIs across minor versions, so this works in
-  // practice. Re-evaluate when Jellyfin publishes a 1.10.x build.
+  // Version skew: this is built against media3 1.9.0 but the app resolves
+  // media3 core to the aligned release. Media3 maintains binary compat for
+  // Renderer / RenderersFactory APIs across minor versions, so this works
+  // in practice. Re-evaluate when Jellyfin publishes a newer build.
   implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
 
   testImplementation 'junit:junit:4.13.2'
-  testImplementation 'org.robolectric:robolectric:4.17'
+  // The view test builds an AppContext, whose constructor takes a React context.
+  testImplementation 'com.facebook.react:react-android'
+  testImplementation 'org.robolectric:robolectric:4.18.1'
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
   testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.1'
 }

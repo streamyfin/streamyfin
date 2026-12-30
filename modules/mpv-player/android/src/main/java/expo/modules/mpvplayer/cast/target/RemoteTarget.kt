@@ -190,8 +190,12 @@ class RemoteTargetMachine {
                 val cause = error.takeUnless { event == "ended" && wasUp && receiverIdle }
                 failed(RemoteTargetSnapshot(TargetPhase.NONE, null, reconnecting = false, error = cause), cause, code, target, wasUp)
             }
-            // The SDK kept a session it was asked to end: it stays, with the cause.
-            "endRefused" -> if (snapshot.phase == TargetPhase.NONE) return false else failed(snapshot.copy(error = error), error, code, snapshot.target)
+            // The SDK kept a session it was asked to end: it stays, with the cause, also when it said it was ending.
+            "endRefused" -> {
+                if (snapshot.phase == TargetPhase.NONE) return false
+                val phase = if (snapshot.phase == TargetPhase.ENDING) TargetPhase.CONNECTED else snapshot.phase
+                failed(snapshot.copy(phase = phase, error = error), error, code, snapshot.target)
+            }
             else -> return false
         }
         return update(next)

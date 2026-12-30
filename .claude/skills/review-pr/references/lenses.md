@@ -47,7 +47,8 @@ Read: `docs/conventions/testing.md`, `docs/conventions/constants.md`
 
 Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
 `useSharedValue`, `runOnJS`, `scheduleOnRN`, `BottomSheetModal`, `PlatformDropdown`,
-`Host`.
+`Host`, `hooks/useTVModalOpener.ts`, `hooks/useTVModalFocusRestore.ts`,
+`utils/tvModalOpener.ts`.
 
 - Explicit `Platform.isTV` branching: never rely on the Metro `.tv.*` suffix alone;
   `TVFoo` and `Foo.tv` are both valid when required explicitly.
@@ -55,12 +56,15 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
   imported at top level in shared code: Metro `inlineRequires` leaves default and
   `import * as` imports eager.
 - On Apple TV and Android TV: D-pad entry, Back, focus restored after a modal
-  closes (`requestTVFocus`), TV modals are routes, modal close and action handlers
+  route closes (`useTVModalOpener`, or `armFocusRestore` for a push after an await;
+  `requestTVFocus` only for inline overlays and tvOS), TV modals are routes, modal close and action handlers
   use `createSubmission` (Android TV double-`onPress`), `FlatList` with
   `removeClippedSubviews={false}` (not `FlashList`), `TVFocusGuideView` hidden with
   `enabled={false}` and `useState` destination refs, no `hasTVPreferredFocus` on
   tab-root mount (Home once per session via `useHomeInitialFocus`), and
   `tv-no-hardcoded-font-size.grit` misses lowercase `app/**/tv-*-modal.tsx`.
+- A new TV modal opener uses `useTVModalOpener` or calls `armFocusRestore`, and a new
+  TV modal hook calls `armPressedOpener()` before `router.push`.
 - Mobile and shared UI: Android edge-to-edge
   and nav-bar sheets (`useActionSheet`, `SheetView`, `useSheetContentPadding`),
   `useSheetOpenState` for `BottomSheetModal`, `@expo/ui` `Host`
@@ -73,7 +77,8 @@ Fires on: `app/`, `components/`, `*.tv.*`, `TV*.tsx`, TV focus props,
 Read: `docs/conventions/tv.md`, `docs/conventions/images.md`,
 `docs/conventions/window-dimensions.md`, `docs/nested-modals.md`,
 `platform-specific-file-suffix-does-not-work`, `tv-preferred-focus-grabs-on-mount`,
-`android-tv-modal-close-loses-focus`, `tv-modals-must-use-navigation-pattern`,
+`android-tv-modal-close-loses-focus`, `tv-nav-bar-falls-back-to-home-under-modal`,
+`tv-modals-must-use-navigation-pattern`,
 `tv-nav-tab-catches-short-grid-edge-press`, `tvfocusguideview-ignores-display-style`,
 `accessibility-value-undefined-clears-label`,
 `sheets-draw-under-the-android-nav-bar`, `bottom-sheet-dismiss-before-present`,
@@ -95,9 +100,11 @@ Fires on: `components/video-player/`, `hooks/usePlaybackManager.ts`,
 - Trace resume, the first progress tick, an immediate exit, a seek, the next-item
   swap, the Live TV `LiveStreamId` single-close and stop. Compare the start,
   progress and stop reports against what the Jellyfin server records.
-- Music and TrackPlayer: the app queue index is not the native TrackPlayer queue
-  index (`editNativeQueue`); headless Android playback continues through
-  `services/PlaybackService.ts`; TrackPlayer is disabled on TV.
+- Music and audiobooks: the audio session (`services/audio/AudioSession.ts`)
+  owns the queue, the reports and the restore; the engine only holds the track
+  that plays and the next one. Reports take the session's position, which
+  only the output's events and the session's own commands move, never a JS timer. The audio player is not
+  offered on TV.
 - Native player threading: an Android Expo `AsyncFunction` runs off the main
   thread unless `.runOnQueue(Queues.MAIN)`; tvOS `mpv_terminate_destroy` off the
   main thread; synchronous stop flags (`stateQueue.sync`).
@@ -107,16 +114,15 @@ Read: `native-player-ignores-js-controls`, `mpv-view-first-progress-tick-is-zero
 `exoplayer-loadcontrol-time-not-bytes`, `engine-agnostic-native-chrome`,
 `mpv-tvos-player-exit-freeze`, `mpv-avfoundation-composite-osd-ordering`,
 `mpv-surface-loss-drops-video-track-and-seeks`, `thread-safe-state-for-stop-flags`,
-`amlogic-dts-decoder-silent`, `amlogic-fra-fires-before-real-framerate`,
-`track-player-queue-is-not-the-app-queue`
+`amlogic-dts-decoder-silent`, `amlogic-fra-fires-before-real-framerate`
 
 Sections: Playback and native player, Background and lifecycle, TV platform
 
 ## Cast
 
 Fires on: `components/cast/`, `components/JellyfinCastStopReporter.tsx`,
-`components/JellyfinCastSwitchCarry.tsx`, `hooks/useMusicCast.ts`,
-`hooks/useMusicCastRemote.ts`, `utils/cast/`, `constants/Cast.ts`,
+`components/JellyfinCastSwitchCarry.tsx`, `services/audio/castOutput.ts`,
+`services/audio/outputSwitch.ts`, `utils/cast/`, `constants/Cast.ts`,
 `modules/mpv-player/src/cast/`, `plugins/withCast.ts`, Cast Swift and Kotlin
 sources.
 

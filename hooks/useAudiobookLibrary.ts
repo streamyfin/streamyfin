@@ -11,6 +11,7 @@ import {
 import { useDownloadedBooksRevision } from "@/hooks/useDownloadedBooksRevision";
 import { useAudiobookPlayer } from "@/providers/AudiobookPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import {
   type Audiobook,
@@ -26,7 +27,6 @@ import {
   resolveResumePoint,
 } from "@/utils/audiobooks/progress";
 import {
-  accountKeyFor,
   downloadedBookFor,
   getAllLocalProgress,
   getDownloadedBook,
@@ -81,6 +81,7 @@ export const useAudiobookLibrary = (libraryId: string | undefined) => {
 
   const booksRevision = useDownloadedBooksRevision();
   const account = accountKeyFor(user);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(booksRevision): a new booksRevision reads the device's downloads again
   const downloaded = useMemo(
     () =>
       isOffline
@@ -218,6 +219,7 @@ export const useAudiobookProgressMap = (books: Audiobook[]) => {
   const { progressRevision } = useAudiobookPlayer();
   const account = accountKeyFor(user);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(progressRevision): a new progressRevision reads the device's places again
   return useMemo(() => {
     // One read of the device's places for the whole library.
     const local = new Map(

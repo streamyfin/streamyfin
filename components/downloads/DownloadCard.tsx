@@ -212,7 +212,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
                 </Text>
               )}
               {activeSpeed !== undefined && (
-                <Text className='text-xs text-purple-400'>
+                <Text className='text-xs opacity-75'>
                   {bytesToMB(activeSpeed).toFixed(2)} MB/s
                 </Text>
               )}

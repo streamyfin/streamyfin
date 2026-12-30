@@ -1,11 +1,11 @@
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ListGroup } from "@/components/list/ListGroup";
 import { ListItem } from "@/components/list/ListItem";
 import { CustomLinksGroup } from "@/components/more/CustomLinksGroup";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
 
@@ -37,14 +37,14 @@ export const MoreMenu: React.FC = () => {
       >
         <ListGroup title={t("more.your_media")}>
           <ListItem
-            icon='heart'
+            icon='heart-outline'
             title={t("tabs.favorites")}
             showArrow
             onPress={() => router.push("/(auth)/(tabs)/(more)/favorites")}
           />
           {showWatchlists && (
             <ListItem
-              icon='list'
+              icon='list-outline'
               title={t("watchlists.title")}
               showArrow
               onPress={() => router.push("/(auth)/(tabs)/(more)/watchlists")}
@@ -57,14 +57,14 @@ export const MoreMenu: React.FC = () => {
         <ListGroup>
           {user?.Policy?.IsAdministrator && (
             <ListItem
-              icon='play-circle'
+              icon='play-circle-outline'
               title={t("home.sessions.title")}
               showArrow
               onPress={() => router.push("/(auth)/(tabs)/(more)/sessions")}
             />
           )}
           <ListItem
-            icon='settings'
+            icon='settings-outline'
             title={t("tabs.settings")}
             showArrow
             onPress={() => router.push("/(auth)/(tabs)/(more)/settings")}

@@ -20,9 +20,14 @@ import {
   type CastSessionEvent,
   type CastSessionInfo,
   type CastStateValue,
+  NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
   type OutputPickerOptions,
   type PlayServicesStateValue,
+  type ReceiverPlayRequest,
+  type ReceiverServerRecord,
+  type RemoteLoadResult,
+  type RemotePlaybackState,
   type RemoteTargetPhase,
   type RemoteTargetState,
 } from "@/modules/mpv-player/src/cast/Cast.types";
@@ -65,6 +70,13 @@ export interface CastDoubleState {
   renewSessionOnStatusRequest: boolean;
   /** When false, `requestMediaStatus` answers the held report, as after a timeout or a failed request. */
   statusRequestAnswered: boolean;
+  /**
+   * Android, back from a cut in which the receiver went on to other media (null: to none): it refuses the media session
+   * the SDK still names, until a status asked without one tells the SDK. Undefined, nothing was missed.
+   */
+  missedMediaStatus: CastMediaStatus | null | undefined;
+  /** A status was asked without a media session: its answer comes ahead of the next request's, refused as well. */
+  missedStatusAsked: boolean;
   /** What `getRemoteTarget()` answers; none until a test sets it, whatever the session says. */
   remoteTarget: RemoteTargetState;
   /** What `connectToDevice` answers: false is a device discovery does not know. */
@@ -73,17 +85,50 @@ export interface CastDoubleState {
   connectRequests: string[];
   /** The `stopPlayback` of each `disconnect` call, in order. */
   disconnectCalls: boolean[];
+  /** Device ids handed to `reportReceiverStopped`, in order. */
+  receiverStopReports: string[];
   /** Levels handed to `setTargetVolume`, in order. */
   volumeCalls: number[];
   /** Flags handed to `setTargetMuted`, in order. */
   muteCalls: boolean[];
+  /** What `getRemotePlayback()` answers. */
+  remotePlayback: RemotePlaybackState;
+  /** Servers handed to `setRemoteServer`, in order, null for a drop. */
+  remoteServerCalls: (ReceiverServerRecord | null)[];
+  /** What `loadOnReceiver` answers. */
+  loadAnswer: RemoteLoadResult;
+  /** Loads handed to `loadOnReceiver`, in order, with the Cast session each was meant for. */
+  loadCalls: {
+    server: ReceiverServerRecord;
+    request: ReceiverPlayRequest;
+    sessionId: string | null;
+  }[];
+  /** What `reloadOnReceiver` answers. */
+  reloadAnswer: RemoteLoadResult;
+  /** Servers handed to `reloadOnReceiver`, in order. */
+  reloadCalls: ReceiverServerRecord[];
+  /** The subtitle index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadSubtitles: (number | null)[];
+  /** The audio index each `reloadOnReceiver` carried, null for the one the TV plays. */
+  reloadAudios: (number | null)[];
+  /** Directions handed to `skipOnReceiver`, in order. */
+  skipCalls: ("next" | "previous")[];
+  /** Tracks handed to `setRemoteAudioTrack` and `setRemoteSubtitleTrack`, in order. */
+  trackCalls: { kind: "audio" | "subtitle"; index: number }[];
   /** Options handed to `presentOutputPicker`, in order. */
   outputPickerCalls: OutputPickerOptions[];
   /** What `presentOutputPicker` answers: false is a TV or a Mac. */
   outputPickerAnswer: boolean;
+  /** A remote player request native keeps until JS takes it (`requestRemotePlayer`). */
+  pendingRemotePlayerRequest: boolean;
+  /** How long ago native says the kept request was made, in ms, when JS takes it. */
+  pendingRemotePlayerRequestAgeMs: number;
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
+
+/** The media channel's namespace, which the SDK speaks on. */
+export const CAST_DOUBLE_MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
 
 export const CAST_DOUBLE_DEVICE_ID = "4f0c2b9d8e7a6b5c4d3e2f1a0b9c8d7e";
 
@@ -112,14 +157,29 @@ export const createCastDoubleState = (): CastDoubleState => ({
   renewSessionOnAdd: false,
   renewSessionOnStatusRequest: false,
   statusRequestAnswered: true,
+  missedMediaStatus: undefined,
+  missedStatusAsked: false,
   remoteTarget: NO_REMOTE_TARGET,
   connectAnswer: true,
   connectRequests: [],
   disconnectCalls: [],
+  receiverStopReports: [],
   volumeCalls: [],
   muteCalls: [],
+  remotePlayback: NO_REMOTE_PLAYBACK,
+  remoteServerCalls: [],
+  loadAnswer: { outcome: "loaded" },
+  loadCalls: [],
+  reloadAnswer: { outcome: "loaded" },
+  reloadCalls: [],
+  reloadSubtitles: [],
+  reloadAudios: [],
+  skipCalls: [],
+  trackCalls: [],
   outputPickerCalls: [],
   outputPickerAnswer: true,
+  pendingRemotePlayerRequest: false,
+  pendingRemotePlayerRequestAgeMs: 0,
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -127,7 +187,11 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onMediaStatusChanged: [],
     onReceiverMessage: [],
     onRemoteTargetChanged: [],
+    onRemotePlaybackChanged: [],
+    onRemotePlaybackFailed: [],
     onOutputPickerAction: [],
+    onRemotePlayerRequested: [],
+    onReceiverStopping: [],
   },
 });
 
@@ -246,6 +310,12 @@ export const emitCastSessionEvent = (
     ...(withoutStop ? { withoutStop } : {}),
   });
 
+/** The Cast notification or the local player's Remote, as native asks: the request is kept, then announced. */
+export const requestRemotePlayer = (state: CastDoubleState): void => {
+  state.pendingRemotePlayerRequest = true;
+  emitCastEvent(state, "onRemotePlayerRequested", {});
+};
+
 /** A receiver message on a channel's namespace; the native side only ever hands over strings. */
 export const receiveOnChannel = (
   state: CastDoubleState,
@@ -283,15 +353,55 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
   disconnect: jest.fn(async (stopPlayback: boolean) => {
     state().disconnectCalls.push(stopPlayback);
   }),
+  reportReceiverStopped: jest.fn(async (deviceId: string) => {
+    state().receiverStopReports.push(deviceId);
+  }),
   setTargetVolume: jest.fn(async (level: number) => {
     state().volumeCalls.push(level);
   }),
   setTargetMuted: jest.fn(async (muted: boolean) => {
     state().muteCalls.push(muted);
   }),
-  showExpandedControls: jest.fn(async () => {
-    state().dialogs.push("expandedControls");
-    return true;
+  // A fresh object per call, as the native bridge hands one over.
+  getRemotePlayback: jest.fn(() => ({ ...state().remotePlayback })),
+  setRemoteServer: jest.fn(async (server: ReceiverServerRecord | null) => {
+    state().remoteServerCalls.push(server);
+  }),
+  loadOnReceiver: jest.fn(
+    async (
+      server: ReceiverServerRecord,
+      request: ReceiverPlayRequest,
+      sessionId: string | null,
+    ) => {
+      state().loadCalls.push({ server, request, sessionId });
+      return { ...state().loadAnswer };
+    },
+  ),
+  reloadOnReceiver: jest.fn(
+    async (
+      server: ReceiverServerRecord,
+      subtitleStreamIndex: number | null,
+      audioStreamIndex: number | null,
+    ) => {
+      state().reloadCalls.push(server);
+      state().reloadSubtitles.push(subtitleStreamIndex);
+      state().reloadAudios.push(audioStreamIndex);
+      return { ...state().reloadAnswer };
+    },
+  ),
+  skipOnReceiver: jest.fn(async (direction: "next" | "previous") => {
+    state().skipCalls.push(direction);
+  }),
+  setRemoteAudioTrack: jest.fn(async (index: number) => {
+    state().trackCalls.push({ kind: "audio", index });
+  }),
+  setRemoteSubtitleTrack: jest.fn(async (index: number) => {
+    state().trackCalls.push({ kind: "subtitle", index });
+  }),
+  consumePendingRemotePlayerRequest: jest.fn(() => {
+    const kept = state().pendingRemotePlayerRequest;
+    state().pendingRemotePlayerRequest = false;
+    return kept ? state().pendingRemotePlayerRequestAgeMs : null;
   }),
   presentOutputPicker: jest.fn(async (options: OutputPickerOptions) => {
     state().outputPickerCalls.push(options);
@@ -332,6 +442,11 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
       }
       current.sent.push({ namespace, message });
       openChannel(current, namespace)?.sent.push(message);
+      if (namespace !== CAST_DOUBLE_MEDIA_NAMESPACE) return;
+      const { type, mediaSessionId } = JSON.parse(message);
+      if (type === "GET_STATUS" && mediaSessionId === undefined) {
+        current.missedStatusAsked = true;
+      }
     },
   ),
   // The native side acts only on the session a transport call names, and adds the SDK's estimate to every record.
@@ -352,6 +467,17 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
         id: `${current.session.id}-renewed`,
       };
       return unanswered;
+    }
+    if (current.missedMediaStatus !== undefined) {
+      if (current.missedStatusAsked) {
+        const status = current.missedMediaStatus;
+        current.mediaStatus = status;
+        current.missedMediaStatus = undefined;
+        emitCastEvent(current, "onMediaStatusChanged", { status });
+        if (current.session?.id !== sessionId) return unanswered;
+      }
+      const held = withEstimate(current.mediaStatus);
+      return held ? { ...held, fresh: false } : unanswered;
     }
     // An answer becomes the status the client holds, as the SDK keeps the last one the receiver sent.
     if (current.statusRequestAnswered && current.freshMediaStatus) {

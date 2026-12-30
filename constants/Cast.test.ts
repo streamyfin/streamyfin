@@ -4,7 +4,9 @@ import {
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
+  RECEIVER_PLAYBACK_ERROR,
   RECEIVER_UNCAPPED_BITRATE,
+  RECEIVER_UNKNOWN_COMMAND,
   SWITCH_CARRY_WAIT_MS,
 } from "./Cast";
 
@@ -119,5 +121,29 @@ describe("native mirrors of constants/Cast.ts", () => {
         /uncappedBitrate: Int64 = ([\d_]+)/,
       ),
     ]).toEqual([RECEIVER_UNCAPPED_BITRATE, RECEIVER_UNCAPPED_BITRATE]);
+  });
+
+  // The remote player's controller says a failure after it closed for this error alone.
+  test("both engines report RECEIVER_PLAYBACK_ERROR for a playback error", () => {
+    expect([
+      read(`${ANDROID}/engine/CastEngine.kt`).match(
+        /PLAYBACK_ERROR = "([^"]+)"/,
+      )?.[1],
+      read(`${IOS}/CastEngine.swift`).match(/playbackError = "([^"]+)"/)?.[1],
+    ]).toEqual([RECEIVER_PLAYBACK_ERROR, RECEIVER_PLAYBACK_ERROR]);
+  });
+
+  // An answer starting so is no load error, in the native readers as in the TypeScript one.
+  test("both receiver readers know the answer to a command the receiver does not know", () => {
+    // As the receiver writes it (streamyfin-cast, CommandHandler.defaultHandler).
+    expect(RECEIVER_UNKNOWN_COMMAND).toBe("Unknown command: ");
+    expect([
+      read(`${ANDROID}/receiver/ReceiverProtocol.kt`).match(
+        /UNKNOWN_COMMAND = "([^"]+)"/,
+      )?.[1],
+      read(`${IOS}/ReceiverProtocol.swift`).match(
+        /unknownCommand = "([^"]+)"/,
+      )?.[1],
+    ]).toEqual([RECEIVER_UNKNOWN_COMMAND, RECEIVER_UNKNOWN_COMMAND]);
   });
 });

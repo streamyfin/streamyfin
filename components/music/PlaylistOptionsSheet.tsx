@@ -2,37 +2,66 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { useQuery } from "@tanstack/react-query";
+import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDeletePlaylist } from "@/hooks/usePlaylistMutations";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
+import { apiAtom, userAtom } from "@/utils/atoms/api";
 
 interface Props {
   open: boolean;
   setOpen: (open: boolean) => void;
   playlist: BaseItemDto | null;
+  /** The playlist is gone. Without it, the sheet leaves the playlist's page. */
+  onDeleted?: () => void;
 }
 
 export const PlaylistOptionsSheet: React.FC<Props> = ({
   open,
   setOpen,
   playlist,
+  onDeleted,
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
+  const api = useAtomValue(apiAtom);
+  const user = useAtomValue(userAtom);
   const deletePlaylist = useDeletePlaylist();
   const confirmDelete = useConfirmDelete();
+
+  // Asked of the playlist itself: a list of playlists says CanDelete to anyone.
+  // Jellyfin refuses with a 401, which would sign the user out.
+  const {
+    data: details,
+    isError,
+    isPaused,
+    refetch,
+  } = useQuery({
+    queryKey: ["music-playlist-can-delete", playlist?.Id, user?.Id],
+    queryFn: async () => {
+      const response = await getLibraryApi(api!).getItem({
+        userId: user?.Id,
+        itemId: playlist!.Id!,
+      });
+      return { canDelete: response.data.CanDelete === true };
+    },
+    enabled: Boolean(open && api && user?.Id && playlist?.Id),
+  });
+  const canDelete = details?.canDelete === true;
 
   const snapPoints = useMemo(() => ["25%"], []);
 
@@ -70,13 +99,14 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
           {
             onSuccess: () => {
               setOpen(false);
-              router.back();
+              if (onDeleted) onDeleted();
+              else router.back();
             },
           },
         );
       },
     });
-  }, [playlist, deletePlaylist, setOpen, router, t, confirmDelete]);
+  }, [playlist, deletePlaylist, setOpen, onDeleted, router, t, confirmDelete]);
 
   if (!playlist) return null;
 
@@ -105,8 +135,10 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
       >
         <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
           <TouchableOpacity
+            accessibilityRole='button'
             onPress={handleDeletePlaylist}
-            className='flex-row items-center px-4 py-3.5'
+            disabled={!canDelete}
+            className={`flex-row items-center px-4 py-3.5 ${canDelete ? "" : "opacity-40"}`}
           >
             <Ionicons name='trash-outline' size={22} color='#ef4444' />
             <Text className='text-red-500 ml-4 text-base'>
@@ -114,6 +146,25 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
             </Text>
           </TouchableOpacity>
         </View>
+        {details && !canDelete && (
+          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+            {t("music.playlists.cannot_delete")}
+          </Text>
+        )}
+        {!details && (isError || isPaused) && (
+          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+            {t("music.playlists.delete_not_checked")}
+          </Text>
+        )}
+        {!details && isError && (
+          <TouchableOpacity
+            accessibilityRole='button'
+            onPress={() => refetch()}
+            className='self-start mt-1 px-1 py-2'
+          >
+            <Text className='text-purple-400 text-sm'>{t("home.retry")}</Text>
+          </TouchableOpacity>
+        )}
       </BottomSheetView>
     </BottomSheetModal>
   );

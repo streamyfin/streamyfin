@@ -1,6 +1,5 @@
 import AVFAudio
 import AVFoundation
-import CoreMedia
 import ExpoModulesCore
 import MediaPlayer
 import UIKit
@@ -22,6 +21,12 @@ class MpvPlayerView: ExpoView {
 	let onError = EventDispatcher()
 	let onTracksReady = EventDispatcher()
 	let onPictureInPictureChange = EventDispatcher()
+	let onPlaybackEnd = EventDispatcher()
+	/// From AVKit's "did start" to its "did stop": a locked screen only hides the window.
+	private var isInPictureInPicture = false
+	#if os(tvOS)
+	private var pendingDisplayCriteria: (mode: HDRMode, fps: Float)?
+	#endif
 
 	required init(appContext: AppContext? = nil) {
 		super.init(appContext: appContext)
@@ -77,6 +82,11 @@ class MpvPlayerView: ExpoView {
 	override func didMoveToWindow() {
 		super.didMoveToWindow()
 		engine.setPictureInPictureHostVisible(window != nil)
+		#if os(tvOS)
+		if window != nil, let pending = pendingDisplayCriteria {
+			setDisplayCriteria(for: pending.mode, fps: pending.fps)
+		}
+		#endif
 	}
 
 	// MARK: - Now Playing Info
@@ -308,6 +318,8 @@ extension MpvPlayerView: PlayerEngineDelegate {
 		onPlaybackStateChange([
 			"isPaused": isPaused,
 			"isPlaying": !isPaused,
+			// mpv plays as it starts, until the pause of a stream that opens paused.
+			"isRequested": isPaused != engine.intendedPlayState,
 		])
 	}
 
@@ -320,6 +332,8 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) {
 		onPlaybackStateChange([
 			"isReadyToSeek": ready,
+			// mpv reports a play or pause asked for just before only after this.
+			"isPaused": !engine.intendedPlayState,
 		])
 	}
 
@@ -328,6 +342,7 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
+		isInPictureInPicture = isActive
 		onPictureInPictureChange(["isActive": isActive])
 	}
 
@@ -342,59 +357,23 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 
 	func engineDidReachEnd(_ engine: TransportEngine) {
-		// EOF is only consumed by the presented native player (auto-advance /
-		// auto-close). The RN-embedded player's JS layer derives end-of-video
-		// from onProgress, so this is intentionally a no-op here.
+		// On screen, the JS controls derive the end from onProgress. They are not
+		// up behind a picture in picture window, and mpv has let go of the file:
+		// JS closes that window, unless the video is on its way back to the player.
+		let isReturning = self.engine.isPictureInPictureStopping && self.engine.pictureInPictureStopIsRestore
+		onPlaybackEnd(["isInPictureInPicture": isInPictureInPicture && !isReturning])
 	}
 }
 
-// MARK: - tvOS HDR Display Criteria
+// MARK: - tvOS Display Criteria
 
 #if os(tvOS)
 import AVKit
-import CoreMedia
 
 extension MpvPlayerView {
-	/// Creates a CMFormatDescription with HDR metadata for display criteria
-	private func createHDRFormatDescription(hdrMode: HDRMode) -> CMFormatDescription? {
-		var formatDescription: CMFormatDescription?
-
-		// Build extensions dictionary for HDR color properties
-		var extensions: [String: Any] = [
-			kCMFormatDescriptionExtension_FullRangeVideo as String: true
-		]
-
-		switch hdrMode {
-		case .hdr10, .dolbyVision:
-			// HDR10 and Dolby Vision use BT.2020 primaries with PQ transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .hlg:
-			// HLG uses BT.2020 primaries with HLG transfer function
-			extensions[kCMFormatDescriptionExtension_ColorPrimaries as String] = kCMFormatDescriptionColorPrimaries_ITU_R_2020
-			extensions[kCMFormatDescriptionExtension_TransferFunction as String] = kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG
-			extensions[kCMFormatDescriptionExtension_YCbCrMatrix as String] = kCMFormatDescriptionYCbCrMatrix_ITU_R_2020
-		case .sdr:
-			return nil
-		}
-
-		// Create a video format description with HDR extensions
-		// Using HEVC codec type and 4K resolution as typical HDR parameters
-		let status = CMVideoFormatDescriptionCreate(
-			allocator: kCFAllocatorDefault,
-			codecType: kCMVideoCodecType_HEVC,
-			width: 3840,
-			height: 2160,
-			extensions: extensions as CFDictionary,
-			formatDescriptionOut: &formatDescription
-		)
-
-		return status == noErr ? formatDescription : nil
-	}
-
-	/// Sets the preferred display criteria for HDR content on tvOS
+	/// Sets the preferred dynamic range and refresh rate on tvOS
 	func setDisplayCriteria(for hdrMode: HDRMode, fps: Float) {
+		pendingDisplayCriteria = (hdrMode, fps)
 		guard #available(tvOS 17.0, *) else {
 			print("🎬 HDR: AVDisplayCriteria requires tvOS 17.0+")
 			return
@@ -407,14 +386,10 @@ extension MpvPlayerView {
 
 		let manager = window.avDisplayManager
 
-		if hdrMode == .sdr {
-			print("🎬 HDR: Setting display criteria to SDR (nil)")
+		guard fps > 0, let formatDescription = DisplayFormatDescriptionFactory.createFormatDescription(for: hdrMode) else {
+			print("🎬 HDR: No display criteria for \(hdrMode), fps: \(fps)")
 			manager.preferredDisplayCriteria = nil
-			return
-		}
-
-		guard let formatDescription = createHDRFormatDescription(hdrMode: hdrMode) else {
-			print("🎬 HDR: Failed to create format description for \(hdrMode)")
+			pendingDisplayCriteria = nil
 			return
 		}
 
@@ -423,10 +398,12 @@ extension MpvPlayerView {
 			refreshRate: fps,
 			formatDescription: formatDescription
 		)
+		pendingDisplayCriteria = nil
 	}
 
 	/// Resets display criteria when playback ends
 	func resetDisplayCriteria() {
+		pendingDisplayCriteria = nil
 		guard #available(tvOS 17.0, *) else { return }
 		guard let window = self.window else { return }
 		print("🎬 HDR: Resetting display criteria")

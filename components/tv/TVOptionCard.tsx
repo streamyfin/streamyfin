@@ -11,7 +11,10 @@ export interface TVOptionCardProps {
   sublabel?: string;
   selected: boolean;
   hasTVPreferredFocus?: boolean;
+  /** False keeps the focus off this card. */
+  focusable?: boolean;
   onPress: () => void;
+  onFocus?: () => void;
   width?: number;
   height?: number;
 }
@@ -23,7 +26,9 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
       sublabel,
       selected,
       hasTVPreferredFocus = false,
+      focusable,
       onPress,
+      onFocus,
       width = 160,
       height = 75,
     },
@@ -31,7 +36,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
   ) => {
     const typography = useScaledTVTypography();
     const { focused, handleFocus, handleBlur, animatedStyle } =
-      useTVFocusAnimation({ scaleAmount: 1.05 });
+      useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
 
     return (
       <Pressable
@@ -40,6 +45,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
         onFocus={handleFocus}
         onBlur={handleBlur}
         hasTVPreferredFocus={hasTVPreferredFocus}
+        focusable={focusable}
       >
         <Animated.View
           style={[

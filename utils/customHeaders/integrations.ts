@@ -1,7 +1,9 @@
 import { LEGACY_SEERR_HEADERS_NAME } from "@/constants/Seerr";
 import { logAndCaptureError } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
+import { recordOrigin } from "./acceptedOrigins";
 import { normalizeCustomHeaders } from "./normalize";
+import { originOf } from "./origins";
 import {
   bumpCustomHeadersVersion,
   deleteSecureCustomHeaderValues,
@@ -77,9 +79,14 @@ function moveLegacySeerrHeaders(): void {
   storage.remove(legacyKey);
 }
 
+/**
+ * `address` is the integration's address in force: saving its headers agrees
+ * to send them there, and nowhere they were agreed to go before.
+ */
 export function updateIntegrationHeaderConfig(
   integrationKey: IntegrationKey,
   config: HeaderConfig,
+  address: string | null | undefined,
 ): void {
   if (integrationKey === "seerr") moveLegacySeerrHeaders();
   const previousConfig = parseHeaderConfig(
@@ -97,6 +104,9 @@ export function updateIntegrationHeaderConfig(
     configStorageKey(integrationKey),
     JSON.stringify({ source: config.source, customHeaders }),
   );
+  recordOrigin(integrationKey, config.source, originOf(address), {
+    alone: true,
+  });
   bumpCustomHeadersVersion();
 }
 

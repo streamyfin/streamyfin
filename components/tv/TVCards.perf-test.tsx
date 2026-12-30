@@ -1,6 +1,8 @@
 import { makeItems } from "@/test-utils/baseItems";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { measureParentRerenders } from "@/test-utils/rerender";
+import { MediaType, type MovieResult } from "@/utils/seerr/types";
 
 stubReactNative({ isTV: true });
 
@@ -9,6 +11,7 @@ const { TVActorCard } = require("@/components/tv/TVActorCard");
 const { TVLanguageCard } = require("@/components/tv/TVLanguageCard");
 const { TVOptionCard } = require("@/components/tv/TVOptionCard");
 const { TVPosterCard } = require("@/components/tv/TVPosterCard");
+const { TVSeerrPosterCard } = require("@/components/tv/TVSeerrPosterCard");
 const { TVSeriesSeasonCard } = require("@/components/tv/TVSeriesSeasonCard");
 const { TVTrackCard } = require("@/components/tv/TVTrackCard");
 const { TVUserCard } = require("@/components/tv/TVUserCard");
@@ -16,6 +19,12 @@ const { TVUserCard } = require("@/components/tv/TVUserCard");
 const noop = () => {};
 const [movie] = makeItems(1);
 const [episode] = makeItems(1, "Episode", "Episode");
+const seerrMovie: MovieResult = {
+  id: 438631,
+  mediaType: MediaType.MOVIE,
+  title: "Dune",
+  releaseDate: "2021-09-15",
+};
 
 const CARDS = {
   "a vertical TVPosterCard": () => (
@@ -53,6 +62,15 @@ const CARDS = {
 };
 
 describe("TV cards", () => {
+  test("a TVSeerrPosterCard re-renders when its parent updates", async () => {
+    await measureParentRerenders(
+      () => (
+        <TVSeerrPosterCard item={seerrMovie} permissions={0} onPress={noop} />
+      ),
+      { wrapper: QueryWrapper },
+    );
+  });
+
   test.each(Object.entries(CARDS))(
     "%s re-renders when its parent updates",
     async (_name, render) => {

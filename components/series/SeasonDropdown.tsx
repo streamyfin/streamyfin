@@ -13,6 +13,8 @@ type Props = {
   initialSeasonIndex?: number;
   state: SeasonIndexState;
   onSelect: (season: BaseItemDto) => void;
+  /** Closes the open list as this dropdown goes (Android). */
+  closeOnUnmount?: boolean;
 };
 
 type SeasonKeys = {
@@ -25,12 +27,17 @@ export type SeasonIndexState = {
   [seriesId: string]: number | string | null | undefined;
 };
 
+// Always use IndexNumber for Season objects (not keys.index which is for the item)
+const sortByIndex = (a: BaseItemDto, b: BaseItemDto) =>
+  Number(a.IndexNumber) - Number(b.IndexNumber);
+
 export const SeasonDropdown: React.FC<Props> = ({
   item,
   seasons,
   initialSeasonIndex,
   state,
   onSelect,
+  closeOnUnmount,
 }) => {
   const isTv = Platform.isTV;
   const [open, setOpen] = useState(false);
@@ -58,12 +65,9 @@ export const SeasonDropdown: React.FC<Props> = ({
     [state, item, keys],
   );
 
-  // Always use IndexNumber for Season objects (not keys.index which is for the item)
-  const sortByIndex = (a: BaseItemDto, b: BaseItemDto) =>
-    Number(a.IndexNumber) - Number(b.IndexNumber);
-
-  const optionGroups = useMemo(
-    () => [
+  const optionGroups = useMemo(() => {
+    const selectedSeason = findRememberedSeason(seasons, seasonIndex);
+    return [
       {
         options:
           seasons?.sort(sortByIndex).map((season: any) => {
@@ -72,16 +76,15 @@ export const SeasonDropdown: React.FC<Props> = ({
               type: "radio" as const,
               label: title,
               value: season.Id || season.IndexNumber,
-              // Compare season's IndexNumber with the selected seasonIndex
-              selected: Number(season.IndexNumber) === Number(seasonIndex),
+              selected: season === selectedSeason,
               onPress: () => onSelect(season),
             };
           }) || [],
       },
-    ],
-    [seasons, seasonIndex, onSelect, t],
-  );
+    ];
+  }, [seasons, seasonIndex, onSelect, t]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(onSelect): picks a season when none is remembered, not on each new onSelect
   useEffect(() => {
     if (isTv) return;
     if (seasons && seasons.length > 0 && seasonIndex === undefined) {
@@ -113,15 +116,7 @@ export const SeasonDropdown: React.FC<Props> = ({
         else throw Error("Initial index could not be found!");
       }
     }
-  }, [
-    isTv,
-    seasons,
-    seasonIndex,
-    item,
-    item[keys.id],
-    initialSeasonIndex,
-    keys,
-  ]);
+  }, [seasons, seasonIndex, initialSeasonIndex, keys]);
 
   if (isTv) return null;
 
@@ -148,6 +143,7 @@ export const SeasonDropdown: React.FC<Props> = ({
         </TouchableOpacity>
       }
       title={t("item_card.seasons")}
+      bottomSheetConfig={{ closeOnUnmount }}
     />
   );
 };

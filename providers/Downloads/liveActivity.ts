@@ -3,9 +3,11 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Directory, File } from "expo-file-system";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT } from "@/constants/Downloads";
 import { BackgroundDownloader } from "@/modules";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
+import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImage } from "@/utils/getItemImage";
 import { liveActivityPosterFileName } from "./utils";
 
@@ -16,8 +18,8 @@ import { liveActivityPosterFileName } from "./utils";
  * torn down the JS runtime. Nothing here can therefore be resolved later — every string and the
  * poster file must be in place before the download starts.
  *
- * iOS-only. Android already shows download progress through the foreground service in
- * `modules/background-downloader/android/.../DownloadService.kt`.
+ * iOS-only. Android already shows download progress in the notification of
+ * `modules/background-downloader/android/.../DownloadNotification.kt`.
  */
 
 const isSupported = Platform.OS === "ios" && !Platform.isTV;
@@ -31,16 +33,11 @@ function getActivityText(item: BaseItemDto): {
   subtitle: string;
 } {
   if (item.Type === "Episode") {
-    const season = item.ParentIndexNumber
-      ? String(item.ParentIndexNumber).padStart(2, "0")
-      : "??";
-    const episode = item.IndexNumber
-      ? String(item.IndexNumber).padStart(2, "0")
-      : "??";
-
     return {
       title: item.SeriesName || item.Name || "",
-      subtitle: `S${season}E${episode}${item.Name ? ` · ${item.Name}` : ""}`,
+      subtitle: [episodeCode(item, "", 2), item.Name]
+        .filter(Boolean)
+        .join(" · "),
     };
   }
 
@@ -79,8 +76,8 @@ async function stagePoster(
       item,
       api,
       kind: "poster",
-      width: 300,
-      pixels: true,
+      // By height alone: a width would let a tall poster past what iOS accepts.
+      height: DOWNLOAD_LIVE_ACTIVITY_POSTER_HEIGHT,
     });
     if (!image?.uri) return undefined;
 

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
@@ -20,10 +19,12 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
 import { watchlistTypeLabel } from "@/components/watchlists/watchlistOptions";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import {
   useAddToWatchlist,
   useRemoveFromWatchlist,
@@ -32,6 +33,7 @@ import {
   useItemInWatchlists,
   useMyWatchlistsQuery,
 } from "@/hooks/useWatchlists";
+import { textCollator } from "@/utils/collation";
 import type { StreamystatsWatchlist } from "@/utils/streamystats/types";
 
 export interface WatchlistSheetRef {
@@ -61,6 +63,8 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
     <TouchableOpacity
       onPress={onToggle}
       disabled={disabled || isLoading}
+      accessibilityRole='button'
+      accessibilityState={{ selected: isInWatchlist }}
       className={`bg-neutral-800 px-4 py-3 flex-row items-center justify-between ${disabled ? "opacity-40" : ""}`}
       activeOpacity={0.7}
     >
@@ -88,9 +92,13 @@ export const WatchlistRow: React.FC<WatchlistRowProps> = ({
       </View>
       <View className='w-8 h-8 items-center justify-center'>
         {isLoading ? (
-          <ActivityIndicator size='small' color='#a78bfa' />
+          <ActivityIndicator size='small' color={Colors.primary} />
         ) : isInWatchlist ? (
-          <Ionicons name='checkmark-circle' size={26} color='#a78bfa' />
+          <Ionicons
+            name='checkmark-circle'
+            size={26}
+            color={Colors.primaryLightRGB}
+          />
         ) : isCompatible ? (
           <Ionicons name='add-circle-outline' size={26} color='#9ca3af' />
         ) : (
@@ -110,7 +118,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   item,
   onClose,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -128,6 +136,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   const sortedWatchlists = useMemo(() => {
     if (!myWatchlists) return [];
 
+    const collator = textCollator(i18n.language);
     return [...myWatchlists].sort((a, b) => {
       const aInWatchlist = watchlistsContainingItem?.includes(a.id) ?? false;
       const bInWatchlist = watchlistsContainingItem?.includes(b.id) ?? false;
@@ -143,10 +152,10 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
       if (aCompatible && !bCompatible) return -1;
       if (!aCompatible && bCompatible) return 1;
 
-      // Then alphabetically
-      return a.name.localeCompare(b.name);
+      // Then by name, in the app's language
+      return collator.compare(a.name, b.name);
     });
-  }, [myWatchlists, watchlistsContainingItem, item.Type]);
+  }, [myWatchlists, watchlistsContainingItem, item.Type, i18n.language]);
 
   const handleToggle = useCallback(
     async (watchlist: StreamystatsWatchlist) => {
@@ -187,7 +196,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
   if (isLoading) {
     return (
       <View className='py-12 items-center justify-center'>
-        <ActivityIndicator size='large' color='#a78bfa' />
+        <ActivityIndicator size='large' color={Colors.primaryLightRGB} />
         <Text className='text-neutral-400 mt-4'>{t("watchlists.loading")}</Text>
       </View>
     );
@@ -254,7 +263,7 @@ const WatchlistSheetContent: React.FC<WatchlistSheetContentProps> = ({
         className='flex-row items-center justify-center py-4 bg-neutral-800 rounded-xl'
         activeOpacity={0.7}
       >
-        <Ionicons name='add' size={20} color='#a78bfa' />
+        <Ionicons name='add' size={20} color={Colors.primaryLightRGB} />
         <Text className='text-purple-400 font-medium'>
           {t("watchlists.create_new")}
         </Text>

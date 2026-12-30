@@ -10,20 +10,16 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { t } from "i18next";
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
-import { Platform, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, View } from "react-native";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
+import { usePageDimensions } from "@/hooks/usePageDimensions";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 
 type FavoriteTypes =
-  | "Series"
-  | "Movie"
-  | "Episode"
-  | "Video"
-  | "BoxSet"
-  | "Playlist";
+  "Series" | "Movie" | "Episode" | "Video" | "BoxSet" | "Playlist";
 
 const favoriteTypes: readonly FavoriteTypes[] = [
   "Series",
@@ -43,7 +39,7 @@ function isFavoriteType(value: unknown): value is FavoriteTypes {
 
 export default function FavoritesSeeAllScreen() {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = usePageDimensions();
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
 
@@ -129,7 +125,6 @@ export default function FavoritesSeeAllScreen() {
       <Stack.Screen
         options={{
           headerTitle: headerTitle,
-          headerBlurEffect: "none",
           // Only iOS lays the list out under a transparent header
           // (contentInsetAdjustmentBehavior); on Android the first row of
           // posters would sit beneath it.

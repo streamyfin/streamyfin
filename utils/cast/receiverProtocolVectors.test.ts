@@ -7,8 +7,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { RECEIVER_STATUS_TIMEOUT_MS } from "@/constants/Cast";
 import type { CastClient } from "@/modules/mpv-player/src/cast";
 import {
+  castDoubleDevice,
   createCastDoubleState,
   lastCastChannel,
   receiveOnChannel,
@@ -29,6 +31,28 @@ import {
   subscribeToJellyfinReceiverMessages,
   toReceiverDeviceName,
 } from "./jellyfinReceiver";
+import {
+  parseReceiverCapabilities,
+  receiverRateWithin,
+  requestReceiverCapabilities,
+} from "./receiverCapabilities";
+import {
+  parseReceiverQueue,
+  parseReceiverQueueRejection,
+  planReceiverQueueEdits,
+  type ReceiverQueueEdit,
+  requestReceiverQueue,
+  sendReceiverQueueEdit,
+} from "./receiverQueue";
+import {
+  parseReceiverSleepTimer,
+  RECEIVER_SLEEP_AT_END,
+  RECEIVER_SLEEP_OFF,
+  type ReceiverSleepTimerRequest,
+  receiverSleepAtPosition,
+  receiverSleepDuration,
+  sendReceiverSleepTimer,
+} from "./receiverSleepTimer";
 
 const mockCast = createCastDoubleState();
 jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
@@ -82,6 +106,16 @@ describe("play-now.json", () => {
   const { cases } = vectors("play-now.json");
   test.each(table(cases))("%s", async (_name, vector) => {
     const castSession = sessionFrom(vector.session);
+    // The sender reads receiverId off the Cast session's device at send time,
+    // so the vector's id goes there; a vector without one has no device.
+    const { receiverId } = vector.session;
+    setCastSession(
+      mockCast,
+      mockCast.session?.id ?? null,
+      receiverId === undefined
+        ? null
+        : { ...castDoubleDevice(), deviceId: receiverId },
+    );
     if (vector.expected.refused === "container") {
       await expect(
         playOnJellyfinReceiver(castSession, vector.request),
@@ -242,5 +276,230 @@ describe("load-outcomes.json", () => {
     if (vector.expected.error) {
       expect((result as { error?: string }).error).toBe(vector.expected.error);
     }
+  });
+});
+
+describe("capabilities.json", () => {
+  const file = vectors("capabilities.json");
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  // Enough turns for the send to open the channel, go out and arm its wait.
+  const flush = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+
+  test("the sender waits as long as the file says", () => {
+    expect(RECEIVER_STATUS_TIMEOUT_MS).toBe(file.timeoutMs);
+  });
+
+  test.each(table(file.cases))("%s", async (_name, vector) => {
+    const answer = requestReceiverCapabilities(
+      sessionFrom(vectors("play-now.json").cases[0].session),
+    );
+    await flush();
+    const [sent] = sentOn(lastCastChannel(mockCast)) as Array<
+      Record<string, unknown>
+    >;
+    expect({ command: sent.command, options: sent.options }).toEqual(
+      file.request,
+    );
+    if (vector.input === null) {
+      jest.advanceTimersByTime(file.timeoutMs);
+    } else {
+      receiveOnChannel(
+        mockCast,
+        lastCastChannel(mockCast),
+        JSON.stringify(vector.input),
+      );
+    }
+    expect(await answer).toEqual(vector.expected);
+  });
+});
+
+describe("queue-edit.json", () => {
+  const file = vectors("queue-edit.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  const editOf = (request: Vector): ReceiverQueueEdit => {
+    const { baseVersion: _base, ...options } = request.options;
+    return { command: request.command, options } as ReceiverQueueEdit;
+  };
+  // The cases a sender plans itself: an edit after the item playing. The
+  // others pin the receiver's own checks, which a sender never asks for.
+  const PLANNED = [
+    "insert next lands after the current item",
+    "the same item twice is removed at the index given",
+  ];
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      const { request } = vector.input;
+      const sent =
+        request.command === "GetQueue"
+          ? await requestReceiverQueue(castSession())
+          : await sendReceiverQueueEdit(
+              castSession(),
+              editOf(request),
+              request.options.baseVersion,
+            );
+      expect(sent).toBe(true);
+      const [message] = sentOn(lastCastChannel(mockCast)) as Array<
+        Record<string, unknown>
+      >;
+      expect({ command: message.command, options: message.options }).toEqual(
+        request,
+      );
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    const read = (data: Vector) => ({
+      version: data.version,
+      index: data.index,
+      ids: data.items.map((item: { id: string }) => item.id),
+    });
+    expect(
+      parseReceiverQueue({ type: "queue", data: vector.input.queue }),
+    ).toEqual(read(vector.input.queue));
+    for (const message of vector.expected) {
+      if (message.type === "queue") {
+        expect(parseReceiverQueue(message)).toEqual(read(message.data));
+      } else {
+        expect(parseReceiverQueueRejection(message)).toEqual(message.data);
+      }
+    }
+  });
+
+  test.each(PLANNED)("%s: what a sender plans", (name) => {
+    const vector = file.cases.find((c: Vector) => c.name === name);
+    const { queue, request } = vector.input;
+    const published = vector.expected[0].data;
+    const held = queue.items.map((item: { id: string }, at: number) => ({
+      key: `held-${at}`,
+      item: { Id: item.id },
+    }));
+    // What follows the item playing once the edit is applied, as entries:
+    // a held one for each id still there, in order, a new one otherwise.
+    const pool = held.slice(queue.index + 1);
+    const wanted = published.items
+      .slice(published.index + 1)
+      .map((item: { id: string }, at: number) => {
+        const found = pool.findIndex(
+          (entry: { item: { Id: string } }) => entry.item.Id === item.id,
+        );
+        return found < 0
+          ? { key: `new-${at}`, item: request.options.items[at] }
+          : pool.splice(found, 1)[0];
+      });
+    expect(planReceiverQueueEdits(held, queue.index, wanted).edits).toEqual([
+      editOf(request),
+    ]);
+  });
+});
+
+describe("sleep-timer.json", () => {
+  const file = vectors("sleep-timer.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  // Every SetSleepTimer a case sends: the steps hold the requests after the first.
+  const timersOf = (vector: Vector): Vector[] =>
+    [
+      vector.input.request,
+      ...vector.input.steps
+        .filter((step: Vector) => step.request)
+        .map((step: Vector) => step.request),
+    ].filter((request: Vector) => request.command === "SetSleepTimer");
+  // What the session asks for, as the TV output turns it into a request.
+  const askedFor = (options: Vector): ReceiverSleepTimerRequest => {
+    switch (options.mode) {
+      case "duration":
+        return receiverSleepDuration(options.seconds * 1000);
+      case "position":
+        return receiverSleepAtPosition(options.positionSeconds);
+      case "endOfItem":
+        return RECEIVER_SLEEP_AT_END;
+      default:
+        return RECEIVER_SLEEP_OFF;
+    }
+  };
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      for (const request of timersOf(vector)) {
+        expect(
+          await sendReceiverSleepTimer(
+            castSession(),
+            askedFor(request.options),
+          ),
+        ).toBe(true);
+        const sent = sentOn(lastCastChannel(mockCast)) as Array<
+          Record<string, unknown>
+        >;
+        const message = sent[sent.length - 1];
+        expect({ command: message.command, options: message.options }).toEqual(
+          request,
+        );
+      }
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    for (const message of vector.expected.messages) {
+      expect(parseReceiverSleepTimer(message)).toEqual(message.data);
+    }
+  });
+});
+
+describe("playback-rate.json", () => {
+  const file = vectors("playback-rate.json");
+  const castSession = () =>
+    sessionFrom(vectors("play-now.json").cases[0].session);
+  // The range the receiver announces for the media every case plays but the live one.
+  const range = file.cases.find((vector: Vector) => vector.expected.feature)
+    .expected.feature;
+
+  test.each(table(file.cases))(
+    "%s: what a sender sends",
+    async (_n, vector) => {
+      const { request } = vector.input;
+      expect(
+        await sendJellyfinCastCommand(
+          request.command,
+          castSession(),
+          request.options,
+        ),
+      ).toBe(true);
+      const sent = sentOn(lastCastChannel(mockCast)) as Array<
+        Record<string, unknown>
+      >;
+      const message = sent[sent.length - 1];
+      expect({ command: message.command, options: message.options }).toEqual(
+        request,
+      );
+    },
+  );
+
+  test.each(table(file.cases))("%s: what a sender reads", (_n, vector) => {
+    if ("playbackRate" in vector.expected) {
+      // The sender sends a rate within the range itself: the TV plays what it expects.
+      expect(receiverRateWithin(vector.input.request.options.rate, range)).toBe(
+        vector.expected.playbackRate,
+      );
+      return;
+    }
+    const { feature } = vector.expected;
+    const answer = parseReceiverCapabilities({
+      data: { features: feature ? { playbackRate: feature } : {} },
+      type: "capabilities",
+    });
+    expect(answer?.features.playbackRate ?? null).toEqual(feature);
   });
 });

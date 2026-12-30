@@ -18,6 +18,7 @@ export const useEpisodeAirLabels = () => {
   // otherwise keep calling yesterday "Today".
   const today = localDayKey(new Date());
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(today): a new day words the labels again
   return useMemo(() => {
     const now = new Date();
     return {

@@ -5,7 +5,7 @@
  */
 import type { SubtitleProfile } from "@jellyfin/sdk/lib/generated-client/models";
 
-export type SubtitleProfileTarget = "mpv" | "exoplayer" | "download" | "music";
+export type SubtitleProfileTarget = "mpv" | "exoplayer" | "music";
 
 // Image-based formats - these need to be burned in by Jellyfin (Encode method)
 // because MPV cannot load them externally over HTTP
@@ -53,23 +53,23 @@ const TEXT_EXTERNAL_FORMATS: readonly string[] = TEXT_BASED_FORMATS.filter(
   (format) => format !== "webvtt",
 );
 
+// SubRip is read from the Matroska file itself. Without Embed the server
+// extracts each track as a sidecar, which reads the whole file before the first
+// byte is sent. Transcoding to HLS skips Embed, so the External entries still
+// serve that case and real sidecar files.
+// Not ASS: Media3 drops most of its styling and prints its vector drawings as
+// text, so the server keeps burning it in.
+// Not WebVTT: ffmpeg writes it as D_WEBVTT, which Media3's Matroska reader skips.
+// Not MP4/MOV: the server reports QuickTime "text" tracks as mov_text, like
+// tx3g, but Media3 does not expose them.
+// The server still answers Embed for any text track it could convert to SubRip:
+// see `withSidecarsForUnreadTracks` in getStreamUrl.ts.
 const EXOPLAYER_SUBTITLE_PROFILES: SubtitleProfile[] = [
+  { Format: "subrip", Method: "Embed", Container: "mkv" },
   { Format: "srt", Method: "External" },
   { Format: "vtt", Method: "External" },
   { Format: "ttml", Method: "External" },
   { Format: "pgssub", Method: "Encode" },
-];
-
-// Downloads take text subtitles as sidecar files, which the offline player
-// sub-adds and can switch between; image formats have no external path and
-// still get burned in ("Encode") by the server.
-const DOWNLOAD_SUBTITLE_PROFILES: SubtitleProfile[] = [
-  ...TEXT_EXTERNAL_FORMATS.map(
-    (Format): SubtitleProfile => ({ Format, Method: "External" }),
-  ),
-  ...IMAGE_BASED_FORMATS.map(
-    (Format): SubtitleProfile => ({ Format, Method: "Encode" }),
-  ),
 ];
 
 const buildMpvSubtitleProfiles = (): SubtitleProfile[] => {
@@ -98,8 +98,6 @@ export const getSubtitleProfiles = (options?: {
   switch (target) {
     case "exoplayer":
       return [...EXOPLAYER_SUBTITLE_PROFILES];
-    case "download":
-      return [...DOWNLOAD_SUBTITLE_PROFILES];
     case "music":
       return [];
     default:

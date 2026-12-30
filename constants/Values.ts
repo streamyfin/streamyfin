@@ -3,6 +3,9 @@ import { Platform } from "react-native";
 
 export const TAB_HEIGHT = Platform.OS === "android" ? 58 : 74;
 
+/** Top inset after the native Apple TV tab bar settles beyond the 60pt overscan. */
+export const TVOS_TAB_BAR_TOP_INSET = 157;
+
 // Matches `w-28` poster cards (approx 112px wide, 10/15 aspect ratio) + 2 lines of text.
 export const POSTER_CAROUSEL_HEIGHT = 220;
 
@@ -10,6 +13,10 @@ export const POSTER_CAROUSEL_HEIGHT = 220;
 // the window height. The ceiling keeps the page visible behind a long list,
 // which is what tells the user the sheet is a layer and not a new screen.
 export const SHEET_MAX_HEIGHT_RATIO = 0.85;
+
+// The grabber on top of a sheet, as @gorhom/bottom-sheet draws it: 4 points
+// between two paddings of 10. It counts towards the ceiling above.
+export const SHEET_HANDLE_HEIGHT = 24;
 
 // Bottom sheet content padding, on top of the safe area insets.
 export const SHEET_PADDING = 16;
@@ -66,3 +73,19 @@ export const BACKGROUND_IMAGE_TRANSITION: ImageTransition = {
   duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
   skipOnCacheHit: "all",
 };
+
+// The Seerr slideshow on Android, as React Native's own Image did it there: an
+// image from the network or the disk fades in, one still in memory shows at once.
+export const SLIDESHOW_IMAGE_TRANSITION: ImageTransition = {
+  duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
+  skipOnCacheHit: "memory",
+};
+
+/**
+ * Width over height of an album or audiobook cover, and of anything else a
+ * poster row draws that has no poster.
+ */
+export const SQUARE_ARTWORK_RATIO = 1;
+
+/** Fades a list being left until the one a letter jump asked for is here. */
+export const OUTGOING_LIST_OPACITY = 0.4;

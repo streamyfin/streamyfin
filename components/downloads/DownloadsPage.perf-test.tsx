@@ -8,14 +8,8 @@ import { makeItems } from "@/test-utils/baseItems";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
-// The page's audiobook row reaches the track player, which is installed from
-// git without the entry point Jest resolves, and reads the audiobook player.
-// No book is downloaded here, so the row draws nothing.
-jest.mock(
-  "react-native-track-player",
-  () => jest.requireActual("@/test-utils/trackPlayer").trackPlayerModule,
-  { virtual: true },
-);
+// The page's audiobook row reads the audiobook player. No book is downloaded
+// here, so the row draws nothing.
 jest.mock("@/providers/AudiobookPlayerProvider", () => ({
   useAudiobookPlayer: () => ({ book: null, progressRevision: 0 }),
 }));

@@ -2,12 +2,9 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetModal,
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import React, {
   useCallback,
@@ -23,13 +20,16 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Input } from "@/components/common/Input";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
+import { useMusicPlaylists } from "@/hooks/useMusicPlaylists";
 import { useAddToPlaylist } from "@/hooks/usePlaylistMutations";
+import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 
 // Layout points, shared by the box and the image request sized from it.
@@ -50,7 +50,6 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
   const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const addToPlaylist = useAddToPlaylist();
@@ -58,25 +57,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
   const [search, setSearch] = useState("");
   const snapPoints = useMemo(() => ["75%"], []);
 
-  // Fetch all playlists
-  const { data: playlists, isLoading } = useQuery({
-    queryKey: ["music-playlists-picker", user?.Id],
-    queryFn: async () => {
-      if (!api || !user?.Id) return [];
-
-      const response = await getLibraryApi(api).getItems({
-        userId: user.Id,
-        includeItemTypes: ["Playlist"],
-        sortBy: ["SortName"],
-        sortOrder: ["Ascending"],
-        recursive: true,
-        mediaTypes: ["Audio"],
-      });
-
-      return response.data.Items || [];
-    },
-    enabled: Boolean(api && user?.Id && open),
-  });
+  const { data: playlists, isLoading } = useMusicPlaylists(open);
 
   const filteredPlaylists = useMemo(() => {
     if (!playlists) return [];
@@ -176,7 +157,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
         {/* Create New Playlist Button */}
         <TouchableOpacity
           onPress={handleCreateNew}
-          className='flex-row items-center bg-purple-900/30 rounded-xl px-4 py-3.5 mb-4'
+          className='flex-row items-center bg-purple-600/20 rounded-xl px-4 py-3.5 mb-4'
         >
           <View className='w-12 h-12 rounded-lg bg-purple-600 items-center justify-center mr-3'>
             <Ionicons name='add' size={28} color='white' />
@@ -188,7 +169,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
 
         {isLoading ? (
           <View className='py-8 items-center'>
-            <ActivityIndicator color='#9334E9' />
+            <ActivityIndicator color={Colors.primary} />
           </View>
         ) : filteredPlaylists.length === 0 ? (
           <View className='py-8 items-center'>
@@ -246,7 +227,7 @@ export const PlaylistPickerSheet: React.FC<Props> = ({
                       </Text>
                     </View>
                     {addToPlaylist.isPending && (
-                      <ActivityIndicator size='small' color='#9334E9' />
+                      <ActivityIndicator size='small' color={Colors.primary} />
                     )}
                   </TouchableOpacity>
                   {index < filteredPlaylists.length - 1 && (

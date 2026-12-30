@@ -1,21 +1,25 @@
 import { render, renderHook, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
-import {
-  TV_TOP_TAB_BAR_CLEARANCE,
-  TVOS_TAB_BAR_TOP_INSET,
-} from "@/constants/TVSizes";
-import { scaleSize } from "@/utils/scaleSize";
+import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
+import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { UnderNativeTabs } from "@/test-utils/nativeTabs";
+import * as scaleSizeModule from "@/utils/scaleSize";
 import { TVBelowTabBar, useTVBelowTabBarContentTop } from "./TVBelowTabBar";
 
-// The real module loads the settings atoms; the area only needs
-// its layout constants.
-jest.mock("@/constants/TVSizes", () => ({
-  TV_TOP_TAB_BAR_CLEARANCE: 70,
-  TVOS_TAB_BAR_TOP_INSET: 157,
-}));
+let mockTopInset = 60;
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 20, bottom: 0, left: 0, right: 0 }),
+  useSafeAreaInsets: () => ({
+    top: mockTopInset,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
 }));
+
+afterEach(() => {
+  mockTopInset = 60;
+  jest.restoreAllMocks();
+});
 
 const renderArea = () =>
   render(
@@ -33,7 +37,7 @@ test("on Android TV it starts below the tab bar and cuts off what scrolls above 
 
   const area = screen.getByTestId("tv-below-tab-bar");
   expect(area.props.style).toMatchObject({
-    marginTop: 20 + TV_TOP_TAB_BAR_CLEARANCE,
+    marginTop: 60 + TV_TOP_TAB_BAR_CLEARANCE,
     overflow: "hidden",
   });
   expect(screen.getByText("Settings")).toBeTruthy();
@@ -61,19 +65,26 @@ test("on Android TV content never starts above the area", async () => {
   ).toBe(0);
 });
 
-test("content clears the Android TV bar and Apple TV's floored inset", async () => {
+test("content clears the Android TV bar", async () => {
   jest.replaceProperty(Platform, "OS", "android");
   expect(
     (await renderHook(() => useTVBelowTabBarContentTop(120))).result.current,
   ).toBe(120 - TV_TOP_TAB_BAR_CLEARANCE);
+});
 
+test("keeps Apple TV Settings in place as the tab bar settles", async () => {
   jest.replaceProperty(Platform, "OS", "ios");
-  const isTVSpy = jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
-  try {
-    expect(
-      (await renderHook(() => useTVBelowTabBarContentTop(120))).result.current,
-    ).toBe(scaleSize(TVOS_TAB_BAR_TOP_INSET) + 120);
-  } finally {
-    isTVSpy.mockRestore();
-  }
+  jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+  jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
+
+  const { result, rerender } = await renderHook(
+    () => useTVBelowTabBarContentTop(120),
+    { wrapper: UnderNativeTabs },
+  );
+  const initialTop = result.current;
+  mockTopInset = TVOS_TAB_BAR_TOP_INSET;
+  await rerender(undefined);
+
+  expect(result.current).toBe(TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical);
+  expect(initialTop).toBe(result.current);
 });

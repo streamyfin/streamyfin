@@ -1,15 +1,40 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
-import { tc } from "@/utils/textTools";
+import { plainText, tc } from "@/utils/textTools";
 
 interface Props extends ViewProps {
   text?: string | null;
   characterLimit?: number;
 }
 
+const TVOverviewText:
+  | typeof import("./tv/TVOverviewText").TVOverviewText
+  | null = Platform.isTV ? require("./tv/TVOverviewText").TVOverviewText : null;
+
 export const OverviewText: React.FC<Props> = ({
+  text: description,
+  characterLimit,
+  ...props
+}) => {
+  const text = description ? plainText(description) : "";
+  if (!text) return null;
+
+  // Not keyed by text: a refreshed overview would replace the button that waits
+  // for the focus while the dialog is open.
+  if (TVOverviewText) return <TVOverviewText text={text} {...props} />;
+
+  return (
+    <MobileOverviewText
+      text={text}
+      characterLimit={characterLimit}
+      {...props}
+    />
+  );
+};
+
+const MobileOverviewText: React.FC<Props> = ({
   text,
   characterLimit = 100,
   ...props
@@ -32,7 +57,7 @@ export const OverviewText: React.FC<Props> = ({
         <View>
           <Text>{tc(text, limit)}</Text>
           {text.length > characterLimit && (
-            <Text className='text-purple-600 mt-1'>
+            <Text className='text-purple-400 mt-1'>
               {limit === characterLimit
                 ? t("item_card.show_more")
                 : t("item_card.show_less")}

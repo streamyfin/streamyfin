@@ -28,6 +28,7 @@ jobs:
       - name: 🔍 Get PR and Artifacts
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
+          retries: 3
           script: |
             // Check if we're running from a fork (more precise detection)
             const targetRepo = context.repo.owner + '/' + context.repo.repo;
@@ -536,16 +537,22 @@ jobs:
 
             // Try to find existing bot comment to update (with permission check)
             try {
-              const { data: comments } = await github.rest.issues.listComments({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number
-              });
+              const findBotComment = async () => {
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  per_page: 100
+                });
+                return comments.find(comment =>
+                  comment.user.type === 'Bot' &&
+                  comment.body.includes('<!-- streamyfin-artifact-comment -->')
+                );
+              };
 
-              const botComment = comments.find(comment => 
-                comment.user.type === 'Bot' && 
-                comment.body.includes('<!-- streamyfin-artifact-comment -->')
-              );
+              const isTransient = error => !error.status || error.status >= 500;
+
+              const botComment = await findBotComment();
 
               if (botComment) {
                 // Update existing comment
@@ -557,14 +564,51 @@ jobs:
                 });
                 console.log(`✅ Updated comment ${botComment.id} on PR #${pr.number}`);
               } else {
-                // Create new comment
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: pr.number,
-                  body: commentBody
-                });
-                console.log(`✅ Created new comment on PR #${pr.number}`);
+                // Create new comment. The plugin's own retries would replay a create that
+                // already committed (502/504 after the write) and post a duplicate, so
+                // they are off here and the marker is checked again before each retry.
+                for (let attempt = 1; ; attempt++) {
+                  try {
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: pr.number,
+                      body: commentBody,
+                      request: { retries: 0 }
+                    });
+                    console.log(`✅ Created new comment on PR #${pr.number}`);
+                    break;
+                  } catch (createError) {
+                    if (!isTransient(createError)) throw createError;
+                    console.log(`⚠️ Comment creation failed (${createError.status ?? createError.message}), attempt ${attempt} of 3`);
+                    await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+                    // The failed create may have committed. Never create again until a lookup
+                    // succeeds and finds no marker.
+                    let created;
+                    for (let lookup = 1, looked = false; !looked; lookup++) {
+                      try {
+                        created = await findBotComment();
+                        looked = true;
+                      } catch (lookupError) {
+                        console.log(`⚠️ Marker lookup failed (${lookupError.status ?? lookupError.message}), lookup ${lookup} of 3`);
+                        // Not lookupError: the outer catch would swallow a 403 and pass the job.
+                        if (!isTransient(lookupError) || lookup === 3) throw createError;
+                        await new Promise(resolve => setTimeout(resolve, lookup * 2000));
+                      }
+                    }
+                    if (created) {
+                      console.log(`✅ Comment ${created.id} was already created on PR #${pr.number}`);
+                      await github.rest.issues.updateComment({
+                        owner: context.repo.owner,
+                        repo: context.repo.repo,
+                        comment_id: created.id,
+                        body: commentBody
+                      });
+                      break;
+                    }
+                    if (attempt === 3) throw createError;
+                  }
+                }
               }
             } catch (error) {
               if (error.status === 403) {

@@ -37,7 +37,7 @@ export const createStreamystatsApi = (config: StreamystatsApiConfig) => {
 
   const headers = {
     // Proxy auth headers first: the Jellyfin token below must win a collision.
-    ...getIntegrationHeaders("streamystats"),
+    ...getIntegrationHeaders("streamystats", baseUrl),
     Authorization: `MediaBrowser Token="${jellyfinToken}"`,
   };
 

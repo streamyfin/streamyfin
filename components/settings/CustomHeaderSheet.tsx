@@ -9,6 +9,7 @@ import {
   useSheetContentPadding,
 } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import {
   type CustomHeader,
   HEADER_PRESETS,
@@ -18,8 +19,12 @@ import {
 import { CustomHeaderList } from "./CustomHeaderList";
 
 interface CustomHeaderSheetProps {
-  /** The sheet owns its rows from here on — GlobalModal snapshots content. */
-  initialHeaders: CustomHeader[];
+  /**
+   * The sheet owns its rows from here on — GlobalModal snapshots content. A
+   * function is read when the sheet opens rather than when it is asked for:
+   * an editor still closing by then saves in between.
+   */
+  initialHeaders: CustomHeader[] | (() => CustomHeader[]);
   /** Mirrors every edit back to the owner, so a swipe-to-dismiss keeps them. */
   onChange?: (headers: CustomHeader[]) => void;
   /**
@@ -72,7 +77,7 @@ export function CustomHeaderSheet({
 
   // Read on the way out, so the commit sees the last edit rather than the rows
   // captured when the effect was set up.
-  const latestHeaders = useRef(initialHeaders);
+  const latestHeaders = useRef(headers);
   const commitRef = useRef(onCommit);
   commitRef.current = onCommit;
 
@@ -127,7 +132,7 @@ export function CustomHeaderSheet({
                   {preset.description}
                 </Text>
               </View>
-              <Ionicons name='add-circle' size={22} color='#9333EA' />
+              <Ionicons name='add-circle' size={22} color={Colors.primary} />
             </TouchableOpacity>
           ))}
         </>

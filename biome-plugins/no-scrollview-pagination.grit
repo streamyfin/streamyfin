@@ -1,0 +1,18 @@
+language js
+
+or {
+  JsxOpeningElement(name=r"^ScrollView$", attributes=$attributes),
+  JsxSelfClosingElement(name=r"^ScrollView$", attributes=$attributes)
+} where {
+  $attributes <: some JsxAttribute(name=r"^(?:onScroll|onContentSizeChange)$", initializer=$handler) as $event where {
+    $handler <: contains JsxExpressionAttributeValue(expression=or {
+      JsArrowFunctionExpression(),
+      JsFunctionExpression()
+    }),
+    $handler <: contains or {
+      `fetchNextPage($...)`,
+      `$query.fetchNextPage($...)`
+    }
+  },
+  register_diagnostic(span=$event, message="Use a virtualized list for paginated content. ScrollView keeps every fetched item mounted.", severity="error")
+}

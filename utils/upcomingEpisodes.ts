@@ -1,6 +1,28 @@
+import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 
 const DAY_MS = 86_400_000;
+
+/** One page of `/Shows/Upcoming`: episodes from yesterday on, soonest first. */
+export const fetchUpcomingEpisodes = async (
+  api: Api,
+  params: {
+    userId?: string;
+    parentId?: string;
+    startIndex: number;
+    limit: number;
+  },
+): Promise<BaseItemDto[]> => {
+  const response = await getShowApi(api).getUpcomingEpisodes({
+    ...params,
+    // The series' air time. The server only fills it in where it knows one.
+    fields: ["AirTime"],
+    imageTypeLimit: 1,
+    enableImageTypes: ["Primary", "Backdrop", "Thumb"],
+  });
+  return response.data.Items ?? [];
+};
 
 const dayKey = (year: number, month: number, day: number) =>
   `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;

@@ -1,8 +1,10 @@
+import mapValues from "lodash/mapValues";
 import {
   LOGS_STORAGE_KEY,
   MAX_LOG_ENTRIES,
   UNRENDERABLE_LOG_VALUE,
 } from "@/constants/Logs";
+import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
 import { storage } from "./mmkv";
 import { redactCredentials } from "./redactCredentials";
 
@@ -15,8 +17,15 @@ export interface LogEntry {
   data?: any;
 }
 
-const redactStrings = (_key: string, value: unknown) =>
-  typeof value === "string" ? redactCredentials(value) : value;
+// Whatever sits under `headers` goes whole, only the names stay: the plugin
+// settings, logged at launch, hold those an admin gave a home section, and a
+// value alone has nothing to be recognised by.
+const redactLogValue = (key: string, value: unknown) => {
+  if (typeof value === "string") return redactCredentials(value);
+  return key === "headers" && typeof value === "object" && value !== null
+    ? mapValues(value, () => REDACTED_PLACEHOLDER)
+    : value;
+};
 
 // Settings → Logs shows, copies and exports this log, and users attach the
 // export to public issues, so credentials are redacted before anything is
@@ -26,7 +35,7 @@ const redactStrings = (_key: string, value: unknown) =>
 const redactForLog = (value: unknown): unknown => {
   try {
     const json = JSON.stringify(value);
-    return json === undefined ? undefined : JSON.parse(json, redactStrings);
+    return json === undefined ? undefined : JSON.parse(json, redactLogValue);
   } catch {
     // Circular refs or a BigInt: keep what String() makes of it, unless even
     // that throws (a null prototype, a throwing toString).
@@ -42,7 +51,7 @@ export const storeLogEntry = (
   level: LogLevel,
   message: string,
   data?: unknown,
-): void => {
+): LogEntry => {
   const newEntry: LogEntry = {
     timestamp: new Date().toISOString(),
     level: level,
@@ -71,6 +80,8 @@ export const storeLogEntry = (
   } catch {
     // Drop the write rather than throw.
   }
+
+  return newEntry;
 };
 
 export const readFromLog = (): LogEntry[] => {
@@ -85,7 +96,7 @@ export const readFromLog = (): LogEntry[] => {
  */
 export const redactStoredLog = (stored: string): string | undefined => {
   try {
-    const logs = JSON.parse(stored, redactStrings);
+    const logs = JSON.parse(stored, redactLogValue);
     return Array.isArray(logs) ? JSON.stringify(logs) : undefined;
   } catch {
     return undefined;

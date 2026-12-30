@@ -29,6 +29,7 @@ const mockStartDownload = jest.fn(async (..._args: unknown[]) => 1);
 const mockCancelDownload = jest.fn((_taskId: number) => {});
 // What native would call when a download finishes.
 let mockCompleteListener: ((event: unknown) => void) | undefined;
+let mockErrorListener: ((event: unknown) => void) | undefined;
 jest.mock("@/modules", () => ({
   BackgroundDownloader: {
     startDownload: (...args: unknown[]) => mockStartDownload(...args),
@@ -37,12 +38,22 @@ jest.mock("@/modules", () => ({
       mockCompleteListener = listener;
       return { remove() {} };
     },
-    addErrorListener: () => ({ remove() {} }),
+    addErrorListener: (listener: (event: unknown) => void) => {
+      mockErrorListener = listener;
+      return { remove() {} };
+    },
     addProgressListener: () => ({ remove() {} }),
   },
 }));
 
-import { downloadTrack, isPermanentDownloading } from "./index";
+import {
+  audioStorageEvents,
+  cancelDownload,
+  downloadTrack,
+  getLocalPath,
+  isPermanentDownloading,
+  whenDownloaded,
+} from "./index";
 
 /** The path native is told to write the track to. */
 const destinationOf = async (
@@ -122,6 +133,101 @@ describe("where a track is downloaded to", () => {
   );
 });
 
+describe("waiting for a copy", () => {
+  const flush = async () => {
+    for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+  };
+  const waitFor = (itemId: string) => {
+    const seen = { done: false };
+    void whenDownloaded(itemId).then(() => {
+      seen.done = true;
+    });
+    return seen;
+  };
+
+  it("ends at once for a track not being downloaded", async () => {
+    const wait = waitFor("not-asked");
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends with the copy in place, whatever else arrives before", async () => {
+    mockStartDownload.mockResolvedValueOnce(51).mockResolvedValueOnce(52);
+    await destinationOf("other-copy", "mp3", false);
+    const path = await destinationOf("own-copy", "mp3", false);
+    const wait = waitFor("own-copy");
+
+    mockCompleteListener?.({ taskId: 51, filePath: "/cache/other-copy.mp3" });
+    await flush();
+    expect(wait.done).toBe(false);
+
+    fakeFiles.add(`file://${path}`);
+    mockCompleteListener?.({ taskId: 52, filePath: path });
+    await flush();
+    expect(wait.done).toBe(true);
+    expect(getLocalPath("own-copy")).toBe(`file://${path}`);
+  });
+
+  it("ends when the copy fails", async () => {
+    mockStartDownload.mockResolvedValueOnce(53);
+    await destinationOf("failed-copy", "mp3", false);
+    const wait = waitFor("failed-copy");
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockErrorListener?.({ taskId: 53, error: "network" });
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when the copy is cancelled", async () => {
+    mockStartDownload.mockResolvedValueOnce(54);
+    await destinationOf("cancelled-copy", "mp3");
+    const wait = waitFor("cancelled-copy");
+    await flush();
+    expect(wait.done).toBe(false);
+    cancelDownload("cancelled-copy");
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when the copy does not start", async () => {
+    let refuse = (_error: Error) => {};
+    mockStartDownload.mockImplementationOnce(
+      () =>
+        new Promise<number>((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const download = destinationOf("refused-copy", "mp3", false);
+    await flush();
+    const wait = waitFor("refused-copy");
+    await flush();
+    expect(wait.done).toBe(false);
+    refuse(new Error("no room"));
+    await download;
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+
+  it("ends when something fails as the copy arrives", async () => {
+    mockStartDownload.mockResolvedValueOnce(55);
+    const path = await destinationOf("unread-copy", "mp3", false);
+    const fails = () => {
+      throw new Error("not read");
+    };
+    audioStorageEvents.on("complete", fails);
+    const wait = waitFor("unread-copy");
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockCompleteListener?.({ taskId: 55, filePath: path });
+    audioStorageEvents.off("complete", fails);
+    logged.mockRestore();
+    await flush();
+    expect(wait.done).toBe(true);
+  });
+});
+
 // Reported on #2532 (D17): a book downloaded while the look-ahead cache was
 // fetching its next part skipped that part, which then sat in the cache only.
 describe("downloading a track the cache is fetching", () => {
@@ -166,6 +272,10 @@ describe("downloading a track the cache is fetching", () => {
 
     expect(mockCancelDownload.mock.calls).toEqual([[41]]);
     expect(mockStartDownload).toHaveBeenCalledTimes(2);
+    expect(mockStartDownload.mock.calls.map((call) => call[4])).toEqual([
+      false,
+      true,
+    ]);
     expect(isPermanentDownloading("cache-starting")).toBe(true);
   });
 
@@ -278,8 +388,8 @@ describe("a track stored before an iOS update moved the app's container", () => 
     );
   });
 
-  // Native reports a finished file without file://, and the app opens a stored track to delete it
-  // by that path as it is, so the fake disk holds these files as plain paths.
+  // Native reports a finished file without file://, and that is what the index keeps; the app opens a
+  // stored file by its file:// URI, so the fake disk holds these files under that URI.
   it("deletes a downloaded track from the current container, and saves the others' new paths", async () => {
     storeIndex({
       "track-1": track(
@@ -293,12 +403,12 @@ describe("a track stored before an iOS update moved the app's container", () => 
         true,
       ),
     });
-    files.add(`${now}/Documents/streamyfin-audio/track-1.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/track-1.flac`);
 
     await audio.deleteTrack("track-1");
 
     expect(files.deleted()).toEqual([
-      `${now}/Documents/streamyfin-audio/track-1.flac`,
+      `file://${now}/Documents/streamyfin-audio/track-1.flac`,
     ]);
     expect(storedIndex().tracks).toEqual({
       "track-2": track(
@@ -317,12 +427,14 @@ describe("a track stored before an iOS update moved the app's container", () => 
         false,
       ),
     });
-    files.add(`${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`);
+    files.add(
+      `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
+    );
 
     await audio.clearCache();
 
     expect(files.deleted()).toEqual([
-      `${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
+      `file://${now}/Library/Caches/streamyfin-audio-cache/track-2.mp3`,
     ]);
   });
 
@@ -341,7 +453,9 @@ describe("a track stored before an iOS update moved the app's container", () => 
         ]),
       ),
     );
-    files.add(...Array.from({ length: 10 }, (_, i) => `${now}${cached(i)}`));
+    files.add(
+      ...Array.from({ length: 10 }, (_, i) => `file://${now}${cached(i)}`),
+    );
 
     await audio.downloadTrack(
       "cached-10",
@@ -354,7 +468,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
     mockCompleteListener?.({ taskId: 1, filePath: `${now}${cached(10)}` });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(files.deleted()).toEqual([`${now}${cached(0)}`]);
+    expect(files.deleted()).toEqual([`file://${now}${cached(0)}`]);
   });
 
   // A damaged entry broke every walk over the index: the storage stats threw on it, clearing the
@@ -394,6 +508,7 @@ describe("a track stored before an iOS update moved the app's container", () => 
     });
 
     // The file is gone, so the entry leaves the index and its size leaves the total.
+    expect(audio.getStoredSize("track-2")).toBeUndefined();
     expect(audio.isCached("track-2")).toBe(false);
     expect(audio.getStorageStats().cacheSize).toBe(0);
   });
@@ -424,6 +539,60 @@ describe("a track stored before an iOS update moved the app's container", () => 
       permanentCount: 1,
       permanentSize: 1,
     });
+    expect(audio.getStoredSize("track-1")).toBe(1);
+  });
+
+  // The songs' figure of getStorageStats leaves the audiobooks out.
+  it("sizes the storage from downloads, audiobooks included, and the cache", () => {
+    storeIndex({
+      song: {
+        ...track("song", `${now}/Documents/streamyfin-audio/song.flac`, true),
+        size: 100,
+      },
+      book: {
+        ...track("book", `${now}/Documents/streamyfin-audio/book.m4b`, true),
+        kind: "audiobook",
+        size: 20,
+      },
+      cached: {
+        ...track(
+          "cached",
+          `${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`,
+          false,
+        ),
+        size: 3,
+      },
+      // Taken by the system, which may empty Caches at any time.
+      evicted: {
+        ...track(
+          "evicted",
+          `${now}/Library/Caches/streamyfin-audio-cache/evicted.mp3`,
+          false,
+        ),
+        size: 4000,
+      },
+    });
+    files.add(`file://${now}/Documents/streamyfin-audio/song.flac`);
+    files.add(`file://${now}/Documents/streamyfin-audio/book.m4b`);
+    files.add(`file://${now}/Library/Caches/streamyfin-audio-cache/cached.mp3`);
+
+    expect(audio.getAudioStorageSize()).toBe(123);
+  });
+
+  it("counts a track once whose file went missing and was downloaded again", async () => {
+    const path = `${now}/Documents/streamyfin-audio/song.flac`;
+    storeIndex({ song: { ...track("song", path, true), size: 100 } });
+    mockStartDownload.mockResolvedValueOnce(41);
+    await audio.downloadTrack("song", "https://jellyfin.example/song", {
+      permanent: true,
+      container: "flac",
+    });
+    files.add(`file://${path}`);
+    files.setSize(`file://${path}`, 100);
+    mockCompleteListener?.({ taskId: 41, filePath: path });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(audio.getAudioStorageSize()).toBe(100);
   });
 
   // Eviction and clearing the cache delete an entry by the id it carries, so an
@@ -552,5 +721,40 @@ describe("downloaded songs next to downloaded audiobooks", () => {
 
   it("counts only the songs as downloaded songs", () => {
     expect(audio.getStorageStats().permanentCount).toBe(1);
+  });
+});
+
+// The books bench (c08b) saw a deleted track stay on disk: the index keeps native's path without
+// file://, and a file opened by that bare path is not found.
+describe("deleting a stored track", () => {
+  it("deleteTrack removes a file whose stored path has no file://", async () => {
+    jest.resetModules();
+    const audio: typeof import("./index") = require("./index");
+    const files: typeof fakeFiles =
+      require("@/test-utils/fileSystem").fakeFiles;
+    require("@/utils/mmkv").storage.set(
+      AUDIO_STORAGE_INDEX_KEY,
+      JSON.stringify({
+        tracks: {
+          "track-9": {
+            itemId: "track-9",
+            localPath: "/documents/streamyfin-audio/track-9.flac",
+            size: 1,
+            storedAt: 1,
+            permanent: true,
+          },
+        },
+        totalCacheSize: 0,
+        totalPermanentSize: 1,
+      }),
+    );
+    files.add("file:///documents/streamyfin-audio/track-9.flac");
+
+    await audio.deleteTrack("track-9");
+
+    expect(files.deleted()).toEqual([
+      "file:///documents/streamyfin-audio/track-9.flac",
+    ]);
+    expect(audio.getLocalPath("track-9")).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import {
   dehydrate,
   QueryClient,
 } from "@tanstack/react-query";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 
 /**
  * A query cache shaped like a TV session: the Home screen, a library browsed
@@ -37,7 +38,7 @@ const item = (id: string): BaseItemDto =>
     ProductionYear: 2019,
     OfficialRating: "PG-13",
     CommunityRating: 7.4,
-    RunTimeTicks: 72_000_000_000,
+    RunTimeTicks: 7_200 * JELLYFIN_TICKS_PER_SECOND,
     PremiereDate: "2019-06-14T00:00:00.0000000Z",
     Genres: ["Action", "Thriller"],
     PrimaryImageAspectRatio: 0.6666666666666666,

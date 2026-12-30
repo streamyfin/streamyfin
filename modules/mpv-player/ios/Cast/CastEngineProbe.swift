@@ -234,10 +234,12 @@ final class CastEngineProbe: PlayerEngineDelegate, CastBindingListener {
       let userId = message["userId"] as? String, !userId.isEmpty
     else { return nil }
     let name = message["receiverName"] as? String
+    let id = message["receiverId"] as? String
     let bitrate = (message["maxBitrate"] as? NSNumber)?.int64Value ?? 0
     return ReceiverServer(
       serverAddress: address, accessToken: token, userId: userId,
-      receiverName: name?.isEmpty == false ? name : nil, maxBitrate: bitrate > 0 ? bitrate : nil
+      receiverName: name?.isEmpty == false ? name : nil, receiverId: id?.isEmpty == false ? id : nil,
+      maxBitrate: bitrate > 0 ? bitrate : nil
     )
   }
 

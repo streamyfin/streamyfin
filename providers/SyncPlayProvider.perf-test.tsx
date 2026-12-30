@@ -2,6 +2,7 @@ import { act, screen } from "@testing-library/react-native";
 import { memo } from "react";
 import { Text } from "react-native";
 import { measureRenders } from "reassure";
+import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { SyncPlayProvider, useSyncPlay } from "@/providers/SyncPlayProvider";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -173,7 +174,7 @@ describe("SyncPlayProvider Performance", () => {
                 Command: i % 2 ? "Pause" : "Unpause",
                 When: new Date(Date.now() + 5_000 + i * 100).toISOString(),
                 EmittedAt: emittedAt,
-                PositionTicks: i * 10_000_000,
+                PositionTicks: i * JELLYFIN_TICKS_PER_SECOND,
               });
             }
             await emit("SyncPlayCommand", {

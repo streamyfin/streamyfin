@@ -348,7 +348,7 @@ describe("reportDataError for an id the server no longer has", () => {
   test("its filters are not reported either", () => {
     reportDataError(
       "query",
-      ["filters", "Genres", "genreFilter", STALE],
+      ["filters", "QueryFilters", STALE, "u1"],
       unknownParent(newServer(), `parentId=${STALE}`, "/Items/Filters"),
     );
     expect(mockCaptured).toHaveLength(0);

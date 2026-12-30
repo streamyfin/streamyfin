@@ -18,12 +18,22 @@ struct PlayerCenterControls: View {
 
 	/// The remote screen's fixed sizes and look; nil keeps the chrome's density tiers.
 	var style: TransportStyle?
+	/// The remote screen spins from the state of the TV (RemoteScreenModel); nil follows the engine's loading.
+	var showsSpinner: Bool?
+	/// The reduced remote player has no episodes: neither previous nor next, whatever the view model holds.
+	var showsPreviousNext = true
+	/// The audio screen's buttons, left to right, in place of the remote row's; nil for a video.
+	var audio: [AudioTransportSlot]?
+	/// Where the audio screen's own presses go (RemoteScreenState.sendAudio).
+	var sendAudio: ([String: Any]) -> Void = { _ in }
 
 	private var hasChapters: Bool { !viewModel.chapters.isEmpty }
 
 	var body: some View {
 		Group {
-			if let style {
+			if let style, let audio {
+				audioRow(style, audio)
+			} else if let style {
 				discRow(style)
 			} else {
 				tiers
@@ -97,6 +107,7 @@ struct PlayerCenterControls: View {
 				controlButton(systemName: "backward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playPreviousEpisode()
 				}
+				.accessibilityLabel(previousLabel)
 				.disabled(viewModel.isSyncPlayActive && viewModel.syncPlay?.hasPrevious != true)
 			}
 
@@ -121,10 +132,12 @@ struct PlayerCenterControls: View {
 				Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
 					.font(.system(size: m.playIconSize, weight: .bold))
 					.foregroundStyle(.white)
+					// On the icon: at opacity 0 the button would take no tap, and a loading video could not be paused.
+					.opacity(viewModel.isBuffering ? 0 : 1)
 					.frame(width: m.playButton, height: m.playButton)
 					.contentShape(Rectangle())
 			}
-			.opacity(viewModel.isBuffering ? 0 : 1)
+			.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
 
 			if hasChapters {
 				controlButton(systemName: "forward.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
@@ -144,6 +157,7 @@ struct PlayerCenterControls: View {
 				controlButton(systemName: "forward.end.fill", iconSize: m.jumpIconSize, frame: m.sideButton) {
 					viewModel.playNextEpisode()
 				}
+				.accessibilityLabel(nextLabel)
 				.opacity((viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext == true : viewModel.nextEpisode != nil) ? 1 : 0.35)
 				.disabled(viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext != true : viewModel.nextEpisode == nil)
 			}
@@ -155,49 +169,127 @@ struct PlayerCenterControls: View {
 	/// Previous, back, play, forward, next at fixed sizes: play a white disc with a dark icon and its loading ring
 	/// inside, no chapter buttons (the "more" menu has the chapters).
 	private func discRow(_ s: TransportStyle) -> some View {
-		let showEpisodeButtons = viewModel.isSyncPlayActive || viewModel.metadata?.isEpisode == true
+		// From the episode list, not nextEpisode: on a remote screen that is what comes after the list sent. Previous
+		// restarts the episode or asks JS for the one before, so it stands on the first episode of a list too.
+		let neighbours = viewModel.remoteNeighbours
 		return FittingGapStack(gap: s.gap) {
-			if showEpisodeButtons {
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
 				controlButton(systemName: "backward.end.fill", iconSize: 22, frame: s.side) {
-					viewModel.playPreviousEpisode()
+					viewModel.remotePrevious()
 				}
-				.disabled(viewModel.isSyncPlayActive && viewModel.syncPlay?.hasPrevious != true)
+				.accessibilityLabel(previousLabel)
 			}
 
 			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
 				viewModel.seekBackward()
 			}
 
-			Button {
-				viewModel.togglePlayPause()
-			} label: {
-				ZStack {
-					Circle().fill(.white)
-					if viewModel.isBuffering {
-						ProgressView().tint(.black)
-					} else {
-						Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-							.font(.system(size: s.play * 0.42, weight: .bold))
-							.foregroundStyle(.black)
-					}
-				}
-				.frame(width: s.play, height: s.play)
-				.contentShape(Circle())
-			}
-			// Named for VoiceOver: while the TV buffers, the loading ring leaves no image to take a name from.
-			.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
+			playDisc(s)
 
 			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
 				viewModel.seekForward()
 			}
 
-			if showEpisodeButtons {
+			if showsPreviousNext && (neighbours.hasPrevious || neighbours.hasNext) {
 				controlButton(systemName: "forward.end.fill", iconSize: 22, frame: s.side) {
-					viewModel.playNextEpisode()
+					viewModel.remoteNext()
 				}
-				.opacity((viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext == true : viewModel.nextEpisode != nil) ? 1 : 0.35)
-				.disabled(viewModel.isSyncPlayActive ? viewModel.syncPlay?.hasNext != true : viewModel.nextEpisode == nil)
+				.accessibilityLabel(nextLabel)
+				.opacity(neighbours.hasNext ? 1 : 0.35)
+				.disabled(!neighbours.hasNext)
 			}
+		}
+	}
+
+	/// Play and pause, a white disc with a dark icon and its loading ring inside.
+	private func playDisc(_ s: TransportStyle) -> some View {
+		Button {
+			viewModel.togglePlayPause()
+		} label: {
+			ZStack {
+				Circle().fill(.white)
+				if showsSpinner ?? viewModel.isBuffering {
+					ProgressView().tint(.black)
+				} else {
+					Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+						.font(.system(size: s.play * 0.42, weight: .bold))
+						.foregroundStyle(.black)
+				}
+			}
+			.frame(width: s.play, height: s.play)
+			.contentShape(Circle())
+		}
+		// Named for VoiceOver: while the TV buffers, the loading ring leaves no image to take a name from.
+		.accessibilityLabel(viewModel.isPlaying ? viewModel.str("pause", "Pause") : viewModel.str("play", "Play"))
+	}
+
+	// MARK: - Audio row
+
+	/// Shuffle, previous, play, next, repeat, those the output has: previous and next at the size a video's seeks have.
+	/// A book has the seeks themselves, and its previous and next, from chapter to chapter, at a video's size.
+	private func audioRow(_ s: TransportStyle, _ slots: [AudioTransportSlot]) -> some View {
+		let byChapter = slots.contains(.seekBack)
+		return FittingGapStack(gap: s.gap) {
+			ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in audioButton(slot, s, byChapter: byChapter) }
+		}
+	}
+
+	@ViewBuilder
+	private func audioButton(_ slot: AudioTransportSlot, _ s: TransportStyle, byChapter: Bool) -> some View {
+		let neighbour = byChapter ? (icon: CGFloat(22), frame: s.side) : (icon: CGFloat(28), frame: s.seek)
+		switch slot {
+		case .shuffle(let on, let enabled):
+			Button { sendAudio(["type": "shuffle"]) } label: { ActiveIcon(systemName: "shuffle", active: on) }
+				.accessibilityLabel(viewModel.str("shuffle", "Shuffle"))
+				.accessibilityAddTraits(on ? .isSelected : [])
+				.remoteInert(!enabled)
+		case .previous(let enabled):
+			controlButton(systemName: "backward.end.fill", iconSize: neighbour.icon, frame: neighbour.frame) {
+				viewModel.haptic()
+				viewModel.engine?.skipToPrevious()
+			}
+			.accessibilityLabel(
+				byChapter ? viewModel.str("previousChapter", "Previous chapter") : viewModel.str("previousTrack", "Previous track")
+			)
+			.remoteInert(!enabled)
+		// JS moves in the book: the view model's own seek would stop at the chapter's edges.
+		case .seekBack:
+			seekButton(prefix: "gobackward", seconds: viewModel.seekBackwardSec, iconSize: 28, frame: s.seek) {
+				sendAudio(["type": "skip", "direction": "back"])
+			}
+			.accessibilityLabel(viewModel.str("skipBack", "Skip back"))
+			// The name has the seconds in it: the glyph's own number would say them twice.
+			.accessibilityValue("")
+		case .play:
+			playDisc(s)
+		case .seekForward:
+			seekButton(prefix: "goforward", seconds: viewModel.seekForwardSec, iconSize: 28, frame: s.seek) {
+				sendAudio(["type": "skip", "direction": "forward"])
+			}
+			.accessibilityLabel(viewModel.str("skipForward", "Skip forward"))
+			.accessibilityValue("")
+		case .next(let enabled):
+			controlButton(systemName: "forward.end.fill", iconSize: neighbour.icon, frame: neighbour.frame) {
+				viewModel.haptic()
+				viewModel.engine?.skipToNext()
+			}
+			.accessibilityLabel(
+				byChapter ? viewModel.str("nextChapter", "Next chapter") : viewModel.str("nextTrack", "Next track")
+			)
+			.remoteInert(!enabled)
+		case .repeatMode(let mode):
+			Button { sendAudio(["type": "repeat"]) } label: {
+				ActiveIcon(systemName: mode == .one ? "repeat.1" : "repeat", active: mode != .off)
+			}
+			.accessibilityLabel(repeatLabel(mode))
+		}
+	}
+
+	private func repeatLabel(_ mode: AudioRepeat) -> String {
+		switch mode {
+		case .off: return viewModel.str("repeatOff", "Repeat off")
+		case .all: return viewModel.str("repeatAll", "Repeat all")
+		case .one: return viewModel.str("repeatOne", "Repeat one")
 		}
 	}
 
@@ -215,6 +307,10 @@ struct PlayerCenterControls: View {
 				.contentShape(Rectangle())
 		}
 	}
+
+	// Without a label VoiceOver reads the symbols' names, "Go To End" and "Go To Start", not what the buttons do.
+	private var previousLabel: String { viewModel.str("previousEpisode", "Previous episode") }
+	private var nextLabel: String { viewModel.str("nextEpisode", "Next episode") }
 
 	private func controlButton(
 		systemName: String,
