@@ -235,6 +235,21 @@ const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    version: 7,
+    description:
+      "take header values out of the app log: the ones Android quoted when it refused to send them, and those of the plugin's home sections",
+    run: (store) => {
+      const stored = store.getString(LOGS_STORAGE_KEY);
+      if (stored === undefined) return;
+      const redacted = redactStoredLog(stored);
+      if (redacted === undefined) {
+        store.remove(LOGS_STORAGE_KEY);
+      } else {
+        store.set(LOGS_STORAGE_KEY, redacted);
+      }
+    },
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.reduce(
