@@ -964,6 +964,81 @@ test("no composite action calls cache-on-develop", () => {
   ).toEqual([]);
 });
 
+// Gradle never drops an entry of a build cache that came from another runner:
+// it dates them by a journal kept elsewhere, so all of them look read today. The
+// saved folder grew by 12 to 14 % with each build. It has to start empty.
+describe("the Gradle build cache saved by setup-android-cache", () => {
+  const SAVED = ".gradle/caches/build-cache-1";
+  const RESTORED = ".gradle/restored-build-cache";
+  const action = readFileSync(
+    join(root, ".github/actions/setup-android-cache/action.yml"),
+    "utf8",
+  );
+  const script = action.match(
+    /- name: Read the restored .+\n +shell: bash\n +run: \|\n((?: {8}.*\n|\n)+)/,
+  )?.[1];
+
+  /** The step as GitHub runs it, in a home that holds the files given. */
+  const afterStep = (files: Record<string, string>) => {
+    const home = mkdtempSync(join(tmpdir(), "gradle-home-"));
+    try {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(join(home, path, ".."), { recursive: true });
+        writeFileSync(join(home, path), text);
+      }
+      const { status } = spawnSync(
+        "bash",
+        ["-eo", "pipefail", "-c", (script ?? "exit 99").replace(/^ {8}/gm, "")],
+        { env: { ...process.env, HOME: home } },
+      );
+      const read = (path: string) =>
+        existsSync(join(home, path))
+          ? readFileSync(join(home, path), "utf8")
+          : undefined;
+      return {
+        status,
+        saved: read(`${SAVED}/entry`),
+        restored: read(`${RESTORED}/entry`),
+        init: read(".gradle/init.d/restored-build-cache.gradle"),
+      };
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  };
+
+  test("starts empty, and Gradle reads the restored entries elsewhere", () => {
+    expect(action).toContain(`          ~/${SAVED}\n`);
+    const { status, saved, restored, init } = afterStep({
+      [`${SAVED}/entry`]: "compiled",
+    });
+    expect({ status, saved, restored }).toEqual({
+      status: 0,
+      saved: undefined,
+      restored: "compiled",
+    });
+    // Read-only: an entry that nothing reads must not come back.
+    expect(init).toMatch(/remote\(DirectoryBuildCache\)/);
+    expect(init).toContain("push = false");
+    expect(`.gradle/${init?.match(/gradleUserHomeDir, '(.+)'/)?.[1]}`).toBe(
+      RESTORED,
+    );
+  });
+
+  test("is set up the same way when no cache was restored", () => {
+    const { status, init } = afterStep({});
+    expect(status).toBe(0);
+    expect(init).toBe(afterStep({ [`${SAVED}/entry`]: "x" }).init);
+  });
+
+  // actions/cache would restore into the folder after it was moved away.
+  test("is set aside after the restore", () => {
+    const steps = withoutComments(action);
+    expect(steps.indexOf("name: Read the restored")).toBeGreaterThan(
+      steps.lastIndexOf("uses: actions/cache"),
+    );
+  });
+});
+
 // A pull request runs the workflow of its merge with develop on the files of its
 // own head. One behind develop lacks an action added since, and the job failed
 // with "Can't find 'action.yml'" (run 49471212755).
