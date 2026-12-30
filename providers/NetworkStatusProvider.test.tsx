@@ -1,6 +1,8 @@
 import NetInfo from "@react-native-community/netinfo";
 import { act, render, screen } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { Text } from "react-native";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { jellyfinProbe } from "@/utils/serverUrl/probes/jellyfin";
 import {
   NetworkStatusProvider,
@@ -21,6 +23,9 @@ jest.mock("@/providers/JellyfinProvider", () => ({
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+const REMOTE_URL = "https://jellyfin.example.com";
+const LOCAL_URL = "http://192.168.1.10:8096";
+
 const ServerState = () => (
   <Text>{String(useNetworkStatus().serverConnected)}</Text>
 );
@@ -38,6 +43,7 @@ const mount = async () => {
 
 describe("NetworkStatusProvider", () => {
   beforeEach(() => {
+    getDefaultStore().set(apiAtom, { basePath: REMOTE_URL } as never);
     mockProbe.mockReset();
     mockProbe.mockResolvedValue({ status: "ok" });
     mockNetState = { isConnected: true };
@@ -65,6 +71,46 @@ describe("NetworkStatusProvider", () => {
     await mount();
 
     expect(mockProbe).not.toHaveBeenCalled();
+    expect(screen.getByText("false")).toBeTruthy();
+  });
+
+  // #2090: at home, the app starts on the remote address and moves to the local
+  // one. The remote probe gave up ten seconds later, and its failure replaced
+  // the answer of the address in use.
+  it("keeps the answer of the address in use when the one it left gives up", async () => {
+    let giveUp = () => {};
+    mockProbe.mockImplementation((address) =>
+      address === LOCAL_URL
+        ? Promise.resolve({ status: "ok" })
+        : new Promise((resolve) => {
+            giveUp = () => resolve({ status: "unreachable" } as never);
+          }),
+    );
+    await mount();
+    await act(async () => {
+      getDefaultStore().set(apiAtom, { basePath: LOCAL_URL } as never);
+    });
+    expect(screen.getByText("true")).toBeTruthy();
+
+    await act(async () => giveUp());
+
+    expect(screen.getByText("true")).toBeTruthy();
+  });
+
+  it("stays unreachable when a probe answers after the device went offline", async () => {
+    let answer = () => {};
+    mockProbe.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ status: "ok" });
+        }),
+    );
+    await mount();
+    const changeNetwork = mockAddEventListener.mock.calls[0][0];
+    await act(async () => changeNetwork({ isConnected: false }));
+
+    await act(async () => answer());
+
     expect(screen.getByText("false")).toBeTruthy();
   });
 });

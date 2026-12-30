@@ -57,12 +57,16 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
   const [customHeadersVersion] = useAtom(customHeadersVersionAtom);
   const queryClient = useQueryClient();
   const wasServerConnected = useRef<boolean | null>(null);
+  // Only the last check counts: one still waiting on an address the app left,
+  // or from before the network went, fails or answers late.
+  const lastCheck = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies(customHeadersVersion): a new customHeadersVersion tests the server again
   const validateConnection = useCallback(async () => {
+    const check = ++lastCheck.current;
     if (!api?.basePath) return false;
     const reachable = await checkApiReachable(api.basePath);
-    setServerConnected(reachable);
+    if (check === lastCheck.current) setServerConnected(reachable);
     return reachable;
     // customHeadersVersion: re-probe with the headers the user just saved.
   }, [api?.basePath, customHeadersVersion]);
@@ -79,6 +83,7 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
       if (state.isConnected) {
         await validateConnection();
       } else {
+        lastCheck.current++;
         setServerConnected(false);
       }
     });
