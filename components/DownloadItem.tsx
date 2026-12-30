@@ -132,14 +132,19 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const [sheetOptions, setSelectedOptions] = useState<
     SelectedOptions | undefined
   >(undefined);
-  // Kept apart from the options, which start over with another choice.
-  const [pickedBitrate, setPickedBitrate] = useState<Bitrate>();
+  // Kept apart from the options, which start over with another choice, and only
+  // for these items: another episode or season starts from the default.
+  const [pickedBitrate, setPickedBitrate] = useState<{
+    bitrate: Bitrate;
+    itemId?: string;
+  }>();
+  const firstItemId = items[0]?.Id;
   const selectedOptions = useMemo(
     () =>
-      sheetOptions && pickedBitrate
-        ? { ...sheetOptions, bitrate: pickedBitrate }
+      sheetOptions && pickedBitrate && pickedBitrate.itemId === firstItemId
+        ? { ...sheetOptions, bitrate: pickedBitrate.bitrate }
         : sheetOptions,
-    [sheetOptions, pickedBitrate],
+    [sheetOptions, pickedBitrate, firstItemId],
   );
   // A default is not a choice, so only a picked track follows a version change.
   const [picks, setPicks] = useState<TrackPicks>({});
@@ -610,7 +615,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             <View className='flex-row flex-wrap w-full' style={PICKER_ROW}>
               <View className='items-start'>
                 <BitrateSelector
-                  onChange={setPickedBitrate}
+                  onChange={(bitrate) =>
+                    setPickedBitrate({ bitrate, itemId: firstItemId })
+                  }
                   selected={selectedOptions?.bitrate}
                 />
               </View>

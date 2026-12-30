@@ -348,6 +348,26 @@ describe("DownloadSingleItem", () => {
   });
 });
 
+// The page of an episode stays when another one is picked in its season row.
+test("a quality picked for one episode is not kept for the next", async () => {
+  jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+    url: "http://server/download",
+    sessionId: null,
+    mediaSource: MEDIA_SOURCE,
+  });
+  const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
+  const { rerender } = await render(<DownloadSingleItem item={episode(1)} />);
+  await openSheet();
+  await fireEvent.press(screen.getByText("1 Mb/s"));
+  await confirmDownload();
+  expect(quality()).toBe("1 Mb/s");
+
+  await rerender(<DownloadSingleItem item={episode(2)} />);
+  await openSheet();
+  await confirmDownload();
+  expect(quality()).toBe("Max");
+});
+
 describe("DownloadSingleItem, picking a version", () => {
   // Stream indexes are numbered per version, so B's tracks are not A's.
   const versions: BaseItemDto = {
