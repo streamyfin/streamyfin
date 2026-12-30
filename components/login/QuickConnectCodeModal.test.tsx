@@ -234,3 +234,26 @@ test("sizes the sheet to its content, with or without the QR code", async () => 
     await fireEvent.press(screen.getByText("login.qr_code"));
   }
 });
+
+test("keeps the open QR code in place while the sheet closes", async () => {
+  const view = await render(<QuickConnectCodeModal {...qrProps} />);
+  await fireEvent.press(screen.getByText("login.qr_code"));
+  await act(async () => mockSheetChange?.(0));
+  await view.rerender(
+    <QuickConnectCodeModal {...qrProps} code={null} status='idle' />,
+  );
+  expect(screen.getByText(pairingUrl)).toBeTruthy();
+
+  await view.rerender(<QuickConnectCodeModal {...qrProps} code='654321' />);
+  expect(screen.getByRole("button", { expanded: false })).toBeTruthy();
+});
+
+// Over http the camera would open a page that sends the password in clear.
+test.each([
+  ["https://media.example.com", "pairing.scan_quick_connect"],
+  ["http://jellyfin.local:8096", "pairing.scan_with_app"],
+])("says what to scan the QR code of %s with", async (serverUrl, hint) => {
+  await render(<QuickConnectCodeModal {...qrProps} serverUrl={serverUrl} />);
+  await fireEvent.press(screen.getByText("login.qr_code"));
+  expect(screen.getByText(hint)).toBeTruthy();
+});

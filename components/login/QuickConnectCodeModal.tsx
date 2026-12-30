@@ -66,10 +66,11 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   // when the parent clears the code to close the sheet.
   const lastCodeRef = useRef<string | null>(null);
   if (code) lastCodeRef.current = code;
+  const shownCode = code ?? lastCodeRef.current;
 
   useEffect(() => {
-    setQrExpanded(false);
     if (code) {
+      setQrExpanded(false);
       bottomSheetModalRef.current?.present();
     } else if (isPresentedRef.current) {
       bottomSheetModalRef.current?.dismiss();
@@ -101,16 +102,15 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   );
 
   const copyCode = useCallback(async () => {
-    const value = code ?? lastCodeRef.current;
-    if (!value) return;
+    if (!shownCode) return;
     // Builds that don't ship the expo-clipboard native module yet: probe with
     // requireOptionalNativeModule (returns null instead of throwing/logging)
     // and skip — importing the JS wrapper there would error out.
     if (!requireOptionalNativeModule("ExpoClipboard")) return;
     const Clipboard = await import("expo-clipboard");
-    await Clipboard.setStringAsync(value);
+    await Clipboard.setStringAsync(shownCode);
     toast.success(t("login.code_copied"));
-  }, [code, t]);
+  }, [shownCode, t]);
 
   return (
     <BottomSheetModal
@@ -142,7 +142,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                   className='text-center font-bold text-5xl text-neutral-100'
                   style={{ letterSpacing: 10 }}
                 >
-                  {code ?? lastCodeRef.current}
+                  {shownCode}
                 </Text>
                 <Ionicons
                   name='copy-outline'
@@ -157,7 +157,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               <Text className='mt-3 mb-5 text-neutral-400 text-center px-4'>
                 {t("login.quick_connect_instructions")}
               </Text>
-              {code && serverUrl && (
+              {shownCode && serverUrl && (
                 <View className='mb-5 border border-neutral-800 rounded-xl overflow-hidden'>
                   <TouchableOpacity
                     accessibilityRole='button'
@@ -178,12 +178,19 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                     <View className='items-center px-4 pb-4'>
                       <View className='p-4 bg-white rounded-xl'>
                         <QRCode
-                          value={quickConnectPairingUrl(serverUrl, code)}
+                          value={quickConnectPairingUrl(serverUrl, shownCode)}
                           size={QR_CODE_SIZE}
                           color='#000000'
                           backgroundColor='#FFFFFF'
                         />
                       </View>
+                      {/* Over http the camera would open the web client and
+                      have the password typed in clear, as on TV. */}
+                      <Text className='mt-3 text-neutral-400 text-center'>
+                        {/^https:\/\//i.test(serverUrl)
+                          ? t("pairing.scan_quick_connect")
+                          : t("pairing.scan_with_app")}
+                      </Text>
                     </View>
                   )}
                 </View>
