@@ -121,11 +121,10 @@ export const ADAPTIVE_GRACE_MS = 5_000;
  */
 export const ADAPTIVE_START_BUDGET_MS = 15_000;
 /**
- * A load that starts this soon after a seek landed is still the seek's: the
- * player landed on the last of its cache, and waits for the rest. A TV waited
- * again 97 ms after it landed; later than this, it is a stall like any other.
+ * How far the end of the cache moves after a seek landed before media counts as
+ * received: until then, a player that runs out of cache still waits for the seek.
  */
-export const ADAPTIVE_LANDING_MS = 1_000;
+export const ADAPTIVE_LANDING_MARGIN_SECONDS = 0.5;
 /** How often a stall is looked at while it lasts: the player sends nothing meanwhile. */
 export const ADAPTIVE_STALL_CHECK_MS = 1_000;
 export const ADAPTIVE_END_MARGIN_SECONDS = 15;

@@ -3,7 +3,7 @@ import {
   ADAPTIVE_END_MARGIN_SECONDS,
   ADAPTIVE_FULL_CACHE_SHARE,
   ADAPTIVE_GRACE_MS,
-  ADAPTIVE_LANDING_MS,
+  ADAPTIVE_LANDING_MARGIN_SECONDS,
   ADAPTIVE_LOW_CACHE_MS,
   ADAPTIVE_LOW_CACHE_SECONDS,
   ADAPTIVE_MIN_BITRATE,
@@ -116,7 +116,8 @@ export class AdaptiveAuto {
   private seekLoadUntil = 0;
   /** What the player loads now, it loads for a seek. */
   private seekLoad = false;
-  private seekLanded = false;
+  /** Where the cache a seek landed on ends, until media comes after it. */
+  private landedCacheEnd: number | undefined;
   /** That load started once the seek had landed: its image came. */
   private seekLoadLanded = false;
   /** Since when a stream that has shown no image yet loads. */
@@ -150,7 +151,7 @@ export class AdaptiveAuto {
     this.loadingSince = undefined;
     this.seekLoadUntil = 0;
     this.seekLoad = false;
-    this.seekLanded = false;
+    this.landedCacheEnd = undefined;
     this.seekLoadLanded = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
@@ -166,18 +167,18 @@ export class AdaptiveAuto {
     this.moved(now);
     this.seekLoadUntil = now + ADAPTIVE_GRACE_MS;
     this.seekLoad = this.loading;
-    this.seekLanded = false;
+    this.landedCacheEnd = undefined;
     this.seekLoadLanded = false;
   }
 
   /**
-   * The seek is over, or its load is about to be. One that lands on the last of
-   * the cache plays that, then waits for the rest, as long as a seek may.
+   * The seek is over, or its load is about to be. The player plays the cache it
+   * landed on; if nothing came by its end, it waits for the rest as a seek may.
    */
-  landed(now: number): void {
-    this.moved(now);
-    this.seekLoadUntil = now + ADAPTIVE_LANDING_MS;
-    this.seekLanded = true;
+  landed(tick: Omit<AdaptiveTick, "duration">): void {
+    this.moved(tick.now);
+    this.seekLoadUntil = 0;
+    this.landedCacheEnd = tick.position + tick.cacheSeconds;
   }
 
   private moved(now: number): void {
@@ -216,10 +217,15 @@ export class AdaptiveAuto {
       this.graceUntil = Math.max(this.graceUntil, now + ADAPTIVE_GRACE_MS);
     }
     // Some players say they load before they say they seek, others after.
-    const starts = loading && !this.loading && now < this.seekLoadUntil;
+    const landed = this.landedCacheEnd !== undefined;
+    const starts =
+      loading && !this.loading && (landed || now < this.seekLoadUntil);
     this.seekLoad = loading && (this.seekLoad || starts);
     // iOS can say a seek landed while it still loads, its image yet to come.
-    if (starts) this.seekLoadLanded = this.seekLanded;
+    if (starts) this.seekLoadLanded = landed;
+    // mpv sends no tick while it waits: the cache it played before would read
+    // as a dead link.
+    if (starts && landed) this.samples = [];
     this.playing = playing;
     this.loading = loading;
     if (!this.started && playing) this.startingSince ??= now;
@@ -234,6 +240,14 @@ export class AdaptiveAuto {
   }
 
   tick(tick: AdaptiveTick): AdaptiveAction | null {
+    if (this.landedCacheEnd !== undefined) {
+      const end = tick.position + tick.cacheSeconds;
+      // mpv can land with the cache it held before the seek: a lower end is right.
+      this.landedCacheEnd =
+        end > this.landedCacheEnd + ADAPTIVE_LANDING_MARGIN_SECONDS
+          ? undefined
+          : Math.min(this.landedCacheEnd, end);
+    }
     if (this.started && this.playing) {
       // Nothing came since the seek: that wait is the server's, not the link's.
       const first = this.samples[0];

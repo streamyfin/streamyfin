@@ -2930,21 +2930,14 @@ const NativePlayerProviderInner: React.FC<{
         if (info) void reportNativeProgress(session, info).catch(() => {});
         const { adaptive } = session;
         if (adaptive) {
-          const now = Date.now();
+          const { position, duration, cacheSeconds } = payload;
+          const tick = { now: Date.now(), position, duration, cacheSeconds };
           if (payload.trackingOnly) {
-            adaptive.seeked(now);
+            adaptive.seeked(tick.now);
           } else if (payload.didSeek) {
-            adaptive.landed(now);
+            adaptive.landed(tick);
           } else {
-            adapt(
-              session,
-              adaptive.tick({
-                now,
-                position: payload.position,
-                duration: payload.duration,
-                cacheSeconds: payload.cacheSeconds,
-              }),
-            );
+            adapt(session, adaptive.tick(tick));
           }
         }
       }),

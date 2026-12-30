@@ -3363,8 +3363,12 @@ describe("Auto during playback", () => {
     );
   });
 
-  test("asks nothing for a seek the server is slow to answer, until it landed", async () => {
-    const tick = (extra: { trackingOnly?: boolean; didSeek?: boolean }) =>
+  test("asks nothing for a seek the server is slow to answer, until media came", async () => {
+    const tick = (extra: {
+      trackingOnly?: boolean;
+      didSeek?: boolean;
+      cacheSeconds?: number;
+    }) =>
       act(async () =>
         mockNative.emit("onProgress", {
           position: 90,
@@ -3391,9 +3395,18 @@ describe("Auto during playback", () => {
     await settle();
     expect(mockNegotiation.params).toHaveLength(1);
 
-    // A stall counts again after the landing's grace.
+    // Nothing came since it landed: that wait is still the seek's.
     await playerState(true);
     await wait(7_000);
+    await settle();
+    expect(mockNegotiation.params).toHaveLength(1);
+
+    // Media came: a stall counts again.
+    await tick({ cacheSeconds: 5 });
+    await playerState(false);
+    await wait(1_000);
+    await playerState(true);
+    await wait(3_000);
     await settle();
     expect(mockNegotiation.params).toHaveLength(2);
   });

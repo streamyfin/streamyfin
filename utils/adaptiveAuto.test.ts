@@ -312,7 +312,7 @@ const seek = (
     const now = at + (i + 1) * 1_000;
     const landed = now >= at + landsAfter;
     if (landed && now - 1_000 < at + landsAfter) {
-      auto.landed(at + landsAfter);
+      auto.landed({ now: at + landsAfter, position: 90, cacheSeconds: loaded });
       auto.state(at + landsAfter, true, false);
     }
     const action = auto.tick({
@@ -400,7 +400,7 @@ describe("the load of a seek", () => {
     });
     auto.seeked(20_000);
     auto.state(20_010, true, true);
-    auto.landed(20_200);
+    auto.landed({ now: 20_200, position: 90, cacheSeconds: 0 });
 
     expect(auto.check(80_000)).toBeNull();
   });
@@ -424,26 +424,27 @@ describe("the load of a seek", () => {
     });
   });
 
-  test("ends with it: a stall right after the landing counts", () => {
+  // The cache's end, 91.8 s, did not move: nothing came since the seek landed.
+  test("goes on in a wait for what comes after the cache it landed on", () => {
     const auto = started();
     auto.seeked(20_000);
     auto.state(20_100, true, true);
     auto.state(21_000, true, false);
-    auto.landed(21_200);
+    auto.landed({ now: 21_200, position: 90, cacheSeconds: 1.8 });
     auto.state(23_000, true, true);
 
-    expect(auto.check(28_100)).toBeNull();
-    expect(auto.check(28_200)).toMatchObject({ kind: "stepDown" });
+    expect(auto.check(37_900)).toBeNull();
+    expect(auto.check(38_000)).toMatchObject({ kind: "stepDown" });
   });
 
-  test("is over at the landing of a seek inside the cache", () => {
+  test("goes on after the landing of a seek inside the cache", () => {
     const auto = started();
     auto.seeked(20_000);
-    auto.landed(20_100);
+    auto.landed({ now: 20_100, position: 90, cacheSeconds: 1.9 });
     auto.state(22_000, true, true);
 
-    expect(auto.check(27_000)).toBeNull();
-    expect(auto.check(27_100)).toMatchObject({ kind: "stepDown" });
+    expect(auto.check(36_900)).toBeNull();
+    expect(auto.check(37_000)).toMatchObject({ kind: "stepDown" });
   });
 
   test("does not pass on to the stream that replaces this one", () => {
@@ -482,7 +483,7 @@ describe("the load of a seek", () => {
       if (player === "ExoPlayer") auto.state(20_000, true, true);
       auto.seeked(20_000);
       if (player === "mpv") auto.state(20_010, true, true);
-      auto.landed(20_380);
+      auto.landed({ now: 20_380, position: 140, cacheSeconds: 0.1 });
       auto.state(20_380, true, false);
       const from = 20_477;
       auto.state(from, true, true);
@@ -535,6 +536,152 @@ describe("the load of a seek", () => {
         throughput: 5 * MB,
       });
     });
+  });
+
+  // ExoPlayer ticks while it waits, mpv does not.
+  describe.each(["ExoPlayer", "mpv"])(
+    "that %s landed on its cache",
+    (player) => {
+      /**
+       * Plays on from a landing at 140 s, `held` seconds of cache ahead, with a
+       * link that brings `brings(second)` seconds of media a second. The player
+       * says it holds `said` as it lands. The first action asked for, and when,
+       * in ms since the landing.
+       */
+      const playOn = ({
+        held,
+        said = held,
+        brings,
+        from = 140,
+      }: {
+        held: number;
+        said?: number;
+        brings: (second: number) => number;
+        from?: number;
+      }) => {
+        const auto = started();
+        if (player === "ExoPlayer") auto.state(20_000, true, true);
+        auto.seeked(20_000);
+        if (player === "mpv") auto.state(20_010, true, true);
+        const landing = 20_600;
+        auto.landed({ now: landing, position: from, cacheSeconds: said });
+        auto.state(landing, true, false);
+        let position = from;
+        let end = from + held;
+        let waits = false;
+        for (let after = 100; after <= 40_000; after += 100) {
+          const now = landing + after;
+          end += brings(after / 1_000) / 10;
+          if (!waits) position = Math.min(position + 0.1, end);
+          const cacheSeconds = end - position;
+          const wasWaiting = waits;
+          waits = waits ? cacheSeconds < 2.5 : cacheSeconds < 0.05;
+          const action =
+            waits !== wasWaiting
+              ? auto.state(now, true, waits)
+              : after % 1_000 !== 0
+                ? null
+                : waits && player === "mpv"
+                  ? auto.check(now)
+                  : auto.tick({ now, position, duration: 3_600, cacheSeconds });
+          if (action) return { after, ...action };
+        }
+        return null;
+      };
+      const dead = () => 0;
+      const silentFor = (seconds: number) => (second: number) =>
+        second < seconds ? 0 : 3;
+
+      // Seen on a TV: 2.7 s of cache, then a server silent for 9 s.
+      test("asks nothing of a server that answers after the cache ran out", () => {
+        expect(playOn({ held: 2.7, brings: silentFor(8.4) })).toBeNull();
+      });
+
+      test("waits on a dead link as long as a start does", () => {
+        expect(playOn({ held: 2.7, brings: dead })).toMatchObject({
+          after: 18_000,
+          kind: "stepDown",
+          cap: 4 * MB,
+        });
+      });
+
+      // Eight seconds of play with nothing coming in read as a dead link.
+      test("waits as long when it landed on enough cache to read the link", () => {
+        expect(playOn({ held: 8, brings: dead })).toMatchObject({
+          after: 23_000,
+          kind: "stepDown",
+          cap: 4 * MB,
+        });
+      });
+
+      test("steps down on a slow link as soon as after any stall", () => {
+        expect(playOn({ held: 2.7, brings: () => 1 / 3 })).toMatchObject({
+          after: 7_000,
+          kind: "stepDown",
+        });
+      });
+
+      test("counts a stall once media came since the landing", () => {
+        expect(
+          playOn({ held: 2.7, brings: (second) => (second < 1 ? 1 : 0) }),
+        ).toMatchObject({ after: 7_000, kind: "stepDown" });
+      });
+
+      // mpv can still say what it held before the seek.
+      test("steps down on a slow link when it said it held more", () => {
+        expect(
+          playOn({ held: 2.7, said: 20, brings: () => 1 / 3 }),
+        ).toMatchObject({ after: 7_000, kind: "stepDown" });
+      });
+
+      test("counts the stall when it said it held less", () => {
+        expect(playOn({ held: 2.7, said: 0, brings: dead })).toMatchObject({
+          after: 7_000,
+          kind: "stepDown",
+        });
+      });
+
+      // As a TV logged it: its clock jumped over the cache 97 ms after it landed.
+      test("asks nothing when its clock jumps to the end of the cache", () => {
+        const auto = started();
+        auto.state(20_000, true, true);
+        auto.seeked(20_000);
+        auto.landed({ now: 20_380, position: 140.14, cacheSeconds: 2.84 });
+        auto.state(20_380, true, false);
+        auto.state(20_477, true, true);
+        for (let second = 1; second <= 14; second++) {
+          const now = 20_477 + second * 1_000;
+          const tick = { now, position: 142.816, duration: 3_600 };
+          expect(
+            player === "mpv"
+              ? auto.check(now)
+              : auto.tick({ ...tick, cacheSeconds: 0.16 }),
+          ).toBeNull();
+        }
+      });
+    },
+  );
+
+  // Too slow to move the cache's end before the wait: read while it lasts.
+  test("reads a link that slow from the wait, not from the play before it", () => {
+    const auto = started();
+    auto.state(20_000, true, true);
+    auto.seeked(20_000);
+    auto.landed({ now: 20_600, position: 140, cacheSeconds: 2.7 });
+    auto.state(20_600, true, false);
+    ticks(auto, 21_600, [1.8, 0.9], 141);
+    auto.state(23_600, true, true);
+    const actions = Array.from({ length: 8 }, (_, i) =>
+      auto.tick({
+        now: 24_600 + i * 1_000,
+        position: 143,
+        duration: 3_600,
+        cacheSeconds: 0.1 * (i + 1),
+      }),
+    );
+
+    expect(actions.findIndex((action) => action !== null)).toBe(5);
+    expect(actions[5]).toMatchObject({ throughput: MB });
   });
 
   test("leaves a later stall counted as any other", () => {
