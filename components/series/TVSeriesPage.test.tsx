@@ -300,4 +300,21 @@ describe("TVSeriesPage play button", () => {
       expect(await screen.findByText(`home.continue${suffix}`)).toBeTruthy();
     },
   );
+
+  test("is for the next episode, not for an unwatched special", async () => {
+    const episode = (season: number): BaseItemDto => ({
+      Id: `s${season}e1`,
+      Type: "Episode",
+      ParentIndexNumber: season,
+      IndexNumber: 1,
+    });
+    await render(
+      <QueryWrapper>
+        <JotaiProvider store={createStore()}>
+          <TVSeriesPage item={SERIES} allEpisodes={[episode(0), episode(1)]} />
+        </JotaiProvider>
+      </QueryWrapper>,
+    );
+    expect(await screen.findByText("common.play S1:E1")).toBeTruthy();
+  });
 });

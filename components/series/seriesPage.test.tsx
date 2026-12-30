@@ -60,10 +60,13 @@ jest.mock("@/components/series/SeriesHeader", () => {
   };
 });
 jest.mock("@/components/series/NextUp", () => ({ NextUp: () => null }));
-jest.mock("@/components/series/SeasonPicker", () => ({
-  SeasonPicker: () => null,
-  seasonIndexAtom: jest.requireActual("jotai").atom({}),
-}));
+jest.mock("@/components/series/SeasonPicker", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    SeasonPicker: (props: object) => <View testID='seasons' {...props} />,
+    seasonIndexAtom: jest.requireActual("jotai").atom({}),
+  };
+});
 jest.mock("@/components/SimilarItems", () => ({ SimilarItems: () => null }));
 jest.mock("@/components/series/TVSeriesPage", () => ({
   TVSeriesPage: () => null,
@@ -142,6 +145,15 @@ describe("series page", () => {
     const headerRight = mockSetOptions.mock.lastCall?.[0].headerRight;
     await render(headerRight());
     expect(screen.getByTestId("more").props.canSyncPlay).toBe(false);
+  });
+
+  test("opens on the season up next, not on the specials", async () => {
+    mockEpisodes = [
+      { Id: "special", ParentIndexNumber: 0 },
+      { Id: "s1e1", ParentIndexNumber: 1 },
+    ];
+    await renderPage({ Id: "series-1", Name: "A Show", Type: "Series" });
+    expect(screen.getByTestId("seasons").props.initialSeasonIndex).toBe(1);
   });
 
   test("offline, the header has a menu once there is something to shuffle", async () => {

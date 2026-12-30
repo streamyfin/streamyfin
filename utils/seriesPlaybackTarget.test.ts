@@ -53,6 +53,63 @@ describe("getSeriesPlaybackTarget", () => {
     ).toBe("first");
   });
 
+  // Season 0 is sorted first, so a series with specials opened on S0 E1.
+  describe("a series with specials", () => {
+    test("starts at its first episode when it is new", () => {
+      expect(
+        getSeriesPlaybackTarget([
+          episode("special", 0, false),
+          episode("s1e1", 1, false),
+        ])?.Id,
+      ).toBe("s1e1");
+    });
+
+    test("goes on with the next episode, not with an unwatched special", () => {
+      expect(
+        getSeriesPlaybackTarget([
+          episode("special", 0, false),
+          episode("s1e1", 1, true),
+          episode("s1e2", 1, false),
+        ])?.Id,
+      ).toBe("s1e2");
+    });
+
+    test("resumes a special in progress", () => {
+      expect(
+        getSeriesPlaybackTarget([
+          episode("special", 0, false, 10_000),
+          episode("s1e1", 1, false),
+        ])?.Id,
+      ).toBe("special");
+    });
+
+    test("starts over at its first episode once all is watched", () => {
+      expect(
+        getSeriesPlaybackTarget([
+          episode("special", 0, true),
+          episode("s1e1", 1, true),
+        ])?.Id,
+      ).toBe("s1e1");
+    });
+
+    test("starts over too when only specials are left to watch", () => {
+      expect(
+        getSeriesPlaybackTarget([
+          episode("special", 0, false),
+          episode("s1e1", 1, true),
+        ])?.Id,
+      ).toBe("s1e1");
+    });
+
+    test("plays its specials in order when it has nothing else", () => {
+      const specials = [episode("s0e1", 0, true), episode("s0e2", 0, false)];
+      expect(getSeriesPlaybackTarget(specials)?.Id).toBe("s0e2");
+      expect(getSeriesPlaybackTarget([episode("s0e1", 0, true)])?.Id).toBe(
+        "s0e1",
+      );
+    });
+  });
+
   test("returns undefined without episodes", () => {
     expect(getSeriesPlaybackTarget([])).toBeUndefined();
   });
