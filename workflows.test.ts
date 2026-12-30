@@ -850,6 +850,8 @@ describe("release.yml", () => {
   const eas = JSON.parse(readFileSync(join(root, "eas.json"), "utf8"));
   /** The build targets of the matrix, each with its keys. */
   const targets = withoutComments(readWorkflow("release.yml"))
+    .split(/^ {8}include:\n/m)[1]
+    .split(/^ {4}steps:/m)[0]
     .split(/^ {10}- (?=name: )/m)
     .slice(1)
     .map((entry) =>
@@ -858,12 +860,16 @@ describe("release.yml", () => {
           ([, key, value]) => [key, value.trim()],
         ),
       ),
-    )
-    .filter((target) => target.platform && target.profile);
+    );
 
   test("builds every target with a profile and a build config that exist", () => {
     expect(targets.length).toBeGreaterThan(0);
-    for (const { platform, profile } of targets) {
+    for (const { name, platform, profile } of targets) {
+      expect({ name, platform, profile }).toEqual({
+        name: expect.any(String),
+        platform: expect.any(String),
+        profile: expect.any(String),
+      });
       const config = eas.build[profile]?.[platform]?.config;
       expect([profile, platform, config]).toEqual([
         profile,
