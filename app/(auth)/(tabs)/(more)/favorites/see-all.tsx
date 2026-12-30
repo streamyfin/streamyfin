@@ -13,6 +13,7 @@ import { useCallback, useMemo } from "react";
 import { Platform } from "react-native";
 import { View } from "react-native-css/components";
 import { useCardGrid } from "@/components/cards/useCardGrid";
+import { LoadError } from "@/components/common/LoadError";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
@@ -88,7 +89,9 @@ export default function FavoritesSeeAllScreen() {
     [api, itemType, user?.Id],
   );
 
-  const { data, isFetching, fetchNextPage, hasNextPage, isLoading } =
+  // What it shows when the list cannot be loaded is covered by
+  // components/common/LoadError.test.tsx.
+  const { data, isFetching, fetchNextPage, hasNextPage, isLoading, refetch } =
     useInfiniteQuery({
       queryKey: ["favorites", "see-all", itemType],
       queryFn: ({ pageParam = 0 }) => fetchItems({ pageParam }),
@@ -160,9 +163,13 @@ export default function FavoritesSeeAllScreen() {
           )}
           ListEmptyComponent={
             <View className='flex flex-col items-center justify-center h-full py-12'>
-              <Text className='font-bold text-xl text-neutral-500'>
-                {t("home.no_items")}
-              </Text>
+              {data ? (
+                <Text className='font-bold text-xl text-neutral-500'>
+                  {t("home.no_items")}
+                </Text>
+              ) : (
+                <LoadError onRetry={refetch} />
+              )}
             </View>
           }
           ListFooterComponent={
