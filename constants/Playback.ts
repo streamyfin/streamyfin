@@ -151,6 +151,16 @@ export const SUBTITLE_BACKGROUND_BUDGET_MS = 20_000;
 export const SUBTITLE_BACKGROUND_PER_SUBTITLE_MS = 10_000;
 
 /**
+ * What the Classic player gives a subtitle file, in ms, before ExoPlayer may
+ * ask for it. The first answer can be long to come, while Jellyfin extracts
+ * the text of a large film. A whole request then has to fit in the 5 s of film
+ * ExoPlayer always keeps ahead (`MIN_BUFFER_MS`): it sends the same one again,
+ * and loads nothing else meanwhile.
+ */
+export const SUBTITLE_FILE_ANSWER_MS = 60_000;
+export const SUBTITLE_FILE_REQUEST_MS = 4_000;
+
+/**
  * How long a remote skip starts from the place the last seek asked for rather
  * than from the position the player reports. Long enough for a SyncPlay
  * group's round trip, short enough that what played since does not show.

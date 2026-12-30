@@ -2,6 +2,9 @@ import Foundation
 import MediaPlayer
 import UIKit
 import AVFoundation
+#if canImport(NetworkSession)
+import NetworkSession
+#endif
 
 /// Simple manager for Now Playing info and remote commands.
 /// Stores all state internally and updates Now Playing when ready.
@@ -194,6 +197,7 @@ class MPVNowPlayingManager {
                     }
                 }
             }
+            artworkTask?.delegate = RedirectHeaderGuard.shared
             artworkTask?.resume()
         }
         

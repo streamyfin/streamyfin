@@ -1,5 +1,6 @@
 import { Children, Fragment, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { RowText } from "./RowFrame";
 
 /** A group's title, above its card. */
@@ -49,24 +50,24 @@ export const SettingsGroup = ({
 const styles = StyleSheet.create({
   header: {
     fontSize: 13,
-    color: "#8E8D91",
+    color: Colors.foregroundMuted,
     marginLeft: 16,
     marginBottom: 6,
   },
   footer: {
     fontSize: 12,
-    color: "#8E8D91",
+    color: Colors.foregroundMuted,
     marginHorizontal: 16,
     marginTop: 6,
   },
   card: {
-    backgroundColor: "#171717",
+    backgroundColor: Colors.surface,
     borderRadius: 12,
     overflow: "hidden",
   },
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#3D3C40",
+    backgroundColor: Colors.outline,
     marginLeft: 16,
   },
 });

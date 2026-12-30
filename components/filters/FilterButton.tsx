@@ -9,9 +9,11 @@ interface FilterButtonProps<T> {
   id: string;
   values: T[];
   title: string;
-  set: (value: T[]) => void;
+  set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
+  /** See FilterSheetContent: undefined offers no choice between the two. */
+  matchAll?: boolean;
   icon?: "filter" | "sort";
 }
 
@@ -35,6 +37,7 @@ export const FilterButton = <T,>({
   title,
   renderItemLabel,
   multiple = false,
+  matchAll,
   icon = "filter",
 }: FilterButtonProps<T> & FilterSource<T>) => {
   const { showModal, hideModal } = useGlobalModal();
@@ -54,11 +57,11 @@ export const FilterButton = <T,>({
 
   // Written by the list too, not only by a render: a chip that its page builds
   // again on a choice never renders with it, and an opening list reads it here.
-  const latestValues = useRef(values);
-  latestValues.current = values;
-  const apply = (next: T[]) => {
-    latestValues.current = next;
-    set(next);
+  const latest = useRef({ values, matchAll });
+  latest.current = { values, matchAll };
+  const apply: typeof set = (...choice) => {
+    latest.current = { values: choice[0], matchAll: choice[1] };
+    set(...choice);
   };
 
   const openSheet = () => {
@@ -71,10 +74,11 @@ export const FilterButton = <T,>({
         key={chipId}
         title={title}
         data={filters}
-        initialValues={() => latestValues.current}
+        initialValues={() => latest.current.values}
         set={apply}
         renderItemLabel={renderItemLabel}
         multiple={multiple}
+        matchAll={() => latest.current.matchAll}
         onClose={hideModal}
       />,
       // No snap points: the sheet grows with its options and stops at the
