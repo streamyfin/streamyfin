@@ -160,7 +160,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
               testID='download-card-poster'
               className='w-14 rounded-lg overflow-hidden mr-4'
               // As a style: NativeWind keeps an aspect-[10/15] class empty once a
-              // Seerr poster was shown before this page loaded.
+              // view showed it before this page loaded.
               style={{ aspectRatio: POSTER_ASPECT_RATIO }}
             >
               <Image

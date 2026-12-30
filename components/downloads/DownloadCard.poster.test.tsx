@@ -24,7 +24,7 @@ const job = {
 } as JobStatus;
 
 // #2253: NativeWind remembers a class as empty for good when it is rendered before a module
-// that declares it has loaded. A Seerr poster builds this one at run time, so the card's
+// that declares it has loaded. A Seerr poster built this one at run time, so the card's
 // poster lost its height, and the card grew past the screen.
 it("keeps the poster's shape when a Seerr poster was shown before the downloads page loaded", async () => {
   storage.set("item", "/9j/4AAQ");
