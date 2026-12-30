@@ -113,4 +113,31 @@ describe("NetworkStatusProvider", () => {
 
     expect(screen.getByText("false")).toBeTruthy();
   });
+
+  // NetInfo hands over its first state through a promise, which still calls a
+  // listener removed since.
+  it("takes no state from the listener of an address it left", async () => {
+    let answer = () => {};
+    mockProbe.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ status: "unreachable" } as never);
+        }),
+    );
+    await mount();
+    const removed = mockAddEventListener.mock.calls[0][0];
+    await act(async () => {
+      getDefaultStore().set(apiAtom, { basePath: LOCAL_URL } as never);
+    });
+    const answerLocal = answer;
+
+    await act(async () => removed({ isConnected: true }));
+    await act(async () => answerLocal());
+
+    expect(mockProbe.mock.calls.map(([address]) => address)).toEqual([
+      REMOTE_URL,
+      LOCAL_URL,
+    ]);
+    expect(screen.getByText("false")).toBeTruthy();
+  });
 });

@@ -78,7 +78,11 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
   }, [validateConnection]);
 
   useEffect(() => {
+    // NetInfo's first state comes through a promise, which still calls a
+    // listener removed since: that one would check the address the app left.
+    let removed = false;
     const unsubscribe = NetInfo.addEventListener(async (state) => {
+      if (removed) return;
       setIsConnected(!!state.isConnected);
       if (state.isConnected) {
         await validateConnection();
@@ -88,7 +92,10 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      removed = true;
+      unsubscribe();
+    };
   }, [validateConnection]);
 
   // Refetch active queries when server becomes reachable
