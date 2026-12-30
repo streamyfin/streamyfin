@@ -4026,7 +4026,10 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
 
   afterEach(async () => {
     await screen.unmount();
-    await waitFor(() => expect(stopReports()).toHaveLength(1));
+    const played = new Set(
+      startReports().map((request) => JSON.parse(request.data).ItemId),
+    );
+    await waitFor(() => expect(stopReports()).toHaveLength(played.size));
     stubReactNative();
     mockNextItem = null;
     mockTranscodingUrl = undefined;
@@ -4097,6 +4100,102 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
 
     expect(mockPlayer.disableSubtitles).not.toHaveBeenCalled();
     expect(askedFiles()).toHaveLength(1);
+  });
+
+  describe("picked again while the player is slow to say what is on screen", () => {
+    /** Picks the subtitle again, and holds the player's answer. */
+    const pickAgain = async () => {
+      await openPlayer();
+      await announceTracks();
+      let answer!: (track: number) => void;
+      let fail!: (error: Error) => void;
+      mockPlayer.getCurrentSubtitleTrack.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            answer = resolve;
+            fail = reject;
+          }),
+      );
+      await pick(2);
+      mockPlayer.setSubtitleTrack.mockClear();
+      return {
+        nothing: () => act(async () => answer(0)),
+        anError: () => act(async () => fail(new Error())),
+      };
+    };
+
+    test.each(["nothing", "anError"] as const)(
+      "does not come back once subtitles are turned off, on %s",
+      async (reply) => {
+        const answers = await pickAgain();
+        await pick(-1);
+
+        await answers[reply]();
+        expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+        expect(mockControlsProps?.subtitleIndex).toBe(-1);
+        expect(askedFiles()).toHaveLength(1);
+      },
+    );
+
+    test("does not come back over a later pick", async () => {
+      const answers = await pickAgain();
+      await pick(3);
+
+      await answers.nothing();
+      expect(mockPlayer.setSubtitleTrack.mock.calls).toEqual([[2]]);
+      expect(mockControlsProps?.subtitleIndex).toBe(3);
+    });
+
+    test("does not reach the player of the next episode", async () => {
+      const answers = await pickAgain();
+      api.mock.onGet(/\/Items\/item-2/).reply(200, {
+        Id: "item-2",
+        Type: "Movie",
+        RunTimeTicks: RUNTIME_TICKS,
+      });
+      const mounts = mockPlayerMounts;
+      mockParams.itemId = "item-2";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockPlayerMounts).toBe(mounts + 1));
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+        await answers.nothing();
+
+        expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+        expect(askedFiles()).toHaveLength(1);
+      } finally {
+        mockParams.itemId = "item-1";
+      }
+    });
+
+    // The replaced player answers with an error and has no track any more.
+    test.each<[string, () => unknown]>([
+      [
+        "a subtitle burned into the picture",
+        () => mockControlsProps?.onSubtitleIndexChange?.(4),
+      ],
+      ["a new quality", () => mockControlsProps?.onBitrateChange?.(4_000_000)],
+    ])("does not start the film again over %s", async (_, change) => {
+      mockMediaStreams = [
+        sidecar(2, "fre"),
+        { Type: "Subtitle", Index: 4, DeliveryMethod: "Encode" },
+      ];
+      const answers = await pickAgain();
+      await act(async () => {
+        change();
+      });
+      mockPlayer.getSubtitleTracks.mockImplementation(async () => []);
+
+      await answers.anError();
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+    });
+
+    test("is shown when nothing else was picked", async () => {
+      const answers = await pickAgain();
+
+      await answers.nothing();
+      expect(mockPlayer.setSubtitleTrack.mock.calls).toEqual([[1]]);
+    });
   });
 
   // ExoPlayer leaves out a file whose format its address does not tell.

@@ -1872,6 +1872,7 @@ export default function DirectPlayerPage() {
       // or on a page a Stop is taking down: neither may start a stream.
       if (AppState.currentState !== "active" || isPlaybackStoppedRef.current)
         return;
+      dropSubtitlePick();
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
@@ -1901,6 +1902,7 @@ export default function DirectPlayerPage() {
       getSessionPositionTicks,
       getSubtitleDelay,
       getIsPaused,
+      dropSubtitlePick,
     ],
   );
 
@@ -1960,12 +1962,14 @@ export default function DirectPlayerPage() {
       }
 
       // On screen already: its file, asked for again, would take it off.
-      if (
-        playsWithExoPlayer &&
-        index === currentSubtitleIndex &&
-        (await videoRef.current?.getCurrentSubtitleTrack?.().catch(() => 0))
-      )
-        return;
+      if (playsWithExoPlayer && index === currentSubtitleIndex) {
+        const pick = new AbortController();
+        subtitlePickRef.current = pick;
+        const shown = await videoRef.current
+          ?.getCurrentSubtitleTrack?.()
+          .catch(() => 0);
+        if (shown || pick.signal.aborted) return;
+      }
       const result = await applySubtitleSelection(index);
       // Safety net: a menu-listed sub the player can't select (server-burned
       // Encode, sidecar never sub-added) needs the server to re-process the
