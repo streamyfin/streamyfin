@@ -25,7 +25,11 @@ import { FilterButton } from "@/components/filters/FilterButton";
 import { ResetFiltersButton } from "@/components/filters/ResetFiltersButton";
 import { SortButton } from "@/components/filters/SortButton";
 import { Loader } from "@/components/Loader";
-import { useLibraryFilters, useScreenFilter } from "@/hooks/useLibraryFilters";
+import {
+  useFilterScreenId,
+  useLibraryFilters,
+  useScreenFilter,
+} from "@/hooks/useLibraryFilters";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useQueryFilterOptions } from "@/hooks/useQueryFilterOptions";
 import { useServerVersion } from "@/hooks/useServerVersion";
@@ -72,22 +76,23 @@ const page: React.FC = () => {
 
   // This page's own picks, kept while another screen holds the shared atoms.
   // The atoms themselves are only written through the setters below.
-  const filters = useLibraryFilters(collectionId);
+  const screenId = useFilterScreenId(collectionId);
+  const filters = useLibraryFilters(screenId);
   const selectedGenres = filters?.genres ?? NO_PICKS;
   const selectedYears = filters?.years ?? NO_PICKS;
   const selectedTags = filters?.tags ?? NO_PICKS;
   const sortBy = filters?.sortBy ?? NO_PICKS;
   const sortOrder = filters?.sortOrder ?? NO_PICKS;
-  const [, setSelectedGenres] = useScreenFilter(genreFilterAtom, collectionId);
-  const [, setSelectedYears] = useScreenFilter(yearFilterAtom, collectionId);
-  const [, setSelectedTags] = useScreenFilter(tagsFilterAtom, collectionId);
+  const [, setSelectedGenres] = useScreenFilter(genreFilterAtom, screenId);
+  const [, setSelectedYears] = useScreenFilter(yearFilterAtom, screenId);
+  const [, setSelectedTags] = useScreenFilter(tagsFilterAtom, screenId);
   // Setter only: reading the atom would re-render this screen on every rating
   // picked in a library.
   const setSelectedOfficialRatings = useSetAtom(officialRatingFilterAtom);
   const [, setSelectedAudioLanguages] = useAtom(audioLanguageFilterAtom);
   const [, setSelectedSubtitleLanguages] = useAtom(subtitleLanguageFilterAtom);
-  const [, setSortBy] = useScreenFilter(sortByAtom, collectionId);
-  const [, setSortOrder] = useScreenFilter(sortOrderAtom, collectionId);
+  const [, setSortBy] = useScreenFilter(sortByAtom, screenId);
+  const [, setSortOrder] = useScreenFilter(sortOrderAtom, screenId);
   const setFilterOwner = useSetAtom(filterOwnerAtom);
   // Whether the collection has opened on its own sort yet. Until then the
   // filters hold the last screen's, and after it they are the viewer's.
@@ -144,7 +149,7 @@ const page: React.FC = () => {
       // The atoms are this collection's now: a library mounted underneath
       // keeps its own selection instead of following this one. First, since
       // the setters below only write what is this collection's.
-      setFilterOwner(collectionId);
+      setFilterOwner(screenId);
       // Not offered here, but the shared reset button counts them as active.
       setSelectedOfficialRatings([]);
       setSelectedAudioLanguages([]);
@@ -185,7 +190,7 @@ const page: React.FC = () => {
       setSelectedAudioLanguages,
       setSelectedSubtitleLanguages,
       setFilterOwner,
-      collectionId,
+      screenId,
       ownSortBy,
       hasOwnFilters,
     ]),
@@ -285,7 +290,7 @@ const page: React.FC = () => {
       <FilterBar
         reset={
           <ResetFiltersButton
-            libraryId={collectionId}
+            savedId={collectionId}
             sortOptions={sortOptions}
             defaultSortBy={defaultSortBy}
           />

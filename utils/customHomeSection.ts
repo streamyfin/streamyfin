@@ -17,6 +17,7 @@ import type {
 } from "@/utils/atoms/settings";
 import { describeValueShape, isJellyfinId } from "@/utils/jellyfin/itemId";
 import { writeToLog } from "@/utils/log";
+import { rememberHeaderValue } from "@/utils/redactHeaderValues";
 import { fetchUpcomingEpisodes } from "@/utils/upcomingEpisodes";
 
 // The sections already logged as left empty, by server, account and place on
@@ -280,6 +281,12 @@ export const fetchCustomHomeSection = async (
     if (!isBindableParentId(parentId)) {
       return leaveEmpty(api, userId, index, parentId);
     }
+    const headers = section.custom.headers || {};
+    // Not the user's own, which normalizeCustomHeaders remembers, but as
+    // likely to hold a token.
+    for (const value of Object.values(headers)) {
+      if (value != null) rememberHeaderValue(String(value).trim());
+    }
     const response = await api.pluginGet<BaseItemDtoQueryResult>(
       section.custom.endpoint,
       {
@@ -289,7 +296,7 @@ export const fetchCustomHomeSection = async (
           startIndex: pageParam,
           limit: pageSize,
         },
-        headers: section.custom.headers || {},
+        headers,
       },
     );
     return response.data.Items || [];

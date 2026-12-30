@@ -555,6 +555,20 @@ describe("the sleep timer on screen", () => {
     expect(shownTimer).toBe("4:55");
   });
 
+  test("its seconds do not read the bookmarks again, another account does", async () => {
+    const hook = await playingWith(FIVE_MINUTES);
+    const { getBookmarks } = hook.result.current;
+
+    await later(30, 130);
+    expect(shownTimer).toBe("4:30");
+    expect(hook.result.current.getBookmarks).toBe(getBookmarks);
+
+    await act(async () => {
+      store.set(userAtom, { Id: "user-b", ServerId: "server" });
+    });
+    expect(hook.result.current.getBookmarks).not.toBe(getBookmarks);
+  });
+
   test("after a video, goes on from what was left", async () => {
     const hook = await playingWith(FIVE_MINUTES);
     clock += 86_000;

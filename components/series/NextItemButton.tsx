@@ -50,7 +50,7 @@ export const NextItemButton: React.FC<Props> = ({
     if (!nextItem) return true;
     if (nextItem.Id === item.Id) return true;
     return false;
-  }, [nextItem, type]);
+  }, [nextItem, item.Id]);
 
   if (item.Type !== "Episode") return null;
 
