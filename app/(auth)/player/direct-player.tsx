@@ -992,7 +992,11 @@ export default function DirectPlayerPage() {
     };
   }, [stream, api, reportQueue]);
 
+  // "Still watching?" is up on the TV: only its answer may resume playback, not
+  // a key, nor another device.
+  const isAskingRef = useRef<boolean>(null);
   const togglePlay = async () => {
+    if (isAskingRef.current) return;
     lightHapticFeedback();
     // Read the ref so two taps inside one render cycle don't both see the same
     // stale state and cancel each other out.
@@ -2453,6 +2457,7 @@ export default function DirectPlayerPage() {
                   togglePlay={togglePlay}
                   isPlaying={isPlaying}
                   staysPaused={staysPaused}
+                  isAskingRef={isAskingRef}
                   isSeeking={isSeeking}
                   progress={progress}
                   cacheProgress={cacheProgress}

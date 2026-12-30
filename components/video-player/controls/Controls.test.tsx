@@ -772,6 +772,8 @@ describe("at the end of an episode", () => {
   const MINUTE = 60_000;
   const pause = jest.fn();
   const togglePlay = jest.fn();
+  /** What the page reads before it lets anything resume playback. */
+  const isAskingRef: { current: boolean | null } = { current: null };
   const setShowControls = jest.fn();
   const seek = jest.fn();
 
@@ -808,6 +810,7 @@ describe("at the end of an episode", () => {
       showControls,
       setShowControls,
       togglePlay,
+      isAskingRef,
       play: () => {},
       pause,
       seek,
@@ -1062,16 +1065,17 @@ describe("at the end of an episode", () => {
       expect(store.get(tvOptionModalAtom)?.title).toBe("player.still_watching");
     });
 
-    test("lets nothing else resume playback", async () => {
+    // The page then lets nothing else resume playback (directPlayerPage.test.tsx).
+    test("tells the page for as long as the question is up", async () => {
       watchLong();
-      const { to } = await start(TVControls);
+      const { to, unmount } = await start(TVControls);
+      await to(RUNTIME_MS - 9_000);
+      expect(isAskingRef.current).toBe(false);
       await to(RUNTIME_MS - 1_000);
-      await fireEvent.press(screen.getByText("pause"));
-      await act(async () =>
-        mockRemote({ eventType: "playPause" } as TVRemoteKeyEvent),
-      );
+      expect(isAskingRef.current).toBe(true);
+      await unmount();
 
-      expect(togglePlay).not.toHaveBeenCalled();
+      expect(isAskingRef.current).toBeNull();
     });
 
     test("waits for a sheet already open to close", async () => {

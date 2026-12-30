@@ -127,6 +127,7 @@ let mockPlayerMounts = 0;
 type ControlsProps = {
   isBuffering: boolean;
   staysPaused?: boolean;
+  isAskingRef?: { current: boolean | null };
   togglePlay: () => void;
   setShowControls: (shown: boolean) => void;
   menuPressRef?: React.RefObject<(() => void) | null>;
@@ -2060,6 +2061,22 @@ describe("direct player stop report", () => {
 
         expect(mockControlsProps?.staysPaused).toBe(false);
       });
+    });
+
+    // Only its answer may: the episode went on playing behind the question.
+    test("another device resumes nothing under Still watching?", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await announcePaused();
+      const { isAskingRef } = mockControlsProps ?? {};
+      if (isAskingRef) isAskingRef.current = true;
+      mockPlayer.play.mockClear();
+      await act(async () => void mockSocketCommands.togglePlay?.());
+      expect(mockPlayer.play).not.toHaveBeenCalled();
+      if (isAskingRef) isAskingRef.current = false;
+      await act(async () => void mockSocketCommands.togglePlay?.());
+
+      expect(mockPlayer.play).toHaveBeenCalledTimes(1);
     });
 
     test("a paused film stays paused through a subtitle refresh", async () => {

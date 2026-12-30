@@ -11,6 +11,7 @@ import {
   type Ref,
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -115,6 +116,8 @@ interface Props {
   isBuffering?: boolean;
   showControls: boolean;
   togglePlay: () => void;
+  /** Filled with whether "Still watching?" is up: only its answer plays on. */
+  isAskingRef?: Ref<boolean>;
   setShowControls: (shown: boolean) => void;
   /** Filled with what a Menu press does when the Apple TV's video view takes it. */
   menuPressRef?: Ref<() => void>;
@@ -252,7 +255,8 @@ export const Controls: FC<Props> = ({
   seek,
   play: _play,
   pause,
-  togglePlay: togglePlayProp,
+  togglePlay,
+  isAskingRef,
   isPlaying,
   staysPaused,
   isSeeking,
@@ -617,10 +621,9 @@ export const Controls: FC<Props> = ({
     }
   }, [staysAtEnd, isPlaying]);
 
-  // Nothing may resume playback under the prompt but its own answer.
-  const togglePlay = useCallback(() => {
-    if (!stillWatchingVisible) togglePlayProp();
-  }, [stillWatchingVisible, togglePlayProp]);
+  useImperativeHandle(isAskingRef, () => stillWatchingVisible, [
+    stillWatchingVisible,
+  ]);
 
   // Countdown logic
   const isCountdownActive = useMemo(() => {
