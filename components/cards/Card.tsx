@@ -13,7 +13,7 @@ import {
 } from "./CardData";
 
 /** How far above a title drawn on the artwork its frosted band fades in. */
-const FROST_FADE_HEIGHT = 16;
+const FROST_FADE_HEIGHT = 32;
 
 type CardProps = {
   card: CardData;
@@ -108,11 +108,11 @@ const CardComponent: React.FC<CardProps> = ({
             }}
           >
             <LinearGradient
-              colors={["transparent", Colors.black60]}
+              colors={["transparent", Colors.black50]}
               style={{ height: FROST_FADE_HEIGHT }}
             />
             <LinearGradient
-              colors={[Colors.black60, Colors.black80]}
+              colors={[Colors.black50, Colors.black60]}
               style={{
                 flexGrow: 1,
                 justifyContent: "flex-end",
