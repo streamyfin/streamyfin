@@ -68,29 +68,38 @@ export const openPlayerPage = (request: PlayRequest) => {
  * opening of the page on an iPhone: UIKit takes the page off, and
  * react-native-screens puts it back but still has the router pop it.
  *
- * Once the page has opened, a pop from the native stack is one somebody asked
- * for: the back gesture of VoiceOver, for one. Apple TV keeps its Menu button
- * even as the page opens.
+ * Only the opening counts: a pop from the native stack that comes later goes
+ * through like any other removal. The tests cover one from the menu of a held
+ * back button, on a screen over the film; no device run has. Apple TV keeps its
+ * Menu button even as the page opens.
  */
 const useIsInterruptedOpening = () => {
-  const navigation =
-    useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
-  const hasOpenedRef = useRef(false);
+  // The player's own screen, not the page in the stack inside it: from the
+  // second film on, react-native-screens reuses that stack, which says its page
+  // is there as soon as the opening starts.
+  const player =
+    useNavigation().getParent<
+      NativeStackNavigationProp<Record<string, undefined>>
+    >();
+  // False until an opening starts: the next episode comes up in a player that
+  // is open already.
+  const isOpeningRef = useRef(false);
   const isInterruptedRef = useRef(false);
   useLayoutEffect(() => {
-    // Read as the page starts to go, not when the pop comes: it is back on
+    // Read as the player starts to go, not when the pop comes: it is back on
     // screen by then on a held up JS thread.
-    const offStart = navigation.addListener("transitionStart", ({ data }) => {
-      if (data.closing) isInterruptedRef.current = !hasOpenedRef.current;
+    const offStart = player?.addListener("transitionStart", ({ data }) => {
+      if (data.closing) isInterruptedRef.current = isOpeningRef.current;
+      else isOpeningRef.current = true;
     });
-    const offEnd = navigation.addListener("transitionEnd", ({ data }) => {
-      if (!data.closing) hasOpenedRef.current = true;
+    const offEnd = player?.addListener("transitionEnd", ({ data }) => {
+      if (!data.closing) isOpeningRef.current = false;
     });
     return () => {
-      offStart();
-      offEnd();
+      offStart?.();
+      offEnd?.();
     };
-  }, [navigation]);
+  }, [player]);
   // Only the native stack names the page it pops.
   return (action: { type: string; source?: string }) =>
     Platform.OS === "ios" &&

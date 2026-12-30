@@ -89,15 +89,18 @@ const MockControlsView = ({ onPress }: { onPress?: () => void }) => {
 /** Whether the page is the one on screen, or under another. */
 let mockIsFocused = true;
 type MockTransition = (event: { data: { closing: boolean } }) => void;
-/** What the page listens to of its own way on and off the screen. */
+/** What the page listens to of the player's way on and off the screen. */
 const mockTransitions = new Map<string, MockTransition>();
-/** One object for every render, as the router's. */
-const mockNavigation = {
-  isFocused: () => mockIsFocused,
+const mockPlayerNavigation = {
   addListener: (type: string, listener: MockTransition) => {
     mockTransitions.set(type, listener);
     return () => mockTransitions.delete(type);
   },
+};
+/** One object for every render, as the router's. */
+const mockNavigation = {
+  isFocused: () => mockIsFocused,
+  getParent: () => mockPlayerNavigation,
 };
 const mockRouter = {
   setParams: jest.fn(),
@@ -1036,8 +1039,11 @@ describe("direct player stop report", () => {
     const nativePop = { type: "POP", source: "(auth)/player-key" };
     const transition = (type: string, closing: boolean) =>
       act(async () => mockTransitions.get(type)?.({ data: { closing } }));
-    /** The page starts to go before its opening ended. */
-    const interruptOpening = () => transition("transitionStart", true);
+    /** The player starts to go before its opening ended. */
+    const interruptOpening = async () => {
+      await transition("transitionStart", false);
+      await transition("transitionStart", true);
+    };
 
     beforeEach(() => mockRepeat.mockClear());
     afterEach(() => stubReactNative());
@@ -1062,7 +1068,6 @@ describe("direct player stop report", () => {
       await expectStoppedAndLeft();
     });
 
-    // The back gesture of VoiceOver, for one.
     test("an iPhone stops and leaves once the page has opened", async () => {
       await openPlayer();
       await interruptOpening();
