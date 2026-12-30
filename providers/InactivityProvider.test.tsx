@@ -210,6 +210,27 @@ describe("InactivityProvider", () => {
       );
     });
 
+    // utils/durableStorage.ts restores the session of a purge with no
+    // activity left to measure it from.
+    test("signs out a session restored after a tvOS purge, if there is a timeout", async () => {
+      storage.set(INACTIVITY_LAST_ACTIVITY_STORAGE_KEY, 0);
+      await signIn();
+      await renderProvider();
+      await loadSettings();
+
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+    });
+
+    test("keeps a session restored after a tvOS purge without a timeout, even once one is set", async () => {
+      storage.set(INACTIVITY_LAST_ACTIVITY_STORAGE_KEY, 0);
+      await signIn();
+      await renderProvider();
+      await loadSettings(0);
+      await loadSettings(TIMEOUT_MS);
+
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
     test.each([
       ["set in the app's settings", false],
       ["locked by the plugin", true],
