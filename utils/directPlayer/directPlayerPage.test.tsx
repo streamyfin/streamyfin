@@ -606,6 +606,9 @@ const leavePlayer = async () => {
 beforeAll(() => i18next.init({ lng: "sv", resources: {} }));
 beforeEach(() => {
   AppState.currentState = "active";
+  // Android TV defaults to ExoPlayer now; these specs exercise mpv's
+  // controls and track handling unless a test picks the engine itself.
+  mockSettings.videoPlayer = VideoPlayer.MPV;
 });
 
 describe("direct player stop report", () => {

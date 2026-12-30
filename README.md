@@ -50,7 +50,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🎬 Plays almost anything</h3>
-      Streamyfin plays your files with <a href="https://mpv.io/">mpv</a>. Your server has to convert far fewer of them. On Android TV you can switch to ExoPlayer in the settings.
+      Streamyfin plays your files with <a href="https://mpv.io/">mpv</a>. Your server has to convert far fewer of them. On Android TV it uses ExoPlayer by default; you can switch to mpv in the settings.
     </td>
     <td width="50%" valign="top">
       <h3>📥 Downloads for offline</h3>
