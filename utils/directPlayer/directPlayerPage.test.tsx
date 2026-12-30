@@ -4283,6 +4283,29 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
+  // Nothing to download: only the wait for the track list can hold it up.
+  test("does not come back once subtitles are turned off, inside the film itself", async () => {
+    mockMediaStreams = [
+      { Type: "Subtitle", Index: 2, Language: "fre", DeliveryMethod: "Embed" },
+    ];
+    const inTheFilm = [{ id: 1, lang: "fre", title: "", codec: "subrip" }];
+    mockPlayer.getSubtitleTracks.mockImplementation(async () => inTheFilm);
+    await openPlayer();
+    await announceTracks();
+    expect(mockPlayer.setSubtitleTrack.mock.calls).toEqual([[1]]);
+    mockPlayer.setSubtitleTrack.mockClear();
+    let list: (tracks: typeof inTheFilm) => void = () => {};
+    mockPlayer.getSubtitleTracks.mockImplementationOnce(
+      () => new Promise((resolve) => (list = resolve)),
+    );
+    await pick(2);
+    await pick(-1);
+
+    await act(async () => list(inTheFilm));
+    expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+    expect(mockControlsProps?.subtitleIndex).toBe(-1);
+  });
+
   test("does not come back over a later pick", async () => {
     const send = holdFile();
     await openPlayer();

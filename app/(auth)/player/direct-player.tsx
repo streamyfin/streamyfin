@@ -1783,6 +1783,8 @@ export default function DirectPlayerPage() {
       // server has to send the file once before ExoPlayer asks for it. mpv
       // opens each file on a thread of its own.
       const canShow = async (trackId: number) => {
+        // Dropped while the player listed its tracks.
+        if (signal.aborted) return false;
         const sub = subtitleStreams?.find(
           (s) => s.Index === jellyfinSubtitleIndex,
         );
