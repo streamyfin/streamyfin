@@ -133,12 +133,13 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     SelectedOptions | undefined
   >(undefined);
   // Kept apart from the options, which start over with another choice, and only
-  // for these items: another episode or season starts from the default.
+  // for these items: another episode or season starts from the default. The
+  // smallest choice is the episode Play starts, the widest never changes.
   const [pickedBitrate, setPickedBitrate] = useState<{
     bitrate: Bitrate;
     itemId?: string;
   }>();
-  const firstItemId = items[0]?.Id;
+  const firstItemId = (choices?.[0]?.items ?? items)[0]?.Id;
   const selectedOptions = useMemo(
     () =>
       sheetOptions && pickedBitrate && pickedBitrate.itemId === firstItemId

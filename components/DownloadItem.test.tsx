@@ -1424,6 +1424,34 @@ describe("DownloadItems, picking how much of a series", () => {
     expect(isPicked("episode")).toBe(true);
   });
 
+  // Play moved on to the next episode, in a season that stayed the same.
+  test("a quality picked for one episode is not kept for the next", async () => {
+    const sheet = (target: BaseItemDto) => (
+      <DownloadItems
+        items={SEASON}
+        choices={[
+          { kind: "episode", items: [target] },
+          { kind: "season", items: SEASON },
+        ]}
+        MissingDownloadIconComponent={() => <Text>not all here</Text>}
+        DownloadedIconComponent={() => <Text>all here</Text>}
+      />
+    );
+    const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
+    const { rerender } = await render(sheet(SEASON[0]));
+    await openSheet();
+    await fireEvent.press(screen.getByText("1 Mb/s"));
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await fireEvent.press(screen.getByTestId("download-choice-episode"));
+    await confirmDownload("item_card.download.download_episode");
+    expect(quality()).toBe("1 Mb/s");
+
+    await rerender(sheet(SEASON[1]));
+    await openSheet();
+    await confirmDownload("item_card.download.download_episode");
+    expect(quality()).toBe("Max");
+  });
+
   test("shows how far the one episode picked has come down", async () => {
     mockProcesses = [{ item: SEASON[1], progress: 40 }];
     await renderChoices();
