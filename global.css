@@ -43,9 +43,7 @@
 /* Tailwind 3's own colors, for the classes that are not on the palette yet. */
 @theme {
   --color-amber-200: #fde68a;
-  --color-amber-400: #fbbf24;
   --color-blue-400: #60a5fa;
-  --color-blue-500: #3b82f6;
   --color-blue-600: #2563eb;
   --color-gray-100: #f3f4f6;
   --color-gray-200: #e5e7eb;
@@ -67,11 +65,9 @@
   --color-neutral-300: #d4d4d4;
   --color-neutral-400: #a3a3a3;
   --color-neutral-500: #737373;
-  --color-neutral-600: #525252;
   --color-neutral-700: #404040;
   --color-neutral-800: #262626;
   --color-neutral-900: #171717;
-  --color-neutral-950: #0a0a0a;
   --color-purple-400: #c084fc;
   /* Colors.primary to the digit. */
   --color-purple-600: #9334e9;
@@ -79,8 +75,6 @@
   --color-red-400: #f87171;
   --color-red-500: #ef4444;
   --color-red-600: #dc2626;
-  --color-red-900: #7f1d1d;
-  --color-red-950: #450a0a;
   --color-yellow-100: #fef9c3;
   --color-yellow-400: #facc15;
   --color-yellow-500: #eab308;
