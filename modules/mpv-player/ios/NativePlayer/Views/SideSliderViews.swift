@@ -12,6 +12,9 @@ struct VerticalSliderPill: View {
 	let onEditingChanged: (Bool) -> Void
 
 	@State private var isDragging = false
+	/// Back to false when the system takes the touch away too, which onEnded
+	/// never hears of: a slider left held would keep the controls up for good.
+	@GestureState private var isTouched = false
 
 	private static let trackHeight: CGFloat = 130
 	private static let trackWidth: CGFloat = 6
@@ -34,6 +37,7 @@ struct VerticalSliderPill: View {
 			.contentShape(Rectangle())
 			.gesture(
 				DragGesture(minimumDistance: 0)
+					.updating($isTouched) { _, touched, _ in touched = true }
 					.onChanged { drag in
 						if !isDragging {
 							isDragging = true
@@ -42,16 +46,24 @@ struct VerticalSliderPill: View {
 						let fraction = 1 - drag.location.y / Self.trackHeight
 						onChanged(min(max(fraction, 0), 1))
 					}
-					.onEnded { _ in
-						isDragging = false
-						onEditingChanged(false)
-					}
+					.onEnded { _ in endDrag() }
 			)
+			.onChange(of: isTouched) { touched in
+				if !touched { endDrag() }
+			}
+			// Shown alone, the pill leaves after a second, even from under a finger.
+			.onDisappear { endDrag() }
 
 			Image(systemName: systemImage)
 				.font(.system(size: 14, weight: .semibold))
 				.foregroundStyle(.white)
 		}
+	}
+
+	private func endDrag() {
+		guard isDragging else { return }
+		isDragging = false
+		onEditingChanged(false)
 	}
 }
 
@@ -70,14 +82,7 @@ struct VolumeSliderView: View {
 				controller.setVolume(newValue)
 				viewModel.revealVolumeSliderTransiently()
 			},
-			onEditingChanged: { editing in
-				controller.isUserInteracting = editing
-				if editing {
-					viewModel.menuInteractionStarted()
-				} else {
-					viewModel.scheduleAutoHide()
-				}
-			}
+			onEditingChanged: { controller.isUserInteracting = $0 }
 		)
 	}
 
@@ -90,7 +95,6 @@ struct VolumeSliderView: View {
 /// Screen brightness, kept in sync with Control Center / auto-brightness via
 /// the system notification.
 struct BrightnessSliderView: View {
-	@ObservedObject var viewModel: PlayerViewModel
 	@ObservedObject var controller: SystemBrightnessController
 
 	var body: some View {
@@ -98,14 +102,7 @@ struct BrightnessSliderView: View {
 			systemImage: controller.brightness < 0.4 ? "sun.min.fill" : "sun.max.fill",
 			value: controller.brightness,
 			onChanged: { controller.setBrightness($0) },
-			onEditingChanged: { editing in
-				controller.isUserInteracting = editing
-				if editing {
-					viewModel.menuInteractionStarted()
-				} else {
-					viewModel.scheduleAutoHide()
-				}
-			}
+			onEditingChanged: { controller.isUserInteracting = $0 }
 		)
 	}
 }
