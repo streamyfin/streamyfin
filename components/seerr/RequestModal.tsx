@@ -27,6 +27,7 @@ import { writeDebugLog } from "@/utils/log";
 import {
   canRequestForOthers,
   picksFor,
+  requestDefaults,
   requestTagIds,
   requestTagsLabel,
   stillOffered,
@@ -35,9 +36,7 @@ import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
   MediaRequestBody,
   MediaType,
-  QualityProfile,
   RootFolder,
-  ServarrTag as Tag,
   TvDetails,
 } from "@/utils/seerr/types";
 
@@ -188,40 +187,14 @@ const RequestModal = forwardRef<
         seerrUser?.id,
     });
 
-    // As Seerr's own form: a server with no profile or folder set for anime
-    // gives an anime those of any other series.
-    const defaultProfile: QualityProfile | undefined = useMemo(
-      () =>
-        defaultServiceDetails?.profiles.find(
-          (p) =>
-            p.id ===
-            ((isAnime && defaultServiceDetails.server?.activeAnimeProfileId) ||
-              defaultServiceDetails.server?.activeProfileId),
-        ),
+    const {
+      profile: defaultProfile,
+      folder: defaultFolder,
+      tags: defaultTags,
+    } = useMemo(
+      () => requestDefaults(defaultServiceDetails, isAnime),
       [defaultServiceDetails, isAnime],
     );
-
-    const defaultFolder: RootFolder | undefined = useMemo(
-      () =>
-        defaultServiceDetails?.rootFolders.find(
-          (f) =>
-            f.path ===
-            ((isAnime && defaultServiceDetails.server?.activeAnimeDirectory) ||
-              defaultServiceDetails.server?.activeDirectory),
-        ),
-      [defaultServiceDetails, isAnime],
-    );
-
-    const defaultTags: Tag[] = useMemo(() => {
-      const tags =
-        defaultServiceDetails?.tags.filter((t) =>
-          (isAnime
-            ? defaultServiceDetails?.server.activeAnimeTags
-            : defaultServiceDetails?.server.activeTags
-          )?.includes(t.id),
-        ) ?? [];
-      return tags;
-    }, [defaultServiceDetails, isAnime]);
 
     const seasonTitle = useMemo(() => {
       if (!requestBody?.seasons || requestBody.seasons.length === 0) {

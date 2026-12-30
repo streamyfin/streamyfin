@@ -113,6 +113,7 @@
     "@sentry/cli",
   ],
   "patchedDependencies": {
+    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",

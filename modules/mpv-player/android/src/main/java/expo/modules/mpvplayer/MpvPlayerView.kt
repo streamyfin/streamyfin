@@ -211,6 +211,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
                 seekBy(seconds)
             }
 
+            override fun onPictureInPictureExpected(isExpected: Boolean) {
+                onPictureInPictureChange(mapOf("isActive" to false, "isExpected" to isExpected))
+            }
+
             override fun onPictureInPictureModeChanged(isInPiP: Boolean) {
                 isInPictureInPicture = isInPiP
                 // Closed, the window leaves its activity stopped behind it,

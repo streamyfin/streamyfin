@@ -27,16 +27,12 @@ import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import {
   canRequestForOthers,
   picksFor,
+  requestDefaults,
   requestTagIds,
   stillOffered,
 } from "@/utils/seerr/requests";
 import { rootFolderLabel } from "@/utils/seerr/rootFolder";
-import type {
-  MediaRequestBody,
-  QualityProfile,
-  RootFolder,
-  ServarrTag as Tag,
-} from "@/utils/seerr/types";
+import type { MediaRequestBody } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
 
@@ -146,29 +142,14 @@ export default function TVRequestModalPage() {
     [picks, serverId, defaultServiceDetails, users],
   );
 
-  const defaultProfile: QualityProfile | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.profiles.find(
-        (p) => p.id === defaultServiceDetails.server?.activeProfileId,
-      ),
-    [defaultServiceDetails],
+  const {
+    profile: defaultProfile,
+    folder: defaultFolder,
+    tags: defaultTags,
+  } = useMemo(
+    () => requestDefaults(defaultServiceDetails, !!modalState?.isAnime),
+    [defaultServiceDetails, modalState?.isAnime],
   );
-
-  const defaultFolder: RootFolder | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.rootFolders.find(
-        (f) => f.path === defaultServiceDetails.server?.activeDirectory,
-      ),
-    [defaultServiceDetails],
-  );
-
-  const defaultTags: Tag[] = useMemo(() => {
-    return (
-      defaultServiceDetails?.tags.filter((t) =>
-        defaultServiceDetails?.server.activeTags?.includes(t.id),
-      ) ?? []
-    );
-  }, [defaultServiceDetails]);
 
   // Option builders
   const qualityProfileOptions: TVOptionItem<number>[] = useMemo(

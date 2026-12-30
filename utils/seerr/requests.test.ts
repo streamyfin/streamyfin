@@ -4,6 +4,7 @@ import {
   canRequestForOthers,
   canRequestMore,
   picksFor,
+  requestDefaults,
   requestOffer,
   requestTagIds,
   requestTagsLabel,
@@ -305,6 +306,69 @@ const tags: ServarrTag[] = [
   { id: 2, label: "anime" },
   { id: 3, label: "kids" },
 ];
+
+describe("requestDefaults", () => {
+  const profiles = [
+    { id: 1, name: "HD" },
+    { id: 2, name: "Remux anime" },
+  ];
+  const rootFolders = [
+    { id: 1, path: "/series", freeSpace: 0, totalSpace: 0 },
+    { id: 2, path: "/anime", freeSpace: 0, totalSpace: 0 },
+  ];
+  const server = {
+    id: 0,
+    name: "Sonarr",
+    is4k: false,
+    isDefault: true,
+    activeProfileId: 1,
+    activeDirectory: "/series",
+    activeTags: [1, 3],
+    activeAnimeProfileId: 2,
+    activeAnimeDirectory: "/anime",
+    activeAnimeTags: [2],
+  };
+  const service = { server, profiles, rootFolders, tags };
+
+  test("starts an anime from the settings kept for them, and only an anime", () => {
+    expect(requestDefaults(service, true)).toEqual({
+      profile: profiles[1],
+      folder: rootFolders[1],
+      tags: [tags[1]],
+    });
+    expect(requestDefaults(service, false)).toEqual({
+      profile: profiles[0],
+      folder: rootFolders[0],
+      tags: [tags[0], tags[2]],
+    });
+  });
+
+  // As Seerr's own form: the tags alone are taken as they are.
+  test("falls back to the series' profile and folder, not to their tags", () => {
+    const bare = {
+      ...server,
+      activeAnimeProfileId: undefined,
+      activeAnimeDirectory: "",
+      activeAnimeTags: [],
+    };
+    expect(requestDefaults({ ...service, server: bare }, true)).toEqual({
+      profile: profiles[0],
+      folder: rootFolders[0],
+      tags: [],
+    });
+  });
+
+  test("gives none for an entry the server no longer has, nor before it answers", () => {
+    const none = { profile: undefined, folder: undefined, tags: [] };
+    expect(
+      requestDefaults(
+        { ...service, profiles: [], rootFolders: [], tags: [] },
+        true,
+      ),
+    ).toEqual(none);
+    expect(requestDefaults(undefined, true)).toEqual(none);
+  });
+});
 
 describe("requestTagIds", () => {
   test("carries the server's default tags until one is toggled", () => {
