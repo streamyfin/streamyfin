@@ -85,7 +85,7 @@ interface TVSeriesPageProps {
 export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   item,
   allEpisodes = [],
-  isLoading: _isLoading,
+  isLoading = false,
   initialSeasonIndex,
 }) => {
   const typography = useScaledTVTypography();
@@ -278,8 +278,13 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     [allEpisodes],
   );
 
-  // Every episode is missing its file. Until they load, Play keeps its place.
-  const hasPlay = !!nextUnwatchedEpisode || allEpisodes.length === 0;
+  // Play keeps its place while the episodes first load, and leaves when there is
+  // none to play. A failed request is tried again on a timer: Play then comes
+  // back with the episodes only, and without taking the focus from the user.
+  const [playHasLeft, setPlayHasLeft] = useState(false);
+  const isFirstLoad = isLoading && allEpisodes.length === 0 && !playHasLeft;
+  const hasPlay = !!nextUnwatchedEpisode || isFirstLoad;
+  if (!hasPlay && !playHasLeft) setPlayHasLeft(true);
 
   // Get season name for button
   const selectedSeasonName = useMemo(
@@ -505,7 +510,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
               {hasPlay && (
                 <TVButton
                   onPress={handlePlayNextEpisode}
-                  hasTVPreferredFocus
+                  hasTVPreferredFocus={!playHasLeft}
                   disabled={isSeasonModalVisible}
                   variant='primary'
                   refSetter={setPlayButtonRef}
