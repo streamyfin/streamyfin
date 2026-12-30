@@ -569,7 +569,7 @@ const HomeMobile = () => {
 
   if (e1)
     return (
-      <View className='flex flex-col items-center justify-center h-full -mt-6'>
+      <View className='flex flex-col items-center justify-center h-full -mt-6 px-8'>
         <Text className='text-3xl font-bold mb-2'>{t("home.oops")}</Text>
         <Text className='text-center opacity-70'>{failedMessage}</Text>
         <View className='mt-4'>

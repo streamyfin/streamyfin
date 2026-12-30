@@ -893,6 +893,7 @@ export const Home = () => {
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
+          paddingHorizontal: HORIZONTAL_PADDING,
         }}
       >
         <Text
