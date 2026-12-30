@@ -206,8 +206,15 @@ final class RedirectServer: @unchecked Sendable {
       connection.start(queue: self.queue)
       self.read(connection)
     }
-    await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
-      listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
+    try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
+      listener.stateUpdateHandler = { [listener] state in
+        switch state {
+        case .ready: ready.resume()
+        case .failed(let error): ready.resume(throwing: error)
+        default: return
+        }
+        listener.stateUpdateHandler = nil
+      }
       listener.start(queue: queue)
     }
   }
