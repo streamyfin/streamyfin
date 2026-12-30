@@ -44,6 +44,10 @@ export const useKeptPlace = <T>({
   // iOS once with the old one, moved by what the header loses in height.
   const scrolledWidth = useRef<number>(undefined);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(destination): a new object at each render, its list and serial stand for it
+  // biome-ignore lint/correctness/useExhaustiveDependencies(destination.serial): stands for destination
+  // biome-ignore lint/correctness/useExhaustiveDependencies(columns): a list with other columns starts over, and isMeasured tells
+  // biome-ignore lint/correctness/useExhaustiveDependencies(rowGap): read as the list is sent on, a change of it alone sends nowhere
   useLayoutEffect(() => {
     const isSentOn =
       head.current.list !== destination.list ||
@@ -63,7 +67,7 @@ export const useKeptPlace = <T>({
       });
     // What it reported before it stood here was not listened to.
     list?.recomputeViewableItems();
-  }, [isMeasured, destination.list, destination.serial, coveredTop]);
+  }, [isMeasured, destination.list, destination.serial, coveredTop, listRef]);
 
   const takeHold = ({ nativeEvent }: ScrollEvent) => {
     scrolledWidth.current = nativeEvent.layoutMeasurement.width;

@@ -107,6 +107,7 @@ const FlashList = <T,>({
   }));
 
   const hasRows = rows.length > 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies(onLoad): told once as the rows come, not for every new callback
   useEffect(() => {
     if (hasRows && !isLoadHeld) onLoad?.({ elapsedTimeInMs: 0 });
   }, [hasRows]);

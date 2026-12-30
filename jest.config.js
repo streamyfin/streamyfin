@@ -24,7 +24,7 @@ module.exports = {
       "<rootDir>/test-utils/safeAreaModule.ts",
   },
   transformIgnorePatterns: [
-    "node_modules/(?!(.bun|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/.*|@jellyfin/sdk|@shopify/flash-list|native-base|react-native-svg|standard-navigation|jotai))",
+    "node_modules/(?!(.bun|(jest-)?react-native|@gorhom/bottom-sheet|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/.*|@jellyfin/sdk|@shopify/flash-list|native-base|react-native-svg|standard-navigation|jotai))",
   ],
   collectCoverageFrom: [
     "utils/**/*.{ts,tsx}",

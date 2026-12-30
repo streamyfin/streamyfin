@@ -109,7 +109,6 @@
     "server_unreachable": "Server net erreechbar",
     "server_unreachable_message": "Server konnt net erreecht ginn.\nWgl. Netzwierkverbindung iwwerpréiwen.",
     "oops": "Ups!",
-    "error_message": "Eppes ass schifgelaf.\nWgl. ofmellen an nees umellen.",
     "continue_watching": "Weiderkucken",
     "continue": "Viruféieren",
     "next_up": "Als Nächst",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "Astellungen",
       "disabled_by_admin": "Vum Administrator desaktivéiert",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "Schalt „Automatesch nächst Episod ofspillen“ an, fir dëst z'änneren.",
+        "player_gestures_off": "",
         "hold_to_speed_off": "Schalt „Gedréckt hale fir Vitess“ an, fir dëst z'änneren.",
         "subtitles_on_mute_off": "Schalt „Ënnetitele bei Stommschaltung aschalten“ an, fir dëst z'änneren.",
         "subtitle_background_off": "Schalt „Ënnertitelhannergrond“ an, fir dëst z'änneren.",
         "lookahead_off": "Schalt „Look-Ahead-Caching aktivéieren“ an, fir dëst z'änneren.",
         "no_streamystats_url": "Gëff d'URL vun dengem Streamystats-Server an, fir dëst z'änneren.",
         "hero_carousel_off": "Schalt „Hero-Karussell“ an, fir dëst z'änneren.",
-        "needs_tvos_26": "Brauch tvOS 26. Aktualiséier däin Apple TV, fir dëst ze benotzen."
+        "needs_tvos_26": "Brauch tvOS 26. Aktualiséier däin Apple TV, fir dëst ze benotzen.",
+        "needs_native_player": "Funktionéiert nëmme mam native Player."
+      },
+      "tv": {
+        "all_languages": "All Sproochen",
+        "hint_choose": "Dréck fir auszewielen.",
+        "hint_keyboard": "Dréck fir d'Tastatur opzemaachen.",
+        "hint_number": "Lénks a riets änneren de Wäert. Dréck fir d'Lëscht.",
+        "hint_turn_off": "Dréck fir auszeschalten.",
+        "hint_turn_on": "Dréck fir unzeschalten.",
+        "phone_keyboard_android": "D'Google-TV-App op dengem Telefon kann als Tastatur déngen.",
+        "phone_keyboard_apple": "En iPhone an der Géigend vun dengem Apple TV kann als Tastatur déngen.",
+        "waiting": "Waarden op d'Äntwert vun dengem Server."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +182,8 @@
         "title": "Benotzer wiesselen",
         "account": "Benotzerkont",
         "switch_user": "Benotzer op dësem Server wiesselen",
+        "no_other_account": "Op dësem TV ass keen anere Kont fir dëse Server gespäichert.",
         "current": "aktuell"
-      },
-      "categories": {
-        "title": "Kategorien"
       },
       "remote_quality": {
         "title": "Qualitéit op aneren Apparater",
@@ -258,6 +269,10 @@
         "user": "Benotzer",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Verstoppt",
+        "copy_token": "Token kopéieren",
+        "token_copied": "Token kopéiert",
+        "token_copy_failed": "Den Token konnt net kopéiert ginn",
         "app_version": "App-Versioun"
       },
       "quick_connect": {
@@ -288,6 +303,7 @@
         "native_note": "Béid Optioune benotzen déi selwecht MPV-Engine, wat just d'Ofspillersteierungen ännert. Den native Player benotzt nativ Systemsteierung a geet direkt op. Wiessel zeréck, wann s du Problemer hues.",
         "exoplayer_note": "ExoPlayer ënnerstëtzt keng erweidert ASS/SSA-Formatioun vun Ënnertitelen oder horizontal Ausriichtung vun Ënnertitelen. Wiessel op MPV, wann s du dës brauchs.",
         "mpv_note": "MPV gëtt op der Televisioun aktuell keng HDR-Medataten un den Display weider, dofir gëtt HDR10/HDR10+-Inhalt op SDR erofgerechent. Wiessel zu ExoPlayer fir eng HDR-Ausgab.",
+        "native_apple_tv": "Native Player",
         "native_tv": "Native Player (experimentell)",
         "native_tv_note": "Verwenn den neien, vollstänneg nativen Apple-TV-Player. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
         "native_android_tv_note": "Verwenn den neien, vollstänneg nativen Android-TV-Player mat der selwechter MPV- oder ExoPlayer-Engine, déi s du uewen ausgewielt hues. Schalt en aus, fir bei Ofspillproblemer bei de viregte Player zeréckzegoen.",
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Gestesteierung",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "Horizontal Wësche fir z'iwwersprangen",
         "horizontal_swipe_skip_description": "Wësch lénks/riets, wann d'Steierelementer ausgeblennt sinn, fir z'iwwersprangen",
         "left_side_brightness": "Hellegkeetskontroll lénks",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "Standard-Audiospuer benotzen",
         "set_audio_track": "Audiospuer aus dem viregten Element iwwerhuelen",
         "audio_language": "Audiosprooch",
-        "none": "Keng",
         "original_language": "Originalsprooch",
-        "language": "Sprooch",
         "transcode_mode": {
           "title": "Audio-Transkodéierung",
           "description": "Leet fest, wéi Surround-Audio (7.1, TrueHD, DTS-HD) behandelt gëtt",
@@ -387,8 +403,6 @@
           "magenta": "Magenta",
           "red": "Rout"
         },
-        "none": "Keng",
-        "language": "Sprooch",
         "modes": {
           "Default": "Standard",
           "Smart": "Intelligent",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "Aner",
         "video_orientation": "Videoausriichtung",
-        "orientation": "Ausriichtung",
         "orientations": {
           "DEFAULT": "Apparatausriichtung follegen",
           "ALL": "All",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "Weisdéi grouss Startsäiteniwwersiicht (Beta)",
         "hide_libraries": "Bibliothéike verstoppen",
         "select_libraries_you_want_to_hide": "Bibliothéiken auswielen déi aus dem Bibliothéikstab an der Startsäit verstoppt gi sollen.",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "Haptesche Feedback desaktivéieren",
         "resume_dialog": "Froen, ob resuméiert oder nei gestart gi soll",
         "confirm_before_stopping_playback": "Confirméieren, ier d'Ofspillen gestoppt gëtt",
@@ -445,8 +459,6 @@
           "long": "Laang",
           "veryLong": "Ganz laang"
         },
-        "segment_skip_settings": "Segmentiwwersprangungsastellungen",
-        "segment_skip_settings_description": "Konfiguréieren, wéi Introen, Outroen an aner Segmenter iwwersprong ginn",
         "skip_intro": "Intro iwwersprangen",
         "skip_intro_description": "Aktioun wann Intro-Segment erkannt gëtt",
         "skip_outro": "Outro iwwersprangen",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "Astellunge vum Server aktualiséieren",
             "refresh_failed": "Astellunge konnten net vum Server aktualiséiert ginn",
-            "disabled": "Streamystats desaktivéiert"
+            "disabled": "Streamystats desaktivéiert",
+            "still_on": ""
           },
           "refresh_from_server": "Astellunge vum Server aktualiséieren"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "Fir méi Informatioune klicken",
         "level": "Niveau",
         "no_logs_available": "Keng Protokoller disponibel",
-        "delete_all_logs": "All Protokoller läschen",
         "copy": "Kopéieren",
         "copied": "An den Tëschespäicher kopéiert"
       },
@@ -639,7 +651,8 @@
           "pause": "Paus fir 8 Stonnen",
           "mute_show": "Ausschalte fir dës Serie",
           "paused": "Notifikatioune fir 8 Stonnen pauséiert",
-          "muted": "Notifikatioune fir dës Serie ausgeschalt"
+          "muted": "Notifikatioune fir dës Serie ausgeschalt",
+          "other_account": ""
         },
         "unsupported": "De Streamyfin-Plugin vun dengem Server bitt nach keng Notifikatiounsdecisiounen un.",
         "load_failed": "Konnt deng Notifikatiounsdecisiounen net lueden.",
@@ -702,6 +715,51 @@
           "help": "Fir all Zort vu Notifikatioun, an den Android-Astellungen"
         },
         "account_footer": "Dës Decisioune gëllen op allen Apparater fir däi Kont."
+      },
+      "search": {
+        "clear": "Sich läschen",
+        "open_page": "{{page}} opmaachen",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} Resultater",
+        "results_one": "{{count}} Resultat",
+        "results_other": "{{count}} Resultater",
+        "words": {
+          "auto_play": "Autoplay, Binge, Seriemarathon",
+          "orientation": "dréinen, Rotatioun, Queeschformat, Héichformat",
+          "hold_to_speed": "laang drécken, virspullen, méi séier",
+          "haptics": "Vibratioun, vibréieren",
+          "safe_area": "Notch, Ausschnëtt, Kamera",
+          "bitrate": "Bitrate, Bandbreet, Opléisung",
+          "remote_quality": "Chromecast, Cast, streamen",
+          "language": "Iwwersetzung, Sproochen, Regioun",
+          "seerr": "Jellyseerr, Overseerr, Ufroen",
+          "crash_reports": "Telemetrie, Dateschutz, Privatsphär, Statistiken",
+          "log_out": "ausloggen, Logout, trennen",
+          "local_network": "WLAN, WiFi, Heemnetz, SSID",
+          "pair_tv": "Televisioun, Tëlee, Fernseh, umellen, verbannen"
+        }
+      },
+      "reset": {
+        "page": "Astellunge vun dëser Säit zerécksetzen",
+        "page_confirm_title": "Dës Säit zerécksetzen?",
+        "erases_seerr_address": "Deng Seerr-Adress gëtt geläscht.",
+        "erases_seerr_key": "Däi Seerr-API-Schlëssel gëtt geläscht.",
+        "erases_streamystats_address": "Deng Streamystats-Adress gëtt geläscht.",
+        "erases_marlin_address": "Deng Marlin-Adress gëtt geläscht.",
+        "erases_opensubtitles_key": "Däin OpenSubtitles-API-Schlëssel gëtt geläscht.",
+        "seerr_sign_in_again": "Et ka sinn, datt s du dech nach eng Kéier bei Seerr umelle muss.",
+        "all": "All Astellungen zerécksetzen",
+        "all_description": "Astellungen, déi däin Administrator geréiert, bleiwen onverännert.",
+        "all_confirm_title": "All Astellungen zerécksetzen?",
+        "all_confirm_changes": "All Astellung geet zréck op de Standardwäert vun dengem Server, oder op dee vun der App, wann de Server keen ugëtt.",
+        "all_confirm_integrations": "D'Adressen an d'Schlëssele vu Seerr, Streamystats, Marlin an OpenSubtitles gi geläscht, wann de Server keng ugëtt, an et ka sinn, datt s du dech nach eng Kéier bei Seerr umelle muss.",
+        "all_confirm_integrations_tv": "D'Adressen an d'Schlëssele vu Seerr, Streamystats, Marlin an OpenSubtitles gi geläscht, wann de Server keng ugëtt. An den Astellunge vum TV kanns du dech nach net bei Seerr umellen.",
+        "all_confirm_kept": "Astellungen, déi däin Administrator geréiert, Crash-Rapporten, Konten, Serveren, benotzerdefinéiert Headeren, dat lokaalt Netzwierk an Downloade bleiwen onverännert.",
+        "all_done": "Astellungen zeréckgesat",
+        "nothing_changed": "Op dëser Säit gouf näischt geännert.",
+        "profile_left": "D'Audio- an Ënnertitel-Astellunge vun dengem Jellyfin-Profil goufen net zeréckgesat, well de Server net geäntwert oder se refuséiert huet. Probéier et méi spéit nach eng Kéier.",
+        "seerr_password_left": "",
+        "changed": "Anescht wéi de Standard"
       },
       "sections": {
         "video_audio": "Video an Audio",
@@ -874,6 +932,7 @@
     "no_results": "Keng Resultater",
     "no_libraries_found": "Keng Bibliothéike fonnt",
     "jump_to_letter": "Op Buschtaf sprangen",
+    "jump_failed": "",
     "sort": "Zortéieren",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +957,8 @@
       "cover": "Cover",
       "show_titles": "Titelen uweien",
       "show_stats": "Statistiken uweisen",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "Optiounen"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "Filteren · {{count}}",
       "reset": "Zerécksetzen",
       "asc": "Opsteigend",
-      "desc": "Ofsteigend"
+      "asc_short": "",
+      "desc": "Ofsteigend",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "Fir dës Ënnertitele muss d'Ofspillung nei gestart ginn. Aktivéier dat an den Astellungen ënner „Audio & Ënnertitel“.",
     "auto_subtitles_none": "Keng Ënnertitele fir dëst Element disponibel",
     "shuffle": "Mëschen",
+    "stop_and_close": "",
     "entire_series": "Gesamt Serie",
     "episode_count": "{{count}} Episoden",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "Audio-Codec",
       "stream_bitrate": "Bitrate",
       "resolution": "Opléisung",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "Grënn fir d'Transkodéierung",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "Lued …"
     },
     "mpv_player_title": "MPV-Player",
@@ -1001,6 +1070,7 @@
     "play_here": "Op dësem Apparat ofspillen",
     "download_plays_here": "Downloade spillen op dësem Apparat",
     "message_from_server": "Noriicht vum Server: {{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "Noriicht vum Server",
     "next_episode": "Nächst Episod",
     "previous_episode": "Vireg Episod",
@@ -1155,7 +1225,45 @@
       "download_movie": "Film eroflueden",
       "download_x_item": "{{item_count}} Elementer eroflueden",
       "download_unwatched_only": "Nëmmen Ongesinner",
-      "download_button": "Eroflueden"
+      "download_button": "Eroflueden",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "Als gekuckt markéieren",
     "mark_unplayed": "Als net gekuckt markéieren",
@@ -1253,6 +1361,7 @@
     "decline": "Ofleenen",
     "requested_by": "Ugefrot vum {{user}}",
     "unknown_user": "Onbekannten Notzer",
+    "details_unavailable": "",
     "select": "Auswielen",
     "select_seasons": "Staffelen auswielen",
     "select_all": "All auswielen",
@@ -1363,7 +1472,9 @@
       "network": "D'Verbindung mat dësem Apparat ass ofgebrach",
       "failed": "D'Verbindung ass feelgeschloen",
       "airplay": "AirPlay…",
-      "airplay_caption": "Bei Videoen nëmmen den Toun. Fir d'Bild benotz Screen Mirroring."
+      "airplay_caption": "Bei Videoen nëmmen den Toun. Fir d'Bild benotz Screen Mirroring.",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "Musek",
-    "no_track_playing": "Keen Titel gëtt ofgespillt",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "Schlaang ass eidel",
-    "playing_from_queue": "Ofspillung aus der Schlaang",
     "up_next": "Als Nächst",
     "next_track": "Nächsten Titel",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "Gëtt ofgespillt",
     "missing_library_id": "Museksbibliothéiks-ID feelt.",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "Alben",
       "artists": "Kënschtler",
       "playlists": "Playlists",
-      "tracks": "Titelen"
+      "tracks": "Titelen",
+      "folders": ""
     },
     "recently_added": "Kierzlech bäigesat",
     "recently_played": "Viru kuerzem ofgespillt",
+    "recent_playlists": "",
     "frequently_played": "Oft gelauschtert",
     "top_tracks": "Top-Titelen",
     "play": "Ofspillen",
     "pause": "Pauséieren",
     "shuffle": "Mëschen",
     "play_top_tracks": "Top-Tracks ofspillen",
+    "part_not_loaded": "",
     "no_suggestions": "Keng Virschléi disponibel",
     "no_albums": "Keng Albe fonnt",
     "no_artists": "Keng Kënschtler fonnt",
@@ -1413,6 +1533,15 @@
     "album_not_found": "Album net fonnt",
     "artist_not_found": "Kënschtler net fonnt",
     "playlist_not_found": "Playlist net fonnt",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "Als nächst ofspillen",
       "add_to_queue": "Un d'Schlaang hänken",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "Feeler beim Kreéiere vun der Playlist",
       "delete_playlist": "Playlist läschen",
       "playlist_options": "Playlist-Optiounen",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "Bass du sécher, datt s du „{{name}}“ läsche wëlls? Dat kann net réckgängeg gemaach ginn.",
       "deleted": "Playlist geläscht",
       "failed_to_delete": "Feeler beim Läsche vun der Playlist"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "Zortéieren no",
       "alphabetical": "Alphabetesch",
-      "date_created": "Kreéierungsdatum"
+      "date_created": "Kreéierungsdatum",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} Kapitel",
     "chapter_count_one": "{{count}} Kapitel",
     "chapter_count_other": "{{count}} Kapitel",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} vun {{total}}",
     "length_hours": "{{hours}} St. {{minutes}} Min.",
     "length_minutes": "{{minutes}} Min.",
@@ -1517,19 +1657,22 @@
     "more": "Méi",
     "less": "Manner",
     "now_playing": "Gëtt ofgespillt",
-    "nothing_playing": "Kee Buch gëtt ofgespillt",
     "up_next": "Als Nächst",
     "queue_empty": "Keng Bicher an der Schlaang. Setz eent iwwer säi Menü bäi.",
     "previous_chapter": "Viregt Kapitel",
     "next_chapter": "Nächst Kapitel",
     "skip_back_seconds": "{{seconds}} Sekonnen zréck",
     "skip_forward_seconds": "{{seconds}} Sekonne vir",
-    "output": "Ausgab",
-    "bookmark": "Lieszeechen",
+    "open_panel": "",
     "bookmarks": "Lieszeechen",
     "add_bookmark": "Hei e Lieszeechen drasetzen",
-    "bookmark_added": "Lieszeeche bei {{time}} bäigesat",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "Nach keng Lieszeechen",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "Schlofen",
       "off": "Aus",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} Minutt",
       "minutes_other": "{{count}} Minutten",
       "end_of_chapter": "Enn vum Kapitel",
-      "chapter_short": "Kapitel"
+      "chapter_short": "Kapitel",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "Ofspillung",
@@ -1659,7 +1805,6 @@
     "open_settings": "Astellungen opmaachen"
   },
   "pairing": {
-    "pair_with_phone": "Mat Telefon koppelen",
     "pair_with_phone_title": "Um TV umellen",
     "scan_quick_connect": "Scann de QR-Code mat der Streamyfin-App oder denger Handyskamera.",
     "code_expired": "Dëse Code ass ofgelaf.",
@@ -1688,6 +1833,11 @@
     "source_none": "Keng",
     "using_jellyfin_headers": "Jellyfin-Headere gi benotzt",
     "no_jellyfin_headers": "Keng Headere konfiguréiert fir Jellyfin",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "Et gi keng benotzerdefinéiert Headeren un dësen Déngscht geschéckt.",
     "security_note": "Header-Wäerter ginn am Schlësselbond vum Apparat gespäichert, net am eegene Späicher vun der App.",
     "done": "Fäerdeg",

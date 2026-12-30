@@ -50,7 +50,7 @@ export const ResultsFlashList = <T,>({
       offset: Platform.OS === "ios" ? -headerHeight : 0,
       animated: false,
     });
-  }, [resultKey, headerHeight]);
+  }, [resultKey, headerHeight, opensFurtherDown, listRef]);
 
   return (
     <FlashList

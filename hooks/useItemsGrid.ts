@@ -183,6 +183,7 @@ export const useItemsGrid = ({
   // What was read since the list was opened is current until it is invalidated:
   // scrolling back asks for nothing. What is left of an earlier visit is shown
   // and read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(list): another list is opened anew
   const openedAt = useMemo(() => Date.now(), [list]);
   const staleTime = () => Date.now() - openedAt + 1;
 
@@ -303,6 +304,8 @@ export const useItemsGrid = ({
       watcher.subscribe(notifyManager.batchCalls(() => latest.current.show())),
     [watcher],
   );
+  // biome-ignore lint/correctness/useExhaustiveDependencies(pagesKey): a new array at each render, list stands for it
+  // biome-ignore lint/correctness/useExhaustiveDependencies(shown): read as the list changes, and what is shown must not open it again
   useLayoutEffect(() => {
     if (!enabled) {
       watcher.setQueries([]);
@@ -328,7 +331,7 @@ export const useItemsGrid = ({
             near: [pageAt(target - size), pageAt(target + size - 1)],
           };
     latest.current.watch();
-  }, [enabled, list, serial, target]);
+  }, [enabled, list, serial, target, limit, client, watcher]);
 
   const retry = useCallback(() => latest.current.askAgain(), []);
   // The same letter tapped again asks again for what it did not get.

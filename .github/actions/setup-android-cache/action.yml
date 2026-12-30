@@ -1,0 +1,49 @@
+name: Set up the Android compile caches
+description: >-
+  Restore what an earlier build on develop compiled: the C++ objects through
+  ccache, and the Kotlin, Java and resource tasks through Gradle's build cache.
+  A native change then compiles only what it touched. R8 always runs again. The
+  cache is per job, so the phone's and the TV's entries never replace each other.
+
+inputs:
+  key:
+    description: Cache key prefix, one per job (for example `phone`).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends ccache
+
+    - uses: ./.github/actions/cache-on-develop
+      with:
+        path: |
+          ~/.cache/ccache
+          ~/.gradle/caches/build-cache-1
+        # The sha makes every full build on develop save its own entry, as in
+        # setup-ccache. Both caches look a result up by its inputs, so an old
+        # entry costs misses, never a wrong object.
+        key: android-compile-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
+        restore-keys: |
+          android-compile-${{ inputs.key }}-${{ runner.arch }}-
+
+    - shell: bash
+      run: |
+        mkdir -p ~/.gradle
+        echo "org.gradle.caching=true" >> ~/.gradle/gradle.properties
+        {
+          echo "CCACHE_DIR=$HOME/.cache/ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+          echo "CCACHE_MAXSIZE=500M"
+          echo "CCACHE_COMPILERCHECK=content"
+          # Reanimated, Worklets and expo-modules-core use precompiled headers.
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros"
+          # CMake reads these when it configures each library. React Native only
+          # turns ccache on for the app's own.
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
+        } >> "$GITHUB_ENV"
+        ccache --zero-stats
