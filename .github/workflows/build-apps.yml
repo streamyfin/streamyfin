@@ -943,8 +943,10 @@ jobs:
     # gets one more try in the same run. One only: it waits 90 minutes at most.
     # A pull request needs none: retry-runner-acquisition.yml re-runs its build.
     # Nor does an entry whose signed IPA was repacked: its signing job is skipped.
+    # The result of a job no runner took is "abandoned" here, which GitHub does not
+    # document, and "cancelled" in its API (Gauvino/streamyfin run 52829435715).
     needs: [fingerprint, repack-ios-phone, build-ios-phone-unsigned]
-    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.repack-ios-phone.result != 'success' && contains(fromJSON('["cancelled", "failure"]'), needs.build-ios-phone-unsigned.result) && needs.build-ios-phone-unsigned.outputs.runner == '' }}
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.repack-ios-phone.result != 'success' && !contains(fromJSON('["success", "skipped"]'), needs.build-ios-phone-unsigned.result) && needs.build-ios-phone-unsigned.outputs.runner == '' }}
     runs-on: xcode-27
     timeout-minutes: 60
     name: 🍎 Build iOS IPA (Phone - Unsigned, second try)

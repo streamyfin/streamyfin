@@ -1139,7 +1139,9 @@ describe("the merge queue's second try for a Mac", () => {
   const RUNNER = "GitHub Actions 1";
 
   test.each([
-    ["starts after no Mac took the first one", "cancelled", "", true],
+    // What GitHub hands the next jobs, though its API says "cancelled".
+    ["starts after no Mac took the first one", "abandoned", "", true],
+    ["starts when GitHub calls that cancelled", "cancelled", "", true],
     ["starts when GitHub calls that a failure", "failure", "", true],
     ["is not for a build that failed", "failure", RUNNER, false],
     ["is not for a build that ran out of time", "cancelled", RUNNER, false],
