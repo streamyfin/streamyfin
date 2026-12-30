@@ -153,11 +153,18 @@ const gluedIn = (path: string, source?: string) => {
 };
 
 const FOLDERS = ["app", "components", "hooks", "modules", "providers"];
-const sources = FOLDERS.flatMap((folder) =>
-  readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".tsx") && !/test\.tsx$/.test(file))
-    .map((file) => join(ROOT, folder, file)),
-);
+const walk = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      // The lint specs write their probes in components/**/.lint-probe-* and
+      // remove them, in another worker, while this scan may be reading them.
+      return entry.name.startsWith(".") ? [] : walk(path);
+    }
+    return /(?<!test)\.tsx$/.test(entry.name) ? [path] : [];
+  });
+
+const sources = FOLDERS.flatMap((folder) => walk(join(ROOT, folder)));
 
 describe("className", () => {
   it("only sits on components that read it", () => {
