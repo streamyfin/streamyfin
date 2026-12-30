@@ -2,12 +2,16 @@ import React, { useRef, useState } from "react";
 import {
   Animated,
   Easing,
+  Keyboard,
+  Platform,
   Pressable,
   TextInput,
   type TextInputInstance,
   type TextInputProps,
+  type ViewInstance,
 } from "react-native";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 
 interface TVInputProps extends TextInputProps {
@@ -26,6 +30,7 @@ export const TVInput: React.FC<TVInputProps> = ({
 }) => {
   const typography = useScaledTVTypography();
   const [isFocused, setIsFocused] = useState(false);
+  const fieldRef = useRef<ViewInstance>(null);
   const inputRef = useRef<TextInputInstance>(null);
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -52,6 +57,7 @@ export const TVInput: React.FC<TVInputProps> = ({
 
   return (
     <Pressable
+      ref={fieldRef}
       onPress={() => inputRef.current?.focus()}
       onFocus={handleFocus}
       onBlur={handleBlur}
@@ -88,6 +94,15 @@ export const TVInput: React.FC<TVInputProps> = ({
           ]}
           onFocus={handleFocus}
           onBlur={handleBlur}
+          // Android gives the focus of a field that lets go to the first one
+          // in sight, so this field takes it before the keyboard closes.
+          {...(Platform.OS === "android" && {
+            submitBehavior: "submit",
+            onSubmitEditing: () => {
+              requestTVFocus(fieldRef.current);
+              Keyboard.dismiss();
+            },
+          })}
           {...props}
         />
       </Animated.View>
