@@ -146,6 +146,8 @@ class MPVLayerRenderer(
     /** Retained across mpv re-creation; see setMute. */
     private var isMuted = false
 
+    private val subtitleScale = MpvSubtitleScale()
+
     // Cached state
     private var cachedPosition: Double = 0.0
     private var cachedDuration: Double = 0.0
@@ -1003,12 +1005,14 @@ class MPVLayerRenderer(
         } else {
             mpv?.setPropertyInt("sid", trackId)
         }
-        applyBidiModeFor(trackId)
+        applyTrackCodec(trackId)
     }
 
-    private fun applyBidiModeFor(trackId: Int) {
-        val isAss = trackId >= 0 && subtitleCodecFor(trackId).let { it == "ass" || it == "ssa" }
+    private fun applyTrackCodec(trackId: Int) {
+        val codec = if (trackId >= 0) subtitleCodecFor(trackId) else null
+        val isAss = codec == "ass" || codec == "ssa"
         mpv?.setPropertyString("sub-ass-style-overrides", if (isAss) "Encoding=-1" else "")
+        subtitleScale.trackChanged(mpv, codec)
     }
 
     private fun subtitleCodecFor(trackId: Int): String? {
@@ -1023,7 +1027,7 @@ class MPVLayerRenderer(
     
     override fun disableSubtitles() {
         mpv?.setPropertyString("sid", "no")
-        applyBidiModeFor(-1)
+        applyTrackCodec(-1)
     }
     
     override fun getCurrentSubtitleTrack(): Int {
@@ -1033,7 +1037,7 @@ class MPVLayerRenderer(
     override fun addSubtitleFile(url: String, select: Boolean) {
         val flag = if (select) "select" else "cached"
         mpv?.command(arrayOf("sub-add", url, flag))
-        if (select) applyBidiModeFor(mpv?.getPropertyInt("sid") ?: -1)
+        if (select) applyTrackCodec(mpv?.getPropertyInt("sid") ?: -1)
         // Track runtime side-loads too, so they survive a resume-recovery
         // reload just like external subs passed to load().
         if (url.isNotEmpty() && url !in activeExternalSubtitles) {
@@ -1048,7 +1052,7 @@ class MPVLayerRenderer(
     }
     
     override fun setSubtitleScale(scale: Double) {
-        mpv?.setPropertyDouble("sub-scale", scale)
+        subtitleScale.set(mpv, scale)
     }
 
     override fun setSubtitleDelay(seconds: Double) {
