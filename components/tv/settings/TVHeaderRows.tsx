@@ -6,6 +6,7 @@ import type { ViewInstance } from "react-native";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
 import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
+import { useTVHeaderFocus } from "@/hooks/useTVHeaderFocus";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
@@ -31,6 +32,7 @@ import { TVActionRow } from "./rows/TVActionRow";
 import { TVChoiceRow } from "./rows/TVChoiceRow";
 import { TVGroupHeader } from "./rows/TVGroupHeader";
 import { TVInfoRow } from "./rows/TVInfoRow";
+import type { TVRowProps } from "./rows/TVRow";
 import { TVSwitchRow } from "./rows/TVSwitchRow";
 import { TVTextRow } from "./rows/TVTextRow";
 
@@ -58,14 +60,22 @@ const HeaderRows = ({
 }) => {
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
-  const { rowIds, updateRow, removeRow, appendRows, replaceRows } =
-    useCustomHeaderRows({ headers, onChange, onCommit });
+  const { updateRow, removeRow, appendRows, replaceRows } = useCustomHeaderRows(
+    { headers, onChange, onCommit },
+  );
+  const { addRef, headerRef, leaveHeader } = useTVHeaderFocus(headers.length);
 
-  const action = (name: string, title: string, onPress: () => void) => (
+  const action = (
+    name: string,
+    title: string,
+    onPress: () => void,
+    focusRef?: TVRowProps["focusRef"],
+  ) => (
     <TVActionRow
       id={`${id}-${name}`}
       title={title}
       panel={{ title, about }}
+      focusRef={focusRef}
       onPress={onPress}
     />
   );
@@ -97,10 +107,12 @@ const HeaderRows = ({
         const row = `${id}-header-${index}`;
         const removes = t("common.remove");
         return (
-          <Fragment key={rowIds[index]}>
+          // Keyed by its place, see useTVHeaderFocus.
+          <Fragment key={index}>
             <TVSwitchRow
               look={freeLook(row, header.key || t("custom_headers.header_key"))}
               about={about}
+              focusRef={headerRef(index)}
               value={header.enabled}
               onChange={(enabled) => updateRow(index, { enabled }, true)}
             />
@@ -124,19 +136,23 @@ const HeaderRows = ({
               id={`${row}-remove`}
               title={removes}
               panel={{ title: removes, description: header.key }}
-              onPress={() => removeRow(index)}
+              onPress={() => {
+                leaveHeader(index);
+                removeRow(index);
+              }}
             />
           </Fragment>
         );
       })}
-      {action("add-preset", t("custom_headers.add_preset"), addPreset)}
+      {action("add-preset", t("custom_headers.add_preset"), addPreset, addRef)}
       {action("add-header", t("custom_headers.add_custom"), () =>
         appendRows([{ key: "", value: "", enabled: true }]),
       )}
       {headers.length > 0
-        ? action("clear-headers", t("custom_headers.clear_headers"), () =>
-            replaceRows([]),
-          )
+        ? action("clear-headers", t("custom_headers.clear_headers"), () => {
+            leaveHeader();
+            replaceRows([]);
+          })
         : null}
     </>
   );

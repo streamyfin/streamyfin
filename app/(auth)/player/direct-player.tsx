@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -25,6 +25,7 @@ import {
   AppState,
   PixelRatio,
   Platform,
+  StyleSheet,
   TouchableOpacity,
   useWindowDimensions,
   View,
@@ -58,6 +59,7 @@ import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
+import { useLeavePlayer } from "@/hooks/useLeavePlayer";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
@@ -204,6 +206,8 @@ export default function DirectPlayerPage() {
   }, []);
   const [showControls, _setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
+  // Android: the app was left while playing, and a window may follow or not.
+  const [isPipExpected, setIsPipExpected] = useState(false);
   const [aspectRatio] = useState<"default" | "16:9" | "4:3" | "1:1" | "21:9">(
     "default",
   );
@@ -1582,19 +1586,48 @@ export default function DirectPlayerPage() {
     [item?.Id, onPlaybackStateChanged, setPlaying],
   );
 
+  // Behind a picture in picture window the controls, which see to the end on
+  // screen, are not up: the session of a video that is over ends here, or its
+  // window stays, black. Only iOS reports the end.
+  // Under a page a link or a notification opened, this one leaves once it is
+  // back on screen (useStopBeforeLeaving).
+  const navigation = useNavigation();
+  const leavePlayer = useLeavePlayer(() => navigation.isFocused());
+  const endedStreamRef = useRef<Stream | null>(null);
+  const stopEndedInWindow = useCallback(() => {
+    if (!stream || endedStreamRef.current !== stream) return;
+    // Another item was asked for, and this stream is still up until the page
+    // lets go of it: a stop here would keep that item from playing. The route
+    // can still name this one.
+    if (item?.Id !== itemId || routeItemIdRef.current !== itemId) return;
+    if (isPlaybackStoppedRef.current) return;
+    stop();
+    leavePlayer();
+  }, [stream, item?.Id, itemId, stop, leavePlayer]);
+
   const _onPictureInPictureChange = useCallback(
-    (e: { nativeEvent: { isActive: boolean } }) => {
-      const { isActive } = e.nativeEvent;
+    (e: { nativeEvent: { isActive: boolean; isExpected?: boolean } }) => {
+      const { isActive, isExpected = false } = e.nativeEvent;
       // Sent before the Stop that closed the window, and nothing follows it.
-      if (Platform.OS === "android" && isActive && isPlaybackStoppedRef.current)
+      if (
+        Platform.OS === "android" &&
+        (isActive || isExpected) &&
+        isPlaybackStoppedRef.current
+      )
         return;
       setIsPipMode(isActive);
+      setIsPipExpected(isExpected);
       if (isActive) {
         _setShowControls(false);
+        stopEndedInWindow();
       }
     },
-    [],
+    [stopEndedInWindow],
   );
+
+  // Back in the app, nothing is expected any more. The native view says so too,
+  // but not one mounted meanwhile for a new stream, nor one a Stop freed.
+  useEffect(() => onAppForeground(() => setIsPipExpected(false)), []);
 
   const [isMounted, setIsMounted] = useState(false);
 
@@ -2347,6 +2380,10 @@ export default function DirectPlayerPage() {
                 onProgress={onProgress}
                 onPlaybackStateChange={onPlayerState}
                 onPictureInPictureChange={_onPictureInPictureChange}
+                onPlaybackEnd={(e) => {
+                  endedStreamRef.current = stream;
+                  if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
+                }}
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);
@@ -2431,85 +2468,96 @@ export default function DirectPlayerPage() {
                 </View>
               )}
             </View>
-            {isMounted === true &&
-              item &&
-              !isPipMode &&
-              !isUnderNextFilm &&
-              (Platform.isTV ? (
-                <TVControls
-                  mediaSource={trackMediaSource}
-                  item={item}
-                  togglePlay={togglePlay}
-                  isPlaying={isPlaying}
-                  isSeeking={isSeeking}
-                  progress={progress}
-                  cacheProgress={cacheProgress}
-                  isBuffering={isBuffering}
-                  showControls={showControls}
-                  setShowControls={setShowControls}
-                  play={play}
-                  pause={pause}
-                  seek={seek}
-                  audioIndex={currentAudioIndex}
-                  subtitleIndex={currentSubtitleIndex}
-                  onAudioIndexChange={handleAudioIndexChange}
-                  onSubtitleIndexChange={handleTvSubtitleSelection}
-                  onBitrateChange={handleBitrateChange}
-                  isMuted={isMuted}
-                  onToggleMute={toggleMute}
-                  subtitleDelay={subtitleDelay}
-                  onSubtitleDelayChange={onSubtitleDelayChange}
-                  previousItem={previousItem}
-                  nextItem={nextItem}
-                  goToPreviousItem={goToPreviousItem}
-                  goToNextItem={goToNextItem}
-                  onRefreshSubtitleTracks={handleRefreshSubtitleTracks}
-                  addSubtitleFile={addSubtitleFile}
-                  showTechnicalInfo={showTechnicalInfo}
-                  onToggleTechnicalInfo={handleToggleTechnicalInfo}
-                  getTechnicalInfo={getTechnicalInfo}
-                  playMethod={playMethod}
-                  transcodeReasons={transcodeReasons}
-                  autoQuality={autoQuality}
-                  downloadedFiles={downloadedFiles}
-                />
-              ) : (
-                <Controls
-                  mediaSource={trackMediaSource}
-                  item={item}
-                  togglePlay={togglePlay}
-                  isPlaying={isPlaying}
-                  isSeeking={isSeeking}
-                  progress={progress}
-                  cacheProgress={cacheProgress}
-                  isBuffering={isBuffering}
-                  showControls={showControls}
-                  setShowControls={setShowControls}
-                  startPictureInPicture={startPictureInPicture}
-                  play={play}
-                  pause={pause}
-                  seek={seek}
-                  onGoToItem={handleGoToItem}
-                  enableTrickplay={true}
-                  aspectRatio={aspectRatio}
-                  isZoomedToFill={isZoomedToFill}
-                  onZoomToggle={handleZoomToggle}
-                  api={api}
-                  downloadedFiles={downloadedFiles}
-                  playbackSpeed={currentPlaybackSpeed}
-                  setPlaybackSpeed={handleSetPlaybackSpeed}
-                  subtitleDelay={subtitleDelay}
-                  onSubtitleDelayChange={onSubtitleDelayChange}
-                  onHoldSpeedStart={handleHoldSpeedStart}
-                  onHoldSpeedEnd={handleHoldSpeedEnd}
-                  showTechnicalInfo={showTechnicalInfo}
-                  onToggleTechnicalInfo={handleToggleTechnicalInfo}
-                  getTechnicalInfo={getTechnicalInfo}
-                  playMethod={playMethod}
-                  transcodeReasons={transcodeReasons}
-                  autoQuality={autoQuality}
-                />
-              ))}
+            {isMounted === true && item && !isPipMode && !isUnderNextFilm && (
+              // Hidden, not unmounted, while a window is only expected: the
+              // automatic skips live in the controls, and mounting them again
+              // sets the position back to the route's.
+              <View
+                // Flattened when visible, its children would change parents.
+                collapsable={false}
+                pointerEvents={isPipExpected ? "none" : "box-none"}
+                style={[
+                  StyleSheet.absoluteFill,
+                  { opacity: isPipExpected ? 0 : 1 },
+                ]}
+              >
+                {Platform.isTV ? (
+                  <TVControls
+                    mediaSource={trackMediaSource}
+                    item={item}
+                    togglePlay={togglePlay}
+                    isPlaying={isPlaying}
+                    isSeeking={isSeeking}
+                    progress={progress}
+                    cacheProgress={cacheProgress}
+                    isBuffering={isBuffering}
+                    showControls={showControls}
+                    setShowControls={setShowControls}
+                    play={play}
+                    pause={pause}
+                    seek={seek}
+                    audioIndex={currentAudioIndex}
+                    subtitleIndex={currentSubtitleIndex}
+                    onAudioIndexChange={handleAudioIndexChange}
+                    onSubtitleIndexChange={handleTvSubtitleSelection}
+                    onBitrateChange={handleBitrateChange}
+                    isMuted={isMuted}
+                    onToggleMute={toggleMute}
+                    subtitleDelay={subtitleDelay}
+                    onSubtitleDelayChange={onSubtitleDelayChange}
+                    previousItem={previousItem}
+                    nextItem={nextItem}
+                    goToPreviousItem={goToPreviousItem}
+                    goToNextItem={goToNextItem}
+                    onRefreshSubtitleTracks={handleRefreshSubtitleTracks}
+                    addSubtitleFile={addSubtitleFile}
+                    showTechnicalInfo={showTechnicalInfo}
+                    onToggleTechnicalInfo={handleToggleTechnicalInfo}
+                    getTechnicalInfo={getTechnicalInfo}
+                    playMethod={playMethod}
+                    transcodeReasons={transcodeReasons}
+                    autoQuality={autoQuality}
+                    downloadedFiles={downloadedFiles}
+                  />
+                ) : (
+                  <Controls
+                    mediaSource={trackMediaSource}
+                    item={item}
+                    togglePlay={togglePlay}
+                    isPlaying={isPlaying}
+                    isSeeking={isSeeking}
+                    progress={progress}
+                    cacheProgress={cacheProgress}
+                    isBuffering={isBuffering}
+                    showControls={showControls}
+                    setShowControls={setShowControls}
+                    startPictureInPicture={startPictureInPicture}
+                    play={play}
+                    pause={pause}
+                    seek={seek}
+                    onGoToItem={handleGoToItem}
+                    enableTrickplay={true}
+                    aspectRatio={aspectRatio}
+                    isZoomedToFill={isZoomedToFill}
+                    onZoomToggle={handleZoomToggle}
+                    api={api}
+                    downloadedFiles={downloadedFiles}
+                    playbackSpeed={currentPlaybackSpeed}
+                    setPlaybackSpeed={handleSetPlaybackSpeed}
+                    subtitleDelay={subtitleDelay}
+                    onSubtitleDelayChange={onSubtitleDelayChange}
+                    onHoldSpeedStart={handleHoldSpeedStart}
+                    onHoldSpeedEnd={handleHoldSpeedEnd}
+                    showTechnicalInfo={showTechnicalInfo}
+                    onToggleTechnicalInfo={handleToggleTechnicalInfo}
+                    getTechnicalInfo={getTechnicalInfo}
+                    playMethod={playMethod}
+                    transcodeReasons={transcodeReasons}
+                    autoQuality={autoQuality}
+                  />
+                )}
+              </View>
+            )}
           </View>
         </VideoProvider>
       </PlayerProvider>

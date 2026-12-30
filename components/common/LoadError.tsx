@@ -8,21 +8,23 @@ interface Props {
 }
 
 /**
- * Shown in place of a music list whose first page failed to load. Without it
- * the list would read as empty, with no pull to refresh to try again.
+ * Shown in place of a list whose first page could not be loaded, which would
+ * otherwise read as empty. Show it when there is no data and nothing is
+ * loading, rather than on `isError`: offline, React Query pauses its retries
+ * instead of failing.
  */
-export const MusicLoadError: React.FC<Props> = ({ onRetry }) => {
+export const LoadError: React.FC<Props> = ({ onRetry }) => {
   const { t } = useTranslation();
 
   return (
-    <View className='flex-1 justify-center items-center bg-black px-6'>
-      <Text className='text-neutral-500 text-center mb-4'>
+    <View className='flex-1 justify-center items-center bg-black px-6 py-6'>
+      <Text className='text-foreground-muted text-center mb-4'>
         {t("common.something_went_wrong")}
       </Text>
       <TouchableOpacity
         onPress={onRetry}
         accessibilityRole='button'
-        className='bg-purple-600 px-6 py-3 rounded-full'
+        className='bg-primary px-6 py-3 rounded-full'
       >
         <Text className='text-white font-semibold'>{t("home.retry")}</Text>
       </TouchableOpacity>

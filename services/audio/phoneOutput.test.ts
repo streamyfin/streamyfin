@@ -455,7 +455,10 @@ describe("the phone output", () => {
     const context = setup(
       (target) =>
         new Promise((resolve) => {
-          open = () => resolve(resolvedFor(target));
+          open = () => {
+            const resolved = resolvedFor(target);
+            resolve({ ...resolved, track: { ...resolved.track, volume: 0.9 } });
+          };
         }),
     );
     const start = (play: boolean) =>
@@ -499,6 +502,29 @@ describe("the phone output", () => {
     open();
     await starting;
     expect(loadedRate()).toMatchObject({ rate: 1 });
+  });
+
+  // Read before the address was asked, the track's own volume is the one from before the change.
+  it("a volume set while the current track resolves is the one the load plays at", async () => {
+    const { output, calls, loaded, start, open } = gated();
+    const loadedVolume = () => loaded("load").at(-1)?.volume;
+    let starting = start(true);
+    await output.setVolume(0.5);
+    await output.setVolume(0.7);
+    open();
+    await starting;
+    expect(loadedVolume()).toBe(0.7);
+    // The track before, still heard, keeps its own.
+    expect(calls()).toEqual(["load", "setNext"]);
+
+    await output.setVolume(0.4);
+    expect(mockAudio.calls.at(-1)).toEqual({ name: "setVolume", args: [0.4] });
+
+    // The next start comes with its own.
+    starting = start(true);
+    open();
+    await starting;
+    expect(loadedVolume()).toBe(0.9);
   });
 
   it("a seek kept for a start does not move the next one", async () => {

@@ -11,6 +11,7 @@ interface Props {
   retrying?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
+  hasTVPreferredFocus?: boolean;
 }
 
 export function TVGridRetry({
@@ -18,6 +19,7 @@ export function TVGridRetry({
   retrying = false,
   onFocus,
   onBlur,
+  hasTVPreferredFocus,
 }: Props) {
   const { t } = useTranslation();
   const { body } = useScaledTVTypography();
@@ -32,6 +34,7 @@ export function TVGridRetry({
         onPress={onRetry}
         onFocus={onFocus}
         onBlur={onBlur}
+        hasTVPreferredFocus={hasTVPreferredFocus}
       >
         <View>
           {/* Keeps its room under the spinner, or the button grows and moves

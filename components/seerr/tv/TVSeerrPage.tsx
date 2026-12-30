@@ -52,6 +52,7 @@ import { tvIssueModalAtom } from "@/utils/atoms/tvIssueModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
 import { isAbortLikeError } from "@/utils/errors";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -344,6 +345,7 @@ export const TVSeerrPage: React.FC = () => {
         title: mediaTitle,
         id: result.id!,
         mediaType: mediaType!,
+        isAnime: isAnimeSeries(details),
         onRequested: refetch,
       });
       return;
@@ -398,6 +400,7 @@ export const TVSeerrPage: React.FC = () => {
           title: mediaTitle,
           id: result.id!,
           mediaType: MediaType.TV,
+          isAnime: isAnimeSeries(details),
           onRequested: refetch,
         });
         return;
