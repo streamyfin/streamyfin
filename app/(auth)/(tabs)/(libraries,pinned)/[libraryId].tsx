@@ -10,6 +10,7 @@ import {
   useInfiniteQuery,
   useIsFetching,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import {
   useFocusEffect,
@@ -36,6 +37,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { LoadError } from "@/components/common/LoadError";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterBar } from "@/components/filters/FilterBar";
@@ -135,6 +137,7 @@ import {
   type Sort,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { retryFailed } from "@/utils/query/retryFailed";
 import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -501,6 +504,7 @@ const LibraryPage = () => {
   );
 
   const nrOfCols = posterGridColumns(windowWidth);
+  const queryClient = useQueryClient();
 
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
@@ -546,9 +550,16 @@ const LibraryPage = () => {
   // A saved sort this type of library does not offer acts as Name, A to Z. The
   // saved preference is left alone.
   const sortOptions = sortOptionsFor(library?.CollectionType);
+  // Read from the selection this page holds: following the atoms, a page left
+  // under an opened collection dropped its Letters button for the new sort, and
+  // the next button took the TV focus into the page on its way out.
+  const shownSort = useMemo(
+    () => heldFilters ?? { sortBy, sortOrder },
+    [heldFilters, sortBy, sortOrder],
+  );
   const activeSort = useMemo(
-    () => resolveSort({ sortBy, sortOrder }, sortOptions),
-    [sortBy, sortOrder, sortOptions],
+    () => resolveSort(shownSort, sortOptions),
+    [shownSort, sortOptions],
   );
   // A playlist about to take its own order has no selection yet: read now, its
   // list would be asked for by name first, then again.
@@ -574,7 +585,7 @@ const LibraryPage = () => {
 
   // While Name stands in for the saved sort, a pick of either half saves the
   // other half as shown. Kept as saved, it would come back with the pick.
-  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const isFallbackSort = activeSort.sortBy !== shownSort.sortBy;
   const setSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
@@ -760,6 +771,18 @@ const LibraryPage = () => {
     isLoading,
     isPlaceholderData,
   } = pagination;
+  // Set when nothing was ever loaded and nothing is loading. The tab counts sit
+  // under the key of the list, and wait for the server's version.
+  const retryLoad =
+    !data && !isLoading
+      ? () =>
+          retryFailed(queryClient, [
+            ["library", libraryId],
+            ["library-items", libraryId],
+            ["filters"],
+            ["jellyfin", "serverInfo"],
+          ])
+      : undefined;
 
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
@@ -1086,7 +1109,9 @@ const LibraryPage = () => {
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
+        retryLoad={retryLoad}
         resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
+        retryKey={`${libraryId}|${filterSignature}|${jumpSerial}`}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -1141,6 +1166,8 @@ const LibraryPage = () => {
                   an empty library. */}
               {isLoading || !isReady ? (
                 <Loader />
+              ) : retryLoad ? (
+                <LoadError onRetry={retryLoad} />
               ) : (
                 <Text className='font-bold text-xl text-neutral-500'>
                   {t("library.no_results")}

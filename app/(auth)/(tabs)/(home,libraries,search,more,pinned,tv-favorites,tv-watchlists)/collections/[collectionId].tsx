@@ -8,6 +8,7 @@ import {
   type QueryClient,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import {
   useFocusEffect,
@@ -22,6 +23,7 @@ import { Platform, View } from "react-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
+import { LoadError } from "@/components/common/LoadError";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterBar } from "@/components/filters/FilterBar";
@@ -58,6 +60,7 @@ import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
 import { serverSortBy, withMatchAll } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import { resolveSortKey, type Sort } from "@/utils/library/sortOption";
+import { retryFailed } from "@/utils/query/retryFailed";
 
 // What a page shows before it holds the filter atoms for the first time.
 const NO_PICKS: never[] = [];
@@ -108,6 +111,7 @@ const page: React.FC = () => {
   // filters hold the last screen's, and after it they are the viewer's.
   const [hasOwnFilters, setHasOwnFilters] = useState(false);
 
+  const queryClient = useQueryClient();
   const { data: collection, isLoading: isCollectionLoading } = useQuery({
     queryKey: ["collection", collectionId],
     queryFn: async () => {
@@ -322,6 +326,14 @@ const page: React.FC = () => {
     );
   }, [data]);
 
+  const retryLoad = () =>
+    retryFailed(queryClient, [
+      ["collection", collectionId],
+      ["collection-items", collectionId],
+      ["filters"],
+      ["jellyfin", "serverInfo"],
+    ]);
+
   const nrOfCols = posterGridColumns(windowWidth);
   const grid = useCardGrid({
     items: flatData,
@@ -428,16 +440,18 @@ const page: React.FC = () => {
         flatData={flatData}
         pagination={pagination}
         resultKey={JSON.stringify(itemsQueryKey)}
+        retryKey={JSON.stringify(resultKey)}
         isLoading={
           isLoading || isCollectionLoading || (!!collection && !hasOwnFilters)
         }
+        retryLoad={!collection || !data ? retryLoad : undefined}
         loader={<CollectionLoader />}
       />
     );
   }
 
   if (isCollectionLoading) return <CollectionLoader />;
-  if (!collection) return null;
+  if (!collection) return <LoadError onRetry={retryLoad} />;
   // Only as the page opens. While a pick loads, the filter bar stays mounted
   // above the list's own loader.
   if (!hasOwnFilters) return <CollectionLoader />;
@@ -450,10 +464,12 @@ const page: React.FC = () => {
           <View className='flex flex-col items-center justify-center h-full'>
             {isLoading ? (
               <Loader />
-            ) : (
+            ) : data ? (
               <Text className='font-bold text-xl text-neutral-500'>
                 {t("search.no_results")}
               </Text>
+            ) : (
+              <LoadError onRetry={retryLoad} />
             )}
           </View>
         }

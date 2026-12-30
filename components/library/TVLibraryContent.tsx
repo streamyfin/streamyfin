@@ -32,6 +32,7 @@ import { TVFocusablePoster } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVGridRow } from "@/components/tv/TVGridRow";
+import { TVLoadError } from "@/components/tv/TVLoadError";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
@@ -49,6 +50,7 @@ import {
 } from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
+import { useTVRetrying } from "@/hooks/useTVRetrying";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
   type FilterByOption,
@@ -105,6 +107,10 @@ interface Props {
   pagination: TVGridPagination &
     Pick<UseInfiniteQueryResult, "isLoading" | "isPlaceholderData">;
   resultKey: string;
+  /** Names the list for Retry: the server's version alone does not change it. */
+  retryKey: string;
+  /** Set when the first page could not be loaded. */
+  retryLoad?: () => void;
   filters: {
     genres: FilterControl;
     years: FilterControl;
@@ -136,6 +142,8 @@ export function TVLibraryContent({
   flatData,
   pagination,
   resultKey,
+  retryKey,
+  retryLoad,
   filters,
   queue,
   openUpcoming,
@@ -695,7 +703,15 @@ export function TVLibraryContent({
     readyResults,
   );
 
-  if (!ready)
+  const retrying = useTVRetrying(
+    library ? retryKey : libraryId,
+    !ready || isLoading,
+    !!retryLoad,
+  );
+  // Retry has a spinner of its own.
+  const showsFooterLoader = isFetching && !retrying;
+
+  if (!ready && !retrying)
     return (
       <View className='w-full h-full flex items-center justify-center'>
         <Loader />
@@ -704,6 +720,9 @@ export function TVLibraryContent({
 
   const toolbar = (
     <TVLibraryToolbar
+      // The focus was on Retry when the library was missing. Mounted again, the
+      // toolbar asks for it, or it could leave the page along with Retry.
+      key={library ? "loaded" : "missing"}
       title={library?.Name ?? ""}
       tabs={
         hasTabs ? (
@@ -755,7 +774,9 @@ export function TVLibraryContent({
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}
         ListEmptyComponent={
-          isLoading ? undefined : (
+          retryLoad || retrying ? (
+            <TVLoadError onRetry={retryLoad} retrying={retrying} />
+          ) : isLoading ? undefined : (
             <View
               style={{
                 flex: 1,
@@ -774,7 +795,7 @@ export function TVLibraryContent({
         ListFooterComponent={
           isFetchNextPageError ? (
             <TVGridRetry onRetry={retry} />
-          ) : isFetching ? (
+          ) : showsFooterLoader ? (
             <Loader style={{ height: TV_BOTTOM_PADDING }} />
           ) : undefined
         }
@@ -787,7 +808,8 @@ export function TVLibraryContent({
         contentInsetAdjustmentBehavior='never'
         contentContainerStyle={{
           paddingTop: getTVContentTop(insets.top),
-          paddingBottom: insets.bottom + (isFetching ? 0 : TV_BOTTOM_PADDING),
+          paddingBottom:
+            insets.bottom + (showsFooterLoader ? 0 : TV_BOTTOM_PADDING),
           paddingHorizontal: tvHorizontalPadding,
         }}
         {...pagingEvents}

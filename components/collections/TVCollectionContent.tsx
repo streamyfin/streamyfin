@@ -16,6 +16,7 @@ import { TVFilterButton } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVGridRow } from "@/components/tv/TVGridRow";
+import { TVLoadError } from "@/components/tv/TVLoadError";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop, TVPadding } from "@/constants/TVSizes";
@@ -29,6 +30,7 @@ import {
 } from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { useTVRetrying } from "@/hooks/useTVRetrying";
 import {
   genreFilterAtom,
   matchAllAtom,
@@ -59,8 +61,12 @@ type TVCollectionContentProps = {
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
   resultKey: string;
+  /** Names the list for Retry: the server's version alone does not change it. */
+  retryKey: string;
   pagination: TVGridPagination;
   isLoading: boolean;
+  /** Set when the collection or its first page is missing. */
+  retryLoad?: () => void;
   loader?: React.ReactElement | null;
 };
 
@@ -69,8 +75,10 @@ export function TVCollectionContent({
   collection,
   flatData,
   resultKey,
+  retryKey,
   pagination,
   isLoading,
+  retryLoad,
   loader = null,
 }: TVCollectionContentProps) {
   const { t } = useTranslation();
@@ -121,6 +129,11 @@ export function TVCollectionContent({
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { hasNextPage, isFetchNextPageError } = pagination;
+  const retrying = useTVRetrying(
+    collection ? retryKey : "collection",
+    isLoading,
+    !!retryLoad,
+  );
 
   const rows = useMemo(
     () =>
@@ -315,7 +328,16 @@ export function TVCollectionContent({
     setMatchAll([]);
   }, [setSelectedGenres, setSelectedYears, setSelectedTags, setMatchAll]);
 
-  if (!collection) return isLoading ? loader : null;
+  if (!collection) {
+    if (isLoading && !retrying) return loader;
+    return retryLoad ? (
+      <TVLoadError
+        onRetry={retryLoad}
+        retrying={retrying}
+        hasTVPreferredFocus
+      />
+    ) : null;
+  }
 
   const filters = (
     <View
@@ -405,8 +427,10 @@ export function TVCollectionContent({
         // a new filter loads, and the focus needs a filter button to land on.
         ListEmptyComponent={
           <View className='flex-1 items-center justify-center'>
-            {isLoading ? (
+            {isLoading && !retrying ? (
               loader
+            ) : retryLoad ? (
+              <TVLoadError onRetry={retryLoad} retrying={retrying} />
             ) : (
               <Text
                 className='font-bold text-neutral-500'

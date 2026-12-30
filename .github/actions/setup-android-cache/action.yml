@@ -18,7 +18,10 @@ runs:
         sudo apt-get update -qq
         sudo apt-get install -y -qq --no-install-recommends ccache
 
-    - uses: ./.github/actions/cache-on-develop
+    # Not through cache-on-develop: called from this action, it would save
+    # nothing (see its description).
+    - if: github.ref == 'refs/heads/develop'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/ccache
@@ -26,6 +29,16 @@ runs:
         # The sha makes every full build on develop save its own entry, as in
         # setup-ccache. Both caches look a result up by its inputs, so an old
         # entry costs misses, never a wrong object.
+        key: android-compile-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
+        restore-keys: |
+          android-compile-${{ inputs.key }}-${{ runner.arch }}-
+
+    - if: github.ref != 'refs/heads/develop'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/ccache
+          ~/.gradle/caches/build-cache-1
         key: android-compile-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: |
           android-compile-${{ inputs.key }}-${{ runner.arch }}-
