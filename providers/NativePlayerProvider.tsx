@@ -286,10 +286,14 @@ interface NativeSession extends NativePlayerSessionSeed {
   hasPlaybackStarted: boolean;
   /**
    * Paused or playing once open, as asked: what isPlaying cannot tell while
-   * awaitingLoad. Another device's Play or Pause changes it, since the player's
-   * own answer to it is dropped until onLoad.
+   * awaitingLoad.
    */
   opensPaused: boolean;
+  /**
+   * What another device's Play or Pause asked for, until the player answers:
+   * isPlaying still tells the state before it.
+   */
+  askedPaused?: boolean;
   /** A Start waiting in the report queue, cleared as soon as it goes out. */
   pendingStart?: { cancelled: boolean };
   /** Dedupe key of the last "stopped" report (sessionId || itemId). */
@@ -387,7 +391,8 @@ interface NativeSession extends NativePlayerSessionSeed {
 
 /** Whether the film is paused, or will be once its stream has loaded. */
 const isPaused = (session: NativeSession) =>
-  session.awaitingLoad ? session.opensPaused : !session.isPlaying;
+  session.askedPaused ??
+  (session.awaitingLoad ? session.opensPaused : !session.isPlaying);
 
 interface NativePlayerContextValue {
   /**
@@ -2917,6 +2922,8 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
+        // The state it opens in counts the orders given while it waited.
+        session.askedPaused = undefined;
         holdInactivity(session.isPlaying);
         // Asked to play, it opened paused: the pause came while the stream
         // waited to open. The start said it plays, and no change of state
@@ -3017,6 +3024,11 @@ const NativePlayerProviderInner: React.FC<{
         const nowPlaying = payload.isPlaying ?? !payload.isPaused;
         const changed = session.isPlaying !== nowPlaying;
         session.isPlaying = nowPlaying;
+        // Android repeats the play state with every loading event: the old one
+        // said again is no answer to an order.
+        if (changed || nowPlaying !== session.askedPaused) {
+          session.askedPaused = undefined;
+        }
         holdInactivity(nowPlaying);
         if (nowPlaying) session.hasPlaybackStarted = true;
         // Pause/resume transitions report immediately (mirror of the
@@ -3641,15 +3653,15 @@ const NativePlayerProviderInner: React.FC<{
 
       switch (command) {
         case "PlayPause":
-          session.opensPaused = !isPaused(session);
-          void (session.opensPaused ? nativePlayerPause() : nativePlayerPlay());
+          session.askedPaused = !isPaused(session);
+          void (session.askedPaused ? nativePlayerPause() : nativePlayerPlay());
           break;
         case "Pause":
-          session.opensPaused = true;
+          session.askedPaused = true;
           void nativePlayerPause();
           break;
         case "Unpause":
-          session.opensPaused = false;
+          session.askedPaused = false;
           void nativePlayerPlay();
           break;
         case "Stop":

@@ -2829,6 +2829,63 @@ describe("a stream asked for again while the film is paused", () => {
     expect(pausedReports()).toEqual([false, !press.during]);
   });
 
+  // The player obeys at once but says so a moment later: the change can go out
+  // in between. Android also repeats its old state with each loading event.
+  test.each([
+    { orders: ["Unpause"], playing: false, plays: true },
+    { orders: ["Pause"], playing: true, plays: false },
+    { orders: ["PlayPause"], playing: false, plays: true },
+    { orders: ["PlayPause", "PlayPause"], playing: false, plays: false },
+  ])(
+    "follows $orders from another device before the player answers, playing before: $playing",
+    async ({ orders, playing, plays }) => {
+      await openFilm();
+      await playState(playing);
+      holdNegotiations();
+      await pick(() => pickQuality());
+      for (const command of orders) await order(command);
+      await playState(playing);
+      await releaseNegotiations();
+
+      expect(mockNative.loadedAutoplay).toEqual([plays]);
+      expect(pausedReports()).toEqual([false, !plays]);
+    },
+  );
+
+  // Once answered, the order is over: what the viewer does next counts.
+  test.each([
+    { command: "Unpause", playing: false },
+    { command: "Pause", playing: true },
+    { command: "Unpause", playing: true },
+    { command: "Pause", playing: false },
+  ])(
+    "forgets $command once the player moved on, playing before: $playing",
+    async ({ command, playing }) => {
+      const asked = command === "Unpause";
+      await openFilm();
+      await playState(playing);
+      await order(command);
+      // The player says nothing of an order that changes nothing.
+      if (playing !== asked) await playState(asked);
+      await playState(!asked);
+      await pick(() => pickQuality());
+
+      expect(mockNative.loadedAutoplay).toEqual([!asked]);
+    },
+  );
+
+  // An order given while the stream opens is in the state it opens with.
+  test("forgets an order once the stream has loaded", async () => {
+    await openFilm("audio");
+    await askAudio("2");
+    await order("Pause");
+    // Played again on the device before the stream opened.
+    await loaded(true);
+    await askAudio("3");
+
+    expect(mockNative.loadedAutoplay).toEqual([true, true]);
+  });
+
   // The old stream's stop is awaited once the new one is ready.
   test("follows a play given while the old stream is being stopped", async () => {
     let answerStop = () => {};
