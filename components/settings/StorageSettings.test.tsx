@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react-native";
+import { render, screen, waitFor } from "@testing-library/react-native";
 import "@/augmentations/number";
 import { StorageUsage } from "./StorageSettings";
 
@@ -27,10 +27,13 @@ it("sizes each part of the storage bar against the whole bar", async () => {
     </QueryClientProvider>,
   );
 
+  // The bar is drawn before the sizes are read, so wait for its parts.
   const bar = await screen.findByTestId("storage-bar");
-  const widths = bar.children.map(
-    (part) => typeof part !== "string" && part.props.style?.width,
+  await waitFor(() =>
+    expect(
+      bar.children.map(
+        (part) => typeof part !== "string" && part.props.style?.width,
+      ),
+    ).toEqual(["10%", "40%"]),
   );
-
-  expect(widths).toEqual(["10%", "40%"]);
 });
