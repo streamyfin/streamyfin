@@ -168,8 +168,9 @@ enum AudioCoreTests {
 		var tracks: [String: AudioTrack] = [:]
 		for raw in root["tracks"] as! [[String: Any]] {
 			let id = raw["id"] as! String
+			let from = raw["local"] as? Bool == true ? "file:///" : "https://server/"
 			tracks[id] = AudioTrack(
-				id: id, url: "file:///\(id).flac", title: id,
+				id: id, url: "\(from)\(id).flac", title: id,
 				durationSeconds: double(raw, "durationSeconds"), volume: double(raw, "volume") ?? 1
 			)
 		}

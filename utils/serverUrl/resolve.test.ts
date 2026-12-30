@@ -35,7 +35,8 @@ test("rejects a bracketed IPv6 address before probing", async () => {
 });
 
 describe("with custom proxy headers", () => {
-  const headers = { "X-Proxy-Secret": "example" };
+  const secret = { "X-Proxy-Secret": "example" };
+  const headers = () => secret;
   const HTTPS_URL = "https://seerr.example.com";
   const HTTP_URL = "http://seerr.example.com";
 
@@ -68,18 +69,25 @@ describe("with custom proxy headers", () => {
     expect(asked).toEqual([HTTPS_URL]);
   });
 
-  test("tries http, headers included, once https has failed", async () => {
+  test.each([
+    ["with the headers when they may go there", headers, secret],
+    [
+      "without them when they may not",
+      (url: string) => (url === HTTPS_URL ? secret : {}),
+      {},
+    ],
+  ])("tries http once https has failed, %s", async (_, headersFor, onHttp) => {
     const probe = jest.fn<ReturnType<ServerProbe>, Parameters<ServerProbe>>(
       async (url) =>
         url === HTTPS_URL ? { status: "unreachable" } : { status: "ok" },
     );
 
     await expect(
-      resolveServerUrl("seerr.example.com", probe, { headers }),
+      resolveServerUrl("seerr.example.com", probe, { headers: headersFor }),
     ).resolves.toMatchObject({ ok: true, url: HTTP_URL });
     expect(probe.mock.calls.map(([url, , sent]) => [url, sent])).toEqual([
-      [HTTPS_URL, headers],
-      [HTTP_URL, headers],
+      [HTTPS_URL, secret],
+      [HTTP_URL, onHttp],
     ]);
   });
 
@@ -165,7 +173,7 @@ describe("with custom proxy headers", () => {
   // useIntegrationHeaders hands over an empty object when none are set.
   test.each([
     ["no headers", undefined],
-    ["an empty set of headers", {}],
+    ["an empty set of headers", () => ({})],
   ])("asks https and http together with %s", async (_, none) => {
     const { probe, asked, answer } = heldProbe();
     const result = resolveServerUrl("seerr.example.com", probe, {

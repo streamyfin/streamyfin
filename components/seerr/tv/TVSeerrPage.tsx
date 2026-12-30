@@ -32,7 +32,7 @@ import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrSeasons } from "@/components/seerr/tv/TVSeerrSeasons";
 import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
+import { SEERR_BACKDROP_SIZE, SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
@@ -44,6 +44,7 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
+import { useTVHeldUnderSheet } from "@/hooks/useTVHeldUnderSheet";
 import { useTVIssueModal } from "@/hooks/useTVIssueModal";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { useTVSeasonSelectModal } from "@/hooks/useTVSeasonSelectModal";
@@ -213,7 +214,7 @@ export const TVSeerrPage: React.FC = () => {
     useState<ViewInstance | null>(null);
 
   const {
-    data: details,
+    data: latestDetails,
     isError,
     isFetching,
     isFetchedAfterMount,
@@ -230,6 +231,19 @@ export const TVSeerrPage: React.FC = () => {
         : seerrApi?.tvDetails(result.id!);
     },
   });
+
+  const seasonModalOpen = useAtomValue(tvSeasonSelectModalAtom) !== null;
+  const requestModalOpen = useAtomValue(tvRequestModalAtom) !== null;
+  const issueModalOpen = useAtomValue(tvIssueModalAtom) !== null;
+  const modalOpen = seasonModalOpen || requestModalOpen || issueModalOpen;
+
+  // A request changes the page, its Request button first, and must not while
+  // tvOS closes the sheet: see useTVHeldUnderSheet.
+  const {
+    shown: details,
+    onFocus: handlePageFocus,
+    onBlur: handlePageBlur,
+  } = useTVHeldUnderSheet(latestDetails, modalOpen);
 
   // Read from the details rather than isError: a query whose connection went
   // between two tries waits for it and has not failed. Cached details stay on
@@ -279,8 +293,12 @@ export const TVSeerrPage: React.FC = () => {
   }, [posterSrc, details, seerrApi]);
 
   // Handlers
+  // None acts while the details reload: the buttons stay up for the focus,
+  // but still tell of what was there before. Dimmed rather than disabled, which
+  // would send the focus away.
+  const heldBack = isFetching ? { opacity: SEERR_BLOCKED_OPACITY } : undefined;
   const handleApproveRequest = useCallback(async () => {
-    if (!pendingRequest?.id) return;
+    if (!pendingRequest?.id || isFetching) return;
     try {
       await seerrApi?.approveRequest(pendingRequest.id);
       toast.success(t("seerr.toasts.request_approved"));
@@ -291,10 +309,10 @@ export const TVSeerrPage: React.FC = () => {
       if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_approve_request"));
     }
-  }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
+  }, [seerrApi, pendingRequest, isFetching, refetch, refreshAfterRequest, t]);
 
   const handleDeclineRequest = useCallback(async () => {
-    if (!pendingRequest?.id) return;
+    if (!pendingRequest?.id || isFetching) return;
     try {
       await seerrApi?.declineRequest(pendingRequest.id);
       toast.success(t("seerr.toasts.request_declined"));
@@ -305,9 +323,10 @@ export const TVSeerrPage: React.FC = () => {
       if (isAbortLikeError(error)) return;
       toast.error(t("seerr.toasts.failed_to_decline_request"));
     }
-  }, [seerrApi, pendingRequest, refetch, refreshAfterRequest, t]);
+  }, [seerrApi, pendingRequest, isFetching, refetch, refreshAfterRequest, t]);
 
   const handleRequest = useCallback(async () => {
+    if (isFetching) return;
     const body: MediaRequestBody = {
       mediaId: Number(result.id!),
       mediaType: mediaType!,
@@ -333,6 +352,7 @@ export const TVSeerrPage: React.FC = () => {
     requestMedia(mediaTitle, body, refetch);
   }, [
     details,
+    isFetching,
     result,
     requestMedia,
     hasAdvancedRequestPermission,
@@ -343,7 +363,7 @@ export const TVSeerrPage: React.FC = () => {
   ]);
 
   const handleOpenSeasonSelectModal = useCallback(() => {
-    if (!details) return;
+    if (!details || isFetching) return;
     showSeasonSelectModal({
       series: details as TvDetails,
       title: mediaTitle,
@@ -356,6 +376,7 @@ export const TVSeerrPage: React.FC = () => {
     mediaTitle,
     result,
     details,
+    isFetching,
     hasAdvancedRequestPermission,
     refetch,
     showSeasonSelectModal,
@@ -364,6 +385,7 @@ export const TVSeerrPage: React.FC = () => {
   // A season's own request, as the phone's "+" beside it (SeerrSeasons).
   const handleRequestSeason = useCallback(
     (seasonNumber: number) => {
+      if (isFetching) return;
       const body: MediaRequestBody = {
         mediaId: Number(result.id!),
         mediaType: MediaType.TV,
@@ -393,6 +415,7 @@ export const TVSeerrPage: React.FC = () => {
     [
       result,
       details,
+      isFetching,
       hasAdvancedRequestPermission,
       showRequestModal,
       mediaTitle,
@@ -422,10 +445,6 @@ export const TVSeerrPage: React.FC = () => {
   // modal's close() nulls it before router.back(), while its focus trap is
   // still mounted — so the remount also waits for the screen's focus, which
   // only lands once the pop has finished.
-  const seasonModalOpen = useAtomValue(tvSeasonSelectModalAtom) !== null;
-  const requestModalOpen = useAtomValue(tvRequestModalAtom) !== null;
-  const issueModalOpen = useAtomValue(tvIssueModalAtom) !== null;
-  const modalOpen = seasonModalOpen || requestModalOpen || issueModalOpen;
   const modalWasOpenRef = useRef(false);
   const [focusEpoch, setFocusEpoch] = useState(0);
   useEffect(() => {
@@ -470,7 +489,11 @@ export const TVSeerrPage: React.FC = () => {
     pendingRequest?.requestedBy?.jellyfinUsername ||
     t("seerr.unknown_user");
 
-  if (isLoading || isFetching) {
+  // On Apple TV only until the first answer: a reload keeps the page up, for the
+  // same reason (useTVHeldUnderSheet). On Android TV the row takes the focus as
+  // it mounts, and a reload can take the focused button away: it still remounts.
+  const keepsPage = Platform.OS === "ios" && isFetchedAfterMount;
+  if (isLoading || (isFetching && !keepsPage)) {
     return (
       <View
         style={{
@@ -486,7 +509,11 @@ export const TVSeerrPage: React.FC = () => {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#000" }}>
+    <View
+      style={{ flex: 1, backgroundColor: "#000" }}
+      onFocus={handlePageFocus}
+      onBlur={handlePageBlur}
+    >
       {/* Full-screen backdrop */}
       <View
         style={{
@@ -724,6 +751,7 @@ export const TVSeerrPage: React.FC = () => {
                   hasTVPreferredFocus={!hasJellyfinMedia}
                   refSetter={!hasJellyfinMedia ? setPlayButtonRef : undefined}
                   scaleAmount={1.01}
+                  style={heldBack}
                 >
                   <View style={{ marginRight: 8 }}>
                     <SeerrRequestIcon size={24} color='#FFFFFF' />
@@ -796,7 +824,11 @@ export const TVSeerrPage: React.FC = () => {
                 </View>
 
                 <View style={{ flexDirection: "row", gap: 16 }}>
-                  <TVButton onPress={handleApproveRequest} variant='secondary'>
+                  <TVButton
+                    onPress={handleApproveRequest}
+                    variant='secondary'
+                    style={heldBack}
+                  >
                     <Ionicons
                       name='checkmark'
                       size={22}
@@ -814,7 +846,11 @@ export const TVSeerrPage: React.FC = () => {
                     </Text>
                   </TVButton>
 
-                  <TVButton onPress={handleDeclineRequest} variant='secondary'>
+                  <TVButton
+                    onPress={handleDeclineRequest}
+                    variant='secondary'
+                    style={heldBack}
+                  >
                     <Ionicons
                       name='close'
                       size={22}
@@ -867,6 +903,7 @@ export const TVSeerrPage: React.FC = () => {
           <TVSeerrSeasons
             details={details as TvDetails}
             offersRequest={offersRequest}
+            reloading={isFetching}
             onRequestSeason={handleRequestSeason}
             firstCardRef={setFirstSeasonCardRef}
           />

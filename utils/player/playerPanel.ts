@@ -3,6 +3,7 @@ import {
   PLAYER_PANEL_MIN_PAGE_WIDTH,
   PLAYER_PANEL_RESERVE,
 } from "@/constants/PlayerPanel";
+import { TAB_BAR_SHORTENS_FROM_IOS } from "@/constants/TabBar";
 import { TabBarPlacement } from "@/modules/system-volume/TabBarPlacement";
 
 /** A couched iPad window wide enough for the panel and a page beside it. */
@@ -56,7 +57,11 @@ export const opensByItself = ({
   pinned: boolean;
 }): boolean => !fits || pinned;
 
-/** iPadOS 26 and later: the tabs are a capsule, with room beside it. */
+/**
+ * iPadOS 27 and later: the tabs are a capsule the app can shorten, with room
+ * beside it. iPadOS 26 draws the same one, and hangs once its bar is shorter
+ * than the window (`TabBarPlacement.swift`).
+ */
 export const tabsAreCapsule: boolean =
   TabBarPlacement !== null &&
-  Number.parseInt(String(Platform.Version), 10) >= 26;
+  Number.parseInt(String(Platform.Version), 10) >= TAB_BAR_SHORTENS_FROM_IOS;
