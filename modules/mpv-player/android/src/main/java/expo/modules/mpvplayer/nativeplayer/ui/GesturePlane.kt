@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,14 @@ fun GesturePlane(
     var dragStartLevel by remember { mutableStateOf(0f) }
     var dragSuppressed by remember { mutableStateOf(false) }
     var pinchFlipped by remember { mutableStateOf(false) }
+
+    // A drag cut short by the lock never reaches its end, and a slider left held would keep the controls up for good.
+    DisposableEffect(viewModel.controlsLocked) {
+        onDispose {
+            viewModel.brightnessController?.isUserInteracting = false
+            viewModel.volumeController?.isUserInteracting = false
+        }
+    }
 
     Box(
         modifier = modifier

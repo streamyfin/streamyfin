@@ -334,7 +334,6 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var doubleTapSeekForward by mutableStateOf<Boolean?>(null)
     var showSubtitleSearch by mutableStateOf(false)
     var showSubtitleScaleOverlay by mutableStateOf(false)
-    var subtitleScaleOverlayActivity by mutableIntStateOf(0)
     var seekFeedbackVisible by mutableStateOf(false)
     var showExitConfirmation by mutableStateOf(false)
     var tvMenuRoute by mutableStateOf<List<TvMenuScreen>>(emptyList())
@@ -756,26 +755,49 @@ class PlayerViewModel : PlayerEngine.Delegate {
         tvControlsFocusRestoreTick++
     }
 
-    fun scheduleAutoHide(delayMs: Long = PlayerConstants.AUTO_HIDE_DELAY_MS) {
+    /**
+     * Every control interaction calls this to give the controls their whole delay again. It only runs while nothing
+     * is open or held: hiding the controls takes an open menu with them.
+     */
+    fun scheduleAutoHide() {
         autoHideJob?.cancel()
         // A remote control keeps its controls up: nothing under them to uncover.
         if (!capabilities.autoHide) return
         autoHideJob = scope.launch {
-            delay(delayMs)
-            if (canAutoHide()) {
-                controlsVisible = false
-            } else {
-                scheduleAutoHide()
+            // Read from the clock: a wait lasts a little longer than asked, and there are many.
+            var freeSince = SystemClock.uptimeMillis()
+            while (SystemClock.uptimeMillis() - freeSince < PlayerConstants.AUTO_HIDE_DELAY_MS) {
+                delay(PlayerConstants.AUTO_HIDE_LOOK_MS)
+                // Hidden meanwhile: showing them again starts a new delay.
+                if (!controlsVisible) return@launch
+                if (!canAutoHide()) freeSince = SystemClock.uptimeMillis()
             }
+            controlsVisible = false
         }
     }
 
-    fun menuInteractionStarted() {
-        scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
+    /** The phone's menus open over the controls: see HoldControlsWhile. */
+    private var openMenus = 0
+
+    fun menuOpened() {
+        openMenus++
     }
 
+    fun menuClosed() {
+        openMenus--
+    }
+
+    /** TalkBack reads the controls one by one, which takes longer than the delay. The session answers. */
+    var isTalkBackOn: () -> Boolean = { false }
+
+    private val isHoldingSlider: Boolean
+        get() = volumeController?.isUserInteracting == true || brightnessController?.isUserInteracting == true
+
     private fun canAutoHide(): Boolean {
-        return isPlaying && !isScrubbing && !isBuffering && !showSyncPlayQueue && !showEpisodeList && !showTechnicalInfo && !showSubtitleSearch && tvMenuRoute.isEmpty() && !showExitConfirmation && errorMessage == null
+        return isPlaying && !isScrubbing && !isBuffering && !isHoldingSlider && openMenus == 0 &&
+            !showSyncPlayQueue && !showEpisodeList && !showTechnicalInfo && !showSubtitleSearch &&
+            !showSubtitleScaleOverlay && tvMenuRoute.isEmpty() && !showExitConfirmation && errorMessage == null &&
+            !isTalkBackOn()
     }
 
     private fun revealUnlockButton() {
@@ -1028,7 +1050,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         scrubItemId = engine?.currentItemId
         isScrubbing = true
         scrubPosition = displayPosition
-        scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
+        scheduleAutoHide()
     }
 
     fun updateScrub(targetPosition: Double) {
@@ -1036,7 +1058,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val clamped = max(0.0, targetPosition)
         scrubPosition = clamped
         if (!syncPlayActive) displayPosition = clamped
-        scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
+        scheduleAutoHide()
     }
 
     fun finishScrubbing(targetPosition: Double) {
@@ -1222,7 +1244,6 @@ class PlayerViewModel : PlayerEngine.Delegate {
     @JvmName("applySubtitleScale")
     fun setSubtitleScale(scale: Double) {
         if (subtitleScaleLocked) return
-        subtitleScaleOverlayActivity++
         subtitleScale = scale.coerceIn(0.1, 3.0)
         applySubtitleGeometry()
         emit?.invoke("onSubtitleScaleChange", mapOf("scale" to subtitleScale))
@@ -1554,22 +1575,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun openTvMenu(screen: TvMenuScreen) {
         if (syncPlayActive && screen == TvMenuScreen.SPEED) return
         tvMenuRoute = listOf(screen)
-        menuInteractionStarted()
     }
 
     fun pushTvMenu(screen: TvMenuScreen) {
         tvMenuRoute = tvMenuRoute + screen
-        menuInteractionStarted()
     }
 
     fun popTvMenu(): Boolean {
         if (tvMenuRoute.isNotEmpty()) {
             tvMenuRoute = tvMenuRoute.dropLast(1)
-            if (tvMenuRoute.isNotEmpty()) {
-                menuInteractionStarted()
-            } else {
-                scheduleAutoHide()
-            }
+            if (tvMenuRoute.isEmpty()) scheduleAutoHide()
             return true
         }
         return false
@@ -1644,7 +1659,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     fun openSubtitleSearch() {
         showSubtitleSearch = true
         searchSubtitles(subtitleSearchLanguage)
-        scheduleAutoHide(PlayerConstants.MENU_AUTO_HIDE_DELAY_MS)
+        scheduleAutoHide()
     }
 
     fun closeSubtitleSearch() {
