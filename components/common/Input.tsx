@@ -81,7 +81,7 @@ export function Input(props: InputProps) {
         <TextInput
           ref={inputRef}
           allowFontScaling={false}
-          placeholderTextColor={Colors.foregroundDisabled}
+          placeholderTextColor={Colors.foregroundMuted}
           style={[
             {
               flex: 1,
@@ -145,7 +145,7 @@ export function Input(props: InputProps) {
       className={`p-4 rounded-xl bg-neutral-900 ${extraClassName}`}
       allowFontScaling={false}
       style={[{ color: "white" }, style]}
-      placeholderTextColor={Colors.foregroundDisabled}
+      placeholderTextColor={Colors.foregroundMuted}
       clearButtonMode='while-editing'
       {...otherProps}
     />

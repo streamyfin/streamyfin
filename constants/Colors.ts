@@ -22,12 +22,9 @@ export const Colors = {
    * over artwork.
    */
   foregroundSoft: "rgba(255, 255, 255, 0.8)",
-  /** Secondary text, section headers, inactive icons. */
+  /** Secondary text, section headers, placeholders, inactive icons. */
   foregroundMuted: "#9CA3AF",
-  /**
-   * Labels of disabled controls, chevrons, controls that are off, empty state icons,
-   * and all placeholder text.
-   */
+  /** Labels of disabled controls, chevrons, controls that are off, empty state icons. */
   foregroundDisabled: "#737373",
 
   /** Sheets, cards and panels. */
