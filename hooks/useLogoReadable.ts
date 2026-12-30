@@ -59,7 +59,8 @@ export const isLogoReadable = (
 /**
  * Whether an item's logo reads on the page's color, such as a red one on a red
  * page. Undefined while that is being found out, for `LOGO_WAIT_MS` at most:
- * after that, and for a logo that can't be read, it is taken to.
+ * after that, and for a logo that can't be read, it is taken to. A logo once
+ * shown stays: an answer that comes late counts from the next visit on.
  */
 export const useLogoReadable = (
   item: BaseItemDto,
@@ -96,7 +97,12 @@ export const useLogoReadable = (
     return () => clearTimeout(timer);
   }, [url]);
 
-  if (!url || luminances === null) return true;
-  if (luminances && pageColor) return isLogoReadable(luminances, pageColor);
-  return waitedFor === url ? true : undefined;
+  const isKnown = !!luminances && !!pageColor;
+  const isReadable = isKnown
+    ? isLogoReadable(luminances, pageColor)
+    : luminances === null || waitedFor === url || undefined;
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  if (url && isReadable && shownFor !== url) setShownFor(url);
+
+  return !url || shownFor === url || isReadable;
 };
