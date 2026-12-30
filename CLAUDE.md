@@ -158,6 +158,7 @@ TV platform:
 - `tvos-sheet-close-takes-changed-page` | on tvOS a page that loses its last focused button while a sheet over it closes gives the focus to the tab bar; hold what it shows with useTVHeldUnderSheet
 - `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
+- `tvos-mmkv-lives-in-purgeable-caches` | react-native-mmkv writes to Library/Caches on tvOS, which the system empties between launches; keys the app cannot rebuild go in `DURABLE_STORAGE_KEYS`, which `utils/durableStorage.ts` mirrors to the Keychain
 
 Build and tooling:
 - `eas-archive-drops-gitignored-tracked-files` | EAS uploads skip anything matching .gitignore even if tracked; re-include required assets, keep asset require() at module scope
