@@ -40,7 +40,7 @@ dependencies {
   // Only for the three glyphs core doesn't ship (fast-forward, sparkles,
   // filter). Already on the app's classpath via modules/mpv-player.
   implementation 'androidx.compose.material:material-icons-extended:1.7.8'
-  implementation 'androidx.core:core-ktx:1.19.1'
+  implementation 'androidx.core:core-ktx:1.20.0'
 
   testImplementation 'junit:junit:4.13.2'
   // The payload parser reads org.json, which the unit test android.jar only stubs.
