@@ -809,7 +809,7 @@ export const applyMpvSubtitleSelection = async (
     /** The player gets an HLS transcode (`TranscodingUrl`), not the file itself. */
     isTranscoding: boolean;
     /** Awaited before a track the player has is shown: false leaves it off. */
-    canShow?: () => Promise<boolean>;
+    canShow?: (trackId: number) => Promise<boolean>;
   },
 ): Promise<SubtitleSelection> => {
   if (!player) return { kind: "notFound" };
@@ -848,7 +848,7 @@ export const applyMpvSubtitleSelection = async (
     });
 
     if (selection.kind === "select") {
-      if (params.canShow && !(await params.canShow()))
+      if (params.canShow && !(await params.canShow(selection.trackId)))
         return { kind: "disable" };
       await player.setSubtitleTrack(selection.trackId);
     } else if (selection.kind === "disable") {

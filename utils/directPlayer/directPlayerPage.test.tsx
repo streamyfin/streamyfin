@@ -137,6 +137,7 @@ type ControlsProps = {
   onRefreshSubtitleTracks?: () => Promise<unknown>;
   onSubtitleIndexChange?: (index: number) => void;
   goToNextItem?: () => void;
+  goToPreviousItem?: () => void;
   onGoToItem?: (itemId: string) => void;
   mediaSource?: { MediaStreams?: MediaStream[] | null } | null;
   audioIndex?: number;
@@ -189,6 +190,7 @@ const mockSettings: {
 } = {};
 let mockDownloads: Record<string, unknown> = {};
 let mockNextItem: BaseItemDto | null = null;
+let mockPreviousItem: BaseItemDto | null = null;
 /** The subtitles saved on this device for the item, as the item page lists them. */
 let mockSavedSubtitles: { name: string; filePath: string }[] = [];
 const mockNoop = () => {};
@@ -282,7 +284,7 @@ jest.mock("@/hooks/usePlaybackManager", () => ({
     saveLocalPlaybackProgress: mockSaveLocalProgress,
     reportRemotePlaybackProgress: mockReportProgress,
     nextItem: mockNextItem,
-    previousItem: null,
+    previousItem: mockPreviousItem,
   }),
 }));
 jest.mock("@/hooks/usePlaybackSpeed", () => ({
@@ -4032,6 +4034,7 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
     await waitFor(() => expect(stopReports()).toHaveLength(played.size));
     stubReactNative();
     mockNextItem = null;
+    mockPreviousItem = null;
     mockTranscodingUrl = undefined;
     mockParams.subtitleIndex = "";
     mockMediaStreams = [];
@@ -4175,10 +4178,20 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
         () => mockControlsProps?.onSubtitleIndexChange?.(4),
       ],
       ["a new quality", () => mockControlsProps?.onBitrateChange?.(4_000_000)],
+      ["the next episode", () => mockControlsProps?.goToNextItem?.()],
+      ["the previous episode", () => mockControlsProps?.goToPreviousItem?.()],
+      // An audio file of its own is not in the stream.
+      [
+        "an external audio track",
+        () => mockControlsProps?.onAudioIndexChange?.(5),
+      ],
     ])("does not start the film again over %s", async (_, change) => {
+      mockNextItem = { Id: "item-2", Type: "Episode" };
+      mockPreviousItem = { Id: "item-0", Type: "Episode" };
       mockMediaStreams = [
         sidecar(2, "fre"),
         { Type: "Subtitle", Index: 4, DeliveryMethod: "Encode" },
+        { Type: "Audio", Index: 5, IsExternal: true },
       ];
       const answers = await pickAgain();
       await act(async () => {
@@ -4188,6 +4201,22 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
 
       await answers.anError();
       expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(askedFiles()).toHaveLength(1);
+    });
+
+    test("is shown when another subtitle is still on screen", async () => {
+      await openPlayer();
+      await announceTracks();
+      // The first pick never gets as far as turning the last subtitle off.
+      mockPlayer.getSubtitleTracks.mockImplementationOnce(
+        () => new Promise(() => {}),
+      );
+      await pick(3);
+      mockPlayer.setSubtitleTrack.mockClear();
+      mockPlayer.getCurrentSubtitleTrack.mockResolvedValueOnce(1);
+      await pick(3);
+
+      expect(mockPlayer.setSubtitleTrack.mock.calls).toEqual([[2]]);
     });
 
     test("is shown when nothing else was picked", async () => {
@@ -4197,6 +4226,38 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
       expect(mockPlayer.setSubtitleTrack.mock.calls).toEqual([[1]]);
     });
   });
+
+  // The player left behind lists no track any more.
+  test.each<[string, () => unknown]>([
+    ["the next episode", () => mockControlsProps?.goToNextItem?.()],
+    ["the previous episode", () => mockControlsProps?.goToPreviousItem?.()],
+    [
+      "another audio track of a converted film",
+      () => mockControlsProps?.onAudioIndexChange?.(1),
+    ],
+  ])(
+    "does not start the film again over %s, its track still looked for",
+    async (change, leave) => {
+      mockNextItem = { Id: "item-2", Type: "Episode" };
+      mockPreviousItem = { Id: "item-0", Type: "Episode" };
+      if (change.includes("converted"))
+        mockTranscodingUrl = "/videos/item-1/master.m3u8";
+      await openPlayer();
+      await announceTracks();
+      let list: (tracks: ReturnType<typeof playerTrack>[]) => void = () => {};
+      mockPlayer.getSubtitleTracks.mockImplementationOnce(
+        () => new Promise((resolve) => (list = resolve)),
+      );
+      await pick(3);
+      await act(async () => {
+        leave();
+      });
+
+      await act(async () => list([]));
+      expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+      expect(askedFiles()).toHaveLength(1);
+    },
+  );
 
   // ExoPlayer leaves out a file whose format its address does not tell.
   test("starts the film again at once when the player has no track for it", async () => {

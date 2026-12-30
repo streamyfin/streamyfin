@@ -1735,6 +1735,7 @@ export default function DirectPlayerPage() {
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
         // during the transition, and two simultaneous decoders OOM-kill low-RAM
         // devices. Resume is preserved via the playbackPosition param.
+        dropSubtitlePick();
         videoRef.current?.destroy().catch(() => {});
         router.replace(`player/direct-player?${queryParams}` as any);
         return;
@@ -1752,6 +1753,7 @@ export default function DirectPlayerPage() {
       getSessionPositionTicks,
       getSubtitleDelay,
       getIsPaused,
+      dropSubtitlePick,
     ],
   );
 
@@ -1766,7 +1768,7 @@ export default function DirectPlayerPage() {
    * fired again after each external sub-add) and runtime changes.
    */
   const applySubtitleSelection = useCallback(
-    async (jellyfinSubtitleIndex: number) => {
+    async (jellyfinSubtitleIndex: number, { pickedAgain = false } = {}) => {
       dropSubtitlePick();
       const pick = new AbortController();
       subtitlePickRef.current = pick;
@@ -1780,7 +1782,7 @@ export default function DirectPlayerPage() {
       // shows is on its way, and freezes once its buffer is played. So the
       // server has to send the file once before ExoPlayer asks for it. mpv
       // opens each file on a thread of its own.
-      const canShow = async () => {
+      const canShow = async (trackId: number) => {
         const sub = subtitleStreams?.find(
           (s) => s.Index === jellyfinSubtitleIndex,
         );
@@ -1789,6 +1791,13 @@ export default function DirectPlayerPage() {
             ? getExpectedExternalUrl(sub)
             : undefined;
         if (!api || !sub || !url?.startsWith("http")) return true;
+        if (pickedAgain) {
+          const shown = await videoRef.current
+            ?.getCurrentSubtitleTrack?.()
+            .catch(() => 0);
+          // On screen already: its file, asked for again, would take it off.
+          if (shown === trackId) return false;
+        }
         // A later pick may be on screen already.
         if (signal.aborted) return false;
         // Not turned off, the last subtitle only stays a little longer.
@@ -1961,21 +1970,16 @@ export default function DirectPlayerPage() {
         return;
       }
 
-      // On screen already: its file, asked for again, would take it off.
-      if (playsWithExoPlayer && index === currentSubtitleIndex) {
-        const pick = new AbortController();
-        subtitlePickRef.current = pick;
-        const shown = await videoRef.current
-          ?.getCurrentSubtitleTrack?.()
-          .catch(() => 0);
-        if (shown || pick.signal.aborted) return;
-      }
-      const result = await applySubtitleSelection(index);
+      const result = await applySubtitleSelection(index, {
+        pickedAgain: index === currentSubtitleIndex,
+      });
       // Safety net: a menu-listed sub the player can't select (server-burned
       // Encode, sidecar never sub-added) needs the server to re-process the
       // stream with it.
       if (
         !offline &&
+        // None once the pick was dropped with its player.
+        subtitlePickRef.current &&
         currentItemIdRef.current === itemId &&
         (result.kind === "notFound" || result.kind === "burnedIn")
       ) {
@@ -1985,7 +1989,6 @@ export default function DirectPlayerPage() {
     [
       applySubtitleSelection,
       dropSubtitlePick,
-      playsWithExoPlayer,
       replaceWithTrackSelection,
       stream?.mediaSource,
       currentSubtitleIndex,
@@ -2131,6 +2134,7 @@ export default function DirectPlayerPage() {
     // Free the current mpv instance before navigating, matching goToNextItem —
     // otherwise two decoders/surfaces overlap during the transition and can
     // OOM-kill low-RAM devices.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
     router.replace(`player/direct-player?${queryParams}` as any);
   }, [
@@ -2144,6 +2148,7 @@ export default function DirectPlayerPage() {
     router,
     offline,
     serverVersion,
+    dropSubtitlePick,
   ]);
 
   // TV: Add subtitle file to player (for client-side downloaded subtitles)
@@ -2235,6 +2240,7 @@ export default function DirectPlayerPage() {
     // for two 4K HDR10+ decoders) and OOM-kills the app on low-RAM
     // devices. Native stop() is idempotent so the subsequent React
     // unmount cleanup is still safe.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
 
     router.replace(`player/direct-player?${queryParams}` as any);
@@ -2251,6 +2257,7 @@ export default function DirectPlayerPage() {
     videoRef,
     offline,
     serverVersion,
+    dropSubtitlePick,
   ]);
 
   // Apply subtitle settings after MPV has enumerated tracks; applying them on
