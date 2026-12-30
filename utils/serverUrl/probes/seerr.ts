@@ -1,5 +1,8 @@
+import { redirectedAddress } from "../redirectedAddress";
 import type { ServerProbe } from "../types";
 import { fetchProbe } from "./fetchProbe";
+
+const STATUS_PATH = "/api/v1/status";
 
 /** The parsed body, or undefined when it is not JSON (a login page). */
 const parseJson = (text: string) => {
@@ -18,11 +21,14 @@ const parseJson = (text: string) => {
  */
 export const seerrProbe: ServerProbe = async (url, signal, headers) => {
   let answered: "refused" | "failed" | undefined;
+  let redirectedTo: string | undefined;
   try {
-    const response = await fetchProbe(`${url}/api/v1/status`, signal, headers);
+    const statusUrl = `${url}${STATUS_PATH}`;
+    const response = await fetchProbe(statusUrl, signal, headers);
+    redirectedTo = redirectedAddress(statusUrl, response.url, STATUS_PATH);
     // Set before the body is read: a 200 that never ends has answered too.
     answered = response.ok || response.status >= 500 ? "failed" : "refused";
-    if (!response.ok) return { status: "unreachable", answered };
+    if (!response.ok) return { status: "unreachable", answered, redirectedTo };
 
     const text = await response.text();
     const data = parseJson(text);
@@ -31,17 +37,18 @@ export const seerrProbe: ServerProbe = async (url, signal, headers) => {
     const cutShort =
       data === undefined &&
       !!response.headers.get("content-type")?.includes("json");
-    if (signal.aborted || cutShort) return { status: "unreachable", answered };
+    if (signal.aborted || cutShort)
+      return { status: "unreachable", answered, redirectedTo };
 
     // A JSON body carrying version/commitTag identifies a real seerr.
     const looksLikeSeerr =
       !!data &&
       typeof data === "object" &&
       (typeof data.version === "string" || "commitTag" in data);
-    if (!looksLikeSeerr) return { status: "wrong-service" };
+    if (!looksLikeSeerr) return { status: "wrong-service", redirectedTo };
 
     return { status: "ok", meta: { version: data.version } };
   } catch {
-    return { status: "unreachable", answered };
+    return { status: "unreachable", answered, redirectedTo };
   }
 };

@@ -1,0 +1,112 @@
+diff --git a/plugin/index.js b/plugin/index.js
+index 9ca53209657f21d4c16b134a3d7571f8aa0b634d..f16687beae0d48b39548f95c8e2aaf55aed0da82 100644
+--- a/plugin/index.js
++++ b/plugin/index.js
+@@ -1476,6 +1476,9 @@ var require_hermesBytecode = __commonJS({
+     exports2.compileWorkletToHbc = compileWorkletToHbc;
+     var core_1 = require("@babel/core");
+     var child_process_1 = require("child_process");
++    var fs_1 = require("fs");
++    var os_1 = require("os");
++    var path_1 = require("path");
+     function compileWorkletToHbc(funString, workletHash, state) {
+       if (compilationCache.has(workletHash)) {
+         return compilationCache.get(workletHash);
+@@ -1490,13 +1493,13 @@ var require_hermesBytecode = __commonJS({
+         return null;
+       }
+       try {
+-        return runHermesc(hermesc, funString);
++        return runHermesc(hermesc, funString, state);
+       } catch (error) {
+         if (getErrorOutput(error).includes("JSX")) {
+           const transformed = transformJsx(funString);
+           if (transformed !== null) {
+             try {
+-              return runHermesc(hermesc, transformed);
++              return runHermesc(hermesc, transformed, state);
+             } catch (retryError) {
+               return warnFallback(retryError);
+             }
+@@ -1532,12 +1535,62 @@ var require_hermesBytecode = __commonJS({
+         return null;
+       }
+     }
+-    function runHermesc(hermesc, source) {
+-      return (0, child_process_1.execFileSync)(hermesc, ["-g0", "-emit-binary", "-O", "-w", "-"], {
+-        input: source,
+-        maxBuffer: MAX_BYTECODE_BYTES,
+-        stdio: ["pipe", "pipe", "pipe"]
+-      });
++    // Patched by streamyfin. The `input` option of execFileSync goes through a unix
++    // socket, and macOS sometimes fails to wake a process blocked in read() when the
++    // other end of one shuts down: hermesc then waits for the end of its input for
++    // ever, and the build waits for hermesc. A file as stdin has no such wait.
++    function runHermescOnce(hermesc, source, timeout) {
++      const dir = (0, fs_1.mkdtempSync)((0, path_1.join)((0, os_1.tmpdir)(), "worklet-"));
++      let input;
++      try {
++        const file = (0, path_1.join)(dir, "worklet.js");
++        (0, fs_1.writeFileSync)(file, source);
++        input = (0, fs_1.openSync)(file, "r");
++        return (0, child_process_1.execFileSync)(hermesc, ["-g0", "-emit-binary", "-O", "-w", "-"], {
++          maxBuffer: MAX_BYTECODE_BYTES,
++          stdio: [input, "pipe", "pipe"],
++          timeout,
++          killSignal: "SIGKILL"
++        });
++      } finally {
++        if (input !== void 0) {
++          (0, fs_1.closeSync)(input);
++        }
++        (0, fs_1.rmSync)(dir, { recursive: true, force: true });
++      }
++    }
++    // The safety net, should hermesc get stuck some other way. A run takes a few ms,
++    // and the slowest of 40,000 on a busy Mac took 4 s, so a run past the limit is
++    // stuck, not slow. Only that is tried again: a compile error is final.
++    var HERMESC_TIMEOUT_MS = 60 * 1e3;
++    var HERMESC_ATTEMPTS = 3;
++    // Metro goes on with the other files after an error: without this, each worklet
++    // left would wait for all its attempts before the build could stop.
++    var stuckForGood;
++    function runHermesc(hermesc, source, state) {
++      const { hermescTimeout = HERMESC_TIMEOUT_MS, hermescAttempts = HERMESC_ATTEMPTS } = state.opts;
++      if (stuckForGood) {
++        throw stuckForGood;
++      }
++      for (let attempt = 1; ; attempt++) {
++        try {
++          return runHermescOnce(hermesc, source, hermescTimeout);
++        } catch (error) {
++          if (!isTimeout(error)) {
++            throw error;
++          }
++          const stuck = `hermesc did not finish within ${hermescTimeout / 1e3} s, ${attempt} of ${hermescAttempts} times, on a worklet of ${state.file.opts.filename}`;
++          if (attempt >= hermescAttempts) {
++            error.message = `${stuck}. Run the build again. If it stops here again, check that this hermesc runs on this machine: ${hermesc}`;
++            stuckForGood = error;
++            throw error;
++          }
++          console.warn(`[Worklets] ${stuck}. Starting it again.`);
++        }
++      }
++    }
++    function isTimeout(error) {
++      return (error === null || error === void 0 ? void 0 : error.code) === "ETIMEDOUT";
+     }
+     function getErrorOutput(error) {
+       const stderr = error === null || error === void 0 ? void 0 : error.stderr;
+@@ -1547,6 +1600,12 @@ var require_hermesBytecode = __commonJS({
+       return error instanceof Error ? error.message : String(error);
+     }
+     function warnFallback(error) {
++      // Fails the build instead of shipping source strings: when every attempt got
++      // stuck, hermesc does not work on this machine, and the whole bundle would
++      // ship without bytecode behind a warning.
++      if (isTimeout(error)) {
++        throw error;
++      }
+       const reason = getErrorOutput(error).trim().split("\n")[0];
+       warnOnce(`Could not compile a worklet to Hermes bytecode, falling back to a source string. ${reason}`);
+       return null;

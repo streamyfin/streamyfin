@@ -42,9 +42,6 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 jest.mock("@/utils/profiles/native", () => ({
   generateDeviceProfile: () => ({}),
 }));
-jest.mock("@/utils/subtitles/subtitleStyle", () => ({
-  buildSubtitleStyle: () => ({}),
-}));
 let mockCastAvailable = true;
 jest.mock("@/modules/mpv-player/src/cast", () => ({
   isCastAvailable: () => mockCastAvailable,
@@ -113,9 +110,33 @@ describe("the native player's stream headers", () => {
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
     ).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="token"',
+      Authorization: 'MediaBrowser Token=""',
     });
   });
+
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test.each([
+    ["the file itself", undefined],
+    ["a transcode", "/videos/1/master.m3u8?ApiKey=token"],
+  ])(
+    "carry an Authorization with no token in it for %s",
+    async (_, transcodingUrl) => {
+      setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+      expect(
+        await streamHeaders({
+          url: `${SERVER}${transcodingUrl ?? "/Videos/1/stream?ApiKey=token"}`,
+          transcodingUrl,
+        }),
+      ).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
+    },
+  );
 
   test("never carry a comma", async () => {
     // mpv takes the headers as one comma separated list with no escape, so a
@@ -136,7 +157,7 @@ describe("the native player's stream headers", () => {
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
     ).toEqual({
       "accept-language": "de",
-      Authorization: 'MediaBrowser Token="token"',
+      Authorization: 'MediaBrowser Token=""',
     });
   });
 
@@ -701,13 +722,13 @@ describe("external sidecar subtitles", () => {
     SERVER,
   )}`;
 
-  const buildWithSidecar = async () => {
+  const buildWithSidecar = async (stream = sidecar(), subtitleIndex = -1) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/item-1/stream?static=true`,
       sessionId: "session-1",
       mediaSource: {
         Id: "source-1",
-        MediaStreams: [{ Type: "Video", Index: 0 }, sidecar()],
+        MediaStreams: [{ Type: "Video", Index: 0 }, stream],
       },
     } as Awaited<ReturnType<typeof getStreamUrl>>);
 
@@ -718,7 +739,7 @@ describe("external sidecar subtitles", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
       } as Settings,
-      req: { itemId: "item-1", offline: false },
+      req: { itemId: "item-1", offline: false, subtitleIndex },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
@@ -738,6 +759,17 @@ describe("external sidecar subtitles", () => {
 
   afterEach(() => {
     getActivePlayerType.mockReturnValue("mpv");
+  });
+
+  test("starts an MP4's own subtitle without the size each line carries", async () => {
+    getActivePlayerType.mockReturnValue("mpv");
+    const modeFor = async (Codec: string, picked = 5) =>
+      (await buildWithSidecar({ ...sidecar(), Codec }, picked))?.config
+        .subtitleStyle?.assOverride;
+
+    expect(await modeFor("mov_text")).toBe("strip");
+    expect(await modeFor("mov_text", -1)).toBe("no");
+    expect(await modeFor("subrip")).toBe("no");
   });
 
   test("negotiates for the engine it plays with", async () => {

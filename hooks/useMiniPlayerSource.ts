@@ -110,8 +110,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     subscribeSession,
     getSession,
   );
-  const target = useRemoteTarget().target;
-  const tvName = target?.name ?? null;
+  const tvName = useRemoteTarget().target?.name ?? null;
   const remote = useRemotePlayback();
   const client = useCastClient();
   const userId = useAtomValue(userAtom)?.Id;
@@ -250,7 +249,6 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     entries,
     index,
     repeat,
-    target,
     tvName,
     remote.connected,
     remote.phase,

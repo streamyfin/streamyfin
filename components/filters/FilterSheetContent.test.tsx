@@ -6,8 +6,12 @@ import {
   within,
 } from "@testing-library/react-native";
 import { type ComponentProps, StrictMode } from "react";
-import { StyleSheet } from "react-native";
-import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
+import { Dimensions, FlatList, StyleSheet } from "react-native";
+import {
+  FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_MAX_HEIGHT_RATIO,
+} from "@/constants/Values";
 import { FilterSheetContent } from "./FilterSheetContent";
 
 // The shared double drops the counts, which the header is about. One `t` for
@@ -16,6 +20,17 @@ jest.mock("react-i18next", () => {
   const t = (key: string, options?: { count: number }) =>
     options ? `${options.count} ${key}` : key;
   return { useTranslation: () => ({ t }) };
+});
+
+// Told apart from a plain field, which the sheet does not move for.
+jest.mock("@gorhom/bottom-sheet", () => {
+  const actual = jest.requireActual("@gorhom/bottom-sheet/mock");
+  return {
+    ...actual,
+    BottomSheetTextInput: (props: object) => (
+      <actual.BottomSheetTextInput testID='sheet-field' {...props} />
+    ),
+  };
 });
 
 const noop = () => {};
@@ -65,6 +80,20 @@ const groups = () => {
       !next || Boolean(next.borderTopLeftRadius),
     );
   });
+  return found;
+};
+
+const searchFor = async (text: string) => {
+  await act(async () => {
+    fireEvent.changeText(screen.getByTestId("sheet-field"), text);
+  });
+};
+
+// The scroll view the sheet measures to find its own height.
+const scrollView = () => {
+  const [found] = screen.container.queryAll(
+    (node) => node.type === "RCTScrollView",
+  );
   return found;
 };
 
@@ -172,6 +201,104 @@ describe("FilterSheetContent", () => {
     expect(groups()[0]).toEqual(["Genre 12"]);
   });
 
+  // Otherwise the sheet shrinks to the few rows a search leaves, and those are
+  // behind the keyboard.
+  test("keeps the height of the whole list while a search is on", async () => {
+    const minHeight = () =>
+      StyleSheet.flatten(scrollView().props.contentContainerStyle).minHeight;
+    await renderList({ data: entries(20), multiple: true });
+    await fireEvent(scrollView(), "contentSizeChange", 400, 500);
+    expect(minHeight()).toBe(0);
+
+    await searchFor("genre 12");
+    expect(minHeight()).toBe(500);
+    await fireEvent(scrollView(), "contentSizeChange", 400, 510);
+    await searchFor("genre 1");
+    expect(minHeight()).toBe(500);
+
+    await searchFor("");
+    expect(minHeight()).toBe(0);
+  });
+
+  // Any more is room to scroll the hits under the header, where they stay.
+  test("holds no more than the sheet can show", async () => {
+    await renderList({ data: entries(20), multiple: true });
+    await fireEvent(scrollView(), "contentSizeChange", 400, 50_000);
+
+    await searchFor("genre 12");
+
+    expect(
+      StyleSheet.flatten(scrollView().props.contentContainerStyle).minHeight,
+    ).toBe(
+      Dimensions.get("window").height * SHEET_MAX_HEIGHT_RATIO -
+        SHEET_HANDLE_HEIGHT,
+    );
+  });
+
+  test("shows what a search finds from the top", async () => {
+    await renderList({ data: entries(20), multiple: true });
+    // From here on: the list also goes to the top as it opens.
+    const scrollToOffset = jest.spyOn(FlatList.prototype, "scrollToOffset");
+
+    await searchFor("genre 1");
+
+    expect(scrollToOffset).toHaveBeenLastCalledWith({
+      offset: 0,
+      animated: false,
+    });
+    scrollToOffset.mockRestore();
+  });
+
+  test("ends a search with the button in the field, not the selection", async () => {
+    const clearSearch = () =>
+      within(screen.getByTestId("sheet-field").parent!).queryByRole("button");
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 5"],
+      multiple: true,
+    });
+    expect(clearSearch()).toBeNull();
+
+    await searchFor("genre 12");
+    expect(rows()).toEqual(["Genre 12"]);
+    await fireEvent.press(clearSearch()!);
+
+    expect(screen.getByTestId("sheet-field").props.value).toBe("");
+    expect(clearSearch()).toBeNull();
+    expect(rows()).toHaveLength(20);
+    expect(
+      screen.getByRole("checkbox", { name: "Genre 5", checked: true }),
+    ).toBeTruthy();
+  });
+
+  // A screen reader has only the names: one clears the picks, one the search.
+  test("names the button in the field apart from the one for the picks", async () => {
+    await renderList({
+      data: entries(20),
+      initialValues: ["Genre 5"],
+      multiple: true,
+    });
+
+    await searchFor("genre 12");
+
+    expect(
+      screen.getAllByRole("button", { name: "seerr.clear_selection" }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", { name: "home.settings.search.clear" }),
+    ).toHaveLength(1);
+  });
+
+  test("says so when a search finds nothing", async () => {
+    await renderList({ data: entries(20), multiple: true });
+    expect(screen.queryByText("search.no_results")).toBeNull();
+
+    await searchFor("western");
+
+    expect(screen.getByText("search.no_results")).toBeTruthy();
+    expect(screen.queryAllByRole("checkbox")).toEqual([]);
+  });
+
   test("searches a list that has its selected entries first", async () => {
     await renderList({
       data: entries(20),
@@ -255,6 +382,155 @@ describe("FilterSheetContent", () => {
     await press("Comedy");
     await view.unmount();
     expect(set.mock.calls).toEqual([[["Action", "Comedy"]]]);
+  });
+
+  const matchMode = (name: "any" | "all") =>
+    screen.getByRole("radio", { name: `library.filters.match_${name}` });
+
+  test("offers to match any or all only where the list can", async () => {
+    const view = await renderList({ multiple: true });
+    expect(screen.queryByText("library.filters.match_all")).toBeNull();
+    await view.unmount();
+
+    await renderList({ multiple: true, matchAll: true });
+    expect(matchMode("all")).toBeChecked();
+    expect(matchMode("any")).not.toBeChecked();
+  });
+
+  type Shown = ReturnType<typeof screen.toJSON> | string;
+
+  // Every text on the sheet from top to bottom, a field by its placeholder.
+  const shownTexts = (node: Shown = screen.toJSON()): string[] => {
+    if (!node) return [];
+    if (typeof node === "string") return [node];
+    const { placeholder } = node.props;
+    return [
+      ...(placeholder ? [placeholder] : []),
+      ...(node.children ?? []).flatMap((child) => shownTexts(child as Shown)),
+    ];
+  };
+
+  // The keyboard of a phone on its side leaves room for one row under the title.
+  // With the switch there, the field being typed into was behind the keyboard.
+  test("puts the search box right under the title, then the match switch", async () => {
+    await renderList({ data: entries(20), multiple: true, matchAll: true });
+
+    const order = [
+      "20 search.x_items",
+      "search.search",
+      "library.filters.match_any",
+      "library.filters.match_all",
+      "Genre 0",
+    ];
+    expect(shownTexts().filter((text) => order.includes(text))).toEqual(order);
+  });
+
+  // The switch shares the room over the keyboard with the rows a search leaves,
+  // and turning the phone changes how much of it there is.
+  test("keeps the switch, its pick and the hits through a search and a rotation", async () => {
+    const atStart = {
+      window: Dimensions.get("window"),
+      screen: Dimensions.get("screen"),
+    };
+    const turnTo = (width: number, height: number) =>
+      act(async () => {
+        const size = { width, height, scale: 2, fontScale: 1 };
+        Dimensions.set({ window: size, screen: size });
+      });
+    const set = jest.fn();
+    try {
+      await turnTo(375, 667);
+      const view = await renderList({
+        data: entries(20),
+        set,
+        multiple: true,
+        matchAll: false,
+      });
+      await fireEvent(scrollView(), "contentSizeChange", 375, 1200);
+      await press("library.filters.match_all");
+      await searchFor("genre 12");
+
+      for (const [width, height] of [
+        [375, 667],
+        [667, 375],
+        [375, 667],
+      ]) {
+        await turnTo(width, height);
+        expect(shownTexts().slice(-4)).toEqual([
+          "search.search",
+          "library.filters.match_any",
+          "library.filters.match_all",
+          "Genre 12",
+        ]);
+        expect(matchMode("all")).toBeChecked();
+        expect(
+          StyleSheet.flatten(scrollView().props.contentContainerStyle)
+            .minHeight,
+        ).toBe(height * SHEET_MAX_HEIGHT_RATIO - SHEET_HANDLE_HEIGHT);
+      }
+
+      await press("Genre 12");
+      await view.unmount();
+      expect(set.mock.calls).toEqual([[["Genre 12"], true]]);
+    } finally {
+      await act(async () => Dimensions.set(atStart));
+    }
+  });
+
+  test("keeps the match switch where a list is too short to search", async () => {
+    await renderList({ data: entries(15), multiple: true, matchAll: true });
+
+    expect(screen.queryByPlaceholderText("search.search")).toBeNull();
+    expect(matchMode("all")).toBeChecked();
+  });
+
+  test("hands back the picks and how they combine at once", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action"],
+      set,
+      multiple: true,
+      matchAll: false,
+    });
+
+    await press("library.filters.match_all");
+    await press("Drama");
+    expect(matchMode("all")).toBeChecked();
+    expect(set).not.toHaveBeenCalled();
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Action", "Drama"], true]]);
+  });
+
+  test("applies a change of how the picks combine on its own", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action", "Drama"],
+      set,
+      multiple: true,
+      matchAll: true,
+    });
+
+    await press("library.filters.match_any");
+
+    await view.unmount();
+    expect(set.mock.calls).toEqual([[["Action", "Drama"], false]]);
+  });
+
+  test("applies nothing when match all is switched on and off again", async () => {
+    const set = jest.fn();
+    const view = await renderList({
+      initialValues: ["Action"],
+      set,
+      multiple: true,
+      matchAll: false,
+    });
+
+    await press("library.filters.match_all");
+    await press("library.filters.match_any");
+
+    await view.unmount();
+    expect(set).not.toHaveBeenCalled();
   });
 
   test("counts the entries, or the selected ones once there are any", async () => {

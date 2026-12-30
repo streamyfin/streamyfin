@@ -29,17 +29,18 @@ android {
 }
 
 dependencies {
+  implementation project(':network-session')
   // Jetpack Compose, pinned to the versions @expo/ui resolves so the app
   // ends up with one Compose runtime rather than two.
   implementation 'androidx.compose.foundation:foundation-android:1.12.1'
   implementation 'androidx.compose.ui:ui-android:1.12.1'
-  implementation 'androidx.compose.material3:material3:1.5.0-rc01'
-  implementation 'androidx.compose.material3:material3-android:1.5.0-rc01'
+  implementation 'androidx.compose.material3:material3:1.5.0'
+  implementation 'androidx.compose.material3:material3-android:1.5.0'
   implementation 'androidx.compose.material:material-icons-core:1.7.8'
   // Only for the three glyphs core doesn't ship (fast-forward, sparkles,
   // filter). Already on the app's classpath via modules/mpv-player.
   implementation 'androidx.compose.material:material-icons-extended:1.7.8'
-  implementation 'androidx.core:core-ktx:1.19.1'
+  implementation 'androidx.core:core-ktx:1.20.0'
 
   testImplementation 'junit:junit:4.13.2'
   // The payload parser reads org.json, which the unit test android.jar only stubs.
