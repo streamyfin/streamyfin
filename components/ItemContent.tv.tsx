@@ -87,6 +87,10 @@ import {
 import { isPlayableItem } from "@/utils/jellyfin/media/isPlayableItem";
 import { getPlayingRunTimeTicks } from "@/utils/jellyfin/mediaSourceVersion";
 import { streamLanguageName } from "@/utils/jellyfin/trackLabel";
+import {
+  type TrackPicks,
+  tracksOnVersion,
+} from "@/utils/jellyfin/tracksOnVersion";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { scaleSize } from "@/utils/scaleSize";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
@@ -193,6 +197,9 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const [selectedOptions, setSelectedOptions] = useState<
       SelectedOptions | undefined
     >(undefined);
+    // The tracks picked by hand, each with the version it was picked on: a
+    // default is not a choice, so only these follow a version change.
+    const picks = useRef<TrackPicks>({});
 
     // On Jellyfin 12 each version keeps its own resume point and played
     // state, so those read the selected version's UserData.
@@ -224,6 +231,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
 
     // Set default play options
     useEffect(() => {
+      picks.current = {};
       setSelectedOptions(() => ({
         bitrate: defaultBitrate,
         mediaSource: defaultMediaSource ?? undefined,
@@ -496,11 +504,22 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
       [t, selectedOptions?.bitrate],
     );
 
+    const rememberPick = useCallback(
+      (kind: keyof TrackPicks, index: number) => {
+        const source = selectedOptions?.mediaSource;
+        if (source) {
+          picks.current = { ...picks.current, [kind]: { source, index } };
+        }
+      },
+      [selectedOptions?.mediaSource],
+    );
+
     // Handlers for option changes. A pick here is as deliberate as one made
     // inside the player, so it feeds the per-series memory the same way —
     // otherwise the next episode comes back on the server's default track.
     const handleAudioChange = useCallback(
       (row: TrackMenuRow) => {
+        rememberPick("audio", row.index);
         setSelectedOptions((prev) =>
           prev ? { ...prev, audioIndex: row.index } : undefined,
         );
@@ -511,11 +530,12 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           settings,
         });
       },
-      [item, itemWithSources, settings],
+      [item, itemWithSources, settings, rememberPick],
     );
 
     const handleSubtitleChange = useCallback(
       (row: TrackMenuRow) => {
+        rememberPick("subtitle", row.index);
         setSelectedOptions((prev) =>
           prev
             ? {
@@ -533,7 +553,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
           settings,
         });
       },
-      [item, itemWithSources, settings],
+      [item, itemWithSources, settings, rememberPick],
     );
 
     // Keep the ref updated with the latest callback
@@ -541,24 +561,27 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
 
     const handleMediaSourceChange = useCallback(
       (mediaSource: MediaSourceInfo) => {
-        const defaultAudio = mediaSource.MediaStreams?.find(
-          (s) => s.Type === "Audio" && s.IsDefault,
-        );
-        const defaultSubtitle = mediaSource.MediaStreams?.find(
-          (s) => s.Type === "Subtitle" && s.IsDefault,
+        if (!item) return;
+        const tracks = tracksOnVersion(
+          item,
+          mediaSource,
+          settings,
+          picks.current,
         );
         setSelectedOptions((prev) =>
           prev
             ? {
                 ...prev,
                 mediaSource,
-                audioIndex: defaultAudio?.Index ?? prev.audioIndex,
-                subtitleIndex: defaultSubtitle?.Index ?? -1,
+                ...tracks,
+                // A subtitle saved on this device belongs to the item, not to
+                // one of its versions.
+                ...(prev.subtitlePath && { subtitleIndex: prev.subtitleIndex }),
               }
             : undefined,
         );
       },
-      [],
+      [item, settings],
     );
 
     const handleQualityChange = useCallback((bitrate: Bitrate) => {
