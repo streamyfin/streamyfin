@@ -48,6 +48,7 @@ export const usePushRegistration = (
   // second.
   const sent = useRef<string | null>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(headersVersion): registers again when the custom headers change
   useEffect(() => {
     if (Platform.isTV) return;
 

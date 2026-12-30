@@ -141,12 +141,14 @@ export const useNotificationRegistration = (): string | null | undefined => {
             return;
           }
           // Currently the notifications supported by the plugin will send data for deep links.
-          const { title, data } = response.notification.request.content;
-          writeInfoLog(`Notification ${title} opened`, data);
+          const { data } = response.notification.request.content;
+          // The message goes out with crash reports, the data stays here: the
+          // title and the route are whatever the sender wrote.
+          writeInfoLog("Notification opened", data);
 
           const url = notificationRoute(data);
 
-          writeInfoLog(`Notification attempting to redirect to ${url}`);
+          writeInfoLog("Notification attempting to redirect", { url });
           if (url) {
             latestRouter.current.push(url as never);
           }
