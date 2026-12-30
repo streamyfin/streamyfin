@@ -1,0 +1,30 @@
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'expo.modules.networksession'
+version = '1.0.0'
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace "expo.modules.networksession"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // The version background-downloader holds the app to, see its build.gradle.
+  api 'com.squareup.okhttp3:okhttp:4.12.1'
+  // The players' HTTP source. The same release as their other Media3 artifacts, see exoplayer-player.
+  def media3Version = rootProject.ext.has('media3Version') ? rootProject.ext.get('media3Version') : '1.11.1'
+  implementation "androidx.media3:media3-datasource-okhttp:${media3Version}"
+
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.18.1'
+  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
+  testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.1'
+}
