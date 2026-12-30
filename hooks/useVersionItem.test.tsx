@@ -6,6 +6,7 @@ import { useVersionItem, useVersionItemState } from "./useVersionItem";
 
 let mockServerVersion = "12.0.0";
 let mockOffline = false;
+let mockServerInfo: () => Promise<{ data: { Version: string } }>;
 const mockGetItem = jest.fn();
 
 jest.mock("@/providers/JellyfinProvider", () => {
@@ -20,9 +21,7 @@ jest.mock("@/providers/OfflineModeProvider", () => ({
 }));
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSystemApi: () => ({
-    getPublicSystemInfo: async () => ({
-      data: { Version: mockServerVersion },
-    }),
+    getPublicSystemInfo: () => mockServerInfo(),
   }),
   getLibraryApi: () => ({ getItem: mockGetItem }),
 }));
@@ -62,6 +61,7 @@ const render = async (mediaSourceId: string) => {
 beforeEach(() => {
   mockServerVersion = "12.0.0";
   mockOffline = false;
+  mockServerInfo = async () => ({ data: { Version: mockServerVersion } });
   mockGetItem.mockReset();
   mockGetItem.mockResolvedValue({ data: alternate });
 });
@@ -134,6 +134,61 @@ test("is not waiting when the primary version is selected", async () => {
 
   expect(result.current).toEqual({ versionItem: primary, isPending: false });
   expect(mockGetItem).not.toHaveBeenCalled();
+});
+
+describe("before the server has said its version", () => {
+  const renderState = async (mediaSourceId: string) => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      },
+    });
+    const { result } = await renderHook(
+      () => useVersionItemState(primary, versions, mediaSourceId),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>
+            <JotaiProvider store={createStore()}>{children}</JotaiProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    return result;
+  };
+
+  // Whether the version has a resume point of its own is not known yet.
+  test("waits with another version selected, then has its item", async () => {
+    let answer = () => {};
+    mockServerInfo = () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ data: { Version: "12.0.0" } });
+      });
+    const result = await renderState("alt");
+    expect(result.current).toEqual({ versionItem: primary, isPending: true });
+
+    await act(async () => answer());
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        versionItem: alternate,
+        isPending: false,
+      }),
+    );
+  });
+
+  test("does not wait with the primary version selected", async () => {
+    mockServerInfo = () => new Promise(() => {});
+    const result = await renderState("primary");
+    expect(result.current).toEqual({ versionItem: primary, isPending: false });
+  });
+
+  test("stops waiting when the server does not say", async () => {
+    mockServerInfo = async () => {
+      throw new Error("no answer");
+    };
+    const result = await renderState("alt");
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(result.current.versionItem).toBe(primary);
+  });
 });
 
 // A failed request is not a wait: the primary's data is all there is, and

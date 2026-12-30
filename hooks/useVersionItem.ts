@@ -4,9 +4,10 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { useServerVersion } from "@/hooks/useServerVersion";
+import { useServerVersionState } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
+import { isAlternateVersion } from "@/utils/jellyfin/mediaSourceVersion";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 import { getVersionItemId } from "@/utils/jellyfin/versionItem";
 
@@ -28,8 +29,9 @@ export const useVersionItem = (
  *
  * While it is, `versionItem` is the primary item standing in, so its resume
  * point and played state are another version's: a control that acts on them
- * (Play, the played toggle) waits. A request that failed is not pending, and
- * the primary's data is then all there is.
+ * (Play, the played toggle) waits. So it does until the server has said its
+ * version, which decides whether there is a version item at all. A request
+ * that failed is not pending, and the primary's data is then all there is.
  */
 export const useVersionItemState = (
   item: BaseItemDto | null | undefined,
@@ -40,7 +42,8 @@ export const useVersionItemState = (
   const user = useAtomValue(userAtom);
   const offline = useOfflineMode();
 
-  const serverVersion = useServerVersion({ enabled: !offline });
+  const { version: serverVersion, isLoading: isServerVersionLoading } =
+    useServerVersionState({ enabled: !offline });
 
   const versionItemId = getVersionItemId(
     item,
@@ -61,6 +64,9 @@ export const useVersionItemState = (
 
   return {
     versionItem: versionItemId && versionItem ? versionItem : item,
-    isPending: !!versionItemId && isLoading,
+    isPending: versionItemId
+      ? isLoading
+      : isServerVersionLoading &&
+        isAlternateVersion(item?.Id, mediaSources, mediaSourceId),
   };
 };
