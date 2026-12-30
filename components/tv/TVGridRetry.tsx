@@ -9,9 +9,14 @@ interface Props {
   onRetry: () => void;
   /** Shows a spinner. The button stays enabled: a disabled one loses the focus. */
   retrying?: boolean;
+  hasTVPreferredFocus?: boolean;
 }
 
-export function TVGridRetry({ onRetry, retrying = false }: Props) {
+export function TVGridRetry({
+  onRetry,
+  retrying = false,
+  hasTVPreferredFocus,
+}: Props) {
   const { t } = useTranslation();
   const { body } = useScaledTVTypography();
 
@@ -20,7 +25,11 @@ export function TVGridRetry({ onRetry, retrying = false }: Props) {
       autoFocus
       style={{ alignItems: "center", paddingVertical: 12 }}
     >
-      <TVButton variant='secondary' onPress={onRetry}>
+      <TVButton
+        variant='secondary'
+        onPress={onRetry}
+        hasTVPreferredFocus={hasTVPreferredFocus}
+      >
         <View>
           {/* Keeps its room under the spinner, or the button grows and moves
               the text above it. */}

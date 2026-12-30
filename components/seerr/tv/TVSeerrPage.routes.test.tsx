@@ -14,6 +14,7 @@ import TVSeasonSelectModalPage from "@/app/(auth)/tv-season-select-modal";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { cardAround, cardOf, openRoutes } from "@/test-utils/tvModalRoutes";
+import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { MediaType } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { TVSeerrPage } from "./TVSeerrPage";
@@ -34,9 +35,17 @@ jest.mock("@/components/tv", () => ({
   TVOptionSelector: jest.requireActual("@/components/tv/TVOptionSelector")
     .TVOptionSelector,
 }));
-jest.mock("@/components/seerr/tv/TVSeerrSeasons", () => ({
-  TVSeerrSeasons: () => null,
-}));
+// Its cards load their episodes: only a season's own request button is here.
+jest.mock("@/components/seerr/tv/TVSeerrSeasons", () => {
+  const { Text } = jest.requireActual("react-native");
+  return {
+    TVSeerrSeasons: ({
+      onRequestSeason,
+    }: {
+      onRequestSeason: (seasonNumber: number) => void;
+    }) => <Text onPress={() => onRequestSeason(2)}>Request season 2</Text>,
+  };
+});
 jest.mock("@/components/GenreTags", () => ({ GenreTags: () => null }));
 jest.mock("@/components/Ratings", () => ({ SeerrRatings: () => null }));
 
@@ -201,4 +210,83 @@ test("on Android TV the page is remounted by a reload", async () => {
 
   await act(async () => answer({ ...details, overview: "Reloaded" }));
   expect(await screen.findByText("Reloaded")).toBeTruthy();
+});
+
+// Sonarr can keep its anime apart. The TV asked for one with the profile, the
+// folder and the tags of any other series, where the phone and Seerr do not.
+describe("the advanced sheet of a series", () => {
+  const ANIME = { profileId: 2, rootFolder: "/anime", tags: [2] };
+  const SERIES = { profileId: 1, rootFolder: "/series", tags: [1] };
+  const animeKeyword = { id: ANIME_KEYWORD_ID, name: "anime" };
+
+  beforeEach(() => {
+    mockAdvanced = true;
+    jest.spyOn(mockSeerr.seerrApi, "serviceDetails").mockResolvedValue({
+      server: {
+        activeProfileId: 1,
+        activeDirectory: "/series",
+        activeTags: [1],
+        activeAnimeProfileId: 2,
+        activeAnimeDirectory: "/anime",
+        activeAnimeTags: [2],
+      },
+      profiles: [
+        { id: 1, name: "HD" },
+        { id: 2, name: "Remux anime" },
+      ],
+      rootFolders: [
+        { id: 1, path: "/series" },
+        { id: 2, path: "/anime" },
+      ],
+      tags: [
+        { id: 1, label: "series" },
+        { id: 2, label: "anime" },
+      ],
+    } as never);
+  });
+
+  const press = async (label: string) => {
+    const button = () => screen.getAllByText(label).at(-1)!;
+    // Off until what it needs is known: the quota, then the service.
+    await waitFor(() => expect(cardOf(button())).toBeEnabled());
+    await fireEvent.press(button());
+  };
+
+  test.each([
+    ["an anime", [animeKeyword], ANIME],
+    ["any other series", [{ id: 1, name: "satire" }], SERIES],
+  ])(
+    "asks for %s with Sonarr's own settings for it, from the season sheet",
+    async (_kind, keywords, expected) => {
+      mockDetails.mockResolvedValue({ ...details, keywords });
+      const app = await openPage(MediaType.TV);
+
+      await press("seerr.request_button");
+      await screen.findByText("seerr.request_series");
+      await press("seerr.request_button");
+      await screen.findByText("seerr.quality_profile");
+      expect(openRoutes(app)).toEqual(["index", REQUEST]);
+
+      await press("seerr.request_button");
+      expect(mockRequestMedia.mock.calls.at(-1)?.[1]).toMatchObject({
+        seasons: [1, 2],
+        ...expected,
+      });
+    },
+  );
+
+  test("asks for one season of an anime with them too", async () => {
+    mockDetails.mockResolvedValue({ ...details, keywords: [animeKeyword] });
+    await openPage(MediaType.TV);
+
+    await fireEvent.press(screen.getByText("Request season 2"));
+    expect(await screen.findByText("Remux anime")).toBeTruthy();
+    expect(screen.getByText("/anime")).toBeTruthy();
+
+    await press("seerr.request_button");
+    expect(mockRequestMedia.mock.calls.at(-1)?.[1]).toMatchObject({
+      seasons: [2],
+      ...ANIME,
+    });
+  });
 });

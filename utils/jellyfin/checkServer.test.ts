@@ -43,6 +43,7 @@ import {
   checkJellyfinServer,
   HeaderNotSentError,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "./checkServer";
 
@@ -470,6 +471,67 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     expect(persistedHeaders).toHaveLength(0);
   });
 
+  // The headers stay with the server asked, so the one the redirect leads to
+  // refuses: an address with www, an old name, a gateway's login page.
+  test.each([
+    ["is refused there", async () => statusResponse(403)],
+    ["shows a login page there", loginPage],
+  ])("names where a redirect led when the check %s", async (_, answer) => {
+    routes({
+      https: async () => ({
+        ...(await answer()),
+        url: "https://www.media.example.com/System/Info/Public",
+      }),
+      http: async () => okResponse(),
+    });
+
+    const result = await check(HOST, secret);
+
+    expect(probed()).toEqual([`https://${HOST}`]);
+    expect(result).toBeInstanceOf(RedirectedElsewhereError);
+    expect(result).toMatchObject({ address: "https://www.media.example.com" });
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  test("names where the address as typed leads, not where the root does", async () => {
+    fetchImpl = async (url) => ({
+      ...statusResponse(403),
+      url: url.includes("/emby/")
+        ? "https://www.media.example.com/emby/System/Info/Public"
+        : "https://login.example.com/",
+    });
+
+    expect(await check(`https://${HOST}/emby`, secret)).toMatchObject({
+      address: "https://www.media.example.com/emby",
+    });
+  });
+
+  // It leads nowhere else: what is left to say is that http would send them in clear text.
+  test("a redirect to the same address over http is no other address", async () => {
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: `http://${HOST}/System/Info/Public`,
+      }),
+      http: async () => okResponse(),
+    });
+
+    expect(await check(HOST, secret)).toBeInstanceOf(HttpNotTriedError);
+    expect(probed()).toEqual([`https://${HOST}`]);
+  });
+
+  test("a redirect does not hide the server that then answers", async () => {
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+      http: async () => okResponse(),
+    });
+
+    expect(await check(HOST)).toMatchObject({ url: `http://${HOST}` });
+  });
+
   const stalled =
     (json: (init?: RequestInit) => Promise<unknown>) =>
     async (init?: RequestInit) =>
@@ -846,6 +908,43 @@ describe("checkJellyfinServer: a saved header that cannot be sent", () => {
     expect(failure).toBeInstanceOf(HeaderNotSentError);
     expect(failure.header).toBe("X-Gateway");
     expect(JSON.stringify(loggedMessages)).not.toContain("clé");
+  });
+
+  // A gateway sends a request without its header to its own sign-in page: that
+  // address is not the server's, and entering it would lead nowhere.
+  test.each([
+    ["with a scheme", URL_TYPED, URL_TYPED],
+    ["without a scheme", "jf.example.org", URL_TYPED],
+    ["under /emby", `${URL_TYPED}/emby`, `${URL_TYPED}/emby`],
+  ])("is named before where a redirect led, %s", async (_, input, savedFor) => {
+    mockSavedHeaders.clear();
+    mockSavedHeaders.set(savedFor, [header("X-Gateway", "clé")]);
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+    });
+
+    const failure = await checkJellyfinServer(input).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(HeaderNotSentError);
+    expect(failure.header).toBe("X-Gateway");
+  });
+
+  test("leaves the redirect to be named once every header can be sent", async () => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Gateway", "cle")]);
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+    });
+
+    const failure = await checkJellyfinServer(URL_TYPED).catch((e) => e);
+
+    expect(failure).toBeInstanceOf(RedirectedElsewhereError);
+    expect(failure.address).toBe("https://login.example.com");
   });
 
   // Its field already says so, and the rows typed replace the saved ones.

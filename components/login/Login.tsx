@@ -44,6 +44,7 @@ import {
   checkJellyfinServer,
   HeaderNotSentError,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -354,6 +355,11 @@ export const Login: React.FC = () => {
           Alert.alert(
             t("login.connection_failed"),
             t("custom_headers.not_sent", { name: e.header }),
+          );
+        } else if (e instanceof RedirectedElsewhereError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.address_redirects_elsewhere", { address: e.address }),
           );
         }
       } finally {
@@ -706,6 +712,7 @@ export const Login: React.FC = () => {
       {/* Dismissing only hides the code — polling continues so the login still
           completes if the code is authorized from another device afterwards. */}
       <QuickConnectCodeModal
+        serverUrl={api?.basePath || ""}
         code={quickConnectCode}
         status={quickConnectStatus}
         serverName={serverName || api?.basePath || ""}

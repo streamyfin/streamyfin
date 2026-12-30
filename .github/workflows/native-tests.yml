@@ -138,6 +138,7 @@ jobs:
             :exoplayer-player:testDebugUnitTest \
             :background-downloader:testDebugUnitTest \
             :hero-carousel:testDebugUnitTest \
+            :network-session:testDebugUnitTest \
             --no-daemon
 
       - name: 📤 Upload test reports

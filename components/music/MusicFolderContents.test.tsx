@@ -1,4 +1,9 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  type QueryClientConfig,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   fireEvent,
   render,
@@ -61,7 +66,11 @@ jest.mock("@/components/music/TrackOptionsSheets", () => ({
 const SUBFOLDERS = /filters=IsFolder/;
 const SONGS = /includeItemTypes=Audio/;
 
-const setup = () => {
+afterEach(() => onlineManager.setOnline(true));
+
+const setup = (
+  queries?: NonNullable<QueryClientConfig["defaultOptions"]>["queries"],
+) => {
   const api = makeApi();
   const store = createStore();
   store.set(apiAtom, api);
@@ -69,7 +78,11 @@ const setup = () => {
   const queryClient = new QueryClient({
     // No garbage collection timer to keep Jest running after the last test.
     defaultOptions: {
-      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      queries: {
+        gcTime: Number.POSITIVE_INFINITY,
+        retry: false,
+        ...queries,
+      },
     },
   });
   const show = () =>
@@ -103,6 +116,30 @@ describe("a music folder that failed to load", () => {
 
     expect(await screen.findByText("music.folder_empty")).toBeTruthy();
   });
+
+  // Offline, React Query pauses the retries: the query never turns failed.
+  it.each([
+    ["its songs", SONGS, SUBFOLDERS],
+    ["its subfolders", SUBFOLDERS, SONGS],
+  ])(
+    "is not called empty while the retries for %s are paused",
+    async (_label, failing, working) => {
+      const { api, show } = setup({
+        networkMode: "offlineFirst",
+        retry: 1,
+        retryDelay: 0,
+      });
+      api.mock.onGet(failing).reply(500);
+      api.mock.onGet(working).reply(200, { Items: [] });
+      onlineManager.setOnline(false);
+      await show();
+
+      expect(
+        await screen.findByText("common.something_went_wrong"),
+      ).toBeTruthy();
+      expect(screen.queryByText("music.folder_empty")).toBeNull();
+    },
+  );
 
   it("shows an empty folder as empty", async () => {
     const { api, show } = setup();

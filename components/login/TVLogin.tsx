@@ -21,6 +21,7 @@ import {
   checkJellyfinServer,
   HeaderNotSentError,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { writeErrorLog } from "@/utils/log";
@@ -283,6 +284,13 @@ export const TVLogin: React.FC = () => {
           Alert.alert(
             t("login.connection_failed"),
             t("custom_headers.not_sent", { name: error.header }),
+          );
+          return;
+        }
+        if (error instanceof RedirectedElsewhereError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.address_redirects_elsewhere", { address: error.address }),
           );
           return;
         }
