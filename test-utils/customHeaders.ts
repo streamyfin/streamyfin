@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import {
   normalizeCustomHeaders,
   refusedHeaderName,
+  refusedHeaderNames,
   refusedInHeaderName,
   refusedInHeaderValue,
   typedHeaders,
@@ -62,6 +63,7 @@ export const customHeadersModule = () => ({
   // Pure, so the specs exercise the real thing.
   normalizeCustomHeaders,
   refusedHeaderName,
+  refusedHeaderNames,
   refusedInHeaderName,
   refusedInHeaderValue,
   typedHeaders,

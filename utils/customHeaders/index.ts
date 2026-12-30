@@ -8,6 +8,7 @@ export {
 export {
   normalizeCustomHeaders,
   refusedHeaderName,
+  refusedHeaderNames,
   refusedInHeaderName,
   refusedInHeaderValue,
   typedHeaders,

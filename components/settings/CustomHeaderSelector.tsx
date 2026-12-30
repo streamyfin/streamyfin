@@ -1,17 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useAtomValue } from "jotai";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
+import { useJellyfinHeaderNames } from "@/hooks/useJellyfinHeaderNames";
 import {
   type CustomHeader,
-  customHeadersVersionAtom,
   getIntegrationHeaderConfig,
-  getJellyfinHeaders,
   type HeaderConfig,
   type HeaderSource,
   type IntegrationKey,
@@ -70,13 +68,7 @@ export function CustomHeaderSelector({
     [config, persist],
   );
 
-  // Subscribed to the version so the preview isn't stale after the Jellyfin
-  // headers are edited on another screen while this one stays mounted.
-  const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
-  const jellyfinHeaderNames = useMemo(
-    () => Object.keys(getJellyfinHeaders(serverUrl)),
-    [serverUrl, customHeadersVersion],
-  );
+  const { sent, notSent } = useJellyfinHeaderNames();
 
   return (
     <View className='mt-4'>
@@ -118,12 +110,12 @@ export function CustomHeaderSelector({
           <Text className='text-xs text-neutral-500 mb-2'>
             {t("custom_headers.using_jellyfin_headers")}
           </Text>
-          {jellyfinHeaderNames.length === 0 ? (
+          {sent.length === 0 && notSent.length === 0 ? (
             <Text className='text-xs text-neutral-400 italic'>
               {t("custom_headers.no_jellyfin_headers")}
             </Text>
           ) : (
-            jellyfinHeaderNames.map((name) => (
+            sent.map((name) => (
               <View key={name} className='flex-row items-center gap-2 mb-1'>
                 <Ionicons
                   name='checkmark-circle'
@@ -134,6 +126,11 @@ export function CustomHeaderSelector({
               </View>
             ))
           )}
+          {notSent.map((name) => (
+            <Text key={name} className='text-xs text-danger-light mt-1'>
+              {t("custom_headers.not_sent", { name })}
+            </Text>
+          ))}
         </View>
       ) : null}
 

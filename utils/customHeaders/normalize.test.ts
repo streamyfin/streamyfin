@@ -1,6 +1,7 @@
 import {
   normalizeCustomHeaders,
   refusedHeaderName,
+  refusedHeaderNames,
   refusedInHeaderName,
   refusedInHeaderValue,
   typedHeaders,
@@ -138,6 +139,27 @@ describe("the first character a header cannot carry", () => {
     expect(refusedHeaderName([{ ...accent, key: " " }, accent])).toBe(
       "X-Accent",
     );
+  });
+});
+
+describe("refusedHeaderNames", () => {
+  const accent = { key: "X-Accent", value: "clé", enabled: true };
+
+  test("names each header left out for a character, once", () => {
+    expect(
+      refusedHeaderNames([
+        accent,
+        { key: "X-Plain", value: "abc", enabled: true },
+        { key: " X-Two ", value: "é", enabled: true },
+        accent,
+      ]),
+    ).toEqual(["X-Accent", "X-Two"]);
+  });
+
+  test("names none for a row turned off, half filled in, or none at all", () => {
+    expect(refusedHeaderNames([{ ...accent, enabled: false }])).toEqual([]);
+    expect(refusedHeaderNames([{ ...accent, key: " " }])).toEqual([]);
+    expect(refusedHeaderNames(undefined)).toEqual([]);
   });
 });
 

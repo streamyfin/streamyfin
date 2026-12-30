@@ -1,22 +1,19 @@
 /** The custom headers a server or an integration is sent, in rows of the TV's pages. */
-import { useAtomValue } from "jotai";
 import { Fragment, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ViewInstance } from "react-native";
 import type { RowLook } from "@/components/settings/rows/look";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
 import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
+import { useJellyfinHeaderNames } from "@/hooks/useJellyfinHeaderNames";
 import { useTVHeaderFocus } from "@/hooks/useTVHeaderFocus";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
-  customHeadersVersionAtom,
   getIntegrationHeaderConfig,
-  getJellyfinHeaders,
   HEADER_PRESETS,
   type HeaderConfig,
   type HeaderSource,
-  hasHeaders,
   type IntegrationKey,
   presetRows,
   updateIntegrationHeaderConfig,
@@ -203,8 +200,7 @@ export const IntegrationHeaders = ({
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integration),
   );
-  // The Jellyfin headers change on another page, with this one still mounted.
-  useAtomValue(customHeadersVersionAtom);
+  const { sent, notSent } = useJellyfinHeaderNames();
 
   const save = (next: HeaderConfig) => {
     setConfig(next);
@@ -221,9 +217,11 @@ export const IntegrationHeaders = ({
     none: t("custom_headers.integration_none"),
     jellyfin: t("custom_headers.using_jellyfin_headers"),
   };
-  const nothingToReuse =
-    config.source === "jellyfin" &&
-    !hasHeaders(getJellyfinHeaders(storage.getString("serverUrl")));
+  // In the panel, not a row of its own: the focus keeps its way.
+  const reused =
+    notSent.length > 0
+      ? notSent.map((name) => t("custom_headers.not_sent", { name })).join("\n")
+      : sent.length === 0 && t("custom_headers.no_jellyfin_headers");
 
   return (
     <>
@@ -231,9 +229,10 @@ export const IntegrationHeaders = ({
         look={{
           ...freeLook(`${integration}-headers`, title),
           description: says[config.source],
-          notice: nothingToReuse
-            ? { text: t("custom_headers.no_jellyfin_headers"), locked: false }
-            : undefined,
+          notice:
+            config.source === "jellyfin" && reused
+              ? { text: reused, locked: false }
+              : undefined,
         }}
         about={about}
         preferred={preferred}

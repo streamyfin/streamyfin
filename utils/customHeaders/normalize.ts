@@ -57,10 +57,17 @@ const isRefused = ({ key, value }: CustomHeader): boolean =>
 const isLeftOut = (header: CustomHeader): boolean =>
   header.enabled && header.key.trim() !== "" && isRefused(header);
 
-/** The first header left out of every request for a character it holds. */
+/** The headers left out of every request for a character they hold, by name. */
+export const refusedHeaderNames = (
+  headers?: CustomHeader[] | null,
+): string[] => [
+  ...new Set(headers?.filter(isLeftOut).map(({ key }) => key.trim())),
+];
+
+/** The first of them. */
 export const refusedHeaderName = (
   headers?: CustomHeader[] | null,
-): string | undefined => headers?.find(isLeftOut)?.key.trim();
+): string | undefined => refusedHeaderNames(headers)[0];
 
 /**
  * The rows to store for what an editor holds: a name or a value that cannot be

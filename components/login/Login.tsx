@@ -37,11 +37,7 @@ import {
   useJellyfin,
   userAtom,
 } from "@/providers/JellyfinProvider";
-import {
-  type CustomHeader,
-  typedHeaders,
-  usableCustomHeaders,
-} from "@/utils/customHeaders";
+import { type CustomHeader, typedHeaders } from "@/utils/customHeaders";
 import { expectedErrorMessage } from "@/utils/errors";
 import {
   type CheckedServer,
@@ -124,7 +120,7 @@ export const Login: React.FC = () => {
   // overwrite a saved server's working headers. Clearing them is done from
   // Settings → Network.
   const [pendingHeaders, setPendingHeaders] = useState<CustomHeader[]>([]);
-  const usableHeaders = usableCustomHeaders(pendingHeaders);
+  const connectHeaders = typedHeaders(pendingHeaders);
 
   const { showModal, hideModal, isVisible: sheetVisible } = useGlobalModal();
   // A sheet opened before a link still writes its rows as it closes, once the
@@ -649,7 +645,7 @@ export const Login: React.FC = () => {
                 loading={loadingServerCheck}
                 disabled={loadingServerCheck}
                 onPress={async () => {
-                  await handleConnect(serverURL, typedHeaders(pendingHeaders));
+                  await handleConnect(serverURL, connectHeaders);
                 }}
                 className='w-full grow'
               >
@@ -668,9 +664,9 @@ export const Login: React.FC = () => {
                 </Text>
                 <View className='flex flex-row items-center'>
                   <Text className='text-xs text-neutral-400 mr-1'>
-                    {usableHeaders.length > 0
+                    {connectHeaders
                       ? t("custom_headers.header_count", {
-                          count: usableHeaders.length,
+                          count: connectHeaders.length,
                         })
                       : t("custom_headers.source_none")}
                   </Text>

@@ -24,6 +24,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { tvConfirmAtom } from "@/utils/atoms/tvConfirm";
 import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import {
+  bumpCustomHeadersVersion,
   type CustomHeader,
   getIntegrationHeaderConfig,
   HEADER_PRESETS,
@@ -952,6 +953,13 @@ describe("integrations", () => {
     );
   });
 
+  const jellyfinHeader = (key: string, value: string): CustomHeader => ({
+    key,
+    value,
+    enabled: true,
+  });
+  const notSent = (name: string) =>
+    en.custom_headers.not_sent.replace("{{name}}", name);
   describe.each(["seerr", "streamystats", "marlin"] as const)(
     "the headers of %s",
     (integration) => {
@@ -975,6 +983,47 @@ describe("integrations", () => {
         expect(
           screen.queryByTestId(`setting-${integration}-add-header`),
         ).toBeNull();
+      });
+
+      it.each<[string, CustomHeader[], string[]]>([
+        [
+          "names the Jellyfin header that is not sent",
+          [jellyfinHeader("X-Probe", "clé")],
+          [notSent("X-Probe")],
+        ],
+        [
+          "names each one that is not sent, next to one that is",
+          [
+            jellyfinHeader("X-Probe", "clé"),
+            jellyfinHeader("X-Plain", "abc"),
+            jellyfinHeader("X-Two", "é"),
+          ],
+          [notSent("X-Probe"), notSent("X-Two")],
+        ],
+        [
+          "says there is none to reuse",
+          [],
+          [en.custom_headers.no_jellyfin_headers],
+        ],
+        ["says nothing more", [jellyfinHeader("X-Plain", "abc")], []],
+      ])("%s", async (_what, headers, notices) => {
+        mockServerHeaders = headers;
+        storage.set("serverUrl", "https://jellyfin.example.com");
+        bumpCustomHeadersVersion();
+        await open();
+        const before = rows();
+        await focus(id);
+        await press(id);
+        await pick("Jellyfin");
+
+        // In the panel: no row is added, so the focus keeps its way.
+        expect(rows()).toEqual(before);
+        const said = [
+          en.custom_headers.no_jellyfin_headers,
+          ...headers.map(({ key }) => notSent(key)),
+        ].filter((text) => panel().queryByText(text, { exact: false }));
+        expect(said).toEqual(notices);
+        expect(screen.queryByText(/clé/)).toBeNull();
       });
 
       it("are typed in rows once its own, and kept when the source changes", async () => {
