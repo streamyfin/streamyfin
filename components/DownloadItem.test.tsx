@@ -13,6 +13,7 @@ import { toast } from "sonner-native";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { queueAtom } from "@/utils/atoms/queue";
 import type { Settings } from "@/utils/atoms/settings";
 import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
 import { getDownloadDecision } from "@/utils/jellyfin/media/downloadDecision";
@@ -243,6 +244,7 @@ beforeEach(() => {
   mockDownloadedItems = [];
   mockSettings = null;
   mockProcesses = [];
+  getDefaultStore().set(queueAtom, []);
   mockIconMounts = {};
   mockIconsShown = {};
   mockSheetPropsByMount = [];
@@ -1467,6 +1469,28 @@ describe("DownloadItems, picking how much of a series", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  // It opened on that episode, and Download only answered that it was coming.
+  test.each(["coming down", "queued"])(
+    "an episode %s is not offered again, the rest of its season is",
+    async (state) => {
+      if (state === "queued") {
+        getDefaultStore().set(queueAtom, [
+          { id: "job", item: SEASON[1], execute: async () => {} },
+        ]);
+      } else mockProcesses = [{ item: SEASON[1], progress: 40 }];
+      await renderChoices();
+      expect(
+        screen.getByTestId("download-choice-episode").props.accessibilityState,
+      ).toEqual({ checked: false, disabled: true });
+      expect(detailOf("episode")).toContain(
+        "home.downloads.live_activity.downloading",
+      );
+      expect(isPicked("season")).toBe(true);
+      await confirmDownload("item_card.download.download_episodes");
+      expect(sent()).toEqual(["episode-1", "episode-3"]);
+    },
+  );
+
   test("leads to the downloads once every episode is on its way or here", async () => {
     mockDownloadedItems = [{ item: SEASON[0] }];
     mockProcesses = [
@@ -1546,6 +1570,26 @@ describe("DownloadItems, picking how much of a series", () => {
     await fireEvent(screen.getByRole("switch"), "valueChange", true);
     expect(all).toContain((7e9).bytesToReadable(1));
     expect(detailOf("season")).toContain((6e9).bytesToReadable(1));
+  });
+
+  // Max still transcodes what the download profile refuses, such as surround
+  // sound when the audio is set to stereo.
+  test("no size is given once the server says it would transcode", async () => {
+    jest
+      .mocked(getDownloadDecision)
+      .mockResolvedValue({ kind: "transcode", reasons: [] });
+    const sized: BaseItemDto = {
+      ...SEASON[1],
+      MediaSources: [{ Id: "source-2", Size: 1e9, MediaStreams: [] }],
+    };
+    await renderChoices([{ kind: "episode", items: [sized] }], [sized]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(
+      screen.getByText("item_card.download.decision_transcode_no_reason"),
+    ).toBeTruthy();
+    expect(detailOf("episode")).not.toContain((1e9).bytesToReadable(1));
   });
 
   test("an episode's size is that of the version picked, a season's is not", async () => {

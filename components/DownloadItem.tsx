@@ -181,15 +181,29 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     [downloadedFiles],
   );
 
+  // As one string, which a download's progress leaves as it is.
+  const onItsWayIds = [
+    ...processes.map((p) => p.item.Id),
+    ...queue.map((q) => q.item.Id),
+  ].join();
+  const isOnItsWay = useCallback(
+    (id: string | undefined) => !!id && onItsWayIds.split(",").includes(id),
+    [onItsWayIds],
+  );
+  // One on its way is refused when asked for again, so it is not offered.
+  const isLeft = useCallback(
+    ({ Id }: BaseItemDto) => !isDownloaded(Id) && !isOnItsWay(Id),
+    [isDownloaded, isOnItsWay],
+  );
+
   const [pickedChoice, setPickedChoice] = useState<DownloadChoice["kind"]>();
-  const hasLeft = (choice: DownloadChoice) =>
-    choice.items.some(({ Id }) => !isDownloaded(Id));
+  const hasLeft = (choice: DownloadChoice) => choice.items.some(isLeft);
   // With "Unwatched only" on, a season seen to its end has none to download.
   const hasSomeToDownload = ({ kind, items }: DownloadChoice) =>
     items.some(
-      ({ Id, UserData }) =>
-        !isDownloaded(Id) &&
-        !(downloadUnwatchedOnly && kind !== "episode" && UserData?.Played),
+      (item) =>
+        isLeft(item) &&
+        !(downloadUnwatchedOnly && kind !== "episode" && item.UserData?.Played),
     );
   // A pick whose last episode has come down since has nothing left to offer.
   const choice =
@@ -203,8 +217,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const isBatch = choice ? choice.kind !== "episode" : sheetItems.length > 1;
 
   const itemsNotDownloaded = useMemo(
-    () => sheetItems.filter((i) => !isDownloaded(i.Id)),
-    [sheetItems, isDownloaded],
+    () => sheetItems.filter(isLeft),
+    [sheetItems, isLeft],
   );
 
   // The sheet offers a source and tracks when one item is left to download,
@@ -535,14 +549,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   const onButtonPress = () => {
     // With a choice to make, one on its way must not keep the others away.
-    const hasMoreToPick =
-      !!choices &&
-      items.some(
-        ({ Id }) =>
-          !isDownloaded(Id) &&
-          !itemsProcesses.some((p) => p.item.Id === Id) &&
-          !queue.some((q) => q.item.Id === Id),
-      );
+    const hasMoreToPick = !!choices && items.some(isLeft);
     if (hasMoreToPick) {
       handlePresentModalPress();
     } else if (itemsProcesses.length > 0) {
@@ -616,8 +623,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 selected={choice.kind}
                 onSelect={setPickedChoice}
                 isDownloaded={isDownloaded}
-                // Max has no limit: the original files, whose size is known.
-                showSizes={!selectedOptions?.bitrate.value}
+                isOnItsWay={isOnItsWay}
+                // The size known is the original file's. Max sends that one,
+                // unless the server says it has to transcode.
+                showSizes={
+                  !selectedOptions?.bitrate.value && decisions.transcode === 0
+                }
                 unwatchedOnly={downloadUnwatchedOnly}
                 pickedSource={
                   itemsNotDownloaded.length === 1

@@ -21,6 +21,8 @@ interface Props {
   onSelect: (kind: DownloadChoice["kind"]) => void;
   /** Whether an episode is on the device already. */
   isDownloaded: (id: string | undefined) => boolean;
+  /** Whether an episode is coming down, or queued to. */
+  isOnItsWay: (id: string | undefined) => boolean;
   /** The files come down as they are, so what they weigh is known. */
   showSizes: boolean;
   /** Watched episodes are left out of a season and of the series. */
@@ -47,9 +49,16 @@ const detailOf = (
     showSizes,
     unwatchedOnly,
     pickedSource,
-  }: Pick<Props, "showSizes" | "unwatchedOnly" | "pickedSource">,
+    isDownloaded,
+  }: Pick<
+    Props,
+    "showSizes" | "unwatchedOnly" | "pickedSource" | "isDownloaded"
+  >,
 ): string => {
-  if (left.length === 0) return t("item_card.download.already_downloaded");
+  if (left.length === 0)
+    return items.every(({ Id }) => isDownloaded(Id))
+      ? t("item_card.download.already_downloaded")
+      : t("home.downloads.live_activity.downloading");
   const fetched =
     unwatchedOnly && kind !== "episode"
       ? left.filter(({ UserData }) => !UserData?.Played)
@@ -76,6 +85,7 @@ export const DownloadChoiceList: React.FC<Props> = ({
   selected,
   onSelect,
   isDownloaded,
+  isOnItsWay,
   showSizes,
   unwatchedOnly,
   pickedSource,
@@ -90,12 +100,15 @@ export const DownloadChoiceList: React.FC<Props> = ({
     >
       {choices.map((choice, index) => {
         const isSelected = choice.kind === selected;
-        const left = choice.items.filter(({ Id }) => !isDownloaded(Id));
+        const left = choice.items.filter(
+          ({ Id }) => !isDownloaded(Id) && !isOnItsWay(Id),
+        );
         const title = titleOf(t, choice);
         const detail = detailOf(t, choice, left, {
           showSizes,
           unwatchedOnly,
           pickedSource,
+          isDownloaded,
         });
         return (
           <TouchableOpacity
