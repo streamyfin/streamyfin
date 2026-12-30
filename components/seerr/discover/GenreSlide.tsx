@@ -23,7 +23,7 @@ const GenreSlide: React.FC<SlideProps & ViewProps> = ({ slide, ...props }) => {
         pathname: `/(auth)/(tabs)/${from}/seerr/genre/${genre.id}` as any,
         params: { type: slide.type, name: genre.name },
       }),
-    [slide, from],
+    [slide, from, router],
   );
 
   const { data } = useSeerrGenreSliders(slide);

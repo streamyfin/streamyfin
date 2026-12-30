@@ -23,14 +23,7 @@ const BaseBadge: React.FC<Props> = ({
   const content = (
     <View style={styles.content}>
       {iconLeft && <View style={styles.iconLeft}>{iconLeft}</View>}
-      <Text
-        className={`
-          text-xs
-          ${variant === "purple" && "text-white"}
-      `}
-      >
-        {text}
-      </Text>
+      <Text className='text-xs text-foreground'>{text}</Text>
     </View>
   );
 
@@ -63,7 +56,7 @@ const BaseBadge: React.FC<Props> = ({
               paddingHorizontal: 16,
               flexDirection: "row",
               alignItems: "center",
-              backgroundColor: "rgba(0,0,0,0.3)",
+              backgroundColor: Colors.black30,
             },
             props.style,
           ]}
@@ -72,7 +65,7 @@ const BaseBadge: React.FC<Props> = ({
           <Text
             style={{
               fontSize: typography.callout,
-              color: "#E5E7EB",
+              color: Colors.foreground,
             }}
           >
             {text}
@@ -95,7 +88,8 @@ const BaseBadge: React.FC<Props> = ({
           alignSelf: "flex-start",
           flexDirection: "row",
           alignItems: "center",
-          backgroundColor: variant === "purple" ? Colors.primary : "#262626",
+          backgroundColor:
+            variant === "purple" ? Colors.primary : Colors.surfaceRaised,
         },
         props.style,
       ]}
@@ -104,7 +98,7 @@ const BaseBadge: React.FC<Props> = ({
       <Text
         style={{
           fontSize: 12,
-          color: "#fff",
+          color: variant === "purple" ? Colors.white : Colors.foreground,
         }}
       >
         {text}

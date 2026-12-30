@@ -101,6 +101,7 @@ type FilterControl<T = string> = [T[], (selection: T[]) => void];
 interface Props {
   filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
+  savedId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;
   ready: boolean;
@@ -130,6 +131,7 @@ interface Props {
 export function TVLibraryContent({
   filterOptions: { genres, years, tags },
   libraryId,
+  savedId,
   library,
   fromSeeAll,
   ready,
@@ -311,7 +313,7 @@ export function TVLibraryContent({
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
   // used to be reset on neither).
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
-    libraryId,
+    savedId,
     sortOptions,
     defaultSortFor(library?.Type === "Playlist"),
   );

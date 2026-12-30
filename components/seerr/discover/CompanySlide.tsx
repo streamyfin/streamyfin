@@ -24,7 +24,7 @@ const CompanySlide: React.FC<
         pathname: `/(auth)/(tabs)/${from}/seerr/company/${id}` as any,
         params: { id, image, name, type: slide.type },
       }),
-    [slide, from],
+    [slide, from, router],
   );
 
   return (

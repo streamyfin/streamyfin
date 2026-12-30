@@ -13,12 +13,13 @@ import { t } from "i18next";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, Switch, type ViewProps } from "react-native";
+import { Alert, Platform, type ViewProps } from "react-native";
 import { View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
@@ -476,7 +477,7 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
           fill={progress}
           width={PROGRESS_RING_WIDTH}
           tintColor={Colors.primary}
-          backgroundColor='white'
+          backgroundColor={Colors.white}
         />
       );
     }
@@ -513,10 +514,10 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
         ref={bottomSheetModalRef}
         enableDynamicSizing
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
-          backgroundColor: "#171717",
+          backgroundColor: Colors.surface,
         }}
         onChange={handleSheetChanges}
         onDismiss={handleSheetDismiss}
@@ -532,10 +533,10 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
         <BottomSheetScrollView>
           <View className='flex flex-col gap-y-4 px-4 pb-8 pt-2'>
             <View>
-              <Text className='font-bold text-2xl text-neutral-100'>
+              <Text className='font-bold text-2xl text-foreground'>
                 {title}
               </Text>
-              <Text className='text-neutral-300'>
+              <Text className='text-foreground-soft'>
                 {subtitle ||
                   t("item_card.download.download_x_item", {
                     item_count: itemsToDownload.length,
@@ -556,9 +557,12 @@ const BaseDownloadItems: React.FC<DownloadProps> = ({
               {itemsNotDownloaded.length > 1 && (
                 <View className='flex flex-row items-center justify-between w-full py-2'>
                   <Text>{t("item_card.download.download_unwatched_only")}</Text>
-                  <Switch
+                  <SettingSwitch
                     onValueChange={setDownloadUnwatchedOnly}
                     value={downloadUnwatchedOnly}
+                    accessibilityLabel={t(
+                      "item_card.download.download_unwatched_only",
+                    )}
                   />
                 </View>
               )}

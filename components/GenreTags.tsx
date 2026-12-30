@@ -9,6 +9,7 @@ import {
   type ViewProps,
 } from "react-native";
 import { View } from "react-native-css/components";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { withClassName } from "@/utils/withClassName";
 import { GlassSurface } from "./common/GlassSurface";
@@ -61,10 +62,12 @@ const BaseTag: React.FC<
           style={{
             paddingHorizontal: 16,
             paddingVertical: 10,
-            backgroundColor: "rgba(0,0,0,0.3)",
+            backgroundColor: Colors.black30,
           }}
         >
-          <Text style={{ fontSize: typography.callout, color: "#E5E7EB" }}>
+          <Text
+            style={{ fontSize: typography.callout, color: Colors.foreground }}
+          >
             {text}
           </Text>
         </View>
@@ -73,7 +76,7 @@ const BaseTag: React.FC<
   }
 
   return (
-    <View className='bg-neutral-800 rounded-full px-2 py-1' {...props}>
+    <View className='bg-surface-raised rounded-full px-2 py-1' {...props}>
       <Text className={textClass} style={textStyle}>
         {text}
       </Text>

@@ -1,7 +1,14 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  isHiddenFromAccessibility,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type React from "react";
-import { Keyboard, type ViewProps } from "react-native";
+import { Keyboard, Text } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -47,14 +54,14 @@ jest.mock("@/components/common/HeaderIcon", () => ({
 stubReactNative({ OS: "android", isTV: false });
 const { defaultValues, pluginSettingsAtom, settingsAtom } =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
+const { PlatformDropdown } =
+  require("@/components/PlatformDropdown") as typeof import("@/components/PlatformDropdown");
 const { SettingRowView } =
   require("@/components/settings/rows/SettingRowView") as typeof import("@/components/settings/rows/SettingRowView");
 const { default: LibrariesLayout } =
   require("@/app/(auth)/(tabs)/(libraries)/_layout") as typeof import("@/app/(auth)/(tabs)/(libraries)/_layout");
 
 const store = getDefaultStore();
-// The track of a switch that is on, in Colors.primary.
-const ON = "bg-purple-600";
 const ENV = {
   syncPlay: false,
   serverVersion: null,
@@ -77,17 +84,35 @@ const renderWithSheet = (opener: React.ReactElement) =>
     </GlobalModalProvider>,
   );
 
-/** The option in the sheet, drawn after the row, which can name it as its value. */
-const optionOf = (label: string) => {
-  const found = screen.getAllByText(label);
-  return found[found.length - 1];
+/** A row of the sheet as a screen reader finds it: a hidden element is no match. */
+const switchRow = (label: string) =>
+  screen.getByRole("switch", { name: label });
+
+/** The switch drawn in a row, hidden from screen readers. */
+const drawnIn = (label: string) =>
+  within(switchRow(label)).getByTestId("option-switch", {
+    includeHiddenElements: true,
+  });
+
+/**
+ * Whether a touch on the drawn switch goes to the row. On a device only a parent with
+ * pointerEvents="none" does that; the renderer's press reaches the row either way.
+ */
+const leavesTouchesToRow = (label: string) => {
+  const row = switchRow(label);
+  let node = drawnIn(label).parent;
+  while (node && node !== row) {
+    if (node.props.pointerEvents === "none") return true;
+    node = node.parent;
+  }
+  return false;
 };
 
-/** Whether the option's switch is drawn on: it has no other mark than its colour. */
+/** What the row says and what it draws, which have to agree. */
 const isOn = (label: string) => {
-  const row = optionOf(label).parent;
-  const track = row?.children[1] as unknown as { props: ViewProps };
-  return !!track.props.className?.split(" ").includes(ON);
+  const said = switchRow(label).props.accessibilityState.checked;
+  expect(drawnIn(label).props.on).toBe(said);
+  return said;
 };
 
 // The sheet held the options of the render that opened it: a switch pressed
@@ -108,13 +133,13 @@ describe("switches in an open Android sheet", () => {
     await openSections();
     expect([isOn(FIRST), isOn(SECOND)]).toEqual([false, false]);
 
-    await fireEvent.press(optionOf(FIRST));
+    await fireEvent.press(switchRow(FIRST));
     expect([isOn(FIRST), isOn(SECOND)]).toEqual([true, false]);
 
-    await fireEvent.press(optionOf(SECOND));
+    await fireEvent.press(switchRow(SECOND));
     expect([isOn(FIRST), isOn(SECOND)]).toEqual([true, true]);
 
-    await fireEvent.press(optionOf(FIRST));
+    await fireEvent.press(switchRow(FIRST));
     expect([isOn(FIRST), isOn(SECOND)]).toEqual([false, true]);
     expect(stored().hiddenHomeHeroSections).toEqual(["nextUp"]);
   });
@@ -148,14 +173,65 @@ describe("switches in an open Android sheet", () => {
     const stats = "library.options.show_stats";
     expect([isOn(titles), isOn(stats)]).toEqual([false, false]);
 
-    await fireEvent.press(optionOf(titles));
-    await fireEvent.press(optionOf(stats));
+    await fireEvent.press(switchRow(titles));
+    await fireEvent.press(switchRow(stats));
 
     expect([isOn(titles), isOn(stats)]).toEqual([true, true]);
     expect(stored().libraryOptions).toMatchObject({
       showTitles: true,
       showStats: true,
     });
+  });
+});
+
+// The row had no role and no state: a screen reader read its label alone, and
+// never whether the option was on.
+describe("a switch row in an Android sheet", () => {
+  const onToggle = jest.fn();
+  const openWith = async (option: { value: boolean; disabled?: boolean }) => {
+    onToggle.mockClear();
+    await renderWithSheet(
+      <PlatformDropdown
+        trigger={<Text>open</Text>}
+        groups={[
+          {
+            options: [{ type: "toggle", label: "Stats", onToggle, ...option }],
+          },
+        ]}
+      />,
+    );
+    await fireEvent.press(screen.getByText("open"));
+  };
+
+  it.each([true, false])(
+    "is announced once, with its name and its state (%s)",
+    async (value) => {
+      await openWith({ value });
+
+      expect(isHiddenFromAccessibility(drawnIn("Stats"))).toBe(true);
+      expect(switchRow("Stats").props.accessibilityState.checked).toBe(value);
+      expect(drawnIn("Stats").props.on).toBe(value);
+    },
+  );
+
+  it("toggles once per press, on the row or on the switch drawn in it", async () => {
+    await openWith({ value: false });
+
+    await fireEvent.press(switchRow("Stats"));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    expect(leavesTouchesToRow("Stats")).toBe(true);
+    await fireEvent.press(drawnIn("Stats"));
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+
+  it("does nothing while disabled, and says so", async () => {
+    await openWith({ value: true, disabled: true });
+
+    await fireEvent.press(switchRow("Stats"));
+
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(switchRow("Stats")).toBeDisabled();
   });
 });
 

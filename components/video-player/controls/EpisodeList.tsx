@@ -218,6 +218,7 @@ export const EpisodeList: React.FC<Props> = ({ item, close, goToItem }) => {
             item={item}
             seasons={seasons}
             state={seasonIndexState}
+            closeOnUnmount
             onSelect={(season) => {
               setSeasonIndexState((prev) => ({
                 ...prev,

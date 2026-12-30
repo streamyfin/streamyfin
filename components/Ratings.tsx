@@ -5,6 +5,7 @@ import { Image } from "expo-image";
 import { useMemo } from "react";
 import { type ViewProps } from "react-native";
 import { View } from "react-native-css/components";
+import { Colors } from "@/constants/Colors";
 import { useSeerr } from "@/hooks/useSeerr";
 import type {
   MovieDetails,
@@ -33,7 +34,9 @@ const BaseRatings: React.FC<Props> = ({ item, ...props }) => {
         <Badge
           text={item.CommunityRating.toFixed(1)}
           variant='gray'
-          iconLeft={<Ionicons name='star' size={14} color='gold' />}
+          iconLeft={
+            <Ionicons name='star' size={14} color={Colors.warningLight} />
+          }
         />
       )}
       {item.CriticRating && (
@@ -67,7 +70,7 @@ export const SeerrRatings: React.FC<{
 }> = ({ result }) => {
   const { seerrApi, getMediaType } = useSeerr();
 
-  const mediaType = useMemo(() => getMediaType(result), [result]);
+  const mediaType = useMemo(() => getMediaType(result), [result, getMediaType]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["seerr", result.id, mediaType, "ratings"],

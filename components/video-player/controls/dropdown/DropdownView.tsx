@@ -23,6 +23,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { playerQualityOptions } from "@/utils/bitrate";
+import { pausedQuery } from "@/utils/directPlayer/pausedParam";
 import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes";
 import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
@@ -228,6 +229,7 @@ const DropdownView = ({
     audioTracks,
     getSubtitleDelay,
     getSessionPositionTicks,
+    getIsPaused,
   } = useVideoContext();
   const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
@@ -279,6 +281,7 @@ const DropdownView = ({
         // Not the route's own: the player writes it every 30 s only.
         playbackPosition: getSessionPositionTicks().toString(),
         ...subtitleDelayQuery(getSubtitleDelay?.() ?? subtitleDelay),
+        ...pausedQuery(getIsPaused()),
       }).toString();
       router.replace(`player/direct-player?${queryParams}` as any);
     },
@@ -287,6 +290,7 @@ const DropdownView = ({
       subtitleIndex,
       getSubtitleDelay,
       getSessionPositionTicks,
+      getIsPaused,
       subtitleDelay,
       router,
     ],
@@ -478,6 +482,7 @@ const DropdownView = ({
         expoUIConfig={{}}
         bottomSheetConfig={{
           enablePanDownToClose: true,
+          closeOnUnmount: true,
         }}
       />
       {Platform.OS !== "android" && (

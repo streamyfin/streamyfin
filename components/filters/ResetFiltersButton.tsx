@@ -6,20 +6,21 @@ import { useFilterReset } from "@/hooks/useFilterReset";
 import type { SortByOption, SortOption } from "@/utils/atoms/filters";
 
 interface Props extends TouchableOpacityProps {
-  libraryId: string;
+  /** See useSavedFiltersId. A collection saves nothing, and gives its id. */
+  savedId: string;
   sortOptions: readonly SortOption[];
   /** The sort the library opens on, when it is not Name. */
   defaultSortBy?: SortByOption;
 }
 
 export const ResetFiltersButton: React.FC<Props> = ({
-  libraryId,
+  savedId,
   sortOptions,
   defaultSortBy,
   ...props
 }) => {
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
-    libraryId,
+    savedId,
     sortOptions,
     defaultSortBy,
   );

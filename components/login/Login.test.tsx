@@ -1011,3 +1011,20 @@ const deferred = <T,>() => {
   });
   return { promise, resolve };
 };
+
+// The row had no role: a screen reader found an unnamed switch inside it.
+test("the save account row is a named switch that a press turns on", async () => {
+  // The sign-in form shows for a server already set, which other tests change.
+  getDefaultStore().set(
+    apiAtom as never,
+    { basePath: "https://media.example.com" } as never,
+  );
+  await render(<Login />);
+  const row = () =>
+    screen.getByRole("switch", { name: "save_account.save_for_later" });
+  expect(row()).not.toBeChecked();
+
+  await fireEvent.press(row());
+
+  expect(row()).toBeChecked();
+});

@@ -4,6 +4,7 @@ import { View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useCustomHeaderRows } from "@/hooks/useCustomHeaderRows";
+import { useTVHeaderFocus } from "@/hooks/useTVHeaderFocus";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import {
   type CustomHeader,
@@ -42,18 +43,13 @@ export function TVCustomHeaderEditor({
   const { t } = useTranslation();
   const { showOptions } = useTVOptionModal();
   const typography = useScaledTVTypography();
-  const {
-    rowIds,
-    updateRow,
-    removeRow,
-    appendRows,
-    replaceRows,
-    commitIfEdited,
-  } = useCustomHeaderRows({
-    headers,
-    onChange: onHeadersChange,
-    onCommit,
-  });
+  const { updateRow, removeRow, appendRows, replaceRows, commitIfEdited } =
+    useCustomHeaderRows({
+      headers,
+      onChange: onHeadersChange,
+      onCommit,
+    });
+  const { addRef, headerRef, leaveHeader } = useTVHeaderFocus(headers.length);
 
   const addPreset = () => {
     showOptions({
@@ -92,8 +88,10 @@ export function TVCustomHeaderEditor({
         />
       ) : (
         headers.map((header, index) => (
-          <View key={rowIds[index]} style={{ marginBottom: scaleSize(12) }}>
+          // Keyed by its place, see useTVHeaderFocus.
+          <View key={index} style={{ marginBottom: scaleSize(12) }}>
             <TVSettingsToggle
+              ref={headerRef(index)}
               label={header.key || t("custom_headers.header_key")}
               value={header.enabled}
               disabled={disabled}
@@ -120,13 +118,17 @@ export function TVCustomHeaderEditor({
               label={t("common.remove")}
               value=''
               disabled={disabled}
-              onPress={() => removeRow(index)}
+              onPress={() => {
+                leaveHeader(index);
+                removeRow(index);
+              }}
             />
           </View>
         ))
       )}
 
       <TVSettingsOptionButton
+        ref={addRef}
         label={t("custom_headers.add_preset")}
         value=''
         disabled={disabled}
@@ -143,7 +145,10 @@ export function TVCustomHeaderEditor({
           label={t("custom_headers.clear_headers")}
           value=''
           disabled={disabled}
-          onPress={() => replaceRows([])}
+          onPress={() => {
+            leaveHeader();
+            replaceRows([]);
+          }}
         />
       ) : null}
     </View>

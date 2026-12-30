@@ -2,25 +2,32 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetView,
+  BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useWindowDimensions } from "react-native";
 import { TouchableOpacity, View } from "react-native-css/components";
+import QRCode from "react-native-qrcode-svg";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import type { QuickConnectStatus } from "@/hooks/useQuickConnect";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
+import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
 import { Button } from "../Button";
 import { Text } from "../common/Text";
+
+const QR_CODE_SIZE = 200;
 
 interface Props {
   /** The Quick Connect code to display, or null when hidden. */
   code: string | null;
   status: QuickConnectStatus;
   serverName: string;
+  serverUrl: string;
   onNewCode: () => void;
   onClose: () => void;
 }
@@ -35,13 +42,15 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   code,
   status,
   serverName,
+  serverUrl,
   onNewCode,
   onClose,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
-  const snapPoints = useMemo(() => ["50%"], []);
+  const [qrExpanded, setQrExpanded] = useState(false);
+  const { height: windowHeight } = useWindowDimensions();
   const isPresentedRef = useRef(false);
   // Stop resets the provider to idle. Preserve the message while dismissing,
   // or while a replacement code is on its way, rather than flashing a dead code.
@@ -58,9 +67,11 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   // when the parent clears the code to close the sheet.
   const lastCodeRef = useRef<string | null>(null);
   if (code) lastCodeRef.current = code;
+  const shownCode = code ?? lastCodeRef.current;
 
   useEffect(() => {
     if (code) {
+      setQrExpanded(false);
       bottomSheetModalRef.current?.present();
     } else if (isPresentedRef.current) {
       bottomSheetModalRef.current?.dismiss();
@@ -92,35 +103,33 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
   );
 
   const copyCode = useCallback(async () => {
-    const value = code ?? lastCodeRef.current;
-    if (!value) return;
+    if (!shownCode) return;
     // Builds that don't ship the expo-clipboard native module yet: probe with
     // requireOptionalNativeModule (returns null instead of throwing/logging)
     // and skip — importing the JS wrapper there would error out.
     if (!requireOptionalNativeModule("ExpoClipboard")) return;
     const Clipboard = await import("expo-clipboard");
-    await Clipboard.setStringAsync(value);
+    await Clipboard.setStringAsync(shownCode);
     toast.success(t("login.code_copied"));
-  }, [code, t]);
+  }, [shownCode, t]);
 
   return (
     <BottomSheetModal
       ref={bottomSheetModalRef}
-      snapPoints={snapPoints}
+      maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
       onChange={handleSheetChanges}
       handleIndicatorStyle={{ backgroundColor: "white" }}
       backgroundStyle={{ backgroundColor: "#171717" }}
       backdropComponent={renderBackdrop}
     >
-      <BottomSheetView
-        style={{
-          flex: 1,
+      <BottomSheetScrollView
+        contentContainerStyle={{
           paddingLeft: Math.max(16, insets.left),
           paddingRight: Math.max(16, insets.right),
           paddingBottom: Math.max(16, insets.bottom),
         }}
       >
-        <View className='flex-1'>
+        <View>
           <Text className='font-bold text-2xl text-neutral-100'>
             {t("login.quick_connect")}
           </Text>
@@ -134,7 +143,7 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
                   className='text-center font-bold text-5xl text-neutral-100'
                   style={{ letterSpacing: 10 }}
                 >
-                  {code ?? lastCodeRef.current}
+                  {shownCode}
                 </Text>
                 <Ionicons
                   name='copy-outline'
@@ -149,6 +158,44 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               <Text className='mt-3 mb-5 text-neutral-400 text-center px-4'>
                 {t("login.quick_connect_instructions")}
               </Text>
+              {shownCode && serverUrl && (
+                <View className='mb-5 border border-neutral-800 rounded-xl overflow-hidden'>
+                  <TouchableOpacity
+                    accessibilityRole='button'
+                    accessibilityState={{ expanded: qrExpanded }}
+                    onPress={() => setQrExpanded((expanded) => !expanded)}
+                    className='p-4 flex-row items-center justify-between'
+                  >
+                    <Text className='text-neutral-100'>
+                      {t("login.qr_code")}
+                    </Text>
+                    <Ionicons
+                      name={qrExpanded ? "chevron-up" : "chevron-down"}
+                      size={20}
+                      color='white'
+                    />
+                  </TouchableOpacity>
+                  {qrExpanded && (
+                    <View className='items-center px-4 pb-4'>
+                      <View className='p-4 bg-white rounded-xl'>
+                        <QRCode
+                          value={quickConnectPairingUrl(serverUrl, shownCode)}
+                          size={QR_CODE_SIZE}
+                          color='#000000'
+                          backgroundColor='#FFFFFF'
+                        />
+                      </View>
+                      {/* Over http the camera would open the web client and
+                      have the password typed in clear, as on TV. */}
+                      <Text className='mt-3 text-neutral-400 text-center'>
+                        {/^https:\/\//i.test(serverUrl)
+                          ? t("pairing.scan_quick_connect")
+                          : t("pairing.scan_with_app")}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
             </>
           ) : (
             <Text className='mt-6 mb-5 text-neutral-400 text-center px-4'>
@@ -166,11 +213,11 @@ export const QuickConnectCodeModal: React.FC<Props> = ({
               {t("pairing.get_new_code")}
             </Button>
           )}
-          <Button className='mt-auto' color='purple' onPress={onClose}>
+          <Button color='purple' onPress={onClose}>
             {showCode ? t("login.got_it") : t("common.close")}
           </Button>
         </View>
-      </BottomSheetView>
+      </BottomSheetScrollView>
     </BottomSheetModal>
   );
 };

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import {
   type CustomHeader,
   customHeadersVersionAtom,
@@ -18,6 +19,7 @@ import {
 } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { CustomHeaderList } from "./CustomHeaderList";
+import { HeldBackHeaders } from "./HeldBackHeaders";
 
 interface CustomHeaderSelectorProps {
   integrationKey: IntegrationKey;
@@ -37,6 +39,8 @@ export function CustomHeaderSelector({
   const { t } = useTranslation();
   const serverUrl = storage.getString("serverUrl");
 
+  const { address } = useHeldBackHeaders(integrationKey);
+
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integrationKey),
   );
@@ -44,9 +48,9 @@ export function CustomHeaderSelector({
   const persist = useCallback(
     (next: HeaderConfig) => {
       setConfig(next);
-      updateIntegrationHeaderConfig(integrationKey, next);
+      updateIntegrationHeaderConfig(integrationKey, next, address);
     },
-    [integrationKey],
+    [integrationKey, address],
   );
 
   const setSource = useCallback(
@@ -69,6 +73,7 @@ export function CustomHeaderSelector({
   // Subscribed to the version so the preview isn't stale after the Jellyfin
   // headers are edited on another screen while this one stays mounted.
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(customHeadersVersion): a new customHeadersVersion reads the saved headers again
   const jellyfinHeaderNames = useMemo(
     () => Object.keys(getJellyfinHeaders(serverUrl)),
     [serverUrl, customHeadersVersion],
@@ -148,6 +153,8 @@ export function CustomHeaderSelector({
           </Text>
         </View>
       ) : null}
+
+      <HeldBackHeaders integrationKey={integrationKey} />
     </View>
   );
 }

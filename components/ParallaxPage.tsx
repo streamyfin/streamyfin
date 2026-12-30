@@ -15,7 +15,7 @@ import Animated, {
   useAnimatedStyle,
   useScrollViewOffset,
 } from "react-native-reanimated";
-import { ParallaxPageColors } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { withClassName } from "@/utils/withClassName";
@@ -128,7 +128,7 @@ const BaseParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           style={[
             {
               height: headerHeight,
-              backgroundColor: ParallaxPageColors.background,
+              backgroundColor: Colors.black,
             },
             headerAnimatedStyle,
           ]}
@@ -146,7 +146,7 @@ const BaseParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         >
           <LinearGradient
             // Background Linear Gradient
-            colors={["transparent", "rgba(0,0,0,1)"]}
+            colors={["transparent", Colors.black]}
             style={{
               position: "absolute",
               left: 0,
@@ -163,7 +163,7 @@ const BaseParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
               right: 0,
               top: 50,
               height: "100%",
-              backgroundColor: ParallaxPageColors.background,
+              backgroundColor: Colors.black,
             }}
           />
           <ParallaxScrollContext.Provider value={scroll}>

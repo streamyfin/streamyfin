@@ -61,6 +61,7 @@ const BaseCastAndCrew: React.FC<Props> = ({ item, loading, ...props }) => {
       kind='portrait'
       cards={cards}
       loading={loading}
+      hideIfEmpty
       onPressId={openPerson}
     />
   );

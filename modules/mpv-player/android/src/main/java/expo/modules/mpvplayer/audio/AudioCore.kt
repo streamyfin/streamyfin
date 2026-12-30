@@ -1,5 +1,7 @@
 package expo.modules.mpvplayer.audio
 
+import kotlin.math.abs
+
 /**
  * The rules of the audio engine, apart from mpv and Android. It takes commands from the app and signals from
  * the player, calls [AudioPlayerPort] and emits [AudioEvent]s. The shared vectors in e2e/fixtures/audio-engine
@@ -87,6 +89,9 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
     private var advancingTo: AudioTrack? = null
     private val advancing get() = advancingTo != null
 
+    // Where the track was last cut, and opened again.
+    private var cutAt: Double? = null
+
     // A seek in flight until the player says it is done, and one asked before the file loaded.
     private var seeking = false
     private var seekCause = AudioCause.APP
@@ -150,6 +155,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         }
         this.track = track
         next = null
+        cutAt = null
         resumeAfterInterruption = false
         baseVolume = track.volume.coerceIn(0.0, 1.0)
         sendVolume()
@@ -167,6 +173,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         if (cause != AudioCause.INTERRUPTION) resumeAfterInterruption = false
         if (track == null) return
         if (fileGone) {
+            // Asked for again after a failure, the network can cut it at the same place once more.
+            if (failed) cutAt = null
             // Rule 2: after the end, play starts again from 0, or from where a seek after it put the track.
             open(resumeFrom ?: if (ended) 0.0 else positionSeconds, true)
             publishState(cause)
@@ -320,6 +328,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         // Rule 3: nothing from before a seek, nor from the file a load replaced.
         if (!started || fileGone || seeking || pendingSeek != null || advancing) return
         positionSeconds = seconds
+        // Played past its last cut, the file does not end there: another end at that place is a new cut.
+        if (cutAt?.let { seconds > it + SAME_CUT_SECONDS } == true) cutAt = null
         val from = crossedFrom
         crossedFrom = seconds
         val at = stopAt ?: return
@@ -359,6 +369,12 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         if (!eof) {
             if (message == null) return
             fail(message)
+            return
+        }
+        if (wasCut) {
+            cutAt = positionSeconds
+            open(maxOf(0.0, positionSeconds - CUT_REWIND_SECONDS), playWhenReady)
+            publishState(AudioCause.APP)
             return
         }
         next?.let {
@@ -414,6 +430,19 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         next?.let(port::setNext)
     }
 
+    /**
+     * An end far from the duration, and not where the file already ended once. mpv only guesses the duration of some
+     * files, so the end has to be far from the server's too. A file on the device has no network to lose.
+     */
+    private val wasCut: Boolean
+        get() {
+            val current = track ?: return false
+            if (current.url.startsWith("file://")) return false
+            val duration = minOf(durationSeconds, current.durationSeconds ?: durationSeconds)
+            return duration - positionSeconds > END_MARGIN_SECONDS &&
+                cutAt.let { it == null || abs(positionSeconds - it) > SAME_CUT_SECONDS }
+        }
+
     private fun clearFile() {
         started = false
         loaded = false
@@ -430,6 +459,7 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         val to = advancingTo ?: return
         val fromPosition = positionSeconds
         advancingTo = null
+        cutAt = null
         track = to
         started = false
         loaded = false
@@ -450,6 +480,8 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
         val current = track ?: return
         failed = true
         playWhenReady = false
+        // The player goes on by itself to the file behind a failed one: taken off it, and armed again by the next open.
+        if (next != null) port.setNext(null)
         val position = positionSeconds
         clearFile()
         publishState(AudioCause.APP)
@@ -479,5 +511,15 @@ class AudioCore(private val port: AudioPlayerPort, private val emit: (AudioEvent
 
     companion object {
         const val NEXT_DID_NOT_START = "the next track did not start"
+
+        // mpv ends a file the network cut as if it were over. An end further than this from the duration is a cut.
+        private const val END_MARGIN_SECONDS = 5.0
+
+        // A cut file opens again this long before its cut, so an end at the same place comes after some sound:
+        // that one is the file's own, its announced duration was wrong.
+        private const val CUT_REWIND_SECONDS = 1.0
+
+        // mpv 0.42 puts a file's own end within 0.26 s of the last one, measured up to 3x.
+        private const val SAME_CUT_SECONDS = 0.5
     }
 }

@@ -8,6 +8,7 @@ import { writeToLog } from "@/utils/log";
 import "@/augmentations/api";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import type { HomeSection } from "@/utils/atoms/settings";
+import { redactCredentials } from "@/utils/redactCredentials";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
@@ -432,6 +433,28 @@ describe("a custom endpoint section", () => {
       parentId: LIBRARY_ID,
       userId: "user-1",
     });
+  });
+
+  // Android quotes a header value it refuses, and the error reaches the log
+  // people attach to public issues.
+  test("keeps the values of its headers out of what the app writes once they are sent", async () => {
+    const api = homeServer();
+    const headers = {
+      "X-Picks-Token": " invented-picks-sécret ",
+      "X-Numbers": 12345678,
+      "X-Unset": null,
+    };
+
+    await expect(
+      fetchPage(api, { custom: { endpoint: "/Items", headers } }),
+    ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
+
+    expect(api.mock.history.get[0].headers).toMatchObject({
+      "X-Picks-Token": "invented-picks-sécret",
+    });
+    expect(
+      redactCredentials("refused invented-picks-sécret, then 12345678"),
+    ).toBe("refused [redacted], then [redacted]");
   });
 
   // The plugin sends an endpoint as the admin wrote it, parameters included,
