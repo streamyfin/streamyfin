@@ -6,8 +6,10 @@ import type {
 import { Directory, File, Paths } from "expo-file-system";
 import {
   getJellyfinHeadersForUrl,
+  hasHeaders,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { getItemImage } from "@/utils/getItemImage";
 import { getAuthHeaders } from "@/utils/jellyfin/jellyfin";
 import { getExternalSubtitleUrl } from "@/utils/jellyfin/subtitleUtils";
@@ -24,14 +26,18 @@ async function downloadWhole(
   url: string,
   destination: File,
   headers: Record<string, string> | undefined,
+  customHeaders: Record<string, string> | undefined,
 ): Promise<void> {
   try {
-    await File.downloadFileAsync(
+    await downloadFile(
       url,
       destination,
       optionsWithOptionalHeaders({}, headers),
+      customHeaders,
     );
   } catch (error) {
+    // With custom headers nothing is written there until it is whole: a file there is not ours.
+    if (hasHeaders(customHeaders)) throw error;
     // Another start of the title, cancelled or not, got the same file first and may still write it:
     // neither a whole file to use yet, nor a leftover to delete.
     const isOfAnotherStart = String(error).includes(
@@ -81,6 +87,7 @@ export async function downloadTrickplayImages(
         await downloadWhole(
           url,
           destination,
+          undefined,
           getJellyfinHeadersForUrl(url, api.basePath),
         );
       }
@@ -140,9 +147,9 @@ export async function downloadSubtitles(
         // No Jellyfin credentials on a URL the server does not host.
         const proxyHeaders = getJellyfinHeadersForUrl(url, api.basePath);
         const headers = subtitle.IsExternalUrl
-          ? proxyHeaders
-          : { ...proxyHeaders, ...getAuthHeaders(api) };
-        await downloadWhole(url, destination, headers);
+          ? undefined
+          : getAuthHeaders(api);
+        await downloadWhole(url, destination, headers, proxyHeaders);
       }
       subtitle.DeliveryUrl = destination.uri;
     } catch (error) {

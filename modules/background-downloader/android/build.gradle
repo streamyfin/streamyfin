@@ -16,6 +16,7 @@ android {
 }
 
 dependencies {
+  implementation project(':network-session')
   // Must stay on 4.x. React Native 0.86 declares okhttp 4.9.2 in
   // gradle/libs.versions.toml and exposes it with api(), so it sits on the app
   // classpath. Gradle resolves the highest version across that classpath, so a

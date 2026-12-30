@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Animated, Pressable, View } from "react-native";
+import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
@@ -17,6 +17,8 @@ export interface TVSettingsToggleProps {
    * on read, so without a visible reason it just looks like a broken toggle.
    */
   disabledByAdmin?: boolean;
+  /** Reaches the pressable, so a screen can give it the focus. */
+  ref?: React.Ref<ViewInstance>;
 }
 
 export const TVSettingsToggle: React.FC<TVSettingsToggleProps> = ({
@@ -25,6 +27,7 @@ export const TVSettingsToggle: React.FC<TVSettingsToggleProps> = ({
   onToggle,
   disabled,
   disabledByAdmin,
+  ref,
 }) => {
   const { t } = useTranslation();
   const isDisabled = disabled || disabledByAdmin;
@@ -34,6 +37,7 @@ export const TVSettingsToggle: React.FC<TVSettingsToggleProps> = ({
 
   return (
     <Pressable
+      ref={ref}
       onPress={() => onToggle(!value)}
       onFocus={handleFocus}
       onBlur={handleBlur}

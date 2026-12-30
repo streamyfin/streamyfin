@@ -1,5 +1,6 @@
 import {
-  TAB_CAPSULE_CHROME,
+  TAB_CAPSULE_CASE_CHROME,
+  TAB_CAPSULE_END_CHROME,
   TAB_CAPSULE_SIDE_ROOM,
   TAB_CAPSULE_SPARE,
   TAB_LABEL_MAX_UNITS,
@@ -29,7 +30,8 @@ export const tabLabelPad = ({
   const widest = Math.max(...labels.map(tabLabelUnits));
   if (labels.length === 0 || widest > TAB_LABEL_MAX_UNITS) return 0;
   const room = barWidth - TAB_CAPSULE_SIDE_ROOM - TAB_CAPSULE_SPARE;
-  const caseRoom = (room - TAB_CAPSULE_CHROME) / labels.length;
+  const caseRoom =
+    (room - TAB_CAPSULE_END_CHROME) / labels.length - TAB_CAPSULE_CASE_CHROME;
   const pad = Math.floor(
     (caseRoom - widest * TAB_LABEL_UNIT_WIDTH) / (2 * TAB_LABEL_NBSP_WIDTH),
   );
