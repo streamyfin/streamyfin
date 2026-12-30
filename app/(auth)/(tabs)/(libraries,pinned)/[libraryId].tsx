@@ -710,7 +710,7 @@ const LibraryPage = () => {
   const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
     pagination;
   // Set when nothing was ever loaded and nothing is loading. The tab counts sit
-  // under the key of the list.
+  // under the key of the list, and wait for the server's version.
   const retryLoad =
     !data && !isLoading
       ? () =>
@@ -718,6 +718,7 @@ const LibraryPage = () => {
             ["library", libraryId],
             ["library-items", libraryId],
             ["filters"],
+            ["jellyfin", "serverInfo"],
           ])
       : undefined;
 

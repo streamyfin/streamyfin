@@ -73,6 +73,8 @@ const mockFocusListeners = new Set<() => void>();
 const mockPinnedTab = createContext(false);
 const mockUsePinnedTab = () => useContext(mockPinnedTab);
 let mockVersion: string | undefined;
+/** Set, the page asks the server for its version instead. */
+let mockAsksVersion = false;
 const mockOpenSheet = jest.fn<void, [NonNullable<TVLibrarySheetState>]>();
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
@@ -102,6 +104,7 @@ afterEach(() => {
   mockListColumns = undefined;
   mockFocused = true;
   mockVersion = undefined;
+  mockAsksVersion = false;
   filterAnswer = ALL_FILTERS;
   down.clear();
   onlineManager.setOnline(true);
@@ -194,9 +197,15 @@ jest.mock("@shopify/flash-list", () => {
     },
   };
 });
-jest.mock("@/hooks/useServerVersion", () => ({
-  useServerVersion: () => mockVersion,
-}));
+jest.mock("@/hooks/useServerVersion", () => {
+  const { useServerVersion } = jest.requireActual("@/hooks/useServerVersion");
+  return {
+    useServerVersion: () => {
+      const answered = useServerVersion({ enabled: mockAsksVersion });
+      return mockAsksVersion ? answered : mockVersion;
+    },
+  };
+});
 jest.mock("@/hooks/useRefreshLibraryOnFocus", () => ({
   useRefreshLibraryOnFocus: () => {},
 }));
@@ -352,7 +361,7 @@ let libraryAnswered: Promise<void> | undefined;
 let libraryFails = false;
 
 // The requests the server answers with a 500.
-const down = new Set<"library" | "items" | "filters">();
+const down = new Set<"library" | "items" | "filters" | "version">();
 
 const libraryServer = (
   items: { Id: string; Name: string }[] = [],
@@ -375,6 +384,9 @@ const libraryServer = (
     .onGet(/\/Playlists\/[^/]+\/Items/)
     .reply(() => [200, { Items: playlistEntries }]);
   api.mock.onDelete(/\/Playlists\/[^/]+\/Items/).reply(204);
+  api.mock
+    .onGet(/\/System\/Info\/Public/)
+    .reply(() => (down.has("version") ? [500] : [200, { Version: "12.0.0" }]));
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     if (down.has("items")) return [500];
     const params = new URL(url!).searchParams;
@@ -538,24 +550,31 @@ describe.each([
     },
   );
 
-  // The counts behind the tabs fail along with the first page.
-  test("brings the library's tabs back with Retry", async () => {
-    mockVersion = "12.0.0";
-    down.add("items");
-    // The TV draws its own tab bar; the phone's is the stand-in above.
-    const collectionsTab = isTV
-      ? "library.tabs.collections"
-      : "tab:collections";
-    await renderLibrary(LIBRARY_ID, shows(1));
-    await screen.findByText("common.something_went_wrong");
-    expect(screen.queryByText(collectionsTab)).toBeNull();
+  // The counts behind the tabs fail along with the first page. Without the
+  // server's version they are not even asked for.
+  test.each([
+    ["their counts", "items"],
+    ["the server's version", "version"],
+  ] as const)(
+    "brings back with Retry the tabs that miss %s",
+    async (_, request) => {
+      mockAsksVersion = true;
+      down.add("items").add(request);
+      // The TV draws its own tab bar; the phone's is the stand-in above.
+      const collectionsTab = isTV
+        ? "library.tabs.collections"
+        : "tab:collections";
+      await renderLibrary(LIBRARY_ID, shows(1));
+      await screen.findByText("common.something_went_wrong");
+      expect(screen.queryByText(collectionsTab)).toBeNull();
 
-    down.clear();
-    await fireEvent.press(screen.getByText("home.retry"));
+      down.clear();
+      await fireEvent.press(screen.getByText("home.retry"));
 
-    expect(await screen.findByText("Show 1")).toBeTruthy();
-    expect(await screen.findByText(collectionsTab)).toBeTruthy();
-  });
+      expect(await screen.findByText("Show 1")).toBeTruthy();
+      expect(await screen.findByText(collectionsTab)).toBeTruthy();
+    },
+  );
 
   // Genres, ratings and languages are requests of their own, which a server
   // that is down fails along with the list.

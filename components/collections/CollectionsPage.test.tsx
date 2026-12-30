@@ -146,19 +146,28 @@ const mockShowOptions = jest.fn();
 jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: jest.fn(() => ({ showOptions: mockShowOptions })),
 }));
-jest.mock("@/hooks/useServerVersion", () => ({
-  useServerVersion: () => undefined,
-}));
+/** Set, the page asks the server for its version. */
+let mockAsksVersion = false;
+jest.mock("@/hooks/useServerVersion", () => {
+  const { useServerVersion } = jest.requireActual("@/hooks/useServerVersion");
+  return {
+    useServerVersion: () => {
+      const answered = useServerVersion({ enabled: mockAsksVersion });
+      return mockAsksVersion ? answered : undefined;
+    },
+  };
+});
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
 }));
 
 // The requests the server answers with a 500.
-const down = new Set<"collection" | "items" | "filters">();
+const down = new Set<"collection" | "items" | "filters" | "version">();
 
 afterEach(() => {
   down.clear();
+  mockAsksVersion = false;
   mockWindowWidth = 1552;
   mockLanguage = SPEC_LANGUAGE;
   mockFocused = true;
@@ -228,6 +237,9 @@ const collectionServer = (total: number, pageSize?: number) => {
         ? [500]
         : [200, { Genres: ["Drama"], Years: [2021], Tags: ["Family"] }],
     );
+  api.mock
+    .onGet(/\/System\/Info\/Public/)
+    .reply(() => (down.has("version") ? [500] : [200, { Version: "12.0.0" }]));
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
     if (down.has("items")) return [500];
     const params = new URL(url!).searchParams;
@@ -1037,6 +1049,28 @@ test.each([
       ({ url }) => new URL(url!).pathname === "/Items/Filters",
     ),
   ).toHaveLength(requests);
+});
+
+// Which sort key goes to the server can depend on its version.
+test.each([
+  ["phone", false],
+  ["TV", true],
+])("asks again on %s for the server's version on Retry", async (_, isTV) => {
+  stubReactNative({ OS: "ios", isTV });
+  mockAsksVersion = true;
+  down.add("items").add("version");
+  const { queryClient } = await renderPage(collectionServer(1));
+  await screen.findByText("common.something_went_wrong");
+
+  down.clear();
+  await fireEvent.press(screen.getByText("home.retry"));
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  await waitFor(() =>
+    expect(queryClient.getQueryData(["jellyfin", "serverInfo"])).toMatchObject({
+      Version: "12.0.0",
+    }),
+  );
 });
 
 // The items are not asked for until the collection has set its own filters, so

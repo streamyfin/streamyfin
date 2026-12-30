@@ -287,6 +287,7 @@ const page: React.FC = () => {
       ["collection", collectionId],
       ["collection-items", collectionId],
       ["filters"],
+      ["jellyfin", "serverInfo"],
     ]);
 
   const nrOfCols = posterGridColumns(windowWidth);
