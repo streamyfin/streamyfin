@@ -1,6 +1,6 @@
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
-import { File } from "expo-file-system";
+import { Directory, File } from "expo-file-system";
 import { FILE_DOWNLOAD_TIMEOUT_MS } from "@/constants/Downloads";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import { downloadFile } from "./downloadFile";
@@ -84,6 +84,30 @@ test("a file the server says is empty is kept, as natively", async () => {
   await downloadFile(POSTER, destination(), {}, CUSTOM);
   expect(destination().exists).toBe(true);
   expect(destination().size).toBe(0);
+});
+
+// A full disk: what was written is no file, and a subtitle already there counts as downloaded.
+test("a write that fails leaves the file as it was", async () => {
+  const write = jest
+    .spyOn(File.prototype, "write")
+    .mockImplementation(async function (this: File) {
+      fakeFiles.add(this.uri);
+      throw new Error("ENOSPC");
+    });
+
+  await expect(downloadFile(POSTER, destination(), {}, CUSTOM)).rejects.toThrow(
+    "ENOSPC",
+  );
+  expect(new Directory(CACHE).list()).toEqual([]);
+
+  fakeFiles.add(destination().uri);
+  fakeFiles.setContent(destination().uri, new Uint8Array(3));
+  await expect(
+    downloadFile(POSTER, destination(), { idempotent: true }, CUSTOM),
+  ).rejects.toThrow("ENOSPC");
+  write.mockRestore();
+  expect(destination().size).toBe(3);
+  expect(new Directory(CACHE).list()).toHaveLength(1);
 });
 
 // The callers log what they catch.
