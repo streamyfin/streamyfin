@@ -593,7 +593,6 @@ export default function SearchPage() {
   const {
     data: seerrTVResults,
     isFetching: seerrTVFetching,
-    errorUpdateCount: seerrTVFailures,
     refetch: searchSeerrAgain,
   } = useQuery({
     queryKey: ["search", "seerr", "tv", debouncedSearch],
@@ -602,6 +601,22 @@ export default function SearchPage() {
     },
     enabled: seerrTVSearching,
   });
+  // The results Retry was pressed for, until the page shows others: only those
+  // may take the focus, which was on the button.
+  const seerrTVShown = [
+    searchType,
+    debouncedSearch,
+    seerrOrderBy,
+    seerrSortOrder,
+  ].join("|");
+  const [seerrTVRetried, setSeerrTVRetried] = useState<string | null>(null);
+  if (seerrTVRetried !== null && seerrTVRetried !== seerrTVShown) {
+    setSeerrTVRetried(null);
+  }
+  const retrySeerrTVSearch = useCallback(() => {
+    setSeerrTVRetried(seerrTVShown);
+    void searchSeerrAgain();
+  }, [searchSeerrAgain, seerrTVShown]);
   // No answer, and none on its way, as on the phone (SeerrIndexPage). It stays
   // up while a retry runs: the focus is on its button, and losing it would send
   // the remote back to the tab bar.
@@ -609,7 +624,7 @@ export default function SearchPage() {
   const seerrTVFailed =
     seerrTVSearching &&
     !seerrTVResults &&
-    (!seerrTVFetching || seerrTVFailures > 0);
+    (!seerrTVFetching || seerrTVRetried !== null);
 
   // Seerr's results for TV, sorted as the phone sorts them.
   const seerrMovieResults = useMemo(
@@ -824,7 +839,8 @@ export default function SearchPage() {
         seerrNoResults={seerrTVNoResults && !seerrTVFailed}
         seerrFailed={seerrTVFailed}
         seerrRetrying={seerrTVFailed && seerrTVFetching}
-        onSeerrRetry={searchSeerrAgain}
+        seerrRetried={seerrTVRetried !== null}
+        onSeerrRetry={retrySeerrTVSearch}
         onSeerrMoviePress={handleSeerrMoviePress}
         onSeerrTvPress={handleSeerrTvPress}
         onSeerrPersonPress={handleSeerrPersonPress}

@@ -28,12 +28,14 @@ interface TVSeerrPersonPosterProps {
   item: PersonResult;
   posterUrl?: string;
   onPress: (item: PersonResult) => void;
+  hasTVPreferredFocus?: boolean;
 }
 
 const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
   item,
   posterUrl,
   onPress,
+  hasTVPreferredFocus = false,
 }) => {
   const typography = useScaledTVTypography();
   const { focused, handleFocus, handleBlur, animatedStyle } =
@@ -42,7 +44,12 @@ const TVSeerrPersonPoster: React.FC<TVSeerrPersonPosterProps> = ({
   const handlePress = useCallback(() => onPress(item), [item, onPress]);
 
   return (
-    <Pressable onPress={handlePress} onFocus={handleFocus} onBlur={handleBlur}>
+    <Pressable
+      onPress={handlePress}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      hasTVPreferredFocus={hasTVPreferredFocus}
+    >
       <Animated.View
         style={[
           animatedStyle,
@@ -180,13 +187,13 @@ const TVSeerrPersonSection: React.FC<TVSeerrPersonSectionProps> = ({
   seerrApi,
   title,
   items,
-  isFirstSection: _isFirstSection = false,
+  isFirstSection = false,
   onItemPress,
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const renderItem = useCallback<ListRenderItem<PersonResult>>(
-    ({ item }) => (
+    ({ item, index }) => (
       <TVSeerrPersonPoster
         item={item}
         posterUrl={
@@ -195,9 +202,10 @@ const TVSeerrPersonSection: React.FC<TVSeerrPersonSectionProps> = ({
             : undefined
         }
         onPress={onItemPress}
+        hasTVPreferredFocus={isFirstSection && index === 0}
       />
     ),
-    [seerrApi, onItemPress],
+    [seerrApi, onItemPress, isFirstSection],
   );
   if (!items || items.length === 0) return null;
 
@@ -243,6 +251,8 @@ export interface TVSeerrSearchResultsProps {
   failed: boolean;
   /** A retry of the failed search is on its way. */
   retrying: boolean;
+  /** The results are those of a retry, whose button had the focus. */
+  retried: boolean;
   onRetry: () => void;
   onMoviePress: (item: MovieResult) => void;
   onTvPress: (item: TvResult) => void;
@@ -258,6 +268,7 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
   loading,
   failed,
   retrying,
+  retried,
   onRetry,
   onMoviePress,
   onTvPress,
@@ -270,8 +281,8 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
     return null;
   }
 
-  // Never asks for the focus, like the results below. A retry only dims the
-  // button: disabled, it would send the focus away.
+  // Never asks for the focus: the native search field has it while typing. A
+  // retry only dims the button: disabled, it would send the focus away.
   if (failed) {
     return (
       <View style={{ alignItems: "center", paddingTop: 40, gap: 16 }}>
@@ -301,16 +312,17 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
 
   return (
     <View>
-      {/* No section requests `hasTVPreferredFocus`: the native search field
-          keeps focus while typing, otherwise the first result would re-grab
-          focus on every keystroke as results re-render. The user navigates
-          down to the grid manually. */}
+      {/* No section requests `hasTVPreferredFocus` while typing: the native
+          search field keeps the focus, otherwise the first result would re-grab
+          it on every keystroke as results re-render. The user navigates down to
+          the grid manually. After a retry, the first result takes the focus its
+          button had. */}
       <TVSeerrTitleSection
         seerrApi={seerrApi}
         permissions={permissions}
         title={t("search.request_movies")}
         items={movieResults}
-        isFirstSection={false}
+        isFirstSection={retried}
         onItemPress={onMoviePress}
       />
       <TVSeerrTitleSection
@@ -318,14 +330,16 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
         permissions={permissions}
         title={t("search.request_series")}
         items={tvResults}
-        isFirstSection={false}
+        isFirstSection={retried && movieResults.length === 0}
         onItemPress={onTvPress}
       />
       <TVSeerrPersonSection
         seerrApi={seerrApi}
         title={t("search.actors")}
         items={personResults}
-        isFirstSection={false}
+        isFirstSection={
+          retried && movieResults.length === 0 && tvResults.length === 0
+        }
         onItemPress={onPersonPress}
       />
     </View>

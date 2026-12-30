@@ -1,7 +1,13 @@
 // Spec for Seerr's search on the TV, app/(auth)/(tabs)/(search)/index.tsx down
 // to its results. It lives here rather than next to the page because Expo
 // Router turns every file under app/ into a route.
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import SearchPage from "@/app/(auth)/(tabs)/(search)/index";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -39,9 +45,13 @@ jest.mock("@/components/seerr/discover/TVDiscover", () => ({
 jest.mock("@/components/tv/TVSeerrPosterCard", () => {
   const { Text } = jest.requireActual("react-native");
   return {
-    TVSeerrPosterCard: ({ item }: { item: { title?: string } }) => (
-      <Text>{item.title}</Text>
-    ),
+    TVSeerrPosterCard: ({
+      item,
+      hasTVPreferredFocus,
+    }: {
+      item: { title?: string };
+      hasTVPreferredFocus?: boolean;
+    }) => <Text hasTVPreferredFocus={hasTVPreferredFocus}>{item.title}</Text>,
   };
 });
 // The phone's search, which a TV never mounts.
@@ -71,6 +81,8 @@ const found = (...results: object[]) => ({
   data: { page: 1, totalPages: 1, totalResults: results.length, results },
 });
 const dune = { id: 1, mediaType: "movie", title: "Dune" };
+
+const duneTwo = { id: 2, mediaType: "movie", title: "Dune: Part Two" };
 
 const NOTHING_FOUND = "search.no_results_found_for";
 const FAILED = "seerr.search_unavailable";
@@ -111,6 +123,40 @@ test("keeps Retry on screen until the new answer", async () => {
   await act(async () => answer(found(dune)));
   expect(await screen.findByText("Dune")).toBeTruthy();
   expect(screen.queryByText(FAILED)).toBeNull();
+});
+
+// A search that failed once is remembered as such, but nobody pressed Retry.
+test("does not say a search failed while it is asked again", async () => {
+  mockAnswer = () => ({ status: 503 });
+  await searchDiscover("dune");
+  await screen.findByText(FAILED);
+
+  mockAnswer = () => found(duneTwo);
+  await fireEvent.changeText(screen.getByTestId("tv-search-field"), "dune 2");
+  await screen.findByText("Dune: Part Two");
+
+  mockAnswer = () => new Promise(() => {});
+  await fireEvent.changeText(screen.getByTestId("tv-search-field"), "dune");
+  await waitFor(() => expect(screen.queryByText("Dune: Part Two")).toBeNull());
+  expect(screen.queryByText(FAILED)).toBeNull();
+});
+
+// The button that held the focus goes with the message.
+test("hands the focus to the first result of a retry, never while typing", async () => {
+  const focusOf = (title: string) =>
+    !!screen.getByText(title).props.hasTVPreferredFocus;
+  mockAnswer = () => ({ status: 503 });
+  await searchDiscover("dune");
+  await screen.findByText(FAILED);
+
+  mockAnswer = () => found(dune, duneTwo);
+  await fireEvent.press(screen.getByText("home.retry"));
+  await screen.findByText("Dune");
+  expect(focusOf("Dune")).toBe(true);
+  expect(focusOf("Dune: Part Two")).toBe(false);
+
+  await fireEvent.changeText(screen.getByTestId("tv-search-field"), "dune 2");
+  await waitFor(() => expect(focusOf("Dune")).toBe(false));
 });
 
 // Both the page and its results said it, one under the other.
