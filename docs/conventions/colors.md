@@ -37,9 +37,9 @@ Use it sparingly. An icon on every row of a menu says nothing in purple, even th
 row can be pressed: menu icons are white and outlined. Subtitles and counts
 are grey.
 
-**Placeholder text in a field is always `foregroundMuted`** (`#9CA3AF`), on phone and TV.
-A placeholder is text to read, so it must keep a 4.5:1 contrast on its field. A file that
-still uses another gray moves to this one when it moves to the palette.
+**Placeholder text must have at least 4.5:1 contrast against the field.** Use
+`foregroundMuted` on a dark field. On a light field, use a color that meets that
+minimum, such as the dark row ink on a focused TV row.
 
 Two fades are decoration and stay purple on purpose: the account card in the settings
 (`SettingsHero`) and the studio cards of Seerr (`GenericSlideCard`).
@@ -70,7 +70,7 @@ every purple, so review for the rest.
 | `accent` | `text-accent` | Links, text that shows a state, and thin icons beside that text. Not on TV, see [tv.md](tv.md) |
 | `foreground` | `text-foreground` | Text and icons on a dark surface |
 | `foregroundSoft` | `text-foreground-soft` | Text and icons a step under `foreground`: a TV control without the focus, text over artwork. A border or fill of the same value is `white80` |
-| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, inactive icons, and all placeholder text |
+| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, inactive icons, and placeholder text on dark fields |
 | `foregroundDisabled` | `text-foreground-disabled` | Labels of disabled controls, chevrons, controls that are off, empty state icons. Never text the user has to read |
 | `surface` | `bg-surface` | Sheets, cards and panels |
 | `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |
