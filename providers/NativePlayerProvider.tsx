@@ -2289,10 +2289,12 @@ const NativePlayerProviderInner: React.FC<{
         });
         return;
       }
+      const changed = jellyfinIndex !== session.currentAudioIndex;
       session.currentAudioIndex = jellyfinIndex;
       await nativePlayerSetAudioTrack(target.mpvId);
       // Another play may have taken the player during that hop.
       if (sessionRef.current !== session) return;
+      if (changed) session.adaptive?.trackChanged(Date.now());
       pushTrackMenus(session);
     },
     [replaceStream, pushTrackMenus],
@@ -2356,6 +2358,12 @@ const NativePlayerProviderInner: React.FC<{
         session.localSubtitle?.active
       ) {
         return;
+      }
+      if (
+        result.kind === "select" &&
+        (activeLocal || jellyfinIndex !== previousIndex)
+      ) {
+        session.adaptive?.trackChanged(Date.now());
       }
       if (result.kind === "notFound" || result.kind === "burnedIn") {
         // A sidecar the config could not deliver has no track yet. One that

@@ -181,6 +181,15 @@ export class AdaptiveAuto {
     this.landedCacheEnd = tick.position + tick.cacheSeconds;
   }
 
+  /**
+   * The player changes track: mpv empties its cache for some, and waits for the
+   * new one as it does for a seek, but says no seek.
+   */
+  trackChanged(now: number): void {
+    // Before the first image, the start's own wait goes on.
+    if (this.started) this.seeked(now);
+  }
+
   private moved(now: number): void {
     this.closeStall(now);
     this.graceUntil = now + ADAPTIVE_GRACE_MS;
@@ -225,7 +234,7 @@ export class AdaptiveAuto {
     if (starts) this.seekLoadLanded = landed;
     // mpv sends no tick while it waits: the cache it played before would read
     // as a dead link.
-    if (starts && landed) this.samples = [];
+    if (starts) this.samples = [];
     this.playing = playing;
     this.loading = loading;
     if (!this.started && playing) this.startingSince ??= now;

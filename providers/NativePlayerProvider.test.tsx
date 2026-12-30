@@ -3411,6 +3411,89 @@ describe("Auto during playback", () => {
     expect(mockNegotiation.params).toHaveLength(2);
   });
 
+  // mpv empties its cache for some tracks and says no seek: picking a subtitle
+  // read as a slow link.
+  describe("once another track is picked", () => {
+    const pick = async (kind: "audio" | "subtitle", jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind,
+          jellyfinIndex,
+          positionSec: 6,
+        }),
+      );
+      await settle();
+    };
+    /** The player loads for longer than a stall may last. */
+    const load = async () => {
+      await playerState(true);
+      await wait(7_000);
+      await settle();
+    };
+    const listSubtitles = () =>
+      jest
+        .spyOn(nativePlayerMock, "nativePlayerGetSubtitleTracks")
+        .mockResolvedValue([
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+        ] as never);
+
+    beforeEach(async () => {
+      mockNegotiation.streams = [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Subtitle", Index: 3, Language: "fre" },
+        { Type: "Subtitle", Index: 4, Language: "eng" },
+      ];
+      mockNegotiation.audioIndex = 1;
+      mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+      listSubtitles();
+      await mount();
+      await playAt("auto");
+      await playerState(false);
+      await wait(6_000);
+    });
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "asks nothing while the player loads the %s",
+      async (kind, index) => {
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "counts a stall after the same %s is picked again",
+      async (kind, index) => {
+        await pick(kind, index);
+        await wait(6_000);
+
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(2);
+      },
+    );
+
+    test("counts a stall after the subtitles are turned off", async () => {
+      await pick("subtitle", 4);
+      await wait(6_000);
+
+      await pick("subtitle", -1);
+      await load();
+
+      expect(mockNegotiation.params).toHaveLength(2);
+    });
+  });
+
   test("asks again after a while when the lower stream could not start", async () => {
     await mount();
     await playAt("auto");

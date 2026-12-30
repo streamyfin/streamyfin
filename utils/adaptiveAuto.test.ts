@@ -693,6 +693,81 @@ describe("the load of a seek", () => {
   });
 });
 
+// mpv empties its cache for some tracks and waits for the new one, with no word
+// of a seek: a subtitle picked in the film took it down to 500 kb/s.
+describe("a change of track", () => {
+  /** Plays with its cache full, changes track at 20 s and loads 200 ms later. */
+  const changed = () => {
+    const auto = started();
+    ticks(auto, 7_000, Array<number>(13).fill(10));
+    auto.trackChanged(20_000);
+    auto.tick({
+      now: 20_100,
+      position: 13.1,
+      duration: 3_600,
+      cacheSeconds: 10,
+    });
+    auto.state(20_200, true, true);
+    return auto;
+  };
+
+  test("asks nothing while the player loads the new track", () => {
+    const auto = changed();
+
+    expect(auto.check(23_000)).toBeNull();
+    expect(auto.check(30_000)).toBeNull();
+    expect(auto.state(30_500, true, false)).toBeNull();
+  });
+
+  test("asks nothing when the player says it loads before the change is known", () => {
+    const auto = started();
+    auto.state(20_000, true, true);
+    auto.trackChanged(20_100);
+
+    expect(auto.check(30_000)).toBeNull();
+  });
+
+  test("steps down when nothing comes for as long as a start may take", () => {
+    const auto = changed();
+
+    expect(auto.check(35_100)).toBeNull();
+    expect(auto.check(35_300)).toMatchObject({ kind: "stepDown" });
+  });
+
+  // The cache it dropped is not media the link failed to carry.
+  test("reads a slow link from what comes after the change", () => {
+    const auto = changed();
+    auto.state(26_000, true, false);
+    const actions = ticks(
+      auto,
+      26_000,
+      [4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5, 0],
+    );
+
+    expect(actions.find((action) => action !== null)).toMatchObject({
+      kind: "stepDown",
+      throughput: 5 * MB,
+    });
+  });
+
+  test("leaves a later stall counted as any other", () => {
+    const auto = changed();
+    auto.state(21_000, true, false);
+    auto.state(40_000, true, true);
+
+    expect(auto.check(42_000)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("gives a stream with no image yet no more time", () => {
+    const auto = new AdaptiveAuto({ ceiling: 48.5 * MB, ratio: 0.7 });
+    auto.startStream(direct(0));
+    auto.state(1_000, true, true);
+    auto.trackChanged(14_000);
+
+    expect(auto.check(16_000)).toMatchObject({ kind: "stepDown" });
+  });
+});
+
 describe("stepping up", () => {
   /** The 3.5 Mb/s transcode a step down asked for. */
   const lowered = (now: number): AdaptiveStream => ({
