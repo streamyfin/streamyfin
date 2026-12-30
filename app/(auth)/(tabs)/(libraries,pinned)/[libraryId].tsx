@@ -9,6 +9,7 @@ import {
   useInfiniteQuery,
   useIsFetching,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import {
   useFocusEffect,
@@ -35,6 +36,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { LoadError } from "@/components/common/LoadError";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterBar } from "@/components/filters/FilterBar";
@@ -128,6 +130,7 @@ import {
   type Sort,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { retryFailed } from "@/utils/query/retryFailed";
 import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid; more load as the list is scrolled. */
@@ -461,6 +464,7 @@ const LibraryPage = () => {
   );
 
   const nrOfCols = posterGridColumns(windowWidth);
+  const queryClient = useQueryClient();
 
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
@@ -712,6 +716,18 @@ const LibraryPage = () => {
   });
   const { data, fetchNextPage, hasNextPage, isLoading, isPlaceholderData } =
     pagination;
+  // Set when nothing was ever loaded and nothing is loading. The tab counts sit
+  // under the key of the list, and wait for the server's version.
+  const retryLoad =
+    !data && !isLoading
+      ? () =>
+          retryFailed(queryClient, [
+            ["library", libraryId],
+            ["library-items", libraryId],
+            ["filters"],
+            ["jellyfin", "serverInfo"],
+          ])
+      : undefined;
 
   // A list of this library on its way for the first time. With a letter
   // chosen and a list still on screen that is a jump landing, and the list
@@ -1035,7 +1051,9 @@ const LibraryPage = () => {
         tabState={tabState}
         flatData={flatData}
         pagination={pagination}
+        retryLoad={retryLoad}
         resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
+        retryKey={`${libraryId}|${filterSignature}|${jumpSerial}`}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
@@ -1089,6 +1107,8 @@ const LibraryPage = () => {
                   an empty library. */}
               {isLoading || !isReady ? (
                 <Loader />
+              ) : retryLoad ? (
+                <LoadError onRetry={retryLoad} />
               ) : (
                 <Text className='font-bold text-xl text-neutral-500'>
                   {t("library.no_results")}
