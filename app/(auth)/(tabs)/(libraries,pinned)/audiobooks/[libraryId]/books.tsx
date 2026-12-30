@@ -150,7 +150,7 @@ export default function AudiobookBooksScreen() {
               <Ionicons
                 name='search'
                 size={16}
-                color={Colors.foregroundDisabled}
+                color={Colors.foregroundMuted}
               />
               <TextInput
                 value={search}
