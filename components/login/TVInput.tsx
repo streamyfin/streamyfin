@@ -82,7 +82,7 @@ export const TVInput: React.FC<TVInputProps> = ({
           ref={inputRef}
           testID={testID ? `${testID}-input` : undefined}
           placeholder={displayPlaceholder}
-          placeholderTextColor={Colors.white50}
+          placeholderTextColor={Colors.foregroundMuted}
           allowFontScaling={false}
           style={[
             {
