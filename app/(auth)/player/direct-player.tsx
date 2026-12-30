@@ -1114,6 +1114,7 @@ export default function DirectPlayerPage() {
     // episode's player) mounts while the old 4K decoder is still alive,
     // causing OOM on low-RAM devices. Native stop() is idempotent so the
     // later React unmount cleanup is still safe.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
     // Pre-libmpv-1.0 used `stop()`:
     // videoRef.current?.stop();
@@ -1129,6 +1130,7 @@ export default function DirectPlayerPage() {
   }, [
     videoRef,
     reportPlaybackStopped,
+    dropSubtitlePick,
     releaseStream,
     stream,
     markPlaybackStopped,

@@ -4283,6 +4283,19 @@ describe("a subtitle file the server is slow to send, on Android TV", () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 
+  // The page stays up when there is no screen to go back to.
+  test("is no longer asked for once a remote Stop ended the film", async () => {
+    holdFile();
+    await openPlayer();
+    await announceTracks();
+    const request = fetchFile.mock.calls[0][1];
+    expect(request?.signal?.aborted).toBe(false);
+
+    await act(async () => mockSocketCommands.stopPlayback?.());
+    expect(request?.signal?.aborted).toBe(true);
+    expect(mockPlayer.setSubtitleTrack).not.toHaveBeenCalled();
+  });
+
   // Nothing to download: only the wait for the track list can hold it up.
   test("does not come back once subtitles are turned off, inside the film itself", async () => {
     mockMediaStreams = [

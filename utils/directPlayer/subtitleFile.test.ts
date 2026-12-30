@@ -151,8 +151,9 @@ test("asks a third time when the one after an error is slow", async () => {
   asked[1].answer();
   asked[1].end();
   await pass(0);
-  asked[2]?.answer();
-  asked[2]?.end();
+  expect(asked).toHaveLength(3);
+  asked[2].answer();
+  asked[2].end();
   await pass(0);
   expect(outcome.received).toBe(true);
 });
