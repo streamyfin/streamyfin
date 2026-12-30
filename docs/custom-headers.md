@@ -131,7 +131,8 @@ them.
   Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
   session WebSocket does not follow such a redirect. On iOS and tvOS: API calls,
   `fetch`, images, trickplay, the lock screen artwork and the home carousel. Same
-  host and port, or http to https, keeps them: the rule is `HeaderScope`
+  host and port, or http to https, keeps them, except `Authorization` on iOS and
+  tvOS, which URLSession drops at every redirect. The rule is `HeaderScope`
   (`modules/network-session`, one per platform), applied at each hop to
   `Authorization` and to any other header the app set. On Android by the clients
   of that module: ExoPlayer loads through `UpgradeRedirectDataSource`, the images
