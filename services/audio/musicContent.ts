@@ -7,13 +7,13 @@ import {
 import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
 import { DEFAULT_MUSIC_NORMALIZATION_MODE } from "@/constants/Music";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { lookaheadBudgetBytes } from "@/utils/audio/lookahead";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { parsePlaybackModeCommand } from "@/utils/jellyfin/playbackModes";
@@ -60,11 +60,13 @@ const savedRepeat = (): RepeatMode => {
 const savedShuffle = (): boolean =>
   storage.getBoolean(MUSIC_SHUFFLE_STORAGE_KEY) ?? false;
 
+/** With the admin's locks, as the settings pages show them. */
+const settingsNow = () => store.get(effectiveSettingsAtom);
+
 const musicVolume = (item: BaseItemDto) =>
   getNormalizationVolume(
     toTrackNormalizationGains(item),
-    store.get(settingsAtom)?.musicNormalizationMode ??
-      DEFAULT_MUSIC_NORMALIZATION_MODE,
+    settingsNow().musicNormalizationMode ?? DEFAULT_MUSIC_NORMALIZATION_MODE,
   );
 
 export interface MusicContentDeps {
@@ -115,15 +117,15 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   const triggerLookahead = () => {
     lookaheadGeneration += 1;
     const generation = lookaheadGeneration;
-    const settings = store.get(settingsAtom);
-    if (settings?.audioLookaheadEnabled === false) return;
+    const settings = settingsNow();
+    if (settings.audioLookaheadEnabled === false) return;
     const api = store.get(apiAtom);
     const userId = store.get(userAtom)?.Id;
     if (!api || !userId || !isMusic()) return;
     const { entries, index, output } = session.getSnapshot();
     // A TV fetches its own tracks: a copy on the phone would be data for nothing.
     if (output !== "phone") return;
-    const count = settings?.audioLookaheadCount ?? 1;
+    const count = settings.audioLookaheadCount ?? 1;
     // Required on first use: AudioStorage loads the native downloader.
     const audioStorage =
       require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
@@ -153,7 +155,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
           itemId,
           generateAudioProfile(),
         );
-        if (generation !== lookaheadGeneration) return;
+        // Stopped since, or a book plays now: nothing comes next.
+        if (generation !== lookaheadGeneration || !hasLiveMusic()) return;
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
@@ -388,9 +391,25 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       else if (event.type === "advanced") triggerLookahead();
     });
     const unsubscribeSleepTime = session.subscribe(countSleepTime);
-    let mode = store.get(settingsAtom)?.musicNormalizationMode;
-    const unsubscribeSettings = store.sub(settingsAtom, () => {
-      const next = store.get(settingsAtom)?.musicNormalizationMode;
+    let mode = settingsNow().musicNormalizationMode;
+    let localCopies = prefersLocalCopies("music");
+    let { audioLookaheadEnabled, audioLookaheadCount } = settingsNow();
+    const unsubscribeSettings = store.sub(effectiveSettingsAtom, () => {
+      if (prefersLocalCopies("music") !== localCopies) {
+        localCopies = !localCopies;
+        // The next track was armed from where the setting said before.
+        if (isMusic()) session.rearmNext();
+      }
+      const settings = settingsNow();
+      if (
+        settings.audioLookaheadEnabled !== audioLookaheadEnabled ||
+        settings.audioLookaheadCount !== audioLookaheadCount
+      ) {
+        ({ audioLookaheadEnabled, audioLookaheadCount } = settings);
+        // Off, it still ends the look-ahead under way.
+        if (hasLiveMusic()) triggerLookahead();
+      }
+      const next = settings.musicNormalizationMode;
       if (next === mode) return;
       mode = next;
       const snapshot = session.getSnapshot();
@@ -401,7 +420,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     // The cache's size follows the setting, as the old player's did.
     let cacheSizeMB: number | undefined;
     const applyCacheSize = () => {
-      const size = store.get(settingsAtom)?.audioMaxCacheSizeMB;
+      // Until the phone's settings load, the size read is the default: applied, it could empty a larger cache.
+      if (store.get(settingsAtom) === null) return;
+      const size = settingsNow().audioMaxCacheSizeMB;
       if (!size || size === cacheSizeMB) return;
       cacheSizeMB = size;
       (
@@ -409,7 +430,10 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       ).setMaxCacheSizeMB(size);
     };
     applyCacheSize();
-    const unsubscribeCacheSize = store.sub(settingsAtom, applyCacheSize);
+    const unsubscribeCacheSize = store.sub(
+      effectiveSettingsAtom,
+      applyCacheSize,
+    );
     // The next track may be armed by the path of a copy now gone, one a download
     // replaces included: the engine could not open it, and would skip the song.
     const { audioStorageEvents } =

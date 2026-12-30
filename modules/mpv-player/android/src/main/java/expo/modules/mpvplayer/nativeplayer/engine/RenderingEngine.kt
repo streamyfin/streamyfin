@@ -39,6 +39,7 @@ interface RenderingEngine {
 
     // MARK: - Video
     fun setZoomedToFill(zoomed: Boolean)
+    /** Waits for mpv: not on the main thread. */
     fun getTechnicalInfo(): Map<String, Any>
 
     // MARK: - State snapshots (safe to read off-main; engines cache them)

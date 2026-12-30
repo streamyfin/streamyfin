@@ -4,6 +4,7 @@
     "resolved": "→ {{url}}",
     "unreachable": "Server unreachable",
     "wrong_service": "Reachable, but not the expected server",
+    "redirects_elsewhere": "Redirects to {{address}}. If your server is there, enter that address",
     "invalid_url": "Enter a valid address"
   },
   "login": {
@@ -17,6 +18,7 @@
     "password_placeholder": "Password",
     "login_button": "Log in",
     "quick_connect": "Quick Connect",
+    "qr_code": "QR Code",
     "login_with_browser": "Log in with SSO / Passkey",
     "browser_not_finished": "Not signed in yet? Continue in the browser",
     "quick_connect_instructions": "Enter this code on a signed-in device. You'll be logged in automatically.",
@@ -27,6 +29,7 @@
     "connection_failed": "Connection failed",
     "could_not_connect_to_server": "Could not connect to the server. Please check the URL and your network connection.",
     "https_answered_http_not_tried": "This address answered over https, but not as a Jellyfin server. Check the address and your custom headers. If your server only uses http, type http:// before the address: your custom headers will then be sent unencrypted.",
+    "address_redirects_elsewhere": "This address redirects to {{address}}, which did not answer as a Jellyfin server. If your server is there, enter that address instead.",
     "an_unexpected_error_occurred": "An unexpected error occurred",
     "change_server": "Change server",
     "server_changed": "Another server was picked before this sign-in finished. Sign in again.",
@@ -109,7 +112,6 @@
     "server_unreachable": "Server unreachable",
     "server_unreachable_message": "Could not reach the server.\nPlease check your network connection.",
     "oops": "Oops!",
-    "error_message": "Something went wrong.\nPlease log out and in again.",
     "continue_watching": "Continue watching",
     "continue": "Continue",
     "next_up": "Next up",
@@ -140,7 +142,7 @@
       "go_to_settings_button": "Go to Settings",
       "read_more": "Read more",
       "crash_reports_title": "Help improve Streamyfin",
-      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers. No account data or server addresses are included. You can turn this off here or anytime in settings."
+      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers, and a signal each time you use it, to know how often it crashes. No account data or server addresses are included. You can turn this off here or anytime in settings."
     },
     "settings": {
       "settings_title": "Settings",
@@ -303,7 +305,7 @@
         "classic": "Classic",
         "native_note": "Both options use the same MPV engine, this only changes the player controls. The native player uses native system controls and opens instantly. Switch back if you run into playback issues.",
         "exoplayer_note": "ExoPlayer does not support advanced ASS/SSA subtitle styling or horizontal subtitle alignment. Switch to MPV if you need those.",
-        "mpv_note": "MPV on TV does not currently pass HDR metadata to the display, so HDR10/HDR10+ content is tone-mapped to SDR. Switch to ExoPlayer for HDR output.",
+        "mpv_note": "MPV on TV does not currently pass HDR metadata to the display, so HDR10/HDR10+ content is tone-mapped to SDR. If you see a black or blue screen instead of video, change the VO driver to gpu. Switch to ExoPlayer for HDR output.",
         "native_apple_tv": "Native player",
         "native_tv": "Native player (experimental)",
         "native_tv_note": "Use the new fully-native Apple TV player. Turn it off to fall back to the previous player if you run into playback issues.",
@@ -501,7 +503,7 @@
         "opensubtitles_enabled": "Search OpenSubtitles",
         "opensubtitles_enabled_hint": "Let this device search OpenSubtitles directly when your Jellyfin server has no subtitle provider. Turning this off keeps subtitle searches on your server and leaves any saved API key alone.",
         "crash_reports": "Crash reports",
-        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry, and a signal each time the app is used, to know how often it crashes. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
         "seerr": {
           "server_url": "Server URL",
           "server_url_hint": "Example: http(s)://your-host.url\n(add port if required)",
@@ -552,7 +554,8 @@
           "toasts": {
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
-            "disabled": "Streamystats disabled"
+            "disabled": "Streamystats disabled",
+            "still_on": "Streamystats is still on, because your server provides its address. The Streamystats settings you can change were reset."
           },
           "refresh_from_server": "Refresh settings from server"
         },
@@ -758,6 +761,7 @@
         "all_done": "Settings reset",
         "nothing_changed": "Nothing on this page was changed.",
         "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
+        "seerr_password_left": "Your Seerr password could not be erased and is still stored on this device. Signing out of Jellyfin tries again.",
         "changed": "Changed from the default"
       },
       "sections": {
@@ -972,6 +976,8 @@
       "subtitle_languages": "Subtitle languages",
       "selected_count": "{{count}} selected",
       "all": "All",
+      "match_any": "Match any",
+      "match_all": "Match all",
       "title": "Filters",
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
@@ -1832,6 +1838,11 @@
     "source_none": "None",
     "using_jellyfin_headers": "Using the Jellyfin headers",
     "no_jellyfin_headers": "No headers configured for Jellyfin",
+    "send_title": "Send your custom headers to this server?",
+    "send_question": "The custom headers set for {{service}} would go to {{address}}. They can hold secrets: only send them to a server you trust.",
+    "send": "Send",
+    "held_back": "The custom headers are not sent to {{address}}: they were set for another address.",
+    "send_to": "Send them to {{address}}",
     "integration_none": "No custom headers are sent to this service.",
     "security_note": "Header values are stored in the device keychain, not in the app's own storage.",
     "done": "Done",

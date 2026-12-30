@@ -49,13 +49,14 @@ const {
   fetchPluginSettings,
   isNativeChromeActive,
   migrateStillWatchingSetting,
+  pluginSettingsAccountAtom,
   pluginSettingsAtom,
   redactPluginSettings,
   settingsAtom,
   useSettings,
   VideoPlayer,
 } = require("./settings") as typeof import("./settings");
-const { apiAtom } =
+const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 
 /** The failure axios raises once the server has answered with `status`. */
@@ -105,17 +106,24 @@ describe("engine vs chrome resolution on Android TV", () => {
     expect(getActivePlayerType(s)).toBe("exoplayer");
   });
 
-  test("toggle on from the mpv default keeps the mpv profile", () => {
-    const s = { nativeVideoPlayerAndroidTV: true };
-    expect(isNativeChromeActive(s)).toBe(true);
-    expect(getActivePlayerType(s)).toBe("mpv");
-    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.MPV);
-    expect(getActiveVideoPlayerEngine({})).toBe(VideoPlayer.MPV);
+  test("an unset engine pick is ExoPlayer on Android TV", () => {
+    expect(isNativeChromeActive({})).toBe(false);
+    expect(getActivePlayerType({})).toBe("exoplayer");
+    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.ExoPlayer);
+    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.ExoPlayer);
   });
 
-  test("an unset engine pick resolves to mpv everywhere", () => {
-    expect(getActivePlayerType({})).toBe("mpv");
-    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.MPV);
+  test("an explicit MPV pick keeps MPV, chrome on or off", () => {
+    const s = {
+      videoPlayer: VideoPlayer.MPV,
+      nativeVideoPlayerAndroidTV: true,
+    };
+    expect(isNativeChromeActive(s)).toBe(true);
+    expect(getActivePlayerType(s)).toBe("mpv");
+    expect(getActiveVideoPlayerEngine(s)).toBe(VideoPlayer.MPV);
+    expect(getActiveVideoPlayer({ videoPlayer: VideoPlayer.MPV })).toBe(
+      VideoPlayer.MPV,
+    );
   });
 });
 
@@ -383,12 +391,15 @@ describe("refreshing the plugin settings", () => {
     clearMmkv();
     storage.setAny(PLUGIN_SETTINGS_KEY, stored);
     store.set(pluginSettingsAtom, stored);
+    store.set(userAtom, { Id: "bob", ServerId: "home" } as never);
+    store.set(pluginSettingsAccountAtom, "home:bob");
   });
 
   // The default store outlives the test: hand it back the way it was found.
   afterEach(async () => {
     await cleanup();
     store.set(apiAtom, null);
+    store.set(userAtom, null);
     store.set(pluginSettingsAtom, undefined);
   });
 
@@ -663,6 +674,7 @@ describe("refreshing the plugin settings", () => {
   test.each(failuresThatSayNothing)(
     "leaves nothing of the previous account when the sign-in's refresh fails because %s",
     async (_case, failure) => {
+      store.set(pluginSettingsAccountAtom, "home:alice");
       store.set(apiAtom, {
         accessToken: "bob",
         getStreamyfinPluginSettings: async () => {
@@ -672,9 +684,7 @@ describe("refreshing the plugin settings", () => {
       const { result } = await renderHook(() => useSettings());
 
       await act(async () => {
-        await result.current.refreshStreamyfinPluginSettings({
-          atSignIn: true,
-        });
+        await result.current.refreshStreamyfinPluginSettings();
       });
 
       expect(store.get(pluginSettingsAtom)).toBeUndefined();
@@ -686,6 +696,7 @@ describe("refreshing the plugin settings", () => {
   // is stored by then is the next sign-in's business.
   test("leaves the next session's settings alone when a sign-in's refresh fails late", async () => {
     let fail: (error: Error) => void = () => {};
+    store.set(pluginSettingsAccountAtom, "home:alice");
     store.set(apiAtom, {
       accessToken: "bob",
       getStreamyfinPluginSettings: () =>
@@ -696,9 +707,7 @@ describe("refreshing the plugin settings", () => {
     const { result } = await renderHook(() => useSettings());
 
     await act(async () => {
-      const pending = result.current.refreshStreamyfinPluginSettings({
-        atSignIn: true,
-      });
+      const pending = result.current.refreshStreamyfinPluginSettings();
       store.set(apiAtom, {
         accessToken: "carol",
         getStreamyfinPluginSettings: async () => undefined,

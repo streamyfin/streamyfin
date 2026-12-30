@@ -12,7 +12,6 @@ import {
   KeyboardAvoidingView,
   type NativeEventSubscription,
   Platform,
-  Switch,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -22,6 +21,7 @@ import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Input } from "@/components/common/Input";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import JellyfinServerDiscovery from "@/components/JellyfinServerDiscovery";
 import { QuickConnectCodeModal } from "@/components/login/QuickConnectCodeModal";
@@ -42,6 +42,7 @@ import {
   type CheckedServer,
   checkJellyfinServer,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { quickConnectPairingUrl } from "@/utils/quickConnectPairing";
@@ -349,6 +350,11 @@ export const Login: React.FC = () => {
             t("login.connection_failed"),
             t("login.https_answered_http_not_tried"),
           );
+        } else if (e instanceof RedirectedElsewhereError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.address_redirects_elsewhere", { address: e.address }),
+          );
         }
       } finally {
         if (isCurrent()) setLoadingServerCheck(false);
@@ -551,13 +557,11 @@ export const Login: React.FC = () => {
                   onPress={() => setSaveAccount(!saveAccount)}
                   className='flex flex-row items-center py-2'
                   activeOpacity={0.7}
+                  accessibilityRole='switch'
+                  accessibilityLabel={t("save_account.save_for_later")}
+                  accessibilityState={{ checked: saveAccount }}
                 >
-                  <Switch
-                    value={saveAccount}
-                    onValueChange={setSaveAccount}
-                    trackColor={{ false: "#3f3f46", true: Colors.primary }}
-                    thumbColor='white'
-                  />
+                  <InertSwitch value={saveAccount} />
                   <Text className='ml-3 text-neutral-300'>
                     {t("save_account.save_for_later")}
                   </Text>
@@ -699,6 +703,7 @@ export const Login: React.FC = () => {
       {/* Dismissing only hides the code — polling continues so the login still
           completes if the code is authorized from another device afterwards. */}
       <QuickConnectCodeModal
+        serverUrl={api?.basePath || ""}
         code={quickConnectCode}
         status={quickConnectStatus}
         serverName={serverName || api?.basePath || ""}

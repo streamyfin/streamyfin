@@ -98,6 +98,7 @@ beforeEach(async () => {
     <VideoProvider
       getSubtitleDelay={() => subtitleDelay}
       getSessionPositionTicks={() => 0}
+      getIsPaused={() => false}
     >
       <Menu />
     </VideoProvider>,
@@ -183,7 +184,10 @@ describe("a subtitle saved on the TV", () => {
     fakeFiles.add(MOVED);
 
     await render(
-      <VideoProvider getSessionPositionTicks={() => 0}>
+      <VideoProvider
+        getSessionPositionTicks={() => 0}
+        getIsPaused={() => false}
+      >
         <Probe />
       </VideoProvider>,
     );
@@ -211,6 +215,7 @@ describe("a subtitle saved on the TV", () => {
       await render(
         <VideoProvider
           getSessionPositionTicks={() => 0}
+          getIsPaused={() => false}
           onTvSubtitleSelect={select}
         >
           <Probe />

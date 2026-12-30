@@ -126,6 +126,27 @@ describe("runStorageMigrations", () => {
     expect(version()).toBe(LATEST_SCHEMA_VERSION);
   });
 
+  test("takes out the header value a refused request left in the app log", () => {
+    data.set("storageSchemaVersion", 6);
+    data.set(
+      "logs",
+      JSON.stringify([
+        {
+          timestamp: "2026-12-29T12:00:00.000Z",
+          level: "WARN",
+          message:
+            "Server check: failed — Error: fetch failed: java.lang.IllegalArgumentException: Unexpected char 0xe9 at 10 in X-Gateway value: invented-sécret",
+        },
+      ]),
+    );
+
+    runStorageMigrations(store);
+
+    expect(data.get("logs")).not.toContain("sécret");
+    expect(data.get("logs")).toContain("in X-Gateway value: [redacted]");
+    expect(version()).toBe(LATEST_SCHEMA_VERSION);
+  });
+
   test("does not re-run once the store is up to date", () => {
     data.set("storageSchemaVersion", LATEST_SCHEMA_VERSION);
     data.set("hasShownIntro", true);
@@ -248,5 +269,193 @@ describe("the default quality", () => {
 
     expect(data.has("settings")).toBe(false);
     expect(version()).toBe(LATEST_SCHEMA_VERSION);
+  });
+});
+
+describe("the addresses of Streamystats and Marlin", () => {
+  const STATS = "https://stats.example";
+  const MARLIN = "https://marlin.example";
+  const read = (key: string) => JSON.parse(data.get(key) as string);
+
+  beforeEach(() => {
+    data.set("storageSchemaVersion", 5);
+    data.set(
+      "settings",
+      JSON.stringify({
+        streamyStatsServerUrl: STATS,
+        marlinServerUrl: MARLIN,
+        searchEngine: "Marlin",
+      }),
+    );
+    // What the plugin's defaults seeded, one of them an address.
+    data.set(
+      "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS",
+      JSON.stringify({ streamyStatsServerUrl: STATS, skipIntro: "auto" }),
+    );
+  });
+
+  test("go to the account signed in, and leave the device's settings", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")).toEqual({
+      "home:alice": {
+        settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+        applied: { streamyStatsServerUrl: STATS },
+      },
+    });
+    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+    // What the plugin gives is held back from the other accounts.
+    expect(data.get("STREAMYFIN_PLUGIN_SETTINGS_ACCOUNT")).toBe("home:alice");
+  });
+
+  // Emptied by the user: seeded again, it would land over the next one typed.
+  test("leave the account the default of the server it emptied", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    data.set(
+      "settings",
+      JSON.stringify({ streamyStatsServerUrl: "", marlinServerUrl: "" }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")["home:alice"].applied).toEqual({
+      streamyStatsServerUrl: STATS,
+    });
+  });
+
+  // Nobody can say whose they are: kept for whoever signs in next, that
+  // account's token would go to an address it never typed.
+  test.each([
+    ["nobody signed in", undefined],
+    ["a user left behind without a session", { Id: "alice" }],
+  ])("are dropped with %s", (_who, user) => {
+    if (user) data.set("user", JSON.stringify(user));
+
+    runStorageMigrations(store);
+
+    expect(data.has("settingsByAccount")).toBe(false);
+    expect(read("settings")).toEqual({ searchEngine: "Marlin" });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+  });
+
+  // The device's copy is gone by then: the account's is the only one.
+  test("stay with the account when the end of the move is tried again", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    runStorageMigrations({
+      ...store,
+      set: (key, value) => {
+        if (key === "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS") {
+          throw new Error("disk full");
+        }
+        store.set(key, value);
+      },
+    });
+    expect(version()).toBe(5);
+
+    runStorageMigrations(store);
+
+    expect(read("settingsByAccount")["home:alice"]).toEqual({
+      settings: { streamyStatsServerUrl: STATS, marlinServerUrl: MARLIN },
+      applied: { streamyStatsServerUrl: STATS },
+    });
+    expect(read("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS")).toEqual({
+      skipIntro: "auto",
+    });
+  });
+
+  test("leave a device that never had one as it is", () => {
+    data.set("token", "abc");
+    data.set("user", JSON.stringify({ Id: "alice", ServerId: "home" }));
+    data.set("settings", JSON.stringify({ searchEngine: "Jellyfin" }));
+    data.delete("STREAMYFIN_PLUGIN_APPLIED_DEFAULTS");
+
+    runStorageMigrations(store);
+
+    expect(data.has("settingsByAccount")).toBe(false);
+    expect(read("settings")).toEqual({ searchEngine: "Jellyfin" });
+  });
+
+  // The integrations' headers went to whatever address was in force: they
+  // still go there after the update, and nowhere else.
+  test("are the ones the custom headers may go to", () => {
+    data.set(
+      "settings",
+      JSON.stringify({
+        streamyStatsServerUrl: `${STATS}/base/`,
+        marlinServerUrl: MARLIN,
+        seerrServerUrl: "",
+      }),
+    );
+    data.set(
+      "STREAMYFIN_PLUGIN_SETTINGS",
+      JSON.stringify({
+        marlinServerUrl: { locked: true, value: "https://plugin.example" },
+        streamyStatsServerUrl: { locked: false, value: "https://no.example" },
+        seerrServerUrl: { locked: false, value: "https://seerr.example" },
+      }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(read("custom_headers_origins_streamystats")).toEqual([STATS]);
+    expect(read("custom_headers_origins_marlin")).toEqual([
+      "https://plugin.example",
+    ]);
+    expect(read("custom_headers_origins_seerr")).toEqual([
+      "https://seerr.example",
+    ]);
+  });
+
+  test.each([
+    [
+      "the user's",
+      { settings: { jellyseerrServerUrl: "https://seerr.example" } },
+    ],
+    [
+      "the plugin's",
+      {
+        STREAMYFIN_PLUGIN_SETTINGS: {
+          seerr: {
+            serverUrl: { locked: true, value: "https://seerr.example" },
+          },
+        },
+      },
+    ],
+  ])("are found under Seerr's earlier names, %s", (_, stored) => {
+    for (const [key, value] of Object.entries(stored)) {
+      data.set(key, JSON.stringify(value));
+    }
+    runStorageMigrations(store);
+    expect(read("custom_headers_origins_seerr")).toContain(
+      "https://seerr.example",
+    );
+  });
+
+  // "Use the Jellyfin headers" agrees to those of that server, and no other's.
+  test("are agreed to for the Jellyfin server connected too", () => {
+    data.set("serverUrl", "https://jellyfin.example/base");
+    runStorageMigrations(store);
+    expect(read("custom_headers_origins_streamystats")).toEqual([
+      STATS,
+      `https://jellyfin.example/base ${STATS}`,
+    ]);
+  });
+
+  test("let the headers go nowhere when there is none", () => {
+    data.set("settings", JSON.stringify({ marlinServerUrl: "marlin" }));
+    runStorageMigrations(store);
+    expect(
+      [...data.keys()].filter((key) => key.startsWith("custom_headers_")),
+    ).toEqual([]);
   });
 });

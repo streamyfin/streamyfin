@@ -12,6 +12,7 @@ import { Text } from "@/components/common/Text";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVSeriesSeasonCardProps {
   title: string;
@@ -33,6 +34,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
+  const borderRadius = scaleSize(24);
   const [focused, setFocused] = useState(false);
 
   // Scale animation for focus
@@ -73,11 +75,9 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
             style={{
               width: sizes.posters.poster,
               aspectRatio: 10 / 15,
-              borderRadius: scaleSize(24),
+              borderRadius,
               overflow: "hidden",
               backgroundColor: "rgba(255,255,255,0.1)",
-              borderWidth: scaleSize(2),
-              borderColor: focused ? "#FFFFFF" : "transparent",
             }}
           >
             {imageUrl ? (
@@ -102,6 +102,7 @@ export const TVSeriesSeasonCard: React.FC<TVSeriesSeasonCardProps> = ({
               </View>
             )}
           </View>
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
 
