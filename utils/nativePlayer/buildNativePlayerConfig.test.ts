@@ -110,9 +110,33 @@ describe("the native player's stream headers", () => {
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
     ).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="token"',
+      Authorization: 'MediaBrowser Token=""',
     });
   });
+
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test.each([
+    ["the file itself", undefined],
+    ["a transcode", "/videos/1/master.m3u8?ApiKey=token"],
+  ])(
+    "carry an Authorization with no token in it for %s",
+    async (_, transcodingUrl) => {
+      setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+      expect(
+        await streamHeaders({
+          url: `${SERVER}${transcodingUrl ?? "/Videos/1/stream?ApiKey=token"}`,
+          transcodingUrl,
+        }),
+      ).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
+    },
+  );
 
   test("never carry a comma", async () => {
     // mpv takes the headers as one comma separated list with no escape, so a
@@ -133,7 +157,7 @@ describe("the native player's stream headers", () => {
       await streamHeaders({ url: `${SERVER}/Videos/1/stream.mkv` }),
     ).toEqual({
       "accept-language": "de",
-      Authorization: 'MediaBrowser Token="token"',
+      Authorization: 'MediaBrowser Token=""',
     });
   });
 

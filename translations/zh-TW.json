@@ -55,12 +55,12 @@
     "please_login_again": "已儲存的工作階段已過期。請重新登入。",
     "remove_saved_login": "移除已儲存的登入資訊",
     "remove_saved_login_description": "這會移除此伺服器上已儲存的登入資訊。下次您需要重新輸入使用者名稱和密碼。",
-    "accounts_count": "{{count}} 個帳戶",
-    "select_account": "選擇帳戶",
-    "add_account": "新增帳戶",
+    "accounts_count": "{{count}} 個帳號",
+    "select_account": "選擇帳號",
+    "add_account": "新增帳號",
     "remove_account_description": "這會移除 {{username}} 的已儲存登入資訊。",
     "remove_server": "移除伺服器",
-    "remove_server_description": "這會從您的清單中移除 {{server}} 及其所有已儲存的帳戶。",
+    "remove_server_description": "這會從您的清單中移除 {{server}} 及其所有已儲存的帳號。",
     "select_your_server": "選擇您的伺服器",
     "add_server_to_get_started": "新增一個伺服器以開始",
     "add_server": "新增伺服器",
@@ -68,16 +68,16 @@
     "swipe_for_options": "滑動伺服器以顯示選項"
   },
   "save_account": {
-    "title": "儲存帳戶",
-    "save_for_later": "儲存此帳戶",
-    "not_saved": "帳戶未儲存",
+    "title": "儲存帳號",
+    "save_for_later": "儲存此帳號",
+    "not_saved": "帳號未儲存",
     "security_option": "安全性選項",
     "no_protection": "無保護",
     "no_protection_desc": "無需驗證即可快速登入",
     "pin_code": "PIN 碼",
-    "pin_code_desc": "切換帳戶時需要 4 位數 PIN 碼",
+    "pin_code_desc": "切換帳號時需要 4 位數 PIN 碼",
     "password": "重新輸入密碼",
-    "password_desc": "切換帳戶時需要密碼",
+    "password_desc": "切換帳號時需要密碼",
     "save_button": "儲存",
     "cancel_button": "取消"
   },
@@ -109,7 +109,6 @@
     "server_unreachable": "無法連線到伺服器",
     "server_unreachable_message": "無法連線到伺服器。\n請檢查您的網路連線。",
     "oops": "哎呀！",
-    "error_message": "出錯了。\n請重新登出並登入。",
     "continue_watching": "繼續觀看",
     "continue": "繼續",
     "next_up": "下一個",
@@ -117,7 +116,7 @@
     "recently_added": "最近新增",
     "recently_added_in": "最近新增於 {{libraryName}}",
     "suggested_movies": "推薦電影",
-    "suggested_episodes": "推薦劇集",
+    "suggested_episodes": "推薦單集",
     "hero": {
       "filter": "篩選",
       "groups": "分組",
@@ -140,20 +139,34 @@
       "go_to_settings_button": "前往設定",
       "read_more": "閱讀更多",
       "crash_reports_title": "協助改善 Streamyfin",
-      "crash_reports_description": "Streamyfin 會向開發者傳送匿名的當機與錯誤報告，不包含任何帳戶資料或伺服器位址。您可以在此處關閉此功能，也可以隨時在設定中關閉。"
+      "crash_reports_description": "Streamyfin 會向開發者傳送匿名的當機與錯誤報告，不包含任何帳號資料或伺服器位址。您可以在此處關閉此功能，也可以隨時在設定中關閉。"
     },
     "settings": {
       "settings_title": "設定",
       "disabled_by_admin": "已被管理員停用",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "開啟「自動播放下一集」後才能變更此設定。",
+        "player_gestures_off": "",
         "hold_to_speed_off": "開啟「長按變更播放速度」後才能變更此設定。",
         "subtitles_on_mute_off": "開啟「靜音時開啟字幕」後才能變更此設定。",
         "subtitle_background_off": "開啟「字幕背景」後才能變更此設定。",
         "lookahead_off": "開啟「啟用預先快取」後才能變更此設定。",
         "no_streamystats_url": "輸入您的 Streamystats 伺服器網址後才能變更此設定。",
         "hero_carousel_off": "開啟「主打輪播」後才能變更此設定。",
-        "needs_tvos_26": "需要 tvOS 26。請更新 Apple TV 後使用。"
+        "needs_tvos_26": "需要 tvOS 26。請更新 Apple TV 後使用。",
+        "needs_native_player": "僅適用於原生播放器。"
+      },
+      "tv": {
+        "all_languages": "所有語言",
+        "hint_choose": "按下即可選擇。",
+        "hint_keyboard": "按下即可開啟鍵盤。",
+        "hint_number": "按左右鍵變更數值。按下可開啟清單。",
+        "hint_turn_off": "按下即可關閉。",
+        "hint_turn_on": "按下即可開啟。",
+        "phone_keyboard_android": "可將手機上的 Google TV 應用程式當作鍵盤。",
+        "phone_keyboard_apple": "可將 Apple TV 附近的 iPhone 當作鍵盤。",
+        "waiting": "正在等待伺服器回應。"
       },
       "units": {
         "seconds": "{{value}} 秒",
@@ -167,12 +180,10 @@
       "log_out_button": "登出",
       "switch_user": {
         "title": "切換使用者",
-        "account": "帳戶",
+        "account": "帳號",
         "switch_user": "在此伺服器上切換使用者",
+        "no_other_account": "這台電視上沒有儲存此伺服器的其他帳號。",
         "current": "目前"
-      },
-      "categories": {
-        "title": "分類"
       },
       "remote_quality": {
         "title": "遠端播放畫質",
@@ -258,6 +269,10 @@
         "user": "使用者",
         "server": "伺服器",
         "token": "權杖",
+        "token_hidden": "已隱藏",
+        "copy_token": "複製權杖",
+        "token_copied": "已複製權杖",
+        "token_copy_failed": "無法複製權杖",
         "app_version": "應用程式版本"
       },
       "quick_connect": {
@@ -288,6 +303,7 @@
         "native_note": "兩個選項使用相同的 MPV 引擎，只是播放器控制項不同。原生播放器使用 iOS 系統控制項，可立即開啟。如果遇到播放問題，請切換回去。",
         "exoplayer_note": "ExoPlayer 不支援進階 ASS/SSA 字幕樣式或字幕水平對齊。如果需要這些功能，請切換至 MPV。",
         "mpv_note": "電視版的 MPV 目前不會將 HDR 中繼資料傳遞給顯示器，因此 HDR10/HDR10+ 內容會被色調對應為 SDR。如需 HDR 輸出，請切換至 ExoPlayer。",
+        "native_apple_tv": "原生播放器",
         "native_tv": "原生播放器（實驗性）",
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放問題，可將其關閉以回復先前的播放器。",
         "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，並沿用您在上方選擇的 MPV 或 ExoPlayer 引擎。如果遇到播放問題，可將其關閉以回復先前的播放器。",
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "手勢控制",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "左右滑動快轉或倒轉",
         "horizontal_swipe_skip_description": "隱藏控制項時左右滑動可快轉或倒轉",
         "left_side_brightness": "左側亮度控制",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "播放預設音軌",
         "set_audio_track": "從上一個項目設定音軌",
         "audio_language": "音訊語言",
-        "none": "無",
         "original_language": "原始語言",
-        "language": "語言",
         "transcode_mode": {
           "title": "音訊轉碼",
           "description": "控制如何處理環繞音效（7.1、TrueHD、DTS-HD）",
@@ -387,8 +403,6 @@
           "magenta": "洋紅色",
           "red": "紅色"
         },
-        "none": "無",
-        "language": "語言",
         "modes": {
           "Default": "預設",
           "Smart": "智慧",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "其他",
         "video_orientation": "影片方向",
-        "orientation": "方向",
         "orientations": {
           "DEFAULT": "跟隨裝置方向",
           "ALL": "全部",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "顯示大型首頁輪播（測試版）",
         "hide_libraries": "隱藏媒體庫",
         "select_libraries_you_want_to_hide": "選擇您想從媒體庫分頁和首頁區塊中隱藏的媒體庫。",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "停用觸覺回饋",
         "resume_dialog": "詢問繼續播放還是從頭開始",
         "confirm_before_stopping_playback": "停止播放前先確認",
@@ -445,8 +459,6 @@
           "long": "長",
           "veryLong": "很長"
         },
-        "segment_skip_settings": "片段略過設定",
-        "segment_skip_settings_description": "設定片頭、片尾及其他片段的略過方式",
         "skip_intro": "略過片頭",
         "skip_intro_description": "偵測到片頭時的動作",
         "skip_outro": "略過片尾",
@@ -488,7 +500,7 @@
         "opensubtitles_enabled": "搜尋 OpenSubtitles",
         "opensubtitles_enabled_hint": "當您的 Jellyfin 伺服器沒有字幕提供者時，允許此裝置直接搜尋 OpenSubtitles。關閉後，字幕搜尋仍在伺服器上進行，已儲存的 API 金鑰不會變動。",
         "crash_reports": "當機報告",
-        "crash_reports_hint": "透過 Sentry 向 Streamyfin 開發者傳送匿名的當機與錯誤報告。報告不含帳戶資料；伺服器位址與權杖會在傳送前移除。",
+        "crash_reports_hint": "透過 Sentry 向 Streamyfin 開發者傳送匿名的當機與錯誤報告。報告不含帳號資料；伺服器位址與權杖會在傳送前移除。",
         "seerr": {
           "server_url": "伺服器 URL",
           "server_url_hint": "範例：http(s)://your-host.url\n（如有需要，請加上連接埠）",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "已從伺服器重新整理設定",
             "refresh_failed": "無法從伺服器重新整理設定",
-            "disabled": "已停用 Streamystats"
+            "disabled": "已停用 Streamystats",
+            "still_on": ""
           },
           "refresh_from_server": "從伺服器重新整理設定"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "點選以檢視更多資訊",
         "level": "等級",
         "no_logs_available": "無可用日誌",
-        "delete_all_logs": "刪除所有日誌",
         "copy": "複製",
         "copied": "已複製到剪貼簿"
       },
@@ -639,7 +651,8 @@
           "pause": "暫停 8 小時",
           "mute_show": "關閉此節目的通知",
           "paused": "通知已暫停 8 小時",
-          "muted": "已關閉此節目的通知"
+          "muted": "已關閉此節目的通知",
+          "other_account": ""
         },
         "unsupported": "您伺服器上的 Streamyfin 外掛程式尚未提供通知選項。",
         "load_failed": "無法載入您的通知選項。",
@@ -703,6 +716,51 @@
         },
         "account_footer": "這些選項會跟著您的帳號同步到所有裝置。"
       },
+      "search": {
+        "clear": "清除搜尋",
+        "open_page": "開啟{{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} 個結果",
+        "results_one": "{{count}} 個結果",
+        "results_other": "{{count}} 個結果",
+        "words": {
+          "auto_play": "自動播放, 連續播放, 連播, 追劇, autoplay",
+          "orientation": "旋轉, 螢幕旋轉, 橫向, 直向",
+          "hold_to_speed": "長按, 快轉, 倍速, 加速",
+          "haptics": "振動, 震動",
+          "safe_area": "瀏海, 挖孔, 缺口",
+          "bitrate": "位元率, 流量, bitrate, 頻寬, 解析度, 畫質",
+          "remote_quality": "Chromecast, cast, 投放, 投影",
+          "language": "翻譯, 地區, 區域",
+          "seerr": "Jellyseerr, Overseerr, 請求, 要求",
+          "crash_reports": "遙測, 隱私, 隱私權, 分析, 統計",
+          "log_out": "登出帳號, 中斷連線, 離開",
+          "local_network": "wifi, 無線, 家用網路, 本地網路, SSID",
+          "pair_tv": "電視機, TV, 登入, 連線"
+        }
+      },
+      "reset": {
+        "page": "重設此頁面的設定",
+        "page_confirm_title": "要重設此頁面嗎？",
+        "erases_seerr_address": "您的 Seerr 位址將被清除。",
+        "erases_seerr_key": "您的 Seerr API 金鑰將被清除。",
+        "erases_streamystats_address": "您的 Streamystats 位址將被清除。",
+        "erases_marlin_address": "您的 Marlin 位址將被清除。",
+        "erases_opensubtitles_key": "您的 OpenSubtitles API 金鑰將被清除。",
+        "seerr_sign_in_again": "您可能需要重新登入 Seerr。",
+        "all": "重設所有設定",
+        "all_description": "由管理員管理的設定維持不變。",
+        "all_confirm_title": "要重設所有設定嗎？",
+        "all_confirm_changes": "所有設定將恢復為伺服器的預設值；如果伺服器未提供，則恢復為應用程式的預設值。",
+        "all_confirm_integrations": "如果伺服器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的位址和金鑰將被清除，您可能需要重新登入 Seerr。",
+        "all_confirm_integrations_tv": "如果伺服器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的位址和金鑰將被清除。目前還無法在電視的設定中登入 Seerr。",
+        "all_confirm_kept": "由管理員管理的設定、當機報告、帳號、伺服器、自訂標頭、區域網路和下載內容維持不變。",
+        "all_done": "設定已重設",
+        "nothing_changed": "此頁面上沒有任何變更。",
+        "profile_left": "由於伺服器未回應或拒絕了要求，您的 Jellyfin 個人檔案中的音訊和字幕設定未重設。請稍後再試。",
+        "seerr_password_left": "",
+        "changed": "已變更，與預設值不同"
+      },
       "sections": {
         "video_audio": "影片與音訊",
         "personalization": "個人化",
@@ -734,12 +792,12 @@
     "downloads": {
       "downloads_title": "下載",
       "transcoding": "轉碼中",
-      "series": "電視劇",
+      "series": "影集",
       "movies": "電影",
       "other_media": "其他媒體",
       "no_downloaded_items": "無已下載項目",
       "delete_all_movies_button": "刪除所有電影",
-      "delete_all_series_button": "刪除所有電視劇",
+      "delete_all_series_button": "刪除所有影集",
       "delete_all_button": "刪除全部",
       "delete_all_other_media_button": "刪除其他媒體",
       "active_download": "進行中的下載",
@@ -764,8 +822,8 @@
         "you_are_not_allowed_to_download_files": "您無權下載檔案。",
         "deleted_all_movies_successfully": "成功刪除所有電影！",
         "failed_to_delete_all_movies": "刪除所有電影失敗",
-        "deleted_all_series_successfully": "成功刪除所有電視劇！",
-        "failed_to_delete_all_series": "刪除所有電視劇失敗",
+        "deleted_all_series_successfully": "成功刪除所有影集！",
+        "failed_to_delete_all_series": "刪除所有影集失敗",
         "deleted_media_successfully": "已成功刪除其他媒體！",
         "failed_to_delete_media": "刪除其他媒體失敗",
         "download_cancelled": "下載已取消",
@@ -831,8 +889,8 @@
     "no_results": "沒有結果",
     "no_results_found_for": "未找到結果",
     "movies": "電影",
-    "series": "系列",
-    "episodes": "劇集",
+    "series": "影集",
+    "episodes": "單集",
     "collections": "合輯",
     "actors": "演員",
     "artists": "藝人",
@@ -840,7 +898,7 @@
     "songs": "歌曲",
     "playlists": "播放清單",
     "request_movies": "請求電影",
-    "request_series": "請求系列",
+    "request_series": "請求影集",
     "recently_added": "最近新增",
     "recent_requests": "最近請求",
     "plex_watchlist": "Plex 觀影清單",
@@ -874,6 +932,7 @@
     "no_results": "沒有結果",
     "no_libraries_found": "未找到媒體庫",
     "jump_to_letter": "跳至字母",
+    "jump_failed": "",
     "sort": "排序",
     "letters": "A–Z",
     "tabs": {
@@ -884,7 +943,7 @@
     "play_all": "全部播放",
     "item_types": {
       "movies": "電影",
-      "series": "系列",
+      "series": "影集",
       "boxsets": "套裝",
       "playlists": "播放清單",
       "items": "項目"
@@ -898,6 +957,8 @@
       "cover": "封面",
       "show_titles": "顯示標題",
       "show_stats": "顯示統計",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "選項"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "篩選條件 · {{count}}",
       "reset": "重設",
       "asc": "遞增",
-      "desc": "遞減"
+      "asc_short": "",
+      "desc": "遞減",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -927,9 +990,9 @@
     "tomorrow": "明天"
   },
   "favorites": {
-    "series": "系列",
+    "series": "影集",
     "movies": "電影",
-    "episodes": "劇集",
+    "episodes": "單集",
     "videos": "影片",
     "boxsets": "套裝",
     "playlists": "播放清單",
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "這些字幕需要重新啟動播放。請在設定的「音訊與字幕」中開啟該選項。",
     "auto_subtitles_none": "此項目沒有可用的字幕",
     "shuffle": "隨機播放",
+    "stop_and_close": "",
     "entire_series": "整部影集",
     "episode_count": "{{count}}集",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "音訊編解碼器",
       "stream_bitrate": "位元率",
       "resolution": "解析度",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "轉碼原因",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "載入中..."
     },
     "mpv_player_title": "MPV 播放器",
@@ -1001,6 +1070,7 @@
     "play_here": "在此裝置上播放",
     "download_plays_here": "下載內容在此裝置上播放",
     "message_from_server": "來自伺服器的訊息：{{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "來自伺服器的訊息",
     "next_episode": "下一集",
     "previous_episode": "上一集",
@@ -1039,7 +1109,7 @@
     "results": "結果",
     "search_failed": "搜尋失敗",
     "no_subtitle_provider": "伺服器未設定字幕提供者",
-    "subtitle_search_not_allowed": "您的帳戶無權在此伺服器上搜尋字幕",
+    "subtitle_search_not_allowed": "您的帳號無權在此伺服器上搜尋字幕",
     "no_subtitles_found": "找不到字幕",
     "now_playing": "正在播放",
     "subtitle_apply_failed": "字幕已下載，但無法套用",
@@ -1071,7 +1141,7 @@
     "next_up": "下一個",
     "no_items_to_display": "無項目顯示",
     "cast_and_crew": "演員和工作人員",
-    "series": "系列",
+    "series": "影集",
     "seasons": "季",
     "episode_number": "第 {{episode_number}} 集",
     "from_this_series": "本影集其他內容",
@@ -1079,7 +1149,7 @@
     "view_series": "檢視影集",
     "view_season": "檢視本季",
     "select_season": "選擇季",
-    "no_episodes_for_this_season": "本季無劇集",
+    "no_episodes_for_this_season": "本季無單集",
     "episodes_load_failed": "無法載入單集。",
     "missing": "缺少檔案",
     "not_yet_aired": "尚未播出",
@@ -1150,12 +1220,50 @@
     "none": "無",
     "download": {
       "download_season": "下載本季",
-      "download_series": "下載系列",
-      "download_episode": "下載劇集",
+      "download_series": "下載影集",
+      "download_episode": "下載單集",
       "download_movie": "下載電影",
       "download_x_item": "下載 {{item_count}} 項目",
       "download_unwatched_only": "僅限未觀看",
-      "download_button": "下載"
+      "download_button": "下載",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "標記為已觀看",
     "mark_unplayed": "標記為未觀看",
@@ -1225,7 +1333,7 @@
     "details": "詳情",
     "status": "狀態",
     "original_title": "原標題",
-    "series_type": "系列類型",
+    "series_type": "影集類型",
     "release_dates": "發行日期",
     "first_air_date": "首次播出日期",
     "next_air_date": "下次播出日期",
@@ -1253,6 +1361,7 @@
     "decline": "拒絕",
     "requested_by": "由 {{user}} 請求",
     "unknown_user": "未知使用者",
+    "details_unavailable": "",
     "select": "選擇",
     "select_seasons": "選擇季",
     "select_all": "全選",
@@ -1363,7 +1472,9 @@
       "network": "與此裝置的連線已中斷",
       "failed": "連線失敗",
       "airplay": "AirPlay…",
-      "airplay_caption": "影片只會傳送聲音。若要傳送畫面，請使用「螢幕鏡像輸出」。"
+      "airplay_caption": "影片只會傳送聲音。若要傳送畫面，請使用「螢幕鏡像輸出」。",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "音樂",
-    "no_track_playing": "目前沒有播放的曲目",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "佇列為空",
-    "playing_from_queue": "正在從佇列播放",
     "up_next": "接下來播放",
     "next_track": "下一首",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "正在播放",
     "missing_library_id": "缺少音樂庫 ID。",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "專輯",
       "artists": "藝人",
       "playlists": "播放清單",
-      "tracks": "歌曲"
+      "tracks": "歌曲",
+      "folders": ""
     },
     "recently_added": "最近新增",
     "recently_played": "最近播放",
+    "recent_playlists": "",
     "frequently_played": "經常播放",
     "top_tracks": "熱門歌曲",
     "play": "播放",
     "pause": "暫停",
     "shuffle": "隨機播放",
     "play_top_tracks": "播放熱門歌曲",
+    "part_not_loaded": "",
     "no_suggestions": "暫無推薦",
     "no_albums": "找不到專輯",
     "no_artists": "找不到藝人",
@@ -1413,6 +1533,15 @@
     "album_not_found": "找不到此專輯",
     "artist_not_found": "找不到藝人",
     "playlist_not_found": "找不到播放清單",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "下一首播放",
       "add_to_queue": "加入佇列",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "建立播放清單失敗",
       "delete_playlist": "刪除播放清單",
       "playlist_options": "播放清單選項",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "確定要刪除「{{name}}」嗎？此操作無法復原。",
       "deleted": "已刪除播放清單",
       "failed_to_delete": "刪除播放清單失敗"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "排序方式",
       "alphabetical": "依字母排序",
-      "date_created": "建立日期"
+      "date_created": "建立日期",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} 章",
     "chapter_count_one": "{{count}} 章",
     "chapter_count_other": "{{count}} 章",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} / {{total}}",
     "length_hours": "{{hours}} 小時 {{minutes}} 分鐘",
     "length_minutes": "{{minutes}} 分鐘",
@@ -1517,19 +1657,22 @@
     "more": "展開",
     "less": "收合",
     "now_playing": "正在播放",
-    "nothing_playing": "沒有正在播放的書籍",
     "up_next": "接下來播放",
     "queue_empty": "佇列中沒有書籍。可從書籍的選單中新增。",
     "previous_chapter": "上一章",
     "next_chapter": "下一章",
     "skip_back_seconds": "倒轉 {{seconds}} 秒",
     "skip_forward_seconds": "快轉 {{seconds}} 秒",
-    "output": "輸出",
-    "bookmark": "書籤",
+    "open_panel": "",
     "bookmarks": "書籤",
     "add_bookmark": "在此處新增書籤",
-    "bookmark_added": "已在 {{time}} 處新增書籤",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "還沒有書籤",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "睡眠",
       "off": "關閉",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} 分鐘",
       "minutes_other": "{{count}} 分鐘",
       "end_of_chapter": "本章結束時",
-      "chapter_short": "本章"
+      "chapter_short": "本章",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "播放",
@@ -1645,7 +1791,7 @@
     "scan_again": "重新掃描",
     "done": "完成",
     "success_title": "已傳送授權",
-    "pairing_tv_connecting": "電視正在連線到您的帳戶",
+    "pairing_tv_connecting": "電視正在連線到您的帳號",
     "error_title": "授權失敗",
     "error_invalid_qr": "QR code 無效。請掃描電視上的配對碼。",
     "error_old_tv": "這台電視使用的是舊版 Streamyfin。請更新後再試一次。",
@@ -1659,7 +1805,6 @@
     "open_settings": "開啟設定"
   },
   "pairing": {
-    "pair_with_phone": "與手機配對",
     "pair_with_phone_title": "在電視上登入",
     "scan_quick_connect": "使用 Streamyfin 應用程式或手機相機掃描 QR code。",
     "code_expired": "此代碼已過期。",
@@ -1688,6 +1833,11 @@
     "source_none": "無",
     "using_jellyfin_headers": "正在使用 Jellyfin 的標頭",
     "no_jellyfin_headers": "尚未為 Jellyfin 設定標頭",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "不會向此服務傳送自訂標頭。",
     "security_note": "標頭值儲存在裝置的鑰匙圈中，而非應用程式本身的儲存空間。",
     "done": "完成",

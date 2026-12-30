@@ -92,6 +92,7 @@ export const useSeerrAutoRequest = ({
     }
   }, [enabled, isFocused, refetch]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(awaitingFocusRefetch): awaitingFocusRefetch wakes the effect, the ref is what holds it back
   useEffect(() => {
     if (
       settledRef.current ||

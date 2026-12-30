@@ -1918,8 +1918,38 @@ describe("the audio session", () => {
     await flush();
     output.calls.length = 0;
     await session.setVolume(0.5);
-    expect(output.callNames()).toEqual(["setVolume", "setUpcoming"]);
-    expect(keysOf(output.argsOf("setUpcoming")[0])).toEqual(["k1"]);
+    // Off the engine first: it would advance to the one armed at the old volume.
+    expect(output.callNames()).toEqual([
+      "setUpcoming",
+      "setVolume",
+      "setUpcoming",
+    ]);
+    expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([[], ["k1"]]);
+
+    // The track ends before the next one is open again: the queue goes on.
+    output.calls.length = 0;
+    output.emit({ type: "ended", key: "k0", positionSeconds: 200 });
+    await flush();
+    expect(startsOf(output).map((start) => start.current.key)).toEqual(["k1"]);
+  });
+
+  it("a volume the engine refuses still leaves the next track armed", async () => {
+    const { session, output } = setup();
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    output.calls.length = 0;
+    jest.spyOn(output, "setVolume").mockRejectedValueOnce(new Error("gone"));
+    await expect(session.setVolume(0.5)).rejects.toThrow("gone");
+    expect(output.argsOf("setUpcoming").map(keysOf)).toEqual([[], ["k1"]]);
+  });
+
+  it("a volume change never empties the queue a TV holds", async () => {
+    const { session, output } = setup({ id: "cast", reportsItself: true });
+    await session.playEntries("music", items("a", "b"), { index: 0 });
+    await flush();
+    output.calls.length = 0;
+    await session.setVolume(0.5);
+    expect(output.argsOf("setUpcoming").map(keysOf)).not.toContainEqual([]);
   });
 
   it("says whether it plays since a start, which a session restored at launch does not", async () => {

@@ -231,11 +231,23 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var isPlaying by mutableStateOf(false)
     var isBuffering by mutableStateOf(true)
     var isReadyToSeek by mutableStateOf(false)
-    var duration by mutableDoubleStateOf(0.0)
+    /** The length the bar shows: the stream's own, or the server's while it opens (see [OpeningLength]). */
+    val duration: Double
+        get() = if (streamDuration > 0) streamDuration else openingDuration
+    private var openingDuration by mutableDoubleStateOf(0.0)
+    /**
+     * The length the player read from the stream, 0 until it has. Seeks, the countdown and the lock screen go by this
+     * one: the server's shows before the first frame, and mpv drops a seek asked for that early.
+     */
+    var streamDuration by mutableDoubleStateOf(0.0)
+        private set
     var displayPosition by mutableDoubleStateOf(0.0)
     /** The position the bar shows: under a finger, the finger's. */
     val barPosition: Double
         get() = if (isScrubbing) scrubPosition else displayPosition
+    /** The position the media session publishes: under a finger, the playback's, not the finger's. */
+    val sessionPosition: Double
+        get() = if (isScrubbing) authoritativePosition else displayPosition
     var cacheSeconds by mutableDoubleStateOf(0.0)
     /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
@@ -292,6 +304,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         ))
     }
     var isHoldSpeedActive by mutableStateOf(false)
+
+    /** The rate the engine plays at: the hold rate while hold-to-speed is held. */
+    val playbackRate: Double
+        get() = if (isHoldSpeedActive) uiOptions.holdToSpeedRate else speed
     var isPipActive by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
     var isZoomedToFill by mutableStateOf(false)
@@ -413,17 +429,22 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val active = state?.takeIf { it.groupId.isNotEmpty() }
         syncScheduler.updateIdentity(active?.groupId, active?.currentPlaylistItemId, active?.connected == true)
         val previous = syncPlay
+        // Before the publish below: a hold still running would be published at the hold rate.
+        if (active != null) forceNormalSpeed()
         syncPlay = active
         // The media session offers Previous and Next from the group's queue:
         // republish when that changes, even while paused.
         if ((previous == null) != (active == null) ||
             previous?.hasPrevious != active?.hasPrevious ||
             previous?.hasNext != active?.hasNext
-        ) onPlaybackStateSync?.invoke()
+        ) {
+            // A join forces 1x: published from the engine's clock, as every rate change is.
+            anchorOnEngineClock()
+            onPlaybackStateSync?.invoke()
+        }
         if (active == null) {
             showSyncPlayQueue = false
         } else {
-            forceNormalSpeed()
             cancelCountdown()
             countdownRemaining = null
             showStillWatching = false
@@ -521,9 +542,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
             if (isPlaying && hasAuthoritativePosition && !isScrubbing && !isBuffering) {
                 if (lastTickNanos != 0L) {
                     val deltaSec = (frameTimeNanos - lastTickNanos) / 1_000_000_000.0
-                    val currentSpeed = if (isHoldSpeedActive) (uiOptions.holdToSpeedRate) else speed
-                    val newPos = displayPosition + (deltaSec * currentSpeed)
-                    if (duration > 0 && newPos <= duration) {
+                    val newPos = displayPosition + (deltaSec * playbackRate)
+                    if (streamDuration > 0 && newPos <= streamDuration) {
                         displayPosition = newPos
                         checkSegmentsAndCountdown(newPos)
                     }
@@ -542,7 +562,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         isLive = config.stream.isLive
         updateSyncPlay(config.syncPlay)
         val newItemId = config.metadata?.itemId
-        if (newItemId == null || newItemId != currentItemId) {
+        val sameItem = newItemId != null && newItemId == currentItemId
+        openingDuration = OpeningLength.value(
+            sameItem = sameItem, shown = duration, hint = config.metadata?.durationSec, isLive = isLive)
+        if (!sameItem) {
             countdownCanceled = false
             countdownFired = false
             subtitleDelay = 0.0
@@ -613,7 +636,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
         isReadyToSeek = false
         isScrubbing = false
         scrubPosition = 0.0
-        duration = 0.0
+        // Still shown: apply() keeps it for the same item and sets the next one's.
+        openingDuration = duration
+        streamDuration = 0.0
         cacheSeconds = 0.0
         activeSegment = null
         resetAutoSkipState()
@@ -821,7 +846,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // seekLocal's guard, it goes to everyone on the channel.
         if (isLive) return
         if (syncPlayActive) {
-            val target = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
+            val target = max(0.0, if (streamDuration > 0) min(positionSec, streamDuration) else positionSec)
             syncPlayAction("seek", mapOf("positionSec" to target))
             scheduleAutoHide()
             return
@@ -829,11 +854,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
         seekLocal(positionSec)
     }
 
+    /** A tap on the bar. */
+    fun seekToFraction(fraction: Float) {
+        if (streamDuration > 0) seekTo(fraction * streamDuration)
+    }
+
     fun seekLocal(positionSec: Double, trackOnly: Boolean = !syncPlayActive) {
         // Every seek ends here: the screen, the remote, a headset, the lock
         // screen, the picture in picture window, a Seek from another device.
         if (isLive) return
-        val clamped = max(0.0, if (duration > 0) min(positionSec, duration) else positionSec)
+        val clamped = max(0.0, if (streamDuration > 0) min(positionSec, streamDuration) else positionSec)
         val requestId = pendingSeekReport.request(clamped)
         if (trackOnly) {
             displayPosition = clamped
@@ -852,8 +882,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (trackOnly && !isTearingDown) {
             emit?.invoke("onProgress", mapOf(
                 "position" to clamped,
-                "duration" to duration,
-                "progress" to if (duration > 0) clamped / duration else 0.0,
+                "duration" to streamDuration,
+                "progress" to if (streamDuration > 0) clamped / streamDuration else 0.0,
                 "cacheSeconds" to cacheSeconds,
                 "trackingOnly" to true
             ))
@@ -874,6 +904,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
      *  adjustable action on iOS, rather than the 5% of the length Compose would derive. [said] is the position the bar
      *  last gave TalkBack. */
     fun adjustPosition(toward: Float, said: Double): Boolean {
+        if (streamDuration <= 0) return false
         // Compared as the bar published it: a Float within the length, never the Double it came from.
         val current = positionBarValue(said)
         if (toward == current) return false
@@ -925,9 +956,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!capabilities.speed) return
         // Not told to JS: the speed the viewer saved stays theirs.
         if (!canChangeSpeed) { forceNormalSpeed(); return }
+        // A speed picked during a hold-to-speed replaces the hold.
+        isHoldSpeedActive = false
+        speedBeforeHold = null
         speed = newSpeed
         engine?.setSpeed(newSpeed)
         emit?.invoke("onSpeedChange", mapOf("speed" to newSpeed))
+        anchorOnEngineClock()
         onPlaybackStateSync?.invoke()
         scheduleAutoHide()
     }
@@ -938,6 +973,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         speedBeforeHold = speed
         isHoldSpeedActive = true
         engine?.setSpeed(uiOptions.holdToSpeedRate)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
     }
 
     fun stopHoldSpeed() {
@@ -946,6 +983,23 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val original = speedBeforeHold ?: 1.0
         speedBeforeHold = null
         engine?.setSpeed(original)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
+    }
+
+    /**
+     * Moves the position onto the engine's latest clock before a rate change is
+     * published: position ticks arrive once a second, and session followers
+     * extrapolate from the published position at the published rate.
+     */
+    private fun anchorOnEngineClock() {
+        // Only mpv's cached clock follows every frame and every seek target;
+        // ExoPlayerEngine's is a 1 s poll that a seek does not update, and
+        // anchoring on it would move the position back, before a recent seek.
+        if (!isMpvEngine || !hasAuthoritativePosition || isScrubbing) return
+        val clock = engine?.currentPosition?.takeIf { it.isFinite() && it >= 0 } ?: return
+        authoritativePosition = clock
+        displayPosition = clock
     }
 
     // MARK: - Scrubbing (Phone Touch)
@@ -967,6 +1021,12 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun startScrubbing() {
+        // Only the server's length yet: nothing to seek. A remote engine guards its own seeks, and its screen closes
+        // on a drag down that scrubs nothing.
+        if (rendering != null && streamDuration <= 0 && duration > 0) {
+            wasPlayingBeforeScrub = false
+            return
+        }
         // A remote target keeps playing through the drag: pausing it would stall its stream for nothing.
         wasPlayingBeforeScrub = isPlaying && capabilities.pausesWhileScrubbing
         if (wasPlayingBeforeScrub && !syncPlayActive) engine?.pause()
@@ -977,6 +1037,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun updateScrub(targetPosition: Double) {
+        if (!isScrubbing) return
         val clamped = max(0.0, targetPosition)
         scrubPosition = clamped
         if (!syncPlayActive) displayPosition = clamped
@@ -984,12 +1045,16 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun finishScrubbing(targetPosition: Double) {
-        val clamped = max(0.0, targetPosition)
-        isScrubbing = false
-        releaseScrub(clamped)
+        // Not scrubbing: a drag startScrubbing refused, or one a new stream took away. It seeks nothing, but the film
+        // it paused plays on.
+        if (isScrubbing) {
+            isScrubbing = false
+            releaseScrub(max(0.0, targetPosition))
+        }
         if (wasPlayingBeforeScrub && !syncPlayActive) {
             engine?.play()
         }
+        wasPlayingBeforeScrub = false
         scheduleAutoHide()
     }
 
@@ -998,11 +1063,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
      * the drag away: nothing is sought, and the bar goes back to where the playback is.
      */
     fun endScrubDrag(seeks: Boolean) {
-        if (seeks) {
+        // With no scrub left there is nothing to put back: finishScrubbing seeks nothing then.
+        if (seeks || !isScrubbing) {
             finishScrubbing(scrubPosition)
             return
         }
-        if (!isScrubbing) return
         displayPosition = authoritativePosition
         cancelScrub()
     }
@@ -1323,7 +1388,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val next = nextEpisode ?: return
         if (countdownCanceled || countdownFired) return
 
-        val remaining = duration - pos
+        val remaining = streamDuration - pos
         val countdownSecs = next.countdownSeconds
         val shouldArm = countdownSecs > 0 && remaining <= countdownSecs && remaining > 0
 
@@ -1373,8 +1438,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // nothing at all when that target is already behind the playhead, which
         // would otherwise rewind.
         var target = segment.endSec
-        if (segment.type == "Outro" && duration > 0 && target >= duration) {
-            target = max(0.0, duration - 2.0)
+        if (segment.type == "Outro" && streamDuration > 0 && target >= streamDuration) {
+            target = max(0.0, streamDuration - 2.0)
             if (target <= displayPosition) return
         }
 
@@ -1646,6 +1711,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     override fun onSeekCompleted(requestId: Long, position: Double, duration: Double, cacheSeconds: Double) {
         if (!pendingSeekReport.acceptCompletion(requestId, position)) return
         reportPosition(position, duration, cacheSeconds, requestId)
+        // seekLocal published the requested target; the decoder landed here
+        // (mpv seeks to a keyframe), often within the drift republish's threshold.
+        if (!isTearingDown) onPlaybackStateSync?.invoke()
     }
 
     private fun reportPosition(position: Double, duration: Double, cacheSeconds: Double, requestId: Long?) {
@@ -1661,8 +1729,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         // metadata and the notification, some 25 times a second. A live
         // stream has no length, so it keeps the 0 of an unknown one.
         val length = if (isLive) 0.0 else duration
-        if (this.duration != length) {
-            this.duration = length
+        // ExoPlayer ticks while it opens, with no length: the server's stays up until the stream gives one.
+        if (length > 0) openingDuration = 0.0
+        if (streamDuration != length) {
+            streamDuration = length
             onMetadataSync?.invoke()
         }
         this.cacheSeconds = cacheSeconds

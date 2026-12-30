@@ -14,6 +14,10 @@ export const POSTER_CAROUSEL_HEIGHT = 220;
 // which is what tells the user the sheet is a layer and not a new screen.
 export const SHEET_MAX_HEIGHT_RATIO = 0.85;
 
+// The grabber on top of a sheet, as @gorhom/bottom-sheet draws it: 4 points
+// between two paddings of 10. It counts towards the ceiling above.
+export const SHEET_HANDLE_HEIGHT = 24;
+
 // Bottom sheet content padding, on top of the safe area insets.
 export const SHEET_PADDING = 16;
 export const SHEET_PADDING_TOP = 8;
@@ -46,6 +50,13 @@ export const SEARCH_SORT_BUTTON_WIDTH = 50;
  * when Jellyfin 12 changes its id.
  */
 export const HIDDEN_LIBRARY_ORIGINS_STORAGE_KEY = "hiddenLibraryOrigins";
+
+/**
+ * The largest font scale a toast follows. It cannot scroll: on an iPhone SE its
+ * longest messages fit at AX2 (2.14) and run off the screen from AX3 (2.64).
+ * iOS goes up to 3.57 (AX5), Android to 2.
+ */
+export const TOAST_MAX_FONT_SCALE = 2.2;
 
 /**
  * Duration of the transition animation for poster cards, in milliseconds.
