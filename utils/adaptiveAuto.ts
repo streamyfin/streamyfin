@@ -116,8 +116,9 @@ export class AdaptiveAuto {
   private seekLoadUntil = 0;
   /** What the player loads now, it loads for a seek. */
   private seekLoad = false;
-  /** The last seek landed, its first image shown. */
   private seekLanded = false;
+  /** That load started once the seek had landed: its image came. */
+  private seekLoadLanded = false;
   /** Since when a stream that has shown no image yet loads. */
   private startingSince: number | undefined;
   /** This stream replaces one that showed no image: a start is lowered once. */
@@ -150,6 +151,7 @@ export class AdaptiveAuto {
     this.seekLoadUntil = 0;
     this.seekLoad = false;
     this.seekLanded = false;
+    this.seekLoadLanded = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
@@ -165,6 +167,7 @@ export class AdaptiveAuto {
     this.seekLoadUntil = now + ADAPTIVE_GRACE_MS;
     this.seekLoad = this.loading;
     this.seekLanded = false;
+    this.seekLoadLanded = false;
   }
 
   /**
@@ -213,8 +216,10 @@ export class AdaptiveAuto {
       this.graceUntil = Math.max(this.graceUntil, now + ADAPTIVE_GRACE_MS);
     }
     // Some players say they load before they say they seek, others after.
-    this.seekLoad =
-      loading && (this.seekLoad || (!this.loading && now < this.seekLoadUntil));
+    const starts = loading && !this.loading && now < this.seekLoadUntil;
+    this.seekLoad = loading && (this.seekLoad || starts);
+    // iOS can say a seek landed while it still loads, its image yet to come.
+    if (starts) this.seekLoadLanded = this.seekLanded;
     this.playing = playing;
     this.loading = loading;
     if (!this.started && playing) this.startingSince ??= now;
@@ -331,7 +336,7 @@ export class AdaptiveAuto {
           now - from >= ADAPTIVE_STALL_BUDGET_MS &&
           this.slowThroughput(now) !== undefined;
         const overdue =
-          (this.stream.playMethod !== "Transcode" || this.seekLanded) &&
+          (this.stream.playMethod !== "Transcode" || this.seekLoadLanded) &&
           now - this.loadingSince >= ADAPTIVE_START_BUDGET_MS;
         return slowLink || overdue ? this.stepDown(now) : null;
       }

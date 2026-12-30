@@ -389,6 +389,22 @@ describe("the load of a seek", () => {
     expect(seek(auto, 20_000, nothing(60))).toBeNull();
   });
 
+  // iOS says a seek landed at the first position near its target, its image
+  // still to come.
+  test("never cuts a transcode said to have landed before its image", () => {
+    const auto = started({
+      ...direct(0),
+      playMethod: "Transcode",
+      cap: 4 * MB,
+      streamBitrate: 4 * MB,
+    });
+    auto.seeked(20_000);
+    auto.state(20_010, true, true);
+    auto.landed(20_200);
+
+    expect(auto.check(80_000)).toBeNull();
+  });
+
   test("starts its wait again after a pause", () => {
     const auto = started();
     expect(seek(auto, 20_000, nothing(6))).toBeNull();
