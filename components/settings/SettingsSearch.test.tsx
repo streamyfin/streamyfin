@@ -67,9 +67,9 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: true }),
 }));
-let mockNotifications = { supported: true, mine: {} as object | undefined };
-jest.mock("@/hooks/useMyNotifications", () => ({
-  useMyNotifications: () => mockNotifications,
+let mockNotificationsOffered = true;
+jest.mock("@/hooks/useNotificationsOffered", () => ({
+  useNotificationsOffered: () => mockNotificationsOffered,
 }));
 // The profile writer: what crosses it goes to the Jellyfin user's profile.
 const mockUpdateMedia = jest.fn();
@@ -111,7 +111,7 @@ beforeEach(async () => {
   jest.useFakeTimers();
   stubReactNative({ OS: "ios", isTV: false });
   clearMmkv();
-  mockNotifications = { supported: true, mine: {} };
+  mockNotificationsOffered = true;
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
   await i18n.changeLanguage("en");
@@ -413,7 +413,7 @@ describe("what the search shows of a setting", () => {
   });
 
   it("leaves out the notifications the home leaves out", async () => {
-    mockNotifications = { supported: false, mine: undefined };
+    mockNotificationsOffered = false;
     await search("notifications");
 
     expect(row("server-notifications")).toBeNull();
