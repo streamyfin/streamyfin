@@ -102,6 +102,8 @@ describe("localResumePlaylist", () => {
     expect(last.headers?.Range).toBe("bytes=0-0");
     // Another User-Agent would get a conversion mpv cannot use.
     expect(last.headers?.["User-Agent"]).toBe("libmpv");
+    // Without one, Cloudflare could keep a 404 and give it to the player next.
+    expect(last.headers?.Authorization).toBe('MediaBrowser Token=""');
     expect(opened).toBe(false);
 
     answer();

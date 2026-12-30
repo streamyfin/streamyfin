@@ -3,6 +3,7 @@ import { AUTHORIZATION_HEADER } from "@jellyfin/sdk/lib/constants";
 import { Directory, File, Paths } from "expo-file-system";
 import {
   COPIED_SEGMENT_SECONDS,
+  STREAM_AUTHORIZATION,
   TRANSCODE_SEGMENT_SECONDS,
 } from "@/constants/Jellyfin";
 import {
@@ -187,7 +188,11 @@ export const localResumePlaylist = async (
       await api.axiosInstance
         .get(segment, {
           ...ANY_STATUS,
-          headers: { Range: "bytes=0-0", "User-Agent": MPV_USER_AGENT },
+          headers: {
+            [AUTHORIZATION_HEADER]: STREAM_AUTHORIZATION,
+            Range: "bytes=0-0",
+            "User-Agent": MPV_USER_AGENT,
+          },
           timeout: RESUME_SEGMENT_TIMEOUT_MS,
         })
         .catch(() => {});
