@@ -447,6 +447,60 @@ describe("GlobalModal, opened again", () => {
   );
 });
 
+// What a page keeps to close its own sheet as it leaves, whatever came since.
+describe("the close a sheet is opened with", () => {
+  it("closes that sheet", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(false);
+    expect(modal.isVisible).toBe(false);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  // Every day's case: a menu used, put away, then the page it was on left.
+  it("does not hold back the next sheet once its own was swiped away", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    swipe(-1);
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(false);
+    tapChip("sort");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+    expect(modal.isVisible).toBe(true);
+  });
+
+  it("leaves the sheet that took its place", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    tapChip("sort");
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+  });
+
+  it("leaves the sheet asked for while its own was closing", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    tapChip("sort");
+    close();
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+  });
+});
+
 describe("the custom headers of a saved server", () => {
   const header = (value: string) => ({ key: "X-Key", value, enabled: true });
   const editHeaders = () =>

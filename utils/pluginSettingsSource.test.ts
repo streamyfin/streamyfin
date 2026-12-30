@@ -1,4 +1,7 @@
-import { RESOLVED_SETTINGS_RETRY_MS } from "@/constants/Plugin";
+import {
+  PLUGIN_SETTINGS_TIMEOUT_MS,
+  RESOLVED_SETTINGS_RETRY_MS,
+} from "@/constants/Plugin";
 import type { PluginLockableSettings } from "@/utils/atoms/settings";
 import {
   LEGACY_CONFIG_PATH,
@@ -68,6 +71,22 @@ describe("readPluginSettings", () => {
     expect(await readPluginSettings(api)).toEqual(resolvedSettings);
     // The stored configuration is never asked for when the server can resolve.
     expect(asked).toEqual([RESOLVED_SETTINGS_PATH]);
+  });
+
+  // The SDK's client waits without end, and a sign-in waits for this answer.
+  test("gives each request a time to answer", async () => {
+    const pluginGet = jest
+      .fn()
+      .mockRejectedValueOnce(httpError(404))
+      .mockRejectedValueOnce(httpError(404))
+      .mockResolvedValue({ data: { ProductName: "Jellyfin Server" } });
+    await readPluginSettings({ basePath: "https://silent.example", pluginGet });
+
+    expect(pluginGet.mock.calls).toEqual(
+      [RESOLVED_SETTINGS_PATH, LEGACY_CONFIG_PATH, SERVER_INFO_PATH].map(
+        (path) => [path, { timeout: PLUGIN_SETTINGS_TIMEOUT_MS }],
+      ),
+    );
   });
 
   test("falls back to the stored configuration on a plugin too old to resolve", async () => {

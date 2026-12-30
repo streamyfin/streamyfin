@@ -59,9 +59,13 @@ const Page: React.FC = () => {
   );
 
   // Lazily preload item with full media sources in background — never cache
-  const { data: itemWithSources } = useItemQuery(id, isOffline, undefined, [], {
-    gcTime: 0,
-  });
+  const { data: itemWithSources, isError: isSourcesError } = useItemQuery(
+    id,
+    isOffline,
+    undefined,
+    [],
+    { gcTime: 0 },
+  );
 
   const opacity = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => {
@@ -79,7 +83,8 @@ const Page: React.FC = () => {
     }
   }, [item, opacity]);
 
-  if (isError)
+  // A failed refresh keeps the item it had: only an empty page shows the error.
+  if (isError && !item)
     return (
       <View className='flex-1 items-center justify-center'>
         <Text>{t("item_card.could_not_load_item")}</Text>
@@ -93,6 +98,7 @@ const Page: React.FC = () => {
         <ItemContent
           item={item}
           itemWithSources={itemWithSources}
+          itemWithSourcesFailed={isSourcesError && !itemWithSources}
           isLoading={isLoading}
           isItemProvisional={isPlaceholderData}
         />

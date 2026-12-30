@@ -8,6 +8,7 @@ import {
   AUDIOBOOK_SLEEP_FADE_MS,
 } from "@/constants/Audiobooks";
 import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.types";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
@@ -38,7 +39,6 @@ import {
   type SleepTimer,
 } from "@/utils/audiobooks/sleepTimer";
 import {
-  accountKeyFor,
   addBookmark,
   clearSession,
   getLocalProgress,
@@ -136,7 +136,7 @@ export const createBookContent = ({
   let chapterStop: number | null = null;
   // The timer a TV that took the book left behind: back with a book the TV did not play.
   let timerLeft: SleepTimer | null = null;
-  // Back on the phone, it is set there once the book plays.
+  // Back on the phone, or its part started again there, it is set once the book plays.
   let timerToArm = false;
   // That end came: settled on the session's next snapshot.
   let timerSpentAtPartEnd = false;
@@ -157,6 +157,8 @@ export const createBookContent = ({
   let intent = 0;
   // Bumped by every book asked for or let go: an older one still being read does not load over it.
   let opening = 0;
+  // Whether that book is still the latest thing asked for: a Play on music since then, or a stop of it, comes first.
+  let isLatestPlay = () => true;
   let pauses = 0;
 
   // With the admin's locks and the defaults, as the in-app controls read them.
@@ -221,6 +223,14 @@ export const createBookContent = ({
     const partId = book.parts[partIndex]?.Id ?? null;
     if (isOffline()) return partId;
     return pending && pending === partId ? pending : null;
+  };
+
+  /** The session's stop for the book it plays: one still being read keeps its turn. */
+  const stopSession = () => {
+    const keepsTurn = isLatestPlay();
+    const stopping = session.stop();
+    if (keepsTurn) isLatestPlay = session.claimPlay();
+    return stopping;
   };
 
   const persist = (
@@ -424,6 +434,7 @@ export const createBookContent = ({
         container: audiobookFileExtension(stream.mediaSource?.Container),
         headers: getJellyfinHeadersForUrl(stream.url, api.basePath),
       });
+      session.rearmNext(next.Id);
     } catch {
       // Caching ahead is best effort: the part streams instead.
     }
@@ -435,6 +446,7 @@ export const createBookContent = ({
     partIndex: number,
     partPosition: number,
     play: boolean,
+    unasked = false,
   ) => {
     // The book playing until now keeps where it was, as when music comes.
     if (state.book && state.book.id !== book.id && isBook()) {
@@ -455,7 +467,10 @@ export const createBookContent = ({
       startSeconds: partPosition,
       play,
       rate: settings()?.audiobookPlaybackRate,
+      unasked,
     });
+    // Music, or another book, took the session while this one started: the controls are its own.
+    if (!isBook() || state.book?.id !== book.id) return;
     await session.setRemoteControls(remoteControls());
     showChapter(true);
     armChapterStop(toBookPosition(book, partIndex, partPosition));
@@ -574,7 +589,10 @@ export const createBookContent = ({
     );
     const target = locateBookPosition(book, position);
     if (!isBook() || !session.getSnapshot().live) {
-      return load(book, target.partIndex, target.partPosition, false);
+      await load(book, target.partIndex, target.partPosition, false);
+      // Not heard by the server yet: its older place is not another device's.
+      if (picked && state.book?.id === book.id) persist({ pickedAt: now() });
+      return;
     }
     if (target.partIndex === partIndexNow()) {
       await session.seekTo(target.partPosition);
@@ -599,6 +617,7 @@ export const createBookContent = ({
     const request = ++opening;
     const owner = account();
     loadingBookId = listed.id;
+    isLatestPlay = session.claimPlay();
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
         ? await detailed(listed)
@@ -607,6 +626,11 @@ export const createBookContent = ({
     if (request !== opening) return;
     loadingBookId = null;
     if (owner !== account()) return;
+    if (!isLatestPlay()) {
+      // The books queued behind it go with it, as when music takes over a book loaded.
+      if (!state.book) setState({ queue: [] });
+      return;
+    }
     // A Pause while the detail was read: the book loads, and stays paused.
     const playing = asked === intent;
     // Marked finished meanwhile: it does not load, it stays finished.
@@ -705,19 +729,24 @@ export const createBookContent = ({
       if (state.book?.id !== nextFrom) return;
       const point = resolveResumePoint(book, getLocalProgress(owner, book.id));
       const playing = !timerEnds && pauses === pausesBefore;
-      if (point.finished) await load(book, 0, 0, playing);
-      else await load(book, point.partIndex, point.partPosition, playing);
+      const { partIndex, partPosition } = point;
+      if (point.finished) await load(book, 0, 0, playing, true);
+      else await load(book, partIndex, partPosition, playing, true);
     })();
   };
 
   // The book queue: the old player's rules, moved.
+  // With nothing loaded there is nothing to wait for; a book still being read for its start counts as loaded.
+  const bookAhead = () => state.book?.id ?? loadingBookId;
   const addToQueue = (book: Audiobook) => {
-    if (state.book?.id === book.id) return;
+    if (!bookAhead()) return void resumeBook(book);
+    if (bookAhead() === book.id) return;
     if (state.queue.some((queued) => queued.id === book.id)) return;
     setState({ queue: [...state.queue, book] });
   };
   const playNext = (book: Audiobook) => {
-    if (state.book?.id === book.id) return;
+    if (!bookAhead()) return void resumeBook(book);
+    if (bookAhead() === book.id) return;
     setState({
       queue: [book, ...state.queue.filter((queued) => queued.id !== book.id)],
     });
@@ -753,7 +782,7 @@ export const createBookContent = ({
       intent++;
       ended = true;
       setState({ isFinished: true, sleepTimer: SLEEP_TIMER_OFF });
-      if (isBook()) await session.stop();
+      if (isBook()) await stopSession();
     }
     setLocalProgress(owner, {
       bookId: book.id,
@@ -790,7 +819,7 @@ export const createBookContent = ({
         });
       }
       lastPlace = null;
-      if (isBook()) await session.stop();
+      if (isBook()) await stopSession();
     }
     tellProgress();
   };
@@ -866,15 +895,15 @@ export const createBookContent = ({
           persist({ partPosition: event.positionSeconds });
           break;
         case "error":
-          // Not when the session tries the part again, from the stream: its
-          // copy on the phone is gone.
-          if (
-            event.slot !== "current" ||
-            session.getSnapshot().state !== "error"
-          )
+          if (event.slot !== "current") break;
+          // The session tries the part again, from the server: its copy on the
+          // phone failed, and the engine's stop at the chapter's end with it.
+          if (session.getSnapshot().state !== "error") {
+            timerToArm = true;
             break;
+          }
           setState({ error: event.message });
-          void session.stop();
+          void stopSession();
           break;
       }
     });
@@ -1069,6 +1098,8 @@ export const createBookContent = ({
     opening++;
     loadingBookId = null;
     if (previous !== null && state.book) clearBook();
+    // Books queued behind one still being read; the session saved may be the next account's.
+    else if (previous !== null) setState({ queue: [] });
     restoreBook();
   };
 

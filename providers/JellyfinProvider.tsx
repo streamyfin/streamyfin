@@ -25,11 +25,12 @@ import {
   PUSH_REGISTRATION_TIMEOUT_MS,
 } from "@/constants/Notifications";
 import useRouter from "@/hooks/useAppRouter";
+import { useHeldBackOrigin } from "@/hooks/useHeldBackHeaders";
 import {
   type QuickConnectStatus,
   useQuickConnect,
 } from "@/hooks/useQuickConnect";
-import { SeerrApi, useSeerr } from "@/hooks/useSeerr";
+import { clearSeerrStorageData, SeerrApi, useSeerr } from "@/hooks/useSeerr";
 import { cancelForServer } from "@/providers/Downloads/door/account";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { releaseLaunchScreen } from "@/utils/atoms/launch";
@@ -89,6 +90,7 @@ import {
   signInToSeerrAtLogin,
   signInToSeerrWithApiKey,
 } from "@/utils/seerrSignInAtLogin";
+import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { store } from "@/utils/store";
 import { clearTVDiscoverySafely } from "@/utils/tvDiscovery/sync";
 import { APP_VERSION } from "@/utils/version";
@@ -176,6 +178,13 @@ const JellyfinContext = createContext<JellyfinContextValue | undefined>(
 const savedCredentialOrNone = (serverUrl: string, userId: string) =>
   getAccountCredential(serverUrl, userId).catch(() => null);
 
+/**
+ * Whether Seerr is still at the address a sign-in went to. The user it brings
+ * back is known by a number of that Seerr, somebody else's on another.
+ */
+const seerrIsAt = (url: string) =>
+  sameServerAddress(store.get(effectiveSettingsAtom).seerrServerUrl, url);
+
 export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
@@ -231,7 +240,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   //
   // Either way this covers Quick Connect and OIDC logins to Jellyfin, where no
   // password is ever available. One attempt per server each time an account
-  // comes in, so a failing server cannot turn into a retry loop.
+  // comes in, so a failing server cannot turn into a retry loop; one more when
+  // the custom headers held back from it go at last.
   const seerrAutoConnectAttempt = useRef<string | null>(null);
   // Null until storage loads: until then `settings` holds the defaults, which
   // turn this on and give the plugin's address in place of the user's own.
@@ -242,6 +252,33 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     settings?.seerrApiKey,
     pluginSettings,
   );
+  const withoutHeaders = useHeldBackOrigin("seerr") !== null;
+  // With a key, each request names its user by the number the Seerr gave them,
+  // which is somebody else on another. Once Seerr moves, the user signed in to
+  // the previous one is signed out, and the effect below asks the new one.
+  const signedInAt = useRef<{ url?: string; user?: typeof seerrUser }>({});
+  useEffect(() => {
+    const url = settings?.seerrServerUrl;
+    // Before the settings load the plugin's address stands in for the user's,
+    // and around a switch of account the plugin's goes away and comes back.
+    if (!settingsLoaded || !url) return;
+    const { url: signedInUrl, user } = signedInAt.current;
+    if (user !== seerrUser || !signedInUrl) {
+      signedInAt.current = { url, user: seerrUser };
+      return;
+    }
+    // Without a key the session's cookie says who asks. The key can come later.
+    if (!seerrUser || !seerrApiKey) return;
+    if (sameServerAddress(signedInUrl, url)) return;
+    clearSeerrStorageData();
+    setSeerrUser(undefined);
+  }, [
+    settingsLoaded,
+    settings?.seerrServerUrl,
+    seerrApiKey,
+    seerrUser,
+    setSeerrUser,
+  ]);
   // An account switched back to comes in again: leaving it ended its Seerr
   // session. Its own effect, because an account the plugin gives no key stops
   // the one below before it gets to the guard.
@@ -256,17 +293,21 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     // SeerrAutoLogin's; gating this on the key keeps the two from both
     // running Quick Connect for the same user and racing to open a session.
     if (!serverUrl || !seerrApiKey || seerrUser) return;
-    const attemptKey = `${serverUrl}:${user.Id}`;
+    const attemptKey = `${serverUrl}:${user.Id}${withoutHeaders ? ":without headers" : ""}`;
     if (seerrAutoConnectAttempt.current === attemptKey) return;
     seerrAutoConnectAttempt.current = attemptKey;
 
     const userId = user.Id;
     // Three round trips is long enough to log out or switch account in, and
-    // the Seerr session belongs to whoever approved the code.
-    const stillCurrent = () => store.get(userAtom)?.Id === userId;
+    // the Seerr session belongs to whoever approved the code. An attempt that
+    // follows takes the place of this one: they would open two sessions.
+    const stillCurrent = () =>
+      store.get(userAtom)?.Id === userId &&
+      seerrIsAt(serverUrl) &&
+      seerrAutoConnectAttempt.current === attemptKey;
     const seerr = new SeerrApi(
       serverUrl,
-      getIntegrationHeaders("seerr"),
+      getIntegrationHeaders("seerr", serverUrl),
       seerrApiKey,
       stillCurrent,
     );
@@ -288,6 +329,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
     seerrApiKey,
     seerrUser,
     setSeerrUser,
+    withoutHeaders,
   ]);
 
   // --- Session-expiry handling ----------------------------------------------
@@ -608,9 +650,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
               }
             }
 
-            const recentPluginSettings = await refreshStreamyfinPluginSettings({
-              atSignIn: true,
-            });
+            const recentPluginSettings =
+              await refreshStreamyfinPluginSettings();
             // With a plugin-provided API key the auto-connect effect signs in
             // without a password — don't start a password session here, and
             // don't store the password either. With the automatic sign-in off,
@@ -622,11 +663,13 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
             ) {
               const jellyfinServerUrl = api.basePath;
               const jellyfinUserId = auth.data.User.Id;
+              const seerrUrl = recentPluginSettings.seerrServerUrl.value;
               const stillCurrent = () =>
-                store.get(userAtom)?.Id === jellyfinUserId;
+                store.get(userAtom)?.Id === jellyfinUserId &&
+                seerrIsAt(seerrUrl);
               const seerrApi = new SeerrApi(
-                recentPluginSettings.seerrServerUrl.value,
-                getIntegrationHeaders("seerr"),
+                seerrUrl,
+                getIntegrationHeaders("seerr", seerrUrl),
                 undefined,
                 stillCurrent,
               );
@@ -918,7 +961,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
         // Replaces the previous account's plugin settings, or drops them when
         // the server does not answer.
-        await refreshStreamyfinPluginSettings({ atSignIn: true });
+        await refreshStreamyfinPluginSettings();
       } catch (error) {
         // Check for axios error
         if (axios.isAxiosError(error)) {
@@ -1053,7 +1096,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
 
         // Replaces the previous account's plugin settings, or drops them when
         // the server does not answer.
-        await refreshStreamyfinPluginSettings({ atSignIn: true });
+        await refreshStreamyfinPluginSettings();
       }
     },
     onError: (error) => {

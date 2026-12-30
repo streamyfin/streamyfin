@@ -1,3 +1,4 @@
+import type { ResetLeft } from "@/hooks/useResetSettings";
 import type { SettingKey } from "@/utils/settings/types";
 
 /** What the question of a page says of each address and key it takes away. */
@@ -17,3 +18,9 @@ export const eraseSentences = (erased: readonly SettingKey[]): string[] => {
   }
   return sentences;
 };
+
+/** What a reset says it left, one key per sentence; none when it left nothing. */
+export const leftSentences = (left: ResetLeft): string[] => [
+  ...(left.profile ? ["home.settings.reset.profile_left"] : []),
+  ...(left.seerrPassword ? ["home.settings.reset.seerr_password_left"] : []),
+];

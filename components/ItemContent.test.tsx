@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -288,4 +288,17 @@ test("keeps Play off while a picked episode is only the row's copy", async () =>
 
   await rerender(<ItemContent item={movie} isItemProvisional={false} />);
   expect(mockPlayButtonProps?.disabled).toBe(false);
+});
+
+// Without the full item the button has nothing to open, and once that request
+// has failed nothing is on its way: it would spin for as long as the page is up.
+test("drops the media options button once the full item has failed to load", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(<ItemContent item={movie} />, {
+    wrapper: Wrapper,
+  });
+  expect(screen.queryAllByTestId(/^dropdown-option-/)).not.toHaveLength(0);
+
+  await rerender(<ItemContent item={movie} itemWithSourcesFailed />);
+  expect(screen.queryAllByTestId(/^dropdown-option-/)).toHaveLength(0);
 });
