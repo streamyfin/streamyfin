@@ -64,6 +64,13 @@ class SnapshotTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(parse_timestamp(value), expected)
 
+    def test_snapshot_reads_when_the_player_last_reported(self):
+        # Set by the client's own reports only, unlike the position, which the server moves by itself.
+        [result] = snapshot([raw_session(LastPlaybackCheckIn="2026-12-30T20:00:10.1234567Z")])
+        self.assertEqual(result.last_playback_check_in, datetime(2026, 12, 30, 20, 0, 10, 123456, tzinfo=timezone.utc))
+        [never] = snapshot([raw_session(LastPlaybackCheckIn="0001-01-01T00:00:00.0000000Z")])
+        self.assertIsNone(never.last_playback_check_in)
+
     def test_snapshot_filters_by_device(self):
         sessions = [raw_session(Id="s1", DeviceName="Salon"), raw_session(Id="s2", DeviceName="Cuisine")]
         self.assertEqual([s.id for s in snapshot(sessions, device="Cuisine")], ["s2"])
