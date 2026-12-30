@@ -697,8 +697,8 @@ describe("the load of a seek", () => {
 // of a seek: a subtitle picked in the film took it down to 500 kb/s.
 describe("a change of track", () => {
   /** Plays with its cache full, changes track at 20 s and loads 200 ms later. */
-  const changed = () => {
-    const auto = started();
+  const changed = (stream?: AdaptiveStream) => {
+    const auto = started(stream);
     ticks(auto, 7_000, Array<number>(13).fill(10));
     auto.trackChanged(20_000);
     auto.tick({
@@ -732,6 +732,48 @@ describe("a change of track", () => {
 
     expect(auto.check(35_100)).toBeNull();
     expect(auto.check(35_300)).toMatchObject({ kind: "stepDown" });
+  });
+
+  const transcode: AdaptiveStream = {
+    ...direct(0),
+    playMethod: "Transcode",
+    cap: 4 * MB,
+    streamBitrate: 4 * MB,
+  };
+
+  // The conversion goes on where it was: this wait is not its first image's.
+  test("steps down as late on a transcode", () => {
+    const auto = changed(transcode);
+
+    expect(auto.check(35_100)).toBeNull();
+    expect(auto.check(35_300)).toMatchObject({ kind: "stepDown" });
+  });
+
+  test("leaves a transcode the time to start over when a seek is not loading yet", () => {
+    const auto = started(transcode);
+    auto.seeked(20_000);
+    auto.trackChanged(20_100);
+    auto.state(20_200, true, true);
+
+    expect(auto.check(80_000)).toBeNull();
+  });
+
+  test("leaves a transcode the time to start over when a seek still loads", () => {
+    const auto = started(transcode);
+    auto.seeked(20_000);
+    auto.state(20_100, true, true);
+    auto.trackChanged(27_000);
+
+    expect(auto.check(80_000)).toBeNull();
+  });
+
+  test("leaves a transcode the time to start over at a later seek", () => {
+    const auto = changed(transcode);
+    auto.state(21_000, true, false);
+    auto.seeked(30_000);
+    auto.state(30_100, true, true);
+
+    expect(auto.check(90_000)).toBeNull();
   });
 
   // The cache it dropped is not media the link failed to carry.

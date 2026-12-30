@@ -120,6 +120,8 @@ export class AdaptiveAuto {
   private landedCacheEnd: number | undefined;
   /** That load started once the seek had landed: its image came. */
   private seekLoadLanded = false;
+  /** The wait is a change of track's, handled as a seek's. */
+  private trackLoad = false;
   /** Since when a stream that has shown no image yet loads. */
   private startingSince: number | undefined;
   /** This stream replaces one that showed no image: a start is lowered once. */
@@ -153,6 +155,7 @@ export class AdaptiveAuto {
     this.seekLoad = false;
     this.landedCacheEnd = undefined;
     this.seekLoadLanded = false;
+    this.trackLoad = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
@@ -169,6 +172,7 @@ export class AdaptiveAuto {
     this.seekLoad = this.loading;
     this.landedCacheEnd = undefined;
     this.seekLoadLanded = false;
+    this.trackLoad = false;
   }
 
   /**
@@ -187,7 +191,13 @@ export class AdaptiveAuto {
    */
   trackChanged(now: number): void {
     // Before the first image, the start's own wait goes on.
-    if (this.started) this.seeked(now);
+    if (!this.started) return;
+    // So does a seek's: a transcode may be starting over for it.
+    const seeking =
+      !this.trackLoad &&
+      (now < this.seekLoadUntil || (this.seekLoad && !this.seekLoadLanded));
+    this.seeked(now);
+    this.trackLoad = !seeking;
   }
 
   private moved(now: number): void {
@@ -359,7 +369,9 @@ export class AdaptiveAuto {
           now - from >= ADAPTIVE_STALL_BUDGET_MS &&
           this.slowThroughput(now) !== undefined;
         const overdue =
-          (this.stream.playMethod !== "Transcode" || this.seekLoadLanded) &&
+          (this.stream.playMethod !== "Transcode" ||
+            this.seekLoadLanded ||
+            this.trackLoad) &&
           now - this.loadingSince >= ADAPTIVE_START_BUDGET_MS;
         return slowLink || overdue ? this.stepDown(now) : null;
       }
