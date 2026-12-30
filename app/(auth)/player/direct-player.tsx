@@ -214,16 +214,6 @@ export default function DirectPlayerPage() {
   // was already in flight when the user paused would carry the pre-transition
   // value, and MPV stops ticking while paused, so nothing would correct it.
   const isPlayingRef = useRef(false);
-  // The viewer paused, or sought while paused, here or from another device.
-  // isPlaying alone can't tell: the engines pause at the end by themselves.
-  const [staysPaused, setStaysPaused] = useState(false);
-  const setPlaying = useCallback((playing: boolean) => {
-    isPlayingRef.current = playing;
-    if (playing) setStaysPaused(false);
-    // A drag of the slider pauses the player too, and plays on by itself.
-    if (playing || !isSeeking.get()) pausedRef.current = !playing;
-    setIsPlaying(playing);
-  }, []);
   const [isBuffering, setIsBuffering] = useState(true);
   // What the player last said of its loading. A tick or a play event can come
   // before the first image: neither ends the loader while this is true.
@@ -309,6 +299,17 @@ export default function DirectPlayerPage() {
   // opposite of isPlaying, which is false too while the first one loads.
   const pausedRef = useRef(readPaused(routeParams));
   const getIsPaused = useCallback(() => pausedRef.current, []);
+  // The viewer paused, or sought while paused, here or from another device.
+  // isPlaying alone can't tell: the engines pause at the end by themselves.
+  const [staysPaused, setStaysPaused] = useState(() => readPaused(routeParams));
+  const setPlaying = useCallback((playing: boolean, isRequested = true) => {
+    isPlayingRef.current = playing;
+    // Not for a play that a newer pause already replaced (only mpv says so).
+    if (playing && isRequested) setStaysPaused(false);
+    // A drag of the slider pauses the player too, and plays on by itself.
+    if (playing || !isSeeking.get()) pausedRef.current = !playing;
+    setIsPlaying(playing);
+  }, []);
   // What the player last said of a stream that opens paused, until its file is
   // open: the page takes that on then. Null for any other stream.
   const openingRef = useRef<{ paused: boolean } | null>(null);
@@ -457,6 +458,7 @@ export default function DirectPlayerPage() {
     setSubtitleDelay(0);
     // Another item plays, whatever the last one was doing.
     pausedRef.current = false;
+    setStaysPaused(false);
   }, [itemId]);
   const getSubtitleDelay = useCallback(
     () =>
@@ -1522,11 +1524,16 @@ export default function DirectPlayerPage() {
   /** Playback state handler for MPV */
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
-      const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
+      const {
+        isPaused,
+        isPlaying: playing,
+        isLoading,
+        isRequested,
+      } = e.nativeEvent;
       if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
 
       if (playing) {
-        setPlaying(true);
+        setPlaying(true, isRequested);
         if (!nativeLoadingRef.current) setIsBuffering(false);
         setHasPlaybackStarted(true);
         // Pause inactivity timer during playback (TV only)

@@ -2061,6 +2061,74 @@ describe("direct player stop report", () => {
 
         expect(mockControlsProps?.staysPaused).toBe(false);
       });
+
+      // Another quality or track is a new page, which opens paused.
+      test("holds on the page of a reload until playback resumes", async () => {
+        mockParams.paused = "true";
+        try {
+          await openPlayer();
+          await announceState({ isReadyToSeek: true, isPaused: true });
+          await tick(1200);
+          expect(mockControlsProps?.staysPaused).toBe(true);
+          await pressPlayPause();
+
+          expect(mockControlsProps?.staysPaused).toBe(false);
+        } finally {
+          mockParams.paused = "";
+        }
+      });
+
+      // Pause, play, pause at once: mpv reports the play after the last pause.
+      test("outlasts a play mpv reports too late", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announceState({
+          isPaused: false,
+          isPlaying: true,
+          isRequested: false,
+        });
+        await announcePaused();
+
+        expect(mockControlsProps?.staysPaused).toBe(true);
+      });
+
+      // On Apple TV mpv starts again unpaused, and says so before it is asked to.
+      test("does not follow to the next item", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announcePaused();
+        expect(mockControlsProps?.staysPaused).toBe(true);
+        mockParams.itemId = "item-2";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          await waitFor(() => expect(mockPlayerMounts).toBe(2));
+          await announceState({
+            isPaused: false,
+            isPlaying: true,
+            isRequested: false,
+          });
+
+          expect(mockControlsProps?.staysPaused).toBe(false);
+        } finally {
+          mockParams.itemId = "item-1";
+        }
+      });
+
+      // A headset or the lock screen; ExoPlayer never sends isRequested.
+      test.each([
+        ["mpv", { isRequested: true }],
+        ["ExoPlayer", {}],
+      ])("ends with a play %s was asked for elsewhere", async (_name, sent) => {
+        await openPlayer();
+        await announcePlaying();
+        await pressPlayPause();
+        await announcePaused();
+        await announceState({ isPaused: false, isPlaying: true, ...sent });
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
+      });
     });
 
     // Only its answer may: the episode went on playing behind the question.
