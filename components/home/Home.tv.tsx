@@ -46,7 +46,10 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { useServerUnreachableMessage } from "@/hooks/useServerUnreachableMessage";
+import {
+  useRequestFailedMessage,
+  useServerUnreachableMessage,
+} from "@/hooks/useServerUnreachableMessage";
 import { useTVContentPolling } from "@/hooks/useTVContentPolling";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import {
@@ -213,6 +216,7 @@ export const Home = () => {
   const userViewsPolling = useTVContentPolling(userViewsKey);
   const {
     data,
+    error,
     errorUpdateCount,
     isLoading: l1,
     refetch: refetchViews,
@@ -238,6 +242,7 @@ export const Home = () => {
   // to keep, the error stays while they are asked for again: query-core goes back to
   // pending meanwhile, and the loader would unmount the Retry that has the focus.
   const e1 = data === undefined && errorUpdateCount > 0;
+  const failedMessage = useRequestFailedMessage(error);
 
   // Fetch hero items (Continue Watching + Next Up combined)
   const heroKey = useMemo(() => ["home", "heroItems", user?.Id], [user?.Id]);
@@ -908,7 +913,7 @@ export const Home = () => {
             color: "#FFFFFF",
           }}
         >
-          {t("companion_login.error_generic")}
+          {failedMessage}
         </Text>
         <View style={{ marginTop: 24 }}>
           <TVGridRetry onRetry={() => refetchViews()} retrying={l1} />

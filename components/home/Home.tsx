@@ -37,7 +37,10 @@ import { useRefreshLibraryOnFocus } from "@/hooks/useRefreshLibraryOnFocus";
 import { useRemapHiddenLibraries } from "@/hooks/useRemapHiddenLibraries";
 import { useInvalidatePlaybackProgressCache } from "@/hooks/useRevalidatePlaybackProgressCache";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
-import { useServerUnreachableMessage } from "@/hooks/useServerUnreachableMessage";
+import {
+  useRequestFailedMessage,
+  useServerUnreachableMessage,
+} from "@/hooks/useServerUnreachableMessage";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useIntroSheet } from "@/providers/IntroSheetProvider";
 import {
@@ -192,6 +195,7 @@ const HomeMobile = () => {
 
   const {
     data,
+    error,
     isError,
     isLoading: l1,
     refetch: refetchViews,
@@ -214,6 +218,7 @@ const HomeMobile = () => {
   useRemapHiddenLibraries(data, user?.Id);
   // A refresh that fails keeps the libraries it had, and the home with them.
   const e1 = isError && !data;
+  const failedMessage = useRequestFailedMessage(error);
 
   const latestMediaLibraries = useMemo(() => {
     const excludedIds = new Set([
@@ -566,9 +571,7 @@ const HomeMobile = () => {
     return (
       <View className='flex flex-col items-center justify-center h-full -mt-6'>
         <Text className='text-3xl font-bold mb-2'>{t("home.oops")}</Text>
-        <Text className='text-center opacity-70'>
-          {t("companion_login.error_generic")}
-        </Text>
+        <Text className='text-center opacity-70'>{failedMessage}</Text>
         <View className='mt-4'>
           <Button
             color='black'
