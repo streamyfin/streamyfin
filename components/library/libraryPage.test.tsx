@@ -1882,47 +1882,61 @@ describe("a library open in two tabs", () => {
   );
 
   // Until then the page is sorted by name, which nobody chose.
-  test("shows a playlist in its own order when what it is arrives over another tab", async () => {
-    let answer!: () => void;
-    libraryAnswered = new Promise((resolve) => {
-      answer = resolve;
-    });
-    const { store } = await renderLibrary(
-      LIBRARY_ID,
-      shows(1),
-      undefined,
-      { Type: "Playlist" },
-      undefined,
-      undefined,
-      true,
-    );
-    expect(sortIn(store)[0]).toBe(SortByOption.SortName);
-    await openPinnedTab();
-    await act(async () => answer());
-    await screen.findAllByText("library.filters.genres");
-    await pickSort(PINNED_TAB, [SortByOption.Runtime, Descending]);
+  test.each([
+    ["in its own order", null, [SortByOption.Default, Ascending]],
+    [
+      "by the sort picked in that tab",
+      [SortByOption.Runtime, Descending],
+      [SortByOption.Runtime, Descending],
+    ],
+  ])(
+    "shows a playlist %s when what it is arrives over another tab",
+    async (_, picked, expected) => {
+      let answer!: () => void;
+      libraryAnswered = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const { store } = await renderLibrary(
+        LIBRARY_ID,
+        shows(1),
+        undefined,
+        { Type: "Playlist" },
+        undefined,
+        undefined,
+        true,
+      );
+      expect(sortIn(store)[0]).toBe(SortByOption.SortName);
+      await openPinnedTab();
+      await act(async () => answer());
+      await screen.findAllByText("library.filters.genres");
+      if (picked) await pickSort(PINNED_TAB, picked);
 
-    await openLibraryTab();
+      await openLibraryTab();
 
-    expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
-  });
+      expect(sortIn(store)).toEqual(expected);
+    },
+  );
 
   // Its own page can be opened from any tab, and it stays the same playlist.
-  test("opens a playlist on its one choice in every tab", async () => {
-    mockRouteName = "playlist/[libraryId]";
-    const runtime = [SortByOption.Runtime, Descending];
-    await openInBothTabs({ Type: "Playlist" });
-    await pickSort(LIBRARY_TAB, runtime);
+  // A TV opens it on the library's route instead.
+  test.each(["playlist/[libraryId]", "[libraryId]"])(
+    "opens a playlist on its one choice in every tab, from %s",
+    async (routeName) => {
+      mockRouteName = routeName;
+      const runtime = [SortByOption.Runtime, Descending];
+      await openInBothTabs({ Type: "Playlist" });
+      await pickSort(LIBRARY_TAB, runtime);
 
-    let store = await restart({ Type: "Playlist" });
-    expect(sortIn(store)).toEqual(runtime);
-    await openPinnedTab();
-    expect(sortIn(store)).toEqual(runtime);
+      let store = await restart({ Type: "Playlist" });
+      expect(sortIn(store)).toEqual(runtime);
+      await openPinnedTab();
+      expect(sortIn(store)).toEqual(runtime);
 
-    await reset(PINNED_TAB);
-    store = await restart({ Type: "Playlist" });
-    expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
-  });
+      await reset(PINNED_TAB);
+      store = await restart({ Type: "Playlist" });
+      expect(sortIn(store)).toEqual([SortByOption.Default, Ascending]);
+    },
+  );
 
   test("keeps a playlist sorted by name after a reset in the other tab", async () => {
     const store = await openInBothTabs({ Type: "Playlist" });

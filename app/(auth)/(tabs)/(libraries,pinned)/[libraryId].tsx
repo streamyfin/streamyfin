@@ -203,7 +203,25 @@ const LibraryPage = () => {
   // fetching with whatever they held before. Covered by
   // hooks/useLibraryFilters.test.tsx.
   const heldFilters = useLibraryFilters(screenId);
-  const savedId = useSavedFiltersId(libraryId);
+  const { data: library, isLoading: isLibraryLoading } = useQuery({
+    queryKey: ["library", libraryId],
+    queryFn: async () => {
+      if (!api) return null;
+      const response = await getLibraryApi(api).getItem({
+        itemId: libraryId,
+        userId: user?.Id,
+      });
+      return response.data;
+    },
+    enabled: !!api && !!user?.Id && !!libraryId,
+    staleTime: 60 * 1000,
+  });
+
+  const isPlaylistPage = library?.Type === "Playlist";
+  const tabSavedId = useSavedFiltersId(libraryId);
+  // A TV opens a playlist on this route too, which does not tell it from a
+  // library. Nothing can be picked before the item has loaded.
+  const savedId = isPlaylistPage ? libraryId : tabSavedId;
   // What was saved for each tab and library. The focus effect reads it from the
   // store. useAtom all the same, for the setter: such an atom takes what is
   // stored once it is mounted, and an update before that would drop everything
@@ -444,26 +462,11 @@ const LibraryPage = () => {
 
   const nrOfCols = posterGridColumns(windowWidth);
 
-  const { data: library, isLoading: isLibraryLoading } = useQuery({
-    queryKey: ["library", libraryId],
-    queryFn: async () => {
-      if (!api) return null;
-      const response = await getLibraryApi(api).getItem({
-        itemId: libraryId,
-        userId: user?.Id,
-      });
-      return response.data;
-    },
-    enabled: !!api && !!user?.Id && !!libraryId,
-    staleTime: 60 * 1000,
-  });
-
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
   // sort, so the choice is made again here, once, and only where nothing else
   // gave the page a sort. The sort atoms are shared, so they are only touched
   // while this screen owns them.
-  const isPlaylistPage = library?.Type === "Playlist";
   const defaultSortBy = defaultSortFor(isPlaylistPage);
   const settlesSort =
     !!library && filterOwner === screenId && sortBy === UNSETTLED_SORT;
