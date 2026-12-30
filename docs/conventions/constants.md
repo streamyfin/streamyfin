@@ -27,7 +27,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 
 | File | Holds |
 | --- | --- |
-| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height, the image transitions, the shape of a square cover) |
+| `constants/Values.ts` | Cross cutting app values with no better home (tab height, carousel height, sheet ratio, the native segmented control's height, the largest text size of a toast, the image transitions, the shape of a square cover) |
 | `constants/Keyboard.ts` | What the app passes to the keyboard: the start of the id that keeps the toolbar away from an iOS number pad |
 | `constants/Colors.ts` | Colour tokens |
 | `constants/MediaTypes.ts` | Media type unions |
@@ -40,6 +40,7 @@ cadence meant knowing both existed, and nothing would have failed if only one ha
 | `constants/TVDetailLayout.ts` | A TV detail page's layout shares of the window: the poster beside the header, the overview's widest, the header's lowest, which the loading skeleton reads too |
 | `constants/LiveTVGuide.ts` | The phone's Live TV guide: an hour's width, the channel column, and how far before a program's end its pinned title stops |
 | `constants/Playback.ts` | Playback policy shared by the JS and native players (progress report cadence, next-episode countdown window, play queue size cap, the sidecar-subtitle fetch budgets), how long a remote repeat or shuffle change waits to be confirmed, how often the stats overlay polls the transcode progress, how long a new native player waits for a closing one, how many times a Live TV stream's close goes out when it gets no answer and the wait between, the query families that show watch progress, and how long a Play press waits for the page's item, how long it takes before its button shows it is starting, how dim it is then and how long its light band takes to cross |
+| `constants/PlayerGestures.ts` | The JS player's touch gestures: how far a finger travels before its touch is a gesture, and how far sideways before that gesture is a swipe |
 | `constants/Bitrate.ts` | Streaming quality: the keys of Auto and Max and how both travel to the players, the cast receiver's own ceiling, and how Auto is measured (jellyfin-web's speed tests, their sizes and thresholds, the share of the rate kept, the in-network floor, how long a measure is reused and a failed one remembered, when a stream played counts as downloaded, and the choices the Auto settings offer for them), and how Auto adapts during playback (what counts as a stall or a low cache, the grace after a start or a seek, how a step down is sized, when the link is measured again to step back up). The caps themselves, `BITRATES`, are in `constants/Playback.ts` |
 | `constants/Logs.ts` | App log storage key, how many entries it keeps, and how long a line sent to the system log may be |
 | `constants/Privacy.ts` | What stands in for a secret in anything the app writes out (log, Sentry), and how long a copied token stays on an iPhone's clipboard |

@@ -15,7 +15,8 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import { Alert, AppState, StyleSheet, View } from "react-native";
+import { useEffect } from "react";
+import { Alert, AppState, Pressable, StyleSheet, View } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useVideoContext as mockUseVideoContext } from "@/components/video-player/controls/contexts/VideoContext";
@@ -30,6 +31,7 @@ import type {
   MpvSubtitleTrack,
 } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -76,7 +78,14 @@ let mockPreventRemove: { held: boolean; onRemove?: MockRemoval } = {
   held: false,
 };
 const mockRepeat = jest.fn();
-const mockControlsView = () => <View testID='controls' />;
+/** How many controls have mounted: a new one seeds the position again. */
+let mockControlsMounts = 0;
+const MockControlsView = ({ onPress }: { onPress?: () => void }) => {
+  useEffect(() => {
+    mockControlsMounts += 1;
+  }, []);
+  return <Pressable testID='controls' onPress={onPress} />;
+};
 /** Whether the page is the one on screen, or under another. */
 let mockIsFocused = true;
 const mockRouter = {
@@ -84,6 +93,7 @@ const mockRouter = {
   push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
+  canGoBack: () => true,
 };
 const mockReportProgress = jest.fn(
   async (_info: unknown, _signal: AbortSignal) => {},
@@ -126,6 +136,7 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  showControls: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   isSeeking: { set: (seeking: boolean) => void };
   seek: (ms: number) => void;
@@ -144,6 +155,7 @@ type ControlsProps = {
   autoQuality?: string;
 };
 let mockControlsProps: ControlsProps | null = null;
+const mockControlsPress = jest.fn();
 let mockSubtitleTracks: Track[] | null = null;
 /** The sections of the phone's playback menu, as last rendered. */
 let mockPhoneMenuGroups: OptionGroup[] = [];
@@ -397,7 +409,7 @@ jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
 jest.mock("@/components/video-player/controls/Controls", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
-    return mockControlsView();
+    return <MockControlsView onPress={mockControlsPress} />;
   },
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
@@ -411,7 +423,7 @@ jest.mock("@/components/video-player/controls/Controls.tv", () => ({
   Controls: (props: ControlsProps) => {
     mockControlsProps = props;
     mockSubtitleTracks = mockUseVideoContext().subtitleTracks;
-    return mockControlsView();
+    return <MockControlsView onPress={mockControlsPress} />;
   },
 }));
 jest.mock("@/components/video-player/controls/hooks", () => ({
@@ -616,6 +628,7 @@ describe("direct player stop report", () => {
     mockPlayerProps = null;
     mockPlayerMounts = 0;
     mockControlsProps = null;
+    mockControlsPress.mockClear();
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockMediaStreams = [];
@@ -1679,15 +1692,17 @@ describe("direct player stop report", () => {
     beforeEach(() => stubReactNative({ OS: "android" }));
     afterEach(() => stubReactNative());
 
-    const enterPictureInPicture = async (isActive = true) => {
+    const announceWindow = async (
+      nativeEvent: Parameters<
+        NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
+      >[0]["nativeEvent"],
+    ) => {
       await act(async () => {
-        mockPlayerProps?.onPictureInPictureChange?.({
-          nativeEvent: { isActive },
-        } as Parameters<
-          NonNullable<MpvPlayerViewProps["onPictureInPictureChange"]>
-        >[0]);
+        mockPlayerProps?.onPictureInPictureChange?.({ nativeEvent });
       });
     };
+    const enterPictureInPicture = (isActive = true) =>
+      announceWindow({ isActive });
 
     // Android suspends the report timeout while the activity is paused.
     test.each(["Start", "progress"])(
@@ -1774,6 +1789,95 @@ describe("direct player stop report", () => {
       expect(mockPipMode).toBe(false);
     });
 
+    // Locking the screen, or Home with picture in picture refused, brings no
+    // window: the controls were gone on return until a tap.
+    test("puts the controls back as they were when no window followed", async () => {
+      await openPlayer();
+      expect(mockControlsProps?.showControls).toBe(true);
+
+      await announceWindow({ isActive: false, isExpected: true });
+      expect(screen.getByTestId("controls")).not.toBeVisible();
+      await fireEvent.press(screen.getByTestId("controls"));
+      expect(mockControlsPress).not.toHaveBeenCalled();
+
+      await announceWindow({ isActive: false, isExpected: false });
+      expect(screen.getByTestId("controls")).toBeVisible();
+      expect(mockControlsProps?.showControls).toBe(true);
+      await fireEvent.press(screen.getByTestId("controls"));
+      expect(mockControlsPress).toHaveBeenCalledTimes(1);
+    });
+
+    // The automatic skips live in them, and mounting them again sets the
+    // position back to the route's: the bar went back on return.
+    test("keeps the same controls while a window is expected", async () => {
+      await openPlayer();
+      const mounts = mockControlsMounts;
+
+      await announceWindow({ isActive: false, isExpected: true });
+      await announceWindow({ isActive: false, isExpected: false });
+
+      expect(mockControlsMounts).toBe(mounts);
+    });
+
+    // A new stream brings a new native view, which never expected a window and
+    // so never says that none came.
+    test("shows the controls on return when the stream was replaced meanwhile", async () => {
+      await openPlayer();
+      await announceWindow({ isActive: false, isExpected: true });
+      await act(async () => emitAppState("background"));
+      mockParams.bitrateValue = "8000000";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(mockPlayerMounts).toBe(2));
+        expect(screen.getByTestId("controls")).not.toBeVisible();
+
+        await act(async () => emitAppState("active"));
+
+        expect(screen.getByTestId("controls")).toBeVisible();
+      } finally {
+        mockParams.bitrateValue = "";
+      }
+    });
+
+    test("keeps the controls hidden after a window that did open", async () => {
+      await openPlayer();
+
+      await announceWindow({ isActive: false, isExpected: true });
+      await announceWindow({ isActive: true });
+      expect(screen.queryByTestId("controls")).toBeNull();
+
+      await announceWindow({ isActive: false });
+      expect(mockControlsProps?.showControls).toBe(false);
+    });
+
+    // Stopped while a window may still open: native says no more, and the page can stay up.
+    test.each([
+      ["with the app in the background", true],
+      ["with another activity on top", false],
+    ])(
+      "shows the controls on return after a Stop during the wait, %s",
+      async (_name, background) => {
+        await openPlayer();
+        await announceWindow({ isActive: false, isExpected: true });
+        if (background) await act(async () => emitAppState("background"));
+        await act(async () => mockSocketCommands.stopPlayback?.());
+        expect(screen.getByTestId("controls")).not.toBeVisible();
+
+        await act(async () => emitAppState("active"));
+
+        expect(screen.getByTestId("controls")).toBeVisible();
+      },
+    );
+
+    test("ignores a window expected before the Stop that ended the player", async () => {
+      await openPlayer();
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      // Native no longer watches the activity: nothing would show them again.
+      await announceWindow({ isActive: false, isExpected: true });
+      expect(screen.getByTestId("controls")).toBeVisible();
+    });
+
     // The alert waits for the viewer, as React Native's own did on Android
     // before the background guard: once playing, nothing else says why the
     // window froze.
@@ -1818,6 +1922,254 @@ describe("direct player stop report", () => {
       } finally {
         mockParams.bitrateValue = "";
       }
+    });
+  });
+
+  // mpv lets go of the file at its end. The controls, which see to the end on
+  // screen, are not up while the video is in its window, so nothing ended the
+  // session: the window stayed, black, and the server still showed it playing.
+  describe("on an iPhone, when the video reaches its end", () => {
+    const LAST_TICK = 3399;
+    const END_TICKS = LAST_TICK * JELLYFIN_TICKS_PER_SECOND;
+
+    beforeEach(() => {
+      stubReactNative();
+      mockRouter.back.mockClear();
+    });
+
+    const playToTheEnd = async () => {
+      await openPlayer();
+      await announcePlaying();
+      await tick(LAST_TICK);
+    };
+    /** mpv closed the file, with the video in its window or not. */
+    const reachEnd = async (isInPictureInPicture: boolean) => {
+      await act(async () => {
+        mockPlayerProps?.onPlaybackEnd?.({
+          nativeEvent: { isInPictureInPicture },
+        });
+      });
+    };
+    const windowIsOpen = async (isActive: boolean) => {
+      await act(async () => {
+        mockPlayerProps?.onPictureInPictureChange?.({
+          nativeEvent: { isActive },
+        });
+      });
+    };
+    const returnToTheApp = async () => {
+      AppState.currentState = "active";
+      await act(async () => emitAppState("active"));
+    };
+    const expectOneStopAtTheEnd = async () => {
+      await waitFor(() =>
+        expect(stopReports()).toEqual([
+          expect.objectContaining({
+            ItemId: "item-1",
+            PositionTicks: END_TICKS,
+          }),
+        ]),
+      );
+      expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+    };
+    const expectStillPlaying = () => {
+      expect(mockPlayer.destroy).not.toHaveBeenCalled();
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      expect(stopReports()).toHaveLength(0);
+    };
+
+    test("in its window, stops once where it ended and leaves the page on return", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      AppState.currentState = "background";
+
+      await reachEnd(true);
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).not.toHaveBeenCalled();
+
+      await windowIsOpen(false);
+      await returnToTheApp();
+      await returnToTheApp();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+
+      // The page's own removal finds the session already ended.
+      await removePlayer();
+      await expectOneStopAtTheEnd();
+    });
+
+    test("in its window over the app, leaves the page at once", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+
+      await reachEnd(true);
+
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+
+    // Going back closes the page on top: the one a link or a notification
+    // opened meanwhile. The stopped player leaves once it is back on screen.
+    test.each(["background", "active"] as const)(
+      "under another page, leaves that page open (app %s)",
+      async (state) => {
+        await playToTheEnd();
+        await windowIsOpen(true);
+        AppState.currentState = state;
+        mockIsFocused = false;
+
+        await reachEnd(true);
+        await returnToTheApp();
+
+        await expectOneStopAtTheEnd();
+        expect(mockRouter.back).not.toHaveBeenCalled();
+      },
+    );
+
+    // AVKit pauses the video, then closes the window.
+    test("as the viewer closes the window, stops once where it ended", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      AppState.currentState = "background";
+
+      await reachEnd(true);
+      await act(async () => {
+        await mockPlayerProps?.onPlaybackStateChange?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        });
+      });
+      await windowIsOpen(false);
+
+      await expectOneStopAtTheEnd();
+    });
+
+    // The end can come before AVKit says the window is open, and a video that
+    // ended on screen still gets a window when the viewer goes home.
+    test("before its window opens, stops once the window is there", async () => {
+      await playToTheEnd();
+      AppState.currentState = "background";
+      await reachEnd(false);
+      expectStillPlaying();
+
+      await windowIsOpen(true);
+
+      await expectOneStopAtTheEnd();
+    });
+
+    test("on its way back from the window, stays in the player", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+
+      await reachEnd(false);
+      await windowIsOpen(false);
+
+      expectStillPlaying();
+    });
+
+    test("full screen, keeps the page and its session", async () => {
+      await playToTheEnd();
+      await reachEnd(false);
+      expectStillPlaying();
+    });
+
+    test("behind a locked screen with no window, keeps the page and its session", async () => {
+      await playToTheEnd();
+      AppState.currentState = "background";
+      await reachEnd(false);
+      await returnToTheApp();
+      expectStillPlaying();
+    });
+
+    test("full screen with a next episode, leaves that episode's window alone", async () => {
+      await playToTheEnd();
+      await reachEnd(false);
+      mockParams.itemId = "item-2";
+      mockParams.playbackPosition = "";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+
+        await windowIsOpen(true);
+
+        expect(mockPlayer.destroy).not.toHaveBeenCalled();
+        expect(mockRouter.back).not.toHaveBeenCalled();
+        expect(stopReports()).toEqual([
+          expect.objectContaining({ ItemId: "item-1" }),
+        ]);
+      } finally {
+        mockParams.itemId = "item-1";
+        mockParams.playbackPosition = String(RESUME_TICKS);
+      }
+    });
+
+    // The next episode is asked for before the page has let go of this one's
+    // stream, and an end heard in between stopped the page: nothing played.
+    // Past that, the view has gone, and React drops what it still sends.
+    test.each(["the end", "the window"])(
+      "in its window as the next episode is asked for, plays that one (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await windowIsOpen(true);
+        if (last === "the window") await reachEnd(false);
+        mockStreamHold.held = true;
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          // Still the outgoing view's handlers, as it was last rendered.
+          expect(screen.queryByTestId("mpv-view")).toBeNull();
+          if (last === "the window") await windowIsOpen(true);
+          else await reachEnd(true);
+          await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+          await act(async () => mockStreamHold.release?.());
+
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
+    // The router shows the switch a few renders after the controls ask for it.
+    test.each(["the end", "the window"])(
+      "before the route follows a tap on Next, plays that episode (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await act(async () => mockControlsProps?.onGoToItem?.("item-2"));
+        if (last === "the window") {
+          await reachEnd(false);
+          await windowIsOpen(true);
+        } else {
+          await windowIsOpen(true);
+          await reachEnd(true);
+        }
+        expectStillPlaying();
+
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
+    test("after a remote Stop, does nothing more", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      await reachEnd(true);
+
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).not.toHaveBeenCalled();
     });
   });
 
@@ -3139,8 +3491,26 @@ describe("direct player stop report", () => {
 
     expect(mockPlayerProps?.source?.headers).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
+      Authorization: 'MediaBrowser Token=""',
     });
+  });
+
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test("sends the user's own headers, and an Authorization with no token in it", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" });
+    try {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.headers).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
+    } finally {
+      setJellyfinHeaders();
+    }
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner
