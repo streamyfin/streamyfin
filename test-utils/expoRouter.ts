@@ -17,8 +17,8 @@ export const router = {
 
 // Stable across renders, as the real navigator object is: a hook that puts
 // `useNavigation()` in a callback's deps would loop on a fresh one each time.
-const navigation = {
-  setOptions: () => {},
+export const navigation = {
+  setOptions: (_options: { headerRight?: unknown }) => {},
   addListener: () => () => {},
   getState: () => ({ routes: [] }),
   reset: () => {},
@@ -45,4 +45,5 @@ export const expoRouterModule = {
 export const reactNavigationModule = {
   NavigationContext: createContext(undefined),
   useHeaderHeight: () => 64,
+  useStateForPath: () => undefined,
 };

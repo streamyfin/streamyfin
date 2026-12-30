@@ -33,6 +33,8 @@ export const usePlayFromSongList = (
   songs: BaseItemDto[],
   hasMore: boolean,
   buildPage: (page: SongListPage) => LibraryApiGetItemsRequest,
+  /** Where in the whole list `songs` starts, past 0 after a jump to a letter. */
+  listStart = 0,
 ) => {
   const api = useAtomValue(apiAtom);
   const { playTrack, claimPlay } = useMusicPlayer();
@@ -64,7 +66,7 @@ export const usePlayFromSongList = (
       );
       try {
         const response = await getLibraryApi(api).getItems(
-          buildPage({ startIndex: songs.length, limit: missing }),
+          buildPage({ startIndex: listStart + songs.length, limit: missing }),
           { signal: controller.signal },
         );
         rest = response.data.Items ?? [];
@@ -76,6 +78,15 @@ export const usePlayFromSongList = (
       if (!isLatestPlay()) return;
       playTrackRef.current(track, queueAround([...songs, ...rest], first));
     },
-    [api, songs, hasMore, buildPage, isOffline, playTrack, claimPlay],
+    [
+      api,
+      songs,
+      hasMore,
+      buildPage,
+      listStart,
+      isOffline,
+      playTrack,
+      claimPlay,
+    ],
   );
 };

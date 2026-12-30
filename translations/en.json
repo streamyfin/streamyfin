@@ -109,7 +109,6 @@
     "server_unreachable": "Server unreachable",
     "server_unreachable_message": "Could not reach the server.\nPlease check your network connection.",
     "oops": "Oops!",
-    "error_message": "Something went wrong.\nPlease log out and in again.",
     "continue_watching": "Continue watching",
     "continue": "Continue",
     "next_up": "Next up",
@@ -140,7 +139,7 @@
       "go_to_settings_button": "Go to Settings",
       "read_more": "Read more",
       "crash_reports_title": "Help improve Streamyfin",
-      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers. No account data or server addresses are included. You can turn this off here or anytime in settings."
+      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers, and a signal each time you use it, to know how often it crashes. No account data or server addresses are included. You can turn this off here or anytime in settings."
     },
     "settings": {
       "settings_title": "Settings",
@@ -444,6 +443,8 @@
         "show_large_home_carousel": "Show large home carousel (beta)",
         "hide_libraries": "Hide libraries",
         "select_libraries_you_want_to_hide": "Select the libraries you want to hide from the Library tab and home page sections.",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "Disable haptic feedback",
         "resume_dialog": "Ask to resume or start over",
         "confirm_before_stopping_playback": "Confirm before stopping playback",
@@ -499,7 +500,7 @@
         "opensubtitles_enabled": "Search OpenSubtitles",
         "opensubtitles_enabled_hint": "Let this device search OpenSubtitles directly when your Jellyfin server has no subtitle provider. Turning this off keeps subtitle searches on your server and leaves any saved API key alone.",
         "crash_reports": "Crash reports",
-        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry, and a signal each time the app is used, to know how often it crashes. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
         "seerr": {
           "server_url": "Server URL",
           "server_url_hint": "Example: http(s)://your-host.url\n(add port if required)",
@@ -550,7 +551,8 @@
           "toasts": {
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
-            "disabled": "Streamystats disabled"
+            "disabled": "Streamystats disabled",
+            "still_on": "Streamystats is still on, because your server provides its address. The Streamystats settings you can change were reset."
           },
           "refresh_from_server": "Refresh settings from server"
         },
@@ -649,7 +651,8 @@
           "pause": "Pause for 8 hours",
           "mute_show": "Turn off for this show",
           "paused": "Notifications paused for 8 hours",
-          "muted": "Notifications for this show turned off"
+          "muted": "Notifications for this show turned off",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "Your server's Streamyfin plugin does not offer notification choices yet.",
         "load_failed": "Couldn't load your notification choices.",
@@ -755,6 +758,7 @@
         "all_done": "Settings reset",
         "nothing_changed": "Nothing on this page was changed.",
         "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
+        "seerr_password_left": "Your Seerr password could not be erased and is still stored on this device. Signing out of Jellyfin tries again.",
         "changed": "Changed from the default"
       },
       "sections": {
@@ -928,6 +932,7 @@
     "no_results": "No results",
     "no_libraries_found": "No libraries found",
     "jump_to_letter": "Jump to letter",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "Sort",
     "letters": "A–Z",
     "tabs": {
@@ -952,6 +957,8 @@
       "cover": "Cover",
       "show_titles": "Show titles",
       "show_stats": "Show stats",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "Options"
     },
     "filters": {
@@ -970,7 +977,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
       "asc": "Ascending",
-      "desc": "Descending"
+      "asc_short": "Asc",
+      "desc": "Descending",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -1352,6 +1361,7 @@
     "decline": "Decline",
     "requested_by": "Requested by {{user}}",
     "unknown_user": "Unknown user",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Select",
     "select_seasons": "Select seasons",
     "select_all": "Select all",
@@ -1508,12 +1518,14 @@
     },
     "recently_added": "Recently added",
     "recently_played": "Recently played",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "Frequently played",
     "top_tracks": "Top songs",
     "play": "Play",
     "pause": "Pause",
     "shuffle": "Shuffle",
     "play_top_tracks": "Play top songs",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "No suggestions available",
     "no_albums": "No albums found",
     "no_artists": "No artists found",
@@ -1522,6 +1534,9 @@
     "artist_not_found": "Artist not found",
     "playlist_not_found": "Playlist not found",
     "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
     "song_count": "{{count}} songs",
     "song_count_one": "{{count}} song",
     "song_count_other": "{{count}} songs",
@@ -1560,6 +1575,11 @@
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
       "playlist_options": "Playlist options",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
       "deleted": "Playlist deleted",
       "failed_to_delete": "Failed to delete playlist"
@@ -1567,7 +1587,10 @@
     "sort": {
       "title": "Sort by",
       "alphabetical": "Alphabetical",
-      "date_created": "Date created"
+      "date_created": "Date created",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
@@ -1810,6 +1833,11 @@
     "source_none": "None",
     "using_jellyfin_headers": "Using the Jellyfin headers",
     "no_jellyfin_headers": "No headers configured for Jellyfin",
+    "send_title": "Send your custom headers to this server?",
+    "send_question": "The custom headers set for {{service}} would go to {{address}}. They can hold secrets: only send them to a server you trust.",
+    "send": "Send",
+    "held_back": "The custom headers are not sent to {{address}}: they were set for another address.",
+    "send_to": "Send them to {{address}}",
     "integration_none": "No custom headers are sent to this service.",
     "security_note": "Header values are stored in the device keychain, not in the app's own storage.",
     "done": "Done",

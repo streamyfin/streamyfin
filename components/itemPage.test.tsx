@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native";
-import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,tv-favorites,tv-watchlists)/items/page";
+import Page from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/items/page";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 
 jest.mock(

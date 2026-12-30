@@ -4,6 +4,14 @@ export const JELLYFIN_PRODUCT_NAME = "Jellyfin Server";
 /** The header a Jellyfin server gives a message sent without one, as every message from its dashboard is. */
 export const DEFAULT_MESSAGE_HEADER = "Message from Server";
 
+/**
+ * The `Authorization` a player sends with a stream, on purpose with no token
+ * in it: the stream's address holds the key, and the server reads it there
+ * when this one is empty. Do not drop the header. Cloudflare caches an HLS
+ * piece in .mp4, its 404 included, unless the request carries one.
+ */
+export const STREAM_AUTHORIZATION = 'MediaBrowser Token=""';
+
 /** Jellyfin positions and durations are in ticks of 100 ns. */
 export const JELLYFIN_TICKS_PER_SECOND = 10_000_000;
 export const JELLYFIN_TICKS_PER_MS = 10_000;

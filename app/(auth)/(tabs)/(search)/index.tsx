@@ -43,6 +43,7 @@ import {
   LIBRARY_SORTS,
   type LibrarySort,
   type SortOrder,
+  seerrSortHasOrder,
   sortLibraryResults,
   sortSeerrResults,
 } from "@/components/search/searchSort";
@@ -66,6 +67,7 @@ import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { searchPeople, searchStudios } from "@/utils/jellyfin/search";
 import { logAndCaptureError } from "@/utils/log";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { isSeerrQuery } from "@/utils/seerr/queries";
 import { searchSeerr } from "@/utils/seerr/search";
 import { loadDiscoverSliders } from "@/utils/seerr/sliders";
@@ -145,9 +147,7 @@ export default function SearchPage() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>("Relevance");
   const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>("asc");
 
-  const searchEngine = useMemo(() => {
-    return settings?.searchEngine || "Jellyfin";
-  }, [settings]);
+  const searchEngine = searchEngineInUse(settings);
 
   useEffect(() => {
     if (q && q.length > 0) {
@@ -251,7 +251,7 @@ export default function SearchPage() {
 
         const response1 = await axios.get(url, {
           signal,
-          headers: getIntegrationHeaders("marlin"),
+          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
         });
 
         const ids = response1.data.ids;
@@ -568,9 +568,12 @@ export default function SearchPage() {
     playlists,
   ]);
 
-  const loading = useMemo(() => {
-    return l1 || l2 || l3 || l7 || l8 || l9 || l10 || l11 || l12 || l13;
-  }, [l1, l2, l3, l7, l8, l9, l10, l11, l12, l13]);
+  const fetching = l1 || l2 || l3 || l7 || l8 || l9 || l10 || l11 || l12 || l13;
+  // The phone shows either the skeleton or the results, never both: the results
+  // once the movies and series on top are in and there is something to show, the
+  // slower rows joining as they answer.
+  // Covered by components/search/SearchPage.test.tsx.
+  const loading = l1 || l2 || (fetching && noResults);
 
   // TV item press handler
   const handleItemPress = useCallback(
@@ -705,7 +708,7 @@ export default function SearchPage() {
   );
 
   // The sort of the tab on screen: Seerr's for Discover, the Library's
-  // otherwise. Relevance has no order to pick.
+  // otherwise. Seerr's default and Relevance have no order to pick.
   const seerrSorts = useMemo(
     () =>
       Object.keys(SeerrSearchSort)
@@ -731,7 +734,7 @@ export default function SearchPage() {
           sort: seerrOrderBy as unknown as string,
           onSort: (value: string) =>
             setSeerrOrderBy(value as unknown as SeerrSearchSort),
-          order: seerrSortOrder as SortOrder | undefined,
+          order: seerrSortHasOrder(seerrOrderBy) ? seerrSortOrder : undefined,
           onOrder: setSeerrSortOrder,
         }
       : {
@@ -790,7 +793,7 @@ export default function SearchPage() {
         albums={albums}
         songs={songs}
         playlists={playlists}
-        loading={loading}
+        loading={fetching}
         noResults={noResults}
         onItemPress={handleItemPress}
         onItemLongPress={showItemActions}
@@ -856,11 +859,11 @@ export default function SearchPage() {
         )}
 
         <View className='mt-2'>
-          <LoadingSkeleton isLoading={loading} />
+          <LoadingSkeleton isLoading={searchType === "Library" && loading} />
         </View>
 
         {searchType === "Library" ? (
-          <View className={l1 || l2 ? "opacity-0" : "opacity-100"}>
+          <View className={loading ? "opacity-0" : "opacity-100"}>
             <CardRow
               enableActionSheet
               title={t("search.movies")}
@@ -1091,7 +1094,7 @@ export default function SearchPage() {
               <Text className='text-center text-lg font-bold mt-4'>
                 {t("search.no_results_found_for")}
               </Text>
-              <Text className='text-xs text-purple-600 text-center'>
+              <Text className='text-xs text-neutral-400 text-center'>
                 "{debouncedSearch}"
               </Text>
             </View>
@@ -1106,7 +1109,7 @@ export default function SearchPage() {
                   key={e}
                   className='mb-2'
                 >
-                  <Text className='text-purple-600'>{e}</Text>
+                  <Text className='text-purple-400'>{e}</Text>
                 </TouchableOpacity>
               ))}
             </View>

@@ -31,6 +31,7 @@ Read the relevant one before writing code in that area.
 
 | Document | Read it when |
 | --- | --- |
+| [docs/conventions/colors.md](docs/conventions/colors.md) | Writing or changing a color, in a style, a prop or a Tailwind class |
 | [docs/conventions/constants.md](docs/conventions/constants.md) | Adding a threshold, interval, ratio, storage key, or any value used twice, or converting Jellyfin ticks |
 | [docs/conventions/contributing-flow.md](docs/conventions/contributing-flow.md) | Opening, describing, or reviewing a PR |
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
@@ -50,6 +51,7 @@ One file per hard won fact in `.claude/learned-facts/`. Read the relevant one be
 debugging in that area.
 
 Navigation:
+- `signed-out-launch-mounts-the-tabs` | a signed out launch opens on the tabs before the redirect to sign in; native tabs mounted there queue a PRELOAD per tab that no navigator handles, so `TabsIndexGate` renders nothing without a user
 - `native-bottom-tabs-userouter-conflict` | useRouter() at provider level used to cause tab switches; since expo-router 57 it is the imperative router, and useAppRouter is safe at the root
 - `introsheet-rendering-location` | IntroSheet in IntroSheetProvider affects native bottom tabs via nav state hooks
 - `intro-modal-trigger-location` | Trigger in Home.tsx, not tabs _layout.tsx
@@ -57,12 +59,13 @@ Navigation:
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
 - `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
-- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again
+- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again, from iPadOS 27 only: on 26 a shortened bar hangs the app
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
 - `header-button-locations` | Defined in _layout.tsx, HeaderBackButton, OutputButton, RoundButton, etc.
 - `stack-screen-header-configuration` | Sub-pages need explicit Stack.Screen with headerTransparent + back button
+- `ios-list-top-is-above-zero` | under a transparent header the top of an iOS list is `-headerHeight`, and `scrollTo` stops at 0 without `scrollToOverflowEnabled`; FlashList then follows the old top item into new results unless `maintainVisibleContentPosition` is disabled. Use `ResultsFlashList` with a `resultKey`, not a `key` on the list
 - `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
 - `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
 - `view-flattening-change-crashes-leaving-screen` | a View whose pointerEvents turns to none while its screen is being removed crashes Android ("already has a parent"); give it collapsable={false}
@@ -144,6 +147,7 @@ TV platform:
 - `platform-specific-file-suffix-does-not-work` | .tv.* only resolves under EXPO_TV=1; require the TV file explicitly behind Platform.isTV
 - `tvfocusguideview-ignores-display-style` | TVFocusGuideView sets its own display last, so `display: "none"` in its style is ignored; hide it with `enabled={false}`
 - `tvfocusguideview-focusable-flip-needs-autofocus-on-tvos` | keep `autoFocus` on a `TVFocusGuideView` that toggles `focusable` on tvOS, or Select and Down can stop working after dismissal
+- `tvfocusguideview-autofocus-change-needs-layout-on-tvos` | tvOS applies a changed `autoFocus` only when the guide's layout changes; use `TVGridRow` or call `setDestinations([])`, or a row that keeps its size takes the focus itself
 - `tv-nav-tab-catches-short-grid-edge-press` | from the end of a grid narrower than the TV tab bar, a left or right press goes to the outermost tab; trap left/right on the grid (a full-width guide row is never the target)
 - `android-tv-modal-close-loses-focus` | a remounted Android TV opener can show focus but ignore Select. Keep it mounted and let `useTVModalOpener` or `useTVModalFocusRestore` raise `hasTVPreferredFocus` after dismissal. BlurView only tints there
 - `tv-nav-bar-falls-back-to-home-under-modal` | a modal route names no tab segment; falling back to `(home)` as the active tab moved TVNavBar's preferred focus to Home and back, off the modal's opener. The tabs layout keeps the last tab active while a non-tab route is on top
@@ -151,6 +155,7 @@ TV platform:
 - `tv-disabled-flip-swallows-the-focus-request` | a focus request whose target leaves `disabled` in the same commit is dropped on both TV platforms; keep completion-gated actions focusable, dimmed with a press guard
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
 - `tvos-menu-never-reaches-js-in-modal-routes` | a Menu press in a tvOS modal route pops it natively before JavaScript sees it; useTVBackPress there is inert, so a step back on tvOS is a route of its own over the first (library sheet lists, PIN and password of the user switch)
+- `tvos-sheet-close-takes-changed-page` | on tvOS a page that loses its last focused button while a sheet over it closes gives the focus to the tab bar; hold what it shows with useTVHeldUnderSheet
 - `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
 
@@ -158,6 +163,7 @@ Build and tooling:
 - `eas-archive-drops-gitignored-tracked-files` | EAS uploads skip anything matching .gitignore even if tracked; re-include required assets, keep asset require() at module scope
 - `bun-test-discovery-leaks-fds` | bare `bun test` leaves ~14k fds open; child processes spawned from tests get dead stdio, so do the work in-process
 - `require-hooks-leak-across-jest-specs` | a require hook (tsx/cjs) registered from a spec stays on the Jest worker's Node loader and breaks later specs; map it to a stub
+- `expo-router-layout-effects-run-late-in-jest` | in Node the router reports a held removal after the focus event, on a device before it; a spec on the real router sets navigator.product
 - `expo-image-prebuilt-glide-logs` | Expo's prebuilt expo-image AAR ships with Glide logs on, every image URL (trickplay ApiKey included) reaches logcat; built from source instead
 - `repack-shrunk-resources-missing-attrs` | AGP 9's R8 resource shrinking leaves XML naming attributes it removed; apktool cannot relink them, so the Android repack declares them and builds again
 - `expo-prebuilt-modules-need-matching-rn` | the prebuilt ExpoModulesCore uses React core classes of the RN patch the SDK targets; expo-modules-core 58.0.30 on react-native-tvos 0.88.0-0 dies in dyld at every iOS launch while the build stays green
@@ -237,7 +243,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `plugins/` | Expo config plugins |
 | `patches/` | Patch package overrides |
 | `augmentations/` | Type augmentations |
-| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, the Cast module, the native player module |
+| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, FlashList, the Cast module, the native player module |
 | `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the remote player's requests, the external display policy, the picture in picture availability, the track rows' second line, the display layer recovery, the picture in picture clock), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
 | `translations/` | i18n catalogues, `en.json` is the only source |
 | `scripts/` | Repo tooling run through bun |
@@ -281,15 +287,17 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 
 **Navigation**
 - File based routing under `app/`.
-- Tab groups: `(home)`, `(search)`, `(libraries)`, `(more)`, `(tv-favorites)`,
-  `(tv-watchlists)`, `(tv-settings)`. The phone bar shows Home, Search, Library and
-  More, a menu for what it has no room for: favorites, watchlists, custom links,
-  sessions and settings. Downloads stay a button in Home's header. The TV bar has room
-  for every section, so favorites, watchlists and settings stay tabs there, in the
-  `(tv-*)` groups, and More is hidden (`utils/tvTabs.ts`). Routes shared by several
-  tabs live in the combined group
-  `(home,libraries,search,more,tv-favorites,tv-watchlists)`. No tab group may sort
-  before `(home)`, see `shared-route-from-outside-tabs-lands-in-first-group`.
+- Tab groups: `(home)`, `(search)`, `(libraries)`, `(pinned)`, `(more)`,
+  `(tv-favorites)`, `(tv-watchlists)`, `(tv-settings)`. The phone bar shows Home,
+  Search, Library, the one library the user pinned (`tabBarLibrary`, hidden without one,
+  its root set by `hooks/usePinnedLibraryRoot.ts`) and More, a menu for what it has no
+  room for: favorites, watchlists, custom links, sessions and settings. Downloads stay a
+  button in Home's header. The TV bar has room for every section, so favorites,
+  watchlists and settings stay tabs there, in the `(tv-*)` groups, and More is hidden
+  (`utils/tvTabs.ts`). Routes shared by several tabs live in the combined group
+  `(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)`, and a library's own
+  pages in `(libraries,pinned)`. No tab group may sort before `(home)`, see
+  `shared-route-from-outside-tabs-lands-in-first-group`.
 - **IMPORTANT**: use `useAppRouter` from `@/hooks/useAppRouter`, never `useRouter` or the
   static `router` from `expo-router`. The wrapper preserves offline mode across
   navigation.
@@ -333,7 +341,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   anything; a press still goes through `utils/player/openPlayerScreen.ts`. Android tablets
   keep the full screen player.
 - `modules/system-volume` holds the tabs at the bottom, where iPadOS 18 and later would put
-  them at the top, and keeps the mini player's room beside them from iPadOS 26.
+  them at the top, and keeps the mini player's room beside them from iPadOS 27.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.

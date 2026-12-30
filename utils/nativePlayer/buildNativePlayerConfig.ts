@@ -8,6 +8,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import type { Bitrate } from "@/constants/Playback";
 import type {
   NativePlayerConfig,
@@ -691,16 +692,14 @@ export async function buildNativePlayerConfig(params: {
     videoStream?.Rotation,
   );
 
-  // 4. Headers — online only, auth skipped for remote/external streams
+  // 4. Headers, online only, with no Authorization for a remote stream
   let headers: Record<string, string> | undefined;
   if (!offline) {
     const built: Record<string, string> = {};
     const requestUrl = streamRequestUrl(stream.url, api?.basePath);
     const isRemoteStream =
       mediaSource.IsRemote && mediaSource.Protocol === "Http";
-    if (api?.accessToken && !isRemoteStream) {
-      built.Authorization = `MediaBrowser Token="${api.accessToken}"`;
-    }
+    if (!isRemoteStream) built.Authorization = STREAM_AUTHORIZATION;
     // Custom proxy auth headers, but only when the stream really comes from
     // the Jellyfin server: MPV applies headers to every request it makes, so
     // sending them with a remote/external stream would leak them.

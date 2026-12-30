@@ -68,5 +68,6 @@ export function useTVBackPress(
     return () => {
       subscription.remove();
     };
+    // biome-ignore lint/correctness/useExhaustiveDependencies: the callers' lists are the ones checked, see biome.json
   }, deps);
 }

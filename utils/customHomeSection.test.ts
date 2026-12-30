@@ -1,11 +1,18 @@
+import {
+  ItemFilter,
+  ItemSortBy,
+  SortOrder,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import { writeToLog } from "@/utils/log";
 // The app installs api.pluginGet, which custom endpoints go through, at launch.
 import "@/augmentations/api";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import type { HomeSection } from "@/utils/atoms/settings";
+import { redactCredentials } from "@/utils/redactCredentials";
 import {
   fetchCustomHomeSection,
   homeSectionPageSize,
+  homeSectionSkeletonRatio,
   resetLoggedHomeSections,
   servedHomeSections,
 } from "./customHomeSection";
@@ -144,6 +151,42 @@ describe("an items section", () => {
     expect(mockWriteToLog).not.toHaveBeenCalled();
   });
 
+  const orderAskedFor = async (items: HomeSection["items"]) => {
+    const api = homeServer();
+    await fetchPage(api, { items });
+    const { searchParams } = new URL(api.mock.history.get[0].url ?? "");
+    return [searchParams.getAll("sortBy"), searchParams.getAll("sortOrder")];
+  };
+
+  // Jellyfin sorts by name on its own: every first episode, then every second.
+  test("puts the last watched first in a row of what was started", async () => {
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsResumable], sortBy: [] }),
+    ).resolves.toEqual([["DatePlayed"], ["Descending"]]);
+  });
+
+  test("keeps the order the layout asks for", async () => {
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortBy: [ItemSortBy.DateCreated],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DateCreated"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({
+        filters: [ItemFilter.IsResumable],
+        sortOrder: [SortOrder.Ascending],
+      }),
+    ).resolves.toEqual([["DatePlayed"], ["Ascending"]]);
+    await expect(
+      orderAskedFor({ filters: [ItemFilter.IsFavorite] }),
+    ).resolves.toEqual([[], []]);
+  });
+
   // Sentry REACT-NATIVE-1M: the parentId is whatever the admin typed in the
   // plugin, and Jellyfin refuses anything that is not a GUID with a 400. The
   // phone home then also waited forever on its first two sections.
@@ -190,6 +233,21 @@ describe("an items section", () => {
     await fetchPage(api, section, 4, "user-2");
 
     expect(mockWriteToLog).toHaveBeenCalledTimes(3);
+  });
+});
+
+// The server leaves it out unless asked, and a portrait photo is then cut to the
+// row's 16:9.
+describe("a section that can hold photos", () => {
+  test.each([
+    { items: { parentId: LIBRARY_ID } },
+    { latest: { parentId: LIBRARY_ID } },
+  ] satisfies HomeSection[])("asks for their shape: %j", async (section) => {
+    const api = homeServer();
+    await fetchPage(api, section);
+
+    const { searchParams } = new URL(api.mock.history.get[0].url ?? "");
+    expect(searchParams.getAll("fields")).toContain("PrimaryImageAspectRatio");
   });
 });
 
@@ -377,6 +435,28 @@ describe("a custom endpoint section", () => {
     });
   });
 
+  // Android quotes a header value it refuses, and the error reaches the log
+  // people attach to public issues.
+  test("keeps the values of its headers out of what the app writes once they are sent", async () => {
+    const api = homeServer();
+    const headers = {
+      "X-Picks-Token": " invented-picks-sécret ",
+      "X-Numbers": 12345678,
+      "X-Unset": null,
+    };
+
+    await expect(
+      fetchPage(api, { custom: { endpoint: "/Items", headers } }),
+    ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
+
+    expect(api.mock.history.get[0].headers).toMatchObject({
+      "X-Picks-Token": "invented-picks-sécret",
+    });
+    expect(
+      redactCredentials("refused invented-picks-sécret, then 12345678"),
+    ).toBe("refused [redacted], then [redacted]");
+  });
+
   // The plugin sends an endpoint as the admin wrote it, parameters included,
   // and axios appends the query after them.
   describe("with parameters in its address", () => {
@@ -481,4 +561,42 @@ test("a next up section ignores the parameters of a custom endpoint it does not 
     }),
   ).resolves.toEqual(EVERY_LIBRARY_ITEMS);
   expect(api.mock.history.get[0].url).toContain("/Shows/NextUp");
+});
+
+// Square covers load into a lower row than posters, so poster placeholders
+// moved the sections under them up once the covers came in.
+describe("homeSectionSkeletonRatio", () => {
+  test("is square for a section of albums, by either kind of request", () => {
+    expect(
+      homeSectionSkeletonRatio({ items: { includeItemTypes: ["MusicAlbum"] } }),
+    ).toBe(1);
+    expect(
+      homeSectionSkeletonRatio({
+        latest: { includeItemTypes: ["MusicAlbum", "AudioBook"] },
+      }),
+    ).toBe(1);
+  });
+
+  test.each<[string, HomeSection]>([
+    ["posters", { items: { includeItemTypes: ["Movie"] } }],
+    [
+      "a mix with posters",
+      { items: { includeItemTypes: ["MusicAlbum", "Movie"] } },
+    ],
+    ["no kinds", { items: { includeItemTypes: [] } }],
+    ["next up", { nextUp: {} }],
+    [
+      "next up, which is asked for before latest",
+      { nextUp: {}, latest: { includeItemTypes: ["MusicAlbum"] } },
+    ],
+    [
+      "a landscape row",
+      {
+        orientation: "horizontal",
+        items: { includeItemTypes: ["MusicAlbum"] },
+      },
+    ],
+  ])("leaves the row's own shape for %s", (_name, section) => {
+    expect(homeSectionSkeletonRatio(section)).toBeUndefined();
+  });
 });

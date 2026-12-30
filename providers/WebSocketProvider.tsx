@@ -1,4 +1,5 @@
 import { getSessionApi } from "@jellyfin/sdk/lib/utils/api";
+import { onlineManager } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { useAtomValue } from "jotai";
 import {
@@ -31,10 +32,12 @@ import {
   createSocketFailureRecorder,
   reportSocketFastRetriesExhausted,
 } from "@/utils/jellyfin/socketFailure";
+import { withoutValuesRefusedBySocket } from "@/utils/jellyfin/socketHeaders";
 import {
   registerBackgroundRetainer,
   SocketLifecycle,
 } from "@/utils/jellyfin/socketLifecycle";
+import { withUserAgent } from "@/utils/jellyfin/userAgent";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { isVideoSessionOpen } from "@/utils/videoSession";
 
@@ -63,6 +66,12 @@ const USER_DATA_CHANGE_QUERY_KEYS = [
   ["resumeItems"],
   ["nextUp-all"],
   ["nextUp"],
+] as const;
+
+// The start tab of a music library: its shortcuts follow what was played.
+const MUSIC_PLAYED_QUERY_KEYS = [
+  ["music-recently-played"],
+  ["music-frequently-played"],
 ] as const;
 
 interface WebSocketMessage {
@@ -256,9 +265,11 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     // React Native's WebSocket takes request headers as a third argument (the
     // DOM typings don't know about it), so a server behind an access gateway
     // can complete the upgrade handshake.
-    const headers = withAcceptLanguage(
-      getJellyfinHeaders(api.basePath),
-      acceptLanguage,
+    const headers = withUserAgent(
+      withAcceptLanguage(
+        withoutValuesRefusedBySocket(getJellyfinHeaders(api.basePath)),
+        acceptLanguage,
+      ),
     );
     const newWebSocket = hasHeaders(headers)
       ? new (WebSocket as unknown as RNWebSocketConstructor)(url, undefined, {
@@ -415,11 +426,23 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     [queryClient],
   );
 
+  const refetchPlayedMusic = useCallback(
+    async (queryKey: string[]) => {
+      // Offline nothing would start again what is cancelled here.
+      if (!onlineManager.isOnline()) return;
+      // A first load still running would be reused, and it may have left
+      // before the song was played.
+      await queryClient.cancelQueries({ queryKey });
+      await queryClient.invalidateQueries({ queryKey });
+    },
+    [queryClient],
+  );
+
   const handleUserDataChanged = useCallback(
     (data: any) => {
       // Jellyfin sends UserDataChanged when playback position, played status
-      // or favorites change (e.g. finishing an episode). Only the
-      // progression-based home sections care about it.
+      // or favorites change (e.g. finishing an episode, starting a song). Only
+      // the lists that go by what was played care about it.
       if (!((data?.UserDataList?.length ?? 0) > 0)) {
         return;
       }
@@ -433,9 +456,12 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
         for (const queryKey of USER_DATA_CHANGE_QUERY_KEYS) {
           queryClient.invalidateQueries({ queryKey: [...queryKey] });
         }
+        for (const queryKey of MUSIC_PLAYED_QUERY_KEYS) {
+          void refetchPlayedMusic([...queryKey]);
+        }
       }, 800);
     },
-    [queryClient],
+    [queryClient, refetchPlayedMusic],
   );
 
   // Refresh library-dependent queries when the server reports a change.

@@ -31,6 +31,7 @@ import {
 import { TVFocusablePoster } from "@/components/tv";
 import { packTVRows } from "@/components/tv/packTVRows";
 import { TVGridRetry } from "@/components/tv/TVGridRetry";
+import { TVGridRow } from "@/components/tv/TVGridRow";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { useScaledTVPosterSizes } from "@/constants/TVPosterSizes";
 import { getTVContentTop } from "@/constants/TVSizes";
@@ -100,6 +101,7 @@ type FilterControl<T = string> = [T[], (selection: T[]) => void];
 interface Props {
   filterOptions: Omit<ReturnType<typeof useQueryFilterOptions>, "isLoaded">;
   libraryId: string;
+  savedId: string;
   library: BaseItemDto | null | undefined;
   fromSeeAll?: string;
   ready: boolean;
@@ -129,6 +131,7 @@ interface Props {
 export function TVLibraryContent({
   filterOptions: { genres, years, tags },
   libraryId,
+  savedId,
   library,
   fromSeeAll,
   ready,
@@ -310,7 +313,7 @@ export function TVLibraryContent({
   // ResetFiltersButton so sort and order can't be forgotten on one path (they
   // used to be reset on neither).
   const { hasActiveFilters, resetAllFilters } = useFilterReset(
-    libraryId,
+    savedId,
     sortOptions,
     defaultSortFor(library?.Type === "Playlist"),
   );
@@ -738,7 +741,7 @@ export function TVLibraryContent({
         data={rows}
         keyExtractor={(row) => row.items[0].Id!}
         renderItem={({ item: row }) => (
-          <TVFocusGuideView
+          <TVGridRow
             autoFocus={
               Platform.OS === "ios" &&
               !hasNextPage &&
@@ -754,7 +757,7 @@ export function TVLibraryContent({
             }}
           >
             {row.items.map(renderTVItem)}
-          </TVFocusGuideView>
+          </TVGridRow>
         )}
         ItemSeparatorComponent={RowSeparator}
         ListHeaderComponent={toolbar}

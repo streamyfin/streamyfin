@@ -115,9 +115,12 @@ class AudioEngine internal constructor(
     private var requestedVolume = 1.0
 
     // A next track whose headers differ from the playing one's is not queued in mpv: the headers are global,
-    // so it loads when the playing one ends, and the idle in between is not an end.
+    // so it loads when the playing one ends, and the idle in between is not an end. Nor is one set once the file is
+    // over in mpv, its end still to be read here: mpv would never start it.
     private var deferredNext: AudioTrack? = null
     private var awaitingDeferred = false
+
+    private val queuedSkip = QueuedFileSkip()
 
     private var seekTarget: Double? = null
     private val seekTimeout = Runnable {
@@ -272,7 +275,7 @@ class AudioEngine internal constructor(
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
         if (track == null) return
-        if (track.headers != currentHeaders) {
+        if (track.headers != currentHeaders || !AudioMpv.startsAppended(playlist())) {
             deferredNext = track
             return
         }
@@ -306,7 +309,7 @@ class AudioEngine internal constructor(
     private fun portSetVolume(volume: Double) {
         requestedVolume = volume
         if (player != null) return player.setVolume(volume)
-        mpv?.setPropertyDouble("volume", volume * 100)
+        mpv?.setPropertyDouble("volume", AudioMpv.volume(volume))
     }
 
     private fun portStop() {
@@ -349,6 +352,7 @@ class AudioEngine internal constructor(
         nextEntryId = null
         deferredNext = null
         awaitingDeferred = false
+        queuedSkip.reset()
         seekTarget = null
         handler.removeCallbacks(seekTimeout)
         openInMpv(lib, track, startSeconds, paused)
@@ -417,6 +421,7 @@ class AudioEngine internal constructor(
         lib.setOptionString("gapless-audio", "weak")
         lib.setOptionString("prefetch-playlist", "yes")
         lib.setOptionString("audio-pitch-correction", "yes")
+        AudioMpv.cacheOptions.forEach { (name, value) -> lib.setOptionString(name, value) }
         MpvTrustAnchors.exportThen({
             MpvTrustAnchors.write(context.noBackupFilesDir, MpvTrustAnchors::androidCertificates) { Log.w(TAG, it) }
         }, { Log.w(TAG, it) }) { caFile ->
@@ -425,7 +430,7 @@ class AudioEngine internal constructor(
         debugLog?.let { log -> lib.observeLog("info") { module, _, text -> handler.post { log(module, text.trim()) } } }
         lib.initialize()
         lib.setPropertyDouble("speed", requestedSpeed)
-        lib.setPropertyDouble("volume", requestedVolume * 100)
+        lib.setPropertyDouble("volume", AudioMpv.volume(requestedVolume))
         lib.addObserver(this)
         lib.observeProperty("time-pos", MPVLayerRenderer.MPV_FORMAT_DOUBLE)
         lib.observeProperty("paused-for-cache", MPVLayerRenderer.MPV_FORMAT_FLAG)
@@ -471,13 +476,14 @@ class AudioEngine internal constructor(
         if (property == "time-pos") {
             handler.post {
                 debugPositions?.invoke(value)
-                core.onPosition(value)
+                if (!queuedSkip.active) core.onPosition(value)
             }
         }
     }
 
     override fun event(eventId: Int) {
         handler.post {
+            if (queuedSkip.active) return@post
             when (eventId) {
                 MPVLib.MPV_EVENT_START_FILE -> onStartFile()
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
@@ -493,6 +499,7 @@ class AudioEngine internal constructor(
 
     override fun eventEndFile(reason: Int, error: Int) {
         handler.post {
+            if (queuedSkip.endsHere()) return@post
             when (reason) {
                 MPVLib.MPV_END_FILE_REASON_EOF -> onEof()
                 MPVLib.MPV_END_FILE_REASON_ERROR -> core.onEndFile(false, errorMessage(error))
@@ -510,7 +517,12 @@ class AudioEngine internal constructor(
 
     private fun onEof() {
         val deferred = deferredNext
+        val nextQueued = nextEntryId != null
+        // Loading already, this end is the one of a file a load replaced: the core drops it.
+        val wasLoading = core.state == AudioState.LOADING
         core.onEndFile(true)
+        // Cut: the core opened the same file again.
+        if (!wasLoading && core.state == AudioState.LOADING) queuedSkip.fileCut(nextQueued)
         // The queued next track is now the one opening: a setNext from here on queues the one after it.
         if (core.advancingTrackId != null) nextEntryId = null
         if (deferred == null || core.advancingTrackId != deferred.id) return

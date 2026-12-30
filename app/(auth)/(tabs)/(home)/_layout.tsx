@@ -47,7 +47,6 @@ export default function IndexLayout() {
           options={{
             headerShown: !Platform.isTV,
             headerTitle: t("tabs.home"),
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
             // Sessions and Settings are in the More tab; the header keeps what
@@ -67,7 +66,6 @@ export default function IndexLayout() {
           name='downloads/index'
           options={{
             headerShown: !Platform.isTV,
-            headerBlurEffect: "none",
             headerTransparent: Platform.OS === "ios",
             title: t("home.downloads.downloads_title"),
           }}
@@ -85,7 +83,6 @@ export default function IndexLayout() {
           options={{
             title: "",
             headerShown: !Platform.isTV,
-            headerBlurEffect: "prominent",
             headerTransparent: Platform.OS === "ios",
             headerShadowVisible: false,
           }}

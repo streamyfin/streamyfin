@@ -84,6 +84,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       },
     ]);
   } else {
+    config.plugins?.push("./plugins/withTVAutolinking.ts");
+
     // Android 14+ TV omits OS starting windows, so expo-splash-screen's
     // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
     // windowBackground immediately and hand off to TVLaunchCover in JS.

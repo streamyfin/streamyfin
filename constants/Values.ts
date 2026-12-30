@@ -3,12 +3,6 @@ import { Platform } from "react-native";
 
 export const TAB_HEIGHT = Platform.OS === "android" ? 58 : 74;
 
-/**
- * The height the system gives a segmented control. A Host cannot size itself
- * to its content, so it is told.
- */
-export const SEGMENTED_CONTROL_HEIGHT = 36;
-
 /** Top inset after the native Apple TV tab bar settles beyond the 60pt overscan. */
 export const TVOS_TAB_BAR_TOP_INSET = 157;
 
@@ -19,6 +13,10 @@ export const POSTER_CAROUSEL_HEIGHT = 220;
 // the window height. The ceiling keeps the page visible behind a long list,
 // which is what tells the user the sheet is a layer and not a new screen.
 export const SHEET_MAX_HEIGHT_RATIO = 0.85;
+
+// The grabber on top of a sheet, as @gorhom/bottom-sheet draws it: 4 points
+// between two paddings of 10. It counts towards the ceiling above.
+export const SHEET_HANDLE_HEIGHT = 24;
 
 // Bottom sheet content padding, on top of the safe area insets.
 export const SHEET_PADDING = 16;
@@ -54,6 +52,13 @@ export const SEARCH_SORT_BUTTON_WIDTH = 50;
 export const HIDDEN_LIBRARY_ORIGINS_STORAGE_KEY = "hiddenLibraryOrigins";
 
 /**
+ * The largest font scale a toast follows. It cannot scroll: on an iPhone SE its
+ * longest messages fit at AX2 (2.14) and run off the screen from AX3 (2.64).
+ * iOS goes up to 3.57 (AX5), Android to 2.
+ */
+export const TOAST_MAX_FONT_SCALE = 2.2;
+
+/**
  * Duration of the transition animation for poster cards, in milliseconds.
  */
 export const POSTER_IMAGE_TRANSITION_DURATION = 150;
@@ -82,3 +87,12 @@ export const SLIDESHOW_IMAGE_TRANSITION: ImageTransition = {
   duration: BACKGROUND_IMAGE_TRANSITION_DURATION,
   skipOnCacheHit: "memory",
 };
+
+/**
+ * Width over height of an album or audiobook cover, and of anything else a
+ * poster row draws that has no poster.
+ */
+export const SQUARE_ARTWORK_RATIO = 1;
+
+/** Fades a list being left until the one a letter jump asked for is here. */
+export const OUTGOING_LIST_OPACITY = 0.4;

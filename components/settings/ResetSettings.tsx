@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet } from "react-native";
 import { toast } from "sonner-native";
+import { Colors } from "@/constants/Colors";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import {
   type ResetWriters,
@@ -9,7 +10,7 @@ import {
   useResetSettings,
 } from "@/hooks/useResetSettings";
 import type { PageId } from "@/utils/settings/types";
-import { eraseSentences } from "./resetQuestion";
+import { eraseSentences, leftSentences } from "./resetQuestion";
 import { ActionRow } from "./rows/ActionRow";
 import { RowText } from "./rows/RowFrame";
 import { useResetAll } from "./useResetAll";
@@ -38,8 +39,8 @@ export const ResetPageLink = ({
   });
 
   const resetPage = async () => {
-    if (await reset(page, latest.current)) {
-      toast.error(t("home.settings.reset.profile_left"));
+    for (const sentence of leftSentences(await reset(page, latest.current))) {
+      toast.error(t(sentence));
     }
   };
   const ask = (erased: ReturnType<typeof erasedBy>) => {
@@ -119,6 +120,10 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 16,
   },
-  linkText: { fontSize: 15, color: "#C9A3FF", textAlign: "center" },
+  linkText: {
+    fontSize: 15,
+    color: Colors.primaryLightRGB,
+    textAlign: "center",
+  },
   faded: { opacity: 0.5 },
 });
