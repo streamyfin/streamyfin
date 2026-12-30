@@ -492,11 +492,12 @@ export default function DirectPlayerPage() {
       ? handleSubtitleDelayChange
       : undefined;
 
+  const holdSpeed = settings?.holdToSpeedRate ?? 2.0;
   const handleHoldSpeedStart = useCallback(async () => {
     if (speedBeforeHoldRef.current !== null) return;
     speedBeforeHoldRef.current = currentPlaybackSpeed;
-    await videoRef.current?.setSpeed?.(settings?.holdToSpeedRate ?? 2.0);
-  }, [currentPlaybackSpeed, settings?.holdToSpeedRate]);
+    await videoRef.current?.setSpeed?.(holdSpeed);
+  }, [currentPlaybackSpeed, holdSpeed]);
 
   const handleHoldSpeedEnd = useCallback(async () => {
     const previousSpeed = speedBeforeHoldRef.current;
@@ -1641,7 +1642,9 @@ export default function DirectPlayerPage() {
       !(reported && reported.at - asked.at >= UNREPORTED_END_MS)
     ) {
       const askedLeftMs = durationMs - asked.positionMs;
-      if (askedLeftMs <= UNREPORTED_END_MS * currentPlaybackSpeed) return true;
+      const speed =
+        speedBeforeHoldRef.current === null ? currentPlaybackSpeed : holdSpeed;
+      if (askedLeftMs <= UNREPORTED_END_MS * speed) return true;
       if (askedLeftMs > NEXT_EPISODE_COUNTDOWN_MS) return false;
     }
     const reportedMs =

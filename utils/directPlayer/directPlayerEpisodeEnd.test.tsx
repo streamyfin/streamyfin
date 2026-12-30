@@ -469,6 +469,23 @@ describe("on an iPhone, when an episode reaches its end", () => {
     },
   );
 
+  // Held down, the player runs at the hold's speed and not at the one set.
+  test("goes on after a seek 2.5 seconds from its end, held at 2x", async () => {
+    getDefaultStore().set(settingsAtom, {
+      ...defaultValues,
+      enableHoldToSpeed: true,
+      holdToSpeedRate: 2,
+    });
+    chapterAt(297.5);
+    await playUpTo(200, [120]);
+    await act(async () => mockCenterProps?.goToNextChapter());
+    await fireEvent(screen.getByTestId("player-gesture-overlay"), "longPress");
+    await waitFor(() => expect(mockPlayer.setSpeed).toHaveBeenCalledWith(2));
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+  });
+
   // A position from before the seek can still be on its way as it is asked for.
   test("goes on after a seek to its end that a late position follows", async () => {
     chapterAt(298.8);
