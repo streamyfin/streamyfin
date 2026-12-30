@@ -24,6 +24,8 @@ interface UseStillWatchingPromptProps {
   remainingTime: number;
   isOutroActive: boolean;
   playbackSpeed?: number;
+  /** Paused by the viewer: the prompt waits for playback to resume. */
+  staysPaused?: boolean;
   pause: () => void;
 }
 
@@ -42,6 +44,7 @@ export function useStillWatchingPrompt({
   remainingTime,
   isOutroActive,
   playbackSpeed,
+  staysPaused,
   pause,
 }: UseStillWatchingPromptProps) {
   const { settings } = useSettings();
@@ -128,6 +131,7 @@ export function useStillWatchingPrompt({
     }
     if (
       stillWatchingRequired &&
+      !staysPaused &&
       // Or a real tick (not the 0/0 placeholder) after a remount inside the
       // last moments, where arming can't happen: the known decision held the
       // countdown back, so the prompt must come or the episode just stops.
@@ -143,6 +147,7 @@ export function useStillWatchingPrompt({
   }, [
     stillWatchingVisible,
     stillWatchingRequired,
+    staysPaused,
     maxMs,
     currentTime,
     remainingTime,

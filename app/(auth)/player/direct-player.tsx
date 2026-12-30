@@ -214,8 +214,12 @@ export default function DirectPlayerPage() {
   // was already in flight when the user paused would carry the pre-transition
   // value, and MPV stops ticking while paused, so nothing would correct it.
   const isPlayingRef = useRef(false);
+  // The viewer paused, or sought while paused, here or from another device.
+  // isPlaying alone can't tell: the engines pause at the end by themselves.
+  const [staysPaused, setStaysPaused] = useState(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    if (playing) setStaysPaused(false);
     // A drag of the slider pauses the player too, and plays on by itself.
     if (playing || !isSeeking.get()) pausedRef.current = !playing;
     setIsPlaying(playing);
@@ -995,6 +999,7 @@ export default function DirectPlayerPage() {
     const wasPlaying = isPlayingRef.current;
     setPlaying(!wasPlaying);
     if (wasPlaying) {
+      setStaysPaused(true);
       await videoRef.current?.pause();
     } else {
       videoRef.current?.play();
@@ -1639,6 +1644,7 @@ export default function DirectPlayerPage() {
 
   const seek = useCallback(
     (position: number) => {
+      if (!isPlayingRef.current) setStaysPaused(true);
       // A seek made before MPV has reported a position is where the session
       // is now. Without this a seek to 0:00 is lost: the tick it produces is
       // indistinguishable from the one MPV sends before it has a position,
@@ -2446,6 +2452,7 @@ export default function DirectPlayerPage() {
                   item={item}
                   togglePlay={togglePlay}
                   isPlaying={isPlaying}
+                  staysPaused={staysPaused}
                   isSeeking={isSeeking}
                   progress={progress}
                   cacheProgress={cacheProgress}

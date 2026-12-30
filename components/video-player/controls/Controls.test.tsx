@@ -803,6 +803,7 @@ describe("at the end of an episode", () => {
       nextItem: mockNextItem,
       previousItem: episode("ep0"),
       isPlaying: true,
+      staysPaused: false,
       isBuffering: false,
       showControls,
       setShowControls,
@@ -847,6 +848,13 @@ describe("at the end of an episode", () => {
       /** The engine paused, or plays again. */
       playing: async (isPlaying: boolean) => {
         props.isPlaying = isPlaying;
+        if (isPlaying) props.staysPaused = false;
+        await rerender(player());
+      },
+      /** The viewer paused, or sought while paused, on any device. */
+      stayPaused: async () => {
+        props.isPlaying = false;
+        props.staysPaused = true;
         await rerender(player());
       },
     };
@@ -1129,13 +1137,12 @@ describe("at the end of an episode", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  test("stays paused when a seek lands in the last second", async () => {
-    const player = await start(TVControls, {}, false);
-    await player.to(RUNTIME_MS - 11_000);
-    await player.playing(false);
-    await act(async () =>
-      mockRemote({ eventType: "right", eventKeyAction: 1 } as TVRemoteKeyEvent),
-    );
+  // A position reported late, or a seek, from here or from another device: the
+  // page says the viewer paused (directPlayerPage.test.tsx).
+  test("stays on a paused episode until playback resumes", async () => {
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 2_000);
+    await player.stayPaused();
     await player.to(RUNTIME_MS - 1_000);
     expect(mockReplace).not.toHaveBeenCalled();
     await player.playing(true);
@@ -1143,20 +1150,17 @@ describe("at the end of an episode", () => {
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
-  test("stays paused when a held arrow gets there after the pause", async () => {
-    const player = await start(TVControls, {}, false);
-    await player.to(CREDITS_MS - 5_000);
-    jest.useFakeTimers();
-    await act(async () =>
-      mockRemote({
-        eventType: "longRight",
-        eventKeyAction: 0,
-      } as TVRemoteKeyEvent),
-    );
-    await player.playing(false);
-    await act(async () => jest.advanceTimersByTime(1000));
-    jest.useRealTimers();
+  test("asks nothing over a paused episode until playback resumes", async () => {
+    watchLong();
+    const player = await start(TVControls);
+    await player.to(RUNTIME_MS - 11_000);
+    await player.stayPaused();
+    await player.to(RUNTIME_MS - 1_000);
+    expect(pause).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    await player.playing(true);
 
+    expect(pause).toHaveBeenCalledTimes(1);
     expect(mockReplace).not.toHaveBeenCalled();
   });
 

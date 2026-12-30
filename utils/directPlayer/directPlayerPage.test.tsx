@@ -126,6 +126,8 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  staysPaused?: boolean;
+  togglePlay: () => void;
   setShowControls: (shown: boolean) => void;
   menuPressRef?: React.RefObject<(() => void) | null>;
   progress: { get: () => number; set: (ms: number) => void };
@@ -2002,6 +2004,61 @@ describe("direct player stop report", () => {
             String(href).includes("paused"),
           ),
         ).toEqual([false, false]);
+      });
+    });
+
+    // What holds the next episode and "Still watching?" off at the end.
+    describe("a pause of the viewer's", () => {
+      const pressPlayPause = () =>
+        act(async () => mockControlsProps?.togglePlay());
+
+      test.each([
+        ["the remote", pressPlayPause],
+        [
+          "another device",
+          () => act(async () => void mockSocketCommands.togglePlay?.()),
+        ],
+      ])("from %s lasts until playback resumes", async (_name, toggle) => {
+        await openPlayer();
+        await announcePlaying();
+        expect(mockControlsProps?.staysPaused).toBe(false);
+        await toggle();
+        await announcePaused();
+        await tick(1200);
+        expect(mockControlsProps?.staysPaused).toBe(true);
+        await toggle();
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
+      });
+
+      test.each([
+        ["the controls", () => mockControlsProps?.seek(600_000)],
+        [
+          "another device",
+          () => mockSocketCommands.seekPlayback?.(6_000_000_000),
+        ],
+        [
+          "another device's skip",
+          () => mockSocketCommands.fastForwardPlayback?.(),
+        ],
+      ])("covers a seek from %s", async (_name, seek) => {
+        await openPlayer();
+        await announcePlaying();
+        await act(async () => seek());
+        expect(mockControlsProps?.staysPaused).toBe(false);
+        await announcePaused();
+        await act(async () => seek());
+
+        expect(mockControlsProps?.staysPaused).toBe(true);
+      });
+
+      // mpv pauses on the last picture, ExoPlayer says it ended: both send this.
+      test("is not the engine's own at the end", async () => {
+        await openPlayer();
+        await announcePlaying();
+        await announcePaused();
+
+        expect(mockControlsProps?.staysPaused).toBe(false);
       });
     });
 

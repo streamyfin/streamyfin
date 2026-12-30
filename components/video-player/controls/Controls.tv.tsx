@@ -107,6 +107,8 @@ import { useControlsTimeout } from "./useControlsTimeout";
 interface Props {
   item: BaseItemDto;
   isPlaying: boolean;
+  /** Paused by the viewer: the end does not start the next episode. */
+  staysPaused?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;
   progress: SharedValue<number>;
@@ -247,11 +249,12 @@ const TVTrickplayBubblePositioned: FC<TVTrickplayBubbleProps> = memo(
 
 export const Controls: FC<Props> = ({
   item,
-  seek: seekProp,
+  seek,
   play: _play,
   pause,
   togglePlay: togglePlayProp,
   isPlaying,
+  staysPaused,
   isSeeking,
   progress,
   cacheProgress,
@@ -522,20 +525,6 @@ export const Controls: FC<Props> = ({
     liveNearEndMs: NEXT_EPISODE_COUNTDOWN_MS,
   });
 
-  // A seek made while paused, until playback resumes: where it lands is not the
-  // end of the episode. isPlaying alone can't tell, Android pauses at the end.
-  const pausedSeekRef = useRef(false);
-  // A held arrow keeps the seek it started with, through a pause as well.
-  const isPlayingRef = useRef(isPlaying);
-  isPlayingRef.current = isPlaying;
-  const seek = useCallback(
-    (ms: number) => {
-      if (!isPlayingRef.current) pausedSeekRef.current = true;
-      seekProp(ms);
-    },
-    [seekProp],
-  );
-
   // Chapter navigation hook
   const {
     hasChapters,
@@ -605,6 +594,7 @@ export const Controls: FC<Props> = ({
     remainingTime,
     isOutroActive,
     playbackSpeed,
+    staysPaused,
     pause,
   });
 
@@ -1391,11 +1381,10 @@ export const Controls: FC<Props> = ({
   // The card counts eight seconds of its own. One that came later than that, a
   // key having called the prompt off, would leave the episode on its last frame.
   useEffect(() => {
-    if (isPlaying) pausedSeekRef.current = false;
-    if (pausedSeekRef.current) return;
+    if (staysPaused) return;
     if (isAtEnd && willShowNextEpisode && !isExiting) handleAutoPlayFinish();
   }, [
-    isPlaying,
+    staysPaused,
     isAtEnd,
     willShowNextEpisode,
     isExiting,
