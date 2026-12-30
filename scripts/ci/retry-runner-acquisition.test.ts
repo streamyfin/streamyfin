@@ -259,6 +259,27 @@ describe("decideRetry", () => {
     ).toBe(false);
   });
 
+  // Run 52549070642: only tvOS got no Mac, and the re-run started 16 seconds
+  // before the entry merged. With the phone build's first try among the failed
+  // jobs, it would have put the required signing check back to pending.
+  it("leaves a merge queue entry alone", () => {
+    const jobs = [
+      cancelledJob(2, "🍎 Build iOS IPA (Phone - Unsigned)"),
+      successJob(3, "🍎 Build iOS IPA (Phone - Unsigned, second try)"),
+      successJob(4, "🍎 Build iOS IPA (Phone)"),
+    ];
+    const decide = (event: string) =>
+      decideRetry(
+        { ...failureRun, event },
+        jobs,
+        withNotes(new Map([[2, acquisitionNote]])),
+        needs,
+      );
+    expect(decide("merge_group").retry).toBe(false);
+    expect(decide("merge_group").reason).toContain("merge queue");
+    expect(decide("push").retry).toBe(true);
+  });
+
   it("stops at the attempt limit", () => {
     const jobs = [cancelledJob(2, "🍎 Build iOS IPA (Phone - Unsigned)")];
     const decision = decideRetry(
@@ -443,14 +464,10 @@ describe("main", () => {
     expect(callsWith("rerun")).toBe(1);
   });
 
-  // A re-run shares the concurrency group of the newer run and cancels it, and
-  // the group of a merge queue entry that left holds a Mac for nobody.
+  // A re-run shares the concurrency group of the newer run and cancels it.
   it.each<[string, Answers]>([
     ["a pull request pushed again", { branchHead: "def" }],
-    [
-      "a merge queue entry whose branch is gone",
-      { run: { event: "merge_group" }, branchHead: undefined },
-    ],
+    ["a branch that is gone", { branchHead: undefined }],
     ["a fork that is gone", { run: { head_repository: null } }],
     ["develop, moved on", { run: { event: "push" }, branchHead: "def" }],
   ])("does not re-run %s, nor ask for a ping", async (_, answers) => {
