@@ -22,7 +22,7 @@ import { LockNotice } from "./rows/RowFrame";
 
 const Trigger: React.FC<{ label: string }> = ({ label }) => (
   <View className='flex flex-row items-center justify-between pl-3 py-1.5 '>
-    <Text className='mr-1 text-[#8E8D91]'>{label}</Text>
+    <Text className='mr-1 text-foreground-muted'>{label}</Text>
     <RowChevron kind='expand' />
   </View>
 );
@@ -77,10 +77,10 @@ export const RemotePlaybackQualitySettings: React.FC = () => {
           title={t("home.settings.remote_quality.title")}
           description={
             <View className='gap-1'>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {t("home.settings.remote_quality.description")}
               </Text>
-              <Text className='text-[#8E8D91] text-xs'>
+              <Text className='text-foreground-muted text-xs'>
                 {t("home.settings.remote_quality.chromecast_stick_auto", {
                   // Not one of the caps the pickers offer: named as the measures are.
                   bitrate: megabitsLabel(

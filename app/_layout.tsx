@@ -78,7 +78,7 @@ import {
   withoutRedundantSaves,
 } from "@/utils/queryPersistence";
 import { shouldRetryQuery } from "@/utils/queryRetry";
-import { reportDataError } from "@/utils/reportDataError";
+import { reportDataError, reportQueryError } from "@/utils/reportDataError";
 import {
   applySentryConsent,
   initializeSentryIfConsented,
@@ -283,7 +283,7 @@ onlineManager.setEventListener((setOnline) => {
 // utils/reportDataError.ts.
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) => reportDataError("query", query.queryKey, error),
+    onError: reportQueryError,
   }),
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) =>

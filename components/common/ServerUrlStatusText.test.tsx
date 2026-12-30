@@ -43,6 +43,20 @@ describe("ServerUrlStatusText", () => {
     });
   });
 
+  test("names where the address redirects, over the reason it failed", async () => {
+    await render(
+      <ServerUrlStatusText
+        state={{
+          status: "error",
+          reason: "wrong-service",
+          redirectedTo: "https://www.seerr.example.com",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("server_url.redirects_elsewhere")).toBeTruthy();
+  });
+
   test("renders nothing while idle", async () => {
     const view = await render(
       <ServerUrlStatusText state={{ status: "idle" }} className='mt-2' />,

@@ -33,8 +33,12 @@ This is for phones and tablets. A TV has no purple accent, see [tv.md](tv.md).
 - **A thing to press**: a button, a link.
 
 Use it sparingly. An icon on every row of a menu says nothing in purple, even though each
-row can be pressed: menu icons are white and outlined. Subtitles, placeholders and counts
+row can be pressed: menu icons are white and outlined. Subtitles and counts
 are grey.
+
+**Placeholder text must have at least 4.5:1 contrast against the field.** Use
+`foregroundMuted` on `black`, `surface` or `surfaceRaised`. On any other fill,
+check the contrast; a light one, such as the focused TV row, needs dark ink.
 
 Two fades are decoration and stay purple on purpose: the account card in the settings
 (`SettingsHero`) and the studio cards of Seerr (`GenericSlideCard`).
@@ -65,7 +69,7 @@ every purple, so review for the rest.
 | `accent` | `text-accent` | Links, text that shows a state, and thin icons beside that text. Not on TV, see [tv.md](tv.md) |
 | `foreground` | `text-foreground` | Text and icons on a dark surface |
 | `foregroundSoft` | `text-foreground-soft` | Text and icons a step under `foreground`: a TV control without the focus, text over artwork. A border or fill of the same value is `white80` |
-| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, placeholders, inactive icons |
+| `foregroundMuted` | `text-foreground-muted` | Secondary text, section headers, hints, inactive icons, and placeholder text on the fills named above |
 | `foregroundDisabled` | `text-foreground-disabled` | Labels of disabled controls, chevrons, controls that are off, empty state icons. Never text the user has to read |
 | `surface` | `bg-surface` | Sheets, cards and panels |
 | `surfaceRaised` | `bg-surface-raised` | Rows, inputs and anything sitting on a surface |

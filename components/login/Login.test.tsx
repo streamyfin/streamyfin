@@ -19,6 +19,7 @@ import {
 import {
   checkJellyfinServer,
   HttpNotTriedError,
+  RedirectedElsewhereError,
 } from "@/utils/jellyfin/checkServer";
 import { Login } from "./Login";
 
@@ -149,6 +150,7 @@ jest.mock("@/utils/jellyfin/checkServer", () => ({
   checkJellyfinServer: jest.fn(),
   ServerTooOldError: class extends Error {},
   HttpNotTriedError: class extends Error {},
+  RedirectedElsewhereError: class extends Error {},
 }));
 /** The params of the link the login screen was opened with, none by default. */
 let mockLinkParams: Record<string, string | string[]> = {};
@@ -574,6 +576,28 @@ describe("Login server address", () => {
     let node = screen.getByText("saved server").parent;
     while (node && !node.props.className) node = node.parent;
     expect(node?.props.className).toBe("-mt-2");
+  });
+
+  test("says where the address redirects when no server answers there", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest
+      .mocked(checkJellyfinServer)
+      .mockRejectedValueOnce(
+        new RedirectedElsewhereError("https://www.media.example.com"),
+      );
+    await render(<Login />);
+
+    await fireEvent.changeText(
+      screen.getByPlaceholderText("server.server_url_placeholder"),
+      "media.example.com",
+    );
+    await act(async () => {
+      await fireEvent.press(screen.getByText("server.connect_button"));
+    });
+
+    expect(alert.mock.calls).toEqual([
+      ["login.connection_failed", "login.address_redirects_elsewhere"],
+    ]);
   });
 });
 

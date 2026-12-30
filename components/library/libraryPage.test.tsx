@@ -40,11 +40,15 @@ import { stubReactNative } from "@/test-utils/reactNative";
 import {
   audioLanguageFilterAtom,
   FilterByOption,
+  FilterByPreferenceAtom,
   filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
   genrePreferenceAtom,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
+  officialRatingPreferenceAtom,
   SortByOption,
   SortOrderOption,
   sortByAtom,
@@ -363,7 +367,7 @@ let libraryFails = false;
 const down = new Set<"library" | "items" | "filters" | "version">();
 
 const libraryServer = (
-  items: { Id: string; Name: string }[] = [],
+  items: { Id: string; Name: string; Genres?: string[] }[] = [],
   pageSize = 36,
   library: LibraryKind = MOVIES,
 ) => {
@@ -390,12 +394,22 @@ const libraryServer = (
     if (down.has("items")) return [500];
     const params = new URL(url!).searchParams;
     const start = Number(params.get("startIndex"));
-    const limit = Math.min(Number(params.get("limit")), pageSize);
+    const limit = Math.min(Number(params.get("limit") ?? pageSize), pageSize);
+    const genres = params.getAll("genres");
+    const ids = params.getAll("ids");
+    // As the server does for the items that name genres: any of those asked.
+    const found = items.filter(
+      (item) =>
+        (ids.length === 0 || ids.includes(item.Id)) &&
+        (genres.length === 0 ||
+          !item.Genres ||
+          genres.some((genre) => item.Genres?.includes(genre))),
+    );
     return [
       200,
       {
-        Items: items.slice(start, start + limit),
-        TotalRecordCount: items.length,
+        Items: found.slice(start, start + limit),
+        TotalRecordCount: found.length,
       },
     ];
   });
@@ -992,21 +1006,173 @@ test.each([
     const { store } = await renderLibrary(LIBRARY_ID);
     await fireEvent.press(await screen.findByText(`library.filters.${filter}`));
     const list = mockShowModal.mock.lastCall?.[0].props;
+    // On the other list, so that the one that closes would show if it came on.
+    const theirMode = filter === "tags" ? "genres" : "tags";
 
     await setFocused(false);
     await act(async () => {
       store.set(filterOwnerAtom, "other");
       store.set(filterAtom, ["Theirs"]);
+      store.set(matchAllAtom, [theirMode]);
     });
-    await act(async () => list.set([...picks]));
+    await act(async () => list.set([...picks], true));
 
     expect(store.get(filterAtom)).toEqual(["Theirs"]);
+    expect(store.get(matchAllAtom)).toEqual([theirMode]);
     expect(store.get(preferenceAtom)[LIBRARY_TAB_ID]).toEqual(picks);
 
     await setFocused(true);
     expect(store.get(filterAtom)).toEqual(picks);
+    expect(store.get(matchAllAtom)).toEqual(filter === "years" ? [] : [filter]);
   },
 );
+
+const itemRequests = (api: ReturnType<typeof makeApi>) =>
+  api.mock.history.get
+    .map(({ url }) => new URL(url!))
+    .filter(({ pathname }) => pathname === "/Items")
+    .map(({ searchParams }) => searchParams);
+
+/** Three shows, of which the first and the last have both genres. */
+const genreShows = () =>
+  shows(3).map((show, index) => ({
+    ...show,
+    Genres: index === 1 ? ["Drama"] : ["Drama", "Comedy"],
+  }));
+
+test("asks once for a phone list's picks and how they combine", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { api, client, store } = await renderLibrary(LIBRARY_ID, genreShows());
+  await fireEvent.press(await screen.findByText("library.filters.genres"));
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  expect(list.matchAll()).toBe(false);
+  await act(async () => store.set(matchAllPreferenceAtom, { other: ["tags"] }));
+
+  api.mock.resetHistory();
+  await act(async () => list.set(["Drama", "Comedy"], true));
+  await waitFor(() => expect(itemRequests(api)).toHaveLength(3));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+
+  // Each pick by itself, then the cards. Nothing for the picks "match any".
+  expect(itemRequests(api).map((params) => params.getAll("genres"))).toEqual([
+    ["Drama"],
+    ["Comedy"],
+    [],
+  ]);
+  expect(store.get(matchAllPreferenceAtom)).toEqual({
+    other: ["tags"],
+    [LIBRARY_TAB_ID]: ["genres"],
+  });
+});
+
+// Changing the picks is the way out of a list that is slow to come.
+test("keeps the phone filters while a list is on its way", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const { api, store } = await renderLibrary(LIBRARY_ID, genreShows());
+  api.mock.onGet(/\/Items\?/).reply(() => new Promise(() => {}));
+  await act(async () => {
+    store.set(genreFilterAtom, ["Drama", "Comedy"]);
+    store.set(matchAllAtom, ["genres"]);
+  });
+
+  expect(screen.getByText("library.filters.genres")).toBeTruthy();
+  expect(screen.queryByText("library.no_results")).toBeNull();
+});
+
+/** A group of the TV sheet that was opened last. */
+const sheetGroup = (key: string) =>
+  mockOpenSheet.mock.lastCall?.[0].groups.find((group) => group.key === key);
+
+test("matches all the genres of a TV library from the card after all", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  createStore().set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Comedy"] });
+  const { store } = await renderLibrary(LIBRARY_ID, genreShows());
+  await screen.findByText("Show 2");
+
+  await fireEvent.press(screen.getByText("library.filters.title_count"));
+  const settings = sheetGroup("genres")?.settings;
+  expect(settings).toEqual([
+    expect.objectContaining({ key: "all", selected: false }),
+    expect.objectContaining({ key: "matchAll", selected: false }),
+  ]);
+  await act(async () => settings?.[1].onSelect());
+
+  await waitFor(() => expect(screen.queryByText("Show 2")).toBeNull());
+  expect(await screen.findByText("Show 1")).toBeTruthy();
+  expect(screen.getByText("Show 3")).toBeTruthy();
+  expect(screen.queryByText("Show 2")).toBeNull();
+  expect(store.get(matchAllPreferenceAtom)).toEqual({
+    [LIBRARY_TAB_ID]: ["genres"],
+  });
+});
+
+// The server can name a genre or a rating anything, the app's own names for the
+// cards in front of them included.
+const NAMES_OF_CARDS = ["__all__", "__match_all__", "matchAll"];
+
+test.each(NAMES_OF_CARDS)(
+  "picks a TV genre named %s like any other",
+  async (name) => {
+    stubReactNative({ OS: "android", isTV: true });
+    const { api, client, store } = await renderLibrary(LIBRARY_ID, shows(1));
+    await screen.findByText("Show 1");
+    api.mock
+      .onGet(/\/Items\/Filters2?\?/)
+      .reply(200, { Genres: ["Drama", name] });
+    await act(async () => client.invalidateQueries({ queryKey: ["filters"] }));
+
+    await fireEvent.press(screen.getByText("library.filters.title"));
+    await act(async () => sheetGroup("genres")?.onSelect(name));
+
+    expect(store.get(genreFilterAtom)).toEqual([name]);
+    expect(store.get(matchAllAtom)).toEqual([]);
+    expect(
+      await screen.findByText(`library.filters.genres: ${name}`),
+    ).toBeTruthy();
+  },
+);
+
+test.each(NAMES_OF_CARDS)(
+  "shows a TV library's rating named %s in the toolbar",
+  async (name) => {
+    stubReactNative({ OS: "android", isTV: true });
+    createStore().set(officialRatingPreferenceAtom, { [LIBRARY_ID]: [name] });
+    await renderLibrary(LIBRARY_ID, shows(1));
+
+    expect(
+      await screen.findByText(`library.filters.official_ratings: ${name}`),
+    ).toBeTruthy();
+  },
+);
+
+// The page puts back what is saved each time it regains the focus.
+test("forgets what a TV library is filtered by with the card for all", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  createStore().set(FilterByPreferenceAtom, {
+    [LIBRARY_ID]: FilterByOption.IsUnplayed,
+  });
+  const { store } = await renderLibrary(LIBRARY_ID, shows(1));
+  await screen.findByText("Show 1");
+  expect(store.get(filterByAtom)).toEqual([FilterByOption.IsUnplayed]);
+
+  await fireEvent.press(screen.getByText("library.filters.title_count"));
+  await act(async () => sheetGroup("filterBy")?.settings?.[0].onSelect());
+
+  expect(store.get(filterByAtom)).toEqual([]);
+  expect(store.get(FilterByPreferenceAtom)[LIBRARY_TAB_ID]).toBeNull();
+});
+
+test("opens a library the way its picks were last combined", async () => {
+  stubReactNative({ OS: "ios", isTV: true });
+  const saved = createStore();
+  saved.set(genrePreferenceAtom, { [LIBRARY_ID]: ["Drama", "Comedy"] });
+  saved.set(matchAllPreferenceAtom, { [LIBRARY_ID]: ["genres"] });
+
+  await renderLibrary(LIBRARY_ID, genreShows());
+
+  expect(await screen.findByText("Show 3")).toBeTruthy();
+  expect(screen.queryByText("Show 2")).toBeNull();
+});
 
 test("opens a playlist of the library on the playlist's own page", async () => {
   stubReactNative({ OS: "ios", isTV: false });

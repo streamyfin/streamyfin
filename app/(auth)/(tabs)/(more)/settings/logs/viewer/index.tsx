@@ -5,7 +5,7 @@ import { useNavigation } from "expo-router";
 import type * as SharingType from "expo-sharing";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform } from "react-native";
+import { type ColorValue, Platform } from "react-native";
 import {
   ScrollView,
   TouchableOpacity,
@@ -17,8 +17,16 @@ import { HeaderButton } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
 import { FilterButton } from "@/components/filters/FilterButton";
 import { Loader } from "@/components/Loader";
+import { Colors } from "@/constants/Colors";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
-import { LogLevel, useLog, writeErrorLog } from "@/utils/log";
+import { type LogLevel, useLog, writeErrorLog } from "@/utils/log";
+
+const LEVEL_COLORS = {
+  INFO: Colors.infoLight,
+  ERROR: Colors.dangerLight,
+  DEBUG: Platform.isTV ? Colors.foreground : Colors.accent,
+  WARN: Colors.warningLight,
+} satisfies Record<LogLevel, ColorValue>;
 
 // Conditionally import expo-sharing only on non-TV platforms
 const Sharing = Platform.isTV
@@ -37,7 +45,7 @@ export default function Page() {
 
   const defaultLevels: LogLevel[] = ["INFO", "ERROR", "DEBUG", "WARN"];
   const codeBlockStyle = {
-    backgroundColor: "#000",
+    backgroundColor: Colors.black,
     padding: 10,
     fontFamily: "monospace",
     maxHeight: 300,
@@ -111,7 +119,9 @@ export default function Page() {
           <Loader />
         ) : (
           <HeaderButton variant='text' onPress={share}>
-            <Text>{t("home.settings.logs.export_logs")}</Text>
+            <Text className='text-foreground'>
+              {t("home.settings.logs.export_logs")}
+            </Text>
           </HeaderButton>
         ),
     });
@@ -152,7 +162,7 @@ export default function Page() {
       </View>
       <View className='flex flex-col gap-y-2 px-4'>
         {filteredLogs?.map((log, index) => (
-          <View className='bg-neutral-900 rounded-xl p-3' key={index}>
+          <View className='bg-surface rounded-xl p-3' key={index}>
             <TouchableOpacity
               disabled={!log.data}
               onPress={() =>
@@ -164,24 +174,21 @@ export default function Page() {
             >
               <View className='flex flex-row justify-between'>
                 <Text
-                  className={`mb-1
-                      ${log.level === "INFO" && "text-blue-500"}
-                      ${log.level === "ERROR" && "text-red-500"}
-                      ${log.level === "DEBUG" && "text-purple-400"}
-                    `}
+                  className='mb-1'
+                  style={{ color: LEVEL_COLORS[log.level] }}
                 >
                   {log.level}
                 </Text>
 
-                <Text className='text-xs'>
+                <Text className='text-xs text-foreground'>
                   {new Date(log.timestamp).toLocaleString()}
                 </Text>
               </View>
-              <Text className='text-xs'>{log.message}</Text>
+              <Text className='text-xs text-foreground'>{log.message}</Text>
               {/* Keep the whole collapsed row tappable: the hint lives inside
                   the toggle so tapping it expands too. */}
               {log.data && !state[log.timestamp] && (
-                <Text className='text-xs mt-0.5'>
+                <Text className='text-xs text-foreground-muted mt-0.5'>
                   {t("home.settings.logs.click_for_more_info")}
                 </Text>
               )}
@@ -197,15 +204,21 @@ export default function Page() {
                 >
                   {/* Only the raw payload is selectable (per request); the
                       header/message stay tap-to-toggle. */}
-                  <Text selectable>{JSON.stringify(log.data, null, 2)}</Text>
+                  <Text selectable className='text-foreground'>
+                    {JSON.stringify(log.data, null, 2)}
+                  </Text>
                 </ScrollView>
                 {!Platform.isTV && (
                   <TouchableOpacity
                     onPress={() => copyLog(log)}
                     className='flex flex-row items-center self-end px-2 py-1'
                   >
-                    <Ionicons name='copy-outline' size={16} color='white' />
-                    <Text className='text-xs ml-1'>
+                    <Ionicons
+                      name='copy-outline'
+                      size={16}
+                      color={Colors.foreground}
+                    />
+                    <Text className='text-xs text-foreground ml-1'>
                       {t("home.settings.logs.copy")}
                     </Text>
                   </TouchableOpacity>
@@ -215,7 +228,7 @@ export default function Page() {
           </View>
         ))}
         {filteredLogs?.length === 0 && (
-          <Text className='opacity-50'>
+          <Text className='text-foreground-muted'>
             {t("home.settings.logs.no_logs_available")}
           </Text>
         )}
