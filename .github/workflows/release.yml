@@ -11,9 +11,9 @@ name: 🚀 Release (EAS build + submit)
 #   4. Android TV AAB   → Google Play (auto-submit) [production-android-tv]
 #   5. Android phone APK→ downloadable artifact     [production-android-apk]
 #   6. Android TV APK   → downloadable artifact     [production-android-tv-apk]
-# The Android TV AAB goes to internal testing on Google Play's own Android TV
-# track (tv:qa in eas.json), which exists once the app opted in to it in the
-# Play Console: Test and release > Advanced settings > Form factors.
+# The Android TV AAB goes to open testing, a public beta, on Google Play's own
+# Android TV track (tv:beta in eas.json), which exists once the app opted in to
+# it in the Play Console: Test and release > Advanced settings > Form factors.
 # NOTE: these environments must exist with required reviewers configured —
 # GitHub auto-creates missing environments WITHOUT protection rules.
 # Note: EAS queues builds based on your plan's concurrency; parallel jobs

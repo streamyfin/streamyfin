@@ -130,7 +130,7 @@
       },
       "android": {
         "serviceAccountKeyPath": "./google-service-account.json",
-        "track": "tv:qa",
+        "track": "tv:beta",
         "releaseStatus": "completed"
       }
     }
