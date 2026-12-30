@@ -1046,6 +1046,7 @@ const LibraryPage = () => {
         pagination={pagination}
         retryLoad={retryLoad}
         resultKey={JSON.stringify([...itemsQueryKey, jumpSerial])}
+        retryKey={`${libraryId}|${filterSignature}|${jumpSerial}`}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],

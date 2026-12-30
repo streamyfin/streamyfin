@@ -56,6 +56,8 @@ type TVCollectionContentProps = {
   collection: BaseItemDto | null | undefined;
   flatData: BaseItemDto[];
   resultKey: string;
+  /** Names the list for Retry: the server's version alone does not change it. */
+  retryKey: string;
   pagination: TVGridPagination;
   isLoading: boolean;
   /** Set when the collection or its first page is missing. */
@@ -68,6 +70,7 @@ export function TVCollectionContent({
   collection,
   flatData,
   resultKey,
+  retryKey,
   pagination,
   isLoading,
   retryLoad,
@@ -103,7 +106,7 @@ export function TVCollectionContent({
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { hasNextPage, isFetchNextPageError } = pagination;
   const retrying = useTVRetrying(
-    collection ? resultKey : "collection",
+    collection ? retryKey : "collection",
     isLoading,
     !!retryLoad,
   );

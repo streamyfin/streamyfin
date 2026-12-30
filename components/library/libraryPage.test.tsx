@@ -1436,6 +1436,35 @@ test.each(["library", "items"] as const)(
   },
 );
 
+// Its answer changes the key of the list, which is still the one Retry is for.
+test("keeps Retry in place on the TV when the server's version comes back before the list", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  mockAsksVersion = true;
+  down.add("items").add("version");
+  const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+  const retry = await screen.findByText("home.retry");
+  const held: (() => void)[] = [];
+  api.axiosInstance.interceptors.request.use(async (config) => {
+    if (config.url?.includes("/Items?"))
+      await new Promise<void>((resolve) => held.push(resolve));
+    return config;
+  });
+
+  down.clear();
+  await fireEvent.press(retry);
+  // The list asked for on Retry, then the one for the version.
+  await waitFor(() => expect(held.length).toBeGreaterThan(1));
+  expect(screen.queryByText("home.retry")).toBe(retry);
+  expect(retry).toHaveStyle({ opacity: 0 });
+
+  api.axiosInstance.interceptors.request.clear();
+  await act(async () => {
+    for (const answer of held) answer();
+  });
+  expect(await screen.findByText("Show 1")).toBeTruthy();
+  expect(screen.queryByText("home.retry")).toBeNull();
+});
+
 test("continues paging after the end is reached during a background refresh", async () => {
   stubReactNative({ OS: "android", isTV: true });
   const { api, client } = await renderLibrary(LIBRARY_ID, shows(37));

@@ -112,6 +112,8 @@ interface Props {
   pagination: TVGridPagination &
     Pick<UseInfiniteQueryResult, "isLoading" | "isPlaceholderData">;
   resultKey: string;
+  /** Names the list for Retry: the server's version alone does not change it. */
+  retryKey: string;
   /** Set when the first page could not be loaded. */
   retryLoad?: () => void;
   filters: {
@@ -143,6 +145,7 @@ export function TVLibraryContent({
   flatData,
   pagination,
   resultKey,
+  retryKey,
   retryLoad,
   filters,
   queue,
@@ -708,7 +711,7 @@ export function TVLibraryContent({
   );
 
   const retrying = useTVRetrying(
-    library ? resultKey : libraryId,
+    library ? retryKey : libraryId,
     !ready || isLoading,
     !!retryLoad,
   );

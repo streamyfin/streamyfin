@@ -485,6 +485,7 @@ test.each([
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{ ...pagination, fetchNextPage, isFetchingNextPage: false }}
       isLoading={false}
     />,
@@ -533,6 +534,7 @@ test("opens each TV filter on its picks, after all", async () => {
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{
         hasNextPage: false,
         isFetching: false,
@@ -918,6 +920,7 @@ test("sorts the cached TV genres again in a new app language", async () => {
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{
         hasNextPage: false,
         isFetching: false,
@@ -1028,6 +1031,35 @@ test.each(["collection", "items"] as const)(
     expect(screen.queryByText("home.retry")).toBeNull();
   },
 );
+
+// Its answer changes the key of the list, which is still the one Retry is for.
+test("keeps Retry in place on the TV when the server's version comes back before the list", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  mockAsksVersion = true;
+  down.add("items").add("version");
+  const api = await renderCollection(1);
+  const retry = await screen.findByText("home.retry");
+  const held: (() => void)[] = [];
+  api.axiosInstance.interceptors.request.use(async (config) => {
+    if (config.url?.includes("/Items?"))
+      await new Promise<void>((resolve) => held.push(resolve));
+    return config;
+  });
+
+  down.clear();
+  await fireEvent.press(retry);
+  // The list asked for on Retry, then the one for the version.
+  await waitFor(() => expect(held.length).toBeGreaterThan(1));
+  expect(screen.queryByText("home.retry")).toBe(retry);
+  expect(retry).toHaveStyle({ opacity: 0 });
+
+  api.axiosInstance.interceptors.request.clear();
+  await act(async () => {
+    for (const answer of held) answer();
+  });
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  expect(screen.queryByText("home.retry")).toBeNull();
+});
 
 // A server that is down fails them along with the list.
 test.each([

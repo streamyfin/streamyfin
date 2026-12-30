@@ -393,6 +393,7 @@ const page: React.FC = () => {
         flatData={flatData}
         pagination={pagination}
         resultKey={JSON.stringify(itemsQueryKey)}
+        retryKey={JSON.stringify(resultKey)}
         isLoading={
           isLoading || isCollectionLoading || (!!collection && !hasOwnFilters)
         }
