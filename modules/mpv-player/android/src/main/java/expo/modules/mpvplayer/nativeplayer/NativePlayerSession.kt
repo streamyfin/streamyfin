@@ -100,6 +100,7 @@ class NativePlayerSession(
     private val presentationCancellation = AtomicReference<PresentationCancellation>()
     private val isDismissing: Boolean get() = presentationCancellation.get() != null
     private var pendingConfig: PlayerPresentConfigRecord? = null
+    private var lastLoadedUrl: String? = null
 
     /** Set once a stream of this session reached the engine: JS takes no next episode before that. */
     private var firstStreamLoaded = false
@@ -833,6 +834,10 @@ class NativePlayerSession(
             matchContentFrameRate(contentFrameRate)
         }
 
+        // A new stream draws on the surface it opens on: the recovery due after a return would load it again at once,
+        // and mpv could fail to open it. Not the same stream: ExoPlayer skips that load, and still needs the recovery.
+        if (loadConfig.url != lastLoadedUrl) mainHandler.removeCallbacks(recoverResumeRunnable)
+        lastLoadedUrl = loadConfig.url
         engine?.load(loadConfig)
 
         // mpv's pause property is global and survives loadfile, and keep-open=
