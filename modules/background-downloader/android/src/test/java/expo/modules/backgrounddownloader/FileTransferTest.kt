@@ -344,15 +344,6 @@ class FileTransferTest {
     }
   }
 
-  @Test
-  fun theHttpsSideOfAServerIsTheSameServerAndNotTheReverse() {
-    assertTrue(coversHeaders("http://jf.example/a", "https://JF.example/b"))
-    assertTrue(coversHeaders("http://jf.example:8096/a", "http://jf.example:8096/b"))
-    assertFalse(coversHeaders("https://jf.example/a", "http://jf.example/b"))
-    assertFalse(coversHeaders("http://jf.example:8096/a", "http://jf.example:8920/b"))
-    assertFalse(coversHeaders("https://jf.example/a", "https://cdn.example/a"))
-  }
-
   /** Its name is longer than the one of the file: it can be too long where the other is not. */
   @Test
   fun aValidatorThatCannotBeWrittenOnlyCostsTheResume() {

@@ -83,12 +83,12 @@ dependencies {
   implementation 'androidx.compose.foundation:foundation-android:1.12.1'
   implementation 'androidx.compose.ui:ui-android:1.12.1'
   implementation "androidx.compose.material3:material3:1.5.0"
-  implementation 'androidx.compose.material3:material3-android:1.5.0-rc01'
+  implementation 'androidx.compose.material3:material3-android:1.5.0'
   implementation 'androidx.compose.material:material-icons-core:1.7.8'
   implementation 'androidx.compose.material:material-icons-extended:1.7.8'
-  implementation 'androidx.lifecycle:lifecycle-runtime:2.11.0'
+  implementation 'androidx.lifecycle:lifecycle-runtime:2.11.1'
   implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1'
-  implementation 'androidx.activity:activity-ktx:1.13.0'
+  implementation 'androidx.activity:activity-ktx:1.13.1'
   implementation 'androidx.savedstate:savedstate-ktx:1.5.0'
   implementation 'androidx.core:core-ktx:1.19.1'
   // Android TV Compose material
@@ -106,6 +106,8 @@ dependencies {
   implementation "androidx.media3:media3-exoplayer-hls:${media3Version}"
   implementation "androidx.media3:media3-ui:${media3Version}"
   implementation "androidx.media3:media3-common:${media3Version}"
+  // The HTTP source of ExoPlayer, shared with exoplayer-player, and the player's images.
+  implementation project(':network-session')
   implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
 
   // Google Cast SDK, used by the Cast support (expo.modules.mpvplayer.cast). 23.0.0 depends

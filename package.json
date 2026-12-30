@@ -51,9 +51,9 @@
     "@react-navigation/native": "7.5.5",
     "@sentry/react-native": "8.35.0",
     "@shopify/flash-list": "2.3.3",
-    "@tanstack/query-sync-storage-persister": "5.108.9",
-    "@tanstack/react-query": "5.108.9",
-    "@tanstack/react-query-persist-client": "5.108.9",
+    "@tanstack/query-sync-storage-persister": "5.108.11",
+    "@tanstack/react-query": "5.108.11",
+    "@tanstack/react-query-persist-client": "5.108.11",
     "axios": "1.23.0",
     "eventemitter3": "^5.0.4",
     "expo": "58.0.23",
@@ -194,6 +194,7 @@
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
     "@gorhom/bottom-sheet@5.2.14": "patches/@gorhom%2Fbottom-sheet@5.2.14.patch",
-    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch"
+    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
+    "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch"
   }
 }
