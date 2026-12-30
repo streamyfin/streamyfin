@@ -41,7 +41,10 @@ const messageOf = (error: unknown) =>
  * knows is a late event of a track already replaced, and is dropped.
  */
 export const createPhoneOutput = (deps: {
-  resolve: (entry: SessionEntry) => Promise<ResolvedTrack>;
+  resolve: (
+    entry: SessionEntry,
+    options: { skipLocalCopy: boolean; slot: "current" | "next" },
+  ) => Promise<ResolvedTrack>;
 }): AudioOutput => {
   const listeners = new Set<(event: OutputEvent) => void>();
   const keyOfTrack = new Map<string, string>();
@@ -53,9 +56,14 @@ export const createPhoneOutput = (deps: {
   // done: a list given meanwhile replaces the one the start came with.
   let startLoading = false;
   let latestUpcoming: SessionEntry[] = [];
-  // Play or pause asked while the current track resolves: the engine does not
-  // have it yet, so the load carries the latest one instead of the start's.
+  // While the current track resolves the engine still holds the one before: a
+  // play, a seek, a speed or a volume asked meanwhile goes with the load. Once the load
+  // is sent, the engine takes what follows in order.
+  let resolvingCurrent = false;
   let playOnLoad = true;
+  let seekOnLoad: number | null = null;
+  let rateOnLoad = 1;
+  let volumeOnLoad: number | null = null;
   // The engine id of the armed next track, which tells its errors from the
   // current track's.
   let nextTrackId: string | null = null;
@@ -70,10 +78,11 @@ export const createPhoneOutput = (deps: {
     entry: SessionEntry,
     slot: "current" | "next",
     isCurrent: () => boolean,
+    skipLocalCopy = false,
   ): Promise<AudioEngineTrack | null> => {
     let resolved: ResolvedTrack;
     try {
-      resolved = await deps.resolve(entry);
+      resolved = await deps.resolve(entry, { skipLocalCopy, slot });
     } catch (error) {
       if (isCurrent()) {
         emit({
@@ -214,26 +223,44 @@ export const createPhoneOutput = (deps: {
       upcomingGeneration += 1;
       latestUpcoming = request.upcoming;
       startLoading = true;
+      resolvingCurrent = true;
       playOnLoad = request.play;
+      seekOnLoad = null;
+      rateOnLoad = request.rate;
+      volumeOnLoad = null;
       const isCurrent = () => generation === startGeneration;
       try {
-        const track = await resolveFor(request.current, "current", isCurrent);
+        const track = await resolveFor(
+          request.current,
+          "current",
+          isCurrent,
+          request.skipLocalCopy,
+        );
         if (!track || !isCurrent()) return;
+        resolvingCurrent = false;
         // A load clears the engine's next slot: the next is armed after it.
         // It also drops what the lock screen was told, so the track carries it.
         await audioLoad(
-          { ...track, ...request.nowPlaying?.() },
           {
-            startSeconds: request.startSeconds,
+            ...track,
+            ...request.nowPlaying?.(),
+            volume: volumeOnLoad ?? track.volume,
+          },
+          {
+            startSeconds: seekOnLoad ?? request.startSeconds,
             play: playOnLoad,
-            rate: request.rate,
+            rate: rateOnLoad,
           },
         );
         if (!isCurrent()) return;
       } finally {
-        if (isCurrent()) startLoading = false;
+        if (isCurrent()) {
+          startLoading = false;
+          resolvingCurrent = false;
+        }
       }
-      await armNext(latestUpcoming);
+      // Not waited on: the next track can wait for its copy on the phone.
+      void armNext(latestUpcoming).catch(() => {});
     },
     async setUpcoming(upcoming) {
       latestUpcoming = upcoming;
@@ -246,18 +273,32 @@ export const createPhoneOutput = (deps: {
     },
     play() {
       playOnLoad = true;
-      // The engine still holds the track before: playing it would be heard
-      // until the load replaces it.
-      if (startLoading) return Promise.resolve();
+      // Playing the track before would be heard until the load replaces it.
+      if (resolvingCurrent) return Promise.resolve();
       return audioPlay();
     },
     pause() {
       playOnLoad = false;
       return audioPause();
     },
-    seekTo: audioSeekTo,
-    setRate: audioSetRate,
-    setVolume: audioSetVolume,
+    seekTo(seconds) {
+      if (resolvingCurrent) {
+        seekOnLoad = seconds;
+        return Promise.resolve();
+      }
+      return audioSeekTo(seconds);
+    },
+    setRate(rate) {
+      rateOnLoad = rate;
+      return audioSetRate(rate);
+    },
+    setVolume(volume) {
+      if (resolvingCurrent) {
+        volumeOnLoad = volume;
+        return Promise.resolve();
+      }
+      return audioSetVolume(volume);
+    },
     setStopAt: audioSetStopAt,
     setSleepTimer: audioSetSleepTimer,
     setRemoteControls: audioSetRemoteControls,
@@ -266,6 +307,7 @@ export const createPhoneOutput = (deps: {
       startGeneration += 1;
       upcomingGeneration += 1;
       startLoading = false;
+      resolvingCurrent = false;
       keyOfTrack.clear();
       nextTrackId = null;
       await audioStop();

@@ -32,10 +32,12 @@ import {
   createSocketFailureRecorder,
   reportSocketFastRetriesExhausted,
 } from "@/utils/jellyfin/socketFailure";
+import { withoutValuesRefusedBySocket } from "@/utils/jellyfin/socketHeaders";
 import {
   registerBackgroundRetainer,
   SocketLifecycle,
 } from "@/utils/jellyfin/socketLifecycle";
+import { withUserAgent } from "@/utils/jellyfin/userAgent";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { isVideoSessionOpen } from "@/utils/videoSession";
 
@@ -263,9 +265,11 @@ export const WebSocketProvider = ({ children }: WebSocketProviderProps) => {
     // React Native's WebSocket takes request headers as a third argument (the
     // DOM typings don't know about it), so a server behind an access gateway
     // can complete the upgrade handshake.
-    const headers = withAcceptLanguage(
-      getJellyfinHeaders(api.basePath),
-      acceptLanguage,
+    const headers = withUserAgent(
+      withAcceptLanguage(
+        withoutValuesRefusedBySocket(getJellyfinHeaders(api.basePath)),
+        acceptLanguage,
+      ),
     );
     const newWebSocket = hasHeaders(headers)
       ? new (WebSocket as unknown as RNWebSocketConstructor)(url, undefined, {

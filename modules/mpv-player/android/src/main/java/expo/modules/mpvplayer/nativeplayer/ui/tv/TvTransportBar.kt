@@ -144,7 +144,7 @@ fun TvTransportBar(
                             when (keyEvent.nativeKeyEvent.keyCode) {
                                 KeyEvent.KEYCODE_DPAD_LEFT -> {
                                     if (viewModel.controlsVisible && !isScrubbing) {
-                                        if (viewModel.isReadyToSeek && duration > 0 && viewModel.errorMessage == null) {
+                                        if (viewModel.isReadyToSeek && viewModel.streamDuration > 0 && viewModel.errorMessage == null) {
                                             viewModel.beginScrub()
                                             viewModel.nudgeScrub(-viewModel.uiOptions.seekBackwardSec)
                                             return@onPreviewKeyEvent true
@@ -153,7 +153,7 @@ fun TvTransportBar(
                                 }
                                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                                     if (viewModel.controlsVisible && !isScrubbing) {
-                                        if (viewModel.isReadyToSeek && duration > 0 && viewModel.errorMessage == null) {
+                                        if (viewModel.isReadyToSeek && viewModel.streamDuration > 0 && viewModel.errorMessage == null) {
                                             viewModel.beginScrub()
                                             viewModel.nudgeScrub(viewModel.uiOptions.seekForwardSec)
                                             return@onPreviewKeyEvent true

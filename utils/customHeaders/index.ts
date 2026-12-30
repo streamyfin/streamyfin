@@ -11,12 +11,16 @@ export {
   optionsWithOptionalHeaders,
   sourceWithOptionalHeaders,
 } from "./optionalHeaders";
+export { INTEGRATION_ADDRESS_KEYS } from "./origins";
 export { HEADER_PRESETS, type HeaderPreset, presetRows } from "./presets";
 export {
+  acceptOrigin,
   getHeadersForUrl,
   getIntegrationHeaders,
   getJellyfinHeaders,
   getJellyfinHeadersForUrl,
+  heldBackOrigin,
+  originToAskAbout,
 } from "./resolve";
 export {
   bumpCustomHeadersVersion,

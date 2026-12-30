@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useMemo } from "react";
 import { View } from "react-native";
+import { plainText } from "@/utils/textTools";
 import { Text } from "../common/Text";
 import { ItemCredits } from "../item/ItemCredits";
 import { Ratings } from "../Ratings";
@@ -72,7 +73,7 @@ export const SeriesHeader = ({ item }: Props) => {
         <Ratings item={item} className='flex-1 mr-2' />
         <ItemActions item={item} />
       </View>
-      <Text>{item?.Overview}</Text>
+      <Text>{plainText(item.Overview ?? "")}</Text>
       <ItemCredits people={item.People} className='mt-4' />
     </View>
   );

@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
+import { createContext, useContext } from "react";
 import CollectionsPage from "@/app/(auth)/(tabs)/(home,libraries,search,more,pinned,tv-favorites,tv-watchlists)/collections/[collectionId]";
 import type { CardData } from "@/components/cards/CardData";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
@@ -56,6 +57,9 @@ jest.mock("react-i18next", () => {
 // Whether the page is the one in front, which a spec can take from it and give
 // back: a screen under another one stays mounted.
 let mockFocused = true;
+/** Inside, the page is another tab's: in front while the first one is not. */
+const mockOtherTab = createContext(false);
+const mockUseOtherTab = () => useContext(mockOtherTab);
 const mockFocusListeners = new Set<() => void>();
 jest.mock("expo-router", () => {
   const { useEffect, useSyncExternalStore } = jest.requireActual("react");
@@ -63,12 +67,13 @@ jest.mock("expo-router", () => {
     ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
     useLocalSearchParams: () => ({ collectionId: "collection-1" }),
     useFocusEffect: (callback: () => undefined | (() => void)) => {
+      const otherTab = mockUseOtherTab();
       const focused = useSyncExternalStore(
         (listener: () => void) => {
           mockFocusListeners.add(listener);
           return () => mockFocusListeners.delete(listener);
         },
-        () => mockFocused,
+        () => mockFocused !== otherTab,
       );
       useEffect(() => (focused ? callback() : undefined), [callback, focused]);
     },
@@ -165,6 +170,7 @@ const setFocused = (focused: boolean) =>
 const renderPage = async (
   api: ReturnType<typeof makeApi>,
   pageWidth?: number,
+  alsoInOtherTab = false,
 ) => {
   const { Wrapper, getStore } = createPerfWrapper((store) => {
     store.set(apiAtom, api);
@@ -185,6 +191,11 @@ const renderPage = async (
         </PageFrame>
       ) : (
         <CollectionsPage />
+      )}
+      {alsoInOtherTab && (
+        <mockOtherTab.Provider value>
+          <CollectionsPage />
+        </mockOtherTab.Provider>
       )}
     </UnderNativeTabs>
   );
@@ -244,8 +255,11 @@ const collectionList = () => {
   return lists[0];
 };
 
-const renderTVCollection = async (total: number) => {
-  stubReactNative({ OS: "ios", isTV: true });
+const renderTVCollection = async (
+  total: number,
+  OS: "ios" | "android" = "ios",
+) => {
+  stubReactNative({ OS, isTV: true });
   await renderCollection(total);
   await screen.findByText("Movie 1");
   return collectionList();
@@ -285,6 +299,13 @@ test("virtualizes collection rows below a scrolling filter header", async () => 
   expect(screen.root?.props.trapFocusDown).toBeFalsy();
 });
 
+// Jest's stand-in for the native view has no commands. Apple TV needs this one
+// to apply an autoFocus that changes on a mounted row.
+const mockSetDestinations = jest.fn();
+jest.requireMock(
+  "react-native/Libraries/Components/View/ViewNativeComponent",
+).Commands = { setDestinations: mockSetDestinations };
+
 // Seven 200pt posters with 16pt right margins exactly fill 1552pt minus 40pt padding.
 test.each([37, 42, 43])(
   "keeps the TV collection poster mounted when appending to %i items",
@@ -313,9 +334,27 @@ test.each([37, 42, 43])(
     expect(screen.getByText("Movie 37").parent?.parent).toBe(row);
     expect(row?.props.autoFocus).toBe(total === 37);
     expect(lastRow?.props.autoFocus).toBe(total !== 42);
+    expect(mockSetDestinations).toHaveBeenCalledTimes(total === 37 ? 1 : 0);
     expect(lastRow).toHaveStyle({ width: "100%" });
   },
 );
+
+test("leaves the row a new page fills to Android TV's own focus search", async () => {
+  const list = await renderTVCollection(37, "android");
+  await measureList(2400);
+  await screen.findByText("Movie 36");
+  await fireEvent.scroll(list, {
+    nativeEvent: {
+      layoutMeasurement: { width: 1552, height: 800 },
+      contentOffset: { x: 0, y: 1200 },
+      contentSize: { width: 1552, height: 2400 },
+    },
+  });
+
+  const row = (await screen.findByText("Movie 37")).parent?.parent;
+  expect(row?.props.autoFocus).toBe(false);
+  expect(mockSetDestinations).not.toHaveBeenCalled();
+});
 
 test("counts the trailing margin when wrapping the last Apple TV poster", async () => {
   mockWindowWidth = 1551;
@@ -614,6 +653,18 @@ const pick = async (filter: string, picks: string[]) => {
   await act(async () => list.set(picks));
 };
 
+/** Picks in the list of sorts, which is the one chip that names what is on. */
+const pickSort = async (
+  sortBy: SortByOption,
+  sortOrder: SortOrderOption = SortOrderOption.Ascending,
+) => {
+  await fireEvent.press(
+    await screen.findByRole("button", { name: /^library\.filters\.sort_by/ }),
+  );
+  const list = mockShowModal.mock.lastCall?.[0].props;
+  await act(async () => list.onChange({ sortBy, sortOrder }));
+};
+
 /** Holds back the answer to every list asked for from now on. */
 const holdItems = (
   api: ReturnType<typeof makeApi>,
@@ -633,18 +684,18 @@ const holdItems = (
 // The row lost its place twice for each pick: in the loader that replaced the
 // whole page, and in the header built again for the new values.
 test.each([
-  ["a filter", "genres", ["Drama"]],
-  ["a sort", "sort_order", [SortOrderOption.Descending]],
+  ["a filter", () => pick("genres", ["Drama"])],
+  ["a sort", () => pickSort(SortByOption.Runtime)],
 ])(
   "keeps the phone filter bar mounted while %s loads and lands",
-  async (_, filter, picks) => {
+  async (_, pickOne) => {
     stubReactNative({ OS: "ios", isTV: false });
     const api = await renderCollection(4);
     await screen.findByText("Movie 1");
     const strip = chipStrip();
     const land = holdItems(api, [{ Id: "drama", Name: "A Drama" }]);
 
-    await pick(filter, picks);
+    await pickOne();
     expect(screen.queryByText("Movie 1")).toBeNull();
     expect(screen.queryByText("search.no_results")).toBeNull();
     expect(chipStrip()).toBe(strip);
@@ -688,7 +739,7 @@ test("opens again at the top after a sort was picked", async () => {
   stubReactNative({ OS: "ios", isTV: false });
   const { leave, openAgain } = await renderPage(collectionServer(9));
   await screen.findByText("Movie 1");
-  await pick("sort_by", [SortByOption.Runtime]);
+  await pickSort(SortByOption.Runtime);
   await screen.findByText("Movie 1");
 
   await leave();
@@ -696,6 +747,23 @@ test("opens again at the top after a sort was picked", async () => {
   await screen.findByText("Movie 1");
 
   expect(flashListOffset()).toBe(0);
+});
+
+test("counts a sort as in use once it is not the collection's own", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  await renderCollection(4);
+  await screen.findByText("Movie 1");
+  const used = () =>
+    screen
+      .queryAllByRole("button", { selected: true })
+      .map((chip) => within(chip).getByText(/./).props.children);
+  expect(used()).toEqual([]);
+
+  await pickSort(SortByOption.Runtime);
+  expect(used()).toEqual(["Runtime"]);
+
+  await pickSort(SortByOption.PremiereDate);
+  expect(used()).toEqual([]);
 });
 
 const picksIn = (store: Awaited<ReturnType<typeof renderPage>>["store"]) => ({
@@ -713,8 +781,7 @@ const OWN_PICKS = {
 const pickOwn = async () => {
   await screen.findByText("Movie 1");
   await pick("genres", OWN_PICKS.genres);
-  await pick("sort_by", OWN_PICKS.sortBy);
-  await pick("sort_order", OWN_PICKS.sortOrder);
+  await pickSort(OWN_PICKS.sortBy[0], OWN_PICKS.sortOrder[0]);
   await screen.findByText("Movie 1");
 };
 
@@ -723,6 +790,7 @@ test("keeps its picks while another screen is on top and after", async () => {
   const api = collectionServer(9);
   const { store } = await renderPage(api);
   await pickOwn();
+  const owner = store.get(filterOwnerAtom);
   const asked = api.mock.history.get.length;
 
   // A library opened on top writes its own selection into the shared atoms.
@@ -737,8 +805,37 @@ test("keeps its picks while another screen is on top and after", async () => {
 
   await setFocused(true);
   expect(picksIn(store)).toEqual(OWN_PICKS);
-  expect(store.get(filterOwnerAtom)).toBe("collection-1");
+  expect(store.get(filterOwnerAtom)).toBe(owner);
   expect(api.mock.history.get).toHaveLength(asked);
+});
+
+test("keeps its picks after the same collection was opened in another tab", async () => {
+  stubReactNative({ OS: "ios", isTV: false });
+  const api = collectionServer(9);
+  const { store } = await renderPage(api, undefined, true);
+  // The chips of the tab in front come first.
+  const press = async (chip: RegExp) => {
+    const [first] = await screen.findAllByRole("button", { name: chip });
+    await fireEvent.press(first);
+    return mockShowModal.mock.lastCall?.[0].props;
+  };
+  await screen.findByText("Movie 1");
+  const genres = await press(/^library\.filters\.genres/);
+  await act(async () => genres.set(OWN_PICKS.genres));
+  const sorts = await press(/^library\.filters\.sort_by/);
+  await act(async () =>
+    sorts.onChange({
+      sortBy: OWN_PICKS.sortBy[0],
+      sortOrder: OWN_PICKS.sortOrder[0],
+    }),
+  );
+  expect(picksIn(store)).toEqual(OWN_PICKS);
+
+  await setFocused(false);
+  expect(picksIn(store).genres).toEqual([]);
+
+  await setFocused(true);
+  expect(picksIn(store)).toEqual(OWN_PICKS);
 });
 
 test("keeps its picks when the collection is fetched again", async () => {

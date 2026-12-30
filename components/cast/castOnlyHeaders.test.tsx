@@ -23,6 +23,7 @@ jest.mock("expo-router", () => {
     Stack,
     useLocalSearchParams: () => ({ albumId: "a", artistId: "a" }),
     useNavigation: () => mockNavigation,
+    useRouter: () => ({}),
   };
 });
 jest.mock("@tanstack/react-query", () => ({

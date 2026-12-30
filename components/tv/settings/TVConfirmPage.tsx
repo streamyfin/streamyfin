@@ -2,6 +2,7 @@ import { useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, type ViewInstance } from "react-native";
+import { TVSheetTiming } from "@/constants/TVSheet";
 import useRouter from "@/hooks/useAppRouter";
 import { type TVConfirm, tvConfirmAtom } from "@/utils/atoms/tvConfirm";
 import { requestTVFocus } from "@/utils/requestTVFocus";
@@ -34,6 +35,20 @@ const Question = ({ confirm }: { readonly confirm: TVConfirm }) => {
   const rowsList = useTVRowsList();
   const cancelRef = useRef<ViewInstance>(null);
   const [sentences, setSentences] = useState(confirm.sentences);
+  // After a text typed, tvOS closes its keyboard once this page is up: it drops
+  // the focus "Cancel" asks for, and leaves it in the tab bar.
+  const [reached, setReached] = useState(false);
+  useEffect(() => {
+    if (reached) return;
+    const timer = setInterval(
+      () => requestTVFocus(cancelRef.current),
+      TVSheetTiming.focusRetryMs,
+    );
+    return () => clearInterval(timer);
+  }, [reached]);
+  const onFocusChange = (focused: boolean) => {
+    if (focused) setReached(true);
+  };
   // Android TV can deliver one press twice, and a second back would close the
   // page under this one (utils/submission.ts).
   const submission = useRef(createSubmission()).current;
@@ -73,6 +88,7 @@ const Question = ({ confirm }: { readonly confirm: TVConfirm }) => {
           id='confirm-cancel'
           title={t("common.cancel")}
           panel={panel}
+          onFocusChange={onFocusChange}
           preferred
           focusRef={cancelRef}
           onPress={cancel}
@@ -81,6 +97,7 @@ const Question = ({ confirm }: { readonly confirm: TVConfirm }) => {
           id='confirm-accept'
           title={confirm.confirmLabel}
           panel={panel}
+          onFocusChange={onFocusChange}
           onPress={accept}
         />
       </ScrollView>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { act, render, renderHook } from "@testing-library/react-native";
 import { type PropsWithChildren, useRef } from "react";
-import { AppState, type AppStateStatus, View } from "react-native";
+import { AppState, type AppStateStatus, Platform, View } from "react-native";
 import { PENDING_STOP_TTL_MS } from "@/constants/Playback";
 import { useWebSocket } from "@/hooks/useWebsockets";
 import { choosePlay } from "@/utils/cast/playTarget";
@@ -10,6 +10,7 @@ import { enterVideoSession, useVideoSession } from "@/utils/videoSession";
 import { useWebSocketContext, WebSocketProvider } from "./WebSocketProvider";
 
 let mockApi: { basePath: string; accessToken: string } | null;
+let mockHeaders: Record<string, string> = {};
 let mockNetwork: { isConnected: boolean; serverConnected: boolean };
 const mockCapabilities = jest.fn().mockResolvedValue(undefined);
 const mockRetryExhaustion = jest.fn();
@@ -36,8 +37,8 @@ jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSessionApi: () => ({ postFullCapabilities: mockCapabilities }),
 }));
 jest.mock("@/utils/customHeaders", () => ({
-  getJellyfinHeaders: () => ({}),
-  hasHeaders: () => false,
+  ...jest.requireActual("@/utils/customHeaders/optionalHeaders"),
+  getJellyfinHeaders: () => mockHeaders,
 }));
 jest.mock("@/utils/errors", () => ({ describeHttpResponse: () => undefined }));
 jest.mock("@/utils/jellyfin/socketFailure", () => ({
@@ -59,7 +60,11 @@ class TestSocket {
     this.onclose?.({ code: 1000 });
   });
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    _protocols?: string[],
+    readonly options?: { headers: Record<string, string> },
+  ) {
     TestSocket.instances.push(this);
   }
   open() {
@@ -106,6 +111,7 @@ beforeEach(() => {
     basePath: "https://jellyfin.example.com",
     accessToken: "test-token",
   };
+  mockHeaders = {};
   mockNetwork = { isConnected: true, serverConnected: false };
   TestSocket.instances = [];
   appStateListeners.clear();
@@ -148,6 +154,16 @@ function Player() {
   });
   return null;
 }
+
+// iOS sends no User-Agent with a WebSocket handshake unless the app gives one,
+// and a gateway can take a request without it for a bot (#1428).
+test("says which app opens the socket", async () => {
+  await render(<View />, { wrapper });
+
+  expect(latestSocket().options?.headers["User-Agent"]).toMatch(
+    /^Streamyfin\//,
+  );
+});
 
 test.each(["Playstate", "GeneralCommand"])(
   "delivers a %s Stop during launch once when the player mounts",
@@ -571,4 +587,17 @@ test("UserDataChanged asks again when the start tab was still loading", async ()
     mockQueryClient.cancelQueries.mockReset().mockResolvedValue(undefined);
     mockQueryClient.invalidateQueries.mockReset();
   }
+});
+
+// OkHttp throws on such a value inside a native method that has no promise to
+// reject: the app would stop, and the crash report would quote the value.
+test("Android opens the socket without a header value OkHttp refuses", async () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  mockHeaders = { "X-Gateway": "clé", "X-Plain": "invented" };
+
+  await render(<View />, { wrapper });
+
+  const sent = latestSocket().options?.headers;
+  expect(sent).toMatchObject({ "X-Plain": "invented" });
+  expect(sent).not.toHaveProperty("X-Gateway");
 });

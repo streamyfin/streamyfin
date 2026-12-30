@@ -21,6 +21,7 @@ import { ProgressBar } from "@/components/common/ProgressBar";
 import { Image, prefetchServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
+import { TVFocusBorder } from "@/components/tv/TVFocusBorder";
 import {
   type ScaledTVSizes,
   TV_BACKDROP_CROSSFADE_MS,
@@ -37,6 +38,7 @@ import {
   resolveItemImageUrl,
 } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
+import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
 interface TVHeroCarouselProps {
@@ -61,6 +63,7 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
     const api = useAtomValue(apiAtom);
     const [focused, setFocused] = useState(false);
     const scale = useRef(new Animated.Value(1)).current;
+    const borderRadius = scaleSize(24);
 
     const poster = useMemo(
       () =>
@@ -120,49 +123,49 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
             width: sizes.posters.episode,
             aspectRatio: 16 / 9,
             backgroundColor: "#1a1a1a",
-            borderRadius: scaleSize(24),
-            overflow: "hidden",
+            borderRadius,
             transform: [{ scale }],
-            borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
             shadowColor: "#FFFFFF",
             shadowOffset: { width: 0, height: 0 },
             shadowOpacity: focused ? 0.6 : 0,
             shadowRadius: focused ? scaleSize(20) : 0,
           }}
         >
-          {posterSource ? (
-            <Image
-              source={posterSource}
-              style={{ width: "100%", height: "100%" }}
-              contentFit='cover'
-              recyclingKey={item.Id}
-              cachePolicy='memory-disk'
-              priority='high'
-              placeholder={
-                poster?.ref.blurhash
-                  ? { blurhash: poster.ref.blurhash }
-                  : undefined
-              }
-            />
-          ) : (
-            <View
-              style={{
-                width: "100%",
-                height: "100%",
-                backgroundColor: "rgba(255,255,255,0.1)",
-                justifyContent: "center",
-                alignItems: "center",
-              }}
-            >
-              <Ionicons
-                name='film-outline'
-                size={scaleSize(48)}
-                color='rgba(255,255,255,0.3)'
+          <View style={{ flex: 1, borderRadius, overflow: "hidden" }}>
+            {posterSource ? (
+              <Image
+                source={posterSource}
+                style={{ width: "100%", height: "100%" }}
+                contentFit='cover'
+                recyclingKey={item.Id}
+                cachePolicy='memory-disk'
+                priority='high'
+                placeholder={
+                  poster?.ref.blurhash
+                    ? { blurhash: poster.ref.blurhash }
+                    : undefined
+                }
               />
-            </View>
-          )}
-          <ProgressBar item={item} />
+            ) : (
+              <View
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  backgroundColor: "rgba(255,255,255,0.1)",
+                  justifyContent: "center",
+                  alignItems: "center",
+                }}
+              >
+                <Ionicons
+                  name='film-outline'
+                  size={scaleSize(48)}
+                  color='rgba(255,255,255,0.3)'
+                />
+              </View>
+            )}
+            <ProgressBar item={item} />
+          </View>
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
     );
@@ -648,7 +651,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             }}
             numberOfLines={2}
           >
-            {activeItem.Overview}
+            {plainText(activeItem.Overview)}
           </Text>
         )}
 

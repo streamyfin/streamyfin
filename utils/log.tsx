@@ -36,6 +36,7 @@ import {
   readFromLog,
   storeLogEntry,
 } from "./logStorage";
+import { redactCredentials } from "./redactCredentials";
 
 export type { LogLevel };
 export { readFromLog };
@@ -182,7 +183,8 @@ const stringifyErrorValue = (value: unknown): string | undefined => {
   if (typeof value === "string") return value;
   if (value === null || value === undefined) return undefined;
   try {
-    return JSON.stringify(value).slice(0, 500);
+    // Redacted before the cut: half a secret is no longer recognised after it.
+    return redactCredentials(JSON.stringify(value)).slice(0, 500);
   } catch {
     return String(value);
   }
@@ -281,7 +283,8 @@ export const logAndCaptureError = (
   }
   // A 401 is the session ending, on whichever request happened to be in
   // flight: JellyfinProvider's interceptor signs the user out and the login
-  // screen says the rest. utils/reportDataError leaves it out the same way.
+  // screen says the rest. Or the server refuses what the user may not do,
+  // which is no bug either. utils/reportDataError leaves both out the same way.
   if (isAxiosError(error) && error.response?.status === 401) {
     return;
   }

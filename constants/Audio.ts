@@ -17,6 +17,9 @@ export const AUDIO_REPORT_TIMEOUT_MS = 10_000;
  */
 export const AUDIO_REPORT_INTERVAL_SECONDS = PROGRESS_REPORT_INTERVAL / 1000;
 
+/** The error of a load Android's engine refuses because a video holds mpv (`AudioEngine.BUSY`). */
+export const AUDIO_ENGINE_BUSY = "busy";
+
 /** MMKV key of the audio session restored at launch: entries, index, position. */
 export const AUDIO_SESSION_STORAGE_KEY = "audio_session.v1";
 

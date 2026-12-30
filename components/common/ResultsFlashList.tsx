@@ -13,7 +13,7 @@ type Props<T> = Omit<
 > & {
   /**
    * Names the results in `data`. Null while `data` still holds the results
-   * being left: the list waits for the new ones before it moves.
+   * being left, or none yet: the list waits for the new ones before it moves.
    */
   resultKey: string | null;
 };
@@ -26,13 +26,15 @@ type Props<T> = Omit<
 export const ResultsFlashList = <T,>({ resultKey, ...props }: Props<T>) => {
   const listRef = useRef<FlashListRef<T>>(null);
   const headerHeight = useHeaderHeight();
-  // Starts as the key the list mounts with. iOS places a new list under the
-  // header by itself, once it has insets.
+  // Starts as the list's first key, which can come after it. iOS places a new
+  // list under the header by itself, once it has insets.
   const shownKey = useRef(resultKey);
 
   useLayoutEffect(() => {
     if (resultKey === null || resultKey === shownKey.current) return;
+    const isFirst = shownKey.current === null;
     shownKey.current = resultKey;
+    if (isFirst) return;
     listRef.current?.scrollToOffset({
       // The iOS header is transparent and the system insets the list under it,
       // so its top is above 0. Android lays the list out below its header.

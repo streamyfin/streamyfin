@@ -31,8 +31,11 @@ export const SETTINGS_SEARCH_DEBOUNCE_MS = 200;
 /** How much a settings row of the TV grows under the focus: a list of rows has little room. */
 export const TV_SETTINGS_FOCUS_SCALE = 1.02;
 
-/** The share of the TV screen the panel on the left takes, the rows have the rest. */
-export const TV_SETTINGS_PANEL_WIDTH = "40%";
+/**
+ * The share of the TV screen the panel on the left takes, the rows have the
+ * rest. At 40%, its explanations broke into too many short lines.
+ */
+export const TV_SETTINGS_PANEL_WIDTH = "50%";
 
 /** Where the panel and the rows of a TV page start on Android TV, under its tab bar. */
 export const TV_SETTINGS_CONTENT_TOP = 120;

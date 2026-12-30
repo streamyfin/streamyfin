@@ -17,6 +17,10 @@ const embeddedHostSource = readFileSync(
   join(__dirname, "../ios/MpvPlayerView.swift"),
   "utf8",
 );
+const moduleSource = readFileSync(
+  join(__dirname, "../ios/MpvPlayerModule.swift"),
+  "utf8",
+);
 const nativeHostSource = readFileSync(
   join(__dirname, "../ios/NativePlayer/NativePlayerViewController.swift"),
   "utf8",
@@ -210,6 +214,46 @@ describe("iOS return to the app", () => {
     expect(didStop).toMatch(
       /if pictureInPictureStopIsRestore \{\s*renderer\?\.restoreSubtitlesAfterForeground\(\)[\s\S]*pictureInPictureStopIsRestore = false/,
     );
+  });
+});
+
+// Nobody told JS that the file had ended: the window of a film that was over
+// stayed on screen, black.
+describe("iOS end of the video in the JS player", () => {
+  const hostMethod = (start: string) =>
+    withoutComments(
+      embeddedHostSource.split(start, 2)[1]?.split("\n\t}", 1)[0] ?? "",
+    );
+
+  test("tells JS, with whether the video is in its window", () => {
+    expect(embeddedHostSource).toContain(
+      "let onPlaybackEnd = EventDispatcher()",
+    );
+    expect(moduleSource).toMatch(/Events\("onLoad",[^)]*"onPlaybackEnd"/);
+    expect(hostMethod("func engineDidReachEnd(")).toMatch(
+      /onPlaybackEnd\(\[\s*"isInPictureInPicture": isInPictureInPicture/,
+    );
+  });
+
+  // AVKit reports the window inactive behind a locked screen, where it is only
+  // hidden: from its "did start" to its "did stop", it is there.
+  test("counts a window hidden by the lock screen", () => {
+    expect(hostMethod("didChangePictureInPicture isActive: Bool) {")).toContain(
+      "isInPictureInPicture = isActive",
+    );
+    expect(hostMethod("func engineDidReachEnd(")).not.toContain(
+      "isPictureInPictureActive()",
+    );
+  });
+
+  // Asked back by the viewer as it ends, the video lands in the player. A
+  // return AVKit was asked for and dropped leaves the window up: it counts.
+  test("does not count a window on its way back to the player", () => {
+    const reachedEnd = hostMethod("func engineDidReachEnd(");
+    expect(reachedEnd).toMatch(
+      /let isReturning = self\.engine\.isPictureInPictureStopping && self\.engine\.pictureInPictureStopIsRestore/,
+    );
+    expect(reachedEnd).toContain("isInPictureInPicture && !isReturning");
   });
 });
 

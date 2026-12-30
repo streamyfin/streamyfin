@@ -104,7 +104,7 @@ connector, and record evidence you could not read under Verification gaps.
    `.github/workflows/ci-codeql.yml`, and the jobs with no `ref:` in
    `.github/workflows/native-tests.yml` and `.github/workflows/e2e-tier1-android.yml`
    test the merge commit). Expand CodeRabbit's
-   collapsed `<details>` blocks, read the Reassure sticky comment and, for a settings
+   collapsed `<details>` blocks, read the Reassure sticky comment when the PR has the `perf` label and, for a settings
    change, the Plugin Parity comment — see
    `docs/conventions/contributing-flow.md` for how each is followed up. Note any review
    thread whose `totalCount` exceeds the comments read under Verification gaps.
