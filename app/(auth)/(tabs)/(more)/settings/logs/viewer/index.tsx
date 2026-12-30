@@ -80,7 +80,7 @@ export default function Page() {
 
     setLoading(true);
     try {
-      logsFile.write(JSON.stringify(filteredLogs));
+      await logsFile.write(JSON.stringify(filteredLogs));
       await Sharing.shareAsync(logsFile.uri, {
         mimeType: "text/plain",
         UTI: "public.plain-text",
