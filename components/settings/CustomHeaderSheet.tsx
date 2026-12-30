@@ -101,9 +101,13 @@ export function CustomHeaderSheet({
               onPress={() => setShowPresets(false)}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Ionicons name='chevron-back' size={22} color='white' />
+              <Ionicons
+                name='chevron-back'
+                size={22}
+                color={Colors.foreground}
+              />
             </TouchableOpacity>
-            <Text className='text-lg font-bold'>
+            <Text className='text-lg font-bold text-foreground'>
               {t("custom_headers.presets_title")}
             </Text>
           </View>
@@ -112,11 +116,13 @@ export function CustomHeaderSheet({
             <TouchableOpacity
               key={preset.id}
               onPress={() => applyPreset(preset)}
-              className='bg-neutral-900 border border-neutral-700 rounded-xl p-4 flex-row items-center justify-between'
+              className='bg-surface border border-outline rounded-xl p-4 flex-row items-center justify-between'
             >
               <View className='flex-1 pr-3'>
-                <Text className='font-semibold'>{preset.label}</Text>
-                <Text className='text-xs text-neutral-400 mt-0.5'>
+                <Text className='font-semibold text-foreground'>
+                  {preset.label}
+                </Text>
+                <Text className='text-xs text-foreground-muted mt-0.5'>
                   {preset.description}
                 </Text>
               </View>
@@ -126,8 +132,10 @@ export function CustomHeaderSheet({
         </>
       ) : (
         <>
-          <Text className='text-lg font-bold'>{t("custom_headers.title")}</Text>
-          <Text className='text-xs text-neutral-400 -mt-2'>
+          <Text className='text-lg font-bold text-foreground'>
+            {t("custom_headers.title")}
+          </Text>
+          <Text className='text-xs text-foreground-muted -mt-2'>
             {t("custom_headers.description")}
           </Text>
 
@@ -140,7 +148,7 @@ export function CustomHeaderSheet({
             />
           </KeyboardRoomContext.Provider>
 
-          <Text className='text-xs text-neutral-500'>
+          <Text className='text-xs text-foreground-muted'>
             {t("custom_headers.security_note")}
           </Text>
 

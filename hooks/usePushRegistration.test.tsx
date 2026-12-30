@@ -2,6 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
+import { Platform } from "react-native";
 import {
   NOTIFICATION_CAPABILITIES,
   PUSH_REGISTRATION_TIMEOUT_MS,
@@ -116,6 +117,8 @@ const answerNewestFirst = async () => {
 
 describe("usePushRegistration", () => {
   beforeEach(() => {
+    // The one platform that shows a poster, and so the one that sends the address.
+    jest.replaceProperty(Platform, "OS", "android");
     requests = [];
     held = undefined;
     mockPrimaryUrl = REMOTE_URL;
@@ -245,6 +248,39 @@ describe("usePushRegistration", () => {
     expect(requests[1].body).toMatchObject({
       serverUrl: "https://other.example.com",
     });
+  });
+
+  // iOS shows no poster without a notification service extension, which the app
+  // does not have: the address went through Expo and Apple for nothing.
+  test("keeps the server's address to itself on iOS", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+
+    await renderRegistration();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].body).toMatchObject({
+      token: "token-1",
+      language: "en",
+      capabilities: NOTIFICATION_CAPABILITIES,
+    });
+    expect(requests[0].body.serverUrl).toBeUndefined();
+  });
+
+  // The address is no longer in what iOS sends, but it still tells two servers
+  // apart.
+  test("registers with the new server after a switch of server on iOS", async () => {
+    jest.replaceProperty(Platform, "OS", "ios");
+    await renderRegistration();
+    requests[0].answer();
+    await settle();
+
+    await act(async () => {
+      mockPrimaryUrl = "https://other.example.com";
+      signIn(apiAt("https://other.example.com"));
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body.serverUrl).toBeUndefined();
   });
 
   // The system fetches a notification's poster with none of the app's headers,

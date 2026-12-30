@@ -43,6 +43,29 @@ runs:
         restore-keys: |
           android-compile-${{ inputs.key }}-${{ runner.arch }}-
 
+    # Gradle would keep every entry for good. It dates them by a journal outside
+    # this folder, so on a new runner all of them look read today, and the cache
+    # grew by 12 to 14 % with each build. What was restored becomes a second,
+    # read-only cache instead: Gradle copies each entry it takes from there into
+    # the folder that is saved, which ends up with what this build used, no more.
+    - name: Read the restored build cache from its own folder
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        if [ -d ~/.gradle/caches/build-cache-1 ]; then
+          mv ~/.gradle/caches/build-cache-1 ~/.gradle/restored-build-cache
+        fi
+        # Written outside the repository: a .gradle file in it would change the
+        # key of the Gradle cache.
+        cat > ~/.gradle/init.d/restored-build-cache.gradle <<'GRADLE'
+        settingsEvaluated { settings ->
+          settings.buildCache.remote(DirectoryBuildCache) {
+            directory = new File(gradle.gradleUserHomeDir, 'restored-build-cache')
+            push = false
+          }
+        }
+        GRADLE
+
     - shell: bash
       run: |
         mkdir -p ~/.gradle
