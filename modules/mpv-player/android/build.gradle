@@ -106,6 +106,8 @@ dependencies {
   implementation "androidx.media3:media3-exoplayer-hls:${media3Version}"
   implementation "androidx.media3:media3-ui:${media3Version}"
   implementation "androidx.media3:media3-common:${media3Version}"
+  // The HTTP source of ExoPlayer, shared with exoplayer-player, and the player's images.
+  implementation project(':network-session')
   implementation "org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1"
 
   // Google Cast SDK, used by the Cast support (expo.modules.mpvplayer.cast). 23.0.0 depends
