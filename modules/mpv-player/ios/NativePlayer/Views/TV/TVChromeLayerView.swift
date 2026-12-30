@@ -61,6 +61,12 @@ struct TVChromeLayerView: View {
 						TVTransportBar(viewModel: viewModel, time: viewModel.time)
 					}
 				}
+				.overlay(alignment: .topTrailing) {
+					if viewModel.controlsVisible, !viewModel.isScrubbing {
+						OnScreenPeoplePanel(
+							model: viewModel.onScreenPeople, imageHeaders: viewModel.imageHeaders)
+					}
+				}
 				.padding(.horizontal, TVChromeMetrics.insetH)
 				.padding(.vertical, TVChromeMetrics.insetV)
 				.transition(.opacity)

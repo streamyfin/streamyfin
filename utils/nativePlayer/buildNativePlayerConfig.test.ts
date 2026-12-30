@@ -14,6 +14,7 @@ import {
   buildMetadata,
   buildNativePlayerConfig,
   buildNativePlayerStrings,
+  buildOnScreenPeople,
 } from "./buildNativePlayerConfig";
 
 jest.mock("@/utils/customHeaders", () =>
@@ -1042,4 +1043,50 @@ describe("the line under the player's title", () => {
       ).toBe(expected);
     },
   );
+});
+
+describe("buildOnScreenPeople", () => {
+  const people = (list: BaseItemDto["People"]) =>
+    buildOnScreenPeople({ ...item, People: list }, api);
+
+  it("sends the actors who have a portrait, each once", () => {
+    expect(
+      people([
+        {
+          Id: "a",
+          Name: "Ann",
+          Role: "Eve",
+          Type: "Actor",
+          PrimaryImageTag: "t",
+        },
+        {
+          Id: "a",
+          Name: "Ann",
+          Role: "Eva",
+          Type: "Actor",
+          PrimaryImageTag: "t",
+        },
+        { Id: "b", Name: "Bo", Type: "GuestStar", PrimaryImageTag: "u" },
+        { Id: "c", Name: "Cy", Type: "Director", PrimaryImageTag: "v" },
+        { Id: "d", Name: "Di", Type: "Actor" },
+      ]),
+    ).toEqual([
+      {
+        id: "a",
+        name: "Ann",
+        role: "Eve",
+        imageUrl: expect.stringContaining("/Items/a/Images/Primary?"),
+      },
+      {
+        id: "b",
+        name: "Bo",
+        role: undefined,
+        imageUrl: expect.stringContaining("tag=u"),
+      },
+    ]);
+  });
+
+  it("sends nobody for an item without a cast", () => {
+    expect(people(undefined)).toEqual([]);
+  });
 });

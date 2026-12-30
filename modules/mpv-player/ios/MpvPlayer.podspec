@@ -42,4 +42,6 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+  # The face model of "who is on screen", and its license.
+  s.resource_bundles = { 'OnScreenModels' => ['OnScreen/Models/*'] }
 end

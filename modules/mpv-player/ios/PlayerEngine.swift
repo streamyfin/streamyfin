@@ -12,7 +12,9 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	weak var delegate: PlayerEngineDelegate?
 
 	/// Hosts add this to their layer tree and update its frame on layout.
-	let displayLayer = AVSampleBufferDisplayLayer()
+	private let keepingLayer = FrameKeepingDisplayLayer()
+	var displayLayer: AVSampleBufferDisplayLayer { keepingLayer }
+	var latestFrame: CVPixelBuffer? { keepingLayer.latestFrame }
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
@@ -479,6 +481,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
+		keepingLayer.dropFrame()
 		if tookMediaSession {
 			clearNowPlayingInfo()
 			audioSession.tearDown()
