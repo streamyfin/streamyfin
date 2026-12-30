@@ -34,7 +34,7 @@ export const SectionHeader: React.FC<Props> = ({
         >
           <Text
             style={{
-              color: actionDisabled ? Colors.white50 : Colors.accent,
+              color: actionDisabled ? Colors.foregroundDisabled : Colors.accent,
             }}
           >
             {actionLabel}

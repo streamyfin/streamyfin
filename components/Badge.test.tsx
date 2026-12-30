@@ -21,3 +21,17 @@ describe("Badge on Android", () => {
     );
   });
 });
+
+// The iOS badge is glass for both variants: neither has the purple fill that
+// asks for pure white.
+describe("Badge on iOS", () => {
+  test.each(["purple", "gray"] as const)(
+    "the text of a %s badge",
+    async (variant) => {
+      await render(<Badge text='4K' variant={variant} />);
+      expect(StyleSheet.flatten(screen.getByText("4K").props.style).color).toBe(
+        Colors.foreground,
+      );
+    },
+  );
+});

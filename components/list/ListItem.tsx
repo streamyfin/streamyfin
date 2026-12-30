@@ -117,7 +117,7 @@ const ListItemContent = ({
           <Text
             className={
               textColor === "blue"
-                ? "text-info-light"
+                ? "text-accent"
                 : textColor === "red"
                   ? "text-danger-light"
                   : "text-foreground"

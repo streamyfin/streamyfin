@@ -52,5 +52,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     // No purple accent on TV: docs/conventions/tv.md.
     color: Platform.isTV ? Colors.foreground : Colors.accent,
+    textDecorationLine: "underline",
   },
 });

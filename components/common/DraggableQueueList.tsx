@@ -1,7 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
-import { TouchableOpacity, View, type ViewInstance } from "react-native";
+import {
+  type OpaqueColorValue,
+  TouchableOpacity,
+  View,
+  type ViewInstance,
+} from "react-native";
 import {
   DraxHandle,
   DraxProvider,
@@ -61,7 +66,9 @@ const rowKey = (row: QueueRow) => row.key;
  * The handle sits beside the row's touchable, not in it: the pan does not
  * take a tap, which would otherwise press the row.
  */
-const QueueHandle: React.FC = () => {
+const QueueHandle: React.FC<{ color: string | OpaqueColorValue }> = ({
+  color,
+}) => {
   const { rootViewRef, rootOffsetSV } = useDraxContext();
   const measureRoot = useCallback(() => {
     rootViewRef.current?.measure((_x, _y, _width, _height, pageX, pageY) => {
@@ -75,11 +82,7 @@ const QueueHandle: React.FC = () => {
         onTouchStart={measureRoot}
         className='flex-1 justify-center pl-4 pr-2'
       >
-        <Ionicons
-          name='reorder-three'
-          size={20}
-          color={Colors.foregroundDisabled}
-        />
+        <Ionicons name='reorder-three' size={20} color={color} />
       </View>
     </DraxHandle>
   );
@@ -141,6 +144,9 @@ export const DraggableQueueList: React.FC<Props> = ({
     [rows],
   );
   const currentKey = rows[currentIndex]?.key;
+  const actionColor = disabled
+    ? Colors.foregroundDisabled
+    : Colors.foregroundMuted;
 
   const row = useCallback(
     (item: QueueRow, slot: number) => {
@@ -164,10 +170,10 @@ export const DraggableQueueList: React.FC<Props> = ({
               opacity: isPast ? 0.5 : 1,
               backgroundColor: isCurrent
                 ? Colors.primarySubtle
-                : Colors.surface,
+                : Colors.surfaceRaised,
             }}
           >
-            <QueueHandle />
+            <QueueHandle color={actionColor} />
 
             <TouchableOpacity
               testID={testID ? `${testID}-row-${item.key}` : undefined}
@@ -175,7 +181,7 @@ export const DraggableQueueList: React.FC<Props> = ({
               disabled={disabled}
               className='flex-1 flex-row items-center py-3 pr-4'
             >
-              <View className='rounded overflow-hidden bg-surface-raised mr-3 w-10 h-[60px]'>
+              <View className='rounded overflow-hidden bg-surface-high mr-3 w-10 h-[60px]'>
                 {item.imageUrl ? (
                   // drax keys rows by their place: a row given another item keeps its poster until the new one loads.
                   <ArtworkImage
@@ -189,7 +195,7 @@ export const DraggableQueueList: React.FC<Props> = ({
                     <Ionicons
                       name={icon}
                       size={16}
-                      color={Colors.foregroundDisabled}
+                      color={Colors.foregroundMuted}
                     />
                   </View>
                 )}
@@ -223,11 +229,7 @@ export const DraggableQueueList: React.FC<Props> = ({
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 className='p-2'
               >
-                <Ionicons
-                  name='close'
-                  size={20}
-                  color={Colors.foregroundDisabled}
-                />
+                <Ionicons name='close' size={20} color={actionColor} />
               </TouchableOpacity>
             </TouchableOpacity>
           </View>
@@ -240,6 +242,7 @@ export const DraggableQueueList: React.FC<Props> = ({
       currentKey,
       currentIndex,
       disabled,
+      actionColor,
       icon,
       testID,
       onPressRow,

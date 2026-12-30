@@ -22,14 +22,7 @@ export const Badge: React.FC<Props> = ({
   const content = (
     <View style={styles.content}>
       {iconLeft && <View style={styles.iconLeft}>{iconLeft}</View>}
-      <Text
-        className={`
-          text-xs
-          ${variant === "purple" && "text-foreground"}
-      `}
-      >
-        {text}
-      </Text>
+      <Text className='text-xs text-foreground'>{text}</Text>
     </View>
   );
 
