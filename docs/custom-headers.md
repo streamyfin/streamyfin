@@ -93,7 +93,7 @@ them.
 | Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
-| Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
+| Trickplay, subtitles, posters | `downloadFile(..., customHeaders)` |
 | Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
 | Seerr / Streamystats / Marlin | `getIntegrationHeaders(key, url)` |
 
@@ -127,13 +127,25 @@ them.
   differently once the key exists.
 - **Disabled, blank, malformed and duplicated rows never reach a request.**
   `normalizeCustomHeaders` is the single gate.
+- **On Android, some requests drop them when a redirect leads to another
+  server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
+  session WebSocket does not follow such a redirect. Same host and port, or http
+  to https, keeps them: the rule is `HeaderScope` (`modules/network-session`),
+  and its clients apply it at each hop, to `Authorization` and to any other
+  header the app set. ExoPlayer loads through `UpgradeRedirectDataSource`, the
+  images of our native views through `ImageRequests`. A server that needs them
+  after a redirect, from `www` to the bare name for instance, has to be entered
+  at the address it redirects to. The check of a Jellyfin or Seerr address names
+  it; the one for Marlin and Streamystats accepts any answer. A download
+  by `File.downloadFileAsync` has a client of its own: `downloadFile`
+  (`utils/customHeaders/downloadFile.ts`) stands in for it.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 
 ## Known limitations
 
-- **A redirect is followed with the headers.** The platforms' HTTP clients
-  resend custom headers to wherever a server they were meant for redirects.
+- **The rule on redirects covers the requests it names, and only those.** On iOS
+  and tvOS, a redirect is followed with the headers.
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load
