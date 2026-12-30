@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import androidx.media3.exoplayer.trackselection.FixedTrackSelection
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import expo.modules.networksession.UpgradeRedirectDataSource
 import java.net.InetAddress
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

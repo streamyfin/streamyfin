@@ -146,15 +146,28 @@ const mockShowOptions = jest.fn();
 jest.mock("@/hooks/useTVOptionModal", () => ({
   useTVOptionModal: jest.fn(() => ({ showOptions: mockShowOptions })),
 }));
-jest.mock("@/hooks/useServerVersion", () => ({
-  useServerVersion: () => undefined,
-}));
+/** Set, the page asks the server for its version. */
+let mockAsksVersion = false;
+jest.mock("@/hooks/useServerVersion", () => {
+  const { useServerVersion } = jest.requireActual("@/hooks/useServerVersion");
+  return {
+    useServerVersion: () => {
+      const answered = useServerVersion({ enabled: mockAsksVersion });
+      return mockAsksVersion ? answered : undefined;
+    },
+  };
+});
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 60, bottom: 60, left: 0, right: 0 }),
 }));
 
+// The requests the server answers with a 500.
+const down = new Set<"collection" | "items" | "filters" | "version">();
+
 afterEach(() => {
+  down.clear();
+  mockAsksVersion = false;
   mockWindowWidth = 1552;
   mockLanguage = SPEC_LANGUAGE;
   mockFocused = true;
@@ -210,17 +223,25 @@ const renderPage = async (
 
 const collectionServer = (total: number, pageSize?: number) => {
   const api = makeApi();
-  api.mock.onGet(/\/Items\/collection-1/).reply(200, {
-    Id: "collection-1",
-    Name: "The Collection",
-    Type: "BoxSet",
-  });
-  api.mock.onGet(/\/Items\/Filters/).reply(200, {
-    Genres: ["Drama"],
-    Years: [2021],
-    Tags: ["Family"],
-  });
+  api.mock
+    .onGet(/\/Items\/collection-1/)
+    .reply(() =>
+      down.has("collection")
+        ? [500]
+        : [200, { Id: "collection-1", Name: "The Collection", Type: "BoxSet" }],
+    );
+  api.mock
+    .onGet(/\/Items\/Filters/)
+    .reply(() =>
+      down.has("filters")
+        ? [500]
+        : [200, { Genres: ["Drama"], Years: [2021], Tags: ["Family"] }],
+    );
+  api.mock
+    .onGet(/\/System\/Info\/Public/)
+    .reply(() => (down.has("version") ? [500] : [200, { Version: "12.0.0" }]));
   api.mock.onGet(/\/Items\?/).reply(({ url }) => {
+    if (down.has("items")) return [500];
     const params = new URL(url!).searchParams;
     const offset = Number(params.get("startIndex"));
     const limit = pageSize ?? Number(params.get("limit"));
@@ -464,6 +485,7 @@ test.each([
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{ ...pagination, fetchNextPage, isFetchingNextPage: false }}
       isLoading={false}
     />,
@@ -512,6 +534,7 @@ test("opens each TV filter on its picks, after all", async () => {
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{
         hasNextPage: false,
         isFetching: false,
@@ -897,6 +920,7 @@ test("sorts the cached TV genres again in a new app language", async () => {
       collection={{ Id: "collection-1", Type: "BoxSet" }}
       flatData={[{ Id: "item-1", Name: "Movie 1" }]}
       resultKey='collection-1'
+      retryKey='collection-1'
       pagination={{
         hasNextPage: false,
         isFetching: false,
@@ -936,3 +960,175 @@ test("sorts the cached TV genres again in a new app language", async () => {
   expect(offeredGenres()).toEqual(["Drama", "Zorro", "Äventyr"]);
   expect(filterRequests()).toBe(requests);
 });
+
+test.each([
+  ["phone", "items", false],
+  ["phone", "collection", false],
+  ["TV", "items", true],
+  ["TV", "collection", true],
+] as const)(
+  "says on %s that the %s request failed, and Retry loads the list",
+  async (_, request, isTV) => {
+    stubReactNative({ OS: "ios", isTV });
+    down.add(request);
+    await renderCollection(1);
+
+    expect(await screen.findByText("common.something_went_wrong")).toBeTruthy();
+    expect(screen.queryByText("search.no_results")).toBeNull();
+
+    // Without the collection there is nothing else on the TV to focus; with it
+    // the filter buttons hold the preferred focus.
+    const retry = screen.getByRole("button", { name: "home.retry" });
+    expect(!!retry.props.hasTVPreferredFocus).toBe(
+      isTV && request === "collection",
+    );
+
+    down.clear();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Movie 1")).toBeTruthy();
+    expect(screen.queryByText("common.something_went_wrong")).toBeNull();
+  },
+);
+
+// The focus leaves the page with Retry: on Android TV a second press opened the
+// tab it had landed on.
+test.each(["collection", "items"] as const)(
+  "keeps Retry in place on the TV while the %s request is sent again",
+  async (request) => {
+    stubReactNative({ OS: "android", isTV: true });
+    down.add(request);
+    const api = await renderCollection(1);
+    const retry = await screen.findByText("home.retry");
+    const sent = api.mock.history.get.length;
+    let answer = () => {};
+    api.axiosInstance.interceptors.request.use(async (config) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return config;
+    });
+
+    // Still down, then back.
+    for (const works of [false, true]) {
+      if (works) down.clear();
+      await fireEvent.press(retry);
+      await waitFor(() => expect(retry).toHaveStyle({ opacity: 0 }));
+      expect(screen.getByText("home.retry")).toBe(retry);
+      await fireEvent.press(retry);
+
+      await act(async () => answer());
+      if (!works) {
+        await waitFor(() => expect(retry).toHaveStyle({ opacity: 1 }));
+        expect(screen.getByText("home.retry")).toBe(retry);
+        expect(api.mock.history.get).toHaveLength(sent + 1);
+      }
+    }
+
+    api.axiosInstance.interceptors.request.clear();
+    await act(async () => answer());
+    expect(await screen.findByText("Movie 1")).toBeTruthy();
+    expect(screen.queryByText("home.retry")).toBeNull();
+  },
+);
+
+// Its answer changes the key of the list, which is still the one Retry is for.
+test("keeps Retry in place on the TV when the server's version comes back before the list", async () => {
+  stubReactNative({ OS: "android", isTV: true });
+  mockAsksVersion = true;
+  down.add("items").add("version");
+  const api = await renderCollection(1);
+  const retry = await screen.findByText("home.retry");
+  const held: (() => void)[] = [];
+  api.axiosInstance.interceptors.request.use(async (config) => {
+    if (config.url?.includes("/Items?"))
+      await new Promise<void>((resolve) => held.push(resolve));
+    return config;
+  });
+
+  down.clear();
+  await fireEvent.press(retry);
+  // The list asked for on Retry, then the one for the version.
+  await waitFor(() => expect(held.length).toBeGreaterThan(1));
+  expect(screen.queryByText("home.retry")).toBe(retry);
+  expect(retry).toHaveStyle({ opacity: 0 });
+
+  api.axiosInstance.interceptors.request.clear();
+  await act(async () => {
+    for (const answer of held) answer();
+  });
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  expect(screen.queryByText("home.retry")).toBeNull();
+});
+
+// A server that is down fails them along with the list.
+test.each([
+  ["asks again for filter options that failed too", true, 2],
+  ["leaves filter options alone that were loaded", false, 1],
+])("on Retry %s", async (_, filtersFail, requests) => {
+  stubReactNative({ OS: "ios", isTV: false });
+  down.add("collection");
+  if (filtersFail) down.add("filters");
+  const api = await renderCollection(1);
+  await screen.findByText("common.something_went_wrong");
+
+  down.clear();
+  await fireEvent.press(screen.getByText("home.retry"));
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  expect(
+    api.mock.history.get.filter(
+      ({ url }) => new URL(url!).pathname === "/Items/Filters",
+    ),
+  ).toHaveLength(requests);
+});
+
+// Which sort key goes to the server can depend on its version.
+test.each([
+  ["phone", false],
+  ["TV", true],
+])("asks again on %s for the server's version on Retry", async (_, isTV) => {
+  stubReactNative({ OS: "ios", isTV });
+  mockAsksVersion = true;
+  down.add("items").add("version");
+  const { queryClient } = await renderPage(collectionServer(1));
+  await screen.findByText("common.something_went_wrong");
+
+  down.clear();
+  await fireEvent.press(screen.getByText("home.retry"));
+
+  expect(await screen.findByText("Movie 1")).toBeTruthy();
+  await waitFor(() =>
+    expect(queryClient.getQueryData(["jellyfin", "serverInfo"])).toMatchObject({
+      Version: "12.0.0",
+    }),
+  );
+});
+
+// The items are not asked for until the collection has set its own filters, so
+// having none yet is no failure.
+test.each([
+  ["phone", false],
+  ["TV", true],
+])(
+  "keeps loading on %s until the collection has its own filters",
+  async (_, isTV) => {
+    stubReactNative({ OS: "ios", isTV });
+    mockFocused = false;
+    const api = collectionServer(1);
+    const { queryClient } = await renderPage(api);
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(["collection", "collection-1"]),
+      ).toBeTruthy(),
+    );
+    // React Query tells the page in a later task.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(screen.queryByText("common.something_went_wrong")).toBeNull();
+    expect(screen.queryByText("search.no_results")).toBeNull();
+
+    await setFocused(true);
+    expect(await screen.findByText("Movie 1")).toBeTruthy();
+  },
+);

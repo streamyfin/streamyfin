@@ -18,17 +18,26 @@ jest.mock("react-native-safe-area-context", () => ({
   }),
 }));
 
+// Set when the first page could not be loaded.
+let mockRetryLoad: (() => void) | undefined;
+let mockIsLoading = false;
+
 jest.mock("@/hooks/useStudioItems", () => ({
   useStudioItems: () => ({
     studio: { Name: "Ghibli" },
-    items: [{ Id: "a", Name: "a" }],
-    isLoading: false,
+    items: mockRetryLoad || mockIsLoading ? [] : [{ Id: "a", Name: "a" }],
+    isLoading: mockIsLoading,
     loadMore: mockLoadMore,
+    retryLoad: mockRetryLoad,
   }),
 }));
 // The poster is not what is under test, and it reaches for native modules.
 jest.mock("@/components/tv/TVPosterCard", () => ({
   TVPosterCard: () => null,
+}));
+// The real button reaches for the session and its native modules.
+jest.mock("@/components/tv/TVButton", () => ({
+  TVButton: jest.requireActual("react-native").Pressable,
 }));
 jest.mock("@/components/common/TouchableItemRouter", () => ({
   getItemNavigation: () => "/",
@@ -65,6 +74,8 @@ describe("TVStudioPage", () => {
   beforeEach(() => {
     stubReactNative();
     mockTopInset = 0;
+    mockRetryLoad = undefined;
+    mockIsLoading = false;
   });
 
   test.each([60, 157])(
@@ -96,6 +107,46 @@ describe("TVStudioPage", () => {
     expect(
       screen.getByTestId("studio-grid").props.contentContainerStyle,
     ).toMatchObject({ paddingTop: 117 });
+  });
+
+  test("says the titles could not be loaded and offers a retry", async () => {
+    mockRetryLoad = jest.fn();
+    await render(<TVStudioPage studioId='studio-1' />, {
+      wrapper: UnderNativeTabs,
+    });
+
+    expect(screen.getByText("common.something_went_wrong")).toBeTruthy();
+    expect(screen.queryByText("search.no_results")).toBeNull();
+    // Nothing else on the page can take the focus.
+    expect(
+      screen.getByText("home.retry").parent?.parent?.props.hasTVPreferredFocus,
+    ).toBe(true);
+    await fireEvent.press(screen.getByText("home.retry"));
+    expect(mockRetryLoad).toHaveBeenCalledTimes(1);
+  });
+
+  // The focus would leave the page with it, and on Android TV land on a tab.
+  test("keeps Retry in place while the titles are asked for again", async () => {
+    mockIsLoading = true;
+    const view = await render(<TVStudioPage studioId='studio-1' />, {
+      wrapper: UnderNativeTabs,
+    });
+    expect(screen.queryByText("home.retry")).toBeNull();
+
+    mockIsLoading = false;
+    mockRetryLoad = jest.fn();
+    await view.rerender(<TVStudioPage studioId='studio-1' />);
+    const retry = screen.getByText("home.retry");
+
+    mockIsLoading = true;
+    mockRetryLoad = undefined;
+    await view.rerender(<TVStudioPage studioId='studio-1' />);
+    expect(screen.getByText("home.retry")).toBe(retry);
+    expect(retry).toHaveStyle({ opacity: 0 });
+
+    mockIsLoading = false;
+    await view.rerender(<TVStudioPage studioId='studio-1' />);
+    expect(screen.queryByText("home.retry")).toBeNull();
   });
 
   // The next page is asked for on scroll, and a grid no taller than the
