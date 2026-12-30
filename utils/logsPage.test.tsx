@@ -7,6 +7,7 @@ import {
 import { File } from "expo-file-system";
 import { shareAsync } from "expo-sharing";
 import type { ReactElement } from "react";
+import { toast } from "sonner-native";
 import LogsPage from "@/app/(auth)/(tabs)/(more)/settings/logs/viewer/index";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { writeErrorLog } from "@/utils/log";
@@ -50,6 +51,7 @@ describe("logs page", () => {
 
   describe("export", () => {
     const EXPORT = "home.settings.logs.export_logs";
+    const FAILED = "common.something_went_wrong";
 
     /** The page, then its header button, which the native stack draws outside of it. */
     const pressExport = async () => {
@@ -71,10 +73,12 @@ describe("logs page", () => {
       await pressExport();
 
       await waitFor(() => expect(received).toEqual([JSON.stringify(mockLogs)]));
+      // The sheet closed, shared or not: shareAsync resolves the same way.
       expect(writeErrorLog).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
     });
 
-    test("reports a refused write and leaves the share sheet closed", async () => {
+    test("says a refused write failed and leaves the share sheet closed", async () => {
       fakeFiles.lock(`${DOCUMENTS}/logs.txt`);
 
       await pressExport();
@@ -85,7 +89,16 @@ describe("logs page", () => {
           new Error("EPERM"),
         ),
       );
+      expect(toast.error).toHaveBeenCalledWith(FAILED);
       expect(shareAsync).not.toHaveBeenCalled();
+    });
+
+    test("says a share sheet that cannot open failed", async () => {
+      jest.mocked(shareAsync).mockRejectedValueOnce(new Error("No activity"));
+
+      await pressExport();
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(FAILED));
     });
   });
 });

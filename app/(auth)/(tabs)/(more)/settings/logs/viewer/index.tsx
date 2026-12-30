@@ -86,11 +86,13 @@ export default function Page() {
         UTI: "public.plain-text",
       });
     } catch (e: any) {
+      // Closing the share sheet is no failure: shareAsync resolves then too.
       writeErrorLog("Something went wrong attempting to export", e);
+      toast.error(t("common.something_went_wrong"));
     } finally {
       setLoading(false);
     }
-  }, [filteredLogs, Sharing]);
+  }, [filteredLogs, Sharing, t]);
 
   const copyLog = useCallback(
     async (log: NonNullable<typeof logs>[number]) => {
