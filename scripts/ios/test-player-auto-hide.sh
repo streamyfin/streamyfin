@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # The real view model, built for Mac Catalyst against a stub of Expo's module: no Xcode target, no simulator.
+# A new file the view model or its records read goes into `sources`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 test_dir=$(mktemp -d "${TMPDIR:-/tmp}/streamyfin-player-auto-hide.XXXXXX")

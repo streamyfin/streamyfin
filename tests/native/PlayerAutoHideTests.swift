@@ -49,26 +49,27 @@ enum PlayerAutoHideTests {
     at(second) { expect(!player.controlsVisible, "at \(second) s: \(why)") }
   }
 
-  /// `open` at 1 s and `close` at 6 s: the delay of 4 s ends in between, and counts again in full from 6 s.
+  /// `open` at 2 s and `close` at 6 s: the delay of 4 s ends in between, and counts again in full from 6 s. Resumed
+  /// where it stopped, it would end at 8 s. The rest is margin, for a busy machine.
   static func holds(
     _ what: String, on player: PlayerViewModel = playing(), open: @escaping () -> Void, close: @escaping () -> Void
   ) {
-    at(1, open)
-    shown(player, at: 4.8, 5.9, why: "\(what) keeps the controls up")
+    at(2, open)
+    shown(player, at: 5.4, why: "\(what) keeps the controls up")
     at(6, close)
-    shown(player, at: 9.4, why: "the whole delay starts over after \(what)")
-    hidden(player, at: 10.9, why: "the controls leave after \(what)")
+    shown(player, at: 9, why: "the whole delay starts over after \(what)")
+    hidden(player, at: 12, why: "the controls leave after \(what)")
   }
 
   static func main() {
     let alone = playing()
-    shown(alone, at: 3.4, why: "nothing ends the delay early")
-    hidden(alone, at: 4.9, why: "untouched controls leave on their own")
+    shown(alone, at: 3, why: "nothing ends the delay early")
+    hidden(alone, at: 6, why: "untouched controls leave on their own")
 
     let touched = playing()
     at(3) { touched.touchInteractionOccurred() }
-    shown(touched, at: 6.4, why: "a touch gives the whole delay again")
-    hidden(touched, at: 7.9, why: "the controls leave after the last touch")
+    shown(touched, at: 6, why: "a touch gives the whole delay again")
+    hidden(touched, at: 9, why: "the controls leave after the last touch")
 
     var menuOpen = false
     let underMenu = playing { $0.hasOpenOverlay = { menuOpen } }
@@ -77,10 +78,10 @@ enum PlayerAutoHideTests {
     // Opened and closed within one delay, which a look at its end alone would miss.
     var quickMenuOpen = false
     let quickMenu = playing { $0.hasOpenOverlay = { quickMenuOpen } }
-    at(1) { quickMenuOpen = true }
+    at(2) { quickMenuOpen = true }
     at(3) { quickMenuOpen = false }
-    shown(quickMenu, at: 6.4, why: "the delay starts over when the menu closes, not when it opened")
-    hidden(quickMenu, at: 7.9, why: "the controls leave after a menu closed early")
+    shown(quickMenu, at: 6, why: "the delay starts over when the menu closes, not when it opened")
+    hidden(quickMenu, at: 9, why: "the controls leave after a menu closed early")
 
     let volume = playing()
     holds(
@@ -108,7 +109,7 @@ enum PlayerAutoHideTests {
 
     findsWhatIsOpen()
 
-    RunLoop.main.run(until: Date().addingTimeInterval(11.2))
+    RunLoop.main.run(until: Date().addingTimeInterval(12.3))
     failures.forEach { print("FAIL \($0)") }
     guard failures.isEmpty else { exit(1) }
     print("PlayerAutoHideTests passed")

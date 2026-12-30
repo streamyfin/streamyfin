@@ -391,7 +391,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	private let autoHideDelay: TimeInterval = 4
 	/// How often the delay looks at what is open or held: nothing says when a
-	/// menu closes. A fraction of the delay that adds up to it exactly.
+	/// menu closes.
 	private let autoHideLookInterval: TimeInterval = 0.25
 	/// Whether a menu, a sheet or an alert is open over the player. The view
 	/// controller answers (UIViewController.hasOpenOverlay).
@@ -792,14 +792,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		autoHideTask?.cancel()
 		// A remote control keeps its controls up: nothing under them to uncover.
 		guard capabilities.autoHide else { return }
-		let interval = autoHideLookInterval
-		autoHideTask = Task { @MainActor [weak self, autoHideDelay] in
-			var left = autoHideDelay
-			while left > 0 {
-				try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+		autoHideTask = Task { @MainActor [weak self, autoHideDelay, autoHideLookInterval] in
+			// Read from the clock: a sleep lasts a little longer than asked, and there are many.
+			var freeSince = CACurrentMediaTime()
+			while CACurrentMediaTime() - freeSince < autoHideDelay {
+				try? await Task.sleep(nanoseconds: UInt64(autoHideLookInterval * 1_000_000_000))
 				// Hidden meanwhile: showing them again starts a new delay.
 				guard !Task.isCancelled, let self, self.controlsVisible else { return }
-				left = self.canAutoHide ? left - interval : autoHideDelay
+				if !self.canAutoHide { freeSince = CACurrentMediaTime() }
 			}
 			self?.controlsVisible = false
 		}
