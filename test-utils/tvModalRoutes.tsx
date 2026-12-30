@@ -6,7 +6,7 @@ import {
 } from "expo-router/testing-library";
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import { BackHandler, StyleSheet } from "react-native";
 import { userAtom } from "../utils/atoms/api";
 
 /** What a spec of TV modal routes, on real routes, reads and presses. */
@@ -42,6 +42,37 @@ export const pressMenu = async () => {
   });
 };
 
+type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
+
+let backHandlers: BackListener[] = [];
+
+/**
+ * Back on the Android TV remote, once `listenForBack` runs: the last handler
+ * asked for goes first, and the navigator closes the top route when none takes
+ * the press. React Native's own BackHandler does nothing in Jest.
+ */
+export const listenForBack = () => {
+  backHandlers = [];
+  jest
+    .spyOn(BackHandler, "addEventListener")
+    .mockImplementation((_event, handler) => {
+      backHandlers.push(handler);
+      return {
+        remove: () => {
+          backHandlers = backHandlers.filter((other) => other !== handler);
+        },
+      };
+    });
+};
+
+export const pressBack = async () => {
+  await act(async () => {
+    const event = {} as Parameters<BackListener>[0];
+    if ([...backHandlers].reverse().some((handler) => handler(event))) return;
+    require("expo-router").router.back();
+  });
+};
+
 /** The cards that ask for the focus, one per screen that is up, top one last. */
 export const preferredCards = () =>
   screen.container
@@ -52,13 +83,16 @@ export const preferredCards = () =>
           .props.children,
     );
 
-/** The pressable a label sits in. */
-export const cardAround = (label: string) => {
-  let node = screen.getByText(label).parent;
+/** The pressable a text sits in: the text itself never carries `disabled`. */
+export const cardOf = (text: ReturnType<typeof screen.getByText>) => {
+  let node = text.parent;
   while (node && node.props.focusable === undefined) node = node.parent;
-  if (!node) throw new Error(`No card around ${label}`);
+  if (!node) throw new Error(`No card around ${text.props.children}`);
   return node;
 };
+
+/** The pressable a label sits in. */
+export const cardAround = (label: string) => cardOf(screen.getByText(label));
 
 /** How many times the page under the modals is dimmed. */
 export const backdropCount = () =>

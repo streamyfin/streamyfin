@@ -29,9 +29,10 @@ const libraryStore = () => {
 const renderReset = async (
   store: ReturnType<typeof createStore>,
   defaultSortBy?: SortByOption,
+  savedId = "movies",
 ) => {
   const { result } = await renderHook(
-    () => useFilterReset("movies", sortOptionsFor("movies"), defaultSortBy),
+    () => useFilterReset(savedId, sortOptionsFor("movies"), defaultSortBy),
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <JotaiProvider store={store}>{children}</JotaiProvider>
@@ -92,6 +93,23 @@ test("a reset clears the official ratings and forgets only this library's memory
   expect(store.get(officialRatingFilterAtom)).toEqual([]);
   expect(store.get(officialRatingPreferenceAtom)).toEqual({ shows: ["TV-MA"] });
   expect(result.current.hasActiveFilters).toBe(false);
+});
+
+test("a reset in a tab forgets what was saved before each tab had its own", async () => {
+  const store = libraryStore();
+  store.set(officialRatingFilterAtom, ["PG-13"]);
+  store.set(officialRatingPreferenceAtom, {
+    movies: ["R"],
+    "(libraries)/movies": ["PG-13"],
+    "(pinned)/movies": ["G"],
+  });
+  const result = await renderReset(store, undefined, "(libraries)/movies");
+
+  await act(async () => result.current.resetAllFilters());
+
+  expect(store.get(officialRatingPreferenceAtom)).toEqual({
+    "(pinned)/movies": ["G"],
+  });
 });
 
 // A playlist opens on its own order, so that is the baseline for it: Name
