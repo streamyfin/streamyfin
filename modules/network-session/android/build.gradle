@@ -18,7 +18,7 @@ android {
 dependencies {
   implementation 'com.facebook.react:react-android'
   // The version background-downloader holds the app to, see its build.gradle.
-  api 'com.squareup.okhttp3:okhttp:4.12.1'
+  api 'com.squareup.okhttp3:okhttp:5.5.1'
   // The players' HTTP source. The same release as their other Media3 artifacts, see exoplayer-player.
   def media3Version = rootProject.ext.has('media3Version') ? rootProject.ext.get('media3Version') : '1.11.1'
   implementation "androidx.media3:media3-datasource-okhttp:${media3Version}"
