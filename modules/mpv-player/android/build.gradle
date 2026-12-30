@@ -119,6 +119,10 @@ dependencies {
   // sees its classes (R classes are not transitive).
   implementation 'androidx.mediarouter:mediarouter:1.9.1'
 
+  // Runs the face models of who is on screen (onscreen/README.md) on the processor. The 1.x line: 1.8 MB a
+  // download, x86 included, 16 KB pages. ONNX Runtime is 14 MB, and its small build ended before 16 KB pages.
+  implementation 'com.google.ai.edge.litert:litert:1.4.2'
+
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.robolectric:robolectric:4.18.1'
   testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'

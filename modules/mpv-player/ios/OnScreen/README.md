@@ -1,7 +1,8 @@
 # Who is on screen
 
 While the controls are up, the native player names the cast members in the picture. It all
-happens on the device: nothing read from a face is saved or sent.
+happens on the device: nothing read from a face is saved or sent. Its Android twin is in
+`android/src/main/java/expo/modules/mpvplayer/nativeplayer/onscreen`.
 
 - `FrameKeepingDisplayLayer` holds the last frame mpv drew, `FramePainter` turns it into a picture.
 - `FaceFinder` finds the faces with Vision and turns each into an embedding with SFace.

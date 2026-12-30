@@ -48,4 +48,23 @@ class PendingSeekReportTest {
         assertTrue(report.acceptCompletion(current, 5.0))
         assertFalse(report.acceptCompletion(current, Double.NaN))
     }
+
+    // Until then the picture is where the playback was, and the position already where it goes.
+    @Test fun aSeekIsPendingUntilItsOwnLanding() {
+        val report = PendingSeekReport()
+        assertFalse(report.isPending)
+        val old = report.request(10.0)
+        val current = report.request(20.0)
+        report.acceptCompletion(old, 10.0)
+        assertTrue(report.isPending)
+        report.acceptCompletion(current, 20.0)
+        assertFalse(report.isPending)
+        report.request(30.0)
+        report.reset()
+        assertFalse("a reload drops the seek", report.isPending)
+        val last = report.request(40.0)
+        report.settle()
+        assertFalse("an engine that loaded anew reports no landing", report.isPending)
+        assertTrue("one that lands all the same still counts", report.acceptCompletion(last, 40.0))
+    }
 }

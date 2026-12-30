@@ -81,6 +81,15 @@ class ChapterRecord : Record {
     @Field var startSec: Double = 0.0
 }
 
+/** A cast member the player can recognize (OnScreenPeopleModel). */
+class OnScreenPersonRecord : Record {
+    @Field var id: String = ""
+    @Field var name: String = ""
+    /** The character. */
+    @Field var role: String? = null
+    @Field var imageUrl: String = ""
+}
+
 class MediaSegmentRecord : Record {
     // Jellyfin's MediaSegmentType: Intro | Outro | Recap | Commercial | Preview
     @Field var type: String = ""
@@ -211,6 +220,10 @@ class PlayerPresentConfigRecord : Record {
     @Field var subtitleStyle: SubtitleStyleRecord? = null
     @Field var ui: UIOptionsRecord = UIOptionsRecord()
     @Field var syncPlay: SyncPlayStateRecord? = null
+    /** The cast with a portrait, for who is on screen; empty turns it off. */
+    @Field var people: List<OnScreenPersonRecord> = emptyList()
+    /** The user's proxy auth headers, for the portraits. */
+    @Field var imageHeaders: Map<String, String>? = null
     // Which engine the chrome builds: "mpv" (the default) or "exoplayer". iOS builds mpv only, and both
     // platforms refuse at present a name they do not build.
     @Field var engine: String? = null

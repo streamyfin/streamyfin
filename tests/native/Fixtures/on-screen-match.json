@@ -1,0 +1,104 @@
+{
+  "about": "Who is on screen: the cases both players must agree on. Replayed by OnScreenMatchTests.swift and OnScreenMatchTest.kt.",
+  "constants": {
+    "sameFace": 0.35,
+    "minFaceHeight": 0.05,
+    "hold": 4,
+    "interval": 1,
+    "maxShown": 5
+  },
+  "matching": [
+    {
+      "name": "a face alike enough gets the name",
+      "faces": [[0.9, 0.436]],
+      "people": { "ann": [1, 0] },
+      "found": ["ann"]
+    },
+    {
+      "name": "a face not alike enough gets no name",
+      "faces": [[0.34, 0.94]],
+      "people": { "ann": [1, 0] },
+      "found": []
+    },
+    {
+      "name": "a longer embedding is no surer",
+      "faces": [[3.4, 9.4]],
+      "people": { "ann": [10, 0] },
+      "found": []
+    },
+    {
+      "name": "no face, no name",
+      "faces": [],
+      "people": { "ann": [1, 0] },
+      "found": []
+    },
+    {
+      "name": "no cast, no name",
+      "faces": [[0.9, 0.436]],
+      "people": {},
+      "found": []
+    },
+    {
+      "name": "a person is in a picture once",
+      "faces": [[0.8, 0.6], [0.95, 0.312]],
+      "people": { "ann": [1, 0] },
+      "found": ["ann"]
+    },
+    {
+      "name": "both faces are most like Ann: the surest is her, the other takes its next best",
+      "faces": [[0.9, 0.436], [1, 0]],
+      "people": { "ann": [1, 0], "bo": [0.6, 0.8] },
+      "found": ["ann", "bo"]
+    }
+  ],
+  "tracker": [
+    {
+      "name": "the list holds over a cut, keeps the places, and ends after the hold or a seek",
+      "steps": [
+        { "saw": ["ann"], "at": 100, "now": 100 },
+        { "saw": ["bo"], "at": 102, "now": 102, "listed": ["ann", "bo"] },
+        {
+          "saw": ["bo", "ann"],
+          "at": 103,
+          "now": 103,
+          "listed": ["ann", "bo"]
+        },
+        { "now": 107, "listed": ["ann", "bo"] },
+        { "now": 107.1, "listed": [] },
+        { "now": 50, "listed": [] }
+      ]
+    },
+    {
+      "name": "who left just before is listed after, and an older picture makes nobody older",
+      "steps": [
+        { "saw": ["cy"], "at": 50, "now": 50 },
+        { "saw": ["cy", "di"], "at": 48, "now": 50, "listed": ["cy", "di"] },
+        { "now": 53, "listed": ["cy"] }
+      ]
+    },
+    {
+      "name": "a skip under hidden controls, then a pause: the pictures from before it neither remove nor add anyone",
+      "steps": [
+        { "saw": ["ann"], "at": 110, "now": 110 },
+        { "saw": ["bo"], "at": 97, "now": 110 },
+        { "saw": [], "at": 98, "now": 110 },
+        { "saw": [], "at": 99, "now": 110 },
+        { "saw": [], "at": 109, "now": 110, "listed": ["ann"] }
+      ]
+    }
+  ],
+  "alignment": [
+    {
+      "name": "a square turned a quarter, doubled and moved comes back onto itself",
+      "points": [[50, 7], [50, 27], [30, 27], [30, 7]],
+      "template": [[0, 0], [10, 0], [10, 10], [0, 10]],
+      "lands": true
+    },
+    {
+      "name": "one point has no size",
+      "points": [[0, 0], [0, 0]],
+      "template": [[0, 0], [0, 0]],
+      "lands": false
+    }
+  ]
+}

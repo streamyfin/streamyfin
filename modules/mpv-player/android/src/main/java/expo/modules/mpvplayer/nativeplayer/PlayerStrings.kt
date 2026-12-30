@@ -51,7 +51,8 @@ class PlayerStrings(private val strings: Map<String, String>) {
             "searchSubtitles" to "Search Subtitles",
             "searchFailed" to "Search failed",
             "noSubtitlesFound" to "No subtitles found",
-            "nowPlaying" to "Now Playing"
+            "nowPlaying" to "Now Playing",
+            "onScreenPeople" to "Who's on screen"
         )
     }
 
