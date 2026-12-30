@@ -1,4 +1,4 @@
-package expo.modules.exoplayerplayer
+package expo.modules.networksession
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

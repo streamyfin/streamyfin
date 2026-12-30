@@ -28,7 +28,7 @@ enum NetworkSessionTests {
 		check(server.count(of: "/cacheable") == 1, "a cacheable answer is still reused within a run")
 
 		// The player keeps the decoded sheets itself.
-		let sheets = URLSession(configuration: TrickplaySession.configuration(headers: nil))
+		let sheets = URLSession(configuration: TrickplaySession.configuration())
 		_ = try await sheets.data(from: server.url("/cacheable?name=from-a-sheet"))
 		check(try await !appears("from-a-sheet", in: directory, within: 2), "a trickplay sheet stays off the disk")
 

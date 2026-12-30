@@ -1,3 +1,4 @@
+import { ANIME_KEYWORD_ID } from "./data";
 import {
   MediaType,
   type MovieDetails,
@@ -37,6 +38,16 @@ export const mediaTypeOf = (item?: Media): MediaType | undefined => {
   if (isMovieOrTvResult(item)) return item.mediaType;
   return "title" in item ? MediaType.MOVIE : MediaType.TV;
 };
+
+/**
+ * Whether a title is a series Seerr takes for an anime, by TMDB's keyword for
+ * it: Sonarr can keep a profile, a folder and tags apart for those.
+ */
+export const isAnimeSeries = (
+  details: MovieDetails | TvDetails | undefined,
+): boolean =>
+  mediaTypeOf(details) === MediaType.TV &&
+  !!details?.keywords?.some((keyword) => keyword.id === ANIME_KEYWORD_ID);
 
 export const titleOf = (item?: Media): string | undefined => {
   if (!item) return undefined;

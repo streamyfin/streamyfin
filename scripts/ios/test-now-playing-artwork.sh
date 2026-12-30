@@ -9,6 +9,7 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 swiftc -module-cache-path "$test_dir/modules" \
   -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-macabi" \
   -Fsystem "$sdk/System/iOSSupport/System/Library/Frameworks" \
+  modules/network-session/ios/HeaderScope.swift modules/network-session/ios/RedirectHeaderGuard.swift \
   modules/mpv-player/ios/PlayerAudioSession.swift modules/mpv-player/ios/MPVNowPlayingManager.swift \
   tests/native/NowPlayingArtworkTests.swift \
   -o "$test_dir/test"

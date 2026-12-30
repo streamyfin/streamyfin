@@ -10,18 +10,18 @@ class MpvGpuPaddingTest {
     private val record: (String, String) -> Int = { name, value -> set.add(name to value); 0 }
 
     private fun padding(voDriver: String = "gpu", directDecoding: Boolean = true) =
-        MpvGpuPadding(voDriver, directDecoding, record, warnings::add)
+        MpvGpuPadding(voDriver, directDecoding, warnings::add)
 
     private fun openedWith(width: Int?, height: Int?, fps: Double?): String {
         set.clear()
-        padding().opened(width, height, fps)
+        padding().opened(width, height, fps, record)
         return set.single().second
     }
 
     // A 1920x818 film showed the whole 1920x1088 decoder buffer, its empty part in green.
     @Test
     fun cropsFromTheFirstFrame() {
-        padding().loading()
+        padding().loading(record)
 
         assertEquals(listOf("gpu-dumb-mode" to "no"), set)
         assertEquals(emptyList<String>(), warnings)
@@ -57,9 +57,9 @@ class MpvGpuPaddingTest {
     @Test
     fun cropsAgainAfterAFast4kVideo() {
         val padding = padding()
-        padding.loading()
-        padding.opened(3840, 2160, 60.0)
-        padding.loading()
+        padding.loading(record)
+        padding.opened(3840, 2160, 60.0, record)
+        padding.loading(record)
 
         assertEquals(listOf("no", "auto", "no"), set.map { it.second })
     }
@@ -68,8 +68,8 @@ class MpvGpuPaddingTest {
     @Test
     fun leavesTheOtherOutputsAlone() {
         for (padding in listOf(padding(voDriver = "gpu-next"), padding(directDecoding = false))) {
-            padding.loading()
-            padding.opened(1920, 818, 24.0)
+            padding.loading(record)
+            padding.opened(1920, 818, 24.0, record)
         }
 
         assertEquals(emptyList<Pair<String, String>>(), set)
@@ -78,7 +78,7 @@ class MpvGpuPaddingTest {
     // The mpv docs say the option may go away; without it the green is back.
     @Test
     fun saysWhenMpvRefusesIt() {
-        MpvGpuPadding("gpu", true, { _, _ -> -5 }, warnings::add).loading()
+        MpvGpuPadding("gpu", true, warnings::add).loading { _, _ -> -5 }
 
         assertEquals(1, warnings.size)
         assertTrue(warnings[0], warnings[0].contains("gpu-dumb-mode"))

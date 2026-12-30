@@ -6,9 +6,6 @@ import { Colors } from "@/constants/Colors";
 import { POSTER_IMAGE_TRANSITION } from "@/constants/Values";
 import type { CardData } from "./CardData";
 
-/** What a card shows where its artwork goes: none, or one still loading. */
-const ARTWORK_PLACEHOLDER_COLOR = "#1a1a1a";
-
 type Props = {
   card: CardData;
   width: number;
@@ -55,10 +52,10 @@ export const CardArtwork: React.FC<Props> = ({
         borderRadius: cornerRadius,
         overflow: "hidden",
         borderWidth: 0.5,
-        borderColor: "rgba(255,255,255,0.12)",
+        borderColor: Colors.white10,
         // A reused cell drops the previous artwork, and the new one fades in
         // over this rather than over the screen behind the card.
-        backgroundColor: ARTWORK_PLACEHOLDER_COLOR,
+        backgroundColor: Colors.surface,
       }}
     >
       {card.imageUrl ? (
@@ -71,9 +68,7 @@ export const CardArtwork: React.FC<Props> = ({
           contentFit='cover'
           style={{ width: "100%", height: "100%" }}
         />
-      ) : (
-        <View style={{ flex: 1, backgroundColor: ARTWORK_PLACEHOLDER_COLOR }} />
-      )}
+      ) : null}
 
       {overlay}
 
@@ -85,7 +80,7 @@ export const CardArtwork: React.FC<Props> = ({
             right: 0,
             bottom: 0,
             height: 3,
-            backgroundColor: "rgba(255,255,255,0.25)",
+            backgroundColor: Colors.white20,
           }}
         >
           <View
@@ -110,10 +105,14 @@ export const CardArtwork: React.FC<Props> = ({
             borderRadius: 10,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: card.live ? Colors.live : Colors.primary,
+            backgroundColor: card.live ? Colors.dangerDark : Colors.primary,
           }}
         >
-          <Text style={{ fontSize: 11, fontWeight: "700" }}>{badgeLabel}</Text>
+          <Text
+            style={{ fontSize: 11, fontWeight: "700", color: Colors.white }}
+          >
+            {badgeLabel}
+          </Text>
         </View>
       ) : (
         card.unwatched && (

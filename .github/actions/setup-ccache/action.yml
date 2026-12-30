@@ -17,13 +17,24 @@ runs:
         HOMEBREW_NO_AUTO_UPDATE: "1"
       run: brew install ccache
 
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    # Not through cache-on-develop: called from this action, it would save
+    # nothing (see its description).
+    - if: github.ref == 'refs/heads/develop'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/ccache
         # The sha makes every run save its own entry: an exact key hit is never
         # saved again, so a lockfile key would freeze the cache after its first
         # run. restore-keys starts from the newest one, and ccache hashes each
         # file, so a stale entry costs misses, never a wrong object.
+        key: ccache-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
+        restore-keys: |
+          ccache-${{ inputs.key }}-${{ runner.arch }}-
+
+    - if: github.ref != 'refs/heads/develop'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/Library/Caches/ccache
         key: ccache-${{ inputs.key }}-${{ runner.arch }}-${{ github.sha }}
         restore-keys: |
           ccache-${{ inputs.key }}-${{ runner.arch }}-

@@ -18,6 +18,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/utils/atoms/settings", () => ({
   // selectAtom needs a real atom (used internally as a WeakMap key).
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
+  pluginSettlingAtom: jest.requireActual("jotai").atom(false),
 }));
 
 // It reads the navigator above the tabs, which is not here either.

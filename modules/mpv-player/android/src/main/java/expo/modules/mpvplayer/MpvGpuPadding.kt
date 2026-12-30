@@ -26,22 +26,21 @@ private const val FULL_PATH_MAX_LARGE_FPS = 30.0
 internal class MpvGpuPadding(
     voDriver: String,
     directDecoding: Boolean,
-    private val setOption: (name: String, value: String) -> Int,
     private val warn: (String) -> Unit,
 ) {
     private val shown = voDriver == "gpu" && directDecoding
 
     /** Before a file opens, so that its first frame is already cropped. */
-    fun loading() = setDumbMode("no")
+    fun loading(setOption: (name: String, value: String) -> Int) = setDumbMode("no", setOption)
 
     /** Once the file is open. mpv applies the option to a running output (`UPDATE_VIDEO`). */
-    fun opened(width: Int?, height: Int?, fps: Double?) {
+    fun opened(width: Int?, height: Int?, fps: Double?, setOption: (name: String, value: String) -> Int) {
         val large = (width ?: 0) * (height ?: 0) > FULL_HD_BUFFER_PIXELS
         val fast = (fps ?: 0.0) > FULL_PATH_MAX_LARGE_FPS
-        setDumbMode(if (large && fast) "auto" else "no")
+        setDumbMode(if (large && fast) "auto" else "no", setOption)
     }
 
-    private fun setDumbMode(value: String) {
+    private fun setDumbMode(value: String, setOption: (name: String, value: String) -> Int) {
         if (!shown) return
         val result = setOption("gpu-dumb-mode", value)
         if (result < 0) warn("mpv refused gpu-dumb-mode=$value (error $result), part of the picture may be green")

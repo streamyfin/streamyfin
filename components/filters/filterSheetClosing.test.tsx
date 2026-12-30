@@ -1,6 +1,5 @@
 // How a filter list leaves the screen: the chip, the modal and the list
 // together, with only gorhom's sheet stood in for.
-import type { BottomSheetModalProps } from "@gorhom/bottom-sheet";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -9,64 +8,50 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { type ReactNode, StrictMode, useState } from "react";
+import { StrictMode, useState } from "react";
 import { BackHandler, Text } from "react-native";
 import { GlobalModal } from "@/components/GlobalModal";
 import { GlobalModalProvider } from "@/providers/GlobalModalProvider";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  reportingSheet as mockSheet,
+  sheetClosed,
+  sheetGone,
+} from "@/test-utils/reportingSheet";
 import { FilterButton } from "./FilterButton";
 
-const mockSheet: { props?: BottomSheetModalProps; closing?: boolean } = {};
-jest.mock("@gorhom/bottom-sheet", () => {
-  const actual = jest.requireActual("@gorhom/bottom-sheet/mock");
-  const { forwardRef, useImperativeHandle, useState } =
-    jest.requireActual<typeof import("react")>("react");
-  return {
-    ...actual,
-    // Mounts its content once presented, and keeps it until it is gone.
-    BottomSheetModal: forwardRef<unknown, BottomSheetModalProps>(
-      (props, ref) => {
-        const [presented, setPresented] = useState(false);
-        mockSheet.props = props;
-        useImperativeHandle(ref, () => ({
-          present: () => {
-            mockSheet.closing = false;
-            setPresented(true);
-            props.onAnimate?.(-1, 0, 0, 0);
-          },
-          dismiss: () => {
-            mockSheet.closing = true;
-            props.onAnimate?.(0, -1, 0, 0);
-          },
-        }));
-        return presented ? (props.children as ReactNode) : null;
-      },
-    ),
-  };
-});
+jest.mock(
+  "@gorhom/bottom-sheet",
+  () => jest.requireActual("@/test-utils/reportingSheet").reportingSheetModule,
+);
 
 let leavePage: () => void;
+let offerMatchAll: () => void;
 let nameSortLikeGenres: () => void;
 const set = jest.fn();
 const setSort = jest.fn();
 
 const Page = () => {
   const [genres, setGenres] = useState(["Drama"]);
+  const [matchAll, setMatchAll] = useState<boolean>();
+  offerMatchAll = () => setMatchAll(false);
   const [sortTitle, setSortTitle] = useState("Sort by");
   nameSortLikeGenres = () => setSortTitle("Genres");
   return (
     <>
       <FilterButton
         // The harder case: a page that builds its chip again on a choice.
-        key={genres.join()}
+        key={`${genres} ${matchAll}`}
         id='movies'
         title='Genres'
         options={["Action", "Comedy", "Drama"]}
         values={genres}
-        set={(values) => {
-          set(values);
-          setGenres(values);
+        set={(...choice) => {
+          set(...choice);
+          setGenres(choice[0]);
+          setMatchAll(choice[1]);
         }}
+        matchAll={matchAll}
         renderItemLabel={(item) => item}
         multiple
       />
@@ -91,19 +76,6 @@ const App = () => {
       <GlobalModal />
     </GlobalModalProvider>
   );
-};
-
-// What gorhom reports once the sheet has left the screen.
-const sheetGone = async () => {
-  expect(mockSheet.closing).toBe(true);
-  await act(async () => mockSheet.props?.onDismiss?.());
-};
-
-// A swipe down or a tap on the backdrop, which the app only hears about.
-const sheetClosed = async () => {
-  mockSheet.closing = true;
-  await act(async () => mockSheet.props?.onAnimate?.(0, -1, 0, 0));
-  await sheetGone();
 };
 
 const pressDone = () =>
@@ -194,6 +166,16 @@ test.each(waysOut)(
   },
 );
 
+// The rows end above the keyboard and the sheet stays where it is. The modal is
+// shared, so the next sheet has to be back at what it does by itself.
+test("makes room for the keyboard inside the sheet, in this sheet only", async () => {
+  await openGenres();
+  expect(mockSheet.props?.keyboardBehavior).toBe("extend");
+
+  await sheetClosed();
+  expect(mockSheet.props?.keyboardBehavior).toBeUndefined();
+});
+
 // The list lives in the app's one modal, not in the page that opened it.
 test("applies once when the page left before the list closed", async () => {
   await openGenres();
@@ -239,6 +221,25 @@ test("opened again while it closes, it starts from what was just applied", async
   expect(set.mock.calls).toEqual([
     [["Drama", "Action"]],
     [["Drama", "Action", "Comedy"]],
+  ]);
+});
+
+test("opened again while it closes, it keeps how the choices combine", async () => {
+  await act(async () => offerMatchAll());
+  await openGenres();
+  await fireEvent.press(screen.getByText("library.filters.match_all"));
+  await pressDone();
+  const [chip] = screen.getAllByText("Genres");
+  await fireEvent.press(chip);
+  await sheetGone();
+
+  await pick("Action");
+  await pressDone();
+  await sheetGone();
+
+  expect(set.mock.calls).toEqual([
+    [["Drama"], true],
+    [["Drama", "Action"], true],
   ]);
 });
 

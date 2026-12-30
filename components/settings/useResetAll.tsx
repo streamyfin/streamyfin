@@ -18,6 +18,7 @@ import {
   useSeerrReset,
 } from "@/hooks/useResetSettings";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
+import { leftSentences } from "./resetQuestion";
 
 interface AllResetWriters extends ResetWriters {
   readonly askAgain: () => void;
@@ -72,11 +73,11 @@ export const useResetAll = (): {
     resetAll: async () => {
       // Read at the press: two questions can be open.
       if (!writers.current || store.get(resetPendingAtom)) return;
-      const left = reset("all", writers.current);
+      const resetting = reset("all", writers.current);
       writers.current.askAgain();
-      if (await left) {
-        toast.error(t("home.settings.reset.profile_left"));
-      } else {
+      const left = leftSentences(await resetting);
+      for (const sentence of left) toast.error(t(sentence));
+      if (left.length === 0) {
         toast.success(t("home.settings.reset.all_done"));
       }
     },

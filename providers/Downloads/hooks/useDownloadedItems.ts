@@ -23,6 +23,7 @@ export const useDownloadedItems = (refreshKey: number): DownloadedItem[] => {
 
   // refreshKey is the signal to read again. Read in render, a damaged index
   // throws to the nearest error boundary.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(refreshKey): refreshKey is the signal to read again
   return useMemo(
     () => (firstReadDue ? getAllDownloadedItems() : NO_ITEMS),
     [firstReadDue, refreshKey],

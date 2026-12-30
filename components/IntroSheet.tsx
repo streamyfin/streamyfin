@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Linking, Platform, TouchableOpacity, View } from "react-native";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
-import { SettingSwitch } from "@/components/common/SettingSwitch";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -209,6 +209,13 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                 updateSettings({ sentryEnabled: !settings?.sentryEnabled })
               }
               className='flex flex-row items-center mt-2'
+              accessibilityRole='switch'
+              accessibilityLabel={t("home.settings.plugins.crash_reports")}
+              accessibilityHint={t("home.intro.crash_reports_description")}
+              accessibilityState={{
+                checked: settings?.sentryEnabled === true,
+                disabled: sentryLocked,
+              }}
             >
               <View
                 style={{
@@ -224,18 +231,11 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
                   {t("home.intro.crash_reports_description")}
                 </Text>
               </View>
-              {/* Presentational only — the row press above is the single
-                  mutation path. The inertness has to come from a wrapping
-                  View: a Switch ignores its own pointerEvents on Android, so
-                  its native touch handler flipped it and the controlled value
-                  snapped it straight back — a toggle that couldn't be
-                  disabled by tapping the one control that looks tappable. */}
-              <View pointerEvents='none'>
-                <SettingSwitch
-                  value={settings?.sentryEnabled === true}
-                  disabled={sentryLocked}
-                />
-              </View>
+              <InertSwitch
+                testID='crash-reports-switch'
+                value={settings?.sentryEnabled === true}
+                disabled={sentryLocked}
+              />
             </TouchableOpacity>
             {sentryLocked && (
               <Text className='text-xs text-red-500 mt-1'>

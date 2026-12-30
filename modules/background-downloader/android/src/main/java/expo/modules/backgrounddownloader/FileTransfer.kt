@@ -1,8 +1,7 @@
 package expo.modules.backgrounddownloader
 
+import expo.modules.networksession.HeaderScope
 import okhttp3.Call
-import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.OkHttpClient
@@ -16,7 +15,7 @@ import java.io.InputStream
 internal class TransferRequest(
   val url: String,
   val destination: File,
-  /** Sent to the server of [url] only, see [coversHeaders]. */
+  /** Sent to the server of [url] only, see [HeaderScope]. */
   val headers: Map<String, String>,
   /** The server converts the file as it sends it: there is no byte to resume from. */
   val transcoded: Boolean,
@@ -260,25 +259,9 @@ internal class FileTransfer(
 private class ScopedHeaders(private val headers: Map<String, String>) : Interceptor {
   override fun intercept(chain: Interceptor.Chain): Response {
     val request = chain.request()
-    if (!coversHeaders(chain.call().request().url, request.url)) return chain.proceed(request)
+    if (!HeaderScope.covers(chain.call().request().url, request.url)) return chain.proceed(request)
     val builder = request.newBuilder()
     for ((name, value) in headers) builder.header(name, value)
     return chain.proceed(builder.build())
   }
-}
-
-/**
- * The rule of the players (StreamHeaderScope): the same host and port, a scheme's default port
- * counting as none, and never over http once the download is on https.
- */
-private fun coversHeaders(download: HttpUrl, target: HttpUrl): Boolean {
-  fun port(url: HttpUrl) = url.port.takeIf { it != HttpUrl.defaultPort(url.scheme) }
-  return target.host == download.host && port(target) == port(download) &&
-    (target.isHttps || !download.isHttps)
-}
-
-internal fun coversHeaders(downloadUrl: String, targetUrl: String): Boolean {
-  val download = downloadUrl.toHttpUrlOrNull() ?: return false
-  val target = targetUrl.toHttpUrlOrNull() ?: return false
-  return coversHeaders(download, target)
 }
