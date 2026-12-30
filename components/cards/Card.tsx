@@ -12,9 +12,6 @@ import {
   type CardSlots,
 } from "./CardData";
 
-/** How far above a title drawn on the artwork its frosted band fades in. */
-const FROST_FADE_HEIGHT = 32;
-
 type CardProps = {
   card: CardData;
   kind: CardKind;
@@ -95,31 +92,29 @@ const CardComponent: React.FC<CardProps> = ({
         />
 
         {isOver && (
-          // Frosted band. The fade has a height of its own, above the text: as a
-          // share of the band, it would reach further down a taller one and
-          // leave the title on bare artwork.
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              minHeight: height * layout.frostFraction,
-            }}
-          >
+          <>
+            {/* Frosted band, faded in from nothing so the text stays readable. */}
             <LinearGradient
-              colors={["transparent", Colors.black50]}
-              style={{ height: FROST_FADE_HEIGHT }}
-            />
-            <LinearGradient
-              colors={[Colors.black50, Colors.black60]}
+              colors={["transparent", Colors.black80]}
+              pointerEvents='none'
               style={{
-                flexGrow: 1,
-                justifyContent: "flex-end",
-                paddingHorizontal: 10,
-                paddingBottom: 9,
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: height * layout.frostFraction,
                 borderBottomLeftRadius: layout.cornerRadius,
                 borderBottomRightRadius: layout.cornerRadius,
+              }}
+            />
+            <View
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                paddingHorizontal: 10,
+                paddingBottom: 9,
               }}
             >
               <Text
@@ -137,8 +132,8 @@ const CardComponent: React.FC<CardProps> = ({
                 </Text>
               )}
               {progressBar}
-            </LinearGradient>
-          </View>
+            </View>
+          </>
         )}
       </View>
 
