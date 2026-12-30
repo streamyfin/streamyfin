@@ -6,8 +6,14 @@ import {
   type KeyboardRoom,
   KeyboardRoomContext,
 } from "@/hooks/useKeyboardRoom";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { clearSecureStore } from "@/test-utils/secureStore";
 import en from "@/translations/en.json";
 import type { CustomHeader } from "@/utils/customHeaders";
+import {
+  getServerCustomHeaders,
+  updateServerCustomHeaders,
+} from "@/utils/secureCredentials";
 import { CustomHeaderList } from "./CustomHeaderList";
 
 jest.mock("react-i18next", () =>
@@ -81,6 +87,44 @@ test("says it for a preset's value", async () => {
     />,
   );
   expect(screen.getByText(says("é"))).toBeOnTheScreen();
+});
+
+// Each field is saved as it loses the focus, and the page stays open.
+test("keeps a header just saved while its name is spoiled", async () => {
+  clearMmkv();
+  clearSecureStore();
+  const SERVER = "https://jellyfin.example.com";
+  const Page = () => {
+    const [headers, setHeaders] = useState<CustomHeader[]>([]);
+    return (
+      <CustomHeaderList
+        headers={headers}
+        onChange={setHeaders}
+        onCommit={(next) => updateServerCustomHeaders(SERVER, next)}
+      />
+    );
+  };
+  const write = async (placeholder: string, text: string) => {
+    const field = screen.getByPlaceholderText(placeholder);
+    await fireEvent(field, "focus");
+    await fireEvent.changeText(field, text);
+    await fireEvent(field, "blur");
+  };
+  const saved = () =>
+    getServerCustomHeaders(SERVER).map(({ key, value }) => ({ key, value }));
+
+  await render(<Page />);
+  await fireEvent.press(screen.getByText(TEXTS.add_custom));
+  await write(TEXTS.header_name_placeholder, "X-Key");
+  await write(TEXTS.header_value_placeholder, "original");
+  expect(saved()).toEqual([{ key: "X-Key", value: "original" }]);
+
+  await write(TEXTS.header_name_placeholder, "X-Keyé");
+  await write(TEXTS.header_value_placeholder, "changed");
+  expect(saved()).toEqual([{ key: "X-Key", value: "original" }]);
+
+  await write(TEXTS.header_name_placeholder, "X-Key2");
+  expect(saved()).toEqual([{ key: "X-Key2", value: "changed" }]);
 });
 
 describe("above the keyboard", () => {

@@ -11,6 +11,7 @@ import {
   updateIntegrationHeaderConfig,
 } from "./integrations";
 import { secureCustomHeaderMetadata } from "./secureValues";
+import type { CustomHeader } from "./types";
 
 const header = (key: string, value: string) => ({ key, value, enabled: true });
 
@@ -170,4 +171,25 @@ test("an integration does not save a header that cannot be sent", () => {
   expect(getIntegrationHeaderConfig("marlin").customHeaders).toEqual([
     expect.objectContaining(header("X-Plain", "abc")),
   ]);
+});
+
+test("an integration keeps a row just added when its name is spoiled", () => {
+  clearMmkv();
+  clearSecureStore();
+  const save = (row: CustomHeader) =>
+    updateIntegrationHeaderConfig(
+      "marlin",
+      { source: "custom", customHeaders: [row] },
+      "https://marlin.example.com",
+    );
+  const added = { ...header("X-Plain", "abc"), rowId: "row-1" };
+  save(added);
+  save({ ...added, key: "X-Plainé" });
+
+  expect(getIntegrationHeaderConfig("marlin").customHeaders).toEqual([
+    expect.objectContaining(header("X-Plain", "abc")),
+  ]);
+  expect(storage.getString("custom_headers_config_marlin")).not.toContain(
+    "row-1",
+  );
 });

@@ -541,9 +541,48 @@ describe("a header holding a character that cannot be sent", () => {
 
     updateServerCustomHeaders(OLD, [{ ...row, value: "clé" }]);
     expect(saved()).toEqual([plain]);
+  });
 
-    // An editor still open holds the row as it was typed, without its key.
-    updateServerCustomHeaders(OLD, [{ ...plain, value: "clé" }]);
+  // An editor still open holds a row it added without its key.
+  test.each([
+    ["its value", { value: "clé" }],
+    ["its name", { key: "X-Plainé" }],
+    ["both", { key: "X-Plainé", value: "changed" }],
+  ])("leaves a row just added as it was saved: %s", (_what, typed) => {
+    const added = { ...plain, rowId: "row-1" };
+    updateServerCustomHeaders(OLD, [added]);
+
+    updateServerCustomHeaders(OLD, [{ ...added, ...typed }]);
+    expect(saved()).toEqual([plain]);
+
+    // Corrected: the same row, not one more.
+    updateServerCustomHeaders(OLD, [{ ...added, key: "X-Fixed" }]);
+    expect(saved()).toEqual([{ ...plain, key: "X-Fixed" }]);
+    expect(storage.getString("previousServers")).not.toContain("row-1");
+  });
+
+  test("is not mistaken for a saved one of the same name", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const rows = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [
+      ...rows,
+      { ...plain, value: "clé", rowId: "row-2" },
+    ]);
+    expect(saved()).toEqual([plain]);
+  });
+
+  test("leaves the name and the value saved together", () => {
+    updateServerCustomHeaders(OLD, [plain]);
+    const [row] = getServerCustomHeaders(OLD);
+
+    updateServerCustomHeaders(OLD, [
+      { ...row, key: "X-Plainé", value: "changed", enabled: false },
+    ]);
+    // Turned off all the same.
+    expect(saved()).toEqual([{ ...plain, enabled: false }]);
+
+    updateServerCustomHeaders(OLD, [{ ...row, key: "X-Other", value: "clé" }]);
     expect(saved()).toEqual([plain]);
   });
 

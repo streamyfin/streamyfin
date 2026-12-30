@@ -690,7 +690,11 @@ describe("network", () => {
     await type("jellyfin-header-0-value", "s3cret");
 
     expect(mockSaveHeaders).toHaveBeenLastCalledWith(SERVER, [
-      { key: "X-Auth", value: "s3cret", enabled: true },
+      expect.objectContaining({
+        key: "X-Auth",
+        value: "s3cret",
+        enabled: true,
+      }),
     ]);
     expect(screen.queryByText("s3cret")).toBeNull();
     expect(
@@ -718,6 +722,12 @@ describe("network", () => {
 
     expect(screen.getByTestId(VALUE)).toBe(before);
     expect(within(before).getByText(says)).toBeOnTheScreen();
+    // In what is read first: hints can be turned off.
+    const { accessibilityLabel, accessibilityHint } = control(
+      "jellyfin-header-0-value" as LayoutRow,
+    ).props;
+    expect(accessibilityLabel).toContain(says);
+    expect(accessibilityHint ?? "").not.toContain(says);
     expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
     expect(mockRequestTVFocus.mock.lastCall?.[0].props.testID).toBe(
       "setting-jellyfin-header-0-value",
@@ -804,7 +814,7 @@ describe("network", () => {
     await pick(preset.label);
     expect(mockSaveHeaders).toHaveBeenLastCalledWith(
       SERVER,
-      presetRows(preset),
+      presetRows(preset).map((row) => expect.objectContaining(row)),
     );
   });
 });

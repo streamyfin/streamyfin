@@ -21,14 +21,12 @@ const REFUSED_IN_VALUE_RE = /[^\t\x20-\x7e]/u;
 /** Anything that is not one of the characters of HEADER_NAME_RE. */
 const REFUSED_IN_NAME_RE = /[^!#$%&'*+\-.^_`|~0-9A-Za-z]/u;
 
-/** Spaces and characters without a drawing of their own, invisible in a sentence. */
+/**
+ * Spaces and characters without a drawing of their own, invisible in a sentence:
+ * the control and format ones, and the marks drawn on another character.
+ */
 const isInvisible = (character: string): boolean =>
-  character.trim() === "" ||
-  /[\u0080-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2064]/.test(
-    character,
-  ) ||
-  character < " " ||
-  character === "\u007f";
+  character.trim() === "" || /[\p{Cc}\p{Cf}\p{M}]/u.test(character);
 
 const firstRefused = (text: string, refused: RegExp): string | undefined => {
   // As it is sent: what surrounds it is trimmed.
@@ -70,11 +68,10 @@ export const refusedHeaderName = (
 ): string | undefined => refusedHeaderNames(headers)[0];
 
 /**
- * The rows to store for what an editor holds: a name or a value that cannot be
- * sent keeps the one stored before it, and a new row that has one is left out.
+ * The rows to store for what an editor holds: one that cannot be sent keeps the
+ * name and the value stored before it, together, and a new one is left out.
  *
- * `stored` is read only when there is one. An open editor holds a row it added
- * without its SecureStore key, so such a row is found by its name.
+ * `stored` is read only when there is one.
  */
 export function savableHeaders(
   headers: CustomHeader[],
@@ -85,24 +82,14 @@ export function savableHeaders(
   const before = stored();
   return headers.flatMap((header) => {
     if (!isRefused(header)) return [header];
-    const kept = before.find((row) =>
-      header.secureValueKey
-        ? row.secureValueKey === header.secureValueKey
-        : row.key.trim().toLowerCase() === header.key.trim().toLowerCase(),
+    if (!header.secureValueKey) return [];
+    const kept = before.find(
+      ({ secureValueKey }) => secureValueKey === header.secureValueKey,
     );
-    if (kept) {
-      return [
-        {
-          ...header,
-          key: refusedInHeaderName(header.key) ? kept.key : header.key,
-          value: refusedInHeaderValue(header.value) ? kept.value : header.value,
-          secureValueKey: kept.secureValueKey,
-        },
-      ];
-    }
     // Stored under another address and moved here, not typed: it goes along, to
     // be corrected.
-    return header.secureValueKey ? [header] : [];
+    if (!kept) return [header];
+    return [{ ...header, key: kept.key, value: kept.value }];
   });
 }
 

@@ -7,6 +7,7 @@ import {
   recreateLegacySecureValues,
   resolveCustomHeaderValues,
   secureCustomHeaderMetadata,
+  withSavedKeys,
 } from "./customHeaders/secureValues";
 import type { CustomHeader } from "./customHeaders/types";
 import { logAndCaptureError } from "./log";
@@ -435,9 +436,12 @@ export function updateServerCustomHeaders(
 
   // `headers` carries the values as typed; re-reading them from SecureStore
   // here would hand back the previous secret and silently discard the edit.
+  const scope = `server:${serverUrl}`;
   const customHeaders = secureCustomHeaderMetadata(
-    `server:${serverUrl}`,
-    savableHeaders(headers, () => resolveCustomHeaderValues(previousHeaders)),
+    scope,
+    savableHeaders(withSavedKeys(scope, headers, previousHeaders), () =>
+      resolveCustomHeaderValues(previousHeaders),
+    ),
     previousHeaders,
   );
 

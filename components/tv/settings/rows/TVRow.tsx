@@ -136,14 +136,11 @@ export const TVRow = ({
         onPress={opener.onPress}
         onFocus={handleFocus}
         onBlur={handleBlur}
-        accessibilityLabel={place ? `${title}, ${place}` : title}
+        // What is wrong with it too: hints can be turned off.
+        accessibilityLabel={[title, place, problem].filter(Boolean).join(", ")}
         // One element, which hides its dot.
         accessibilityHint={
-          [
-            problem,
-            accessibilityHint,
-            changed && t("home.settings.reset.changed"),
-          ]
+          [accessibilityHint, changed && t("home.settings.reset.changed")]
             .filter(Boolean)
             .join(", ") || undefined
         }

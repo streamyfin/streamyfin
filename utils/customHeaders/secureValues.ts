@@ -74,6 +74,25 @@ function secureValueKeyScopeMatches(
   );
 }
 
+/** The item each row an editor added was saved under, by scope and `rowId`. */
+const addedRowKeys = new Map<string, string>();
+const addedRowKey = (scope: string, rowId: string) => `${rowId} ${scope}`;
+
+/** The rows of an editor, those it added and already saved with their key. */
+export function withSavedKeys(
+  scope: string,
+  headers: CustomHeader[],
+  previousHeaders: CustomHeader[],
+): CustomHeader[] {
+  return headers.map((header) => {
+    if (header.secureValueKey || !header.rowId) return header;
+    const secureValueKey = addedRowKeys.get(addedRowKey(scope, header.rowId));
+    return previousHeaders.some((row) => row.secureValueKey === secureValueKey)
+      ? { ...header, secureValueKey }
+      : header;
+  });
+}
+
 /** Persisted JSON is user-editable state from an older build — validate it. */
 export function isStoredCustomHeader(header: unknown): header is CustomHeader {
   if (!header || typeof header !== "object") return false;
@@ -178,6 +197,9 @@ export function secureCustomHeaderMetadata(
         : allocateSecureValueKey();
     nextKeys.add(secureValueKey);
     writeSecureValue(secureValueKey, header.value);
+    if (header.rowId) {
+      addedRowKeys.set(addedRowKey(scope, header.rowId), secureValueKey);
+    }
 
     return {
       key: header.key,

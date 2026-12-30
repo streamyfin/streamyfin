@@ -108,8 +108,9 @@ export function useCustomHeaderRows({
 
   const appendRows = useCallback(
     (added: CustomHeader[]) => {
-      rowIdsRef.current.push(...added.map(() => createRowId()));
-      const next = [...headers, ...added];
+      const rows = added.map((row) => ({ ...row, rowId: createRowId() }));
+      rowIdsRef.current.push(...rows.map(({ rowId }) => rowId));
+      const next = [...headers, ...rows];
       onChange(next);
       commit(next);
     },

@@ -107,6 +107,10 @@ describe("the first character a header cannot carry", () => {
     ["a\u00a0b", "U+00A0"],
     ["a\nb", "U+000A"],
     ["a\u200bb", "U+200B"],
+    ["a\u2066b", "U+2066"],
+    ["a\u2069b", "U+2069"],
+    ["a\ufe0fb", "U+FE0F"],
+    ["cle\u0301", "U+0301"],
   ])("in the value %j", (value, refused) => {
     expect(refusedInHeaderValue(value)).toBe(refused);
   });

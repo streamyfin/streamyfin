@@ -10,6 +10,7 @@ import {
   recreateLegacySecureValues,
   resolveCustomHeaderValues,
   secureCustomHeaderMetadata,
+  withSavedKeys,
 } from "./secureValues";
 import type { HeaderConfig, HeaderSource, IntegrationKey } from "./types";
 
@@ -94,12 +95,15 @@ export function updateIntegrationHeaderConfig(
   );
   // `config` carries the values as typed; re-reading them from SecureStore here
   // would hand back the previous secret and silently discard the edit.
+  const scope = `integration:${integrationKey}`;
+  const previousHeaders = previousConfig.customHeaders;
   const customHeaders = secureCustomHeaderMetadata(
-    `integration:${integrationKey}`,
-    savableHeaders(config.customHeaders, () =>
-      resolveCustomHeaderValues(previousConfig.customHeaders),
+    scope,
+    savableHeaders(
+      withSavedKeys(scope, config.customHeaders, previousHeaders),
+      () => resolveCustomHeaderValues(previousHeaders),
     ),
-    previousConfig.customHeaders,
+    previousHeaders,
   );
 
   storage.set(
