@@ -238,7 +238,8 @@ export const useNotificationRegistration = (): string | null | undefined => {
       // A newer run started while the permission check was out: it owns the
       // answer and whatever comes next.
       if (run !== registrationRunRef.current) return;
-      allowed.current = granted;
+      // One that cannot be read leaves the last answer as it was.
+      allowed.current = granted ?? allowed.current ?? null;
       if (!granted) {
         if (granted === false) {
           tokenFetch.current = "idle";
@@ -257,6 +258,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
 
       if (isAdministrator) {
         await registerBackgroundFetchAsyncSessions();
+        if (run !== registrationRunRef.current) return;
       }
 
       // only create push token for real devices (pointless for emulators)

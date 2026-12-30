@@ -451,6 +451,53 @@ test("a token fetch that fails late does not undo the one that followed", async 
   expect(result.current).toBe("tok2");
 });
 
+test("a permission that cannot be read does not undo a refusal", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  let resolveToken: (token: { data: string }) => void = () => {};
+  mockNotifications.getExpoPushTokenAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveToken = resolve;
+    }),
+  );
+  await signIn({ Id: "u1" });
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+  answerPermission("denied");
+  await comeBack();
+
+  mockNotifications.getPermissionsAsync.mockRejectedValueOnce(new Error("no"));
+  await signIn({ Id: "u2" });
+  await settle();
+  await act(async () => resolveToken({ data: "tok" }));
+
+  expect(result.current).toBeNull();
+});
+
+test("a refusal made while the sessions task registers starts no token fetch", async () => {
+  let registered: () => void = () => {};
+  jest.mocked(registerBackgroundFetchAsyncSessions).mockReturnValueOnce(
+    new Promise((resolve) => {
+      registered = () => resolve(undefined as never);
+    }),
+  );
+  await signIn(admin("a1"));
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+  answerPermission("denied");
+  await comeBack();
+  await act(async () => registered());
+  expect(mockNotifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
+
+  answerPermission("granted");
+  await comeBack();
+
+  expect(result.current).toBe("tok");
+});
+
 // A revoked permission must not keep the task polling sessions under the
 // account that signed in after an admin.
 test("a non-admin account unregisters the sessions task without notifications", async () => {
