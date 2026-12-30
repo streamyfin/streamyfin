@@ -1,8 +1,8 @@
 import AVFoundation
 
 /// Which player last took something the whole app shares: the audio session, the lock screen.
-/// A player's stop can come after the next one started (the audio engine's waits behind a TLS
-/// handshake), and it then undoes nothing: the other player's sound and lock screen are not its own.
+/// A player's stop can come after the next one started (the audio engine's waits for its
+/// queue), and it then undoes nothing: the other player's sound and lock screen are not its own.
 struct SharedMediaHolder {
 	private var purpose: PlayerAudioSession.Purpose?
 
