@@ -25,8 +25,8 @@ export const MY_NOTIFICATIONS_QUERY = "myNotifications";
 export const NOTIFICATIONS_OFFERED_QUERY = "notificationsOffered";
 
 /**
- * How long that answer holds, in ms. It only changes with a plugin update, so an
- * administrator who makes one while the app runs sees the row appear within this.
+ * How long that answer holds, in ms: the first visit to Settings after that asks
+ * again. It only changes with a plugin update.
  */
 export const NOTIFICATIONS_OFFERED_STALE_MS = 60 * 60 * 1000;
 
