@@ -1,5 +1,5 @@
 import * as Sentry from "@sentry/react-native";
-import { onlineManager } from "@tanstack/react-query";
+import { onlineManager, type Query } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { MAX_SESSION_REPORT_KEYS } from "@/constants/Sentry";
 import {
@@ -71,7 +71,19 @@ const logStaleId = (
   });
 };
 
-/** The QueryCache and MutationCache `onError` of the app's query client. */
+/**
+ * The QueryCache's `onError`. A query that another one fetches as a step of its
+ * own (`meta.isStep`) is left out: the other one fails with it, tries it again,
+ * and is what gets reported when that does not help.
+ */
+export const reportQueryError = (
+  error: unknown,
+  { queryKey, meta }: Pick<Query, "queryKey" | "meta">,
+) => {
+  if (!meta?.isStep) reportDataError("query", queryKey, error);
+};
+
+/** The MutationCache's `onError`, and what `reportQueryError` passes on. */
 export const reportDataError = (
   source: "query" | "mutation",
   key: readonly unknown[] | undefined,

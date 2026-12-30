@@ -29,6 +29,12 @@ export type OnTracksReadyEventPayload = Record<string, never>;
 
 export type OnPictureInPictureChangePayload = {
   isActive: boolean;
+  /**
+   * Android: the app was left while playing, and a window may follow. The
+   * controls hide so the window never shows them, and show again when none
+   * opened.
+   */
+  isExpected?: boolean;
 };
 
 export type OnPlaybackEndEventPayload = {
@@ -197,7 +203,7 @@ export interface MpvPlayerViewRef {
   setSubtitleBorderStyle: (
     style: "outline-and-shadow" | "background-box",
   ) => Promise<void>;
-  setSubtitleAssOverride: (mode: "no" | "force") => Promise<void>;
+  setSubtitleAssOverride: (mode: "no" | "force" | "strip") => Promise<void>;
   // Audio controls
   getAudioTracks: () => Promise<AudioTrack[]>;
   setAudioTrack: (trackId: number) => Promise<void>;

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
 import ignore from "ignore";
+import { familyOf } from "./scripts/ci/prune-compile-caches";
 
 // The CI workflows name modules, paths and commands by hand, and nothing fails
 // when one of those lists falls behind the tree: the workflow stays green while
@@ -839,6 +840,19 @@ describe("every workflow", () => {
       ),
     ).toEqual([]);
   });
+
+  // GitHub starts no workflow for what GITHUB_TOKEN does. A pull request that
+  // token puts in the merge queue gets no run for its group, and the queue
+  // stalls on checks that never come, as it did for #2257 and #2955.
+  test("leaves the merge queue to a person", () => {
+    const merges =
+      /\bgh pr merge\b|enablePullRequestAutoMerge|enqueuePullRequest|enable-pull-request-automerge/;
+    expect(
+      workflowFiles.filter((name) =>
+        merges.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
 });
 
 /** The `on:` block of a workflow, without its comments. */
@@ -889,29 +903,153 @@ describe("the caches", () => {
 const nameOf = (file: string) =>
   readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
 
+/** The `action.yml` of each local action, without its comments. */
+const localActions = new Map(
+  readdirSync(join(root, ".github/actions")).map((name) => [
+    name,
+    withoutComments(
+      readFileSync(join(root, ".github/actions", name, "action.yml"), "utf8"),
+    ),
+  ]),
+);
+
 // It runs on develop and on every pull request, and no other branch can restore
 // what a pull request saves: those copies pushed develop's out of the 10 GB.
 test("build-apps.yml saves its caches on develop only", () => {
-  const uses = [
-    withoutComments(readWorkflow("build-apps.yml")),
-    ...["setup-ccache", "setup-android-cache"].map((action) =>
-      readFileSync(join(root, `.github/actions/${action}/action.yml`), "utf8"),
-    ),
-  ].join("\n");
-  expect(uses).toContain("uses: ./.github/actions/cache-on-develop");
-  expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
-  const steps = readFileSync(
-    join(root, ".github/actions/cache-on-develop/action.yml"),
+  const workflow = withoutComments(readWorkflow("build-apps.yml"));
+  expect(workflow).toContain("uses: ./.github/actions/cache-on-develop");
+  expect(workflow).not.toMatch(/uses: actions\/cache(\/save)?@/);
+
+  const cacheSteps = (name: string) =>
+    [
+      ...(localActions.get(name) ?? "").matchAll(
+        /- if: (.+)\n\s+uses: (actions\/cache\S*)@(\S+).*\n\s+with:\n((?: {8}.*\n|\s*\n)+)/g,
+      ),
+    ].map(([, condition, action, pin, inputs]) => ({
+      condition,
+      action,
+      pin,
+      inputs: inputs.replace(/\s+/g, " ").trim(),
+    }));
+  const [{ pin }] = cacheSteps("cache-on-develop");
+  for (const name of [
+    "cache-on-develop",
+    "setup-ccache",
+    "setup-android-cache",
+  ]) {
+    const steps = cacheSteps(name);
+    // Both steps name the same cache, or a pull request restores another one
+    // than develop saves.
+    const inputs = steps[0]?.inputs;
+    expect({ name, steps }).toEqual({
+      name,
+      steps: [
+        {
+          condition: "github.ref == 'refs/heads/develop'",
+          action: "actions/cache",
+          pin,
+          inputs,
+        },
+        {
+          condition: "github.ref != 'refs/heads/develop'",
+          action: "actions/cache/restore",
+          pin,
+          inputs,
+        },
+      ],
+    });
+    // No other step of the action touches a cache.
+    expect(localActions.get(name)?.match(/uses: actions\/cache/g)).toHaveLength(
+      steps.length,
+    );
+  }
+});
+
+// Two composite actions deep, the post step of actions/cache gets empty inputs:
+// it saves nothing and the job stays green. develop kept no compile cache that
+// way (run 52715831921).
+test("no composite action calls cache-on-develop", () => {
+  expect(localActions.has("cache-on-develop")).toBe(true);
+  expect(
+    [...localActions]
+      .filter(([, text]) => /uses: .*\/cache-on-develop\b/.test(text))
+      .map(([name]) => name),
+  ).toEqual([]);
+});
+
+// Gradle never drops an entry of a build cache that came from another runner:
+// it dates them by a journal kept elsewhere, so all of them look read today. The
+// saved folder grew by 12 to 14 % with each build. It has to start empty.
+describe("the Gradle build cache saved by setup-android-cache", () => {
+  const SAVED = ".gradle/caches/build-cache-1";
+  const RESTORED = ".gradle/restored-build-cache";
+  const action = readFileSync(
+    join(root, ".github/actions/setup-android-cache/action.yml"),
     "utf8",
   );
-  expect(
-    [...steps.matchAll(/- if: (.+)\n\s+uses: (actions\/cache\S*)@/g)].map(
-      ([, condition, action]) => [condition, action],
-    ),
-  ).toEqual([
-    ["github.ref == 'refs/heads/develop'", "actions/cache"],
-    ["github.ref != 'refs/heads/develop'", "actions/cache/restore"],
-  ]);
+  const script = action.match(
+    /- name: Read the restored .+\n +shell: bash\n +run: \|\n((?: {8}.*\n|\n)+)/,
+  )?.[1];
+
+  /** The step as GitHub runs it, in a home that holds the files given. */
+  const afterStep = (files: Record<string, string>) => {
+    const home = mkdtempSync(join(tmpdir(), "gradle-home-"));
+    try {
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(join(home, path, ".."), { recursive: true });
+        writeFileSync(join(home, path), text);
+      }
+      const { status } = spawnSync(
+        "bash",
+        ["-eo", "pipefail", "-c", (script ?? "exit 99").replace(/^ {8}/gm, "")],
+        { env: { ...process.env, HOME: home } },
+      );
+      const read = (path: string) =>
+        existsSync(join(home, path))
+          ? readFileSync(join(home, path), "utf8")
+          : undefined;
+      return {
+        status,
+        saved: read(`${SAVED}/entry`),
+        restored: read(`${RESTORED}/entry`),
+        init: read(".gradle/init.d/restored-build-cache.gradle"),
+      };
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  };
+
+  test("starts empty, and Gradle reads the restored entries elsewhere", () => {
+    expect(action).toContain(`          ~/${SAVED}\n`);
+    const { status, saved, restored, init } = afterStep({
+      [`${SAVED}/entry`]: "compiled",
+    });
+    expect({ status, saved, restored }).toEqual({
+      status: 0,
+      saved: undefined,
+      restored: "compiled",
+    });
+    // Read-only: an entry that nothing reads must not come back.
+    expect(init).toMatch(/remote\(DirectoryBuildCache\)/);
+    expect(init).toContain("push = false");
+    expect(`.gradle/${init?.match(/gradleUserHomeDir, '(.+)'/)?.[1]}`).toBe(
+      RESTORED,
+    );
+  });
+
+  test("is set up the same way when no cache was restored", () => {
+    const { status, init } = afterStep({});
+    expect(status).toBe(0);
+    expect(init).toBe(afterStep({ [`${SAVED}/entry`]: "x" }).init);
+  });
+
+  // actions/cache would restore into the folder after it was moved away.
+  test("is set aside after the restore", () => {
+    const steps = withoutComments(action);
+    expect(steps.indexOf("name: Read the restored")).toBeGreaterThan(
+      steps.lastIndexOf("uses: actions/cache"),
+    );
+  });
 });
 
 // A pull request runs the workflow of its merge with develop on the files of its
@@ -1311,5 +1449,132 @@ describe("conflict.yml", () => {
   test("cannot hold its runner for long", () => {
     const minutes = conflict.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1];
     expect(Number(minutes)).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("prune-compile-caches.yml", () => {
+  // It follows the workflow that saves the caches by its display name, and a
+  // name no workflow answers to never fires: no error, no run.
+  test("follows the builds of develop", () => {
+    const trigger = triggersOf("prune-compile-caches.yml");
+    expect(trigger).toContain(
+      `    workflows: [${JSON.stringify(nameOf("build-apps.yml"))}]\n`,
+    );
+    expect(trigger).toMatch(/^ {4}types: \[completed\]$/m);
+    expect(trigger).toMatch(/^ {4}branches: \[develop\]$/m);
+  });
+
+  describe("starts for", () => {
+    const condition = withoutComments(
+      readWorkflow("prune-compile-caches.yml"),
+    ).match(/^ {4}if: (.+)$/m)?.[1];
+    const starts = (event: string, head = "streamyfin/streamyfin") =>
+      runInNewContext(condition ?? "undefined", {
+        contains: (list: string[], item: string) => list.includes(item),
+        fromJSON: JSON.parse,
+        github: {
+          repository: "streamyfin/streamyfin",
+          event: {
+            workflow_run: { event, head_repository: { full_name: head } },
+          },
+        },
+      });
+
+    // Each of them can build in full on develop, and saves its caches there.
+    test.each(["push", "schedule", "workflow_dispatch"])(
+      "a build of develop by %s",
+      (event) => {
+        expect(triggersOf("build-apps.yml")).toMatch(
+          new RegExp(`^ {2}${event}:`, "m"),
+        );
+        expect(starts(event)).toBe(true);
+      },
+    );
+
+    // The branch filter reads the name alone: a fork's pull request from a
+    // branch named develop passes it.
+    test("no pull request, not even from a fork's develop", () => {
+      expect(starts("pull_request", "fork/streamyfin")).toBe(false);
+      expect(starts("pull_request")).toBe(false);
+      expect(starts("push", "fork/streamyfin")).toBe(false);
+    });
+  });
+
+  // Its token can delete every cache of the repository.
+  test("runs develop's script with no other right", () => {
+    const [top, job] = withoutComments(
+      readWorkflow("prune-compile-caches.yml"),
+    ).split(/^jobs:\n/m);
+    expect(top).toMatch(/^permissions: \{\}$/m);
+    expect(
+      job
+        .match(/^ {4}permissions:\n((?: {6}.+\n)+)/m)?.[1]
+        .trim()
+        .split(/\s*\n\s*/),
+    ).toEqual(["contents: read", "actions: write"]);
+    expect(job).toMatch(/^ {10}ref: develop$/m);
+    expect(job).toMatch(/^ {10}persist-credentials: false$/m);
+    expect(job).toMatch(
+      /^ {8}run: bun scripts\/ci\/prune-compile-caches\.ts$/m,
+    );
+  });
+
+  // A key that ends with the commit is saved again by every build. One the
+  // script does not know would fill the 10 GB without a word.
+  test("knows every cache key that ends with the commit", () => {
+    const keys = [
+      ...localActions.values(),
+      ...workflowFiles.map((name) => withoutComments(readWorkflow(name))),
+    ].flatMap((text) =>
+      [...text.matchAll(/^ +key: (.*\$\{\{ github\.sha \}\})$/gm)].map(
+        (match) => match[1],
+      ),
+    );
+    expect(keys).not.toEqual([]);
+    const saved = keys.map((key) =>
+      key
+        .replace(/\$\{\{ inputs\.key \}\}/, "ios-phone-unsigned")
+        .replace(/\$\{\{ runner\.arch \}\}/, "ARM64")
+        .replace(
+          /\$\{\{ github\.sha \}\}/,
+          "0123456789abcdef".repeat(3).slice(8),
+        ),
+    );
+    expect(saved.filter((key) => !familyOf(key))).toEqual([]);
+  });
+
+  // It keeps one Gradle cache, so a commit must have one key. The install and the
+  // prebuild write .gradle files of their own, which would make a second one.
+  test("can keep one Gradle cache: every job reads it under the same key", () => {
+    const jobs = workflowFiles.flatMap((name) =>
+      withoutComments(readWorkflow(name))
+        .split(/^ {2}(?=[\w-]+:\s*$)/m)
+        .filter((job) => /^ +key: .*arch \}\}-gradle-/m.test(job))
+        .map((job) => ({ name: `${name} ${job.split(":")[0]}`, job })),
+    );
+    expect(jobs.map(({ name }) => name)).toEqual(
+      expect.arrayContaining([
+        "build-apps.yml build-android-phone",
+        "build-apps.yml build-android-tv",
+        "native-tests.yml android-unit",
+        "e2e-tier1-android.yml maestro",
+      ]),
+    );
+    const steps = jobs.map(
+      ({ job }) =>
+        job.match(
+          /^ +path: \|\n(?: +~.*\n)+ +key: .*arch \}\}-gradle-.*\n/m,
+        )?.[0],
+    );
+    expect(new Set(steps).size).toBe(1);
+    expect(steps[0]).toBeDefined();
+    expect(
+      jobs
+        .filter(
+          ({ job }) =>
+            job.search(/arch \}\}-gradle-/) > job.search(/bun install/),
+        )
+        .map(({ name }) => name),
+    ).toEqual([]);
   });
 });
