@@ -129,12 +129,13 @@ them.
   `normalizeCustomHeaders` is the single gate.
 - **On Android, some requests drop them when a redirect leads to another
   server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
-  session WebSocket does not follow such a redirect. The same host and port keep
-  them, unless the redirect goes from https to http. A scheme's default port
-  counts as none: `http://host` to `https://host` keeps them, `http://host:8096`
-  to `https://host` does not. The rule is `HeaderScope`
-  (`modules/network-session`), and its clients apply it at each hop, to
-  `Authorization` and to any other header the app set.
+  session WebSocket does not follow such a redirect.
+  What counts is the address the request was first sent to: they stay on its
+  host and port, unless it is https and the redirect leads to http. A scheme's
+  default port counts as none: `http://host` to `https://host` keeps them,
+  `http://host:8096` to `https://host` does not.
+  The rule is `HeaderScope` (`modules/network-session`), and its clients apply it
+  at each hop, to `Authorization` and to any other header the app set.
   `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range` are
   the exception: the request depends on them, so they reach the other server
   too, even set by the user. Never put a secret in one.
