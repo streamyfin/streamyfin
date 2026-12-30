@@ -38,7 +38,7 @@ row can be pressed: menu icons are white and outlined. Subtitles and counts
 are grey.
 
 **Placeholder text must have at least 4.5:1 contrast against the field.** Use
-`foregroundMuted` on `background`, `surface` or `surfaceRaised`. On any other fill,
+`foregroundMuted` on `black`, `surface` or `surfaceRaised`. On any other fill,
 check the contrast; a light one, such as the focused TV row, needs dark ink.
 
 Two fades are decoration and stay purple on purpose: the account card in the settings
