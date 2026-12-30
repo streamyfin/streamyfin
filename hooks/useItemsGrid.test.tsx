@@ -291,6 +291,23 @@ test("opens at the last item for a letter behind it", async () => {
   expect(grid.places()[299]).toBe(all[299]);
 });
 
+// The screenful from the last letter on can reach past the end of the list.
+test("opens at the last letter without the page behind the list", async () => {
+  const server = listServer(makeMovies().slice(0, 501));
+  const grid = await renderGrid(server);
+  await grid.settled();
+  server.fail(14);
+
+  await grid.rerender({ jump: { letter: "Z", serial: 1 } });
+  await waitFor(() => expect(grid.openAt()).toBe(500));
+  await grid.settled();
+
+  expect(server.pages()).toContain(14);
+  expect(grid.places()[500]).toBe("Z00");
+  expect(grid.result.current.isJumping).toBe(false);
+  expect(grid.result.current.failedAt).toBe(0);
+});
+
 test("opens at the top for a letter that nothing comes before", async () => {
   const { server, grid } = await openMovies();
   await grid.rerender({ jump: { letter: "N", serial: 1 } });

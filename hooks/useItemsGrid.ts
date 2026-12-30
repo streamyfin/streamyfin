@@ -243,6 +243,13 @@ export const useItemsGrid = ({
     const { places, opening } = now;
     if (now.shown && now.shown.places !== places)
       now.shown = { ...now.shown, places };
+    if (opening && now.pages.has(opening.seen[0])) {
+      // The page of the place tells how long the list is. The screenful from
+      // there on can reach past its end, where there is nothing to wait for.
+      const [from, to] = opening.seen;
+      const end = Math.ceil(now.total / limit) - 1;
+      opening.seen = [from, Math.max(from, Math.min(to, end))];
+    }
     // Until what was asked for is there, or when it failed, the grid stays as
     // it is.
     if (opening && pagesIn(opening.seen).every((page) => now.pages.has(page))) {
