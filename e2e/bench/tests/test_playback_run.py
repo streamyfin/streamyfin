@@ -1,0 +1,189 @@
+import re
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from suites.playback import run
+from suites.playback.run import FLOWS, Case, Stage, run_case
+
+START = datetime(2026, 12, 30, 20, 0, tzinfo=timezone.utc)
+CLASSIC_MPV = "12-30 20:00:01.000  42  43 I MPVLayerRenderer: MPV renderer started (owner=x)\n"
+EXOPLAYER = "12-30 20:00:01.000  42  43 I ExoPlayerEngine: ExoPlayer engine started (owner=x)\n"
+
+
+class World:
+    """The device, the server and Maestro in one, on one clock: an app that plays from the flow that
+    presses Play to the one that leaves the player, and reports every ten seconds."""
+
+    def __init__(self, logcat=CLASSIC_MPV, failing=(), frozen=False, stays_open=False, second_black=0, difference=94):
+        self.now = 0.0
+        self.events: list[str] = []
+        self.env: dict[str, dict] = {}
+        self.logcat = logcat
+        self.failing = set(failing)
+        self.frozen = frozen
+        self.stays_open = stays_open
+        self.second_black = second_black
+        self.difference = difference
+        self.playing_since: float | None = None
+
+    def stage(self) -> Stage:
+        return Stage(
+            play_flow=self.play_flow, device=self, server=self, artifacts=Path("/artifacts"),
+            sleep=self.sleep, monotonic=lambda: self.now,
+            pblack=lambda _image: self.second_black, pblack_difference=lambda _first, _second: self.difference,
+        )
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def play_flow(self, flow, env):
+        self.events.append(flow)
+        self.env[flow] = env
+        self.now += 5
+        if flow in self.failing:
+            return 1
+        if flow.endswith("play-item"):
+            self.playing_since = self.now
+        if flow == "leave-player" and not self.stays_open:
+            self.playing_since = None
+        return 0
+
+    # The device.
+    def screencap(self, target):
+        self.events.append(f"screencap {target.name}")
+        return target
+
+    def skip_full_screen_notice(self):
+        self.events.append("skip notice")
+
+    def logcat_clear(self):
+        self.events.append("logcat clear")
+
+    def logcat_dump(self):
+        self.events.append("logcat dump")
+        return self.logcat
+
+    # The server.
+    def forget_progress(self, item_id):
+        self.events.append(f"forget {item_id}")
+
+    def sessions(self):
+        idle = {"Id": "bench", "Client": "Streamyfin E2E bench", "UserName": "syncplay-host"}
+        if self.playing_since is None:
+            return [idle]
+        played = self.now - self.playing_since
+        report = 0 if self.frozen else played // 10 * 10
+        return [idle, {
+            "Id": "app", "Client": "Streamyfin", "DeviceName": "TV", "UserName": "syncplay-host",
+            "NowPlayingItem": {"Id": "clip-1", "Name": "SyncPlay Clip 1"},
+            "PlayState": {"PositionTicks": int(played * 10_000_000), "IsPaused": False, "PlayMethod": "DirectPlay"},
+            "LastPlaybackCheckIn": (START + timedelta(seconds=report)).isoformat(),
+        }]
+
+
+def case(**overrides) -> Case:
+    return Case(**{"kind": "tv", "engine": "mpv", "controls": "classic", "item_id": "clip-1", "item_name": "SyncPlay Clip 1", "window_seconds": 30.0, "sign_in": True, **overrides})
+
+
+class OrderTests(unittest.TestCase):
+    def test_a_tv_case_in_order(self):
+        world = World()
+        outcome = run_case(case(), world.stage())
+        self.assertEqual(outcome.failures, [])
+        self.assertEqual(world.events, [
+            "forget clip-1", "tv-sign-in", "tv-choose-player",
+            # Cleared right before Play: an engine left over from an earlier case must not answer for this one.
+            "logcat clear", "tv-play-item",
+            "screencap start.png", "screencap end.png", "logcat dump", "leave-player",
+        ])
+
+    def test_a_phone_case_has_no_setting_to_choose(self):
+        world = World()
+        self.assertEqual(run_case(case(kind="phone"), world.stage()).failures, [])
+        self.assertEqual([event for event in world.events if "-" in event and " " not in event], ["phone-sign-in", "phone-play-item", "leave-player"])
+        # Android's notice comes with the first full screen, over the film, and takes the Back that leaves the player.
+        self.assertLess(world.events.index("skip notice"), world.events.index("phone-play-item"))
+
+    def test_an_app_already_signed_in_is_left_signed_in(self):
+        world = World()
+        run_case(case(sign_in=False), world.stage())
+        self.assertNotIn("tv-sign-in", world.events)
+
+    def test_a_native_case_puts_the_controls_back(self):
+        world = World()
+        self.assertEqual(run_case(case(controls="native"), world.stage()).failures, [])
+        self.assertEqual(world.events[-2:], ["leave-player", "tv-choose-player"])
+        self.assertEqual(world.env["tv-choose-player"], {"ENGINE_CHOICE": "MPV", "CONTROLS": "Disabled"})
+
+    def test_the_controls_go_back_after_a_failure_too(self):
+        world = World(failing={"tv-play-item"})
+        outcome = run_case(case(controls="native"), world.stage())
+        self.assertEqual(world.events[-1], "tv-choose-player")
+        self.assertIn("tv-play-item", outcome.failures[0])
+
+
+class MarkerTests(unittest.TestCase):
+    def test_the_flow_waits_for_one_player_and_refuses_the_other_controls(self):
+        for controls, engine, expected, refused in (
+            ("classic", "mpv", "player-view-mpv", "native-player-.*"),
+            ("classic", "exoplayer", "player-view-exoplayer", "native-player-.*"),
+            ("native", "mpv", "native-player-mpv", "player-view-.*"),
+            ("native", "exoplayer", "native-player-exoplayer", "player-view-.*"),
+        ):
+            with self.subTest(controls=controls, engine=engine):
+                world = World(logcat=CLASSIC_MPV if engine == "mpv" else EXOPLAYER)
+                self.assertEqual(run_case(case(controls=controls, engine=engine), world.stage()).failures, [])
+                env = world.env["tv-play-item"]
+                self.assertEqual((env["PLAYER_VIEW"], env["OTHER_CONTROLS"]), (expected, refused))
+                self.assertEqual(env["ITEM_ID"], "clip-1")
+                # Leaving is that player gone, not the film's page back: the page stays under a native player.
+                self.assertEqual(world.env["leave-player"]["PLAYER_VIEW"], expected)
+
+    def test_each_flow_is_given_the_variables_it_reads(self):
+        for kind in ("tv", "phone"):
+            world = World()
+            run_case(case(kind=kind), world.stage())
+            for name, env in world.env.items():
+                given = {*env, "SERVER_URL", "USERNAME", "PASSWORD"} if name.endswith("sign-in") else set(env)
+                with self.subTest(flow=name):
+                    self.assertLessEqual(set(re.findall(r"\$\{(\w+)\}", FLOWS[name].read_text())), given)
+
+
+class VerdictTests(unittest.TestCase):
+    def failures(self, world, **overrides):
+        return run_case(case(**overrides), world.stage()).failures
+
+    def test_a_frozen_player_fails(self):
+        [failure] = self.failures(World(frozen=True))
+        self.assertIn("no playback report", failure)
+
+    def test_the_other_engine_fails(self):
+        [failure] = self.failures(World(logcat=EXOPLAYER))
+        self.assertIn("mpv", failure)
+
+    def test_a_black_or_frozen_picture_fails(self):
+        self.assertEqual(len(self.failures(World(second_black=100, difference=100))), 2)
+
+    def test_a_session_still_open_after_leaving_fails(self):
+        [failure] = self.failures(World(stays_open=True))
+        self.assertIn("still has the film playing", failure)
+
+    def test_a_failed_sign_in_stops_the_case(self):
+        world = World(failing={"tv-sign-in"})
+        [failure] = self.failures(world)
+        self.assertIn("tv-sign-in", failure)
+        self.assertNotIn("tv-play-item", world.events)
+
+    def test_a_player_that_never_shows_says_what_ran(self):
+        # The journal is the first thing one reads when the player did not come up.
+        world = World(failing={"tv-play-item"}, logcat=EXOPLAYER)
+        outcome = run_case(case(), world.stage())
+        self.assertEqual(outcome.data["engines"], ["exoplayer"])
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_a_phone_only_plays_with_mpv_and_its_own_controls(self):
+        for arguments in (["--engine", "exoplayer"], ["--controls", "native"]):
+            with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+                run.parse(["--device", "emulator-5554", "--kind", "phone", *arguments])
