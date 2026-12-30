@@ -41,7 +41,10 @@ const episode = (Id: string): BaseItemDto => ({
   MediaSources: [{ Id: `source-${Id}`, MediaStreams: [] }],
 });
 
+/** What the router was asked for, and what it has given the page so far. */
 let mockParams: Record<string, string> = {};
+let mockRoute = mockParams;
+const mockRouteListeners = new Set<() => void>();
 const mockSetParams = jest.fn((params: Record<string, string>) => {
   mockParams = { ...mockParams, ...params };
 });
@@ -68,7 +71,16 @@ const mockPlayer = {
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("@/test-utils/expoRouter").expoRouterModule,
-  useLocalSearchParams: () => mockParams,
+  // As the router does it: new params come with a render of their own. Read
+  // from a plain variable, a render React drops could take them, and lose them.
+  useLocalSearchParams: () =>
+    jest.requireActual("react").useSyncExternalStore(
+      (listener: () => void) => {
+        mockRouteListeners.add(listener);
+        return () => mockRouteListeners.delete(listener);
+      },
+      () => mockRoute,
+    ),
   usePreventRemove: () => mockNoop,
   unstable_useIsNavigating: () => false,
   useIsFocused: () => true,
@@ -260,8 +272,16 @@ const chapterAt = (seconds: number) => {
   });
 };
 
+/** The router gives the page the episode it was asked for. */
+const routeMovesOn = () =>
+  act(async () => {
+    mockRoute = { ...mockParams };
+    for (const listener of mockRouteListeners) listener();
+  });
+
 /** Plays the first episode up to `last`, the last position mpv reports. */
 const playUpTo = async (last: number, before = [120, 292]) => {
+  mockRoute = mockParams;
   await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
   await waitFor(() => expect(screen.getByTestId("mpv-view")).toBeTruthy());
   await act(async () => {
@@ -354,7 +374,7 @@ describe("on an iPhone, when an episode reaches its end", () => {
     await playUpTo(299.2);
     const endOfFirst = mockPlayerProps?.onPlaybackEnd;
     await reachEnd();
-    await screen.rerender(<DirectPlayerPage />);
+    await routeMovesOn();
     await waitFor(() => expect(mockPlayerProps?.source?.url).toContain("ep2"));
     await announce({ isPaused: false, isPlaying: true });
     await tick(120);
@@ -390,6 +410,7 @@ describe("on an iPhone, when an episode reaches its end", () => {
       paused: "true",
       playbackPosition: String(299.2 * JELLYFIN_TICKS_PER_SECOND),
     };
+    mockRoute = mockParams;
     await render(<DirectPlayerPage />, { wrapper: QueryWrapper });
     await waitFor(() => expect(mockPlayerProps?.source?.autoplay).toBe(false));
     await announce({ isPaused: true, isPlaying: false });
@@ -770,7 +791,10 @@ describe("on an iPhone, when the viewer leaves the app as an episode ends", () =
     await act(async () => emitAppState(state));
   };
   const nextOneComesIn = async () => {
-    await screen.rerender(<DirectPlayerPage />);
+    await routeMovesOn();
+    await nextOneLoads();
+  };
+  const nextOneLoads = async () => {
     await waitFor(() => expect(mockPlayerProps?.source?.url).toContain("ep2"));
     await act(async () => {
       mockPlayerProps?.onLoad?.({ nativeEvent: { url: "" } });
@@ -810,7 +834,7 @@ describe("on an iPhone, when the viewer leaves the app as an episode ends", () =
       await appBecomes("inactive");
       await appBecomes("background");
 
-      await screen.rerender(<DirectPlayerPage />);
+      await routeMovesOn();
       await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
       await act(async () => {});
 
@@ -850,7 +874,7 @@ describe("on an iPhone, when the viewer leaves the app as an episode ends", () =
       emitAppState("background");
     });
 
-    await screen.rerender(<DirectPlayerPage />);
+    await routeMovesOn();
     await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
     await act(async () => {});
 
@@ -901,6 +925,33 @@ describe("on an iPhone, when the viewer leaves the app as an episode ends", () =
     },
   );
 
+  // Control Center, or a notification, opened and closed again as it goes on.
+  test.each(["before its route comes", "while it loads"])(
+    "plays the next one when the app comes back to the front %s",
+    async (when) => {
+      let answer = () => {};
+      api.mock.onGet(/\/Items\/ep2/).reply(
+        () =>
+          new Promise((resolve) => {
+            answer = () => resolve([200, episode("ep2")]);
+          }),
+      );
+      await playUpTo(299.2);
+      await reachEnd();
+      if (when === "while it loads") await routeMovesOn();
+      await appBecomes("inactive");
+      await appBecomes("active");
+      if (when !== "while it loads") await routeMovesOn();
+      expect(mockPlayerProps?.source?.url).toContain("ep1");
+      await act(async () => answer());
+      await nextOneLoads();
+      await nextOnePlays();
+
+      expect(reported("/Sessions/Playing")).toEqual(["ep1", "ep2"]);
+      await expectNextOneStillThere();
+    },
+  );
+
   // It can open on the image before its resume point, seconds ahead of it.
   test("keeps the next one while it plays up to its resume point", async () => {
     await playUpTo(299.2);
@@ -924,7 +975,7 @@ describe("on an iPhone, when the viewer leaves the app as an episode ends", () =
     await reachEnd(false, true);
     await windowIsOpen(false);
 
-    await screen.rerender(<DirectPlayerPage />);
+    await routeMovesOn();
     await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
     await act(async () => {});
 
