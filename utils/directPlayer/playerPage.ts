@@ -1,4 +1,5 @@
 import {
+  type NativeStackNavigationProp,
   router,
   useFocusEffect,
   useIsFocused,
@@ -14,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Platform } from "react-native";
 import {
   type PlayRequest,
   toDirectPlayerQuery,
@@ -62,6 +64,43 @@ export const openPlayerPage = (request: PlayRequest) => {
 };
 
 /**
+ * True for a removal nobody asked for. The turn to landscape can interrupt the
+ * opening of the page on an iPhone: UIKit takes the page off, and
+ * react-native-screens puts it back but still has the router pop it.
+ *
+ * Once the page has opened, a pop from the native stack is one somebody asked
+ * for: the back gesture of VoiceOver, for one. Apple TV keeps its Menu button
+ * even as the page opens.
+ */
+const useIsInterruptedOpening = () => {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<Record<string, undefined>>>();
+  const hasOpenedRef = useRef(false);
+  const isInterruptedRef = useRef(false);
+  useLayoutEffect(() => {
+    // Read as the page starts to go, not when the pop comes: it is back on
+    // screen by then on a held up JS thread.
+    const offStart = navigation.addListener("transitionStart", ({ data }) => {
+      if (data.closing) isInterruptedRef.current = !hasOpenedRef.current;
+    });
+    const offEnd = navigation.addListener("transitionEnd", ({ data }) => {
+      if (!data.closing) hasOpenedRef.current = true;
+    });
+    return () => {
+      offStart();
+      offEnd();
+    };
+  }, [navigation]);
+  // Only the native stack names the page it pops.
+  return (action: { type: string; source?: string }) =>
+    Platform.OS === "ios" &&
+    !Platform.isTV &&
+    action.type === "POP" &&
+    action.source !== undefined &&
+    isInterruptedRef.current;
+};
+
+/**
  * Stops the JS player page before it is removed, whichever way it is left:
  * stop() destroys the decoder, which has to happen before the next screen
  * mounts. Expo Router 58 removed `beforeRemove`, so the removal is held long
@@ -90,7 +129,9 @@ export const useStopBeforeLeaving = (
   useLayoutEffect(() => {
     heldRef.current = false;
   });
+  const isInterruptedOpening = useIsInterruptedOpening();
   const allowRemoval = usePreventRemove(!leaving, ({ data, repeat }) => {
+    if (isInterruptedOpening(data.action)) return;
     heldRef.current = true;
     // Once only: stopping writes the position to the page on top, which is
     // already the next film's when a remote Stop came first.
