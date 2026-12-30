@@ -53,9 +53,12 @@ export const StorageUsage = () => {
             </Text>
           )}
         </View>
-        <View className='h-3 w-full bg-white/10 rounded-md overflow-hidden flex flex-row'>
+        <View
+          testID='storage-bar'
+          className='h-3 w-full bg-white/10 rounded-md overflow-hidden flex flex-row'
+        >
           {size && (
-            <View className='flex flex-row'>
+            <>
               <View
                 style={{
                   width: `${(size.appSize / size.total) * 100}%`,
@@ -68,7 +71,7 @@ export const StorageUsage = () => {
                   backgroundColor: Colors.white80,
                 }}
               />
-            </View>
+            </>
           )}
         </View>
         <View className='flex flex-row gap-x-2'>
