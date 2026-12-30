@@ -118,6 +118,8 @@ export default function SongsScreen() {
   const {
     data,
     isLoading,
+    isError,
+    isRefetching,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -169,7 +171,12 @@ export default function SongsScreen() {
       fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
-  if (isLoading) {
+  // A first page that never arrived is not an empty library, nor is an empty
+  // list that could not be loaded again.
+  const failed = !data || (isError && songs.length === 0 && !letter);
+
+  // Over an empty list, Retry is a refetch: `isLoading` stays false.
+  if (isLoading || (failed && isRefetching)) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -177,8 +184,7 @@ export default function SongsScreen() {
     );
   }
 
-  // A first page that never arrived is not an empty library.
-  if (!data) {
+  if (failed) {
     return <LoadError onRetry={refetch} />;
   }
 

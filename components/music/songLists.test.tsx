@@ -155,6 +155,75 @@ test("does not call the Songs tab empty while its retries are paused", async () 
   ).toHaveLength(1);
 });
 
+const showEmptySongs = async () => {
+  const api = makeApi();
+  const server = { failing: false, answer: Promise.resolve() };
+  api.mock.onGet(/includeItemTypes=Audio/).reply(async () => {
+    await server.answer;
+    return server.failing ? [500] : [200, { Items: [], TotalRecordCount: 0 }];
+  });
+  const store = createStore();
+  store.set(apiAtom, api as never);
+  store.set(userAtom, { Id: "user-1" });
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  const open = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <JotaiProvider store={store}>
+          <MusicLibraryIdContext value='library-1'>
+            <SongsScreen />
+          </MusicLibraryIdContext>
+        </JotaiProvider>
+      </QueryClientProvider>,
+    );
+  const { unmount } = await open();
+  await screen.findByText("music.no_songs");
+  return { client, server, open, close: unmount };
+};
+
+// The empty answer stays in the cache, and used to be read as the last word.
+test("says a Songs tab that was empty could not be loaded again", async () => {
+  const { server, open, close } = await showEmptySongs();
+  await close();
+
+  server.failing = true;
+  await open();
+  expect(await screen.findByText("common.something_went_wrong")).toBeTruthy();
+  expect(screen.queryByText("music.no_songs")).toBeNull();
+
+  server.failing = false;
+  await fireEvent.press(screen.getByRole("button", { name: "home.retry" }));
+  expect(await screen.findByText("music.no_songs")).toBeTruthy();
+});
+
+// The refetch keeps the failed state, and a button that stays put looks dead.
+test("shows that a Songs tab that was empty is loading again", async () => {
+  const { client, server } = await showEmptySongs();
+  server.failing = true;
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText("home.retry")).toBeTruthy();
+
+  let answer = () => {};
+  server.answer = new Promise((resolve) => {
+    answer = resolve;
+  });
+  // What Retry does. A press would wait for the answer.
+  await act(async () => {
+    void client.refetchQueries();
+  });
+  // Waited for on screen: the cache changes before the screen renders it.
+  await waitFor(() => expect(screen.queryByText("home.retry")).toBeNull());
+  expect(client.isFetching()).toBe(1);
+  expect(screen.queryByText("music.no_songs")).toBeNull();
+
+  await act(async () => answer());
+  expect(await screen.findByText("home.retry")).toBeTruthy();
+});
+
 describe.each([
   [
     "the Songs tab",
