@@ -58,6 +58,7 @@ const UserInfo = ({ about, preferred }: TVRowPlacement) => {
 const useSwitchableServer = (userId: string | null | undefined) => {
   const address = useAtomValue(apiAtom)?.basePath;
   const [version, setVersion] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(version): a new version reads the saved servers again
   const server = useMemo(() => {
     if (!address || !userId) return null;
     const server = getPreviousServers().find(

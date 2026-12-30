@@ -99,6 +99,7 @@ export default function TVUserSwitchModalPage() {
 
   // Request focus on the card when ready, and again once one has gone: the
   // focus was on it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(accounts): asks for the focus again once a card has gone
   useEffect(() => {
     if (isReady && !entry && focusCardRef.current) {
       const timer = setTimeout(() => {
