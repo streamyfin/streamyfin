@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { View } from "react-native";
+import type { AskBeforeTrial } from "@/hooks/useIntegrationHeaders";
 import { useServerUrlResolver } from "@/hooks/useServerUrlResolver";
 import type { ResolveOptions } from "@/utils/serverUrl/resolve";
 import type { ServerProbe } from "@/utils/serverUrl/types";
@@ -31,6 +32,8 @@ interface ServerUrlFieldProps {
   placeholder?: string;
   editable?: boolean;
   resolveOptions?: ResolveOptions;
+  /** Settles what must be agreed to before the address typed is sent anything. */
+  askBeforeTrial?: AskBeforeTrial;
 }
 
 /**
@@ -50,6 +53,7 @@ export function ServerUrlField({
   placeholder,
   editable = true,
   resolveOptions,
+  askBeforeTrial,
 }: ServerUrlFieldProps) {
   const resolver = useServerUrlResolver(probe, resolveOptions);
   const lastResolvedInput = useRef<string | null>(null);
@@ -63,11 +67,15 @@ export function ServerUrlField({
   // failure came back before the dismissal's blur, that blur was the retry and
   // one press committed twice.
   const submittedInput = useRef<string | null>(null);
-  const latestValue = useRef(value);
+  // Null once the field is gone.
+  const latestValue = useRef<string | null>(value);
   // Synced after commit instead of during render: a discarded concurrent
   // render must not leak its value into the stale-resolution guard.
   useLayoutEffect(() => {
     latestValue.current = value;
+    return () => {
+      latestValue.current = null;
+    };
   }, [value]);
 
   // The owning screen can replace `value` without going through handleChange
@@ -85,7 +93,38 @@ export function ServerUrlField({
     }
   }, [value, resolver]);
 
-  const runResolve = useCallback(async () => {
+  const tryAddress = useCallback(
+    async (input: string) => {
+      lastResolvedInput.current = input;
+      lastAttemptInput.current = input;
+      const result = await resolver.resolve(input);
+      // Superseded by an external value replacement while in flight: the
+      // resolver was aborted by the effect above, but a candidate that had
+      // already validated could still surface here. Never adopt it.
+      if (latestValue.current?.trim() !== input) return;
+      if (result.ok) {
+        // Remember the canonical URL so the blur following its adoption
+        // below doesn't trigger a redundant re-resolve, and so the external
+        // replacement effect doesn't mistake the adoption for one.
+        lastResolvedInput.current = result.url;
+        lastAttemptInput.current = result.url;
+        onChangeText(result.url); // adopt the canonical URL into the field
+        onResolved?.(result.url, result.meta);
+        onCommit?.(result.url, true);
+        return;
+      }
+      if (result.reason === "cancelled") return; // superseded by newer input
+      // Allow the next blur on the same input to retry (transient failures);
+      // guard against a newer attempt having already claimed the ref.
+      if (lastResolvedInput.current === input) lastResolvedInput.current = null;
+      // Unreachable input is still worth persisting (the server may simply be
+      // unreachable from here right now); unparseable input is not.
+      if (result.reason !== "invalid") onCommit?.(input, false);
+    },
+    [resolver, onChangeText, onResolved, onCommit],
+  );
+
+  const runResolve = useCallback(() => {
     const input = value.trim();
     if (!input) {
       resolver.reset();
@@ -96,32 +135,19 @@ export function ServerUrlField({
       onCommit?.("", false); // clearing the field is a commit too
       return;
     }
-    lastResolvedInput.current = input;
-    lastAttemptInput.current = input;
-    const result = await resolver.resolve(input);
-    // Superseded by an external value replacement while in flight: the
-    // resolver was aborted by the effect above, but a candidate that had
-    // already validated could still surface here. Never adopt it.
-    if (latestValue.current.trim() !== input) return;
-    if (result.ok) {
-      // Remember the canonical URL so the blur following its adoption
-      // below doesn't trigger a redundant re-resolve, and so the external
-      // replacement effect doesn't mistake the adoption for one.
-      lastResolvedInput.current = result.url;
-      lastAttemptInput.current = result.url;
-      onChangeText(result.url); // adopt the canonical URL into the field
-      onResolved?.(result.url, result.meta);
-      onCommit?.(result.url, true);
+    const proceed = () => {
+      void tryAddress(input);
+    };
+    if (!askBeforeTrial) {
+      proceed();
       return;
     }
-    if (result.reason === "cancelled") return; // superseded by newer input
-    // Allow the next blur on the same input to retry (transient failures);
-    // guard against a newer attempt having already claimed the ref.
-    if (lastResolvedInput.current === input) lastResolvedInput.current = null;
-    // Unreachable input is still worth persisting (the server may simply be
-    // unreachable from here right now); unparseable input is not.
-    if (result.reason !== "invalid") onCommit?.(input, false);
-  }, [value, resolver, onChangeText, onResolved, onCommit]);
+    askBeforeTrial({
+      typed: input,
+      stillWanted: () => latestValue.current?.trim() === input,
+      proceed,
+    });
+  }, [value, resolver, onChangeText, onCommit, tryAddress, askBeforeTrial]);
 
   const handleSubmit = useCallback(() => {
     submittedInput.current = value.trim();

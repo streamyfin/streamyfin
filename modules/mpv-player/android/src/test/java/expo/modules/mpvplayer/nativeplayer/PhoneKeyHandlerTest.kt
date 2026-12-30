@@ -45,9 +45,8 @@ class PhoneKeyHandlerTest {
                 seekBackwardSec = 10.0
             }
         })
-        it.displayPosition = 100.0
         it.isReadyToSeek = true
-        it.duration = 600.0
+        it.onPositionChanged(100.0, duration = 600.0, cacheSeconds = 0.0)
     }
 
     private var exits = 0
@@ -197,7 +196,7 @@ class PhoneKeyHandlerTest {
 
     @Test
     fun aStreamWithoutDurationKeepsTheArrows() {
-        viewModel.duration = 0.0
+        viewModel.onPositionChanged(100.0, duration = 0.0, cacheSeconds = 0.0)
 
         assertFalse(press(KeyEvent.KEYCODE_DPAD_LEFT))
         assertFalse(press(KeyEvent.KEYCODE_DPAD_RIGHT))

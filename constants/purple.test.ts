@@ -31,11 +31,17 @@ const RGB = new RegExp(
   "gi",
 );
 
-const sources = FOLDERS.flatMap((folder) =>
-  readdirSync(join(ROOT, folder), { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.tsx?$/.test(file) && !/test\.tsx?$/.test(file))
-    .map((file) => join(folder, file)),
-);
+const sourcesIn = (folder: string): string[] =>
+  readdirSync(join(ROOT, folder), { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      // The lint specs write probes here and delete them while this one runs.
+      return entry.name.startsWith(".") ? [] : sourcesIn(path);
+    }
+    return /\.tsx?$/.test(path) && !/test\.tsx?$/.test(path) ? [path] : [];
+  });
+
+const sources = FOLDERS.flatMap(sourcesIn);
 
 const found = (pattern: RegExp) =>
   sources.flatMap((file) =>
