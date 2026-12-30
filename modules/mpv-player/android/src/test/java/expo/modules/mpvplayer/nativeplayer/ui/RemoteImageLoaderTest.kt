@@ -42,7 +42,8 @@ class RemoteImageLoaderTest {
     /** The app started again: nothing in memory, the same folder. */
     private fun started() = RemoteImageLoader(RemoteImageDiskCache(dir, 1_000_000))
 
-    private fun load(loader: RemoteImageLoader = started()) = runBlocking { loader.load(url, null) }
+    private fun load(loader: RemoteImageLoader = started(), headers: Map<String, String>? = null) =
+        runBlocking { loader.load(url, headers) }
 
     private fun answer(code: Int, body: ByteArray) =
         server.enqueue(MockResponse().setResponseCode(code).setBody(Buffer().write(body)))
@@ -89,5 +90,16 @@ class RemoteImageLoaderTest {
         val file = File(folder.root, "poster.png").apply { writeBytes(png) }
         assertEquals(3, runBlocking { started().load("file://${file.absolutePath}", null) }?.width)
         assertEquals(0, dir.listFiles().orEmpty().size)
+    }
+
+    @Test
+    fun anArtworkIsAskedForWithTheHeadersOfItsServerOnly() {
+        val other = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", other.url("/poster").toString()))
+        other.enqueue(MockResponse().setBody(Buffer().write(png)))
+        assertEquals(3, load(headers = mapOf("X-Gateway-Token" to "invented"))?.width)
+        assertEquals("invented", server.takeRequest().getHeader("X-Gateway-Token"))
+        assertNull(other.takeRequest().getHeader("X-Gateway-Token"))
+        other.shutdown()
     }
 }

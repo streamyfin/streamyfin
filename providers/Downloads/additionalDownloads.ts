@@ -8,6 +8,7 @@ import {
   getJellyfinHeadersForUrl,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { getItemImage } from "@/utils/getItemImage";
 import { getAuthHeaders } from "@/utils/jellyfin/jellyfin";
 import { getExternalSubtitleUrl } from "@/utils/jellyfin/subtitleUtils";
@@ -57,13 +58,11 @@ export async function downloadTrickplayImages(
     }
 
     downloadPromises.push(
-      File.downloadFileAsync(
+      downloadFile(
         url,
         destination,
-        optionsWithOptionalHeaders(
-          {},
-          getJellyfinHeadersForUrl(url, api.basePath),
-        ),
+        {},
+        getJellyfinHeadersForUrl(url, api.basePath),
       )
         .then(() => {
           totalSize += destination.size;
@@ -125,15 +124,14 @@ export async function downloadSubtitles(
 
     // No Jellyfin credentials on a URL the server does not host.
     const proxyHeaders = getJellyfinHeadersForUrl(url, api.basePath);
-    const headers = subtitle.IsExternalUrl
-      ? proxyHeaders
-      : { ...proxyHeaders, ...getAuthHeaders(api) };
+    const headers = subtitle.IsExternalUrl ? undefined : getAuthHeaders(api);
 
     try {
-      await File.downloadFileAsync(
+      await downloadFile(
         url,
         destination,
         optionsWithOptionalHeaders({}, headers),
+        proxyHeaders,
       );
       subtitle.DeliveryUrl = destination.uri;
     } catch (error) {

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
+import expo.modules.networksession.ImageRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -11,8 +12,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -104,14 +103,9 @@ class TrickplayProvider(private val config: TrickplayRecord) {
                     val filePath = Uri.parse(urlString).path ?: urlString.removePrefix("file://")
                     BitmapFactory.decodeFile(File(filePath).absolutePath)
                 } else {
-                    val url = URL(urlString)
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 20000
-                        config.headers?.forEach { (k, v) -> setRequestProperty(k, v) }
-                    }
-                    conn.inputStream.use { input ->
-                        BitmapFactory.decodeStream(input)
+                    ImageRequests.get(urlString, config.headers).use { response ->
+                        val body = response.body?.takeIf { response.isSuccessful }
+                        body?.byteStream()?.let(BitmapFactory::decodeStream)
                     }
                 }
                 if (bitmap != null) {

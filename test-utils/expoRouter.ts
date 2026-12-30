@@ -47,4 +47,5 @@ export const reactNavigationModule = {
   useHeaderHeight: () => 64,
   useNavigationState: <T>(select: (state: { routes: never[] }) => T) =>
     select({ routes: [] }),
+  useStateForPath: () => undefined,
 };

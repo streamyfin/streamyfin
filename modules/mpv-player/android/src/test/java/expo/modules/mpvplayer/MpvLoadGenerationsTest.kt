@@ -5,7 +5,10 @@ import org.junit.Test
 
 class MpvLoadGenerationsTest {
     // A load as load() makes it: a generation, then the playlist entry loadfile created.
-    private fun MpvLoadGenerations.load(entryId: Long): Long = begin().also { queue(it, entryId) }
+    private fun MpvLoadGenerations.load(entryId: Long): Long = opened().also { queue(it, entryId) }
+
+    /** A load on its way into mpv, before loadfile made its entry. */
+    private fun MpvLoadGenerations.opened(): Long = begin().also(::open)
 
     private fun playing(entryId: Long = 1): Pair<MpvLoadGenerations, Long> {
         val generations = MpvLoadGenerations()
@@ -67,7 +70,7 @@ class MpvLoadGenerationsTest {
 
     @Test fun startThatBeatsTheLoadToItsEntryStillCounts() {
         val (generations, _) = playing()
-        val second = generations.begin()
+        val second = generations.opened()
         // The event thread saw mpv start entry 2 before load() recorded it.
         generations.onStartFile(2)
         generations.queue(second, 2)
@@ -81,7 +84,7 @@ class MpvLoadGenerationsTest {
         for (idleBeforeQueue in listOf(false, true)) {
             val (generations, _) = playing()
             generations.load(entryId = 2)
-            val third = generations.begin()
+            val third = generations.opened()
             generations.onStartFile(3)
             // mpv sends one idle for the drop: it reports it, or nothing does.
             val earlyIdle = if (idleBeforeQueue) generations.onIdle() else null
@@ -100,7 +103,7 @@ class MpvLoadGenerationsTest {
 
     @Test fun loadWithoutAnEntryIdStillBecomesCurrentAtTheNextStart() {
         val (generations, _) = playing()
-        val second = generations.begin()
+        val second = generations.opened()
         // The entry id read after loadfile failed.
         generations.queue(second, null)
         assertNull(generations.current)
@@ -178,7 +181,7 @@ class MpvLoadGenerationsTest {
         // The start read nothing (mpv had dropped the file already) or the file's entry.
         for (startRead in listOf<Long?>(null, 2)) {
             val (generations, _) = playing()
-            val second = generations.begin()
+            val second = generations.opened()
             generations.onStartFile(startRead)
             assertEquals("start read $startRead", second, generations.onIdle())
             generations.queue(second, 2)
@@ -201,5 +204,31 @@ class MpvLoadGenerationsTest {
         generations.reset()
         generations.onStartFile(null)
         assertNull(generations.onIdle())
+    }
+
+    // Next pressed twice: the second load is asked for while mpv still opens the first one's file.
+    @Test fun aStartOfTheLoadBeingOpenedDoesNotCountForANewerOne() {
+        val generations = MpvLoadGenerations()
+        val first = generations.opened()
+        val second = generations.begin()
+        generations.onStartFile(1)
+        generations.queue(first, 1)
+        assertNull(generations.current)
+
+        generations.open(second)
+        generations.queue(second, 2)
+        generations.onStartFile(2)
+        assertEquals(second, generations.current)
+    }
+
+    // The next mpv numbers its entries from 1 again: a leftover entry 1 would take its start.
+    @Test fun aLoadStillOpeningAtTheTeardownLeavesNothingForTheNextMpv() {
+        val generations = MpvLoadGenerations()
+        val old = generations.opened()
+        generations.reset()
+        generations.queue(old, 1)
+        val next = generations.load(entryId = 1)
+        generations.onStartFile(1)
+        assertEquals(next, generations.current)
     }
 }
