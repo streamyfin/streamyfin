@@ -9,7 +9,7 @@ import {
 } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getSessionApi } from "@jellyfin/sdk/lib/utils/api";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 import { useAtomValue } from "jotai";
 import {
   useCallback,
@@ -58,6 +58,7 @@ import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
+import { useLeavePlayer } from "@/hooks/useLeavePlayer";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { useOrientation } from "@/hooks/useOrientation";
 import { usePlaybackManager } from "@/hooks/usePlaybackManager";
@@ -1582,6 +1583,25 @@ export default function DirectPlayerPage() {
     [item?.Id, onPlaybackStateChanged, setPlaying],
   );
 
+  // Behind a picture in picture window the controls, which see to the end on
+  // screen, are not up: the session of a video that is over ends here, or its
+  // window stays, black. Only iOS reports the end.
+  // Under a page a link or a notification opened, this one leaves once it is
+  // back on screen (useStopBeforeLeaving).
+  const navigation = useNavigation();
+  const leavePlayer = useLeavePlayer(() => navigation.isFocused());
+  const endedStreamRef = useRef<Stream | null>(null);
+  const stopEndedInWindow = useCallback(() => {
+    if (!stream || endedStreamRef.current !== stream) return;
+    // Another item was asked for, and this stream is still up until the page
+    // lets go of it: a stop here would keep that item from playing. The route
+    // can still name this one.
+    if (item?.Id !== itemId || routeItemIdRef.current !== itemId) return;
+    if (isPlaybackStoppedRef.current) return;
+    stop();
+    leavePlayer();
+  }, [stream, item?.Id, itemId, stop, leavePlayer]);
+
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
       const { isActive } = e.nativeEvent;
@@ -1591,9 +1611,10 @@ export default function DirectPlayerPage() {
       setIsPipMode(isActive);
       if (isActive) {
         _setShowControls(false);
+        stopEndedInWindow();
       }
     },
-    [],
+    [stopEndedInWindow],
   );
 
   const [isMounted, setIsMounted] = useState(false);
@@ -2347,6 +2368,10 @@ export default function DirectPlayerPage() {
                 onProgress={onProgress}
                 onPlaybackStateChange={onPlayerState}
                 onPictureInPictureChange={_onPictureInPictureChange}
+                onPlaybackEnd={(e) => {
+                  endedStreamRef.current = stream;
+                  if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
+                }}
                 onLoad={() => setIsVideoLoaded(true)}
                 onError={(e: { nativeEvent: MpvOnErrorEventPayload }) => {
                   console.error("Video Error:", e.nativeEvent);
