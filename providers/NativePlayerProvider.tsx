@@ -2918,6 +2918,19 @@ const NativePlayerProviderInner: React.FC<{
           return;
         }
         holdInactivity(session.isPlaying);
+        // Asked to play, it opened paused: the pause came while the stream
+        // waited to open. The start said it plays, and no change of state
+        // follows to correct the server. A group reports its own.
+        if (
+          payload.isPlaying === false &&
+          !session.hasPlaybackStarted &&
+          !syncRef.current.enabled
+        ) {
+          session.hasPlaybackStarted = true;
+          void reportNativeProgress(session, buildProgressInfo(session)).catch(
+            () => {},
+          );
+        }
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
           // (selection re-applies on onTracksReady) and restore its menu

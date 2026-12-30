@@ -2964,6 +2964,46 @@ describe("a stream asked for again while the film is paused", () => {
     }
   });
 
+  // Android holds the stream until the app is back on screen: a pause given
+  // by then opens it paused, after the start said it plays.
+  test.each([
+    { name: "tells the server", inGroup: false },
+    { name: "leaves the group to tell", inGroup: true },
+  ])("$name when a film asked to play opens paused", async ({ inGroup }) => {
+    const remote = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
+    try {
+      await openFilm();
+      mockSyncPlay.enabled = inGroup;
+      await pick(() => pickQuality());
+      remote.mockClear();
+      await loaded(false);
+      await act(async () =>
+        mockNative.emit("onProgress", {
+          position: 300,
+          duration: 1800,
+          progress: 300 / 1800,
+          cacheSeconds: 10,
+          didSeek: true,
+        }),
+      );
+      await settle();
+
+      // The seed of these tests starts at 0.
+      const paused = (PositionTicks: number) =>
+        expect.objectContaining({
+          PlaySessionId: "play-session-2",
+          IsPaused: true,
+          PositionTicks,
+        });
+      expect(remote.mock.calls.map(([info]) => info)).toEqual(
+        inGroup ? [] : [paused(0), paused(3_000_000_000)],
+      );
+    } finally {
+      mockSyncPlay.enabled = false;
+      remote.mockRestore();
+    }
+  });
+
   test("plays the episode picked from a paused one", async () => {
     await openFilm();
     await playState(false);

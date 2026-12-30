@@ -159,6 +159,14 @@ class NativePlayerSession(
         viewModel.onDismissRequested = { reason ->
             dismiss(reason)
         }
+        viewModel.onLocalTransport = { playing ->
+            // A stream waiting for its surface opens as last asked, and one that opens paused never plays to let
+            // the screen sleep (see load).
+            pendingConfig?.let {
+                it.stream.autoplay = playing
+                playbackStarted = !playing
+            }
+        }
         viewModel.onRotateRequested = {
             val orientation = hostActivity?.resources?.configuration?.orientation
             val target =

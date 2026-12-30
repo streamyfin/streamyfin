@@ -3,6 +3,7 @@ package expo.modules.mpvplayer.nativeplayer
 import android.os.Looper
 import android.view.Surface
 import android.view.SurfaceView
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import expo.modules.kotlin.Promise
 import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
@@ -11,6 +12,7 @@ import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,7 +23,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * A film reloaded while the app is away: with no surface to draw on, its stream waits for the return.
+ * A film reloaded while the app is away: with no surface to draw on, its stream waits for the return. A play or a
+ * pause given meanwhile reached the engine only, and the stream then opened as it had been asked to before.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -38,6 +41,8 @@ class NativePlayerSessionSurfaceWaitTest {
     private val engine = OrderedEngine()
     private val controller by lazy { Robolectric.buildActivity(ComponentActivity::class.java).setup() }
     private val holder by lazy { SurfaceView(RuntimeEnvironment.getApplication()).holder }
+    /** The play state each onLoad gave JS. */
+    private val openedPlaying = mutableListOf<Any?>()
     private val promise = object : Promise {
         override fun resolve(value: Any?) {}
         override fun reject(code: String?, message: String?, cause: Throwable?) {
@@ -45,7 +50,7 @@ class NativePlayerSessionSurfaceWaitTest {
         }
     }
     private val session = NativePlayerSession(
-        emit = { _, _ -> },
+        emit = { event, payload -> if (event == "onLoad") openedPlaying += payload["isPlaying"] },
         onTornDown = {},
         presenterProvider = { controller.get() },
     )
@@ -64,6 +69,7 @@ class NativePlayerSessionSurfaceWaitTest {
         session.surfaceCreated(holder)
         PlayerTestLooper.run()
         assertEquals(listOf("load", "play"), engine.asked)
+        openedPlaying.clear()
     }
 
     @After
@@ -103,6 +109,29 @@ class NativePlayerSessionSurfaceWaitTest {
     }
 
     @Test
+    fun aPlayGivenDuringTheWaitWins() {
+        leaveTheApp()
+        reload(autoplay = false)
+        viewModel.play()
+        assertEquals(listOf("load", "play"), comeBack())
+        assertEquals("JS is told it plays", listOf<Any?>(true), openedPlaying)
+    }
+
+    @Test
+    fun aPauseGivenDuringTheWaitWins() {
+        leaveTheApp()
+        reload(autoplay = true)
+        viewModel.pause()
+        assertEquals(listOf("load", "pause"), comeBack())
+        assertEquals("JS is told it is paused", listOf<Any?>(false), openedPlaying)
+
+        // Nothing ever plays to say the screen may sleep.
+        viewModel.onLoadingChanged(false)
+        val flags = controller.get().window.attributes.flags
+        assertFalse("the screen may sleep", flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0)
+    }
+
+    @Test
     fun aFilmReloadedToStayPausedStaysPausedWithoutAnOrder() {
         leaveTheApp()
         reload(autoplay = false)
@@ -114,6 +143,16 @@ class NativePlayerSessionSurfaceWaitTest {
         leaveTheApp()
         reload(autoplay = true)
         assertEquals(listOf("load", "play"), comeBack())
+    }
+
+    // Leaving pauses a film that plays: one whose stream waits comes back paused too, as with nothing changed.
+    @Test
+    fun aFilmLeftWhileItsStreamWaitsComesBackPaused() {
+        viewModel.onPauseChanged(false)
+        session.surfaceDestroyed(holder)
+        reload(autoplay = true)
+        controller.pause().stop()
+        assertEquals(listOf("load", "pause"), comeBack())
     }
 
     // The recovery is only dropped for a new stream: with none, it is what draws a paused film again.
