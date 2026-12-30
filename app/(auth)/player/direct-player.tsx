@@ -113,6 +113,7 @@ import {
   type SubtitleDelayRouteParams,
   subtitleDelayQuery,
 } from "@/utils/directPlayer/subtitleDelayParam";
+import { receivesSubtitleFile } from "@/utils/directPlayer/subtitleFile";
 import { createVolumeStepper } from "@/utils/directPlayer/volumeStepper";
 import { isExpectedError } from "@/utils/errors";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
@@ -655,6 +656,15 @@ export default function DirectPlayerPage() {
     isError: false,
   });
 
+  // The subtitle whose file is on its way. Dropped by a later pick, and with
+  // the player it was made for: the next one applies the selection itself.
+  const subtitlePickRef = useRef<AbortController | null>(null);
+  const dropSubtitlePick = useCallback(() => {
+    subtitlePickRef.current?.abort();
+    subtitlePickRef.current = null;
+  }, []);
+  useEffect(() => dropSubtitlePick, [itemId, dropSubtitlePick]);
+
   // Ref to store the stream fetch function for refreshing subtitle tracks
   const refetchStreamRef = useRef<(() => Promise<Stream | null>) | null>(null);
 
@@ -773,6 +783,7 @@ export default function DirectPlayerPage() {
     // can hold up for seconds, then neither plays nor fails anything.
     let current = true;
     const fetchStreamData = async (): Promise<Stream | null> => {
+      dropSubtitlePick();
       // A remote Stop can end playback with the page still up, when there is
       // no screen to go back to: a stopped page negotiates nothing more.
       if (isPlaybackStoppedRef.current) return null;
@@ -942,6 +953,7 @@ export default function DirectPlayerPage() {
     user?.Id,
     downloadedItem,
     offline,
+    dropSubtitlePick,
   ]);
 
   useEffect(() => {
@@ -1743,6 +1755,8 @@ export default function DirectPlayerPage() {
     ],
   );
 
+  const playsWithExoPlayer = getActivePlayerType(settings) === "exoplayer";
+
   // TV subtitle track change handler
   /**
    * Resolve a Jellyfin subtitle index against MPV's *real* track list and apply
@@ -1753,18 +1767,45 @@ export default function DirectPlayerPage() {
    */
   const applySubtitleSelection = useCallback(
     async (jellyfinSubtitleIndex: number) => {
+      dropSubtitlePick();
+      const pick = new AbortController();
+      subtitlePickRef.current = pick;
+      const { signal } = pick;
       const subtitleStreams = stream?.mediaSource?.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
       );
+      const getExpectedExternalUrl = (s: MediaStream) =>
+        getExternalSubtitleUrl(s, { offline, basePath: api?.basePath });
+      // ExoPlayer stops loading the film while the file of the subtitle it
+      // shows is on its way, and freezes once its buffer is played. So the
+      // server has to send the file once before ExoPlayer asks for it. mpv
+      // opens each file on a thread of its own.
+      const canShow = async () => {
+        const sub = subtitleStreams?.find(
+          (s) => s.Index === jellyfinSubtitleIndex,
+        );
+        const url =
+          sub?.DeliveryMethod === "External"
+            ? getExpectedExternalUrl(sub)
+            : undefined;
+        if (!api || !sub || !url?.startsWith("http")) return true;
+        // A later pick may be on screen already.
+        if (signal.aborted) return false;
+        // Not turned off, the last subtitle only stays a little longer.
+        await videoRef.current?.disableSubtitles?.().catch(() => {});
+        const received = await receivesSubtitleFile({ sub, url, api, signal });
+        // The pick stays, as with mpv: the next episode asks for it too.
+        return received && !signal.aborted;
+      };
       return applyMpvSubtitleSelection(videoRef.current, {
         subtitleStreams,
         jellyfinSubtitleIndex,
-        getExpectedExternalUrl: (s) =>
-          getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+        getExpectedExternalUrl,
         isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
+        canShow: playsWithExoPlayer ? canShow : undefined,
       });
     },
-    [stream?.mediaSource, offline, api?.basePath],
+    [stream?.mediaSource, offline, api, playsWithExoPlayer, dropSubtitlePick],
   );
 
   // Saved files given to mpv again because it had not kept them, this item.
@@ -1907,6 +1948,7 @@ export default function DirectPlayerPage() {
         return;
       }
 
+      dropSubtitlePick();
       setCurrentSubtitleIndex(index);
       if (updateRoute) router.setParams({ subtitleIndex: String(index) });
       if (isLocalSubtitleIndex(index)) {
@@ -1917,6 +1959,13 @@ export default function DirectPlayerPage() {
         return;
       }
 
+      // On screen already: its file, asked for again, would take it off.
+      if (
+        playsWithExoPlayer &&
+        index === currentSubtitleIndex &&
+        (await videoRef.current?.getCurrentSubtitleTrack?.().catch(() => 0))
+      )
+        return;
       const result = await applySubtitleSelection(index);
       // Safety net: a menu-listed sub the player can't select (server-burned
       // Encode, sidecar never sub-added) needs the server to re-process the
@@ -1931,6 +1980,8 @@ export default function DirectPlayerPage() {
     },
     [
       applySubtitleSelection,
+      dropSubtitlePick,
+      playsWithExoPlayer,
       replaceWithTrackSelection,
       stream?.mediaSource,
       currentSubtitleIndex,
@@ -2103,10 +2154,11 @@ export default function DirectPlayerPage() {
       const pos = locals.findIndex((s) => s.filePath === path);
       const index = localSubtitleIndex(Math.max(pos, 0));
       playerAddedSubtitleRef.current = { index, path };
+      dropSubtitlePick();
       setCurrentSubtitleIndex(index);
       await videoRef.current?.addSubtitleFile?.(path, true);
     },
-    [itemId],
+    [itemId, dropSubtitlePick],
   );
 
   // TV: Refresh subtitle tracks after server-side subtitle download
