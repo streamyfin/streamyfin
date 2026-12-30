@@ -2,10 +2,8 @@ import { File, Paths } from "expo-file-system";
 import { useAtomValue } from "jotai";
 import { useCallback } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
-import {
-  getJellyfinHeadersForUrl,
-  optionsWithOptionalHeaders,
-} from "@/utils/customHeaders";
+import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { storage } from "@/utils/mmkv";
 
 const useImageStorage = () => {
@@ -34,10 +32,11 @@ const useImageStorage = () => {
         `img-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`,
       );
       try {
-        const downloaded = await File.downloadFileAsync(
+        const downloaded = await downloadFile(
           url,
           tmpFile,
-          optionsWithOptionalHeaders({ idempotent: true }, headers),
+          { idempotent: true },
+          headers,
         );
         return await downloaded.base64();
       } catch (error) {

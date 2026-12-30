@@ -50,7 +50,7 @@ import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { isAbortLikeError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
-import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -286,13 +286,6 @@ const MobilePage: React.FC = () => {
     refetch,
     onOpen: request,
   });
-
-  const isAnime = useMemo(
-    () =>
-      (details?.keywords.some((k) => k.id === ANIME_KEYWORD_ID) || false) &&
-      mediaType === MediaType.TV,
-    [details],
-  );
 
   const issueTypeOptionGroups = useMemo(
     () => [
@@ -592,7 +585,7 @@ const MobilePage: React.FC = () => {
         title={mediaTitle}
         id={result.id!}
         type={mediaType}
-        isAnime={isAnime}
+        isAnime={isAnimeSeries(details)}
         details={
           mediaType === MediaType.TV ? (details as TvDetails) : undefined
         }

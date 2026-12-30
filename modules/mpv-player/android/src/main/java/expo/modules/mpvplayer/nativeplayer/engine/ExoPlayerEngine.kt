@@ -56,6 +56,7 @@ import expo.modules.mpvplayer.DeviceKind
 import expo.modules.mpvplayer.redactStreamUrls
 import expo.modules.mpvplayer.MpvPauseReport
 import expo.modules.mpvplayer.nativeplayer.MpvOwnership
+import expo.modules.networksession.UpgradeRedirectDataSource
 import kotlin.math.roundToInt
 
 /**

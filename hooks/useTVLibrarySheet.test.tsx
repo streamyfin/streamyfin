@@ -60,6 +60,7 @@ function LibraryPage() {
     Genres: ["Drama"],
     Tags: ["Tag 60"],
   });
+  const [matchAll, setMatchAll] = useState(false);
   const group = (
     key: string,
     values: string[],
@@ -80,6 +81,12 @@ function LibraryPage() {
         setPicks({ ...picks, [key]: multi ? [...picked, value] : [value] }),
     };
   };
+  const matchAllSetting = {
+    key: "matchAll",
+    label: "Match all",
+    selected: matchAll,
+    onSelect: () => setMatchAll(!matchAll),
+  };
   const buildSheet = (title: "Filters" | "Letters") => ({
     title,
     groups:
@@ -88,7 +95,7 @@ function LibraryPage() {
         : [
             group("Order", ["Name", "Date"]),
             group("Genres", ["Drama", "Comedy"], true),
-            group("Tags", TAGS, true),
+            { ...group("Tags", TAGS, true), settings: [matchAllSetting] },
           ],
     onReset: title === "Filters" ? () => setPicks({}) : undefined,
     onClose: () => {
@@ -98,7 +105,7 @@ function LibraryPage() {
   });
   useEffect(() => {
     if (open) store.set(tvLibrarySheetAtom, buildSheet(open));
-  }, [open, picks]);
+  }, [open, picks, matchAll]);
   const show = (title: "Filters" | "Letters") => () => {
     setOpen(title);
     openSheet(buildSheet(title));
@@ -292,6 +299,27 @@ describe("the library sheet on Apple TV", () => {
     ).toBeTruthy();
     await press("Tags");
     expect(firstTags(4)).toEqual(["Tag 2", "Tag 3", "Tag 60", "Tag 1"]);
+  });
+
+  test("Match all is set in front of the tags, and their list stays open", async () => {
+    const app = await openSheetOn("ios", "Open filters");
+    await press("Tags");
+    expect(isPicked("Match all")).toBe(false);
+
+    await press("Match all");
+    await press("Tag 2");
+    expect(openRoutes(app)).toEqual(["index", SHEET, LIST]);
+    expect(["Match all", "Tag 60", "Tag 1", "Tag 2"].filter(isPicked)).toEqual([
+      "Match all",
+      "Tag 60",
+      "Tag 2",
+    ]);
+    expect(firstTags(3)).toEqual(["Tag 60", "Tag 1", "Tag 2"]);
+
+    await pressMenu();
+    await press("Tags");
+    expect(isPicked("Match all")).toBe(true);
+    expect(cardAround("Match all").props.focusable).toBe(true);
   });
 
   // Only the pick can take the focus at first: it has to be drawn, however far

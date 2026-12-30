@@ -29,6 +29,8 @@ dependencies {
   implementation "androidx.media3:media3-exoplayer-hls:${media3Version}"
   implementation "androidx.media3:media3-ui:${media3Version}"
   implementation "androidx.media3:media3-common:${media3Version}"
+  // The HTTP source, shared with mpv-player.
+  implementation project(':network-session')
 
   // FFmpeg software decoders — DTS / TrueHD / AC-4 / WMA / older video
   // codecs that MediaCodec doesn't ship with on most Android TVs.
@@ -47,6 +49,4 @@ dependencies {
   // The view test builds an AppContext, whose constructor takes a React context.
   testImplementation 'com.facebook.react:react-android'
   testImplementation 'org.robolectric:robolectric:4.18.1'
-  testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.1'
-  testImplementation 'com.squareup.okhttp3:okhttp-tls:4.12.1'
 }

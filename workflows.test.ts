@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { runInNewContext } from "node:vm";
 import ignore from "ignore";
+import { familyOf } from "./scripts/ci/prune-compile-caches";
 
 // The CI workflows name modules, paths and commands by hand, and nothing fails
 // when one of those lists falls behind the tree: the workflow stays green while
@@ -839,6 +840,19 @@ describe("every workflow", () => {
       ),
     ).toEqual([]);
   });
+
+  // GitHub starts no workflow for what GITHUB_TOKEN does. A pull request that
+  // token puts in the merge queue gets no run for its group, and the queue
+  // stalls on checks that never come, as it did for #2257 and #2955.
+  test("leaves the merge queue to a person", () => {
+    const merges =
+      /\bgh pr merge\b|enablePullRequestAutoMerge|enqueuePullRequest|enable-pull-request-automerge/;
+    expect(
+      workflowFiles.filter((name) =>
+        merges.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
 });
 
 /** The `on:` block of a workflow, without its comments. */
@@ -1227,5 +1241,97 @@ describe("conflict.yml", () => {
   test("cannot hold its runner for long", () => {
     const minutes = conflict.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1];
     expect(Number(minutes)).toBeLessThanOrEqual(5);
+  });
+});
+
+describe("prune-compile-caches.yml", () => {
+  // It follows the workflow that saves the caches by its display name, and a
+  // name no workflow answers to never fires: no error, no run.
+  test("follows the builds of develop", () => {
+    const trigger = triggersOf("prune-compile-caches.yml");
+    expect(trigger).toContain(
+      `    workflows: [${JSON.stringify(nameOf("build-apps.yml"))}]\n`,
+    );
+    expect(trigger).toMatch(/^ {4}types: \[completed\]$/m);
+    expect(trigger).toMatch(/^ {4}branches: \[develop\]$/m);
+  });
+
+  describe("starts for", () => {
+    const condition = withoutComments(
+      readWorkflow("prune-compile-caches.yml"),
+    ).match(/^ {4}if: (.+)$/m)?.[1];
+    const starts = (event: string, head = "streamyfin/streamyfin") =>
+      runInNewContext(condition ?? "undefined", {
+        contains: (list: string[], item: string) => list.includes(item),
+        fromJSON: JSON.parse,
+        github: {
+          repository: "streamyfin/streamyfin",
+          event: {
+            workflow_run: { event, head_repository: { full_name: head } },
+          },
+        },
+      });
+
+    // Each of them can build in full on develop, and saves its caches there.
+    test.each(["push", "schedule", "workflow_dispatch"])(
+      "a build of develop by %s",
+      (event) => {
+        expect(triggersOf("build-apps.yml")).toMatch(
+          new RegExp(`^ {2}${event}:`, "m"),
+        );
+        expect(starts(event)).toBe(true);
+      },
+    );
+
+    // The branch filter reads the name alone: a fork's pull request from a
+    // branch named develop passes it.
+    test("no pull request, not even from a fork's develop", () => {
+      expect(starts("pull_request", "fork/streamyfin")).toBe(false);
+      expect(starts("pull_request")).toBe(false);
+      expect(starts("push", "fork/streamyfin")).toBe(false);
+    });
+  });
+
+  // Its token can delete every cache of the repository.
+  test("runs develop's script with no other right", () => {
+    const [top, job] = withoutComments(
+      readWorkflow("prune-compile-caches.yml"),
+    ).split(/^jobs:\n/m);
+    expect(top).toMatch(/^permissions: \{\}$/m);
+    expect(
+      job
+        .match(/^ {4}permissions:\n((?: {6}.+\n)+)/m)?.[1]
+        .trim()
+        .split(/\s*\n\s*/),
+    ).toEqual(["contents: read", "actions: write"]);
+    expect(job).toMatch(/^ {10}ref: develop$/m);
+    expect(job).toMatch(/^ {10}persist-credentials: false$/m);
+    expect(job).toMatch(
+      /^ {8}run: bun scripts\/ci\/prune-compile-caches\.ts$/m,
+    );
+  });
+
+  // A key that ends with the commit is saved again by every build. One the
+  // script does not know would fill the 10 GB without a word.
+  test("knows every cache key that ends with the commit", () => {
+    const keys = [
+      ...localActions.values(),
+      ...workflowFiles.map((name) => withoutComments(readWorkflow(name))),
+    ].flatMap((text) =>
+      [...text.matchAll(/^ +key: (.*\$\{\{ github\.sha \}\})$/gm)].map(
+        (match) => match[1],
+      ),
+    );
+    expect(keys).not.toEqual([]);
+    const saved = keys.map((key) =>
+      key
+        .replace(/\$\{\{ inputs\.key \}\}/, "ios-phone-unsigned")
+        .replace(/\$\{\{ runner\.arch \}\}/, "ARM64")
+        .replace(
+          /\$\{\{ github\.sha \}\}/,
+          "0123456789abcdef".repeat(3).slice(8),
+        ),
+    );
+    expect(saved.filter((key) => !familyOf(key))).toEqual([]);
   });
 });
