@@ -402,9 +402,14 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
 jest.mock("@/utils/jellyfin/bitrateTest", () => ({
   detectBitrate: async () => 12_000_000,
 }));
+const mockSetSubtitleAssOverride = jest.fn();
 jest.mock("@/utils/subtitles/subtitleStyle", () => ({
-  applySubtitleStyle: async () => {},
-  buildSubtitleStyle: () => ({}),
+  applySubtitleStyle: async (
+    _player: unknown,
+    style: { assOverride: string },
+  ) => mockSetSubtitleAssOverride(style.assOverride),
+  buildSubtitleStyle: jest.requireActual("@/utils/subtitles/subtitleStyle")
+    .buildSubtitleStyle,
 }));
 jest.mock("@/components/Loader", () => ({ Loader: () => null }));
 jest.mock("@/components/video-player/controls/AutoSubtitleNotice", () => ({
@@ -2187,6 +2192,52 @@ describe("direct player stop report", () => {
   describe("on TV, where the controls re-negotiate the stream through the page", () => {
     beforeEach(() => stubReactNative({ isTV: true }));
     afterEach(() => stubReactNative());
+
+    // The server hands an MP4's own subtitle over with a size in every line
+    // that is several times too big; an SRT next to it keeps its italics.
+    test("leaves out the styles only of an MP4's own subtitle", async () => {
+      const files = { 2: "/2/Stream.srt", 3: "/3/Stream.srt" };
+      mockMediaStreams = ([2, 3] as const).map((Index) => ({
+        Type: "Subtitle",
+        Index,
+        Codec: Index === 2 ? "mov_text" : "subrip",
+        IsTextSubtitleStream: true,
+        DeliveryMethod: "External",
+        DeliveryUrl: files[Index],
+      }));
+      const embedded = mockPlayer.getSubtitleTracks.getMockImplementation();
+      mockPlayer.getSubtitleTracks.mockResolvedValue(
+        ([2, 3] as const).map((id) => ({
+          id,
+          external: true,
+          externalFilename: `https://jellyfin.example.com${files[id]}`,
+        })),
+      );
+      try {
+        await openPlayer();
+        await act(async () => {
+          mockPlayerProps?.onTracksReady?.({ nativeEvent: {} } as Parameters<
+            NonNullable<MpvPlayerViewProps["onTracksReady"]>
+          >[0]);
+        });
+
+        for (const [picked, mode] of [
+          [2, "strip"],
+          [3, "no"],
+        ] as const) {
+          await act(async () =>
+            mockControlsProps?.onSubtitleIndexChange?.(picked),
+          );
+          await waitFor(() =>
+            expect(mockSetSubtitleAssOverride).toHaveBeenLastCalledWith(mode),
+          );
+          expect(mockPlayer.setSubtitleTrack).toHaveBeenLastCalledWith(picked);
+        }
+      } finally {
+        mockPlayer.getSubtitleTracks.mockImplementation(embedded);
+        mockMediaStreams = [];
+      }
+    });
 
     // The remote's keys go to JS on TV. An active session took Play/Pause
     // again and undid the toggle.

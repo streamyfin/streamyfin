@@ -42,9 +42,6 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 jest.mock("@/utils/profiles/native", () => ({
   generateDeviceProfile: () => ({}),
 }));
-jest.mock("@/utils/subtitles/subtitleStyle", () => ({
-  buildSubtitleStyle: () => ({}),
-}));
 let mockCastAvailable = true;
 jest.mock("@/modules/mpv-player/src/cast", () => ({
   isCastAvailable: () => mockCastAvailable,
@@ -774,13 +771,13 @@ describe("external sidecar subtitles", () => {
     SERVER,
   )}`;
 
-  const buildWithSidecar = async () => {
+  const buildWithSidecar = async (stream = sidecar(), subtitleIndex = -1) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/item-1/stream?static=true`,
       sessionId: "session-1",
       mediaSource: {
         Id: "source-1",
-        MediaStreams: [{ Type: "Video", Index: 0 }, sidecar()],
+        MediaStreams: [{ Type: "Video", Index: 0 }, stream],
       },
     } as Awaited<ReturnType<typeof getStreamUrl>>);
 
@@ -791,7 +788,7 @@ describe("external sidecar subtitles", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
       } as Settings,
-      req: { itemId: "item-1", offline: false },
+      req: { itemId: "item-1", offline: false, subtitleIndex },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
@@ -811,6 +808,17 @@ describe("external sidecar subtitles", () => {
 
   afterEach(() => {
     getActivePlayerType.mockReturnValue("mpv");
+  });
+
+  test("starts an MP4's own subtitle without the size each line carries", async () => {
+    getActivePlayerType.mockReturnValue("mpv");
+    const modeFor = async (Codec: string, picked = 5) =>
+      (await buildWithSidecar({ ...sidecar(), Codec }, picked))?.config
+        .subtitleStyle?.assOverride;
+
+    expect(await modeFor("mov_text")).toBe("strip");
+    expect(await modeFor("mov_text", -1)).toBe("no");
+    expect(await modeFor("subrip")).toBe("no");
   });
 
   test("negotiates for the engine it plays with", async () => {

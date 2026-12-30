@@ -1,3 +1,5 @@
+import type * as RealFileSystem from "expo-file-system";
+
 const existing = new Set<string>();
 const deleted: string[] = [];
 const undeletable = new Set<string>();
@@ -95,6 +97,12 @@ class FakeFile extends FakeEntry {
     return destination;
   }
 
+  /** Puts the file on the fake disk with these bytes, over any it had. */
+  async write(content: ArrayBuffer) {
+    existing.add(this.location);
+    contents.set(this.location, new Uint8Array(content));
+  }
+
   /** Re-keys the entry, like the real move: the old path stops existing. */
   move(destination: FakeFile | FakeDirectory | string) {
     const to = withoutTrailingSlash(
@@ -115,7 +123,7 @@ class FakeFile extends FakeEntry {
   }
 
   /** Creates the file when it is missing, like the real one. */
-  write(content: string) {
+  writeSync(content: string) {
     existing.add(this.location);
     contents.set(this.location, new TextEncoder().encode(content));
   }
@@ -169,6 +177,12 @@ class FakeDirectory extends FakeEntry {
   }
 }
 
+/** What the fakes offer and the real classes do not: any name here fails the type check. */
+type Invented =
+  | Exclude<keyof FakeFile, keyof RealFileSystem.File>
+  | Exclude<keyof FakeDirectory, keyof RealFileSystem.Directory>;
+({}) satisfies Record<Invented, never>;
+
 /** Where `Paths.document` points in a spec. */
 export const DOCUMENTS = "file:///documents";
 /** Where `Paths.cache` points in a spec. */
@@ -186,7 +200,7 @@ export const DISK_AVAILABLE = 10_000_000_000;
  *
  * Only what the app's delete, download and completeness-probe paths call is implemented: the
  * `File` and `Directory` constructors, `uri`, `exists`, `size`, `delete()`,
- * `File.downloadFileAsync()`, `File.move()`, `File.info()`, `File.write()`, `File.open()` with its
+ * `File.downloadFileAsync()`, `File.write()`, `File.writeSync()`, `File.move()`, `File.info()`, `File.open()` with its
  * handle's `offset`, `size`, `readBytesSync()` and `close()`, and `create()` and `list()` on a directory.
  */
 export const fileSystemModule = {

@@ -2252,11 +2252,21 @@ export default function DirectPlayerPage() {
       buildSubtitleStyle(settings, {
         scale: effectiveScale,
         marginY: effectiveMarginY,
+        subtitle: stream?.mediaSource?.MediaStreams?.find(
+          (s) => s.Type === "Subtitle" && s.Index === currentSubtitleIndex,
+        ),
       }),
     ).catch((error: unknown) => {
       console.error("Failed to apply subtitle settings:", error);
     });
-  }, [tracksReady, settings, stream?.mediaSource, windowWidth, windowHeight]);
+  }, [
+    tracksReady,
+    settings,
+    stream?.mediaSource,
+    currentSubtitleIndex,
+    windowWidth,
+    windowHeight,
+  ]);
 
   // Apply initial playback speed when video loads
   useEffect(() => {

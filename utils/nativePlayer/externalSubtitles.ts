@@ -16,6 +16,7 @@ import {
   getJellyfinHeadersForUrl,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { getExternalSubtitleUrl } from "@/utils/jellyfin/subtitleUtils";
 import { writeInfoLog } from "@/utils/log";
 
@@ -247,16 +248,10 @@ export const prefetchExternalSubtitles = async (params: {
     const stagingUri = pending.uri;
     // No Jellyfin credentials on a URL the server does not host.
     const proxyHeaders = getJellyfinHeadersForUrl(url, params.api.basePath);
-    const headers = sub.IsExternalUrl
-      ? proxyHeaders
-      : {
-          ...proxyHeaders,
-          ...(params.api.accessToken
-            ? {
-                Authorization: `MediaBrowser Token="${params.api.accessToken}"`,
-              }
-            : {}),
-        };
+    const headers =
+      sub.IsExternalUrl || !params.api.accessToken
+        ? undefined
+        : { Authorization: `MediaBrowser Token="${params.api.accessToken}"` };
     // Downloads land on a throwaway .part name and are moved into place on
     // completion, so a transfer cut short never leaves a partial file under
     // the final name for a future session to serve. Its time up, the native
@@ -267,10 +262,11 @@ export const prefetchExternalSubtitles = async (params: {
     const task: Promise<void> = (async () => {
       try {
         await withTimeout(
-          File.downloadFileAsync(
+          downloadFile(
             url,
             pending,
             optionsWithOptionalHeaders({ signal: transfer.signal }, headers),
+            proxyHeaders,
           ),
           Math.min(deadline - Date.now(), perSubtitleMs),
         );
@@ -482,22 +478,19 @@ export const fetchExternalSubtitle = async (params: {
     params.url,
     params.api.basePath,
   );
-  const headers = params.sub.IsExternalUrl
-    ? proxyHeaders
-    : {
-        ...proxyHeaders,
-        ...(params.api.accessToken
-          ? { Authorization: `MediaBrowser Token="${params.api.accessToken}"` }
-          : {}),
-      };
+  const headers =
+    params.sub.IsExternalUrl || !params.api.accessToken
+      ? undefined
+      : { Authorization: `MediaBrowser Token="${params.api.accessToken}"` };
   const transfer = new AbortController();
   const task: Promise<void> = (async () => {
     try {
       await withTimeout(
-        File.downloadFileAsync(
+        downloadFile(
           params.url,
           pending,
           optionsWithOptionalHeaders({ signal: transfer.signal }, headers),
+          proxyHeaders,
         ),
         deadline - Date.now(),
       );

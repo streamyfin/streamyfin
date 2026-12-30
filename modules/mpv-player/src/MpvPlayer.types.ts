@@ -208,7 +208,7 @@ export interface MpvPlayerViewRef {
   setSubtitleBorderStyle: (
     style: "outline-and-shadow" | "background-box",
   ) => Promise<void>;
-  setSubtitleAssOverride: (mode: "no" | "force") => Promise<void>;
+  setSubtitleAssOverride: (mode: "no" | "force" | "strip") => Promise<void>;
   // Audio controls
   getAudioTracks: () => Promise<AudioTrack[]>;
   setAudioTrack: (trackId: number) => Promise<void>;
