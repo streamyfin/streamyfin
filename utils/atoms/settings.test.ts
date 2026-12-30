@@ -106,17 +106,24 @@ describe("engine vs chrome resolution on Android TV", () => {
     expect(getActivePlayerType(s)).toBe("exoplayer");
   });
 
-  test("toggle on from the mpv default keeps the mpv profile", () => {
-    const s = { nativeVideoPlayerAndroidTV: true };
-    expect(isNativeChromeActive(s)).toBe(true);
-    expect(getActivePlayerType(s)).toBe("mpv");
-    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.MPV);
-    expect(getActiveVideoPlayerEngine({})).toBe(VideoPlayer.MPV);
+  test("an unset engine pick is ExoPlayer on Android TV", () => {
+    expect(isNativeChromeActive({})).toBe(false);
+    expect(getActivePlayerType({})).toBe("exoplayer");
+    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.ExoPlayer);
+    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.ExoPlayer);
   });
 
-  test("an unset engine pick resolves to mpv everywhere", () => {
-    expect(getActivePlayerType({})).toBe("mpv");
-    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.MPV);
+  test("an explicit MPV pick keeps MPV, chrome on or off", () => {
+    const s = {
+      videoPlayer: VideoPlayer.MPV,
+      nativeVideoPlayerAndroidTV: true,
+    };
+    expect(isNativeChromeActive(s)).toBe(true);
+    expect(getActivePlayerType(s)).toBe("mpv");
+    expect(getActiveVideoPlayerEngine(s)).toBe(VideoPlayer.MPV);
+    expect(getActiveVideoPlayer({ videoPlayer: VideoPlayer.MPV })).toBe(
+      VideoPlayer.MPV,
+    );
   });
 });
 
