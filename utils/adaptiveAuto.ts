@@ -116,6 +116,8 @@ export class AdaptiveAuto {
   private seekLoadUntil = 0;
   /** What the player loads now, it loads for a seek. */
   private seekLoad = false;
+  /** The last seek landed, its first image shown. */
+  private seekLanded = false;
   /** Since when a stream that has shown no image yet loads. */
   private startingSince: number | undefined;
   /** This stream replaces one that showed no image: a start is lowered once. */
@@ -147,6 +149,7 @@ export class AdaptiveAuto {
     this.loadingSince = undefined;
     this.seekLoadUntil = 0;
     this.seekLoad = false;
+    this.seekLanded = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
@@ -161,15 +164,17 @@ export class AdaptiveAuto {
     this.moved(now);
     this.seekLoadUntil = now + ADAPTIVE_GRACE_MS;
     this.seekLoad = this.loading;
+    this.seekLanded = false;
   }
 
   /**
    * The seek is over, or its load is about to be. One that lands on the last of
-   * the cache plays that, then waits for the rest: the same wait goes on.
+   * the cache plays that, then waits for the rest, as long as a seek may.
    */
   landed(now: number): void {
     this.moved(now);
     this.seekLoadUntil = now + ADAPTIVE_LANDING_MS;
+    this.seekLanded = true;
   }
 
   private moved(now: number): void {
@@ -326,7 +331,7 @@ export class AdaptiveAuto {
           now - from >= ADAPTIVE_STALL_BUDGET_MS &&
           this.slowThroughput(now) !== undefined;
         const overdue =
-          this.stream.playMethod !== "Transcode" &&
+          (this.stream.playMethod !== "Transcode" || this.seekLanded) &&
           now - this.loadingSince >= ADAPTIVE_START_BUDGET_MS;
         return slowLink || overdue ? this.stepDown(now) : null;
       }

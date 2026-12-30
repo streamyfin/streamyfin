@@ -460,8 +460,9 @@ describe("the load of a seek", () => {
     const waitAfterLanding = (
       cacheAt: (seconds: number) => number,
       lasts = Number.POSITIVE_INFINITY,
+      stream = direct(0),
     ) => {
-      const auto = started();
+      const auto = started(stream);
       if (player === "ExoPlayer") auto.state(20_000, true, true);
       auto.seeked(20_000);
       if (player === "mpv") auto.state(20_010, true, true);
@@ -491,6 +492,22 @@ describe("the load of a seek", () => {
         after: 15_000,
         kind: "stepDown",
         cap: 4 * MB,
+      });
+    });
+
+    // mpv reads nothing of the link while it waits: no other limit would do.
+    test("waits no longer for a transcode, whose first image came", () => {
+      const transcode: AdaptiveStream = {
+        ...direct(0),
+        playMethod: "Transcode",
+        cap: 4 * MB,
+        streamBitrate: 4 * MB,
+      };
+
+      expect(waitAfterLanding(() => 0.1, undefined, transcode)).toEqual({
+        after: 15_000,
+        kind: "stepDown",
+        cap: 2 * MB,
       });
     });
 
