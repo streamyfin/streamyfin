@@ -127,7 +127,7 @@ export default function AudiobookScreen() {
         {isLoading ? (
           <Loader />
         ) : (
-          <Text className='text-neutral-500 text-center'>
+          <Text className='text-foreground-muted text-center'>
             {isOffline
               ? t("audiobooks.not_downloaded")
               : t("audiobooks.book_not_found")}
@@ -160,7 +160,7 @@ export default function AudiobookScreen() {
       <View className='items-center'>
         <View
           style={{
-            shadowColor: "#000",
+            shadowColor: Colors.black,
             shadowOffset: { width: 0, height: 10 },
             shadowOpacity: 0.5,
             shadowRadius: 18,
@@ -169,7 +169,7 @@ export default function AudiobookScreen() {
         >
           <AudiobookCover book={book} size={coverSize} />
         </View>
-        <Text className='text-white text-2xl font-bold mt-5 text-center'>
+        <Text className='text-foreground text-2xl font-bold mt-5 text-center'>
           {book.title}
         </Text>
         {book.authors.length > 0 && (
@@ -184,30 +184,30 @@ export default function AudiobookScreen() {
               })
             }
           >
-            <Text className='text-purple-400 text-base mt-1 text-center'>
+            <Text className='text-accent text-base mt-1 text-center'>
               {book.authors.join(", ")}
             </Text>
           </TouchableOpacity>
         )}
         {book.narrators.length > 0 && (
-          <Text className='text-neutral-400 text-sm mt-1 text-center'>
+          <Text className='text-foreground-muted text-sm mt-1 text-center'>
             {t("audiobooks.read_by", { names: book.narrators.join(", ") })}
           </Text>
         )}
-        <Text className='text-neutral-500 text-xs mt-1.5'>{meta}</Text>
+        <Text className='text-foreground-muted text-xs mt-1.5'>{meta}</Text>
       </View>
 
       {(started || finished) && (
         <View className='mt-5'>
-          <View className='h-1.5 rounded-full bg-neutral-800 overflow-hidden'>
+          <View className='h-1.5 rounded-full bg-surface-raised overflow-hidden'>
             <View
-              className='h-full bg-purple-600'
+              className='h-full bg-primary'
               style={{
                 width: `${duration > 0 ? Math.min(position / duration, 1) * 100 : 0}%`,
               }}
             />
           </View>
-          <Text className='text-neutral-400 text-xs mt-1.5'>
+          <Text className='text-foreground-muted text-xs mt-1.5'>
             {finished
               ? t("audiobooks.finished")
               : formatTimeLeft(
@@ -223,17 +223,17 @@ export default function AudiobookScreen() {
         <TouchableOpacity
           onPress={onPlay}
           disabled={isCurrent && player.isLoading}
-          className='flex-1 flex-row items-center justify-center bg-purple-600 rounded-full py-3.5'
+          className='flex-1 flex-row items-center justify-center bg-primary rounded-full py-3.5'
           accessibilityRole='button'
         >
           {isCurrent && player.isLoading ? (
-            <ActivityIndicator color='white' />
+            <ActivityIndicator color={Colors.white} />
           ) : (
             <>
               <Ionicons
                 name={isPlayingThis ? "pause" : "play"}
                 size={20}
-                color='white'
+                color={Colors.white}
               />
               <Text className='text-white font-semibold ml-2'>{playLabel}</Text>
             </>
@@ -246,7 +246,7 @@ export default function AudiobookScreen() {
           download.status === "downloading") && (
           <TouchableOpacity
             onPress={onDownload}
-            className='bg-neutral-800 rounded-full items-center justify-center'
+            className='bg-surface-raised rounded-full items-center justify-center'
             style={{ width: 50, height: 50 }}
             accessibilityRole='button'
             accessibilityLabel={
@@ -257,9 +257,9 @@ export default function AudiobookScreen() {
           >
             {download.status === "downloading" ? (
               <View className='items-center'>
-                <ActivityIndicator size='small' color='white' />
+                <ActivityIndicator size='small' color={Colors.foreground} />
                 {download.progress > 0 && (
-                  <Text className='text-[9px] text-neutral-300'>
+                  <Text className='text-[9px] text-foreground-soft'>
                     {Math.round(download.progress * 100)}%
                   </Text>
                 )}
@@ -272,19 +272,27 @@ export default function AudiobookScreen() {
                     : "arrow-down-circle-outline"
                 }
                 size={24}
-                color={download.status === "done" ? "#22c55e" : "white"}
+                color={
+                  download.status === "done"
+                    ? Colors.success
+                    : Colors.foreground
+                }
               />
             )}
           </TouchableOpacity>
         )}
         <TouchableOpacity
           onPress={() => showOptions(book, { finished })}
-          className='bg-neutral-800 rounded-full items-center justify-center'
+          className='bg-surface-raised rounded-full items-center justify-center'
           style={{ width: 50, height: 50 }}
           accessibilityRole='button'
           accessibilityLabel={t("audiobooks.more")}
         >
-          <Ionicons name='ellipsis-horizontal' size={22} color='white' />
+          <Ionicons
+            name='ellipsis-horizontal'
+            size={22}
+            color={Colors.foreground}
+          />
         </TouchableOpacity>
       </View>
 
@@ -295,12 +303,12 @@ export default function AudiobookScreen() {
           onPress={() => setOverviewOpen((open) => !open)}
         >
           <Text
-            className='text-neutral-300 text-sm leading-5'
+            className='text-foreground-soft text-sm leading-5'
             numberOfLines={overviewOpen ? undefined : OVERVIEW_LINES}
           >
             {overview}
           </Text>
-          <Text className='text-purple-400 text-xs mt-1'>
+          <Text className='text-accent text-xs mt-1'>
             {overviewOpen ? t("audiobooks.less") : t("audiobooks.more")}
           </Text>
         </TouchableOpacity>
@@ -308,7 +316,7 @@ export default function AudiobookScreen() {
 
       {bookmarks.length > 0 && (
         <View className='mt-6'>
-          <Text className='text-white text-lg font-bold mb-2'>
+          <Text className='text-foreground text-lg font-bold mb-2'>
             {t("audiobooks.bookmarks")}
           </Text>
           {bookmarks.map((bookmark) => (
@@ -319,14 +327,14 @@ export default function AudiobookScreen() {
                 player.playBook(book, { position: bookmark.position })
               }
             >
-              <Ionicons name='bookmark' size={16} color='white' />
-              <Text className='text-white ml-3'>
+              <Ionicons name='bookmark' size={16} color={Colors.foreground} />
+              <Text className='text-foreground ml-3'>
                 {formatClock(bookmark.position)}
               </Text>
               {!!bookmark.chapterTitle && (
                 <Text
                   numberOfLines={1}
-                  className='text-neutral-400 ml-2 flex-1'
+                  className='text-foreground-muted ml-2 flex-1'
                 >
                   {bookmark.chapterTitle}
                 </Text>
@@ -337,7 +345,7 @@ export default function AudiobookScreen() {
       )}
 
       {chapters.length > 1 && (
-        <Text className='text-white text-lg font-bold mt-6 mb-1'>
+        <Text className='text-foreground text-lg font-bold mt-6 mb-1'>
           {t("chapters.title")}
         </Text>
       )}
@@ -363,10 +371,12 @@ export default function AudiobookScreen() {
                 <Ionicons
                   name={isPlayingThis ? "volume-high" : "bookmark"}
                   size={15}
-                  color={Colors.primaryLightRGB}
+                  color={Colors.primary}
                 />
               ) : (
-                <Text className='text-neutral-500 text-sm'>{index + 1}</Text>
+                <Text className='text-foreground-muted text-sm'>
+                  {index + 1}
+                </Text>
               )}
             </View>
             <View className='flex-1'>
@@ -374,17 +384,17 @@ export default function AudiobookScreen() {
                 numberOfLines={1}
                 className={
                   isCurrentChapter
-                    ? "text-purple-400 font-medium"
-                    : "text-white"
+                    ? "text-accent font-medium"
+                    : "text-foreground"
                 }
               >
                 {chapterName(chapter, index)}
               </Text>
-              <Text className='text-neutral-500 text-xs mt-0.5'>
+              <Text className='text-foreground-muted text-xs mt-0.5'>
                 {formatClock(chapter.start)}
               </Text>
             </View>
-            <Text className='text-neutral-500 text-xs ml-2'>
+            <Text className='text-foreground-muted text-xs ml-2'>
               {formatBookLength(chapter.end - chapter.start, t)}
             </Text>
           </TouchableOpacity>

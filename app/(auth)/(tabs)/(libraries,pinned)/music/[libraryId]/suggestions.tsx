@@ -265,7 +265,7 @@ export default function SuggestionsScreen() {
   if (!libraryId) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           {t("music.missing_library_id")}
         </Text>
       </View>
@@ -306,7 +306,7 @@ export default function SuggestionsScreen() {
       "Unknown error";
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           Failed to load music: {msg}
         </Text>
       </View>
@@ -316,7 +316,9 @@ export default function SuggestionsScreen() {
   if (isEmpty) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.no_suggestions")}</Text>
+        <Text className='text-foreground-muted'>
+          {t("music.no_suggestions")}
+        </Text>
       </View>
     );
   }
@@ -336,7 +338,7 @@ export default function SuggestionsScreen() {
         }
         ListFooterComponent={
           isPartMissing ? (
-            <Text className='text-neutral-400 text-sm px-4'>
+            <Text className='text-foreground-muted text-sm px-4'>
               {t("music.part_not_loaded")}
             </Text>
           ) : null

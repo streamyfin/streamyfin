@@ -73,7 +73,7 @@ export const AudiobookCover: React.FC<Props> = ({
           <Ionicons
             name='book'
             size={Math.max(16, size * 0.22)}
-            color={Colors.icon}
+            color={Colors.foregroundMuted}
           />
           {size >= 90 && (
             <Text
@@ -90,7 +90,7 @@ export const AudiobookCover: React.FC<Props> = ({
       )}
       <LinearGradient
         pointerEvents='none'
-        colors={["rgba(0,0,0,0.45)", "rgba(255,255,255,0.08)", "rgba(0,0,0,0)"]}
+        colors={[Colors.black50, Colors.white10, "transparent"]}
         locations={[0, 0.6, 1]}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
@@ -98,7 +98,7 @@ export const AudiobookCover: React.FC<Props> = ({
       />
       {finished ? (
         <View style={styles.finishedBadge}>
-          <Ionicons name='checkmark' size={12} color='white' />
+          <Ionicons name='checkmark' size={12} color={Colors.white} />
         </View>
       ) : progress !== undefined && progress > 0 ? (
         <View style={styles.progressTrack}>
@@ -117,7 +117,7 @@ export const AudiobookCover: React.FC<Props> = ({
 const styles = StyleSheet.create({
   cover: {
     overflow: "hidden",
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
   placeholder: {
     flex: 1,
@@ -125,10 +125,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 10,
     gap: 6,
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
   placeholderTitle: {
-    color: "#e5e5e5",
+    color: Colors.foreground,
     textAlign: "center",
     fontWeight: "600",
   },
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 4,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: Colors.black60,
   },
   progressFill: {
     height: "100%",

@@ -105,7 +105,7 @@ export default function ArtistsScreen() {
   if (!libraryId) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           {t("music.missing_library_id")}
         </Text>
       </View>
@@ -126,7 +126,7 @@ export default function ArtistsScreen() {
   if (isError && artists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black px-6'>
-        <Text className='text-neutral-500 text-center'>
+        <Text className='text-foreground-muted text-center'>
           Failed to load artists: {(error as Error)?.message || "Unknown error"}
         </Text>
       </View>
@@ -136,7 +136,7 @@ export default function ArtistsScreen() {
   if (artists.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.no_artists")}</Text>
+        <Text className='text-foreground-muted'>{t("music.no_artists")}</Text>
       </View>
     );
   }

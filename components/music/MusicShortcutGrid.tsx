@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -65,11 +66,11 @@ export const MusicShortcutGrid = ({
             accessibilityLabel={shortcut.name}
             onPress={() => open(shortcut)}
             style={{ width: tileWidth, height: HEIGHT }}
-            className='flex-row items-center rounded-md overflow-hidden bg-neutral-800'
+            className='flex-row items-center rounded-md overflow-hidden bg-surface-raised'
           >
             <View
               style={{ width: HEIGHT, height: HEIGHT }}
-              className='items-center justify-center bg-neutral-700'
+              className='items-center justify-center bg-surface-high'
             >
               {imageUrl ? (
                 <ArtworkImage
@@ -82,13 +83,13 @@ export const MusicShortcutGrid = ({
                 <Ionicons
                   name={shortcut.kind === "playlist" ? "list" : "disc"}
                   size={24}
-                  color='#a3a3a3'
+                  color={Colors.foregroundMuted}
                 />
               )}
             </View>
             <Text
               numberOfLines={2}
-              className='flex-1 text-white text-sm font-semibold mx-2.5'
+              className='flex-1 text-foreground text-sm font-semibold mx-2.5'
             >
               {shortcut.name}
             </Text>

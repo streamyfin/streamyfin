@@ -4,6 +4,7 @@ import React, { useCallback, useMemo } from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 import { POSTER_IMAGE_TRANSITION } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -43,7 +44,7 @@ export const MusicArtistCard: React.FC<Props> = ({ artist }) => {
           height: IMAGE_SIZE,
           borderRadius: IMAGE_SIZE / 2,
           overflow: "hidden",
-          backgroundColor: "#1a1a1a",
+          backgroundColor: Colors.surface,
         }}
       >
         {imageUrl ? (
@@ -56,14 +57,14 @@ export const MusicArtistCard: React.FC<Props> = ({ artist }) => {
             cachePolicy='memory-disk'
           />
         ) : (
-          <View className='flex-1 items-center justify-center bg-neutral-800'>
+          <View className='flex-1 items-center justify-center bg-surface-raised'>
             <Text className='text-xl'>👤</Text>
           </View>
         )}
       </View>
       <Text
         numberOfLines={1}
-        className='text-white text-base font-medium ml-3 flex-1'
+        className='text-foreground text-base font-medium ml-3 flex-1'
       >
         {artist.Name}
       </Text>

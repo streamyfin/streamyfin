@@ -88,17 +88,17 @@ export const PlaylistSortSheet: React.FC<Props> = ({
       onChange={handleSheetChanges}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{
-        backgroundColor: "white",
+        backgroundColor: Colors.white,
       }}
       backgroundStyle={{
-        backgroundColor: "#171717",
+        backgroundColor: Colors.surface,
       }}
     >
       <SheetScrollView>
-        <Text className='text-white text-lg font-semibold mb-4'>
+        <Text className='text-foreground text-lg font-semibold mb-4'>
           {t("music.sort.title")}
         </Text>
-        <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
+        <View className='flex-col rounded-xl overflow-hidden bg-surface-raised'>
           {PLAYLIST_SORTS.map((option, index) => {
             const isSelected = sort.by === option.key;
             const showsDirection = isSelected && hasDirection(option.key);
@@ -125,10 +125,10 @@ export const PlaylistSortSheet: React.FC<Props> = ({
                   <Ionicons
                     name={option.icon}
                     size={22}
-                    color={isSelected ? Colors.primaryLightRGB : "white"}
+                    color={isSelected ? Colors.accent : Colors.foreground}
                   />
                   <Text
-                    className={`ml-4 text-base flex-1 ${isSelected ? "text-purple-400 font-medium" : "text-white"}`}
+                    className={`ml-4 text-base flex-1 ${isSelected ? "text-accent font-medium" : "text-foreground"}`}
                   >
                     {t(option.label)}
                   </Text>
@@ -142,13 +142,13 @@ export const PlaylistSortSheet: React.FC<Props> = ({
                               : "arrow-down"
                           }
                           size={18}
-                          color={Colors.primaryLightRGB}
+                          color={Colors.accent}
                         />
                       )}
                       <Ionicons
                         name='checkmark'
                         size={22}
-                        color={Colors.primaryLightRGB}
+                        color={Colors.primary}
                         style={{ marginLeft: 8 }}
                       />
                     </View>
@@ -166,6 +166,6 @@ export const PlaylistSortSheet: React.FC<Props> = ({
 const styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#404040",
+    backgroundColor: Colors.surfaceHigh,
   },
 });

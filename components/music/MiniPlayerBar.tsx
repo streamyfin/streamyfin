@@ -18,6 +18,7 @@ import Animated, {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { MiniPlayerProgress } from "@/components/music/MiniPlayerProgress";
+import { Colors } from "@/constants/Colors";
 import {
   MINI_PLAYER_ARTWORK_RADIUS,
   MINI_PLAYER_ARTWORK_SIZE,
@@ -127,7 +128,7 @@ const Bar = memo((props: { view: MiniPlayerView; rowHeight: number }) => {
               <Ionicons
                 name='close'
                 size={CLOSE_GLYPH_SIZE}
-                color='rgba(255, 255, 255, 0.66)'
+                color={Colors.white60}
               />
             </BarButton>
           ) : null}
@@ -306,7 +307,11 @@ function Playing({ view, accent }: { view: MiniPlayerView; accent: string }) {
               cachePolicy='memory-disk'
             />
           ) : (
-            <Ionicons name={PLACEHOLDERS[view.kind]} size={20} color='#888' />
+            <Ionicons
+              name={PLACEHOLDERS[view.kind]}
+              size={20}
+              color={Colors.foregroundMuted}
+            />
           )}
         </View>
         <View
@@ -390,7 +395,7 @@ function Buttons({ view }: { view: MiniPlayerView }) {
   if (view.isLoading) {
     return (
       <View testID='mini-player-loading' style={styles.loader}>
-        <ActivityIndicator size='small' color='white' />
+        <ActivityIndicator size='small' color={Colors.foreground} />
       </View>
     );
   }
@@ -408,7 +413,11 @@ function Buttons({ view }: { view: MiniPlayerView }) {
           view.togglePlayPause();
         }}
       >
-        <Ionicons name={isPlaying ? "pause" : "play"} size={26} color='white' />
+        <Ionicons
+          name={isPlaying ? "pause" : "play"}
+          size={26}
+          color={Colors.foreground}
+        />
       </BarButton>
       {view.secondButton === "skipBack" ? (
         <BarButton
@@ -424,12 +433,12 @@ function Buttons({ view }: { view: MiniPlayerView }) {
                 : "rewind"
             }
             size={24}
-            color='white'
+            color={Colors.foreground}
           />
         </BarButton>
       ) : (
         <BarButton label={t("music.next_track")} onPress={view.pressSecond}>
-          <Ionicons name='play-forward' size={22} color='white' />
+          <Ionicons name='play-forward' size={22} color={Colors.foreground} />
         </BarButton>
       )}
     </View>
@@ -479,7 +488,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: Colors.white10,
   },
   poster: {
     width: MINI_PLAYER_POSTER_WIDTH,
@@ -512,7 +521,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 17,
-    color: "rgba(255, 255, 255, 0.7)",
+    color: Colors.foregroundSoft,
   },
   buttons: {
     height: "100%",

@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { usePlayedDayLabel } from "@/hooks/usePlayedDayLabel";
 import { getLocalPath } from "@/providers/AudioStorage";
@@ -102,7 +103,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({
         height: imageSize,
         borderRadius: width ? COVER_RADIUS : ROW_IMAGE_RADIUS,
         overflow: "hidden",
-        backgroundColor: "#1a1a1a",
+        backgroundColor: Colors.surface,
       }}
     >
       {imageUrl ? (
@@ -113,7 +114,7 @@ export const MusicPlaylistCard: React.FC<Props> = ({
           cachePolicy='memory-disk'
         />
       ) : (
-        <View className='flex-1 items-center justify-center bg-neutral-800'>
+        <View className='flex-1 items-center justify-center bg-surface-raised'>
           <Text className={width ? "text-4xl" : "text-2xl"}>🎶</Text>
         </View>
       )}
@@ -121,9 +122,9 @@ export const MusicPlaylistCard: React.FC<Props> = ({
   );
 
   const downloadBadge = allDownloaded ? (
-    <Ionicons name='checkmark-circle' size={18} color='#22c55e' />
+    <Ionicons name='checkmark-circle' size={18} color={Colors.success} />
   ) : hasDownloads ? (
-    <Text className='text-neutral-500 text-xs'>
+    <Text className='text-foreground-muted text-xs'>
       {downloadStatus.downloaded}/{downloadStatus.total}
     </Text>
   ) : null;
@@ -143,10 +144,16 @@ export const MusicPlaylistCard: React.FC<Props> = ({
         {artwork}
         <View className='flex-row items-center mt-2'>
           <View className='flex-1'>
-            <Text numberOfLines={1} className='text-white text-sm font-medium'>
+            <Text
+              numberOfLines={1}
+              className='text-foreground text-sm font-medium'
+            >
               {playlist.Name}
             </Text>
-            <Text numberOfLines={1} className='text-neutral-400 text-xs mt-0.5'>
+            <Text
+              numberOfLines={1}
+              className='text-foreground-muted text-xs mt-0.5'
+            >
               {details}
             </Text>
           </View>
@@ -168,10 +175,16 @@ export const MusicPlaylistCard: React.FC<Props> = ({
       >
         {artwork}
         <View className='flex-1 ml-3 mr-2'>
-          <Text numberOfLines={1} className='text-white text-base font-medium'>
+          <Text
+            numberOfLines={1}
+            className='text-foreground text-base font-medium'
+          >
             {playlist.Name}
           </Text>
-          <Text numberOfLines={1} className='text-neutral-400 text-sm mt-0.5'>
+          <Text
+            numberOfLines={1}
+            className='text-foreground-muted text-sm mt-0.5'
+          >
             {details}
           </Text>
         </View>
@@ -185,7 +198,11 @@ export const MusicPlaylistCard: React.FC<Props> = ({
           hitSlop={OPTIONS_HIT_SLOP}
           className='ml-3'
         >
-          <Ionicons name='ellipsis-vertical' size={20} color='#737373' />
+          <Ionicons
+            name='ellipsis-vertical'
+            size={20}
+            color={Colors.foregroundDisabled}
+          />
         </TouchableOpacity>
       )}
     </View>

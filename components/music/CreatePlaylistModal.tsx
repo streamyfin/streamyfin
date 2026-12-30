@@ -16,6 +16,7 @@ import { ActivityIndicator, Keyboard } from "react-native";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useCreatePlaylist } from "@/hooks/usePlaylistMutations";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
@@ -92,10 +93,10 @@ export const CreatePlaylistModal: React.FC<Props> = ({
       onChange={handleSheetChanges}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{
-        backgroundColor: "white",
+        backgroundColor: Colors.white,
       }}
       backgroundStyle={{
-        backgroundColor: "#171717",
+        backgroundColor: Colors.surface,
       }}
       keyboardBehavior='interactive'
       keyboardBlurBehavior='restore'
@@ -112,24 +113,24 @@ export const CreatePlaylistModal: React.FC<Props> = ({
           {t("music.playlists.create_playlist")}
         </Text>
 
-        <Text className='text-neutral-400 mb-2 text-sm'>
+        <Text className='text-foreground-muted mb-2 text-sm'>
           {t("music.playlists.playlist_name")}
         </Text>
         <BottomSheetTextInput
           placeholder={t("music.playlists.enter_name")}
-          placeholderTextColor='#737373'
+          placeholderTextColor={Colors.foregroundMuted}
           value={name}
           onChangeText={setName}
           autoFocus
           returnKeyType='done'
           onSubmitEditing={handleCreate}
           style={{
-            backgroundColor: "#262626",
+            backgroundColor: Colors.surfaceRaised,
             borderRadius: 12,
             paddingHorizontal: 16,
             paddingVertical: 14,
             fontSize: 16,
-            color: "white",
+            color: Colors.foreground,
             marginBottom: 24,
           }}
         />
@@ -137,13 +138,13 @@ export const CreatePlaylistModal: React.FC<Props> = ({
         <Button
           onPress={handleCreate}
           disabled={!isValid || createPlaylist.isPending}
-          className={`py-4 rounded-xl ${isValid ? "bg-purple-600" : "bg-neutral-700"}`}
+          className={`py-4 rounded-xl ${isValid ? "bg-primary" : "bg-surface-high"}`}
         >
           {createPlaylist.isPending ? (
-            <ActivityIndicator color='white' />
+            <ActivityIndicator color={Colors.white} />
           ) : (
             <Text
-              className={`text-center font-semibold ${isValid ? "text-white" : "text-neutral-500"}`}
+              className={`text-center font-semibold ${isValid ? "text-white" : "text-foreground-disabled"}`}
             >
               {t("music.playlists.create")}
             </Text>
