@@ -126,6 +126,27 @@ describe("runStorageMigrations", () => {
     expect(version()).toBe(LATEST_SCHEMA_VERSION);
   });
 
+  test("takes out the header value a refused request left in the app log", () => {
+    data.set("storageSchemaVersion", 6);
+    data.set(
+      "logs",
+      JSON.stringify([
+        {
+          timestamp: "2026-12-29T12:00:00.000Z",
+          level: "WARN",
+          message:
+            "Server check: failed — Error: fetch failed: java.lang.IllegalArgumentException: Unexpected char 0xe9 at 10 in X-Gateway value: invented-sécret",
+        },
+      ]),
+    );
+
+    runStorageMigrations(store);
+
+    expect(data.get("logs")).not.toContain("sécret");
+    expect(data.get("logs")).toContain("in X-Gateway value: [redacted]");
+    expect(version()).toBe(LATEST_SCHEMA_VERSION);
+  });
+
   test("does not re-run once the store is up to date", () => {
     data.set("storageSchemaVersion", LATEST_SCHEMA_VERSION);
     data.set("hasShownIntro", true);

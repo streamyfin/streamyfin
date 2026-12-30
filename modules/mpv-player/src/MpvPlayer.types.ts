@@ -31,6 +31,11 @@ export type OnPictureInPictureChangePayload = {
   isActive: boolean;
 };
 
+export type OnPlaybackEndEventPayload = {
+  /** The video is in its window, and not on its way back to the player. */
+  isInPictureInPicture: boolean;
+};
+
 export type NowPlayingMetadata = {
   title?: string;
   artist?: string;
@@ -140,6 +145,8 @@ export type MpvPlayerViewProps = {
   onPictureInPictureChange?: (event: {
     nativeEvent: OnPictureInPictureChangePayload;
   }) => void;
+  /** iOS: the file was played to its end, and mpv has closed it. */
+  onPlaybackEnd?: (event: { nativeEvent: OnPlaybackEndEventPayload }) => void;
 };
 
 export interface SubtitleStyleConfig {

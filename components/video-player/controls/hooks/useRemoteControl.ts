@@ -188,7 +188,7 @@ export function useRemoteControl({
     if (!onBackRef.current) return false;
     requestExit();
     return true;
-  }, []);
+  }, [requestExit]);
 
   // Only hides: the controls may have timed out while the press was on its way,
   // and leaving is then the next one's to ask.

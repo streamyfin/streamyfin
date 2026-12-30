@@ -30,6 +30,7 @@ import type {
   MpvSubtitleTrack,
 } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -84,6 +85,7 @@ const mockRouter = {
   push: jest.fn(),
   replace: jest.fn(),
   back: jest.fn(),
+  canGoBack: () => true,
 };
 const mockReportProgress = jest.fn(
   async (_info: unknown, _signal: AbortSignal) => {},
@@ -1826,6 +1828,254 @@ describe("direct player stop report", () => {
     });
   });
 
+  // mpv lets go of the file at its end. The controls, which see to the end on
+  // screen, are not up while the video is in its window, so nothing ended the
+  // session: the window stayed, black, and the server still showed it playing.
+  describe("on an iPhone, when the video reaches its end", () => {
+    const LAST_TICK = 3399;
+    const END_TICKS = LAST_TICK * JELLYFIN_TICKS_PER_SECOND;
+
+    beforeEach(() => {
+      stubReactNative();
+      mockRouter.back.mockClear();
+    });
+
+    const playToTheEnd = async () => {
+      await openPlayer();
+      await announcePlaying();
+      await tick(LAST_TICK);
+    };
+    /** mpv closed the file, with the video in its window or not. */
+    const reachEnd = async (isInPictureInPicture: boolean) => {
+      await act(async () => {
+        mockPlayerProps?.onPlaybackEnd?.({
+          nativeEvent: { isInPictureInPicture },
+        });
+      });
+    };
+    const windowIsOpen = async (isActive: boolean) => {
+      await act(async () => {
+        mockPlayerProps?.onPictureInPictureChange?.({
+          nativeEvent: { isActive },
+        });
+      });
+    };
+    const returnToTheApp = async () => {
+      AppState.currentState = "active";
+      await act(async () => emitAppState("active"));
+    };
+    const expectOneStopAtTheEnd = async () => {
+      await waitFor(() =>
+        expect(stopReports()).toEqual([
+          expect.objectContaining({
+            ItemId: "item-1",
+            PositionTicks: END_TICKS,
+          }),
+        ]),
+      );
+      expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+    };
+    const expectStillPlaying = () => {
+      expect(mockPlayer.destroy).not.toHaveBeenCalled();
+      expect(mockRouter.back).not.toHaveBeenCalled();
+      expect(stopReports()).toHaveLength(0);
+    };
+
+    test("in its window, stops once where it ended and leaves the page on return", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      AppState.currentState = "background";
+
+      await reachEnd(true);
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).not.toHaveBeenCalled();
+
+      await windowIsOpen(false);
+      await returnToTheApp();
+      await returnToTheApp();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+
+      // The page's own removal finds the session already ended.
+      await removePlayer();
+      await expectOneStopAtTheEnd();
+    });
+
+    test("in its window over the app, leaves the page at once", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+
+      await reachEnd(true);
+
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    });
+
+    // Going back closes the page on top: the one a link or a notification
+    // opened meanwhile. The stopped player leaves once it is back on screen.
+    test.each(["background", "active"] as const)(
+      "under another page, leaves that page open (app %s)",
+      async (state) => {
+        await playToTheEnd();
+        await windowIsOpen(true);
+        AppState.currentState = state;
+        mockIsFocused = false;
+
+        await reachEnd(true);
+        await returnToTheApp();
+
+        await expectOneStopAtTheEnd();
+        expect(mockRouter.back).not.toHaveBeenCalled();
+      },
+    );
+
+    // AVKit pauses the video, then closes the window.
+    test("as the viewer closes the window, stops once where it ended", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      AppState.currentState = "background";
+
+      await reachEnd(true);
+      await act(async () => {
+        await mockPlayerProps?.onPlaybackStateChange?.({
+          nativeEvent: { isPaused: true, isPlaying: false },
+        });
+      });
+      await windowIsOpen(false);
+
+      await expectOneStopAtTheEnd();
+    });
+
+    // The end can come before AVKit says the window is open, and a video that
+    // ended on screen still gets a window when the viewer goes home.
+    test("before its window opens, stops once the window is there", async () => {
+      await playToTheEnd();
+      AppState.currentState = "background";
+      await reachEnd(false);
+      expectStillPlaying();
+
+      await windowIsOpen(true);
+
+      await expectOneStopAtTheEnd();
+    });
+
+    test("on its way back from the window, stays in the player", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+
+      await reachEnd(false);
+      await windowIsOpen(false);
+
+      expectStillPlaying();
+    });
+
+    test("full screen, keeps the page and its session", async () => {
+      await playToTheEnd();
+      await reachEnd(false);
+      expectStillPlaying();
+    });
+
+    test("behind a locked screen with no window, keeps the page and its session", async () => {
+      await playToTheEnd();
+      AppState.currentState = "background";
+      await reachEnd(false);
+      await returnToTheApp();
+      expectStillPlaying();
+    });
+
+    test("full screen with a next episode, leaves that episode's window alone", async () => {
+      await playToTheEnd();
+      await reachEnd(false);
+      mockParams.itemId = "item-2";
+      mockParams.playbackPosition = "";
+      try {
+        await screen.rerender(<DirectPlayerPage />);
+        await waitFor(() => expect(startReports()).toHaveLength(2));
+
+        await windowIsOpen(true);
+
+        expect(mockPlayer.destroy).not.toHaveBeenCalled();
+        expect(mockRouter.back).not.toHaveBeenCalled();
+        expect(stopReports()).toEqual([
+          expect.objectContaining({ ItemId: "item-1" }),
+        ]);
+      } finally {
+        mockParams.itemId = "item-1";
+        mockParams.playbackPosition = String(RESUME_TICKS);
+      }
+    });
+
+    // The next episode is asked for before the page has let go of this one's
+    // stream, and an end heard in between stopped the page: nothing played.
+    // Past that, the view has gone, and React drops what it still sends.
+    test.each(["the end", "the window"])(
+      "in its window as the next episode is asked for, plays that one (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await windowIsOpen(true);
+        if (last === "the window") await reachEnd(false);
+        mockStreamHold.held = true;
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          // Still the outgoing view's handlers, as it was last rendered.
+          expect(screen.queryByTestId("mpv-view")).toBeNull();
+          if (last === "the window") await windowIsOpen(true);
+          else await reachEnd(true);
+          await waitFor(() => expect(mockStreamHold.release).toBeDefined());
+          await act(async () => mockStreamHold.release?.());
+
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
+    // The router shows the switch a few renders after the controls ask for it.
+    test.each(["the end", "the window"])(
+      "before the route follows a tap on Next, plays that episode (%s last)",
+      async (last) => {
+        await playToTheEnd();
+        await act(async () => mockControlsProps?.onGoToItem?.("item-2"));
+        if (last === "the window") {
+          await reachEnd(false);
+          await windowIsOpen(true);
+        } else {
+          await windowIsOpen(true);
+          await reachEnd(true);
+        }
+        expectStillPlaying();
+
+        mockParams.itemId = "item-2";
+        mockParams.playbackPosition = "";
+        try {
+          await screen.rerender(<DirectPlayerPage />);
+          await waitFor(() => expect(startReports()).toHaveLength(2));
+          expect(mockPlayer.destroy).not.toHaveBeenCalled();
+          expect(mockRouter.back).not.toHaveBeenCalled();
+        } finally {
+          mockParams.itemId = "item-1";
+          mockParams.playbackPosition = String(RESUME_TICKS);
+        }
+      },
+    );
+
+    test("after a remote Stop, does nothing more", async () => {
+      await playToTheEnd();
+      await windowIsOpen(true);
+      await act(async () => mockSocketCommands.stopPlayback?.());
+
+      await reachEnd(true);
+
+      await expectOneStopAtTheEnd();
+      expect(mockRouter.back).not.toHaveBeenCalled();
+    });
+  });
+
   describe("on TV, where the controls re-negotiate the stream through the page", () => {
     beforeEach(() => stubReactNative({ isTV: true }));
     afterEach(() => stubReactNative());
@@ -3283,8 +3533,26 @@ describe("direct player stop report", () => {
 
     expect(mockPlayerProps?.source?.headers).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
+      Authorization: 'MediaBrowser Token=""',
     });
+  });
+
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test("sends the user's own headers, and an Authorization with no token in it", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" });
+    try {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.headers).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
+    } finally {
+      setJellyfinHeaders();
+    }
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner

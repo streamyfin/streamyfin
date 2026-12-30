@@ -113,6 +113,7 @@ export function useStillWatchingPrompt({
 
   // Reset whenever the item changes. direct-player remounts Controls on an
   // episode switch today, so this mostly covers the mount itself.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(item.Id): a new item starts unarmed, with no prompt
   useEffect(() => {
     stillWatchingArmedRef.current = false;
     setStillWatchingVisible(false);

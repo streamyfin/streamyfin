@@ -783,6 +783,7 @@ describe("at the end of an episode", () => {
    */
   const Navigator = ({ children }: { children: ReactNode }) => {
     const isFocused = mockIsFocused;
+    // biome-ignore lint/correctness/useExhaustiveDependencies(isFocused): runs again when the focus changes
     useEffect(() => {
       mockPushLocked = !isFocused;
     }, [isFocused]);

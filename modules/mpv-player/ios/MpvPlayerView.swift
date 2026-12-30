@@ -21,6 +21,9 @@ class MpvPlayerView: ExpoView {
 	let onError = EventDispatcher()
 	let onTracksReady = EventDispatcher()
 	let onPictureInPictureChange = EventDispatcher()
+	let onPlaybackEnd = EventDispatcher()
+	/// From AVKit's "did start" to its "did stop": a locked screen only hides the window.
+	private var isInPictureInPicture = false
 	/// Apple TV only: Menu was pressed while `takesMenuPress` was on.
 	let onMenuPress = EventDispatcher()
 	#if os(tvOS)
@@ -352,6 +355,7 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 
 	func engine(_ engine: TransportEngine, didChangePictureInPicture isActive: Bool) {
+		isInPictureInPicture = isActive
 		onPictureInPictureChange(["isActive": isActive])
 	}
 
@@ -366,9 +370,11 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 
 	func engineDidReachEnd(_ engine: TransportEngine) {
-		// EOF is only consumed by the presented native player (auto-advance /
-		// auto-close). The RN-embedded player's JS layer derives end-of-video
-		// from onProgress, so this is intentionally a no-op here.
+		// On screen, the JS controls derive the end from onProgress. They are not
+		// up behind a picture in picture window, and mpv has let go of the file:
+		// JS closes that window, unless the video is on its way back to the player.
+		let isReturning = self.engine.isPictureInPictureStopping && self.engine.pictureInPictureStopIsRestore
+		onPlaybackEnd(["isInPictureInPicture": isInPictureInPicture && !isReturning])
 	}
 }
 
