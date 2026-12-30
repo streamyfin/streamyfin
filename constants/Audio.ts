@@ -50,3 +50,9 @@ export const AUDIO_RESTART_NEAR_END_SECONDS = 1;
  */
 export const MUSIC_REPEAT_STORAGE_KEY = "music_player_repeat_mode";
 export const MUSIC_SHUFFLE_STORAGE_KEY = "music_player_shuffle_enabled";
+
+/**
+ * Longest wait for the item a "Play" command from another client starts with, which tells a song from a film.
+ * Past it, the command goes to the video player, which reads the item itself.
+ */
+export const REMOTE_PLAY_ITEM_TIMEOUT_MS = 3_000;

@@ -93,6 +93,7 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { receiveRemotePlay } from "@/services/audio/remotePlay";
 import {
   type AdaptiveAction,
   AdaptiveAuto,
@@ -124,7 +125,6 @@ import {
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import {
   choosePlay,
-  chooseRemotePlay,
   currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
@@ -548,13 +548,13 @@ const PlayCommandRouteFallback: React.FC<{
 
   useEffect(
     () =>
-      subscribe("Play", (data: unknown, message) => {
+      subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const req = chooseRemotePlay(data);
-        if (!req) return;
+        const video = await receiveRemotePlay(data, subscribe);
+        if (!video) return;
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
-        openPlayerPage(req);
+        openPlayerPage(video.req);
       }),
     [subscribe],
   );
@@ -3472,10 +3472,15 @@ const NativePlayerProviderInner: React.FC<{
   // the JS route when the native player declines.
   useEffect(
     () =>
-      subscribe("Play", (data: unknown, message) => {
+      subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const req = chooseRemotePlay(data);
-        if (!req) return;
+        const video = await receiveRemotePlay(
+          data,
+          subscribe,
+          syncRef.current.enabled,
+        );
+        if (!video) return;
+        const { req, item } = video;
         if (syncRef.current.enabled && !req.offline) {
           void syncRef.current
             .playItems([req.itemId], 0, req.playbackPositionTicks || 0)
@@ -3504,7 +3509,8 @@ const NativePlayerProviderInner: React.FC<{
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented =
-            useNative && (await presentFromRequest(req, { remotePlay: true }));
+            useNative &&
+            (await presentFromRequest(req, { item, remotePlay: true }));
           if (!presented) {
             // A player still on its session declined it: refused now, or
             // closing that player a moment later would open the item.

@@ -177,7 +177,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   const start = async (
     items: BaseItemDto[],
-    options: { index: number; shuffled?: boolean },
+    options: { index: number; startSeconds?: number; shuffled?: boolean },
   ) => {
     startGeneration += 1;
     const generation = startGeneration;
@@ -200,6 +200,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     if (owner !== accountKeyFor(store.get(userAtom))) return;
     const starting = session.playEntries("music", items, {
       index: options.index,
+      startSeconds: options.startSeconds,
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
       rate: 1,
