@@ -792,11 +792,12 @@ describe("at the end of an episode", () => {
     showControls = true,
     creditsEndMs = RUNTIME_MS,
     playbackSpeed = 1,
+    item = episode("ep1"),
   ) => {
     store.set(settingsAtom, { ...defaultValues, ...settings });
     const progress = makeSharedValue(0);
     const props = {
-      item: episode("ep1"),
+      item,
       mediaSource: { ...release("ep1-source"), RunTimeTicks: RUNTIME },
       nextItem: mockNextItem,
       previousItem: episode("ep0"),
@@ -1213,6 +1214,33 @@ describe("at the end of an episode", () => {
       await to(RUNTIME_MS - 1_000);
 
       expect(mockCountInactivity).toHaveBeenCalled();
+    });
+
+    test("counts again at the end of a film", async () => {
+      mockNextItem = null;
+      const film = { ...episode("film"), Type: "Movie" as const };
+      const { to } = await start(TVControls, {}, true, RUNTIME_MS, 1, film);
+      await to(RUNTIME_MS);
+
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    // The runtime of a programme is its slot in the guide: the channel goes on.
+    test("stays held on a channel past its programme's end", async () => {
+      mockNextItem = null;
+      const programme = { ...episode("news"), Type: "Program" as const };
+      const { to } = await start(
+        TVControls,
+        {},
+        true,
+        RUNTIME_MS,
+        1,
+        programme,
+      );
+      await to(RUNTIME_MS - 1_000);
+      await to(RUNTIME_MS + MINUTE);
+
+      expect(mockCountInactivity).not.toHaveBeenCalled();
     });
 
     test("stays held when the next episode follows", async () => {

@@ -608,10 +608,14 @@ export const Controls: FC<Props> = ({
     pause,
   });
 
+  // Live TV detection - check for both Program (when playing from guide) and TvChannel (when playing from channels)
+  const isLiveTV = isLiveTvItem(item);
+
   // The video holds the TV's inactivity sign-out off, and mpv on Apple TV
-  // reaches the end without the pause event that lets go of it.
+  // reaches the end without the pause event that lets go of it. A channel goes
+  // on past the runtime of its programme.
   const { pauseInactivityTimer, resumeInactivityTimer } = useInactivity();
-  const staysAtEnd = isAtEnd && !willShowNextEpisode;
+  const staysAtEnd = isAtEnd && !willShowNextEpisode && !isLiveTV;
   const endLetGoRef = useRef(false);
   useEffect(() => {
     if (staysAtEnd) {
@@ -651,9 +655,6 @@ export const Controls: FC<Props> = ({
     willShowNextEpisode,
     isCountdownActive,
   ]);
-
-  // Live TV detection - check for both Program (when playing from guide) and TvChannel (when playing from channels)
-  const isLiveTV = isLiveTvItem(item);
 
   // For live TV, determine if we're at the live edge (within 5 seconds of max)
   const LIVE_EDGE_THRESHOLD = 5000; // 5 seconds in ms
