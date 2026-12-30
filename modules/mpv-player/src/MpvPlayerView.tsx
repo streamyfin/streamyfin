@@ -118,7 +118,7 @@ export default React.forwardRef<MpvPlayerViewRef, MpvPlayerViewProps>(
       ) => {
         await nativeRef.current?.setSubtitleBorderStyle(style);
       },
-      setSubtitleAssOverride: async (mode: "no" | "force") => {
+      setSubtitleAssOverride: async (mode: "no" | "force" | "strip") => {
         await nativeRef.current?.setSubtitleAssOverride(mode);
       },
       // Audio controls
