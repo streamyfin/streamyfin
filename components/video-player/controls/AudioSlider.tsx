@@ -104,7 +104,7 @@ const AudioSlider: React.FC<AudioSliderProps> = ({ setVisibility }) => {
         }}
         theme={{
           minimumTrackTintColor: Colors.white,
-          maximumTrackTintColor: Colors.white20,
+          maximumTrackTintColor: Colors.white50,
         }}
       />
       <Ionicons
