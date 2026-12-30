@@ -727,6 +727,23 @@ test("the target's name stays on one line inside the button", async () => {
   expect(StyleSheet.flatten(label.props.style).flexShrink).toBe(1);
 });
 
+// "Resume · 1h 3…" on a phone of 360 dp: the time is what the label is there to say.
+test("the time left gets smaller before it is cut", async () => {
+  mockTarget = mockNoTarget;
+  await render(
+    <PlayButton
+      item={{
+        ...(item as object),
+        UserData: { Key: "item-1", PlaybackPositionTicks: 600_000_000 },
+      }}
+      selectedOptions={selectedOptions}
+    />,
+  );
+  const label = screen.getByText("item_card.resume_time_left");
+  expect(label.props.adjustsFontSizeToFit).toBe(true);
+  expect(label.props.minimumFontScale).toBeLessThan(1);
+});
+
 /** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
 const receiverPlays = (itemId: string, playerState = "playing") => ({
   playerState,

@@ -75,6 +75,12 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
 
 const ANIMATION_DURATION = 500;
 const MIN_PLAYBACK_WIDTH = 15;
+/**
+ * The part of the pill's side padding that a long label takes first, so the time left stays readable between the
+ * round buttons of a small phone. A shorter one leaves it whole.
+ */
+const LABEL_SIDE_ROOM = { width: 16, flexShrink: 1000 };
+const LABEL_MIN_FONT_SCALE = 0.7;
 /** The light band's width, in percent of the button. */
 const SWEEP_BAND_WIDTH = 40;
 
@@ -793,9 +799,10 @@ export const PlayButton: React.FC<Props> = ({
           className='absolute w-full h-full top-0 left-0 rounded-full'
         />
         <View className='flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12'>
+          <View style={LABEL_SIDE_ROOM} />
           {/* Shrinks to the pill: a receiver's name can be long, and the glyphs stay beside it. */}
           <View
-            className='flex flex-row items-center space-x-2 px-7'
+            className='flex flex-row items-center space-x-2 px-3'
             style={{ flexShrink: 1, maxWidth: "100%" }}
           >
             <Animated.Text style={animatedTextStyle}>
@@ -803,6 +810,8 @@ export const PlayButton: React.FC<Props> = ({
             </Animated.Text>
             <Animated.Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={LABEL_MIN_FONT_SCALE}
               style={[
                 animatedTextStyle,
                 { fontSize: 16, fontWeight: "600", flexShrink: 1 },
@@ -830,6 +839,7 @@ export const PlayButton: React.FC<Props> = ({
               </Animated.Text>
             )}
           </View>
+          <View style={LABEL_SIDE_ROOM} />
         </View>
       </TouchableOpacity>
       {downloadHere && (
