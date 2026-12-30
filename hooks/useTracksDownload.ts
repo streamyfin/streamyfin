@@ -32,6 +32,7 @@ export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
     };
   }, [tracks]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(storageVersion): a new storageVersion reads the phone's storage again
   const isDownloaded = useMemo(
     () =>
       !!tracks?.length &&
