@@ -12,6 +12,7 @@ import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.StreamConfigRecord
 import expo.modules.mpvplayer.nativeplayer.UIOptionsRecord
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +42,7 @@ class GesturePlaneTapTest {
 
     @After
     fun close() {
+        waitOutTheDoubleTap()
         viewModel.willTeardown()
         PlayerTestLooper.run()
         PlayerTestLooper.releaseFrames()
@@ -73,9 +75,17 @@ class GesturePlaneTapTest {
         }
     }
 
+    /**
+     * Compose waits for the second tap with a coroutine delay, on the wall clock and not on
+     * Robolectric's. After every test too: a delay that ends between two tests loses its message,
+     * and Compose draws nothing more for the rest of the run.
+     */
     private fun waitOutTheDoubleTap() {
-        val end = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout()
-        while (SystemClock.uptimeMillis() <= end) PlayerTestLooper.run()
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ViewConfiguration.getDoubleTapTimeout() + 200L)
+        while (System.nanoTime() < end) {
+            Thread.sleep(10)
+            PlayerTestLooper.run()
+        }
     }
 
     @Test
