@@ -2,7 +2,16 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { Platform } from "react-native";
-import { REMOTE_PLAY_ITEM_TIMEOUT_MS } from "@/constants/Audio";
+import {
+  AUDIO_ENGINE_BUSY,
+  REMOTE_PLAY_ITEM_TIMEOUT_MS,
+  REMOTE_PLAY_QUEUE_TIMEOUT_MS,
+} from "@/constants/Audio";
+import { MUSIC_PLAY_QUEUE_MAX_ITEMS } from "@/constants/Music";
+import {
+  NATIVE_PLAYER_CLOSE_POLL_MS,
+  NATIVE_PLAYER_CLOSE_WAIT_MS,
+} from "@/constants/Playback";
 import {
   dismissNativePlayer,
   isNativePlayerPresented,
@@ -10,9 +19,11 @@ import {
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
+import { queueWindow } from "@/utils/cast/jellyfinReceiver";
 import {
   choosePlay,
   chooseRemotePlay,
+  currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
 import { canPlayRemotely } from "@/utils/directPlayer/remoteCommands";
@@ -26,30 +37,56 @@ import { isVideoSessionOpen } from "@/utils/videoSession";
 import type { AudioSession } from "./AudioSession";
 import type { MusicContent } from "./musicContent";
 
-/** What the video player is left to play, with its item when it was read. */
+/** What the video player is left to play. */
 export interface RemoteVideo {
   req: PlayRequest;
+  /** Its item, when it was read. */
   item?: BaseItemDto;
+  /** To call once a player took it or declined it: songs added since wait for that. */
+  opened: () => void;
 }
 
 type Subscribe = (type: string, handler: (data: unknown) => void) => () => void;
 
+interface Receiver {
+  subscribe: Subscribe;
+  /** Songs are about to play: a video still on its way gives way to them. */
+  onSongs?: () => void;
+}
+
 const isSong = (item: BaseItemDto | undefined) => item?.Type === "Audio";
+
+/** Aborted by hand: a request's own timeout only counts idle time on iOS. */
+const readWithin = async <T>(
+  ms: number,
+  read: (signal: AbortSignal) => Promise<T>,
+): Promise<T | undefined> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await read(controller.signal);
+  } catch (error) {
+    writeErrorLog("Reading the items of a remote play failed", error);
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /** The items behind the ids, by id. A batch the server fails is left out: the rest still plays. */
 const readItems = async (api: Api, userId: string, ids: string[]) => {
   const answers = await Promise.all(
     syncPlayLookupChunks(ids).map((batch) =>
-      getLibraryApi(api)
-        .getItems({ userId, ids: batch })
-        .then(({ data }) => data.Items ?? [])
-        .catch((error) => {
-          writeErrorLog("Reading songs of a remote queue failed", error);
-          return [];
-        }),
+      readWithin(REMOTE_PLAY_QUEUE_TIMEOUT_MS, (signal) =>
+        getLibraryApi(api).getItems({ userId, ids: batch }, { signal }),
+      ),
     ),
   );
-  return new Map(answers.flat().map((item) => [item.Id, item]));
+  return new Map(
+    answers
+      .flatMap((answer) => answer?.data.Items ?? [])
+      .map((item) => [item.Id, item]),
+  );
 };
 
 /** Notes a Stop sent while a command is still being read: no player is there yet to take it. */
@@ -86,22 +123,60 @@ export const createRemotePlay = ({
   content: MusicContent;
 }) => {
   let latestPlayNow = 0;
+  /** The last choice an add made: a later one is a play pressed here. */
+  let addChoice = 0;
   // Songs added right after a list go behind it, not in place of it.
   let lastCommand: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Android gives a film's mpv back a moment after its player closed, and refuses the songs until then: they are asked
+   * again for that long. `started` gives what drops them from there.
+   */
+  const startOnceFree = async (
+    start: () => Promise<void>,
+    started: () => () => boolean,
+  ) => {
+    let refused = false;
+    const leave = session.subscribeEvents((event) => {
+      if (event.type === "error" && event.message === AUDIO_ENGINE_BUSY)
+        refused = true;
+    });
+    try {
+      await start();
+      const isDropped = started();
+      const deadline = Date.now() + NATIVE_PLAYER_CLOSE_WAIT_MS;
+      while (
+        session.getSnapshot().state !== "playing" &&
+        Date.now() < deadline
+      ) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, NATIVE_PLAYER_CLOSE_POLL_MS),
+        );
+        if (isDropped()) return;
+        if (!refused) continue;
+        refused = false;
+        await content.play();
+      }
+    } finally {
+      leave();
+    }
+  };
 
   const take = async (
     command: Record<string, unknown>,
     req: PlayRequest,
-    subscribe: Subscribe,
+    { subscribe, onSongs }: Receiver,
     commandBefore: Promise<unknown>,
-  ): Promise<RemoteVideo | null> => {
+  ): Promise<Omit<RemoteVideo, "opened"> | null> => {
     const api = store.get(apiAtom);
     const userId = store.get(userAtom)?.Id;
     const owner = accountKeyFor(store.get(userAtom));
     const isNext = command.PlayCommand === "PlayNext";
     const isAdd = isNext || command.PlayCommand === "PlayLast";
     // An add is a play choice only once something else plays for it.
-    const choice = isAdd ? null : choosePlay();
+    const choice = isAdd ? currentPlayChoice() : choosePlay();
+    // A song or a book tapped here claims the session, not the choice.
+    let isLatestClaim = isAdd ? () => true : session.claimPlay();
     if (!isAdd) latestPlayNow += 1;
     const playNow = latestPlayNow;
     if (!api || !userId) {
@@ -109,31 +184,38 @@ export const createRemotePlay = ({
       return { req };
     }
     const stop = watchStop(subscribe);
+    const isOvertaken = () =>
+      !isLatestPlayChoice(choice) && !(isAdd && isLatestPlayChoice(addChoice));
     const isDropped = () =>
       stop.isStopped() ||
       playNow !== latestPlayNow ||
-      (choice !== null && !isLatestPlayChoice(choice)) ||
+      (!isAdd && isOvertaken()) ||
+      !isLatestClaim() ||
       owner !== accountKeyFor(store.get(userAtom)) ||
       !canPlayRemotely();
     try {
       // The read the native player starts with, which then plays from this one.
-      const item = await getLibraryApi(api)
-        .getItem(
-          { itemId: req.itemId, userId },
-          { timeout: REMOTE_PLAY_ITEM_TIMEOUT_MS },
-        )
-        .then(({ data }) => data)
-        .catch(() => undefined);
+      const answer = await readWithin(REMOTE_PLAY_ITEM_TIMEOUT_MS, (signal) =>
+        getLibraryApi(api).getItem({ itemId: req.itemId, userId }, { signal }),
+      );
+      const item = answer?.data;
+      if (isAdd) await commandBefore;
       if (isDropped()) return null;
       // The JS player page has no way to be closed from here: it takes the song, as it takes a film.
       const isOnPage = isVideoSessionOpen() && !isNativePlayerPresented();
       if (!isSong(item) || (!isAdd && isOnPage)) {
-        if (isAdd) choosePlay();
+        if (isAdd && isOvertaken()) return null;
+        if (isAdd) addChoice = choosePlay();
         return { req, item };
       }
 
-      const ids = (command.ItemIds as unknown[]).filter(
-        (id): id is string => typeof id === "string",
+      const at = Number(command.StartIndex);
+      const sent = command.ItemIds as string[];
+      // Capped as the app's own queues, around the song asked.
+      const { items: ids, startIndex } = queueWindow(
+        sent,
+        sent[at] === req.itemId ? at : 0,
+        MUSIC_PLAY_QUEUE_MAX_ITEMS,
       );
       const items = await readItems(api, userId, ids);
       items.set(req.itemId, item as BaseItemDto);
@@ -142,32 +224,50 @@ export const createRemotePlay = ({
           .map((id) => items.get(id))
           .filter((song): song is BaseItemDto => isSong(song));
       const songs = songsOf(ids);
-      if (isAdd) await commandBefore;
+      const index = songsOf(ids.slice(0, startIndex)).length;
+      const startSeconds = ticksToSecondsExact(req.playbackPositionTicks);
       if (isDropped()) return null;
 
       if (isAdd) {
-        const { kind, live, state } = session.getSnapshot();
+        const { kind, live, state, entries } = session.getSnapshot();
         const isIdle = !live || state === "ended" || state === "error";
-        const isVideoOpen = isVideoSessionOpen();
-        // Added to a book, songs replace it and start: not under a video.
-        if (isVideoOpen && kind === "book") return null;
-        if (isVideoOpen || (!isIdle && kind === "music")) {
+        const waits = isVideoSessionOpen() || isOvertaken();
+        // Added to a book, songs replace it and start: not over what plays instead.
+        if (waits && kind === "book") return null;
+        if (waits || (kind === "music" && entries.length > 0)) {
           if (isNext) content.playNext(songs);
           else content.addToQueue(songs);
+          if (waits || !isIdle) return null;
+          // Nothing plays: the songs start, in the queue left there.
+          addChoice = choosePlay();
+          const first = session
+            .getSnapshot()
+            .entries.findIndex((entry) => !entries.includes(entry));
+          await session.jumpToIndex(first + index, { startSeconds });
+          if (!session.getSnapshot().playWhenReady) await content.play();
           return null;
         }
-        choosePlay();
-      } else if (isVideoSessionOpen()) {
-        await dismissNativePlayer();
-        await waitForClosingNativePlayer();
-        if (isDropped()) return null;
+        addChoice = choosePlay();
+      } else onSongs?.();
+
+      const start = () =>
+        content.start(songs, {
+          index,
+          startSeconds,
+          // The other client shows the queue in the order it sent.
+          shuffled: false,
+        });
+      if (isAdd || !isVideoSessionOpen()) {
+        await start();
+        return null;
       }
-      const at = Number(command.StartIndex);
-      await content.start(songs, {
-        index: ids[at] === req.itemId ? songsOf(ids.slice(0, at)).length : 0,
-        startSeconds: ticksToSecondsExact(req.playbackPositionTicks),
-        // The other client shows the queue in the order it sent.
-        shuffled: false,
+      await dismissNativePlayer();
+      await waitForClosingNativePlayer();
+      if (isDropped()) return null;
+      await startOnceFree(start, () => {
+        // The start claimed the session itself.
+        isLatestClaim = session.claimPlay();
+        return isDropped;
       });
       return null;
     } catch (error) {
@@ -178,17 +278,25 @@ export const createRemotePlay = ({
     }
   };
 
-  return (command: unknown, subscribe: Subscribe) => {
+  return async (
+    command: unknown,
+    receiver: Receiver,
+  ): Promise<RemoteVideo | null> => {
     const req = parseRemotePlayCommand(command);
-    if (!req) return Promise.resolve(null);
+    if (!req) return null;
+    let opened = () => {};
+    const opening = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
     const taken = take(
       command as Record<string, unknown>,
       req,
-      subscribe,
+      receiver,
       lastCommand,
     );
-    lastCommand = taken;
-    return taken;
+    lastCommand = taken.then((video) => (video ? opening : undefined));
+    const video = await taken;
+    return video && { ...video, opened };
   };
 };
 
@@ -200,12 +308,11 @@ let receive: ReturnType<typeof createRemotePlay> | undefined;
  */
 export const receiveRemotePlay = async (
   command: unknown,
-  subscribe: Subscribe,
-  inGroup = false,
+  { inGroup, ...receiver }: Receiver & { inGroup?: boolean },
 ): Promise<RemoteVideo | null> => {
   if (Platform.isTV || inGroup) {
     const req = chooseRemotePlay(command);
-    return req && { req };
+    return req && { req, opened: () => {} };
   }
   if (!receive) {
     // Required here, so the TV never loads the audio session.
@@ -218,5 +325,5 @@ export const receiveRemotePlay = async (
       content: musicContent,
     });
   }
-  return receive(command, subscribe);
+  return receive(command, receiver);
 };

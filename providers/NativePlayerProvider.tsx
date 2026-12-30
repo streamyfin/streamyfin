@@ -550,11 +550,12 @@ const PlayCommandRouteFallback: React.FC<{
     () =>
       subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const video = await receiveRemotePlay(data, subscribe);
+        const video = await receiveRemotePlay(data, { subscribe });
         if (!video) return;
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
         openPlayerPage(video.req);
+        video.opened();
       }),
     [subscribe],
   );
@@ -3474,14 +3475,17 @@ const NativePlayerProviderInner: React.FC<{
     () =>
       subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const video = await receiveRemotePlay(
-          data,
+        const video = await receiveRemotePlay(data, {
           subscribe,
-          syncRef.current.enabled,
-        );
+          inGroup: syncRef.current.enabled,
+          onSongs: () => {
+            playRequestTokenRef.current += 1;
+          },
+        });
         if (!video) return;
         const { req, item } = video;
         if (syncRef.current.enabled && !req.offline) {
+          video.opened();
           void syncRef.current
             .playItems([req.itemId], 0, req.playbackPositionTicks || 0)
             .catch(() => {});
@@ -3529,7 +3533,7 @@ const NativePlayerProviderInner: React.FC<{
             if (!canPlayRemotely()) return;
             openPlayerPage(req);
           }
-        })();
+        })().finally(video.opened);
       }),
     [subscribe, presentFromRequest, store],
   );

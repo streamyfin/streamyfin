@@ -56,3 +56,6 @@ export const MUSIC_SHUFFLE_STORAGE_KEY = "music_player_shuffle_enabled";
  * Past it, the command goes to the video player, which reads the item itself.
  */
 export const REMOTE_PLAY_ITEM_TIMEOUT_MS = 3_000;
+
+/** Longest wait for each batch of the songs such a command lists. Past it, the songs of the other batches play. */
+export const REMOTE_PLAY_QUEUE_TIMEOUT_MS = 10_000;

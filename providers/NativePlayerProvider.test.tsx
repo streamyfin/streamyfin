@@ -3035,6 +3035,18 @@ describe("a play from another client, by what it starts with", () => {
     },
   );
 
+  // Its stream can take seconds: opened after them, it cut the songs asked for since.
+  test("songs sent while a film is on its way keep it from opening", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    holdNegotiations();
+    await act(async () => void play("item-2"));
+    await act(async () => socketMessage("Play", { ItemIds: ["song-1"] }));
+    await waitFor(() => expect(startMusic).toHaveBeenCalled());
+    await releaseNegotiations();
+    expect(mockNative.presented).toEqual([]);
+  });
+
   test("a film goes to the video player, which does not read it again", async () => {
     const film: BaseItemDto = { Id: "film-1", Type: "Movie" };
     await receiveA(film);

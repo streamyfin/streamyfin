@@ -1,6 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { AppState, Platform } from "react-native";
-import { MUSIC_SHUFFLE_STORAGE_KEY } from "@/constants/Audio";
+import {
+  AUDIO_ENGINE_BUSY,
+  MUSIC_SHUFFLE_STORAGE_KEY,
+} from "@/constants/Audio";
+import { MUSIC_PLAY_QUEUE_MAX_ITEMS } from "@/constants/Music";
 import { isNativePlayerPresented } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -11,7 +15,7 @@ import { choosePlay, isLatestPlayChoice } from "@/utils/cast/playTarget";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
-import { createAudioSession } from "./AudioSession";
+import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createMusicContent } from "./musicContent";
 import { createRemotePlay, receiveRemotePlay } from "./remotePlay";
 
@@ -20,6 +24,11 @@ jest.mock("@/providers/AudioStorage", () => ({
   isDownloading: () => false,
   downloadTrack: async () => {},
   setMaxCacheSizeMB: () => {},
+}));
+jest.mock("@/constants/Audio", () => ({
+  ...jest.requireActual("@/constants/Audio"),
+  REMOTE_PLAY_ITEM_TIMEOUT_MS: 60,
+  REMOTE_PLAY_QUEUE_TIMEOUT_MS: 60,
 }));
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async () => null,
@@ -39,7 +48,13 @@ const serverWith = (types: Record<string, string>) => {
   const api = makeApi();
   const asked: string[][] = [];
   const held: (() => void)[] = [];
-  const server = { api, asked, holding: false, failing: new Set<string>() };
+  const server = {
+    api,
+    asked,
+    holding: false,
+    failing: new Set<string>(),
+    stalling: new Set<string>(),
+  };
   api.mock.onGet().reply(async (config) => {
     const url = new URL(config.url ?? "", "https://jellyfin.example.com");
     const single = url.pathname.split("/Items/")[1];
@@ -47,6 +62,11 @@ const serverWith = (types: Record<string, string>) => {
     asked.push(ids);
     if (server.holding)
       await new Promise<void>((resolve) => held.push(resolve));
+    if (ids.some((id) => server.stalling.has(id)))
+      // No answer: only the request's own signal ends it.
+      await new Promise((_resolve, reject) =>
+        config.signal?.addEventListener?.("abort", () => reject(new Error())),
+      );
     if (ids.some((id) => server.failing.has(id))) return [500, {}];
     // Not in the order asked: the server sorts as it likes.
     const Items: BaseItemDto[] = ids
@@ -82,12 +102,14 @@ const setup = (types: Record<string, string> = SONGS) => {
     handlers.set(type, listening.add(handler));
     return () => void listening.delete(handler);
   };
+  const onSongs = jest.fn();
   return {
+    onSongs,
     server,
     output,
     session,
     content,
-    receive: (command: unknown) => receive(command, subscribe),
+    receive: (command: unknown) => receive(command, { subscribe, onSongs }),
     /** A message on the socket, and how many still listen to its type. */
     say: (type: string, data: unknown) => {
       for (const handler of [...(handlers.get(type) ?? [])]) handler(data);
@@ -179,6 +201,73 @@ describe("PlayNow with songs", () => {
     phone.server.failing.add("song-120");
     await phone.receive({ ItemIds: ids });
     expect(phone.queue()).toEqual(ids.slice(0, 100));
+  });
+
+  test("a list too long keeps the part around the song asked", async () => {
+    const ids = Array.from({ length: 1200 }, (_, index) => `song-${index}`);
+    const phone = setup(Object.fromEntries(ids.map((id) => [id, "Audio"])));
+    await phone.receive({ ItemIds: ids, StartIndex: 600 });
+    expect(phone.queue()).toHaveLength(MUSIC_PLAY_QUEUE_MAX_ITEMS);
+    expect(phone.playing()).toBe("song-600");
+    expect(phone.server.asked.length).toBeLessThanOrEqual(6);
+  });
+
+  test("a batch with no answer does not hold the songs already read", async () => {
+    const ids = Array.from({ length: 150 }, (_, index) => `song-${index}`);
+    const phone = setup(Object.fromEntries(ids.map((id) => [id, "Audio"])));
+    phone.server.stalling.add("song-120");
+    await phone.receive({ ItemIds: ids });
+    expect(phone.queue()).toEqual(ids.slice(0, 100));
+  });
+
+  test("a song or a book tapped here meanwhile wins", async () => {
+    const phone = setup();
+    phone.server.holding = true;
+    const received = phone.receive({ ItemIds: ["a", "b"] });
+    await settle();
+    await phone.content.start([{ Id: "x", Type: "Audio" }], { index: 0 });
+    phone.server.release();
+    expect(await received).toBeNull();
+    expect(phone.queue()).toEqual(["x"]);
+  });
+
+  test("a film on its way gives way to the songs, not to an add", async () => {
+    const phone = setup();
+    await phone.receive({ ItemIds: ["a"] });
+    expect(phone.onSongs).toHaveBeenCalledTimes(1);
+    await phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+    expect(phone.onSongs).toHaveBeenCalledTimes(1);
+  });
+
+  // Android: the film's mpv is given back a moment after its player closed.
+  test("songs the engine refuses while the film lets go of it start then", async () => {
+    const phone = setup();
+    mockLeaveVideo = enterVideoSession();
+    const start = phone.output.start;
+    let refusals = 2;
+    phone.output.start = async (request) => {
+      await start(request);
+      if (refusals-- > 0)
+        phone.output.emit({
+          type: "error",
+          key: request.current.key,
+          slot: "current",
+          message: AUDIO_ENGINE_BUSY,
+        });
+      else
+        phone.output.emit({
+          type: "state",
+          key: request.current.key,
+          state: "playing",
+          playWhenReady: true,
+          positionSeconds: 0,
+          durationSeconds: 200,
+          cause: "app",
+        } as Parameters<typeof phone.output.emit>[0]);
+    };
+    await phone.receive({ ItemIds: ["a", "b"] });
+    expect(phone.playing()).toBe("a");
+    expect(phone.starts()).toBe(3);
   });
 
   test("a later play wins over a list still being read", async () => {
@@ -292,9 +381,92 @@ describe("songs added to the queue", () => {
     const [{ key }] = phone.session.getSnapshot().entries;
     phone.output.emit({ type: "ended", key, positionSeconds: 200 });
     await phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
-    expect(phone.queue()).toEqual(["x"]);
+    expect(phone.queue()).toEqual(["a", "x"]);
     expect(phone.playing()).toBe("x");
+    expect(isPlayingOf(phone.session.getSnapshot())).toBe(true);
   });
+
+  test.each([
+    ["PlayLast", ["a", "b", "x", "y"]],
+    ["PlayNext", ["a", "x", "y", "b"]],
+  ])(
+    "%s keeps a queue left from the last launch, and starts the songs added",
+    async (PlayCommand, queue) => {
+      const phone = setup();
+      phone.session.append([
+        { Id: "a", Type: "Audio" },
+        { Id: "b", Type: "Audio" },
+      ]);
+      expect(phone.playing()).toBeNull();
+      await phone.receive({ ItemIds: ["x", "y"], PlayCommand });
+      expect(phone.queue()).toEqual(queue);
+      expect(phone.playing()).toBe("x");
+    },
+  );
+
+  test("songs added after two lists sent together go behind the last one", async () => {
+    const phone = setup();
+    phone.server.holding = true;
+    const sent = [
+      phone.receive({ ItemIds: ["a", "b"] }),
+      phone.receive({ ItemIds: ["c", "d"] }),
+      phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" }),
+    ];
+    await settle();
+    phone.server.release();
+    await Promise.all(sent);
+    expect(phone.queue()).toEqual(["c", "d", "x"]);
+    expect(phone.playing()).toBe("c");
+    expect(phone.starts()).toBe(1);
+  });
+
+  test("a Stop stops the song, and the add still being read is dropped", async () => {
+    const { phone } = await playingB();
+    phone.server.holding = true;
+    const added = phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+    await settle();
+    const stop = { Command: "Stop" };
+    phone.content.handleServerCommand("Playstate", stop);
+    phone.say("Playstate", stop);
+    phone.server.release();
+    await added;
+    expect(phone.playing()).toBeNull();
+    expect(phone.queue()).not.toContain("x");
+    expect(phone.starts()).toBe(1);
+  });
+
+  test("songs added after a film wait for it to open, and do not play", async () => {
+    const phone = setup({ ...SONGS, film: "Movie" });
+    const film = phone.receive({ ItemIds: ["film"] });
+    const added = phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+    const video = await film;
+    await settle();
+    expect(phone.queue()).toEqual([]);
+    mockLeaveVideo = enterVideoSession();
+    video?.opened();
+    await added;
+    expect(phone.queue()).toEqual(["x"]);
+    expect(phone.starts()).toBe(0);
+  });
+
+  test.each([
+    ["a film", "film", []],
+    ["a song", "x", ["x"]],
+  ])(
+    "%s added does not replace a play pressed here meanwhile",
+    async (_name, id, queue) => {
+      const phone = setup({ ...SONGS, film: "Movie" });
+      phone.server.holding = true;
+      const added = phone.receive({ ItemIds: [id], PlayCommand: "PlayLast" });
+      await settle();
+      const pressed = choosePlay();
+      phone.server.release();
+      expect(await added).toBeNull();
+      expect(isLatestPlayChoice(pressed)).toBe(true);
+      expect(phone.queue()).toEqual(queue);
+      expect(phone.starts()).toBe(0);
+    },
+  );
 
   test("songs added right after a list go behind it", async () => {
     const phone = setup();
@@ -358,10 +530,9 @@ describe("where nothing is read first", () => {
     const before = choosePlay();
     const video = await receiveRemotePlay(
       { ItemIds: ["a", "b"], PlayCommand: "PlayLast" },
-      () => () => {},
-      inGroup,
+      { subscribe: () => () => {}, inGroup },
     );
-    expect(video).toEqual({ req: { itemId: "a", offline: false } });
+    expect(video).toMatchObject({ req: { itemId: "a", offline: false } });
     expect(isLatestPlayChoice(before)).toBe(false);
     expect(server.asked).toEqual([]);
   });
@@ -440,7 +611,9 @@ describe("films, episodes and audiobooks", () => {
           PlayCommand,
           AudioStreamIndex: 2,
         });
+        request?.opened();
         expect(request).toEqual({
+          opened: expect.any(Function),
           req: { itemId: "item", audioIndex: 2, offline: false },
           // Read once: the native player plays from it.
           item: { Id: "item", Type: type },
@@ -451,12 +624,15 @@ describe("films, episodes and audiobooks", () => {
     },
   );
 
-  test("an item the server does not tell apart plays as before", async () => {
-    const phone = setup();
-    phone.server.failing.add("a");
-    const request = await phone.receive({ ItemIds: ["a"] });
-    expect(request?.req.itemId).toBe("a");
-  });
+  test.each(["failing", "stalling"] as const)(
+    "an item the server is %s to give plays as before",
+    async (how) => {
+      const phone = setup();
+      phone.server[how].add("a");
+      const request = await phone.receive({ ItemIds: ["a"] });
+      expect(request?.req.itemId).toBe("a");
+    },
+  );
 
   test("the choice is made as the command arrives, not once it is read", async () => {
     const phone = setup({ film: "Movie" });
