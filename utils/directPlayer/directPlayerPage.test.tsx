@@ -30,6 +30,7 @@ import type {
   MpvSubtitleTrack,
 } from "@/modules";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -3391,8 +3392,26 @@ describe("direct player stop report", () => {
 
     expect(mockPlayerProps?.source?.headers).toEqual({
       "Accept-Language": "sv",
-      Authorization: 'MediaBrowser Token="SECRET_TOKEN"',
+      Authorization: 'MediaBrowser Token=""',
     });
+  });
+
+  // The stream's address holds the key, so the token stays out of the headers.
+  // Authorization itself has to be there: Cloudflare caches an .mp4 piece, its
+  // 404 included, unless the request carries one.
+  test("sends the user's own headers, and an Authorization with no token in it", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" });
+    try {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.headers).toEqual({
+        "Accept-Language": "sv",
+        Authorization: 'MediaBrowser Token=""',
+        "X-Proxy": "secret",
+      });
+    } finally {
+      setJellyfinHeaders();
+    }
   });
 
   // An M3U tuner asks for a browser User-Agent. The server fetches the tuner

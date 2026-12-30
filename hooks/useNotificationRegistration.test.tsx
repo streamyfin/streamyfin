@@ -7,6 +7,7 @@ import {
   registerBackgroundFetchAsyncSessions,
   unregisterBackgroundFetchAsyncSessions,
 } from "@/utils/background-tasks";
+import { writeInfoLog } from "@/utils/log";
 import { offerSettingsLinkOnce } from "@/utils/notificationPermissions";
 import { useNotificationRegistration } from "./useNotificationRegistration";
 
@@ -324,4 +325,52 @@ test("does nothing on TV", async () => {
     mockNotifications.addNotificationResponseReceivedListener,
   ).not.toHaveBeenCalled();
   expect(mockNotifications.getPermissionsAsync).not.toHaveBeenCalled();
+});
+
+// The message of a log line leaves the phone with the next crash report, and
+// whoever runs the server can put a film or a person in a title.
+test("opening a notification keeps its title out of the log message", async () => {
+  await renderHook(() => useNotificationRegistration(), { wrapper });
+  await settle();
+  const [onResponse] =
+    mockNotifications.addNotificationResponseReceivedListener.mock.calls[0];
+  const data = { type: "movie", id: "item-1" };
+
+  await act(async () => {
+    onResponse({
+      actionIdentifier: mockNotifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: {
+        request: { content: { title: "Alice added Big Buck Bunny", data } },
+      },
+    });
+  });
+
+  expect(mockPush).toHaveBeenCalledWith(
+    "/(auth)/(tabs)/(home)/items/page?id=item-1",
+  );
+  expect(writeInfoLog).toHaveBeenCalledWith("Notification opened", data);
+  for (const [message] of jest.mocked(writeInfoLog).mock.calls) {
+    expect(message).not.toContain("Big Buck Bunny");
+  }
+});
+
+// A notification posted by hand carries a route of its own, taken as it is.
+test("opening a notification keeps its route out of the log message", async () => {
+  await renderHook(() => useNotificationRegistration(), { wrapper });
+  await settle();
+  const [onResponse] =
+    mockNotifications.addNotificationResponseReceivedListener.mock.calls[0];
+  const url = "/(auth)/(tabs)/(search)?q=Big Buck Bunny";
+
+  await act(async () => {
+    onResponse({
+      actionIdentifier: mockNotifications.DEFAULT_ACTION_IDENTIFIER,
+      notification: { request: { content: { title: "Look", data: { url } } } },
+    });
+  });
+
+  expect(mockPush).toHaveBeenCalledWith(url);
+  for (const [message] of jest.mocked(writeInfoLog).mock.calls) {
+    expect(message).not.toContain("Big Buck Bunny");
+  }
 });

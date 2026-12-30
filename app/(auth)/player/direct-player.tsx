@@ -54,6 +54,7 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
+import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
 import {
   AUTOPLAY_STARTED_INACTIVE_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
@@ -1450,10 +1451,8 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // Add auth header only for Jellyfin API requests (not for external/remote streams)
-      if (api?.accessToken && !isRemoteStream) {
-        headers.Authorization = `MediaBrowser Token="${api.accessToken}"`;
-      }
+      // Only for what the Jellyfin server serves, not a remote stream.
+      if (!isRemoteStream) headers.Authorization = STREAM_AUTHORIZATION;
 
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
@@ -1493,7 +1492,6 @@ export default function DirectPlayerPage() {
     stream?.startPaused,
     item?.Type,
     api?.basePath,
-    api?.accessToken,
     audioIndex,
     offline,
     settings.mpvCacheEnabled,
