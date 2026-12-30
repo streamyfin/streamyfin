@@ -271,6 +271,7 @@ export const TVSearchSection: React.FC<TVSearchSectionProps> = ({
       posterSizes.poster,
       typography.callout,
       ITEM_GAP,
+      t,
     ],
   );
 

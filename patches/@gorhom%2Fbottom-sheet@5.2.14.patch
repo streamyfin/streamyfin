@@ -1,0 +1,42 @@
+diff --git a/lib/commonjs/hooks/useAnimatedKeyboard.js b/lib/commonjs/hooks/useAnimatedKeyboard.js
+index b15a074a5f32178b1b5a65a354a830a4db065a82..71d90563718edc4b6011c24625ea845069cacd49 100644
+--- a/lib/commonjs/hooks/useAnimatedKeyboard.js
++++ b/lib/commonjs/hooks/useAnimatedKeyboard.js
+@@ -85,8 +85,8 @@ const useAnimatedKeyboard = () => {
+ 
+   //#region effects
+   (0, _react.useEffect)(() => {
+-    const SCREEN_HEIGHT = _reactNative.Dimensions.get('screen').height;
+     const handleOnKeyboardShow = event => {
++      const SCREEN_HEIGHT = _reactNative.Dimensions.get('screen').height;
+       (0, _reactNativeReanimated.runOnUI)(handleKeyboardEvent)(_constants.KEYBOARD_STATUS.SHOWN, event.endCoordinates.height, event.duration, event.easing, SCREEN_HEIGHT - event.endCoordinates.height - event.endCoordinates.screenY);
+     };
+     const handleOnKeyboardHide = event => {
+diff --git a/lib/module/hooks/useAnimatedKeyboard.js b/lib/module/hooks/useAnimatedKeyboard.js
+index 80045230547f2595a03c8da11f35797cd22115cb..313852798b659a9b3b784d57c31e0e36536625d1 100644
+--- a/lib/module/hooks/useAnimatedKeyboard.js
++++ b/lib/module/hooks/useAnimatedKeyboard.js
+@@ -81,8 +81,8 @@ export const useAnimatedKeyboard = () => {
+ 
+   //#region effects
+   useEffect(() => {
+-    const SCREEN_HEIGHT = Dimensions.get('screen').height;
+     const handleOnKeyboardShow = event => {
++      const SCREEN_HEIGHT = Dimensions.get('screen').height;
+       runOnUI(handleKeyboardEvent)(KEYBOARD_STATUS.SHOWN, event.endCoordinates.height, event.duration, event.easing, SCREEN_HEIGHT - event.endCoordinates.height - event.endCoordinates.screenY);
+     };
+     const handleOnKeyboardHide = event => {
+diff --git a/src/hooks/useAnimatedKeyboard.ts b/src/hooks/useAnimatedKeyboard.ts
+index d7051bfb9d2c623a3e1d4ed7cc4f862a26bfeea7..8366e31c0c4d95d570c2c029b4f0ed2ed0bd3b29 100644
+--- a/src/hooks/useAnimatedKeyboard.ts
++++ b/src/hooks/useAnimatedKeyboard.ts
+@@ -107,8 +107,8 @@ export const useAnimatedKeyboard = () => {
+ 
+   //#region effects
+   useEffect(() => {
+-    const SCREEN_HEIGHT = Dimensions.get('screen').height;
+     const handleOnKeyboardShow = (event: KeyboardEvent) => {
++      const SCREEN_HEIGHT = Dimensions.get('screen').height;
+       runOnUI(handleKeyboardEvent)(
+         KEYBOARD_STATUS.SHOWN,
+         event.endCoordinates.height,

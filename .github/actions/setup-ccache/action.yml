@@ -17,7 +17,7 @@ runs:
         HOMEBREW_NO_AUTO_UPDATE: "1"
       run: brew install ccache
 
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - uses: ./.github/actions/cache-on-develop
       with:
         path: ~/Library/Caches/ccache
         # The sha makes every run save its own entry: an exact key hit is never

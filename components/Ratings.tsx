@@ -68,7 +68,7 @@ export const SeerrRatings: React.FC<{
 }> = ({ result }) => {
   const { seerrApi, getMediaType } = useSeerr();
 
-  const mediaType = useMemo(() => getMediaType(result), [result]);
+  const mediaType = useMemo(() => getMediaType(result), [result, getMediaType]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["seerr", result.id, mediaType, "ratings"],
