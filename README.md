@@ -26,6 +26,7 @@
   <img alt="Android 8.0 or later" src="https://img.shields.io/badge/Android-8.0+-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="Android TV" src="https://img.shields.io/badge/Android_TV-supported-3DDC84?style=flat-square&logo=androidtv&logoColor=white">
   <img alt="Jellyfin 10.10 or later" src="https://img.shields.io/badge/Jellyfin-10.10+-00A4DC?style=flat-square&logo=jellyfin&logoColor=white">
+  <a href="https://streamyfin.github.io/streamyfin-documentation/"><img alt="Documentation" src="https://img.shields.io/badge/Documentation-read-8B5CF6?style=flat-square&logo=readthedocs&logoColor=white"></a>
   <a href="https://discord.gg/BuGG9ZNhaE"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://www.reddit.com/r/streamyfin/"><img alt="Reddit" src="https://img.shields.io/badge/Reddit-r%2Fstreamyfin-FF4500?style=flat-square&logo=reddit&logoColor=white"></a>
 </p>
