@@ -27,6 +27,7 @@ import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
 import { createBookContent } from "./bookContent";
+import { createMusicContent } from "./musicContent";
 import type { OutputEvent, OutputStart } from "./output";
 
 jest.mock("@/utils/customHeaders", () =>
@@ -197,6 +198,7 @@ describe("the end of a book", () => {
     ],
   ] as const)("%s", async (_label, timer, plays) => {
     const context = started(setup());
+    await context.content.resumeBook(bookWith());
     context.content.addToQueue(other);
     if (timer === "chapter") {
       await context.content.setBookSleepTimer({ mode: "chapter" });
@@ -212,6 +214,7 @@ describe("the end of a book", () => {
 
   it("a queued book started from its page leaves the queue", async () => {
     const context = started(setup());
+    await context.content.resumeBook(bookWith());
     context.content.addToQueue(other);
 
     await context.content.resumeBook(other);
@@ -233,6 +236,20 @@ describe("the end of a book", () => {
     expect(start?.startSeconds).toBe(0);
     expect(context.content.getState().isFinished).toBe(false);
   });
+
+  it.each(["playNext", "addToQueue"] as const)(
+    "a book queued (%s) with none loaded plays at once",
+    async (queued) => {
+      const context = started(setup());
+      context.content[queued](bookWith());
+      await flush();
+      expect(context.starts().map((start) => start.play)).toEqual([true]);
+      expect(context.content.getState()).toMatchObject({
+        book: { id: "p1" },
+        queue: [],
+      });
+    },
+  );
 
   it("with nothing queued, the book shows as finished", async () => {
     const context = started(setup());
@@ -283,6 +300,82 @@ describe("the device's copy", () => {
     expect(getLocalProgress(ACCOUNT, "p1")?.pendingSyncItemId).toBe("p1");
     await context.content.seekBook(1200);
     expect(getLocalProgress(ACCOUNT, "p1")?.pendingSyncItemId).toBeNull();
+  });
+
+  it("cut offline in its last part, it keeps its place, for the server too, and is not finished", async () => {
+    let offline = false;
+    const context = started(
+      setup(
+        () => null,
+        () => offline,
+      ),
+    );
+    await context.content.resumeBook(bookWith(), { position: 1300 });
+    await flush();
+    playing(context, "k1", 304);
+    offline = true;
+    const cut = (state: "loading" | "error") =>
+      context.output.emit({
+        type: "state",
+        key: "k1",
+        state,
+        playWhenReady: state === "loading",
+        positionSeconds: 303,
+        durationSeconds: 1000,
+        cause: "app",
+      });
+    cut("loading");
+    cut("error");
+    context.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "loading failed",
+    });
+    await flush();
+
+    expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+      partIndex: 1,
+      partPosition: 303,
+      finished: false,
+      pendingSyncItemId: "p2",
+    });
+    expect(context.content.getState()).toMatchObject({
+      isFinished: false,
+      error: "loading failed",
+    });
+  });
+
+  it("a place picked in a book only shown since the launch is where Play starts", async () => {
+    const at = Date.parse("2026-12-09T08:00:00Z");
+    const book = bookWith({
+      PlaybackPositionTicks: 100 * TICKS,
+      LastPlayedDate: new Date(at).toISOString(),
+    });
+    saveSession({
+      account: ACCOUNT,
+      book,
+      partIndex: 0,
+      partPosition: 100,
+      queue: [],
+    });
+    setLocalProgress(ACCOUNT, {
+      bookId: "p1",
+      partIndex: 0,
+      partPosition: 100,
+      updatedAt: at,
+      told: { partIndex: 0, partPosition: 100 },
+    });
+    const context = started(setup(() => book));
+    await context.content.seekBook(900);
+    await flush();
+    context.advance(5_000);
+    await context.content.play();
+    await flush();
+
+    // Loaded there once, paused, then played from there.
+    expect(context.starts().map((start) => start.startSeconds)).toEqual([900]);
+    expect(context.output.callNames()).toContain("play");
   });
 
   it("a finished book started over is no longer finished", async () => {
@@ -1428,6 +1521,47 @@ describe("the end of chapter timer", () => {
     });
   });
 
+  // The engine drops its stop with the copy that failed: the book went on past the chapter.
+  it("the end of chapter timer holds when a part goes on from the server", async () => {
+    const context = await playingAt(990);
+    context.output.emit({
+      type: "resolved",
+      key: "k1",
+      playSessionId: null,
+      mediaSource: null,
+      isTranscoding: false,
+      url: "file:///downloads/p2.mp3",
+    });
+    context.output.emit({
+      type: "advanced",
+      fromKey: "k0",
+      fromPositionSeconds: 1000,
+      toKey: "k1",
+    });
+    playing(context, "k1", 30);
+    await context.content.setBookSleepTimer({ mode: "chapter" });
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(500);
+    context.reset();
+
+    context.output.emit({
+      type: "error",
+      key: "k1",
+      slot: "current",
+      message: "The file cannot be read",
+    });
+    await flush();
+    expect(context.starts().map((start) => start.skipLocalCopy)).toEqual([
+      true,
+    ]);
+    playing(context, "k1", 30);
+    await flush();
+
+    expect(context.output.argsOf("setStopAt").at(-1)).toBe(500);
+    expect(context.output.callNames().lastIndexOf("setStopAt")).toBeGreaterThan(
+      context.output.callNames().indexOf("start"),
+    );
+  });
+
   it("the end of chapter timer stays on while a part before loads", async () => {
     const context = await playingAt(1060);
     await context.content.setBookSleepTimer({ mode: "chapter" });
@@ -1671,12 +1805,15 @@ describe("the part after the one playing", () => {
         stream(size) as Awaited<ReturnType<typeof getAudioStreamUrl>>,
       );
     const context = started(setup());
+    const rearmNext = jest.spyOn(context.session, "rearmNext");
     await context.content.resumeBook(bookWith(), { position: 100 });
     await flush();
 
     expect(
       jest.mocked(downloadTrack).mock.calls.map((call) => call[0]),
     ).toEqual(cached);
+    // Armed again, it waits for that copy instead of streaming beside it.
+    expect(rearmNext.mock.calls.flat()).toEqual(cached);
   });
 
   it("is not cached when the setting is off", async () => {
@@ -2600,6 +2737,175 @@ describe("a book asked for while something else happens", () => {
     ]);
   });
 
+  it.each([
+    ["addToQueue", ["second", "third"]],
+    ["playNext", ["third", "second"]],
+  ] as const)(
+    "books queued (%s) in a row on nothing: the first plays, the others wait",
+    async (queued, waiting) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      for (const id of ["first", "second", "first", "third"]) {
+        context.content[queued](listed(id));
+      }
+      await answer("first");
+
+      const { book, queue } = context.content.getState();
+      expect(book?.id).toBe("first");
+      expect(queue.map((one) => one.id)).toEqual(waiting);
+      expect(context.starts().map((start) => start.play)).toEqual([true]);
+    },
+  );
+
+  it.each(["addToQueue", "playNext", "resumeBook"] as const)(
+    "music asked for while a book is read (%s): the music plays on, the books behind it go",
+    async (asked) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      void context.content[asked](listed("slow"));
+      context.content.addToQueue(listed("behind"));
+      context.session.claimPlay();
+      await context.session.playEntries("music", [{ Id: "song" }], {
+        index: 0,
+      });
+      await answer("slow");
+
+      expect(context.starts().map((start) => start.current.item.Id)).toEqual([
+        "song",
+      ]);
+      expect(context.content.getState()).toMatchObject({
+        book: null,
+        queue: [],
+      });
+    },
+  );
+
+  // A Play on an album claims its turn, then asks the server for the songs.
+  it("a Play on an album still read by the server is not dropped by a book asked for before", async () => {
+    const { withDetail, answer } = slowDetail();
+    const context = started(setup(undefined, undefined, withDetail));
+    context.content.addToQueue(listed("slow"));
+    const isLatestPlay = context.session.claimPlay();
+    await answer("slow");
+
+    expect(isLatestPlay()).toBe(true);
+    expect(context.starts()).toEqual([]);
+  });
+
+  it.each([
+    ["fails", "error"],
+    ["is marked finished", "finished"],
+  ] as const)(
+    "the book playing %s while another is read: the other one still loads",
+    async (_name, how) => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      await context.content.resumeBook(bookWith(), { position: 100 });
+      await flush();
+      playing(context, "k0", 100);
+      void context.content.resumeBook(listed("slow"));
+      if (how === "error") {
+        context.output.emit({
+          type: "error",
+          key: "k0",
+          slot: "current",
+          message: "gone",
+        });
+      } else await context.content.markFinishedHere(bookWith());
+      await flush();
+      await answer("slow");
+
+      expect(context.starts().at(-1)?.current.item.Id).toBe("slow");
+    },
+  );
+
+  describe("the book playing ends, and the next of its queue starts by itself", () => {
+    const next = (): Audiobook => ({
+      ...bookWith(),
+      id: "next",
+      parts: [part("next", [["N", 0]])],
+    });
+    /** The book playing, a book behind it, up to its last second. */
+    const nearTheEnd = async () => {
+      const { withDetail, answer } = slowDetail();
+      const context = started(setup(undefined, undefined, withDetail));
+      await context.content.resumeBook(bookWith(), { position: 1990 });
+      await flush();
+      context.content.addToQueue(next());
+      playing(context, "k1", 990);
+      const end = () =>
+        context.output.emit({
+          type: "ended",
+          key: "k1",
+          positionSeconds: 1000,
+        });
+      const last = () => context.starts().at(-1)?.current.item.Id;
+      return { ...context, answer, end, last };
+    };
+
+    it("a book asked for before, still read, plays over it", async () => {
+      const { content, answer, end, last } = await nearTheEnd();
+      void content.resumeBook(listed("slow"));
+      end();
+      await flush();
+      expect(last()).toBe("next");
+      await answer("slow");
+
+      expect(last()).toBe("slow");
+      expect(content.getState().book?.id).toBe("slow");
+    });
+
+    it("music asked for before plays over it, with its own controls", async () => {
+      const { session, output, end, last } = await nearTheEnd();
+      const music = createMusicContent({ session });
+      const starting = music.start([{ Id: "song" }], { index: 0 });
+      const [controls] = output.argsOf("setRemoteControls").slice(-1);
+      end();
+      expect(last()).toBe("next");
+      await starting;
+      await flush();
+
+      expect(last()).toBe("song");
+      expect(session.getSnapshot().kind).toBe("music");
+      expect(output.argsOf("setRemoteControls").at(-1)).toEqual(controls);
+    });
+
+    it("music whose controls take longer than that book's start keeps its own", async () => {
+      const { session, output, end, last } = await nearTheEnd();
+      const music = createMusicContent({ session });
+      const { setRemoteControls } = output;
+      let controlsSet = () => {};
+      output.setRemoteControls = async (controls) => {
+        output.setRemoteControls = setRemoteControls;
+        void setRemoteControls(controls);
+        await new Promise<void>((resolve) => {
+          controlsSet = resolve;
+        });
+      };
+      const starting = music.start([{ Id: "song" }], { index: 0 });
+      const [controls] = output.argsOf("setRemoteControls").slice(-1);
+      end();
+      await flush();
+      expect(last()).toBe("next");
+      controlsSet();
+      await starting;
+      await flush();
+
+      expect(last()).toBe("song");
+      expect(output.argsOf("setRemoteControls").at(-1)).toEqual(controls);
+    });
+
+    it("a Play on an album still read by the server is not dropped", async () => {
+      const { session, end, last } = await nearTheEnd();
+      const isLatestPlay = session.claimPlay();
+      end();
+      await flush();
+
+      expect(last()).toBe("next");
+      expect(isLatestPlay()).toBe(true);
+    });
+  });
+
   it("another account signed in meanwhile: the book does not load", async () => {
     let owner = ACCOUNT;
     const { withDetail, answer } = slowDetail();
@@ -2613,6 +2919,21 @@ describe("a book asked for while something else happens", () => {
 
     expect(context.content.getState().book).toBeNull();
     expect(context.starts()).toEqual([]);
+  });
+
+  it("another account signed in while a book is read: the books queued behind it go too", async () => {
+    let owner = ACCOUNT;
+    const { withDetail, answer } = slowDetail();
+    const context = started(
+      setup(undefined, undefined, withDetail, () => owner),
+    );
+    context.content.addToQueue(listed("first"));
+    context.content.addToQueue(listed("second"));
+    owner = "account-b";
+    context.content.followAccount();
+    await answer("first");
+
+    expect(context.content.getState()).toMatchObject({ book: null, queue: [] });
   });
 
   it("a Pause while the next queued book is read leaves it loaded and paused", async () => {

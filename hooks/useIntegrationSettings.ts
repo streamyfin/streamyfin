@@ -9,22 +9,19 @@ import {
   type ServerUrlResolverState,
   useServerUrlResolver,
 } from "@/hooks/useServerUrlResolver";
+import { accountKeyFor } from "@/utils/accountKey";
 import { addressSavesAtom } from "@/utils/atoms/addressSaves";
 import { userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom, useSettings } from "@/utils/atoms/settings";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
+import {
+  INTEGRATION_ADDRESS_KEYS,
+  type IntegrationKey,
+} from "@/utils/customHeaders";
+import { askReadersAgain } from "@/utils/integrationReaders";
 import { reachabilityProbe } from "@/utils/serverUrl/probes/reachability";
 
-/** The setting that holds an integration's address, the search engine it is, and the families of queries that read it. */
-const URLS = {
-  streamystats: {
-    key: "streamyStatsServerUrl",
-    engine: "Streamystats",
-    readers: ["search", "streamystats"],
-  },
-  marlin: { key: "marlinServerUrl", engine: "Marlin", readers: ["search"] },
-} as const;
-export type UrlIntegration = keyof typeof URLS;
+/** An integration that is an address in the settings, and nothing to sign in to. */
+export type UrlIntegration = Exclude<IntegrationKey, "seerr">;
 
 /**
  * An integration's address, written as its server answers: the scheme and
@@ -32,7 +29,8 @@ export type UrlIntegration = keyof typeof URLS;
  * typed, without its last slash. What the resolver found shows by the row.
  * Written once, after the answer, even with the page left by then: the address
  * as typed may lack its scheme, and every query that reads it would run twice.
- * Emptied, the address of the engine in use takes the searches back to Jellyfin.
+ * Emptied, its engine stays the device's pick: Jellyfin answers this account
+ * (`searchEngineInUse`), and the others keep theirs.
  */
 export const useIntegrationAddress = (
   integration: UrlIntegration,
@@ -47,21 +45,20 @@ export const useIntegrationAddress = (
 ): {
   /** What the row shows: the address typed until its server answers. */
   readonly value: string | undefined;
-  readonly write: (typed: string) => Promise<void>;
+  readonly write: (typed: string) => void;
   /** What the server answered of the address shown, or null. */
   readonly answer: ServerUrlResolverState | null;
 } => {
   const store = useStore();
-  const { updateSettings } = useSettings();
   const queryClient = useNetworkAwareQueryClient();
   // Without the integration's headers, a server behind a gateway answers 403.
-  const { resolveOptions } = useIntegrationHeaders(integration);
+  const { resolveOptions, askBeforeTrial } = useIntegrationHeaders(integration);
   const resolver = useServerUrlResolver(
     reachabilityProbe,
     resolveOptions,
     true,
   );
-  const { key, engine } = URLS[integration];
+  const key = INTEGRATION_ADDRESS_KEYS[integration];
   const lastSave = useAtomValue(addressSavesAtom)[key];
   // The address typed, shown until the one that answers replaces it, or until
   // the setting changes under it: Streamystats turned off, a lock, a reset.
@@ -76,6 +73,8 @@ export const useIntegrationAddress = (
   // The address the last answer is about: a reset can bring another one.
   const [answered, setAnswered] = useState<string>();
   const answersForValue = resolving ? !overtaken : value === answered;
+  /** The last address written here. */
+  const written = useRef<string>(undefined);
   const left = useRef(false);
   useEffect(() => {
     left.current = false;
@@ -86,52 +85,63 @@ export const useIntegrationAddress = (
 
   const writeAddress = (address: string) => {
     onChange(address);
-    // Read after the write, which a lock on the address refuses.
-    const inForce = store.get(effectiveSettingsAtom);
-    if (!inForce[key] && inForce.searchEngine === engine) {
-      updateSettings({ searchEngine: "Jellyfin" });
-    }
     // The page asks its readers again itself, while it is there.
     if (!left.current) return;
     // Once the screens still mounted have rendered with the address: a query
     // asked again before that reads the one its last render held.
-    setTimeout(() => {
-      for (const family of URLS[integration].readers) {
-        queryClient.invalidateQueries({ queryKey: [family] });
-      }
-    }, 0);
+    setTimeout(() => askReadersAgain(queryClient, integration), 0);
   };
 
-  const write = async (typed: string) => {
-    const save = Symbol(integration);
-    store.set(addressSavesAtom, (saves) => ({ ...saves, [key]: save }));
+  const write = (typed: string) => {
     const raw = typed.trim();
+    const save = Symbol(integration);
+    const saveNow = () =>
+      store.set(addressSavesAtom, (saves) => ({ ...saves, [key]: save }));
     if (!raw) {
+      saveNow();
       resolver.reset();
       setResolving(null);
       writeAddress("");
       return;
     }
     // Read from the store, not this render: the page can be gone at the answer.
+    const lastSaved = () => store.get(addressSavesAtom)[key];
     const inForce = () => store.get(effectiveSettingsAtom)[key];
-    const before = inForce();
     const signedIn = () => accountKeyFor(store.get(userAtom));
-    const account = signedIn();
-    setResolving({ save, typed, over: value });
-    const result = await resolver.resolve(raw);
-    // A newer address was saved, here or on the page opened again: it writes.
-    // Or a reset dropped this one.
-    if (store.get(addressSavesAtom)[key] !== save) return;
-    setResolving(null);
-    // Another account is in: it did not type this address, which would be sent
-    // that account's token.
-    if (inForce() !== before || signedIn() !== account) {
-      resolver.reset();
-      return;
-    }
-    const address = result.ok ? result.url : raw.replace(/\/$/, "");
-    setAnswered(address);
-    writeAddress(address);
+
+    const resolveAndWrite = async () => {
+      saveNow();
+      const before = inForce();
+      const account = signedIn();
+      setResolving({ save, typed, over: before });
+      const result = await resolver.resolve(raw);
+      // A newer address was saved, here or on the page opened again: it writes.
+      // Or a reset dropped this one.
+      if (lastSaved() !== save) return;
+      setResolving(null);
+      // Another account is in: it did not type this address, which would be
+      // sent that account's token.
+      if (inForce() !== before || signedIn() !== account) {
+        resolver.reset();
+        return;
+      }
+      const address = result.ok ? result.url : raw.replace(/\/$/, "");
+      written.current = address;
+      setAnswered(address);
+      writeAddress(address);
+    };
+
+    // Until the yes, the row shows the address that stays on a no, and one
+    // agreed to before can still land. Nothing else may change under it.
+    const savedBefore = lastSaved();
+    const shownBefore = inForce();
+    askBeforeTrial({
+      typed: raw,
+      stillWanted: () =>
+        lastSaved() === savedBefore &&
+        [shownBefore, written.current].includes(inForce()),
+      proceed: resolveAndWrite,
+    });
   };
 
   return {
@@ -169,9 +179,14 @@ export const useAskIntegrationsAgain = () => {
   ]);
 };
 
-/** Back to no Streamystats: Jellyfin answers the searches, its home rows and the watchlists tab go back. */
+/**
+ * Back to no Streamystats: Jellyfin answers the searches, its home rows and the
+ * watchlists tab go back. An address the server gives, locked or not, keeps it
+ * on, and the message says so.
+ */
 export const useDisableStreamystats = () => {
   const { t } = useTranslation();
+  const store = useStore();
   const { settings, updateSettings, pluginSettings } = useSettings();
   return {
     locked: pluginSettings?.streamyStatsServerUrl?.locked === true,
@@ -185,7 +200,12 @@ export const useDisableStreamystats = () => {
         streamyStatsPromotedWatchlists: false,
         hideWatchlistsTab: false,
       });
-      toast.success(t("home.settings.plugins.streamystats.toasts.disabled"));
+      // Read after the write, which a lock refuses and the server's address fills.
+      if (store.get(effectiveSettingsAtom).streamyStatsServerUrl) {
+        toast.info(t("home.settings.plugins.streamystats.toasts.still_on"));
+      } else {
+        toast.success(t("home.settings.plugins.streamystats.toasts.disabled"));
+      }
     },
   };
 };

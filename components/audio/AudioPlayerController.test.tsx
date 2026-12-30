@@ -119,6 +119,7 @@ jest.mock("@/services/audio/musicContent", () => ({
     ),
     sleepTimerOf: () => ({ mode: "off" }),
     sleepGeneration: () => 0,
+    elapsedSleepMs: () => 0,
   },
 }));
 const mockBookPosition = jest.fn();

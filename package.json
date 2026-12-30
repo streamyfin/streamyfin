@@ -17,8 +17,8 @@
     "ios:unsigned-build:tv": "cross-env EXPO_TV=1 bun scripts/ios/build-ios.ts --production",
     "prepare": "husky",
     "typecheck": "bun scripts/typecheck.ts",
-    "check": "biome check . --max-diagnostics 1000",
-    "lint": "biome check --write --unsafe --max-diagnostics 1000",
+    "check": "biome check . --diagnostic-level=error --max-diagnostics=none",
+    "lint": "biome check --write --unsafe --diagnostic-level=error --max-diagnostics=none",
     "format": "biome format --write .",
     "doctor": "expo-doctor",
     "i18n:check": "bun scripts/check-i18n-keys.ts",
@@ -108,7 +108,7 @@
     "react-native-reanimated": "4.7.1",
     "react-native-safe-area-context": "5.11.1",
     "react-native-screens": "4.30.1",
-    "react-native-svg": "15.16.1",
+    "react-native-svg": "15.16.2",
     "react-native-tab-view": "4.3.6",
     "react-native-udp": "^4.1.7",
     "react-native-worklets": "0.13.1",
@@ -123,7 +123,7 @@
     "@react-native-tvos/config-tv": "0.1.7",
     "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "14.1.1",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/jest": "30.0.0",
     "@types/lodash": "4.17.28",
     "@types/node": "26.6.12",
@@ -178,7 +178,7 @@
   "private": true,
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
-      "biome check --write --unsafe --no-errors-on-unmatched"
+      "biome check --write --unsafe --no-errors-on-unmatched --diagnostic-level=error --max-diagnostics=none"
     ],
     "*.json": [
       "biome format --write --no-errors-on-unmatched"
@@ -192,6 +192,7 @@
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
-    "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch"
+    "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
+    "@gorhom/bottom-sheet@5.2.14": "patches/@gorhom%2Fbottom-sheet@5.2.14.patch"
   }
 }

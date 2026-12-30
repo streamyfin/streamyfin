@@ -602,6 +602,29 @@ describe("the player section", () => {
     expect(row.appliedValue).toBe(applied);
   });
 
+  // The engine is the device's pick, its address the account's.
+  it.each<[string, Partial<Settings>, Settings["searchEngine"]]>([
+    ["has no address for it", { searchEngine: "Streamystats" }, "Jellyfin"],
+    [
+      "has the address of another",
+      { searchEngine: "Marlin", streamyStatsServerUrl: "https://s.example" },
+      "Jellyfin",
+    ],
+    [
+      "has its address",
+      { searchEngine: "Marlin", marlinServerUrl: "https://m.example" },
+      "Marlin",
+    ],
+  ])(
+    "shows the engine that answers when the account %s",
+    (_, stored, applied) => {
+      const row = rowOf("searchEngine", { stored });
+
+      expect(row.value).toBe(stored.searchEngine);
+      expect(row.appliedValue).toBe(applied);
+    },
+  );
+
   it("shows any other row's value as the one that applies", () => {
     const row = rowOf("forwardSkipTime", { stored: { forwardSkipTime: 15 } });
 

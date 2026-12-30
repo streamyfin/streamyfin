@@ -109,7 +109,6 @@
     "server_unreachable": "Server je nedostupný",
     "server_unreachable_message": "Nelze se připojit k serveru.\nZkontrolujte prosím vaše síťové připojení.",
     "oops": "Jejda!",
-    "error_message": "Něco se pokazilo.\nOdhlaste se prosím a znovu se přihlaste.",
     "continue_watching": "Pokračovat ve sledování",
     "continue": "Pokračovat",
     "next_up": "Další v pořadí",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "Nastavení",
       "disabled_by_admin": "Zakázáno administrátorem",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "Chcete-li to změnit, zapněte možnost „Automaticky přehrát další epizodu“.",
+        "player_gestures_off": "",
         "hold_to_speed_off": "Chcete-li to změnit, zapněte možnost „Podržením změnit rychlost“.",
         "subtitles_on_mute_off": "Chcete-li to změnit, zapněte možnost „Zapnout titulky při ztlumení“.",
         "subtitle_background_off": "Chcete-li to změnit, zapněte možnost „Pozadí titulků“.",
         "lookahead_off": "Chcete-li to změnit, zapněte možnost „Zapnout přednačítání“.",
         "no_streamystats_url": "Chcete-li to změnit, zadejte adresu URL svého serveru Streamystats.",
         "hero_carousel_off": "Chcete-li to změnit, zapněte možnost „Hlavní karusel“.",
-        "needs_tvos_26": "Vyžaduje tvOS 26. Chcete-li tuto funkci používat, aktualizujte Apple TV."
+        "needs_tvos_26": "Vyžaduje tvOS 26. Chcete-li tuto funkci používat, aktualizujte Apple TV.",
+        "needs_native_player": "Funguje pouze s nativním přehrávačem."
+      },
+      "tv": {
+        "all_languages": "Všechny jazyky",
+        "hint_choose": "Stisknutím vyberete.",
+        "hint_keyboard": "Stisknutím otevřete klávesnici.",
+        "hint_number": "Doleva a doprava změníte hodnotu. Stisknutím zobrazíte seznam.",
+        "hint_turn_off": "Stisknutím vypnete.",
+        "hint_turn_on": "Stisknutím zapnete.",
+        "phone_keyboard_android": "Jako klávesnice může sloužit aplikace Google TV v telefonu.",
+        "phone_keyboard_apple": "Jako klávesnice může sloužit iPhone v blízkosti Apple TV.",
+        "waiting": "Čeká se na odpověď vašeho serveru."
       },
       "units": {
         "seconds": "{{value}} s",
@@ -169,10 +182,8 @@
         "title": "Přepnout uživatele",
         "account": "Účet",
         "switch_user": "Přepnout uživatele na tomto serveru",
+        "no_other_account": "Na této televizi není pro tento server uložen žádný jiný účet.",
         "current": "aktuální"
-      },
-      "categories": {
-        "title": "Kategorie"
       },
       "remote_quality": {
         "title": "Kvalita vzdáleného přehrávání",
@@ -258,6 +269,10 @@
         "user": "Uživatel",
         "server": "Server",
         "token": "Token",
+        "token_hidden": "Skrytý",
+        "copy_token": "Kopírovat token",
+        "token_copied": "Token zkopírován",
+        "token_copy_failed": "Token se nepodařilo zkopírovat",
         "app_version": "Verze aplikace"
       },
       "quick_connect": {
@@ -288,6 +303,7 @@
         "native_note": "Obě možnosti používají stejné jádro MPV, mění se pouze ovládání přehrávače. Nativní přehrávač používá systémové ovládání iOS a otevře se okamžitě. Pokud narazíte na potíže s přehráváním, přepněte zpět.",
         "exoplayer_note": "ExoPlayer nepodporuje pokročilé stylování titulků ASS/SSA ani jejich vodorovné zarovnání. Pokud to potřebujete, přepněte na MPV.",
         "mpv_note": "MPV na TV v současnosti nepředává metadata HDR do zobrazovacího zařízení, takže obsah HDR10/HDR10+ je tónově mapován na SDR. Pro výstup HDR přepněte na ExoPlayer.",
+        "native_apple_tv": "Nativní přehrávač",
         "native_tv": "Nativní přehrávač (experimentální)",
         "native_tv_note": "Použije nový plně nativní přehrávač pro Apple TV. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
         "native_android_tv_note": "Použije nový plně nativní přehrávač pro Android TV se stejným jádrem MPV nebo ExoPlayer, jaké jste vybrali výše. Vypněte jej, pokud narazíte na potíže s přehráváním, a vrátíte se k předchozímu přehrávači.",
@@ -313,11 +329,13 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "Ovládání gest",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "Přeskočení vodorovným přejetím",
         "horizontal_swipe_skip_description": "Když jsou ovládací prvky skryté, přejetím vlevo/vpravo přeskočíte",
-        "left_side_brightness": "Levé boční ovládání jasu",
+        "left_side_brightness": "Ovládání jasu na levé straně",
         "left_side_brightness_description": "Přejeďte prstem nahoru/dolů na levé straně pro nastavení jasu",
-        "right_side_volume": "Ovládání pravé strany hlasitosti",
+        "right_side_volume": "Ovládání hlasitosti na pravé straně",
         "right_side_volume_description": "Přejeďte prstem nahoru/dolů na pravé straně pro nastavení hlasitosti",
         "hold_to_speed": "Podržením změnit rychlost",
         "hold_to_speed_description": "Podržte prst na videu, aby se přehrávalo níže nastavenou rychlostí, dokud jej neuvolníte",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "Přehrávat výchozí zvukovou stopu",
         "set_audio_track": "Nastavit zvukovou stopu z předchozí položky",
         "audio_language": "Zvukové jazyky",
-        "none": "Nic",
         "original_language": "Původní jazyk",
-        "language": "Jazyk",
         "transcode_mode": {
           "title": "Překódování zvuku",
           "description": "Určuje, jak se zachází s prostorovým zvukem (7.1, TrueHD, DTS-HD)",
@@ -387,8 +403,6 @@
           "magenta": "Purpurová",
           "red": "Červená"
         },
-        "none": "Nic",
-        "language": "Jazyk",
         "modes": {
           "Default": "Výchozí",
           "Smart": "Chytré",
@@ -410,11 +424,9 @@
         }
       },
       "other": {
-        "other_title": "Ostatní",
         "video_orientation": "Orientace videa",
-        "orientation": "Orientace",
         "orientations": {
-          "DEFAULT": "Výchozí",
+          "DEFAULT": "Podle orientace zařízení",
           "ALL": "Vše",
           "PORTRAIT": "Na výšku",
           "PORTRAIT_UP": "Na výšku nahoru",
@@ -431,6 +443,8 @@
         "show_large_home_carousel": "Zobrazit velký přehled (beta)",
         "hide_libraries": "Skrýt knihovny",
         "select_libraries_you_want_to_hide": "Vyberte knihovny, které chcete skrýt v záložce Knihovna a v sekcích domovské stránky.",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "Zakázat Haptickou zpětnou vazbu",
         "resume_dialog": "Zeptat se, zda pokračovat nebo začít znovu",
         "confirm_before_stopping_playback": "Potvrdit před zastavením přehrávání",
@@ -445,8 +459,6 @@
           "long": "Dlouhý",
           "veryLong": "Velmi dlouhý"
         },
-        "segment_skip_settings": "Nastavení přeskakování segmentů",
-        "segment_skip_settings_description": "Nastavte, jak přeskakovat úvody, závěrečné titulky a další segmenty",
         "skip_intro": "Přeskočit úvod",
         "skip_intro_description": "Akce při rozpoznání úvodu",
         "skip_outro": "Přeskočit závěrečné titulky",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "Nastavení bylo načteno ze serveru",
             "refresh_failed": "Nepodařilo se obnovit nastavení ze serveru",
-            "disabled": "Streamystats vypnuto"
+            "disabled": "Streamystats vypnuto",
+            "still_on": ""
           },
           "refresh_from_server": "Načíst nastavení ze serveru"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "Klikněte pro více informací",
         "level": "Úrovně",
         "no_logs_available": "Žádné protokoly nejsou k dispozici",
-        "delete_all_logs": "Odstranit všechny logy",
         "copy": "Kopírovat",
         "copied": "Zkopírováno do schránky"
       },
@@ -639,7 +651,8 @@
           "pause": "Pozastavit na 8 hodin",
           "mute_show": "Vypnout pro tento seriál",
           "paused": "Oznámení pozastavena na 8 hodin",
-          "muted": "Oznámení pro tento seriál vypnuta"
+          "muted": "Oznámení pro tento seriál vypnuta",
+          "other_account": ""
         },
         "unsupported": "Plugin Streamyfin na vašem serveru zatím nenabízí volby oznámení.",
         "load_failed": "Vaše volby oznámení se nepodařilo načíst.",
@@ -703,6 +716,51 @@
         },
         "account_footer": "Tyto volby platí pro váš účet na všech zařízeních."
       },
+      "search": {
+        "clear": "Vymazat hledání",
+        "open_page": "Otevřít {{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} výsledky",
+        "results_one": "{{count}} výsledek",
+        "results_other": "{{count}} výsledků",
+        "words": {
+          "auto_play": "autoplay, automatické přehrávání, maraton, binge",
+          "orientation": "otočit, otáčení, rotace, na šířku, na výšku",
+          "hold_to_speed": "dlouhé stisknutí, rychlé přetáčení, zrychlit",
+          "haptics": "vibrace, vibrovat",
+          "safe_area": "notch, výřez, zářez",
+          "bitrate": "bitrate, datový tok, šířka pásma, rozlišení",
+          "remote_quality": "Chromecast, cast, odesílání",
+          "language": "překlad, jazyky, oblast",
+          "seerr": "Jellyseerr, Overseerr, žádosti, požadavky",
+          "crash_reports": "telemetrie, soukromí, statistiky, analytika",
+          "log_out": "odhlášení, odpojit",
+          "local_network": "wifi, domácí síť, SSID",
+          "pair_tv": "televizor, TV, přihlásit, přihlášení, připojit"
+        }
+      },
+      "reset": {
+        "page": "Obnovit nastavení na této stránce",
+        "page_confirm_title": "Obnovit tuto stránku?",
+        "erases_seerr_address": "Vaše adresa Seerr bude vymazána.",
+        "erases_seerr_key": "Váš klíč API Seerr bude vymazán.",
+        "erases_streamystats_address": "Vaše adresa Streamystats bude vymazána.",
+        "erases_marlin_address": "Vaše adresa Marlin bude vymazána.",
+        "erases_opensubtitles_key": "Váš klíč API OpenSubtitles bude vymazán.",
+        "seerr_sign_in_again": "Možná se budete muset znovu přihlásit k Seerr.",
+        "all": "Obnovit všechna nastavení",
+        "all_description": "Nastavení spravovaná vaším správcem se nezmění.",
+        "all_confirm_title": "Obnovit všechna nastavení?",
+        "all_confirm_changes": "Každé nastavení se vrátí na výchozí hodnotu vašeho serveru, nebo aplikace, pokud ji server neurčuje.",
+        "all_confirm_integrations": "Adresy a klíče služeb Seerr, Streamystats, Marlin a OpenSubtitles budou vymazány, pokud je server neurčuje, a možná se budete muset znovu přihlásit k Seerr.",
+        "all_confirm_integrations_tv": "Adresy a klíče služeb Seerr, Streamystats, Marlin a OpenSubtitles budou vymazány, pokud je server neurčuje. V nastavení na televizi se zatím nelze přihlásit k Seerr.",
+        "all_confirm_kept": "Nastavení spravovaná vaším správcem, hlášení o pádech, účty, servery, vlastní hlavičky, místní síť a stažené soubory se nezmění.",
+        "all_done": "Nastavení obnovena",
+        "nothing_changed": "Na této stránce nebylo nic změněno.",
+        "profile_left": "Nastavení zvuku a titulků ve vašem profilu Jellyfin nebyla obnovena, protože server neodpověděl nebo je odmítl. Zkuste to znovu později.",
+        "seerr_password_left": "",
+        "changed": "Změněno oproti výchozí hodnotě"
+      },
       "sections": {
         "video_audio": "Video a zvuk",
         "personalization": "Přizpůsobení",
@@ -734,12 +792,12 @@
     "downloads": {
       "downloads_title": "Stahování",
       "transcoding": "Transkódování",
-      "series": "Televizní série",
+      "series": "Seriály",
       "movies": "Filmy",
       "other_media": "Ostatní média",
       "no_downloaded_items": "Žádné stažené položky",
       "delete_all_movies_button": "Odstranit všechny filmy",
-      "delete_all_series_button": "Odstranit všechny TV-série",
+      "delete_all_series_button": "Odstranit všechny seriály",
       "delete_all_button": "Smazat vše",
       "delete_all_other_media_button": "Odstranit ostatní média",
       "active_download": "Aktivní stahování",
@@ -765,7 +823,7 @@
         "deleted_all_movies_successfully": "Všechny filmy byly úspěšně smazány!",
         "failed_to_delete_all_movies": "Nepodařilo se odstranit všechny filmy",
         "deleted_all_series_successfully": "Všechny seriály byly úspěšně smazány!",
-        "failed_to_delete_all_series": "Nepodařilo se odstranit všechny TV-série",
+        "failed_to_delete_all_series": "Nepodařilo se odstranit všechny seriály",
         "deleted_media_successfully": "Ostatní média úspěšně smazána!",
         "failed_to_delete_media": "Nepodařilo se odstranit ostatní média",
         "download_cancelled": "Stahování zrušeno",
@@ -831,7 +889,7 @@
     "no_results": "Žádné výsledky",
     "no_results_found_for": "Nebyly nalezeny žádné výsledky pro",
     "movies": "Filmy",
-    "series": "Série",
+    "series": "Seriály",
     "episodes": "Epizody",
     "collections": "Sbírky",
     "actors": "Herci",
@@ -840,7 +898,7 @@
     "songs": "Skladby",
     "playlists": "Playlisty",
     "request_movies": "Žádost o filmy",
-    "request_series": "Požadovaná série",
+    "request_series": "Žádost o seriály",
     "recently_added": "Nedávno přidané",
     "recent_requests": "Nedávné požadavky",
     "plex_watchlist": "Seznam sledování Plexu",
@@ -874,6 +932,7 @@
     "no_results": "Žádné výsledky",
     "no_libraries_found": "Nebyly nalezeny žádné knihovny",
     "jump_to_letter": "Přejít na písmeno",
+    "jump_failed": "",
     "sort": "Řadit",
     "letters": "A–Z",
     "tabs": {
@@ -884,7 +943,7 @@
     "play_all": "Přehrát vše",
     "item_types": {
       "movies": "Filmy",
-      "series": "Série",
+      "series": "Seriály",
       "boxsets": "Sada boxů",
       "playlists": "Playlisty",
       "items": "Položky"
@@ -898,6 +957,8 @@
       "cover": "Obal",
       "show_titles": "Zobrazit názvy",
       "show_stats": "Zobrazit statistiky",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "Možnosti"
     },
     "filters": {
@@ -916,7 +977,9 @@
       "title_count": "Filtry · {{count}}",
       "reset": "Obnovit",
       "asc": "Vzestupně",
-      "desc": "Sestupně"
+      "asc_short": "",
+      "desc": "Sestupně",
+      "desc_short": ""
     }
   },
   "upcoming": {
@@ -927,7 +990,7 @@
     "tomorrow": "Zítra"
   },
   "favorites": {
-    "series": "Série",
+    "series": "Seriály",
     "movies": "Filmy",
     "episodes": "Epizody",
     "videos": "Videa",
@@ -946,7 +1009,8 @@
     "auto_subtitles_restart_required": "Tyto titulky vyžadují restart přehrávání. Povolte ho v Nastavení, v sekci Zvuk a titulky.",
     "auto_subtitles_none": "Pro tuto položku nejsou k dispozici žádné titulky",
     "shuffle": "Náhodně",
-    "entire_series": "Celá série",
+    "stop_and_close": "",
+    "entire_series": "Celý seriál",
     "episode_count": "Epizod: {{count}}",
     "menu": {
       "quality": "Kvalita",
@@ -977,7 +1041,12 @@
       "audio_codec": "Audiokodek",
       "stream_bitrate": "Datový tok",
       "resolution": "Rozlišení",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "Důvody transkódování",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "Načítání..."
     },
     "mpv_player_title": "Přehrávač MPV",
@@ -1001,6 +1070,7 @@
     "play_here": "Přehrát na tomto zařízení",
     "download_plays_here": "Stažené soubory se přehrávají na tomto zařízení",
     "message_from_server": "Zpráva od serveru: {{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "Zpráva od serveru",
     "next_episode": "Další epizoda",
     "previous_episode": "Předchozí epizoda",
@@ -1071,14 +1141,14 @@
     "next_up": "Další v pořadí",
     "no_items_to_display": "Žádné položky k zobrazení",
     "cast_and_crew": "Vysílání a posádka",
-    "series": "Série",
-    "seasons": "Série",
+    "series": "Seriál",
+    "seasons": "Sezóny",
     "episode_number": "Epizoda {{episode_number}}",
     "from_this_series": "Z tohoto seriálu",
-    "more_from_this_season": "Další z této série",
+    "more_from_this_season": "Další z této sezóny",
     "view_series": "Zobrazit seriál",
-    "view_season": "Zobrazit sérii",
-    "select_season": "Vybrat sérii",
+    "view_season": "Zobrazit sezónu",
+    "select_season": "Vybrat sezónu",
     "no_episodes_for_this_season": "Žádné epizody pro tuto sezónu",
     "episodes_load_failed": "Epizody se nepodařilo načíst.",
     "missing": "Chybí",
@@ -1155,7 +1225,45 @@
       "download_movie": "Stáhnout film",
       "download_x_item": "Stáhnout položky ({{item_count}})",
       "download_unwatched_only": "Pouze nezhlédnuté",
-      "download_button": "Stáhnout"
+      "download_button": "Stáhnout",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "Označit jako zhlédnuté",
     "mark_unplayed": "Označit jako nezhlédnuté",
@@ -1225,7 +1333,7 @@
     "details": "Podrobnosti",
     "status": "Stav",
     "original_title": "Původní název",
-    "series_type": "Typ série",
+    "series_type": "Typ seriálu",
     "release_dates": "Data vydání",
     "first_air_date": "Datum prvního vysílání",
     "next_air_date": "Datum dalšího vysílání",
@@ -1253,6 +1361,7 @@
     "decline": "Zamítnout",
     "requested_by": "Vyžádáno uživatelem {{user}}",
     "unknown_user": "Neznámý uživatel",
+    "details_unavailable": "",
     "select": "Vybrat",
     "select_seasons": "Vybrat sezóny",
     "select_all": "Vybrat vše",
@@ -1363,7 +1472,9 @@
       "network": "Spojení s tímto zařízením bylo ztraceno",
       "failed": "Připojení se nezdařilo",
       "airplay": "AirPlay…",
-      "airplay_caption": "U videí pouze zvuk. Pro obraz použijte Zrcadlení obrazovky."
+      "airplay_caption": "U videí pouze zvuk. Pro obraz použijte Zrcadlení obrazovky.",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "Hudba",
-    "no_track_playing": "Nehraje žádná skladba",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "Fronta je prázdná",
-    "playing_from_queue": "Přehrává se z fronty",
     "up_next": "Další na řadě",
     "next_track": "Další skladba",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "Přehrává se",
     "missing_library_id": "Chybí ID hudební knihovny.",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "Alba",
       "artists": "Interpreti",
       "playlists": "Playlisty",
-      "tracks": "Skladby"
+      "tracks": "Skladby",
+      "folders": ""
     },
     "recently_added": "Nedávno přidané",
     "recently_played": "Nedávno přehrané",
+    "recent_playlists": "",
     "frequently_played": "Často přehrávané",
     "top_tracks": "Nejlepší skladby",
     "play": "Přehrát",
     "pause": "Pozastavit",
     "shuffle": "Náhodně",
     "play_top_tracks": "Přehrát nejlepší skladby",
+    "part_not_loaded": "",
     "no_suggestions": "Žádná doporučení",
     "no_albums": "Nenalezena žádná alba",
     "no_artists": "Nenalezeni žádní interpreti",
@@ -1413,6 +1533,15 @@
     "album_not_found": "Album nenalezeno",
     "artist_not_found": "Interpret nenalezen",
     "playlist_not_found": "Playlist nenalezen",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "Přehrát jako další",
       "add_to_queue": "Přidat do fronty",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "Vytvoření playlistu selhalo",
       "delete_playlist": "Smazat playlist",
       "playlist_options": "Možnosti playlistu",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "Opravdu chcete smazat „{{name}}“? Tuto akci nelze vrátit zpět.",
       "deleted": "Playlist smazán",
       "failed_to_delete": "Smazání playlistu selhalo"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "Seřadit podle",
       "alphabetical": "Abecedně",
-      "date_created": "Datum vytvoření"
+      "date_created": "Datum vytvoření",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "Kapitol: {{count}}",
     "chapter_count_one": "{{count}} kapitola",
     "chapter_count_other": "Kapitol: {{count}}",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} z {{total}}",
     "length_hours": "{{hours}} h {{minutes}} min",
     "length_minutes": "{{minutes}} min",
@@ -1517,19 +1657,22 @@
     "more": "Více",
     "less": "Méně",
     "now_playing": "Přehrává se",
-    "nothing_playing": "Nepřehrává se žádná kniha",
     "up_next": "Další na řadě",
     "queue_empty": "Ve frontě nejsou žádné knihy. Přidejte knihu z její nabídky.",
     "previous_chapter": "Předchozí kapitola",
     "next_chapter": "Další kapitola",
     "skip_back_seconds": "Zpět o {{seconds}} s",
     "skip_forward_seconds": "Vpřed o {{seconds}} s",
-    "output": "Výstup",
-    "bookmark": "Záložka",
+    "open_panel": "",
     "bookmarks": "Záložky",
     "add_bookmark": "Přidat záložku sem",
-    "bookmark_added": "Záložka přidána: {{time}}",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "Zatím žádné záložky",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "Časovač",
       "off": "Vypnuto",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} minuta",
       "minutes_other": "{{count}} min",
       "end_of_chapter": "Konec kapitoly",
-      "chapter_short": "Kapitola"
+      "chapter_short": "Kapitola",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "Přehrávání",
@@ -1659,7 +1805,6 @@
     "open_settings": "Otevřít nastavení"
   },
   "pairing": {
-    "pair_with_phone": "Spárovat s telefonem",
     "pair_with_phone_title": "Přihlášení na televizi",
     "scan_quick_connect": "Naskenujte QR kód aplikací Streamyfin nebo fotoaparátem telefonu.",
     "code_expired": "Platnost tohoto kódu vypršela.",
@@ -1688,6 +1833,11 @@
     "source_none": "Žádné",
     "using_jellyfin_headers": "Používají se hlavičky pro Jellyfin",
     "no_jellyfin_headers": "Pro Jellyfin nejsou nastaveny žádné hlavičky",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "Této službě se neodesílají žádné vlastní hlavičky.",
     "security_note": "Hodnoty hlaviček se ukládají do klíčenky zařízení, ne do vlastního úložiště aplikace.",
     "done": "Hotovo",
