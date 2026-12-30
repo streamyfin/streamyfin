@@ -24,6 +24,28 @@ Each integration picks one of three sources:
 - **Custom** — its own set of headers.
 - **None** — send nothing (the default).
 
+### Where an integration's headers may go
+
+The headers are kept for the whole device, while the address of an integration
+changes with the account and with the plugin's settings. So each integration
+also keeps the origins (scheme, host, port) the user agreed to, under
+`custom_headers_origins_<key>` in MMKV, and `getIntegrationHeaders(key, url)`
+answers nothing for any other one.
+
+- Saving the headers agrees to the address in force, and to no other.
+- Typing an address of another origin asks first, naming it, before anything is
+  sent (`useIntegrationHeaders().askBeforeTrial`). A no keeps the old address.
+- An address that came from the plugin or with another account asks nothing:
+  its headers are held back, and the integration's settings say so, with a way
+  to send them (`useHeldBackHeaders`).
+- The Jellyfin headers are those of the server connected, so they are agreed to
+  for that server, by its whole address, path included: with an account of
+  another one, the question comes again.
+- `http://` is another origin than `https://`: an address typed without a scheme
+  asks about https, and http is then tried without the headers.
+- The update that brought this agreed to the addresses then in force
+  (migration 6).
+
 ## Storage
 
 Header **values are secrets** and go to `expo-secure-store` (Keychain /
@@ -73,7 +95,7 @@ them.
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
 | Trickplay, subtitles, posters | `File.downloadFileAsync(..., optionsWithOptionalHeaders(...))` |
 | Music and audiobook streams and artwork | `resolveTrackSource` (`utils/audio/trackSource.ts`) |
-| Seerr / Streamystats / Marlin | `getIntegrationHeaders(key)` |
+| Seerr / Streamystats / Marlin | `getIntegrationHeaders(key, url)` |
 
 ## Rules worth knowing
 
@@ -110,6 +132,8 @@ them.
 
 ## Known limitations
 
+- **A redirect is followed with the headers.** The platforms' HTTP clients
+  resend custom headers to wherever a server they were meant for redirects.
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load

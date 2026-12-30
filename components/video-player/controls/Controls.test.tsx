@@ -269,6 +269,8 @@ const episode = (Id: string): BaseItemDto => ({
   MediaSources: [release(`${Id}-source`)],
 });
 
+const mockGoToItem = jest.fn();
+
 const advanceFrom = async (
   route: Record<string, string>,
   played: MediaSourceInfo = release("ep1-source"),
@@ -292,6 +294,7 @@ const advanceFrom = async (
       play={() => {}}
       pause={() => {}}
       seek={() => {}}
+      onGoToItem={mockGoToItem}
       progress={makeSharedValue(60_000) as any}
       isSeeking={makeSharedValue(false) as any}
       cacheProgress={makeSharedValue(0) as any}
@@ -474,6 +477,17 @@ test("TV's subtitle list is on off when the stream does not list the pick", asyn
 });
 
 describe("Controls, moving to the next episode", () => {
+  // The page writes the position into the same route: told after the router, it
+  // could still write the outgoing episode's over the next one's.
+  test("tells the page which one before the router", async () => {
+    await advanceFrom({});
+
+    expect(mockGoToItem.mock.calls).toEqual([["ep2"]]);
+    expect(mockGoToItem.mock.invocationCallOrder[0]).toBeLessThan(
+      mockSetParams.mock.invocationCallOrder[0],
+    );
+  });
+
   test("carries a pick the stream does not list", async () => {
     mockOffline = false;
 

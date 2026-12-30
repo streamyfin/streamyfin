@@ -6,12 +6,37 @@ import {
   SEERR_COOKIES_STORAGE_KEY,
   SEERR_USER_STORAGE_KEY,
 } from "@/constants/Seerr";
+import { accountKeyFor } from "@/utils/accountKey";
+import {
+  SETTINGS_BY_ACCOUNT_KEY,
+  type SettingsByAccount,
+  splitByOwner,
+  withAccountRecord,
+} from "@/utils/accountSettings";
+import type { PluginLockableSettings } from "@/utils/atoms/settings";
+import {
+  readIntegrationBlocks,
+  renameLegacySeerrSettings,
+} from "@/utils/atoms/settingsOverrides";
 import { AUTO_BITRATE } from "@/utils/bitrate";
+import {
+  acceptedOriginsKey,
+  agreement,
+  baseOf,
+  INTEGRATION_ADDRESS_KEYS,
+  originOf,
+} from "@/utils/customHeaders/origins";
+import type { IntegrationKey } from "@/utils/customHeaders/types";
 import { isPlainObject } from "@/utils/errors";
 import { writeErrorLog, writeInfoLog } from "@/utils/log";
 import { redactStoredLog } from "@/utils/logStorage";
 import { storage } from "@/utils/mmkv";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
+import {
+  PLUGIN_APPLIED_DEFAULTS_KEY,
+  PLUGIN_SETTINGS_ACCOUNT_KEY,
+  PLUGIN_SETTINGS_KEY,
+  SETTINGS_KEY,
+} from "@/utils/storedSettings";
 
 /**
  * One-off migrations for locally stored (MMKV) data.
@@ -67,6 +92,37 @@ const readStoredObject = (
     return isPlainObject(value) ? value : undefined;
   } catch {
     return undefined;
+  }
+};
+
+/**
+ * The integrations' custom headers went to whatever address was in force. From
+ * now on they go where the user agreed to: that address, for a start.
+ */
+const acceptAddressesInForce = (
+  store: MigrationStorage,
+  stored: Record<string, unknown>,
+) => {
+  // Seerr's address can still be under its earlier names: the settings are
+  // renamed as they load, after this.
+  const settings = { ...stored };
+  renameLegacySeerrSettings(settings);
+  const plugin = (readIntegrationBlocks(
+    readStoredObject(store, PLUGIN_SETTINGS_KEY) as
+      | PluginLockableSettings
+      | undefined,
+  ) ?? {}) as Record<string, { locked?: boolean; value?: unknown } | undefined>;
+  const jellyfin = baseOf(store.getString("serverUrl"));
+  for (const [integration, key] of Object.entries(INTEGRATION_ADDRESS_KEYS)) {
+    const given = plugin[key];
+    const address = given?.locked ? given.value : settings[key] || given?.value;
+    const origin = typeof address === "string" ? originOf(address) : null;
+    const accepted = acceptedOriginsKey(integration as IntegrationKey);
+    // Settled by an earlier run that failed after this point.
+    if (!origin || store.getString(accepted) !== undefined) continue;
+    // For either source: saving the headers again settles which.
+    const agreements = new Set([origin, agreement(origin, jellyfin)]);
+    store.set(accepted, JSON.stringify([...agreements]));
   }
 };
 
@@ -128,6 +184,55 @@ const MIGRATIONS: Migration[] = [
       if (!settings || quality?.key !== MAX_BITRATE_KEY) return;
       settings.defaultBitrate = AUTO_BITRATE;
       store.set(SETTINGS_KEY, JSON.stringify(settings));
+    },
+  },
+  {
+    version: 6,
+    description:
+      "give the addresses of Streamystats and Marlin, kept for the whole device until now, to the account signed in",
+    run: (store) => {
+      const stored = readStoredObject(store, SETTINGS_KEY) ?? {};
+      acceptAddressesInForce(store, stored);
+      const settings = splitByOwner(stored);
+      const applied = splitByOwner(
+        readStoredObject(store, PLUGIN_APPLIED_DEFAULTS_KEY) ?? {},
+      );
+      // A user can stay stored without a session: only one with a token is in.
+      const user = store.getString("token")
+        ? readStoredObject(store, "user")
+        : undefined;
+      const account = accountKeyFor(user);
+      // The plugin settings stored are the ones given to it.
+      if (account) store.set(PLUGIN_SETTINGS_ACCOUNT_KEY, account);
+      // With nobody signed in nothing says whose they are, and the next
+      // account's token would go there: they are dropped, to be typed again.
+      // The defaults applied go with an address emptied too: applied again,
+      // they would land over the next one typed.
+      const hasOwn =
+        Object.values(settings.own).some(Boolean) ||
+        Object.keys(applied.own).length > 0;
+      if (account && hasOwn) {
+        // Written by an earlier run that failed after this point, and took
+        // some of them out of the device's already.
+        const byAccount = (readStoredObject(store, SETTINGS_BY_ACCOUNT_KEY) ??
+          {}) as SettingsByAccount;
+        const moved = byAccount[account];
+        store.set(
+          SETTINGS_BY_ACCOUNT_KEY,
+          JSON.stringify(
+            withAccountRecord(byAccount, account, {
+              settings: { ...moved?.settings, ...settings.own },
+              applied: { ...moved?.applied, ...applied.own },
+            }),
+          ),
+        );
+      }
+      for (const [key, { own, device }] of [
+        [SETTINGS_KEY, settings],
+        [PLUGIN_APPLIED_DEFAULTS_KEY, applied],
+      ] as const) {
+        if (Object.keys(own).length > 0) store.set(key, JSON.stringify(device));
+      }
     },
   },
 ];

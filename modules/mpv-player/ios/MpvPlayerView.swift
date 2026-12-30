@@ -328,6 +328,8 @@ extension MpvPlayerView: PlayerEngineDelegate {
 		onPlaybackStateChange([
 			"isPaused": isPaused,
 			"isPlaying": !isPaused,
+			// mpv plays as it starts, until the pause of a stream that opens paused.
+			"isRequested": isPaused != engine.intendedPlayState,
 		])
 	}
 
@@ -340,6 +342,8 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	func engine(_ engine: TransportEngine, didBecomeReadyToSeek ready: Bool) {
 		onPlaybackStateChange([
 			"isReadyToSeek": ready,
+			// mpv reports a play or pause asked for just before only after this.
+			"isPaused": !engine.intendedPlayState,
 		])
 	}
 

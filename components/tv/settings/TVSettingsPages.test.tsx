@@ -17,6 +17,7 @@ import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
@@ -38,7 +39,6 @@ import {
 import { SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import type { SettingKey } from "@/utils/settings/types";
 import { store as appStore } from "@/utils/store";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
 import { getVersionInfo } from "@/utils/version";
 
 /**
@@ -123,7 +123,12 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const SETTING_KEYS = Object.keys(SETTINGS_REGISTRY) as SettingKey[];
 
 stubReactNative({ OS: "ios", isTV: true });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const {
+  defaultValues,
+  pluginSettingsAccountAtom,
+  pluginSettingsAtom,
+  settingsAtom,
+} =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { TVSettingsPage } =
   require("./TVSettingsPage") as typeof import("./TVSettingsPage");
@@ -144,6 +149,8 @@ beforeEach(() => {
   stubReactNative({ OS: "ios", isTV: true });
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
+  // What a test locks was given to the account signed in.
+  store.set(pluginSettingsAccountAtom, ":user-1");
 });
 let consoleError: jest.SpyInstance | undefined;
 /** For a test that expects an error to be logged. */
@@ -157,8 +164,7 @@ afterEach(() => {
   store.set(pluginSettingsAtom, undefined);
 });
 
-const stored = (): Partial<Settings> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk({ Id: "user-1" });
 /** The rows of the layout: the reset under them is TVSettingsReset.test.tsx's. */
 const rows = () =>
   screen
@@ -789,14 +795,16 @@ describe("integrations", () => {
     expect(await panel().findByText(`→ ${STATS}`)).toBeOnTheScreen();
   });
 
-  it("gives the searches back to Jellyfin with the address of the engine emptied", async () => {
+  // The pick is the device's: another account can have its own address.
+  it("reads as Jellyfin with the address of the engine emptied, and keeps the pick", async () => {
     storeSettings({ marlinServerUrl: STATS, searchEngine: "Marlin" });
     await open();
     await type("marlinServerUrl", "");
     expect(stored()).toMatchObject({
       marlinServerUrl: "",
-      searchEngine: "Jellyfin",
+      searchEngine: "Marlin",
     });
+    expect(inRow("searchEngine").getByText("Jellyfin")).toBeOnTheScreen();
   });
 
   it("turns Streamystats off at once", async () => {

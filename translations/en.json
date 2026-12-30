@@ -109,7 +109,6 @@
     "server_unreachable": "Server unreachable",
     "server_unreachable_message": "Could not reach the server.\nPlease check your network connection.",
     "oops": "Oops!",
-    "error_message": "Something went wrong.\nPlease log out and in again.",
     "continue_watching": "Continue watching",
     "continue": "Continue",
     "next_up": "Next up",
@@ -551,7 +550,8 @@
           "toasts": {
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
-            "disabled": "Streamystats disabled"
+            "disabled": "Streamystats disabled",
+            "still_on": "Streamystats is still on, because your server provides its address. The Streamystats settings you can change were reset."
           },
           "refresh_from_server": "Refresh settings from server"
         },
@@ -757,6 +757,7 @@
         "all_done": "Settings reset",
         "nothing_changed": "Nothing on this page was changed.",
         "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
+        "seerr_password_left": "Your Seerr password could not be erased and is still stored on this device. Signing out of Jellyfin tries again.",
         "changed": "Changed from the default"
       },
       "sections": {
@@ -1831,6 +1832,11 @@
     "source_none": "None",
     "using_jellyfin_headers": "Using the Jellyfin headers",
     "no_jellyfin_headers": "No headers configured for Jellyfin",
+    "send_title": "Send your custom headers to this server?",
+    "send_question": "The custom headers set for {{service}} would go to {{address}}. They can hold secrets: only send them to a server you trust.",
+    "send": "Send",
+    "held_back": "The custom headers are not sent to {{address}}: they were set for another address.",
+    "send_to": "Send them to {{address}}",
     "integration_none": "No custom headers are sent to this service.",
     "security_note": "Header values are stored in the device keychain, not in the app's own storage.",
     "done": "Done",
