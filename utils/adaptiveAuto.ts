@@ -3,6 +3,7 @@ import {
   ADAPTIVE_END_MARGIN_SECONDS,
   ADAPTIVE_FULL_CACHE_SHARE,
   ADAPTIVE_GRACE_MS,
+  ADAPTIVE_LANDING_MS,
   ADAPTIVE_LOW_CACHE_MS,
   ADAPTIVE_LOW_CACHE_SECONDS,
   ADAPTIVE_MIN_BITRATE,
@@ -111,7 +112,8 @@ export class AdaptiveAuto {
   private playing = false;
   private loading = false;
   private loadingSince: number | undefined;
-  private soughtAt: number | undefined;
+  /** Until when a load that starts is the seek's. */
+  private seekLoadUntil = 0;
   /** What the player loads now, it loads for a seek. */
   private seekLoad = false;
   /** Since when a stream that has shown no image yet loads. */
@@ -143,7 +145,7 @@ export class AdaptiveAuto {
     this.playing = false;
     this.loading = false;
     this.loadingSince = undefined;
-    this.soughtAt = undefined;
+    this.seekLoadUntil = 0;
     this.seekLoad = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
@@ -157,14 +159,17 @@ export class AdaptiveAuto {
   /** The player seeks: what it loads next says nothing of the link. */
   seeked(now: number): void {
     this.moved(now);
-    this.soughtAt = now;
+    this.seekLoadUntil = now + ADAPTIVE_GRACE_MS;
     this.seekLoad = this.loading;
   }
 
-  /** The seek is over, or its load is about to be. */
+  /**
+   * The seek is over, or its load is about to be. One that lands on the last of
+   * the cache plays that, then waits for the rest: the same wait goes on.
+   */
   landed(now: number): void {
     this.moved(now);
-    this.soughtAt = undefined;
+    this.seekLoadUntil = now + ADAPTIVE_LANDING_MS;
   }
 
   private moved(now: number): void {
@@ -204,11 +209,7 @@ export class AdaptiveAuto {
     }
     // Some players say they load before they say they seek, others after.
     this.seekLoad =
-      loading &&
-      (this.seekLoad ||
-        (!this.loading &&
-          this.soughtAt !== undefined &&
-          now < this.soughtAt + ADAPTIVE_GRACE_MS));
+      loading && (this.seekLoad || (!this.loading && now < this.seekLoadUntil));
     this.playing = playing;
     this.loading = loading;
     if (!this.started && playing) this.startingSince ??= now;

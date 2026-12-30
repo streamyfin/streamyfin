@@ -450,6 +450,60 @@ describe("the load of a seek", () => {
     expect(auto.check(35_500)).toEqual({ kind: "stepDown", cap: 4 * MB });
   });
 
+  // The order each player tells a seek in: ExoPlayer loads, then seeks.
+  describe.each(["ExoPlayer", "mpv"])("that %s landed too early", (player) => {
+    /**
+     * A seek that lands on the last of the cache, as a TV logged it: 97 ms of
+     * play, then a wait during which the cache holds what `cacheAt` says, so
+     * many seconds in. The first action asked for, from the start of the wait.
+     */
+    const waitAfterLanding = (
+      cacheAt: (seconds: number) => number,
+      lasts = Number.POSITIVE_INFINITY,
+    ) => {
+      const auto = started();
+      if (player === "ExoPlayer") auto.state(20_000, true, true);
+      auto.seeked(20_000);
+      if (player === "mpv") auto.state(20_010, true, true);
+      auto.landed(20_380);
+      auto.state(20_380, true, false);
+      const from = 20_477;
+      auto.state(from, true, true);
+      for (let second = 1; second <= 30; second++) {
+        if (second === lasts) auto.state(from + second * 1_000, true, false);
+        const action = auto.tick({
+          now: from + second * 1_000,
+          position: 140 + Math.max(0, second - lasts),
+          duration: 3_600,
+          cacheSeconds: cacheAt(second),
+        });
+        if (action) return { after: second * 1_000, ...action };
+      }
+      return null;
+    };
+
+    test("asks nothing while the cache fills as fast as the film plays", () => {
+      expect(waitAfterLanding((second) => second, 12)).toBeNull();
+    });
+
+    test("waits on the server as long as a start does", () => {
+      expect(waitAfterLanding(() => 0.1)).toEqual({
+        after: 15_000,
+        kind: "stepDown",
+        cap: 4 * MB,
+      });
+    });
+
+    test("still steps down on a link read as slow", () => {
+      expect(waitAfterLanding((second) => second * 0.5)).toEqual({
+        after: 7_000,
+        kind: "stepDown",
+        cap: 3.5 * MB,
+        throughput: 5 * MB,
+      });
+    });
+  });
+
   test("leaves a later stall counted as any other", () => {
     const auto = started();
     expect(seek(auto, 20_000, full(10), 1_000)).toBeNull();
