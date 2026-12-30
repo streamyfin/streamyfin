@@ -1,4 +1,5 @@
 import type { Api } from "@jellyfin/sdk";
+import { File } from "expo-file-system";
 import type { ActiveDownload } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
@@ -17,7 +18,9 @@ import {
   transfer,
   urlOf,
 } from "@/test-utils/downloadDoor";
+import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { transcodedMp4 } from "@/test-utils/mp4";
 import { savePendingDownload } from "@/test-utils/pendingDownloads";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -55,6 +58,8 @@ const mockStreamUrl = jest.fn();
 jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getDownloadStreamUrl: (...args: unknown[]) => mockStreamUrl(...args),
 }));
+const VIDEO = `${DOCUMENTS}/film.src.mkv`;
+const HOUR_TICKS = 36_000_000_000;
 const OTHER_SERVER = "https://other.example.com";
 const NEW_LINK = `${SERVER}/Items/film/Download?api_key=NEW`;
 const answerWith = (url: string) =>
@@ -128,6 +133,7 @@ beforeEach(() => {
   clearMmkv();
   resetStoreCache();
   nativeDownloads.clear();
+  fakeFiles.clear();
   mockStreamUrl.mockReset();
   answerWith(NEW_LINK);
   stubReactNative({ OS: "android" });
@@ -489,6 +495,32 @@ describe("signing in", () => {
     expect(everythingStored()).not.toContain("SECRET");
     expect(getRecord(ID)?.state).toBe("queued");
   });
+
+  // Left by a version that let it go on: it ended short once its account had gone.
+  test.each([
+    ["running", "failed"],
+    ["paused", "paused"],
+  ] as const)(
+    "drops the token of a title of another account whose video is cut short: %s",
+    async (state, after) => {
+      const TranscodingUrl = "/videos/film/stream.mp4?ApiKey=SECRET";
+      const source = {
+        ...conversion,
+        TranscodingUrl,
+        RunTimeTicks: HOUR_TICKS,
+      };
+      given(state, { source });
+      askedBy("film", { userId: "user-2" });
+      fakeFiles.add(VIDEO);
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 600 }));
+      watch();
+      await settle();
+
+      expect(getRecord(ID)?.state).toBe(after);
+      expect(new File(VIDEO).exists).toBe(false);
+      expect(everythingStored()).not.toContain("SECRET");
+    },
+  );
 });
 
 // Carried over from a version that did not note who asked.

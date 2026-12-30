@@ -161,6 +161,8 @@ function settle(
     const next = finishTransfer(record, video);
     if (next?.state === "done") settled.finished.push(next);
     if (next?.state === "failed") settled.failed.push(next);
+    // Cut short, it still has the token of the account that left.
+    if (!isOurs && next && next.state !== "done") remaining.leave.push(id);
     return;
   }
 
