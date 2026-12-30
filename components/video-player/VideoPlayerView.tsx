@@ -11,7 +11,7 @@ import {
 /**
  * Unified video player view for the JS route. MPV is the default on every
  * platform; users can opt into ExoPlayer on Android TV via
- * settings.videoPlayer. Both children conform to the same
+ * settings.videoEngineAndroidTV. Both children conform to the same
  * `MpvPlayerViewRef` interface, so the ref is forwarded transparently
  * regardless of which player is rendered.
  *

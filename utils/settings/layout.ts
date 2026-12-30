@@ -614,6 +614,7 @@ export const SETTINGS_LAYOUT: {
               id: "player",
               rows: [
                 "videoPlayer",
+                "videoEngineAndroidTV",
                 "nativeVideoPlayerTV",
                 "nativeVideoPlayerAndroidTV",
                 "matchRefreshRate",

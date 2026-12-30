@@ -9,7 +9,8 @@ built comes from `PlayerPresentConfigRecord.engine` ("mpv" default, "exoplayer")
 which buildNativePlayerConfig sets from `getActivePlayerType` — the same resolver
 that picks the Jellyfin device profile. Consequences:
 
-- The engine setting (settings.videoPlayer) and the native-controls toggle
+- The engine setting (settings.videoEngineAndroidTV, or settings.videoPlayer
+  while that one is unset) and the native-controls toggle
   (nativeVideoPlayerAndroidTV) are independent axes; the toggle must never
   change the engine.
 - getActivePlayerType/getActiveVideoPlayerEngine are ENGINE resolvers (never

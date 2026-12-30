@@ -1,6 +1,6 @@
 import type { PluginLockableSettings, Settings } from "./settings";
 import {
-  dropSeededSecrets,
+  dropEarlierSeeds,
   pendingPluginDefaults,
   pluginRefreshOverlay,
   readIntegrationBlocks,
@@ -209,6 +209,26 @@ describe("pendingPluginDefaults", () => {
 
   // Seeded, the admin's quality was written over the device's whole remote
   // quality, which dropped the receivers this device met and their own qualities.
+  // A seed is written over what the user holds. This one only fills a gap.
+  test("never seeds the Android TV engine, which fills a gap at read time", () => {
+    const served = plugin({
+      videoEngineAndroidTV: { locked: false, value: "exoplayer" },
+    });
+    expect(pendingPluginDefaults(served, {}, identity)).toEqual({});
+    expect(
+      resolveEffectiveSettings({}, served, defaults, identity)
+        .videoEngineAndroidTV,
+    ).toBe("exoplayer");
+    expect(
+      resolveEffectiveSettings(
+        { videoEngineAndroidTV: "mpv" },
+        served,
+        defaults,
+        identity,
+      ).videoEngineAndroidTV,
+    ).toBe("mpv");
+  });
+
   test("never seeds the remote quality", () => {
     const pending = pendingPluginDefaults(
       plugin({
@@ -431,7 +451,7 @@ describe("renameLegacySeerrSettings", () => {
   });
 });
 
-describe("dropSeededSecrets", () => {
+describe("dropEarlierSeeds", () => {
   // An earlier build seeded the keys, and the copy stayed for every account
   // signed in after the one it was served to.
   test("drops a key the plugin seeded and the user never changed", () => {
@@ -446,7 +466,7 @@ describe("dropSeededSecrets", () => {
       openSubtitlesApiKey: "subtitles-key",
     };
 
-    expect(dropSeededSecrets(stored, applied)).toBe(true);
+    expect(dropEarlierSeeds(stored, applied)).toBe(true);
 
     expect(stored).toEqual({ seerrServerUrl: "http://seerr.example" });
     expect(applied).toEqual({ seerrServerUrl: "http://seerr.example" });
@@ -456,7 +476,7 @@ describe("dropSeededSecrets", () => {
     const stored: Record<string, unknown> = { seerrApiKey: "my-key" };
     const applied: Record<string, unknown> = { seerrApiKey: "admin-key" };
 
-    expect(dropSeededSecrets(stored, applied)).toBe(true);
+    expect(dropEarlierSeeds(stored, applied)).toBe(true);
 
     expect(stored).toEqual({ seerrApiKey: "my-key" });
     expect(applied).toEqual({});
@@ -464,7 +484,7 @@ describe("dropSeededSecrets", () => {
 
   test("says when there was nothing to drop", () => {
     expect(
-      dropSeededSecrets({ seerrServerUrl: "http://seerr.example" }, {}),
+      dropEarlierSeeds({ seerrServerUrl: "http://seerr.example" }, {}),
     ).toBe(false);
   });
 });

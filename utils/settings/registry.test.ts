@@ -81,7 +81,7 @@ const flatten = (tree: object, prefix = ""): string[] =>
 
 describe("the settings registry", () => {
   it("has one entry per setting, four of them internal", () => {
-    expect(keys).toHaveLength(107);
+    expect(keys).toHaveLength(108);
     // The compiler holds the registry to `Settings`; this holds it to the defaults.
     expect(
       Object.keys(settings.defaultValues).filter(
@@ -99,7 +99,7 @@ describe("the settings registry", () => {
       "playbackSpeedPerMedia",
       "playbackSpeedPerShow",
     ]);
-    expect(displayed).toHaveLength(103);
+    expect(displayed).toHaveLength(104);
   });
 
   describe.each(PLATFORM_FAMILIES)("on %s", (platform) => {
@@ -178,6 +178,22 @@ describe("the settings registry", () => {
     }
   });
 
+  it("gives Android TV one row for its engine, and lets an admin lock it", () => {
+    const { videoPlayer, videoEngineAndroidTV } = SETTINGS_REGISTRY;
+    if (isInternal(videoPlayer) || isInternal(videoEngineAndroidTV)) {
+      throw new Error("neither the player nor the engine is internal");
+    }
+    const shownOn = (entry: { platforms: object }) =>
+      Object.entries(entry.platforms)
+        .filter(([, shown]) => shown === true)
+        .map(([platform]) => platform);
+
+    expect(shownOn(videoPlayer)).toEqual(["ios", "android"]);
+    expect(shownOn(videoEngineAndroidTV)).toEqual(["androidtv"]);
+    expect(videoEngineAndroidTV.lockable).toBe(true);
+    expect(videoEngineAndroidTV.plugin?.notDeclared).toBeUndefined();
+  });
+
   it("marks as secret exactly the settings the app keeps out of its logs", () => {
     const secrets = displayed
       .filter(([, entry]) => !isInternal(entry) && entry.secret === true)
@@ -199,7 +215,7 @@ describe("the settings registry", () => {
   // Every member of each enumeration is offered, or named as not offered.
   it.each<[SettingKey, PlatformFamily, readonly unknown[]]>([
     ["videoPlayer", "ios", numericMembers(settings.VideoPlayer)],
-    ["videoPlayer", "androidtv", numericMembers(settings.VideoPlayer)],
+    ["videoEngineAndroidTV", "androidtv", ["mpv", "exoplayer"]],
     ["tvTypographyScale", "tvos", Object.values(settings.TVTypographyScale)],
     ["audioTranscodeMode", "ios", Object.values(settings.AudioTranscodeMode)],
     ["inactivityTimeout", "tvos", numericMembers(settings.InactivityTimeout)],

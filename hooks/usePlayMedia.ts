@@ -48,8 +48,9 @@ let latestPlayRequest = 0;
  * the presented native player (isNativeChromeActive) or the JS player route;
  * any native decline (unsupported platform, config/present failure)
  * falls through to the route, so a broken native path can never block
- * playback. The engine — selected via settings.videoPlayer — travels inside
- * the presented config and renders in the JS route's VideoPlayerView.
+ * playback. The engine — on Android TV settings.videoEngineAndroidTV picks it —
+ * travels inside the presented config and renders in the JS route's
+ * VideoPlayerView.
  * Resolves false when nothing plays and no newer play took over: refused (the
  * user is told), or dropped under a native player still presented. A caller
  * that stopped something for this play (Continue here) then says so.

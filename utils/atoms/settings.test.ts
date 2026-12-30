@@ -16,7 +16,7 @@ import {
   PLUGIN_SETTINGS_KEY,
   SETTINGS_KEY,
 } from "@/utils/storedSettings";
-import type { PluginLockableSettings } from "./settings";
+import type { PluginLockableSettings, Settings } from "./settings";
 
 // The real BITRATES table: which quality is the default, and what the plugin's
 // keys resolve to, are under test. Only the dropdown it ships with is native.
@@ -117,6 +117,174 @@ describe("engine vs chrome resolution on Android TV", () => {
   test("an unset engine pick resolves to mpv everywhere", () => {
     expect(getActivePlayerType({})).toBe("mpv");
     expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.MPV);
+  });
+
+  test.each([
+    ["exoplayer", VideoPlayer.MPV, VideoPlayer.ExoPlayer],
+    ["mpv", VideoPlayer.ExoPlayer, VideoPlayer.MPV],
+  ] as const)(
+    "videoEngineAndroidTV %s decides over videoPlayer %i, chrome on or off",
+    (videoEngineAndroidTV, videoPlayer, engine) => {
+      for (const nativeVideoPlayerAndroidTV of [true, false]) {
+        const s = {
+          videoEngineAndroidTV,
+          videoPlayer,
+          nativeVideoPlayerAndroidTV,
+        };
+        expect(getActiveVideoPlayerEngine(s)).toBe(engine);
+        expect(getActivePlayerType(s)).toBe(videoEngineAndroidTV);
+        expect(isNativeChromeActive(s)).toBe(nativeVideoPlayerAndroidTV);
+      }
+    },
+  );
+
+  test("an engine this build does not know leaves it to videoPlayer", () => {
+    const s = {
+      videoEngineAndroidTV: "vlc" as never,
+      videoPlayer: VideoPlayer.ExoPlayer,
+    };
+    expect(getActivePlayerType(s)).toBe("exoplayer");
+  });
+});
+
+describe("the Android TV engine an admin proposes or locks", () => {
+  const store = getDefaultStore();
+  const EXO = "exoplayer";
+  const inStorage = () => JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+
+  /** A start of the app with these settings on the device, and its first answer from the plugin. */
+  const launch = async (
+    onDevice: object,
+    served?: { locked: boolean; value: unknown },
+  ) => {
+    storage.set(SETTINGS_KEY, JSON.stringify(onDevice));
+    const { result } = await renderHook(() => useSettings());
+    const refresh = async (setting?: { locked: boolean; value: unknown }) => {
+      store.set(apiAtom, {
+        getStreamyfinPluginSettings: async () =>
+          setting && { videoEngineAndroidTV: setting },
+      } as never);
+      await act(async () => {
+        await result.current.refreshStreamyfinPluginSettings();
+      });
+    };
+    await refresh(served);
+    return {
+      refresh,
+      update: (update: Partial<Settings>) =>
+        act(async () => result.current.updateSettings(update)),
+      engine: () => getActivePlayerType(result.current.settings),
+    };
+  };
+
+  beforeEach(() => {
+    clearMmkv();
+    store.set(settingsAtom, null);
+    store.set(pluginSettingsAtom, undefined);
+  });
+
+  afterEach(async () => {
+    await cleanup();
+    store.set(apiAtom, null);
+    store.set(settingsAtom, null);
+    store.set(pluginSettingsAtom, undefined);
+  });
+
+  test("a default applies where nobody chose, and follows the admin", async () => {
+    const tv = await launch({}, { locked: false, value: EXO });
+    expect(tv.engine()).toBe("exoplayer");
+    await tv.refresh({ locked: false, value: "mpv" });
+    expect(tv.engine()).toBe("mpv");
+    await tv.refresh(undefined);
+    expect(tv.engine()).toBe("mpv");
+    expect(inStorage()).not.toHaveProperty("videoEngineAndroidTV");
+  });
+
+  // The picks an earlier build stored, in videoPlayer.
+  test.each([
+    [VideoPlayer.MPV, "mpv", EXO],
+    [VideoPlayer.ExoPlayer, "exoplayer", "mpv"],
+  ])(
+    "a default leaves an old videoPlayer pick of %i alone",
+    async (videoPlayer, engine, proposed) => {
+      const tv = await launch(
+        { videoPlayer },
+        { locked: false, value: proposed },
+      );
+      expect(tv.engine()).toBe(engine);
+      expect(inStorage()).toEqual({ videoEngineAndroidTV: engine });
+    },
+  );
+
+  test("a default leaves a pick made since alone", async () => {
+    const tv = await launch({}, { locked: false, value: EXO });
+    await tv.update({ videoEngineAndroidTV: "mpv" });
+    await tv.refresh({ locked: false, value: EXO });
+    expect(tv.engine()).toBe("mpv");
+  });
+
+  test.each([
+    ["an old videoPlayer pick", { videoPlayer: VideoPlayer.MPV }],
+    ["a pick", { videoEngineAndroidTV: "mpv" }],
+    ["no pick", {}],
+  ])("a lock decides over %s", async (_what, onDevice) => {
+    const tv = await launch(onDevice, { locked: true, value: EXO });
+    const before = inStorage();
+    expect(tv.engine()).toBe("exoplayer");
+    await tv.update({ videoEngineAndroidTV: "mpv" });
+    expect(tv.engine()).toBe("exoplayer");
+    expect(inStorage()).toEqual(before);
+  });
+
+  test("a lock taken off gives the old pick back", async () => {
+    const tv = await launch(
+      { videoPlayer: VideoPlayer.ExoPlayer },
+      { locked: true, value: "mpv" },
+    );
+    expect(tv.engine()).toBe("mpv");
+    await tv.refresh(undefined);
+    expect(tv.engine()).toBe("exoplayer");
+  });
+
+  test("with nothing from the server, an old pick still decides", async () => {
+    const tv = await launch({ videoPlayer: VideoPlayer.ExoPlayer });
+    expect(tv.engine()).toBe("exoplayer");
+  });
+
+  // An app from before the key wrote what a newer plugin proposed under it, as
+  // it does with every key it does not know. That was nobody's pick.
+  test.each([
+    ["an old pick", { videoPlayer: VideoPlayer.ExoPlayer }, "exoplayer"],
+    ["no pick", {}, "mpv"],
+  ])(
+    "a default an older app stored goes, with %s on the device",
+    async (_what, onDevice, engine) => {
+      storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, {
+        videoEngineAndroidTV: "mpv",
+      });
+      const tv = await launch(
+        { ...onDevice, videoEngineAndroidTV: "mpv" },
+        { locked: false, value: "mpv" },
+      );
+      expect(tv.engine()).toBe(engine);
+      expect(storage.get(PLUGIN_APPLIED_DEFAULTS_KEY)).toEqual({});
+
+      // Only the device with no pick follows what the admin proposes next.
+      await tv.refresh({ locked: false, value: EXO });
+      expect(tv.engine()).toBe("exoplayer");
+      expect(inStorage().videoEngineAndroidTV).toBe(
+        "videoPlayer" in onDevice ? "exoplayer" : undefined,
+      );
+    },
+  );
+
+  test("a pick already under the new key wins over a leftover videoPlayer", async () => {
+    const tv = await launch({
+      videoPlayer: VideoPlayer.ExoPlayer,
+      videoEngineAndroidTV: "mpv",
+    });
+    expect(tv.engine()).toBe("mpv");
+    expect(inStorage()).toEqual({ videoEngineAndroidTV: "mpv" });
   });
 });
 
