@@ -5,6 +5,7 @@ import {
   audioLanguagePreferenceAtom,
   FilterByPreferenceAtom,
   filterByAtom,
+  forgetSaved,
   genreFilterAtom,
   genrePreferenceAtom,
   officialRatingFilterAtom,
@@ -32,13 +33,14 @@ import { resolveSort } from "@/utils/library/sortOption";
  * this so they can't drift: sort and order used to be reset on neither path, so
  * the reset (X) never reflected a changed sort.
  *
- * A reset clears the active filters AND the library's saved preferences (sort,
- * order, filterBy, genres, official ratings, years, tags, audio and subtitle languages);
- * otherwise the stored preference resurfaces when the screen's focus effect
- * re-applies it the next time the screen gains focus.
+ * A reset clears the active filters AND what the tab saved for the library
+ * (sort, order, filterBy, genres, official ratings, years, tags, audio and
+ * subtitle languages); otherwise the stored preference resurfaces the next time
+ * the library is opened there. Another tab keeps what it picked.
  */
 export const useFilterReset = (
-  libraryId: string,
+  // See useSavedFiltersId.
+  savedId: string,
   sortOptions: readonly SortOption[],
   // What the library opens on: a playlist keeps its own order, see
   // defaultSortFor. Anything else counts as a changed sort.
@@ -102,11 +104,8 @@ export const useFilterReset = (
     setSortBy([defaultSortBy]);
     setSortOrder([SortOrderOption.Ascending]);
 
-    const forget = <T extends Record<string, unknown>>(prev: T): T => {
-      const next = { ...prev };
-      delete next[libraryId];
-      return next;
-    };
+    const forget = <T extends Record<string, unknown>>(saved: T): T =>
+      forgetSaved(savedId, saved);
 
     setSortByPreference(forget);
     setSortOrderPreference(forget);
@@ -118,7 +117,7 @@ export const useFilterReset = (
     setAudioLanguagePreference(forget);
     setSubtitleLanguagePreference(forget);
   }, [
-    libraryId,
+    savedId,
     defaultSortBy,
     setSelectedGenres,
     setSelectedOfficialRatings,

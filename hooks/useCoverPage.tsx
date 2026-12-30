@@ -8,6 +8,7 @@ import {
   type NativeSyntheticEvent,
   Platform,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import {
@@ -102,7 +103,7 @@ export const useCoverPage = (
       headerStyle: {
         backgroundColor:
           Platform.OS === "android" && isCoverUnderHeader
-            ? "black"
+            ? Colors.black
             : "transparent",
       },
       headerShadowVisible: false,

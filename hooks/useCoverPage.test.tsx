@@ -2,6 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
 import { createStore, Provider } from "jotai";
 import type { ReactNode } from "react";
+import { Colors } from "@/constants/Colors";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom } from "@/utils/atoms/api";
@@ -82,7 +83,7 @@ describe("useCoverPage", () => {
   // iOS blurs the cover under the clock and the buttons, Android has no such blur.
   test.each([
     ["ios", "transparent", -HEADER],
-    ["android", "black", 0],
+    ["android", Colors.black, 0],
   ] as const)(
     "on %s the header turns %s over the cover",
     async (OS, color, rest) => {

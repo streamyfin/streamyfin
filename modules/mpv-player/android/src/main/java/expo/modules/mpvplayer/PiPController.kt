@@ -21,6 +21,8 @@ import android.util.Rational
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.annotation.RequiresApi
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import expo.modules.kotlin.AppContext
 import expo.modules.mpvplayer.nativeplayer.MAX_PIP_ASPECT
 import expo.modules.mpvplayer.nativeplayer.PendingPictureInPictureExit
@@ -41,6 +43,12 @@ class PiPController(private val context: Context, private val appContext: AppCon
         fun onPlay()
         fun onPause()
         fun onSeekBy(seconds: Double)
+        /**
+         * The app was left while playing: a window may follow, and must not show the controls. A
+         * locked screen or a refused permission brings none, said (false) on return.
+         */
+        fun onPictureInPictureExpected(isExpected: Boolean)
+        /** Android opened the window, or it is gone. */
         fun onPictureInPictureModeChanged(isInPiP: Boolean)
     }
 
@@ -85,11 +93,17 @@ class PiPController(private val context: Context, private val appContext: AppCon
 
     // PiP state tracking
     private var isInPiPMode: Boolean = false
+    private var isEntryExpected: Boolean = false
     private var pipEntryNotified: Boolean = false
     private val pipHandler = Handler(Looper.getMainLooper())
     private var lifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private var lifecycleRegistered = false
     private var pipBroadcastReceiver: BroadcastReceiver? = null
+    // The automatic entry has no lifecycle callback of its own: the activity only pauses.
+    private var windowActivity: ComponentActivity? = null
+    private val windowListener = Consumer<PictureInPictureModeChangedInfo> { info ->
+        if (info.isInPictureInPictureMode) confirmEntry()
+    }
 
     fun isPictureInPictureSupported(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -131,9 +145,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
             }
 
             PendingPictureInPictureExit.cancel(activity)
-            isInPiPMode = true
-            pipEntryNotified = true
-            delegate?.onPictureInPictureModeChanged(true)
+            confirmEntry()
             registerLifecycleCallbacks()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to enter PiP: ${e.message}")
@@ -148,6 +160,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
         val entryMayBePending = autoEnterEnabled
         autoEnterEnabled = false
         isInPiPMode = false
+        isEntryExpected = false
         pipEntryNotified = false
         unregisterLifecycleCallbacks()
 
@@ -301,6 +314,20 @@ class PiPController(private val context: Context, private val appContext: AppCon
 
     // MARK: - Lifecycle-based PiP Detection
 
+    private fun expectEntry(expected: Boolean) {
+        if (isEntryExpected == expected) return
+        isEntryExpected = expected
+        delegate?.onPictureInPictureExpected(expected)
+    }
+
+    private fun confirmEntry() {
+        isEntryExpected = false
+        if (isInPiPMode) return
+        isInPiPMode = true
+        pipEntryNotified = true
+        delegate?.onPictureInPictureModeChanged(true)
+    }
+
     private fun registerLifecycleCallbacks() {
         if (lifecycleRegistered) return
 
@@ -315,23 +342,19 @@ class PiPController(private val context: Context, private val appContext: AppCon
             override fun onActivityStarted(activity: Activity) {}
 
             override fun onActivityResumed(activity: Activity) {
+                if (activity.isInPictureInPictureMode) return
+                expectEntry(false)
                 if (!isInPiPMode) return
-                if (!activity.isInPictureInPictureMode) {
-                    isInPiPMode = false
-                    pipEntryNotified = false
-                    delegate?.onPictureInPictureModeChanged(false)
-                }
+                isInPiPMode = false
+                pipEntryNotified = false
+                delegate?.onPictureInPictureModeChanged(false)
             }
 
             override fun onActivityPaused(activity: Activity) {
                 // Proactively hide controls when user leaves while playing,
-                // before the PiP window captures the UI. onActivityStopped
-                // will restore if PiP didn't actually enter.
-                if (playbackRate > 0 && !isInPiPMode) {
-                    isInPiPMode = true
-                    pipEntryNotified = true
-                    delegate?.onPictureInPictureModeChanged(true)
-                }
+                // before the PiP window captures the UI. onActivityResumed
+                // restores them if PiP didn't actually enter.
+                if (playbackRate > 0 && !isInPiPMode) expectEntry(true)
             }
 
             override fun onActivityStopped(activity: Activity) {
@@ -339,9 +362,7 @@ class PiPController(private val context: Context, private val appContext: AppCon
                     val inPip = activity.isInPictureInPictureMode
 
                     if (inPip && !isInPiPMode) {
-                        isInPiPMode = true
-                        pipEntryNotified = true
-                        delegate?.onPictureInPictureModeChanged(true)
+                        confirmEntry()
                         return@postDelayed
                     }
 
@@ -368,6 +389,8 @@ class PiPController(private val context: Context, private val appContext: AppCon
         }
 
         app.registerActivityLifecycleCallbacks(lifecycleCallbacks)
+        windowActivity = (getActivity() as? ComponentActivity)
+            ?.also { it.addOnPictureInPictureModeChangedListener(windowListener) }
         lifecycleRegistered = true
     }
 
@@ -381,6 +404,8 @@ class PiPController(private val context: Context, private val appContext: AppCon
                 ?.unregisterActivityLifecycleCallbacks(it)
         }
         lifecycleCallbacks = null
+        windowActivity?.removeOnPictureInPictureModeChangedListener(windowListener)
+        windowActivity = null
         lifecycleRegistered = false
         pipHandler.removeCallbacksAndMessages(null)
     }
