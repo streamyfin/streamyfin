@@ -1,4 +1,11 @@
-import { isMovieOrTvResult, mediaTypeOf, titleOf, yearOf } from "./media";
+import { ANIME_KEYWORD_ID } from "./data";
+import {
+  isAnimeSeries,
+  isMovieOrTvResult,
+  mediaTypeOf,
+  titleOf,
+  yearOf,
+} from "./media";
 import {
   MediaStatus,
   MediaType,
@@ -87,5 +94,28 @@ describe("details, which do not say what they are", () => {
     expect(mediaTypeOf(undefined)).toBeUndefined();
     expect(titleOf(undefined)).toBeUndefined();
     expect(yearOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("isAnimeSeries", () => {
+  const keywords = [
+    { id: 1, name: "satire" },
+    { id: ANIME_KEYWORD_ID, name: "anime" },
+  ];
+
+  test("knows an anime by its keyword", () => {
+    expect(isAnimeSeries({ ...knownSeries, keywords })).toBe(true);
+    expect(
+      isAnimeSeries({ ...knownSeries, keywords: keywords.slice(0, 1) }),
+    ).toBe(false);
+  });
+
+  // Radarr keeps nothing apart for anime.
+  test("never takes a film for one", () => {
+    expect(isAnimeSeries({ ...unknownFilm, keywords })).toBe(false);
+  });
+
+  test("says no while the details are not there", () => {
+    expect(isAnimeSeries(undefined)).toBe(false);
   });
 });

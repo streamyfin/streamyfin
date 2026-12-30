@@ -70,24 +70,30 @@ fun SpeedMenu(
                 viewModel.scheduleAutoHide()
             }
         ) {
-            PlayerConstants.SPEED_PRESETS.forEach { opt ->
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(speedLabel(opt))
-                            if (kotlin.math.abs(viewModel.speed - opt) < 0.01) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                ChosenCheck()
-                            }
-                        }
-                    },
-                    onClick = {
-                        viewModel.setSpeed(opt)
-                        expanded = false
-                    }
-                )
-            }
+            SpeedMenuItems(viewModel) { expanded = false }
         }
+    }
+}
+
+/** The speed presets, as the entries of a menu: the speed menu's, or a section of More in a compact bar. */
+@Composable
+private fun SpeedMenuItems(viewModel: PlayerViewModel, onPicked: () -> Unit) {
+    PlayerConstants.SPEED_PRESETS.forEach { opt ->
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(speedLabel(opt))
+                    if (kotlin.math.abs(viewModel.speed - opt) < 0.01) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ChosenCheck()
+                    }
+                }
+            },
+            onClick = {
+                viewModel.setSpeed(opt)
+                onPicked()
+            }
+        )
     }
 }
 
@@ -421,8 +427,8 @@ private fun MenuHeading(text: String) = Text(
 )
 
 /**
- * Zoom when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info; the audio screen's own
- * lines ([audio]) come first.
+ * Zoom and speed when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info; the audio
+ * screen's own lines ([audio]) come first.
  */
 @Composable
 fun MoreMenu(
@@ -458,6 +464,13 @@ fun MoreMenu(
                         expanded = false
                     }
                 )
+                HorizontalDivider()
+            }
+
+            // Speed, under the same conditions as the button a wide bar has for it.
+            if (compact && viewModel.canChangeSpeed && viewModel.capabilities.speed) {
+                MenuHeading(viewModel.strings.get("speed", "Speed"))
+                SpeedMenuItems(viewModel) { expanded = false }
                 HorizontalDivider()
             }
 

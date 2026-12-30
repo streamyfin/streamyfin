@@ -82,12 +82,12 @@ dependencies {
   // Jetpack Compose dependencies matching @expo/ui
   implementation 'androidx.compose.foundation:foundation-android:1.12.1'
   implementation 'androidx.compose.ui:ui-android:1.12.1'
-  implementation "androidx.compose.material3:material3:1.5.0-rc01"
+  implementation "androidx.compose.material3:material3:1.5.0"
   implementation 'androidx.compose.material3:material3-android:1.5.0-rc01'
   implementation 'androidx.compose.material:material-icons-core:1.7.8'
   implementation 'androidx.compose.material:material-icons-extended:1.7.8'
   implementation 'androidx.lifecycle:lifecycle-runtime:2.11.0'
-  implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0'
+  implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1'
   implementation 'androidx.activity:activity-ktx:1.13.0'
   implementation 'androidx.savedstate:savedstate-ktx:1.5.0'
   implementation 'androidx.core:core-ktx:1.19.1'
@@ -115,7 +115,7 @@ dependencies {
   implementation 'com.google.android.gms:play-services-cast-framework:22.3.1'
   // Discovery and the receiver's volume go through MediaRouter; declared here so the module
   // sees its classes (R classes are not transitive).
-  implementation 'androidx.mediarouter:mediarouter:1.7.0'
+  implementation 'androidx.mediarouter:mediarouter:1.9.1'
 
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.robolectric:robolectric:4.18.1'
