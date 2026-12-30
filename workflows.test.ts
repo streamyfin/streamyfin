@@ -839,6 +839,19 @@ describe("every workflow", () => {
       ),
     ).toEqual([]);
   });
+
+  // GitHub starts no workflow for what GITHUB_TOKEN does. A pull request that
+  // token puts in the merge queue gets no run for its group, and the queue
+  // stalls on checks that never come, as it did for #2257 and #2955.
+  test("leaves the merge queue to a person", () => {
+    const merges =
+      /\bgh pr merge\b|enablePullRequestAutoMerge|enqueuePullRequest|enable-pull-request-automerge/;
+    expect(
+      workflowFiles.filter((name) =>
+        merges.test(withoutComments(readWorkflow(name))),
+      ),
+    ).toEqual([]);
+  });
 });
 
 /** The `on:` block of a workflow, without its comments. */
