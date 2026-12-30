@@ -2,7 +2,10 @@ import { BlurView } from "expo-blur";
 import React from "react";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVTextGrowth,
+} from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
@@ -12,15 +15,18 @@ export interface TVOptionButtonProps {
   value: string;
   onPress: () => void;
   hasTVPreferredFocus?: boolean;
+  /** At the default text size: it grows with larger text. */
   maxWidth?: number;
 }
 
 export const TVOptionButton = React.forwardRef<
   ViewInstance,
   TVOptionButtonProps
->(({ label, value, onPress, hasTVPreferredFocus, maxWidth }, ref) => {
+>(({ label, value, onPress, hasTVPreferredFocus, ...props }, ref) => {
   const opener = useTVModalOpener({ onPress, ref, hasTVPreferredFocus });
   const typography = useScaledTVTypography();
+  const textGrowth = useTVTextGrowth();
+  const maxWidth = props.maxWidth && props.maxWidth * textGrowth;
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.02, duration: 120 });
 

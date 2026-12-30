@@ -16,7 +16,10 @@ import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv";
 import { TV_PANEL_BACKING } from "@/constants/Colors";
 import { TVSheetTiming } from "@/constants/TVSheet";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVTextGrowth,
+} from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVSheetEndsWithSession } from "@/hooks/useTVSheetEndsWithSession";
@@ -48,6 +51,7 @@ export default function TVOptionModal() {
   const router = useRouter();
   const modalState = useAtomValue(tvOptionModalAtom);
   const typography = useScaledTVTypography();
+  const textGrowth = useTVTextGrowth();
   const { width: windowWidth } = useWindowDimensions();
 
   const [isReady, setIsReady] = useState(false);
@@ -159,8 +163,8 @@ export default function TVOptionModal() {
   }
 
   const { title, options, cardWidth = 160, cardHeight = 75, over } = modalState;
-  const scaledCardWidth = scaleSize(cardWidth);
-  const scaledCardHeight = scaleSize(cardHeight);
+  const scaledCardWidth = scaleSize(cardWidth) * textGrowth;
+  const scaledCardHeight = scaleSize(cardHeight) * textGrowth;
   const cardGap = scaleSize(12);
   // Every sheet is the same card strip. Past a few dozen options the plain
   // ScrollView becomes the problem — it mounts a Pressable and a focus

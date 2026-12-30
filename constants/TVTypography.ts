@@ -38,6 +38,9 @@ export const TVTypography = {
 
 export type TVTypographyKey = keyof typeof TVTypography;
 
+/** The room a line of text takes, in font sizes, also in taller scripts. */
+export const TV_LINE_HEIGHT = 1.3;
+
 // =============================================================================
 // SCALING
 // =============================================================================
@@ -88,4 +91,13 @@ export const useScaledTVTypography = (): ScaledTVTypography => {
     }),
     [scale],
   );
+};
+
+/**
+ * How much larger the text is than at the default size, for a box drawn to fit
+ * it: 1 up to the default, so the box keeps its size for smaller text.
+ */
+export const useTVTextGrowth = (): number => {
+  const scale = scaleMultipliers[useAtomValue(tvTypographyScaleAtom)] ?? 0;
+  return Math.max(1, scale / scaleMultipliers[TVTypographyScale.Default]);
 };

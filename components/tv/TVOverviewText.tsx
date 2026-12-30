@@ -11,7 +11,10 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO } from "@/constants/TVDetailLayout";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  TV_LINE_HEIGHT,
+  useScaledTVTypography,
+} from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVModalFocusRestore } from "@/hooks/useTVModalFocusRestore";
 import { useInactivity } from "@/providers/InactivityProvider";
@@ -59,7 +62,7 @@ export function TVOverviewText({
   const textStyle = {
     color: "#E5E7EB",
     fontSize: typography.body,
-    lineHeight: Math.max(typography.body, scaleSize(32)),
+    lineHeight: typography.body * TV_LINE_HEIGHT,
   };
 
   return (
