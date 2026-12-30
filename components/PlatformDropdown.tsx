@@ -147,7 +147,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
           style={{
             height: StyleSheet.hairlineWidth,
           }}
-          className='bg-surface-high mx-4'
+          className='bg-outline mx-4'
         />
       )}
     </>
@@ -157,7 +157,7 @@ const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
 const OptionGroupComponent: React.FC<{ group: OptionGroup }> = ({ group }) => (
   <View className='mb-6'>
     {group.title && (
-      <Text className='text-lg font-semibold mb-3 text-foreground-soft'>
+      <Text className='text-lg font-semibold mb-3 text-foreground-muted'>
         {group.title}
       </Text>
     )}

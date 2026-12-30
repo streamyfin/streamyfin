@@ -31,7 +31,7 @@ import { logAndCaptureError } from "@/utils/log";
 type Props = Omit<HeaderButtonProps, "onPress" | "children" | "variant"> & {
   /** A header bar button, or a plain one among a screen's own controls, as the music player's. */
   variant?: "header" | "inline";
-  /** The glyph's color while nothing is connected; white, as the header's icons. */
+  /** The glyph's color while nothing is connected; `foreground`, as the header's icons. */
   idleTint?: string | OpaqueColorValue;
   /** A header renders outside its page's OfflineModeProvider: the page says whether it is offline. */
   offline?: boolean;

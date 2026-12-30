@@ -118,7 +118,7 @@ const PlayedDisc: React.FC<{
 
 interface Props {
   name: HeaderIconName;
-  /** Defaults to white; pass a colour to signal a toggle's "on" state. */
+  /** Defaults to `foreground`; pass a colour to signal a toggle's "on" state. */
   tintColor?: string | OpaqueColorValue;
   /** Only override for icons rendered outside a header. */
   size?: number;
