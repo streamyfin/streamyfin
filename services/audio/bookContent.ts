@@ -1,3 +1,4 @@
+import { PlaystateCommand } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   AUDIOBOOK_AUTO_REWIND_STEPS,
   AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS,
@@ -53,6 +54,7 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { trackArtwork } from "@/utils/jellyfin/image/trackArtwork";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 import { type AudioSession, audioSession } from "./AudioSession";
 
 // Read by the TV output too, which this module cannot be imported from: it lives with the book.
@@ -868,6 +870,40 @@ export const createBookContent = ({
     else void skipChapter(request);
   };
 
+  /** A Playstate command another device sent through the server's socket. */
+  const handleServerCommand = (data: unknown) => {
+    // The socket is one for the app: a film on screen, or music, has its own.
+    // A book left alone since the launch plays nothing to act on.
+    const { book } = state;
+    if (!book || !isBook() || !session.getSnapshot().live) return;
+    if (isVideoSessionOpen()) return;
+    const command = data as {
+      Command?: string;
+      SeekPositionTicks?: number | null;
+    } | null;
+    switch (command?.Command) {
+      case PlaystateCommand.PlayPause:
+        void toggle();
+        break;
+      case PlaystateCommand.Pause:
+        void pause();
+        break;
+      case PlaystateCommand.Unpause:
+        void play();
+        break;
+      case PlaystateCommand.Stop:
+        void stop();
+        break;
+      case PlaystateCommand.Seek:
+        // The server knows the part as the item playing.
+        if (typeof command.SeekPositionTicks === "number") {
+          const place = ticksToSecondsExact(command.SeekPositionTicks);
+          void seekBook(toBookPosition(book, partIndexNow(), place));
+        }
+        break;
+    }
+  };
+
   const attach = () => {
     seenAccount = account();
     restoreBook();
@@ -1149,6 +1185,7 @@ export const createBookContent = ({
     markFinishedHere,
     markUnfinishedHere,
     handleBookRemoteRequest,
+    handleServerCommand,
     bookPosition,
     attach,
     keepAttached,
