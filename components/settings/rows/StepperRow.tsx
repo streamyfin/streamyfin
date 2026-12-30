@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { stepFrom } from "@/utils/settings/steps";
 import { hintOf, type RowLook } from "./look";
 import { RowFrame, RowText } from "./RowFrame";
@@ -25,7 +26,7 @@ const StepButton = ({
     hitSlop={8}
     style={[styles.button, atBound && styles.off]}
   >
-    <Ionicons name={icon} size={18} color='white' />
+    <Ionicons name={icon} size={18} color={Colors.foreground} />
   </Pressable>
 );
 
@@ -112,7 +113,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 8,
-    backgroundColor: "#2A2A32",
+    backgroundColor: Colors.surfaceRaised,
     alignItems: "center",
     justifyContent: "center",
   },

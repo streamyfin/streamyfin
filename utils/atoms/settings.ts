@@ -742,6 +742,7 @@ export const defaultValues: Settings = {
   subtitleBackgroundOpacity: 60,
   subtitleBackgroundPadding: 8,
   subtitleFont: "System",
+  // biome-ignore lint/plugin: a subtitle color, saved in settings
   subtitleColor: "#FFFFFF",
   subtitleMarginY: 25,
   subtitleAlignX: "center",
