@@ -130,23 +130,18 @@ them.
 - **On Android, some requests drop them when a redirect leads to another
   server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
   session WebSocket does not follow such a redirect.
-  What counts is the address the request was first sent to: they stay on its
-  host and port, unless it is https and the redirect leads to http. A scheme's
-  default port counts as none: `http://host` to `https://host` keeps them,
-  `http://host:8096` to `https://host` does not.
-  The rule is `HeaderScope` (`modules/network-session`), and its clients apply it
-  at each hop, to `Authorization` and to any other header the app set.
-  `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range` are
-  the exception: the request depends on them, so they reach the other server
-  too, even set by the user. Never put a secret in one.
-  ExoPlayer loads through `UpgradeRedirectDataSource`, the images of our native
-  views through `ImageRequests`. A server that needs the headers after a
-  redirect, from `www` to the bare name for instance, has to be entered at the
-  address it redirects to. The check of a Jellyfin or Seerr address names that
-  address when it fails; one that succeeds there says nothing, and the one for
-  Marlin and Streamystats accepts any answer. A download by
-  `File.downloadFileAsync` has a client of its own: `downloadFile`
-  (`utils/customHeaders/downloadFile.ts`) stands in for it.
+  - Another server is another host or port than the address first asked, or http
+    when that address is https. `http://host` to `https://host` is the same
+    server, `http://host:8096` to `https://host` is not.
+  - `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range`
+    may still go there, even set by the user. Never put a secret in one.
+  - A server that needs the headers after such a redirect has to be entered at
+    its final address. The check of a Jellyfin or Seerr address names it when it
+    fails; the one of Marlin and Streamystats does not.
+  - In the code: `HeaderScope` is the rule (`modules/network-session`), applied
+    by the clients of that module. `File.downloadFileAsync` has a client of its
+    own, so `downloadFile` (`utils/customHeaders/downloadFile.ts`) stands in for
+    it.
 - **A value never reaches the log or Sentry.** `normalizeCustomHeaders` hands
   each value it lets through to `rememberHeaderValue`, and `redactCredentials`
   takes it out of every line, as typed, without its spaces, encoded, or
