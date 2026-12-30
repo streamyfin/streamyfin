@@ -756,6 +756,7 @@ export const PlayButton: React.FC<Props> = ({
   return (
     <View className='shrink'>
       <TouchableOpacity
+        testID='play-button'
         disabled={!pressable}
         accessibilityState={{ disabled: !pressable, busy: !!starting }}
         style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}

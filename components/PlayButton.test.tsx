@@ -1436,3 +1436,24 @@ test.each([
     { item },
   );
 });
+
+// Its name follows what it plays, so the bench's Cast flow finds it by this.
+test("keeps one id whatever its name", async () => {
+  const { rerender } = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  expect(screen.getByTestId("play-button").props.accessibilityLabel).toBe(
+    "common.play",
+  );
+  await rerender(
+    <PlayButton
+      item={item}
+      selectedOptions={selectedOptions}
+      itemIsComplete
+      label='Resume S1 E2'
+    />,
+  );
+  expect(screen.getByTestId("play-button").props.accessibilityLabel).toBe(
+    "Resume S1 E2",
+  );
+});
