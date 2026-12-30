@@ -59,7 +59,7 @@ Navigation:
 - `shared-route-from-outside-tabs-lands-in-first-group` | a shared route pushed from outside the tabs opens in the alphabetically first tab group; keep `(home)` first
 - `foreign-link-lands-on-library-route` | the library route is /[libraryId], so an unknown one-word link opens it with that word as the id; the music notification's trackplayer://notification.click did, and app/+native-intent.ts drops it
 - `ios-hidden-tab-inset-misses-the-tabs` | iOS counts the tab bar in a tab's bottom inset only once that tab is on screen, and a rotation sends the hidden ones their new size with the old inset; take it from the tab on screen, by window size
-- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again
+- `ipad-tab-capsule-is-as-wide-as-its-labels` | nothing but its labels widens the capsule iPadOS 26 draws the tabs in, and the system resets the tab bar's frame at each change of size; pad the labels, and watch the bar's layer to set the frame again, from iPadOS 27 only: on 26 a shortened bar hangs the app
 
 UI and headers:
 - `macos-header-buttons-fix` | macOS Catalyst: use RNGH LegacyPressable, not RN TouchableOpacity or the new RNGH Pressable
@@ -155,6 +155,7 @@ TV platform:
 - `tv-disabled-flip-swallows-the-focus-request` | a focus request whose target leaves `disabled` in the same commit is dropped on both TV platforms; keep completion-gated actions focusable, dimmed with a press guard
 - `tv-preferred-focus-grabs-on-mount` | hasTVPreferredFocus takes the focus as the view enters the window, out of the tab bar too (tvOS when the bar lands on a tab, Android TV on every press that opens one); tab roots must not set it on mount, Home only once per session
 - `tvos-menu-never-reaches-js-in-modal-routes` | a Menu press in a tvOS modal route pops it natively before JavaScript sees it; useTVBackPress there is inert, so a step back on tvOS is a route of its own over the first (library sheet lists, PIN and password of the user switch)
+- `tvos-sheet-close-takes-changed-page` | on tvOS a page that loses its last focused button while a sheet over it closes gives the focus to the tab bar; hold what it shows with useTVHeldUnderSheet
 - `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
 
@@ -340,7 +341,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   anything; a press still goes through `utils/player/openPlayerScreen.ts`. Android tablets
   keep the full screen player.
 - `modules/system-volume` holds the tabs at the bottom, where iPadOS 18 and later would put
-  them at the top, and keeps the mini player's room beside them from iPadOS 26.
+  them at the top, and keeps the mini player's room beside them from iPadOS 27.
 
 **Provider stack** (`app/_layout.tsx`, outermost first). The order is load bearing: each
 provider below depends on the ones above it.

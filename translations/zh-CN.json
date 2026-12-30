@@ -109,7 +109,6 @@
     "server_unreachable": "无法连接服务器",
     "server_unreachable_message": "无法连接到服务器。\n请检查您的网络连接。",
     "oops": "哎呀！",
-    "error_message": "出错了。\n请登出后重新登录。",
     "continue_watching": "继续观看",
     "continue": "继续",
     "next_up": "接下来",
@@ -145,15 +144,29 @@
     "settings": {
       "settings_title": "设置",
       "disabled_by_admin": "已被管理员禁用",
+      "profile_not_saved": "",
       "disabled_reasons": {
         "autoplay_off": "开启“自动播放下一集”后才能更改此设置。",
+        "player_gestures_off": "",
         "hold_to_speed_off": "开启“长按更改播放速度”后才能更改此设置。",
         "subtitles_on_mute_off": "开启“静音时打开字幕”后才能更改此设置。",
         "subtitle_background_off": "开启“字幕背景”后才能更改此设置。",
         "lookahead_off": "开启“启用预缓存”后才能更改此设置。",
-        "no_streamystats_url": "输入你的 Streamystats 服务器网址后才能更改此设置。",
+        "no_streamystats_url": "输入您的 Streamystats 服务器网址后才能更改此设置。",
         "hero_carousel_off": "开启“主打轮播”后才能更改此设置。",
-        "needs_tvos_26": "需要 tvOS 26。请更新 Apple TV 后使用。"
+        "needs_tvos_26": "需要 tvOS 26。请更新 Apple TV 后使用。",
+        "needs_native_player": "仅适用于原生播放器。"
+      },
+      "tv": {
+        "all_languages": "所有语言",
+        "hint_choose": "按下即可选择。",
+        "hint_keyboard": "按下即可打开键盘。",
+        "hint_number": "按左右键更改数值。按下可打开列表。",
+        "hint_turn_off": "按下即可关闭。",
+        "hint_turn_on": "按下即可开启。",
+        "phone_keyboard_android": "可将手机上的 Google TV 应用用作键盘。",
+        "phone_keyboard_apple": "可将 Apple TV 附近的 iPhone 用作键盘。",
+        "waiting": "正在等待服务器响应。"
       },
       "units": {
         "seconds": "{{value}} 秒",
@@ -169,10 +182,8 @@
         "title": "切换用户",
         "account": "账户",
         "switch_user": "在此服务器上切换用户",
+        "no_other_account": "此电视上没有保存此服务器的其他账户。",
         "current": "当前"
-      },
-      "categories": {
-        "title": "分类"
       },
       "remote_quality": {
         "title": "远程播放画质",
@@ -200,8 +211,8 @@
         "download_live_activity_hint": "在锁定屏幕和灵动岛上显示下载进度。",
         "merge_next_up_continue_watching": "合并“继续观看”和“接下来”",
         "merge_next_up_continue_watching_hint": "将“继续观看”和“接下来”合并为主页上的一行。",
-        "show_upcoming_on_home": "在主页显示即将播出的剧集",
-        "show_upcoming_on_home_hint": "在主页添加一行，显示电视剧媒体库中即将播出的剧集。",
+        "show_upcoming_on_home": "在主页显示即将播出的单集",
+        "show_upcoming_on_home_hint": "在主页添加一行，显示电视剧媒体库中即将播出的单集。",
         "use_episode_images_next_up": "在“接下来”和“继续观看”中使用单集图片",
         "use_episode_images_next_up_hint": "在“接下来”和“继续观看”行中显示每集自己的缩略图，而不是剧集图片。",
         "hide_remote_session_button": "隐藏远程会话按钮",
@@ -209,7 +220,7 @@
         "show_home_backdrop": "动态主页背景",
         "show_hero_carousel": "主打轮播",
         "show_hero_carousel_hint": "主页顶部可滑动的大型横栏，内容来自“继续观看”、“接下来”和“最近添加”。",
-        "show_series_poster_on_episode": "在分集上显示剧集海报",
+        "show_series_poster_on_episode": "在单集上显示剧集海报",
         "theme_music": "主题音乐",
         "display_size": "显示大小",
         "display_size_small": "小",
@@ -225,7 +236,7 @@
         "auto_switch_enabled": "在家时自动切换",
         "auto_switch_description": "连接到家庭 Wi-Fi 时自动切换到本地网址",
         "local_url": "本地网址",
-        "local_url_hint": "输入你的本地服务器地址（例如 http://192.168.1.100:8096）",
+        "local_url_hint": "输入您的本地服务器地址（例如 http://192.168.1.100:8096）",
         "local_url_placeholder": "http://192.168.1.100:8096",
         "local_url_not_saved": "未保存：没有 Jellyfin 服务器响应。如仍要保存，请以 http:// 或 https:// 开头输入地址。",
         "local_url_unusable": "此地址目前未被使用。请以 http:// 或 https:// 开头重新输入。",
@@ -234,7 +245,7 @@
         "add_current_network": "添加“{{ssid}}”",
         "not_connected_to_wifi": "未连接 Wi-Fi",
         "no_networks_configured": "尚未配置网络",
-        "add_network_hint": "添加你的家庭 Wi-Fi 网络以启用自动切换",
+        "add_network_hint": "添加您的家庭 Wi-Fi 网络以启用自动切换",
         "current_wifi": "当前 Wi-Fi",
         "using_url": "正在使用",
         "local": "本地网址",
@@ -258,6 +269,10 @@
         "user": "用户",
         "server": "服务器",
         "token": "令牌",
+        "token_hidden": "已隐藏",
+        "copy_token": "复制令牌",
+        "token_copied": "已复制令牌",
+        "token_copy_failed": "无法复制令牌",
         "app_version": "应用版本"
       },
       "quick_connect": {
@@ -288,9 +303,10 @@
         "native_note": "两个选项使用相同的 MPV 引擎，只是播放器控件不同。原生播放器使用系统原生控件，可立即打开。如果遇到播放问题，请切换回去。",
         "exoplayer_note": "ExoPlayer 不支持高级 ASS/SSA 字幕样式或字幕水平对齐。如需这些功能，请切换到 MPV。",
         "mpv_note": "电视版的 MPV 目前不会将 HDR 元数据传递给显示器，因此 HDR10/HDR10+ 内容会被色调映射为 SDR。如需 HDR 输出，请切换到 ExoPlayer。",
+        "native_apple_tv": "原生播放器",
         "native_tv": "原生播放器（实验性）",
         "native_tv_note": "使用全新的完全原生 Apple TV 播放器。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
-        "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，并沿用你在上方选择的 MPV 或 ExoPlayer 引擎。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
+        "native_android_tv_note": "使用全新的完全原生 Android TV 播放器，并沿用您在上方选择的 MPV 或 ExoPlayer 引擎。如果遇到播放问题，可将其关闭以回退到之前的播放器。",
         "match_refresh_rate": "匹配显示器刷新率",
         "match_refresh_rate_note": "将电视切换到与视频帧率匹配的刷新率，例如 25 fps 的视频使用 50 Hz，使画面流畅而不抖动。切换刷新率时屏幕会短暂闪烁。仅限 Android TV。",
         "engine": "播放引擎"
@@ -313,6 +329,8 @@
       },
       "gesture_controls": {
         "gesture_controls_title": "手势控制",
+        "player_gestures": "",
+        "player_gestures_description": "",
         "horizontal_swipe_skip": "左右滑动快进快退",
         "horizontal_swipe_skip_description": "隐藏控件时左右滑动可快进快退",
         "left_side_brightness": "左侧亮度控制",
@@ -336,9 +354,7 @@
         "play_default_audio_track": "播放默认音轨",
         "set_audio_track": "从上一个项目设置音轨",
         "audio_language": "音频语言",
-        "none": "无",
         "original_language": "原始语言",
-        "language": "语言",
         "transcode_mode": {
           "title": "音频转码",
           "description": "控制如何处理环绕声（7.1、TrueHD、DTS-HD）",
@@ -387,8 +403,6 @@
           "magenta": "品红色",
           "red": "红色"
         },
-        "none": "无",
-        "language": "语言",
         "modes": {
           "Default": "默认",
           "Smart": "智能",
@@ -397,7 +411,7 @@
           "OnlyForced": "仅强制字幕"
         },
         "opensubtitles_title": "OpenSubtitles",
-        "opensubtitles_hint": "输入你的 OpenSubtitles API 密钥，以便在 Jellyfin 服务器未配置字幕提供程序时，从本设备搜索字幕。",
+        "opensubtitles_hint": "输入您的 OpenSubtitles API 密钥，以便在 Jellyfin 服务器未配置字幕提供程序时，从本设备搜索字幕。",
         "opensubtitles_api_key": "API 密钥",
         "opensubtitles_api_key_placeholder": "输入 API 密钥...",
         "opensubtitles_get_key": "在 opensubtitles.com/en/consumers 获取免费 API 密钥",
@@ -410,9 +424,7 @@
         }
       },
       "other": {
-        "other_title": "其他",
         "video_orientation": "视频方向",
-        "orientation": "屏幕方向",
         "orientations": {
           "DEFAULT": "跟随设备方向",
           "ALL": "全部",
@@ -430,7 +442,9 @@
         "show_custom_menu_links_hint": "显示服务器管理员在网页配置中添加的自定义链接。",
         "show_large_home_carousel": "显示大号主页轮播（测试版）",
         "hide_libraries": "隐藏媒体库",
-        "select_libraries_you_want_to_hide": "选择你想从媒体库标签页和主页板块中隐藏的媒体库。",
+        "select_libraries_you_want_to_hide": "选择您想从媒体库标签页和主页板块中隐藏的媒体库。",
+        "tab_bar_library": "",
+        "tab_bar_library_hint": "",
         "disable_haptic_feedback": "禁用触觉反馈",
         "resume_dialog": "询问继续播放还是从头开始",
         "confirm_before_stopping_playback": "停止播放前确认",
@@ -445,8 +459,6 @@
           "long": "长",
           "veryLong": "很长"
         },
-        "segment_skip_settings": "片段跳过设置",
-        "segment_skip_settings_description": "配置片头、片尾及其他片段的跳过方式",
         "skip_intro": "跳过片头",
         "skip_intro_description": "检测到片头时的操作",
         "skip_outro": "跳过片尾",
@@ -484,9 +496,9 @@
       "plugins": {
         "plugins_title": "插件",
         "wikidata_awards": "来自 Wikidata 的奖项",
-        "wikidata_awards_hint": "在电影和剧集页面显示奥斯卡及获奖情况。此设备直接查询 Wikidata，而不是你的 Jellyfin 服务器。",
+        "wikidata_awards_hint": "在电影和剧集页面显示奥斯卡及获奖情况。此设备直接查询 Wikidata，而不是您的 Jellyfin 服务器。",
         "opensubtitles_enabled": "搜索 OpenSubtitles",
-        "opensubtitles_enabled_hint": "当你的 Jellyfin 服务器没有字幕提供程序时，允许此设备直接搜索 OpenSubtitles。关闭后，字幕搜索仍在服务器上进行，已保存的 API 密钥不会被改动。",
+        "opensubtitles_enabled_hint": "当您的 Jellyfin 服务器没有字幕提供程序时，允许此设备直接搜索 OpenSubtitles。关闭后，字幕搜索仍在服务器上进行，已保存的 API 密钥不会被改动。",
         "crash_reports": "崩溃报告",
         "crash_reports_hint": "通过 Sentry 向 Streamyfin 开发者发送匿名的崩溃和错误报告。报告不含账户数据；服务器地址和令牌会在发送前移除。",
         "seerr": {
@@ -495,12 +507,12 @@
           "server_url_placeholder": "Seerr 网址",
           "password": "密码",
           "password_placeholder": "输入 Jellyfin 用户 {{username}} 的密码",
-          "credentials_not_needed": "无需密码或 API 密钥：此 Jellyfin 服务器支持快速连接，应用会通过它为你登录 Seerr。",
+          "credentials_not_needed": "无需密码或 API 密钥：此 Jellyfin 服务器支持快速连接，应用会通过它为您登录 Seerr。",
           "login_button": "登录",
           "api_key": "API 密钥",
-          "api_key_hint": "密码的替代方式：使用 Seerr 管理员 API 密钥，可直接以你的 Jellyfin 用户身份连接。需要较新版本的 Seerr 服务器。",
+          "api_key_hint": "密码的替代方式：使用 Seerr 管理员 API 密钥，可直接以您的 Jellyfin 用户身份连接。需要较新版本的 Seerr 服务器。",
           "api_key_placeholder": "Seerr API 密钥",
-          "api_key_from_admin": "你的服务器管理员已提供 Seerr 凭据，无需密码即可以 {{username}} 身份连接。",
+          "api_key_from_admin": "您的服务器管理员已提供 Seerr 凭据，无需密码即可以 {{username}} 身份连接。",
           "connect_button": "连接",
           "total_media_requests": "总媒体请求",
           "movie_quota_limit": "电影配额上限",
@@ -508,7 +520,7 @@
           "tv_quota_limit": "剧集配额限制",
           "tv_quota_days": "剧集配额天数",
           "auto_login_title": "自动登录",
-          "auto_login_description": "启动时以及登录 Jellyfin 后自动登录 Seerr。若服务器支持快速连接，则无需密码；否则你的 Jellyfin 密码会保存在设备的安全存储中，并在你登出时移除。",
+          "auto_login_description": "启动时以及登录 Jellyfin 后自动登录 Seerr。若服务器支持快速连接，则无需密码；否则您的 Jellyfin 密码会保存在设备的安全存储中，并在您登出时移除。",
           "reset_seerr_config_button": "重置 Seerr 设置",
           "unlimited": "无限制",
           "order_by": {
@@ -527,7 +539,7 @@
           "disable_streamystats": "禁用 Streamystats",
           "url": "URL",
           "server_url_placeholder": "http(s)://streamystats.example.com",
-          "streamystats_search_hint": "输入你的 Streamystats 服务器网址。网址需包含 http 或 https，必要时加上端口。",
+          "streamystats_search_hint": "输入您的 Streamystats 服务器网址。网址需包含 http 或 https，必要时加上端口。",
           "read_more_about_streamystats": "详细了解 Streamystats。",
           "enable_movie_recommendations": "电影推荐",
           "enable_series_recommendations": "剧集推荐",
@@ -539,7 +551,8 @@
           "toasts": {
             "refreshed": "已从服务器刷新设置",
             "refresh_failed": "无法从服务器刷新设置",
-            "disabled": "已禁用 Streamystats"
+            "disabled": "已禁用 Streamystats",
+            "still_on": ""
           },
           "refresh_from_server": "从服务器刷新设置"
         },
@@ -583,7 +596,6 @@
         "click_for_more_info": "点击查看详情",
         "level": "级别",
         "no_logs_available": "无可用日志",
-        "delete_all_logs": "删除所有日志",
         "copy": "复制",
         "copied": "已复制到剪贴板"
       },
@@ -639,13 +651,14 @@
           "pause": "暂停 8 小时",
           "mute_show": "关闭此剧集的通知",
           "paused": "通知已暂停 8 小时",
-          "muted": "已关闭此剧集的通知"
+          "muted": "已关闭此剧集的通知",
+          "other_account": ""
         },
         "unsupported": "您服务器上的 Streamyfin 插件尚不提供通知选项。",
         "load_failed": "无法加载您的通知选项。",
         "try_again": "重试",
         "events": {
-          "item_added": "新电影和新剧集",
+          "item_added": "新电影和新单集",
           "seerr_requests": "您的请求",
           "seerr_requests_help": "已批准、已拒绝或可用",
           "awaited_title": "您等待的作品已上线",
@@ -668,13 +681,13 @@
           "awaited": "您等待的作品",
           "server": "服务器警报"
         },
-        "libraries_footer": "来自这些媒体库的新电影和新剧集。",
+        "libraries_footer": "来自这些媒体库的新电影和新单集。",
         "follow": {
           "favorites": "您收藏的剧集",
           "favorites_help": "您标为收藏的剧集有新的一集",
           "started": "您已开始观看的剧集",
           "started_help": "您已开始观看的剧集有新的一集",
-          "footer": "即使关闭了新电影和新剧集通知，这些通知仍会送达。"
+          "footer": "即使关闭了新电影和新单集通知，这些通知仍会送达。"
         },
         "muted": {
           "turn_back_on": "重新开启"
@@ -702,6 +715,51 @@
           "help": "在 Android 设置中为每种通知分别设置"
         },
         "account_footer": "这些选项会随您的账户同步到所有设备。"
+      },
+      "search": {
+        "clear": "清除搜索",
+        "open_page": "打开{{page}}",
+        "place": "{{page}} › {{group}}",
+        "results": "{{count}} 个结果",
+        "results_one": "{{count}} 个结果",
+        "results_other": "{{count}} 个结果",
+        "words": {
+          "auto_play": "自动播放, 连播, 连续播放, 追剧, autoplay",
+          "orientation": "旋转, 屏幕旋转, 横屏, 竖屏",
+          "hold_to_speed": "长按, 快进, 倍速, 加速",
+          "haptics": "振动, 震动",
+          "safe_area": "刘海, 挖孔, 缺口",
+          "bitrate": "码率, 比特率, bitrate, 带宽, 分辨率, 清晰度",
+          "remote_quality": "Chromecast, cast, 投屏, 投放",
+          "language": "翻译, 地区, 区域",
+          "seerr": "Jellyseerr, Overseerr, 请求, 求片",
+          "crash_reports": "遥测, 隐私, 分析, 统计",
+          "log_out": "退出登录, 注销, 断开连接",
+          "local_network": "wifi, 无线, 家庭网络, 局域网, SSID",
+          "pair_tv": "电视机, TV, 登录, 连接"
+        }
+      },
+      "reset": {
+        "page": "重置此页面的设置",
+        "page_confirm_title": "要重置此页面吗？",
+        "erases_seerr_address": "您的 Seerr 地址将被清除。",
+        "erases_seerr_key": "您的 Seerr API 密钥将被清除。",
+        "erases_streamystats_address": "您的 Streamystats 地址将被清除。",
+        "erases_marlin_address": "您的 Marlin 地址将被清除。",
+        "erases_opensubtitles_key": "您的 OpenSubtitles API 密钥将被清除。",
+        "seerr_sign_in_again": "您可能需要重新登录 Seerr。",
+        "all": "重置所有设置",
+        "all_description": "由管理员管理的设置保持不变。",
+        "all_confirm_title": "要重置所有设置吗？",
+        "all_confirm_changes": "所有设置将恢复为服务器的默认值；如果服务器未提供，则恢复为应用的默认值。",
+        "all_confirm_integrations": "如果服务器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的地址和密钥将被清除，您可能需要重新登录 Seerr。",
+        "all_confirm_integrations_tv": "如果服务器未提供，Seerr、Streamystats、Marlin 和 OpenSubtitles 的地址和密钥将被清除。目前还无法在电视的设置中登录 Seerr。",
+        "all_confirm_kept": "由管理员管理的设置、崩溃报告、账户、服务器、自定义请求头、本地网络和下载内容保持不变。",
+        "all_done": "设置已重置",
+        "nothing_changed": "此页面上没有任何更改。",
+        "profile_left": "由于服务器未响应或拒绝了请求，您的 Jellyfin 个人资料中的音频和字幕设置未重置。请稍后重试。",
+        "seerr_password_left": "",
+        "changed": "已更改，与默认值不同"
       },
       "sections": {
         "video_audio": "视频与音频",
@@ -874,6 +932,7 @@
     "no_results": "没有结果",
     "no_libraries_found": "未找到媒体库",
     "jump_to_letter": "跳至字母",
+    "jump_failed": "",
     "sort": "排序",
     "letters": "A–Z",
     "tabs": {
@@ -898,6 +957,8 @@
       "cover": "封面",
       "show_titles": "显示标题",
       "show_stats": "显示统计",
+      "show_in_tab_bar": "",
+      "remove_from_tab_bar": "",
       "options_title": "选项"
     },
     "filters": {
@@ -916,12 +977,14 @@
       "title_count": "筛选 · {{count}}",
       "reset": "重置",
       "asc": "升序",
-      "desc": "降序"
+      "asc_short": "",
+      "desc": "降序",
+      "desc_short": ""
     }
   },
   "upcoming": {
     "title": "即将播出",
-    "no_episodes": "没有即将播出的剧集",
+    "no_episodes": "没有即将播出的单集",
     "yesterday": "昨天",
     "today": "今天",
     "tomorrow": "明天"
@@ -946,6 +1009,7 @@
     "auto_subtitles_restart_required": "这些字幕需要重启播放。请在设置的“音频与字幕”中开启该选项。",
     "auto_subtitles_none": "此项目没有可用的字幕",
     "shuffle": "随机播放",
+    "stop_and_close": "",
     "entire_series": "整部剧集",
     "episode_count": "{{count}}集",
     "menu": {
@@ -977,7 +1041,12 @@
       "audio_codec": "音频编解码器",
       "stream_bitrate": "比特率",
       "resolution": "分辨率",
+      "sample_rate": "",
+      "size": "",
       "transcode_reasons": "转码原因",
+      "auto_up_to": "",
+      "auto_transcoded": "",
+      "auto_no_limit": "",
       "loading": "加载中..."
     },
     "mpv_player_title": "MPV 播放器",
@@ -1001,6 +1070,7 @@
     "play_here": "在此设备上播放",
     "download_plays_here": "下载内容在此设备上播放",
     "message_from_server": "来自服务器的消息：{{message}}",
+    "full_screen": "",
     "untitled_message_from_server": "来自服务器的消息",
     "next_episode": "下一集",
     "previous_episode": "上一集",
@@ -1155,7 +1225,45 @@
       "download_movie": "下载电影",
       "download_x_item": "下载 {{item_count}} 个项目",
       "download_unwatched_only": "仅未观看",
-      "download_button": "下载"
+      "download_button": "下载",
+      "decision_checking": "",
+      "decision_direct": "",
+      "decision_transcode": "",
+      "decision_transcode_no_reason": "",
+      "decision_failed": "",
+      "decisions_progress": "",
+      "decisions_summary": "",
+      "decisions_failed": "",
+      "transcode_reasons": {
+        "container_not_supported": "",
+        "video_codec_not_supported": "",
+        "audio_codec_not_supported": "",
+        "subtitle_codec_not_supported": "",
+        "audio_is_external": "",
+        "secondary_audio_not_supported": "",
+        "video_profile_not_supported": "",
+        "video_level_not_supported": "",
+        "video_resolution_not_supported": "",
+        "video_bit_depth_not_supported": "",
+        "video_framerate_not_supported": "",
+        "ref_frames_not_supported": "",
+        "anamorphic_video_not_supported": "",
+        "interlaced_video_not_supported": "",
+        "audio_channels_not_supported": "",
+        "audio_profile_not_supported": "",
+        "audio_sample_rate_not_supported": "",
+        "audio_bit_depth_not_supported": "",
+        "container_bitrate_exceeds_limit": "",
+        "video_bitrate_not_supported": "",
+        "audio_bitrate_not_supported": "",
+        "unknown_video_stream_info": "",
+        "unknown_audio_stream_info": "",
+        "direct_play_error": "",
+        "video_range_type_not_supported": "",
+        "video_codec_tag_not_supported": "",
+        "stream_count_exceeds_limit": "",
+        "video_rotation_not_supported": ""
+      }
     },
     "mark_played": "标记为已观看",
     "mark_unplayed": "标记为未观看",
@@ -1253,6 +1361,7 @@
     "decline": "拒绝",
     "requested_by": "由 {{user}} 请求",
     "unknown_user": "未知用户",
+    "details_unavailable": "",
     "select": "选择",
     "select_seasons": "选择季",
     "select_all": "全选",
@@ -1363,7 +1472,9 @@
       "network": "与此设备的连接已断开",
       "failed": "连接失败",
       "airplay": "AirPlay…",
-      "airplay_caption": "视频仅传送声音。如需传送画面，请使用“屏幕镜像”。"
+      "airplay_caption": "视频仅传送声音。如需传送画面，请使用“屏幕镜像”。",
+      "book_stays_here_title": "",
+      "book_stays_here": ""
     }
   },
   "not_found": {
@@ -1384,11 +1495,17 @@
   },
   "music": {
     "title": "音乐",
-    "no_track_playing": "当前没有播放的曲目",
+    "queue": "",
+    "queue_track_count": "",
+    "queue_track_count_one": "",
+    "queue_track_count_other": "",
+    "queue_read_only_on_tv": "",
     "queue_empty": "队列为空",
-    "playing_from_queue": "正在从队列播放",
     "up_next": "接下来播放",
     "next_track": "下一首",
+    "previous_track": "",
+    "remove_from_queue": "",
+    "reorder": "",
     "now_playing": "正在播放",
     "missing_library_id": "缺少音乐库 ID。",
     "tabs": {
@@ -1396,16 +1513,19 @@
       "albums": "专辑",
       "artists": "艺人",
       "playlists": "播放列表",
-      "tracks": "歌曲"
+      "tracks": "歌曲",
+      "folders": ""
     },
     "recently_added": "最近添加",
     "recently_played": "最近播放",
+    "recent_playlists": "",
     "frequently_played": "常听",
     "top_tracks": "热门歌曲",
     "play": "播放",
     "pause": "暂停",
     "shuffle": "随机播放",
     "play_top_tracks": "播放热门歌曲",
+    "part_not_loaded": "",
     "no_suggestions": "暂无推荐",
     "no_albums": "未找到专辑",
     "no_artists": "未找到艺人",
@@ -1413,6 +1533,15 @@
     "album_not_found": "未找到专辑",
     "artist_not_found": "未找到艺人",
     "playlist_not_found": "未找到播放列表",
+    "no_songs": "",
+    "album_count": "",
+    "album_count_one": "",
+    "album_count_other": "",
+    "song_count": "",
+    "song_count_one": "",
+    "song_count_other": "",
+    "folder_empty": "",
+    "include_subfolders": "",
     "track_options": {
       "play_next": "下一首播放",
       "add_to_queue": "添加到队列",
@@ -1446,6 +1575,11 @@
       "failed_to_create": "创建播放列表失败",
       "delete_playlist": "删除播放列表",
       "playlist_options": "播放列表选项",
+      "cannot_delete": "",
+      "delete_not_checked": "",
+      "sort_not_loaded": "",
+      "show_as_list": "",
+      "show_as_covers": "",
       "delete_confirm": "确定要删除“{{name}}”吗？此操作无法撤销。",
       "deleted": "已删除播放列表",
       "failed_to_delete": "删除播放列表失败"
@@ -1453,7 +1587,10 @@
     "sort": {
       "title": "排序方式",
       "alphabetical": "按字母排序",
-      "date_created": "创建日期"
+      "date_created": "创建日期",
+      "recently_updated": "",
+      "length": "",
+      "random": ""
     }
   },
   "audiobooks": {
@@ -1494,6 +1631,9 @@
     "chapter_count": "{{count}} 章",
     "chapter_count_one": "{{count}} 章",
     "chapter_count_other": "{{count}} 章",
+    "chapter_count_length": "",
+    "chapter_count_length_one": "",
+    "chapter_count_length_other": "",
     "chapter_of": "{{current}} / {{total}}",
     "length_hours": "{{hours}} 小时 {{minutes}} 分钟",
     "length_minutes": "{{minutes}} 分钟",
@@ -1517,19 +1657,22 @@
     "more": "展开",
     "less": "收起",
     "now_playing": "正在播放",
-    "nothing_playing": "没有正在播放的图书",
     "up_next": "接下来播放",
     "queue_empty": "队列中没有图书。可从图书的菜单中添加。",
     "previous_chapter": "上一章",
     "next_chapter": "下一章",
     "skip_back_seconds": "后退 {{seconds}} 秒",
     "skip_forward_seconds": "前进 {{seconds}} 秒",
-    "output": "输出",
-    "bookmark": "书签",
+    "open_panel": "",
     "bookmarks": "书签",
     "add_bookmark": "在此处添加书签",
-    "bookmark_added": "已在 {{time}} 处添加书签",
+    "bookmark_added_short": "",
+    "bookmark_count": "",
+    "bookmark_count_one": "",
+    "bookmark_count_other": "",
+    "bookmark_into_chapter": "",
     "no_bookmarks": "还没有书签",
+    "no_bookmarks_hint": "",
     "sleep": {
       "title": "睡眠",
       "off": "关闭",
@@ -1537,7 +1680,10 @@
       "minutes_one": "{{count}} 分钟",
       "minutes_other": "{{count}} 分钟",
       "end_of_chapter": "本章结束时",
-      "chapter_short": "本章"
+      "chapter_short": "本章",
+      "end_of_track": "",
+      "track_short": "",
+      "title_minutes_left": ""
     },
     "settings": {
       "playback_title": "播放",
@@ -1659,7 +1805,6 @@
     "open_settings": "打开设置"
   },
   "pairing": {
-    "pair_with_phone": "与手机配对",
     "pair_with_phone_title": "在电视上登录",
     "scan_quick_connect": "使用 Streamyfin 应用或手机相机扫描二维码。",
     "code_expired": "此代码已过期。",
@@ -1688,6 +1833,11 @@
     "source_none": "无",
     "using_jellyfin_headers": "正在使用 Jellyfin 的请求头",
     "no_jellyfin_headers": "尚未为 Jellyfin 配置请求头",
+    "send_title": "",
+    "send_question": "",
+    "send": "",
+    "held_back": "",
+    "send_to": "",
     "integration_none": "不会向此服务发送自定义请求头。",
     "security_note": "请求头的值存储在设备钥匙串中，而不是应用自身的存储中。",
     "done": "完成",
