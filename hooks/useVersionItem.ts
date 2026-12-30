@@ -4,6 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
+import { useMemo } from "react";
 import { useServerVersionState } from "@/hooks/useServerVersion";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
@@ -31,7 +32,8 @@ export const useVersionItem = (
  * point and played state are another version's: a control that acts on them
  * (Play, the played toggle) waits. So it does until the server has said its
  * version, which decides whether there is a version item at all. A request
- * that failed is not pending, and the primary's data is then all there is.
+ * that failed is not pending: the primary item then stays, less its resume
+ * point, which is another cut's. The version starts from the top.
  */
 export const useVersionItemState = (
   item: BaseItemDto | null | undefined,
@@ -62,11 +64,28 @@ export const useVersionItemState = (
     enabled: !!api && !!user?.Id && !!versionItemId,
   });
 
+  const isUnread = !!versionItemId && !versionItem && !isLoading;
+  const itemFromTop = useMemo(
+    () =>
+      isUnread && item
+        ? {
+            ...item,
+            UserData: item.UserData && {
+              ...item.UserData,
+              PlaybackPositionTicks: 0,
+              PlayedPercentage: 0,
+            },
+          }
+        : item,
+    [isUnread, item],
+  );
+
   return {
-    versionItem: versionItemId && versionItem ? versionItem : item,
+    versionItem: versionItemId && versionItem ? versionItem : itemFromTop,
     isPending: versionItemId
       ? isLoading
-      : isServerVersionLoading &&
+      : !offline &&
+        isServerVersionLoading &&
         isAlternateVersion(item?.Id, mediaSources, mediaSourceId),
   };
 };

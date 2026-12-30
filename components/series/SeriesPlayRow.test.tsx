@@ -28,8 +28,9 @@ jest.mock("@/components/MediaSourceButton", () => ({
 jest.mock("@/components/ItemTechnicalDetails", () => ({
   ItemTechnicalDetailsSheet: () => null,
 }));
+const mockSettings = { defaultBitrate: { key: "4 Mb/s", value: 4_000_000 } };
 jest.mock("@/utils/atoms/settings", () => ({
-  useSettings: () => ({ settings: {} }),
+  useSettings: () => ({ settings: mockSettings }),
 }));
 jest.mock("@/providers/JellyfinProvider", () =>
   jest
@@ -42,14 +43,6 @@ jest.mock("@/providers/DownloadProvider", () => ({
     getDownloadedItemById: () => mockRecord && { userData: mockRecord },
   }),
 }));
-jest.mock("@/hooks/useDefaultPlaySettings", () => ({
-  __esModule: true,
-  default: (item?: BaseItemDto) => ({
-    defaultMediaSource: item?.MediaSources?.[0],
-    defaultAudioIndex: 1,
-    defaultSubtitleIndex: 2,
-  }),
-}));
 
 const episode = (index: number, UserData?: object): BaseItemDto => ({
   Id: `e${index}`,
@@ -57,7 +50,14 @@ const episode = (index: number, UserData?: object): BaseItemDto => ({
   SeasonId: "season-1",
   ParentIndexNumber: 1,
   IndexNumber: index,
-  MediaSources: [{ Id: `source-${index}` }],
+  // Tracks of its own: those of another episode show at once.
+  MediaSources: [
+    {
+      Id: `source-${index}`,
+      DefaultAudioStreamIndex: index * 10,
+      DefaultSubtitleStreamIndex: index * 10 + 1,
+    },
+  ],
   UserData: UserData as BaseItemDto["UserData"],
 });
 const WATCHED = { Played: true };
@@ -87,6 +87,26 @@ describe("SeriesPlayRow", () => {
     ]);
   });
 
+  test("the options are those of the next episode once this one is watched", async () => {
+    const { rerender } = await show([episode(1), episode(2)]);
+    const options = (index: number) => ({
+      bitrate: mockSettings.defaultBitrate,
+      mediaSource: episode(index).MediaSources?.[0],
+      audioIndex: index * 10,
+      subtitleIndex: index * 10 + 1,
+    });
+    expect(mockDrawn.play?.selectedOptions).toEqual(options(1));
+
+    await rerender(
+      <SeriesPlayRow
+        episodes={[episode(1, WATCHED), episode(2)]}
+        isOffline={false}
+        colors={{ primary: "#ffffff", text: "#000000" }}
+      />,
+    );
+    expect(mockDrawn.play?.selectedOptions).toEqual(options(2));
+  });
+
   test("an episode begun is resumed", async () => {
     await show([episode(1, { PlaybackPositionTicks: 10 }), episode(2)]);
     expect(mockDrawn.play?.label).toBe("item_card.resume_episode");
@@ -113,8 +133,8 @@ describe("SeriesPlayRow", () => {
     });
     await show([episode(1)]);
     expect(mockDrawn.play?.selectedOptions).toMatchObject({
-      audioIndex: 1,
-      subtitleIndex: 2,
+      audioIndex: 10,
+      subtitleIndex: 11,
     });
     mockRecord = undefined;
   });
@@ -220,7 +240,37 @@ describe("SeriesPlayRow", () => {
       RunTimeTicks: 900,
       UserData: { PlaybackPositionTicks: 0 },
     });
-    getDefaultStore().set(apiAtom, null);
+    await act(async () => getDefaultStore().set(apiAtom, null));
+  });
+
+  // It resumed where another version had been left.
+  test("a version picked starts from the top when its state cannot be read", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/System\/Info\/Public/).reply(200, { Version: "13.0.0" });
+    api.mock.onGet(/\/Items\/b-1/).reply(500);
+    getDefaultStore().set(apiAtom, api);
+    await show([
+      {
+        ...episode(1, { PlaybackPositionTicks: 300 }),
+        MediaSources: [{ Id: "e1" }, { Id: "b-1" }],
+      },
+    ]);
+    await act(async () =>
+      (
+        mockDrawn.options as { setSelectedOptions: SetOptions }
+      ).setSelectedOptions(
+        (prev) => prev && { ...prev, mediaSource: { Id: "b-1" } },
+      ),
+    );
+    await waitFor(() => expect(api.mock.history.get).toHaveLength(2));
+    await waitFor(() => expect(mockDrawn.play?.disabled).toBe(false));
+
+    expect(mockDrawn.play?.label).toBe("item_card.play_episode");
+    expect(mockDrawn.play?.item).toMatchObject({
+      Id: "e1",
+      UserData: { PlaybackPositionTicks: 0 },
+    });
+    await act(async () => getDefaultStore().set(apiAtom, null));
   });
 
   test("a series with no file yet draws nothing", async () => {

@@ -192,9 +192,36 @@ describe("before the server has said its version", () => {
   });
 });
 
-// A failed request is not a wait: the primary's data is all there is, and
-// Play must not stay locked behind it.
-test("stops waiting when the version item cannot be fetched", async () => {
+// The player's request for the server's version can hang when the network is
+// gone, and a download has the item's own state whatever the answer.
+test("offline, does not wait for the server's version", async () => {
+  mockOffline = true;
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  void client.prefetchQuery({
+    queryKey: ["jellyfin", "serverInfo"],
+    queryFn: () => new Promise(() => {}),
+  });
+  const { result } = await renderHook(
+    () => useVersionItemState(primary, versions, "alt"),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <JotaiProvider store={createStore()}>{children}</JotaiProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  expect(client.isFetching({ queryKey: ["jellyfin", "serverInfo"] })).toBe(1);
+  expect(result.current).toEqual({ versionItem: primary, isPending: false });
+});
+
+// A failed request is not a wait: Play must not stay locked behind it. The
+// primary's resume point is another cut's, so this one starts from the top.
+test("starts a version from the top when its item cannot be fetched", async () => {
   mockGetItem.mockRejectedValue(new Error("offline"));
   const client = new QueryClient({
     defaultOptions: {
@@ -214,7 +241,14 @@ test("stops waiting when the version item cannot be fetched", async () => {
 
   await waitFor(() => expect(mockGetItem).toHaveBeenCalled());
   await waitFor(() => expect(result.current.isPending).toBe(false));
-  expect(result.current.versionItem).toBe(primary);
+  expect(result.current.versionItem).toEqual({
+    ...primary,
+    UserData: {
+      ...primary.UserData,
+      PlaybackPositionTicks: 0,
+      PlayedPercentage: 0,
+    },
+  });
 });
 
 test("keeps the item's own UserData before Jellyfin 12", async () => {
