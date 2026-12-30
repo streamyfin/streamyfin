@@ -158,7 +158,8 @@ them.
   rule: `fetchCustomHomeSection` remembers them when it sends them, and
   anything logged under a `headers` key keeps the names only, since the
   plugin's settings are logged at every launch.
-- **A header holds printable ASCII and tabs, on every platform.** OkHttp
+- **A header's value holds printable ASCII and tabs, its name only the letters,
+  digits and signs of an HTTP token (no space), on every platform.** OkHttp
   throws on the rest, which stops the app when it is the session WebSocket, and
   iOS does not send the same bytes for a request and for a video.
   `refusedInHeaderValue` and `refusedInHeaderName` are the one rule:
@@ -171,8 +172,9 @@ them.
     refuses the app, the header is named (`getUnsentHeaderName`): at the
     sign-in, when a saved account is refused, and on Home. Until it is
     corrected, a 401 neither signs the user out nor forgets a saved account.
-  - The log says that a header was not sent (`headerNotSent`), never which one:
-    a secret can have been pasted into the name.
+  - When the check of a server's address fails with a saved header left out, its
+    last log line says so (`headerNotSent`), never which one: a secret can have
+    been pasted into the name.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 
