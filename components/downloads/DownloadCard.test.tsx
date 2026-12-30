@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react-native";
 import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
 import type { JobStatus } from "@/providers/Downloads/types";
+import { englishText } from "@/test-utils/englishCatalogue";
 import { DownloadCard } from "./DownloadCard";
 
 jest.mock("@/providers/DownloadProvider", () => ({
@@ -62,5 +63,20 @@ describe("DownloadCard", () => {
 
     expect(screen.queryByText("0.00 MB/s")).toBeNull();
     expect(screen.getByText("86%")).toBeTruthy();
+  });
+
+  // The card wrote the server's own word, in English whatever the app's language.
+  it.each([
+    ["Movie", "common.movie", "Movie"],
+    ["Episode", "common.episode", "Episode"],
+    // No key of its own: every download of this list is a video.
+    ["MusicVideo", "common.video", "Video"],
+    [undefined, "common.video", "Video"],
+  ] as const)("names a download of type %s", async (Type, key, english) => {
+    const item = { Id: "item", Name: "Big Buck Bunny", Type };
+    await render(<DownloadCard process={job({ item })} />);
+
+    expect(screen.getByText(key)).toBeTruthy();
+    expect(englishText(key)).toBe(english);
   });
 });

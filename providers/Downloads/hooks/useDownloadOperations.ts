@@ -515,7 +515,7 @@ export function useDownloadOperations({
           ? t("common.movies")
           : itemType === "Episode"
             ? t("common.episodes")
-            : itemType;
+            : t("library.item_types.items");
 
       toast.success(
         t("home.downloads.toasts.files_deleted_by_type", {

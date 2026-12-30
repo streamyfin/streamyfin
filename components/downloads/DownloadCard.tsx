@@ -123,6 +123,12 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
   const activeSpeed =
     !isStalled && (process.speed ?? 0) > 0 ? process.speed : undefined;
   const activeEta = !isStalled ? eta : null;
+  const typeLabel =
+    process.item.Type === "Movie"
+      ? t("common.movie")
+      : process.item.Type === "Episode"
+        ? t("common.episode")
+        : t("common.video");
 
   return (
     <TouchableOpacity
@@ -169,7 +175,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             </View>
           )}
           <View className='shrink mb-1 flex-1 pr-12'>
-            <Text className='text-xs opacity-50'>{process.item.Type}</Text>
+            <Text className='text-xs opacity-50'>{typeLabel}</Text>
             <Text className='font-semibold shrink'>{process.item.Name}</Text>
             <Text className='text-xs opacity-50'>
               {process.item.ProductionYear}
