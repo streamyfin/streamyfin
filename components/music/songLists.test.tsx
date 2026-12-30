@@ -2,7 +2,11 @@
 // app/(auth)/(tabs)/(libraries,pinned)/music/[libraryId]/songs.tsx, and a folder. It
 // lives here because Expo Router turns every file under app/ into a route.
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -113,6 +117,112 @@ const songs = Array.from({ length: TOTAL }, (_, index) => ({
 }));
 
 beforeEach(() => jest.clearAllMocks());
+afterEach(() => onlineManager.setOnline(true));
+
+// Offline, React Query pauses the retries: the query never turns failed.
+test("does not call the Songs tab empty while its retries are paused", async () => {
+  const api = makeApi();
+  api.mock.onGet(/includeItemTypes=Audio/).reply(500);
+  const store = createStore();
+  store.set(apiAtom, api as never);
+  store.set(userAtom, { Id: "user-1" });
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: {
+        gcTime: Number.POSITIVE_INFINITY,
+        networkMode: "offlineFirst",
+        retry: 1,
+        retryDelay: 0,
+      },
+    },
+  });
+  onlineManager.setOnline(false);
+  await render(
+    <QueryClientProvider client={client}>
+      <JotaiProvider store={store}>
+        <MusicLibraryIdContext value='library-1'>
+          <SongsScreen />
+        </MusicLibraryIdContext>
+      </JotaiProvider>
+    </QueryClientProvider>,
+  );
+
+  // Waited for on screen: the cache changes before the screen renders it.
+  expect(await screen.findByText("common.something_went_wrong")).toBeTruthy();
+  expect(screen.queryByText("music.no_songs")).toBeNull();
+  expect(
+    client.getQueryCache().findAll({ fetchStatus: "paused" }),
+  ).toHaveLength(1);
+});
+
+const showEmptySongs = async () => {
+  const api = makeApi();
+  const server = { failing: false, answer: Promise.resolve() };
+  api.mock.onGet(/includeItemTypes=Audio/).reply(async () => {
+    await server.answer;
+    return server.failing ? [500] : [200, { Items: [], TotalRecordCount: 0 }];
+  });
+  const store = createStore();
+  store.set(apiAtom, api as never);
+  store.set(userAtom, { Id: "user-1" });
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  const open = () =>
+    render(
+      <QueryClientProvider client={client}>
+        <JotaiProvider store={store}>
+          <MusicLibraryIdContext value='library-1'>
+            <SongsScreen />
+          </MusicLibraryIdContext>
+        </JotaiProvider>
+      </QueryClientProvider>,
+    );
+  const { unmount } = await open();
+  await screen.findByText("music.no_songs");
+  return { client, server, open, close: unmount };
+};
+
+// The empty answer stays in the cache, and used to be read as the last word.
+test("says a Songs tab that was empty could not be loaded again", async () => {
+  const { server, open, close } = await showEmptySongs();
+  await close();
+
+  server.failing = true;
+  await open();
+  expect(await screen.findByText("common.something_went_wrong")).toBeTruthy();
+  expect(screen.queryByText("music.no_songs")).toBeNull();
+
+  server.failing = false;
+  await fireEvent.press(screen.getByRole("button", { name: "home.retry" }));
+  expect(await screen.findByText("music.no_songs")).toBeTruthy();
+});
+
+// The refetch keeps the failed state, and a button that stays put looks dead.
+test("shows that a Songs tab that was empty is loading again", async () => {
+  const { client, server } = await showEmptySongs();
+  server.failing = true;
+  await act(() => client.refetchQueries());
+  expect(await screen.findByText("home.retry")).toBeTruthy();
+
+  let answer = () => {};
+  server.answer = new Promise((resolve) => {
+    answer = resolve;
+  });
+  // What Retry does. A press would wait for the answer.
+  await act(async () => {
+    void client.refetchQueries();
+  });
+  // Waited for on screen: the cache changes before the screen renders it.
+  await waitFor(() => expect(screen.queryByText("home.retry")).toBeNull());
+  expect(client.isFetching()).toBe(1);
+  expect(screen.queryByText("music.no_songs")).toBeNull();
+
+  await act(async () => answer());
+  expect(await screen.findByText("home.retry")).toBeTruthy();
+});
 
 describe.each([
   [

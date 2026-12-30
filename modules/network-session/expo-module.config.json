@@ -1,8 +1,9 @@
 {
   "name": "network-session",
   "version": "1.0.0",
-  "platforms": ["apple"],
+  "platforms": ["apple", "android"],
   "apple": {
     "appDelegateSubscribers": ["NetworkSessionAppDelegate"]
-  }
+  },
+  "android": {}
 }

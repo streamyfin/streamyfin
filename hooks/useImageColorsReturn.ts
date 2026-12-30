@@ -121,7 +121,7 @@ export const useImageColorsReturn = ({
           setColors(DEFAULT_COLORS);
         });
     }
-  }, [isTv, source, disabled, item, url, api?.basePath]);
+  }, [source, disabled, item, url, api?.basePath]);
 
   return colors;
 };

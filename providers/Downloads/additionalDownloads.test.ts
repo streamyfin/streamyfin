@@ -2,6 +2,8 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
+import axios from "axios";
+import MockAdapter from "axios-mock-adapter";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -54,6 +56,14 @@ class mockFakeFile {
   }
   delete() {
     onDisk.delete(this.uri);
+  }
+  async write() {
+    onDisk.add(this.uri);
+    if (cut.delete(this.uri)) throw new Error("ENOSPC");
+  }
+  move(destination: mockFakeFile) {
+    onDisk.delete(this.uri);
+    onDisk.add(destination.uri);
   }
   size = 0;
   constructor(...parts: (string | mockFakeDirectory | mockFakeFile)[]) {
@@ -272,6 +282,102 @@ describe("downloadSubtitles", () => {
     expect(
       results.map(({ MediaStreams }) => MediaStreams?.[0].DeliveryUrl),
     ).toEqual([file, "/Videos/item-1/subs/3/Stream.srt"]);
+  });
+});
+
+// The native download takes its headers wherever a redirect leads, so the user's own never go in it.
+describe("with the user's custom headers", () => {
+  const CUSTOM = { "X-Gateway-Token": "invented" };
+  const FOLDER = "file:///documents/item-1.source-1_trickplay";
+  const SUBTITLE = "file:///documents/item-1.source-1_subtitle_3.srt";
+  const subtitles = (stream = {}): MediaSourceInfo => ({
+    MediaStreams: [
+      {
+        Type: "Subtitle",
+        DeliveryMethod: "External",
+        DeliveryUrl: "/Videos/item-1/subs/3/Stream.srt",
+        Index: 3,
+        Codec: "srt",
+        ...stream,
+      },
+    ],
+  });
+  let server: MockAdapter;
+
+  beforeEach(() => {
+    setJellyfinHeaders(CUSTOM);
+    server = new MockAdapter(axios);
+    server.onGet().reply(200, new Uint8Array([1, 2, 3]).buffer);
+  });
+  afterEach(() => server.restore());
+
+  test("a sheet is asked for with them, by the client that keeps them to their server", async () => {
+    await downloadTrickplayImages(trickplayItem, api, VIDEO);
+
+    expect(downloads).toEqual([]);
+    expect(server.history.get).toHaveLength(4);
+    for (const { headers } of server.history.get) {
+      expect(headers).toMatchObject(CUSTOM);
+    }
+    expect([...onDisk].sort()).toEqual(
+      [0, 1, 2, 3].map((index) => `${FOLDER}/${index}.jpg`),
+    );
+  });
+
+  test("a subtitle is too, with the session's", async () => {
+    await downloadSubtitles(subtitles(), VIDEO, api);
+
+    expect(downloads).toEqual([]);
+    expect(server.history.get).toHaveLength(1);
+    expect(server.history.get[0].headers).toMatchObject({
+      ...CUSTOM,
+      Authorization: 'MediaBrowser DeviceId="device-1", Token="SECRET_TOKEN"',
+    });
+  });
+
+  test("a subtitle on another server gets neither", async () => {
+    await downloadSubtitles(
+      subtitles({
+        DeliveryUrl: "https://subs.example.org/9/Stream.srt",
+        IsExternalUrl: true,
+      }),
+      VIDEO,
+      api,
+    );
+
+    expect(server.history.get).toHaveLength(0);
+    expect(downloads.map(({ options }) => options)).toEqual([{}]);
+  });
+
+  test("a file cut halfway leaves nothing, and is fetched again the next time", async () => {
+    cut.add(`${FOLDER}/1.jpg.part`).add(`${SUBTITLE}.part`);
+    await downloadTrickplayImages(trickplayItem, api, VIDEO);
+    const first = await downloadSubtitles(subtitles(), VIDEO, api);
+
+    expect([...onDisk].sort()).toEqual(
+      [0, 2, 3].map((index) => `${FOLDER}/${index}.jpg`),
+    );
+    expect(first.MediaStreams?.[0].DeliveryUrl).toBe(
+      "/Videos/item-1/subs/3/Stream.srt",
+    );
+
+    await downloadTrickplayImages(trickplayItem, api, VIDEO);
+    await downloadSubtitles(subtitles(), VIDEO, api);
+
+    expect(onDisk).toContain(`${FOLDER}/1.jpg`);
+    expect(onDisk).toContain(SUBTITLE);
+  });
+
+  test("a failure leaves the file another start of the title got meanwhile", async () => {
+    server.reset();
+    server.onGet().reply(() => {
+      onDisk.add(SUBTITLE);
+      return [502];
+    });
+
+    await downloadSubtitles(subtitles(), VIDEO, api);
+
+    expect([...onDisk]).toEqual([SUBTITLE]);
   });
 });
 

@@ -9,7 +9,7 @@ import {
 } from "@/constants/Downloads";
 import type { DownloadActivityMetadata } from "@/modules/background-downloader";
 import BackgroundDownloader from "@/modules/background-downloader";
-import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImage } from "@/utils/getItemImage";
 import { liveActivityPosterFileName } from "./utils";
@@ -105,10 +105,11 @@ async function stagePoster(
     }
 
     const fileName = liveActivityPosterFileName(item);
-    await File.downloadFileAsync(
+    await downloadFile(
       image.uri as string,
       new File(directory, fileName),
-      optionsWithOptionalHeaders({ idempotent: true }, image.headers),
+      { idempotent: true },
+      image.headers,
     );
 
     return fileName;

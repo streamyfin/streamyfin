@@ -96,7 +96,7 @@ export const useJellyfinDiscovery = () => {
       }
       socket.close();
     };
-  }, []);
+  }, [isSearching]);
 
   return {
     servers,

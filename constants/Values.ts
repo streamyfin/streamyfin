@@ -52,6 +52,13 @@ export const SEARCH_SORT_BUTTON_WIDTH = 50;
 export const HIDDEN_LIBRARY_ORIGINS_STORAGE_KEY = "hiddenLibraryOrigins";
 
 /**
+ * The largest font scale a toast follows. It cannot scroll: on an iPhone SE its
+ * longest messages fit at AX2 (2.14) and run off the screen from AX3 (2.64).
+ * iOS goes up to 3.57 (AX5), Android to 2.
+ */
+export const TOAST_MAX_FONT_SCALE = 2.2;
+
+/**
  * Duration of the transition animation for poster cards, in milliseconds.
  */
 export const POSTER_IMAGE_TRANSITION_DURATION = 150;
