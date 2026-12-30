@@ -284,7 +284,11 @@ interface NativeSession extends NativePlayerSessionSeed {
   positionMs: number;
   isPlaying: boolean;
   hasPlaybackStarted: boolean;
-  /** Asked to open paused: what isPlaying cannot tell while awaitingLoad. */
+  /**
+   * Paused or playing once open, as asked: what isPlaying cannot tell while
+   * awaitingLoad. Another device's Play or Pause changes it, since the player's
+   * own answer to it is dropped until onLoad.
+   */
   opensPaused: boolean;
   /** A Start waiting in the report queue, cleared as soon as it goes out. */
   pendingStart?: { cancelled: boolean };
@@ -380,6 +384,10 @@ interface NativeSession extends NativePlayerSessionSeed {
    */
   carriesAudio: boolean;
 }
+
+/** Whether the film is paused, or will be once its stream has loaded. */
+const isPaused = (session: NativeSession) =>
+  session.awaitingLoad ? session.opensPaused : !session.isPlaying;
 
 interface NativePlayerContextValue {
   /**
@@ -1766,16 +1774,13 @@ const NativePlayerProviderInner: React.FC<{
               : undefined;
           // Read last: a pause or a play given while this stream was asked for
           // is the viewer's latest word, and the new stream would undo it.
-          const paused = previous.awaitingLoad
-            ? previous.opensPaused
-            : !previous.isPlaying;
-          if (options.keepsPause && paused) {
+          if (options.keepsPause && isPaused(previous)) {
             built.config.stream.autoplay = false;
             session.opensPaused = true;
             // No "playing" comes to say the film had started, and the seeks
-            // made before it plays again would go unreported.
-            if (!syncRef.current.enabled)
-              session.hasPlaybackStarted = previous.hasPlaybackStarted;
+            // made before it plays again would go unreported. Not read from
+            // the previous stream: one paused before onLoad never said so.
+            if (!syncRef.current.enabled) session.hasPlaybackStarted = true;
           }
           showSession();
           const load = loadNativePlayerStream(built.config);
@@ -3623,12 +3628,15 @@ const NativePlayerProviderInner: React.FC<{
 
       switch (command) {
         case "PlayPause":
-          void (session.isPlaying ? nativePlayerPause() : nativePlayerPlay());
+          session.opensPaused = !isPaused(session);
+          void (session.opensPaused ? nativePlayerPause() : nativePlayerPlay());
           break;
         case "Pause":
+          session.opensPaused = true;
           void nativePlayerPause();
           break;
         case "Unpause":
+          session.opensPaused = false;
           void nativePlayerPlay();
           break;
         case "Stop":

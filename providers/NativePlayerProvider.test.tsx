@@ -2777,6 +2777,17 @@ describe("a stream asked for again while the film is paused", () => {
 
   const pausedReports = () => startReports().map((report) => report.IsPaused);
 
+  /** What another device sends. */
+  const askAudio = (index: string) =>
+    pick(() =>
+      mockSocketHandlers.get("GeneralCommand")?.({
+        Name: "SetAudioStreamIndex",
+        Arguments: { Index: index },
+      }),
+    );
+  const order = (Command: string) =>
+    pick(() => mockSocketHandlers.get("Playstate")?.({ Command }));
+
   test.each(GESTURES)(
     "opens it paused, where the film was, for another $gesture",
     async ({ gesture, ask }) => {
@@ -2846,14 +2857,6 @@ describe("a stream asked for again while the film is paused", () => {
   // A track asked for from another device is taken while a stream opens, when
   // no "playing" has come for it yet.
   describe("then again from another device, before it loaded", () => {
-    const askAudio = (index: string) =>
-      pick(() =>
-        mockSocketHandlers.get("GeneralCommand")?.({
-          Name: "SetAudioStreamIndex",
-          Arguments: { Index: index },
-        }),
-      );
-
     test.each([
       { name: "plays", playing: true },
       { name: "stays paused", playing: false },
@@ -2866,6 +2869,28 @@ describe("a stream asked for again while the film is paused", () => {
       expect(mockNative.loadedAutoplay).toEqual([playing, playing]);
       expect(pausedReports()).toEqual([false, !playing, !playing]);
     });
+
+    // The player obeys, but says so only once the stream has loaded.
+    test.each([
+      { orders: ["Unpause"], playing: false, plays: true },
+      { orders: ["PlayPause"], playing: false, plays: true },
+      { orders: ["Pause"], playing: true, plays: false },
+      { orders: ["Unpause", "Pause"], playing: false, plays: false },
+      { orders: ["PlayPause"], playing: true, plays: false },
+      { orders: ["PlayPause", "PlayPause"], playing: false, plays: false },
+    ])(
+      "follows $orders given between the two, playing before: $playing",
+      async ({ orders, playing, plays }) => {
+        await openFilm("audio");
+        await playState(playing);
+        await askAudio("2");
+        for (const command of orders) await order(command);
+        await askAudio("3");
+
+        expect(mockNative.loadedAutoplay).toEqual([playing, plays]);
+        expect(pausedReports()).toEqual([false, !playing, !plays]);
+      },
+    );
 
     test("plays when the player itself is still opening", async () => {
       mockNegotiation.transcoding = true;
@@ -2897,13 +2922,21 @@ describe("a stream asked for again while the film is paused", () => {
   test.each([
     { name: "reports", inGroup: false },
     { name: "leaves to the group", inGroup: true },
-  ])("$name a seek made before the film plays again", async ({ inGroup }) => {
+    { name: "after a pause between two changes, reports", between: true },
+  ])("$name a seek made before the film plays again", async (seen) => {
+    const { inGroup = false, between = false } = seen;
     const remote = jest.spyOn(mockPlayback, "reportRemotePlaybackProgress");
     try {
-      await openFilm();
-      await playState(false);
-      mockSyncPlay.enabled = inGroup;
-      await pick(() => pickQuality());
+      await openFilm(between ? "audio" : "quality");
+      if (between) {
+        await askAudio("2");
+        await order("Pause");
+        await askAudio("3");
+      } else {
+        await playState(false);
+        mockSyncPlay.enabled = inGroup;
+        await pick(() => pickQuality());
+      }
       await loaded(false);
       remote.mockClear();
       await act(async () =>
@@ -2918,7 +2951,7 @@ describe("a stream asked for again while the film is paused", () => {
       await settle();
 
       const seek = expect.objectContaining({
-        PlaySessionId: "play-session-2",
+        PlaySessionId: between ? "play-session-3" : "play-session-2",
         IsPaused: true,
         PositionTicks: 3_000_000_000,
       });
