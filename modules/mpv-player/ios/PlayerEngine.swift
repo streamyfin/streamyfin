@@ -14,8 +14,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// Hosts add this to their layer tree and update its frame on layout.
 	private let keepingLayer = FrameKeepingDisplayLayer()
 	var displayLayer: AVSampleBufferDisplayLayer { keepingLayer }
-	/// None during a seek: the one kept is from where the film was, and the position is already where it goes.
-	var latestFrame: CVPixelBuffer? { renderer?.isSeeking == true ? nil : keepingLayer.latestFrame }
+	/// None during a seek, nor while the next film opens: the one kept is from where playback was, and the
+	/// position is already where it goes.
+	var latestFrame: CVPixelBuffer? { isOpening || renderer?.isSeeking == true ? nil : keepingLayer.latestFrame }
+	/// From a load until its first picture. Main thread.
+	private var isOpening = false
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
@@ -328,6 +331,8 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		pipController?.setLive(config.isLive)
 		closingPictureInPicture.forgetStart()
 		loadGeneration &+= 1
+		isOpening = true
+		keepingLayer.dropFrame()
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
 		hasRenderedFirstFrame = false
@@ -928,6 +933,7 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		// A seek landed: the position the PiP time range was built from is stale.
 		DispatchQueue.main.async { [weak self] in
 			guard let self, loadGeneration == self.loadGeneration else { return }
+			self.isOpening = false
 			self.pipController?.updatePlaybackState()
 		}
 	}

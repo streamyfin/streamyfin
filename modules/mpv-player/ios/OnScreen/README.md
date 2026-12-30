@@ -6,7 +6,9 @@ happens on the device: nothing read from a face is saved or sent.
 - `FrameKeepingDisplayLayer` holds the last frame mpv drew, `FramePainter` turns it into a picture.
 - `FaceFinder` finds the faces with Vision and turns each into an embedding with SFace.
 - `OnScreenMatch` compares them with the portraits of the title's own cast, and with nobody else's.
-- `OnScreenPeopleModel` decides when to look, `OnScreenPeopleViews` shows the names.
+- `OnScreenPeopleModel` decides when to look. Under hidden controls it copies a picture a second and keeps
+  the last four in memory, for whoever left just before a pause.
+- `OnScreenPeopleViews` shows the names.
 
 It needs an A12 chip or newer and stays off in the simulator, where Core ML gives wrong
 embeddings. Test it on a device. Only actors with a portrait on the server can be named, and

@@ -31,20 +31,25 @@ enum OnScreenMatchTests {
 
 	private static func testTracker() {
 		var tracker = OnScreenTracker()
-		tracker.saw(["ann"], at: 100)
-		tracker.saw(["bo"], at: 102)
+		tracker.saw(["ann"], at: 100, now: 100)
+		tracker.saw(["bo"], at: 102, now: 102)
 		precondition(tracker.listed(at: 102) == ["ann", "bo"], "stays over a cut")
-		tracker.saw(["bo", "ann"], at: 103)
+		tracker.saw(["bo", "ann"], at: 103, now: 103)
 		precondition(tracker.listed(at: 103) == ["ann", "bo"], "keeps the places")
 		precondition(tracker.listed(at: 107) == ["ann", "bo"])
 		precondition(tracker.listed(at: 107.1).isEmpty, "gone after the hold")
 		precondition(tracker.listed(at: 50).isEmpty, "gone after a seek back")
-		tracker.saw(["cy"], at: 50)
-		tracker.saw(["cy", "di"], at: 48)
+		tracker.saw(["cy"], at: 50, now: 50)
+		tracker.saw(["cy", "di"], at: 48, now: 50)
 		precondition(tracker.listed(at: 50) == ["cy", "di"], "who left just before is listed after")
 		precondition(tracker.listed(at: 53) == ["cy"], "an older picture does not make a person older")
 		tracker.clear()
 		precondition(tracker.listed(at: 50).isEmpty)
+
+		// A skip under hidden controls, then a pause: the paused picture first, then those kept from before the skip.
+		tracker.saw(["ann"], at: 110, now: 110)
+		for kept in [97.0, 98, 99, 109] { tracker.saw(kept == 97 ? ["bo"] : [], at: kept, now: 110) }
+		precondition(tracker.listed(at: 110) == ["ann"], "a picture from before a skip neither removes nor adds anyone")
 	}
 
 	private static func testAlignment() {

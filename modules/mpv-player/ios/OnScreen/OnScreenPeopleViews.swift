@@ -17,7 +17,8 @@ struct OnScreenPeoplePanel: View {
 			if !model.listed.isEmpty {
 				VStack(alignment: .leading, spacing: 14) {
 					ForEach(model.listed, id: \.id) { person in
-						OnScreenPersonRow(person: person, imageHeaders: imageHeaders, portrait: 68, nameSize: 25, roleSize: 21)
+						OnScreenPersonRow(person: person, imageHeaders: imageHeaders, portrait: 68,
+							nameFont: .system(size: 25, weight: .semibold), roleFont: .system(size: 21))
 							.transition(.opacity)
 					}
 				}
@@ -41,15 +42,17 @@ struct OnScreenPeopleStrip: View {
 	var body: some View {
 		Group {
 			if #available(iOS 16.0, tvOS 16.0, *) {
-				// An upright iPhone has room for two or three side by side, one on its side for all.
+				// As few rows as fit, since they reach for the controls in the middle: long names are cut before a
+				// row more is taken. The last is for the narrowest window of an iPad.
 				ViewThatFits(in: .horizontal) {
-					cards(inRowsOf: OnScreenConstants.maxShown)
-					cards(inRowsOf: 3)
-					cards(inRowsOf: 2)
-					cards(inRowsOf: 1)
+					cards(inRowsOf: OnScreenConstants.maxShown, textWidth: 140)
+					cards(inRowsOf: 3, textWidth: 140)
+					cards(inRowsOf: 2, textWidth: 140)
+					cards(inRowsOf: 2, textWidth: 98)
+					cards(inRowsOf: 1, textWidth: 140)
 				}
 			} else {
-				cards(inRowsOf: 1)
+				cards(inRowsOf: 2, textWidth: 98)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -57,13 +60,14 @@ struct OnScreenPeopleStrip: View {
 		.allowsHitTesting(false)
 	}
 
-	private func cards(inRowsOf count: Int) -> some View {
+	private func cards(inRowsOf count: Int, textWidth: CGFloat) -> some View {
 		VStack(alignment: .leading, spacing: 8) {
 			ForEach(Array(stride(from: 0, to: model.listed.count, by: count)), id: \.self) { start in
 				HStack(spacing: 8) {
 					ForEach(model.listed[start..<min(start + count, model.listed.count)], id: \.id) { person in
 						OnScreenPersonRow(
-							person: person, imageHeaders: imageHeaders, portrait: 34, nameSize: 13, roleSize: 11
+							person: person, imageHeaders: imageHeaders, portrait: 34,
+							nameFont: .footnote.weight(.semibold), roleFont: .caption2, textWidth: textWidth
 						)
 						.padding(4)
 						.padding(.trailing, 10)
@@ -80,8 +84,10 @@ private struct OnScreenPersonRow: View {
 	let person: OnScreenPersonRecord
 	let imageHeaders: [String: String]?
 	let portrait: CGFloat
-	let nameSize: CGFloat
-	let roleSize: CGFloat
+	let nameFont: Font
+	let roleFont: Font
+	/// Longer names and characters are cut here; nil leaves it to the room there is.
+	var textWidth: CGFloat?
 
 	var body: some View {
 		HStack(spacing: portrait / 4) {
@@ -92,15 +98,39 @@ private struct OnScreenPersonRow: View {
 					.frame(width: portrait, height: portrait, alignment: .top)
 					.clipShape(Circle())
 			}
-			VStack(alignment: .leading, spacing: 1) {
-				Text(person.name).font(.system(size: nameSize, weight: .semibold)).foregroundStyle(.white)
-				if let role = person.role, !role.isEmpty {
-					Text(role).font(.system(size: roleSize)).foregroundStyle(.white.opacity(0.7))
-				}
+			if #available(iOS 16.0, tvOS 16.0, *), let textWidth {
+				AtMostWide(width: textWidth) { texts }
+			} else {
+				texts
 			}
-			.lineLimit(1)
 		}
 		.accessibilityElement(children: .combine)
+	}
+
+	private var texts: some View {
+		VStack(alignment: .leading, spacing: 1) {
+			Text(person.name).font(nameFont).foregroundStyle(.white)
+			if let role = person.role, !role.isEmpty {
+				Text(role).font(roleFont).foregroundStyle(.white.opacity(0.7))
+			}
+		}
+		.lineLimit(1)
+	}
+}
+
+/// As wide as its content, up to a limit. A frame with a `maxWidth` takes all of it when there is room.
+@available(iOS 16.0, tvOS 16.0, *)
+private struct AtMostWide: Layout {
+	let width: CGFloat
+
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		guard let content = subviews.first else { return .zero }
+		let wanted = min(content.sizeThatFits(.unspecified).width, width)
+		return content.sizeThatFits(ProposedViewSize(width: wanted, height: proposal.height))
+	}
+
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
 	}
 }
 

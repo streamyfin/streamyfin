@@ -177,7 +177,7 @@ final class OnScreenPeopleModel: ObservableObject {
 				guard let self else { return }
 				done(self)
 				guard self.generation == generation else { return }
-				self.tracker.saw(found, at: position)
+				self.tracker.saw(found, at: position, now: self.position())
 				self.refresh()
 			}
 		}
@@ -206,6 +206,7 @@ final class OnScreenPeopleModel: ObservableObject {
 				}
 				// One face at a time, so that a cancelled load leaves none waiting on the queue.
 				for await case let (id, image)? in group {
+					await Self.untilActive()
 					guard !Task.isCancelled else { return }
 					let face = await withCheckedContinuation { done in
 						queue.async { done.resume(returning: reader.portrait(image)) }
@@ -222,6 +223,13 @@ final class OnScreenPeopleModel: ObservableObject {
 		}
 	}
 
+	/// In the background the GPU is off limits, and a portrait that fails there would be missing for the whole title.
+	@MainActor private static func untilActive() async {
+		while UIApplication.shared.applicationState != .active, !Task.isCancelled {
+			try? await Task.sleep(nanoseconds: 1_000_000_000)
+		}
+	}
+
 	private func cancelPortraitLoad() {
 		portraitLoad?.cancel()
 		portraitLoad = nil
@@ -232,7 +240,9 @@ final class OnScreenPeopleModel: ObservableObject {
 private final class FrameReader {
 	private var painter: AnyObject?
 	private var finder: AnyObject?
-	private var failed = false
+	/// The model cannot be loaded, which another try would not change.
+	private var hasNoModel = false
+	private var hasLoggedFailure = false
 
 	func faces(in frame: CVPixelBuffer) -> [FaceEmbedding] {
 		picture(of: frame).map(faces(in:)) ?? []
@@ -251,15 +261,22 @@ private final class FrameReader {
 	}
 
 	func faces(in image: CGImage) -> [FaceEmbedding] {
-		guard !failed, #available(iOS 16.0, tvOS 16.0, *) else { return [] }
+		guard !hasNoModel, #available(iOS 16.0, tvOS 16.0, *) else { return [] }
+		if finder == nil {
+			do {
+				finder = try FaceFinder(modelURL: Self.modelURL())
+			} catch {
+				hasNoModel = true
+				Logger.shared.log("Who is on screen is off: \(error)", type: "Warn")
+				return []
+			}
+		}
 		do {
-			let finder = try (self.finder as? FaceFinder) ?? FaceFinder(modelURL: Self.modelURL())
-			self.finder = finder
-			return try finder.faces(in: image, minHeight: OnScreenConstants.minFaceHeight)
+			return try (finder as? FaceFinder)?.faces(in: image, minHeight: OnScreenConstants.minFaceHeight) ?? []
 		} catch {
-			// Said once: the next picture would fail the same way.
-			failed = true
-			Logger.shared.log("Who is on screen is off: \(error)", type: "Warn")
+			// This picture only, as when the app goes to the background meanwhile. Said once.
+			if !hasLoggedFailure { Logger.shared.log("Who is on screen skipped a picture: \(error)", type: "Warn") }
+			hasLoggedFailure = true
 			return []
 		}
 	}

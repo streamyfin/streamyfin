@@ -14,7 +14,7 @@ enum OnScreenConstants {
 	static let interval: TimeInterval = 1
 	/// The picture is scaled down to this width at most before the faces are looked for.
 	static let maxWidth: CGFloat = 1920
-	/// People asked of the server and shown at once, at most.
+	/// People shown at once, at most.
 	static let maxShown = 5
 }
 
@@ -39,9 +39,11 @@ func matchFaces(_ faces: [FaceEmbedding], to people: [(id: String, face: FaceEmb
 struct OnScreenTracker {
 	private var seen: [(id: String, at: Double)] = []
 
-	/// Those in a picture at `position`. A person already listed keeps their place.
-	mutating func saw(_ ids: [String], at position: Double) {
-		seen.removeAll { abs(position - $0.at) > OnScreenConstants.hold }
+	/// Those in a picture at `position`, with the film at `now`. A person already listed keeps their place. A
+	/// picture kept from before a skip says nothing about now, and must not push out who is in the current one.
+	mutating func saw(_ ids: [String], at position: Double, now: Double) {
+		seen.removeAll { abs(now - $0.at) > OnScreenConstants.hold }
+		guard abs(now - position) <= OnScreenConstants.hold else { return }
 		for id in ids {
 			if let index = seen.firstIndex(where: { $0.id == id }) {
 				// A picture from just before may be looked at after a newer one.
