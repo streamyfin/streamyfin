@@ -3,7 +3,6 @@ package expo.modules.mpvplayer.nativeplayer.ui
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +19,7 @@ import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import expo.modules.mpvplayer.nativeplayer.StreamConfigRecord
 import expo.modules.mpvplayer.nativeplayer.SyncPlayStateRecord
 import expo.modules.mpvplayer.nativeplayer.engine.RecordingLocalEngine
+import expo.modules.mpvplayer.nativeplayer.ui.remote.SheetActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,7 +40,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlayerTopBarSpeedTest {
-    private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+    // A menu's window has a title of its own, read from resources: on a plain activity it fails to open, in silence.
+    private val activity = Robolectric.buildActivity(SheetActivity::class.java).setup().get()
     private val engine = RecordingLocalEngine()
     private val viewModel = PlayerViewModel().also { it.engine = engine }
     private var compact by mutableStateOf(true)
@@ -52,6 +53,8 @@ class PlayerTopBarSpeedTest {
     @After
     fun close() {
         viewModel.willTeardown()
+        // An open menu asks for a frame after each one: left up, it would hold Compose for the tests after it.
+        activity.setContentView(View(activity))
         settle()
         PlayerTestLooper.releaseFrames()
     }
