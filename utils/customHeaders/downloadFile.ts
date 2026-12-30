@@ -9,8 +9,8 @@ import { hasHeaders } from "./optionalHeaders";
  * The native download has a client of its own, which would take them wherever a redirect leads.
  * With any, the file comes through axios, whose client keeps them to the server they are for
  * (modules/network-session). Not `fetch`: on Android it hands over a body cut halfway as if it
- * were whole. The file is written once whole, so a refused or interrupted download leaves nothing
- * a later one would take for it.
+ * were whole. The file is written beside its place and moved there once whole, so a download or a
+ * write that fails leaves nothing a later one would take for it, and an older file as it was.
  */
 export async function downloadFile(
   url: string,
@@ -42,6 +42,13 @@ export async function downloadFile(
   if (data.byteLength === 0 && answered["content-length"] !== "0") {
     throw new Error("Download failed: the body never came");
   }
-  await destination.write(data);
+  const part = new File(`${destination.uri}.part`);
+  try {
+    await part.write(data);
+    await part.move(destination, { overwrite: true });
+  } catch (error) {
+    if (part.exists) part.delete();
+    throw error;
+  }
   return destination;
 }

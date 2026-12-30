@@ -492,6 +492,19 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     expect(persistedHeaders).toHaveLength(0);
   });
 
+  test("names where the address as typed leads, not where the root does", async () => {
+    fetchImpl = async (url) => ({
+      ...statusResponse(403),
+      url: url.includes("/emby/")
+        ? "https://www.media.example.com/emby/System/Info/Public"
+        : "https://login.example.com/",
+    });
+
+    expect(await check(`https://${HOST}/emby`, secret)).toMatchObject({
+      address: "https://www.media.example.com/emby",
+    });
+  });
+
   // It leads nowhere else: what is left to say is that http would send them in clear text.
   test("a redirect to the same address over http is no other address", async () => {
     routes({

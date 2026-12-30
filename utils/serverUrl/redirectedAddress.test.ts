@@ -10,6 +10,33 @@ test.each([
   expect(redirectedAddress(asked, answered)).toBe(new URL(answered).origin);
 });
 
+// What the user enters is the server's address, base path included, and the request adds its own.
+test.each([
+  [
+    "https://www.example.com/jellyfin/System/Info/Public",
+    "https://www.example.com/jellyfin",
+  ],
+  [
+    "http://www.example.com/jellyfin/System/Info/Public",
+    "www.example.com/jellyfin",
+  ],
+  [
+    "https://www.example.com/jellyfin/System/Info/Public?a=1",
+    "https://www.example.com/jellyfin",
+  ],
+  [
+    "https://media.example.com:8443/jellyfin/System/Info/Public",
+    "https://media.example.com:8443/jellyfin",
+  ],
+  // Not the server's own page: its path says nothing about the address to enter.
+  ["https://login.example.com/sso/start", "https://login.example.com"],
+])("keeps the base path the server is under: %s", (answered, address) => {
+  const asked = "https://media.example.com/jellyfin/System/Info/Public";
+  expect(redirectedAddress(asked, answered, "/System/Info/Public")).toBe(
+    address,
+  );
+});
+
 // An address given with http:// is asked with the headers at once, in clear text. Without it,
 // http is only tried when https does not answer.
 test.each([
