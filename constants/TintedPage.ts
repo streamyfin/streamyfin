@@ -40,3 +40,32 @@ export const TINTED_BUTTON_MAX_CHROMA = 24;
 /** The round buttons beside Play, over the page's color. */
 export const TINTED_ROUND_BUTTON_SIZE = 48;
 export const TINTED_ROUND_BUTTON_COLOR = "rgba(255, 255, 255, 0.15)";
+
+/**
+ * The dark fade over the top of the picture. The clock and the header's icons
+ * are white, and on a white picture they went unread: black this strong brings
+ * white to 4.5 to 1 at the clock and 3 to 1 at the icons. From there it eases
+ * out, or its end shows as a line on a white picture.
+ */
+export const PICTURE_SHADE = {
+  opacities: [0.56, 0.52, 0.43, 0.26, 0.1, 0],
+  locations: [0, 0.2, 0.42, 0.65, 0.85, 1],
+} as const;
+
+/** How far below the header the fade has gone, in layout points. */
+export const PICTURE_SHADE_REACH = 130;
+
+/** WCAG contrast with the page's color from which a pixel of a logo counts as readable. */
+export const LOGO_MIN_CONTRAST = 2;
+
+/**
+ * The share of a logo that has to be readable, or the name is written instead.
+ * A logo with a dark outline and a light middle keeps well above it.
+ */
+export const LOGO_MIN_READABLE_SHARE = 0.25;
+
+/** Physical pixels of the logo its colors are read from: about 5 kB. */
+export const LOGO_SAMPLE_WIDTH = 100;
+
+/** How long the title waits to know whether the logo reads, before it shows it anyway. */
+export const LOGO_WAIT_MS = 1000;

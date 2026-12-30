@@ -33,7 +33,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import { PICTURE_OVERLAP } from "@/constants/TintedPage";
+import {
+  PICTURE_OVERLAP,
+  PICTURE_SHADE,
+  PICTURE_SHADE_REACH,
+} from "@/constants/TintedPage";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
 
@@ -65,7 +69,10 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
-  /** Whether Android draws the picture under its header too, as iOS always does. */
+  /**
+   * Whether Android draws the picture under its header too, as iOS always does.
+   * The top of the picture is then shaded, so the header reads on a white one.
+   */
   headerOverPicture?: boolean;
   /** Colors the page fades to under its picture, on its way to black. */
   tint?: { top: string; bottom: string } | null;
@@ -76,6 +83,11 @@ const TINT_HEIGHT = 620;
 const TINT_FADE_TOP = -170;
 const TINT_FADE_BOTTOM = 40;
 const TINT_FADE_MS = 250;
+
+const [firstShade, secondShade, ...otherShades] = PICTURE_SHADE.opacities.map(
+  (opacity) => withAlpha(Colors.black, opacity),
+);
+const SHADE_COLORS = [firstShade, secondShade, ...otherShades] as const;
 
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
@@ -213,6 +225,21 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           ]}
         >
           {headerImage}
+          {headerOverPicture && !Platform.isTV && (
+            <LinearGradient
+              testID='parallax-shade'
+              pointerEvents='none'
+              colors={SHADE_COLORS}
+              locations={PICTURE_SHADE.locations}
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: 0,
+                height: headerInset + PICTURE_SHADE_REACH,
+              }}
+            />
+          )}
         </Animated.View>
 
         <View

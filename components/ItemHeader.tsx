@@ -10,6 +10,7 @@ import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { TITLE_BLOCK_HEIGHT } from "@/constants/TintedPage";
 import useRouter from "@/hooks/useAppRouter";
+import { useLogoReadable } from "@/hooks/useLogoReadable";
 import { episodeCode } from "@/utils/episodeLabel";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
@@ -22,20 +23,29 @@ const LOGO_MAX_HEIGHT = 96;
 
 interface Props {
   item: BaseItemDto;
-  /** Drawn in place of the name. */
+  /** Drawn in place of the name, unless it is too close to the page's color. */
   logoUrl?: string | null;
+  /** The page's color behind the title; null until it is read. */
+  pageColor?: string | null;
   /** In place of the year the item came out. */
   years?: string;
 }
 
 /** The name of a movie or an episode, centered like an album's, with one line of facts under it. */
-export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
+export const ItemHeader: React.FC<Props> = ({
+  item,
+  logoUrl,
+  pageColor = null,
+  years,
+}) => {
   const router = useRouter();
   // A logo that does not load leaves the name.
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   // A low, wide logo would leave a gap in a box as high as the highest.
   const [logoHeight, setLogoHeight] = useState(LOGO_MAX_HEIGHT);
-  const logo = logoUrl && logoUrl !== failedLogo ? logoUrl : null;
+  const isReadable = useLogoReadable(item, !!logoUrl, pageColor);
+  const logo =
+    logoUrl && logoUrl !== failedLogo && isReadable !== false ? logoUrl : null;
   const isEpisode = item.Type === "Episode";
 
   const facts: ReactNode[] = [];
@@ -70,6 +80,8 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
             width: LOGO_MAX_WIDTH,
             height: logoHeight,
             marginBottom: 8,
+            // Loads meanwhile, and does not turn into the name in view.
+            opacity: isReadable ? 1 : 0,
           }}
           contentFit='contain'
           onLoad={({ source }) =>
@@ -107,7 +119,7 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
         </TouchableOpacity>
       ) : null}
       <View className='flex-row items-center justify-center mt-1'>
-        <Text className='text-white/70 text-sm text-center'>
+        <Text className='text-white/90 text-sm text-center'>
           {facts.map((fact, index) => (
             <Fragment key={index}>
               {index > 0 && " · "}
@@ -117,7 +129,7 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
         </Text>
         {item.CriticRating ? (
           <>
-            <Text className='text-white/70 text-sm'>{" · "}</Text>
+            <Text className='text-white/90 text-sm'>{" · "}</Text>
             <Image
               source={
                 item.CriticRating < FRESH_MIN_SCORE
@@ -126,7 +138,7 @@ export const ItemHeader: React.FC<Props> = ({ item, logoUrl, years }) => {
               }
               style={{ width: 13, height: 13, marginRight: 4 }}
             />
-            <Text className='text-white/70 text-sm'>{item.CriticRating}</Text>
+            <Text className='text-white/90 text-sm'>{item.CriticRating}</Text>
           </>
         ) : null}
       </View>

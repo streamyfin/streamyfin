@@ -262,7 +262,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
           style={{ paddingLeft: insets.left, paddingRight: insets.right }}
         >
           <View className='flex flex-col px-4 w-full pt-2 mb-2 shrink'>
-            <ItemHeader item={item} logoUrl={logoUrl} />
+            <ItemHeader item={item} logoUrl={logoUrl} pageColor={tint?.top} />
 
             {/* A Book, a Season or a folder can land on this page (home
                 rows, the libraries tab, a deep link) but has no stream:

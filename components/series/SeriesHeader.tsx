@@ -9,11 +9,13 @@ import { OverviewText } from "../OverviewText";
 interface Props {
   item: BaseItemDto;
   logoUrl?: string | null;
+  /** The page's color behind the title; null until it is read. */
+  pageColor?: string | null;
   /** Between the title and the description: the play buttons. */
   children?: ReactNode;
 }
 
-export const SeriesHeader = ({ item, logoUrl, children }: Props) => {
+export const SeriesHeader = ({ item, logoUrl, pageColor, children }: Props) => {
   const startYear = useMemo(() => {
     if (item?.StartDate) {
       return new Date(item.StartDate)
@@ -56,7 +58,12 @@ export const SeriesHeader = ({ item, logoUrl, children }: Props) => {
 
   return (
     <View className='px-4 pt-2 pb-5'>
-      <ItemHeader item={item} logoUrl={logoUrl} years={yearString} />
+      <ItemHeader
+        item={item}
+        logoUrl={logoUrl}
+        pageColor={pageColor}
+        years={yearString}
+      />
       {children}
       <OverviewText text={item.Overview} lines={3} className='mt-6' />
       {!!item.Genres?.length && (

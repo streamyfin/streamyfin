@@ -144,15 +144,23 @@ export const tintedButtonColor = (color: string | null | undefined): string => {
   );
 };
 
-const luminance = (color: string): number => {
-  const rgb = parse(color);
-  if (!rgb) throw new Error(`Not a color: ${color}`);
+/** WCAG relative luminance, 0 to 1, of sRGB channels from 0 to 1. */
+export const relativeLuminance = (rgb: Rgb): number => {
   const [r, g, b] = rgb.map(toLinear);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-/** WCAG contrast ratio of two `#RRGGBB` colors, from 1 to 21, either way round. */
-export const contrastRatio = (a: string, b: string): number => {
-  const [lighter, darker] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (lighter + 0.05) / (darker + 0.05);
+/** WCAG relative luminance, 0 to 1, of a `#RGB` or `#RRGGBB` color. */
+export const luminanceOf = (color: string): number => {
+  const rgb = parse(color);
+  if (!rgb) throw new Error(`Not a color: ${color}`);
+  return relativeLuminance(rgb);
 };
+
+/** WCAG contrast ratio of two luminances, from 1 to 21, either way round. */
+export const luminanceContrast = (a: number, b: number): number =>
+  (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+/** WCAG contrast ratio of two `#RRGGBB` colors, from 1 to 21, either way round. */
+export const contrastRatio = (a: string, b: string): number =>
+  luminanceContrast(luminanceOf(a), luminanceOf(b));

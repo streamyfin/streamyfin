@@ -104,6 +104,18 @@ describe("ParallaxScrollView", () => {
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
   });
 
+  // The clock and the header's icons are white, on a white picture too.
+  test("shades the top of a picture that goes under the header", async () => {
+    await show();
+    expect(screen.queryByTestId("parallax-shade")).toBeNull();
+    await screen.unmount();
+    await show({ headerOverPicture: true });
+    const { height } = StyleSheet.flatten(
+      screen.getByTestId("parallax-shade").props.style,
+    );
+    expect(height).toBeGreaterThan(HEADER);
+  });
+
   test("the black fade makes way for the picture's color", async () => {
     await show();
     expect(screen.getByTestId("parallax-fade")).toBeTruthy();

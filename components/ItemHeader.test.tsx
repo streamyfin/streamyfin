@@ -9,6 +9,10 @@ jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,
   default: () => ({ push: mockPush }),
 }));
+let mockReadable: boolean | undefined = true;
+jest.mock("@/hooks/useLogoReadable", () => ({
+  useLogoReadable: () => mockReadable,
+}));
 jest.mock("@/components/AwardsBadge", () => {
   const { View } = jest.requireActual("react-native");
   return {
@@ -39,7 +43,10 @@ const EPISODE: BaseItemDto = {
 };
 const LOGO = "https://server/logo.png";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockReadable = true;
+});
 
 describe("ItemHeader", () => {
   test("says the facts it has on one line", async () => {
@@ -99,5 +106,20 @@ describe("ItemHeader", () => {
       source: { width: 540, height: 100 },
     });
     expect(screen.getByTestId("logo").props.style.height).toBe(50);
+  });
+
+  test("a logo too close to the page's color gives way to the name", async () => {
+    mockReadable = false;
+    await render(<ItemHeader item={MOVIE} logoUrl={LOGO} />);
+    expect(screen.queryByTestId("logo")).toBeNull();
+    expect(screen.getByText("A Movie")).toBeTruthy();
+  });
+
+  test("until that is known, neither shows", async () => {
+    mockReadable = undefined;
+    await render(<ItemHeader item={MOVIE} logoUrl={LOGO} />);
+    const logo = screen.getByTestId("logo", { includeHiddenElements: true });
+    expect(StyleSheet.flatten(logo.props.style).opacity).toBe(0);
+    expect(screen.queryByText("A Movie")).toBeNull();
   });
 });

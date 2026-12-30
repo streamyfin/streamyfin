@@ -236,7 +236,7 @@ const page: React.FC = () => {
           className='flex flex-col'
           style={{ paddingLeft: insets.left, paddingRight: insets.right }}
         >
-          <SeriesHeader item={item} logoUrl={logoUrl}>
+          <SeriesHeader item={item} logoUrl={logoUrl} pageColor={tint?.top}>
             {/* Its room is kept while the episodes load: coming later, it
                 pushed the description down. */}
             {isLoading ? (

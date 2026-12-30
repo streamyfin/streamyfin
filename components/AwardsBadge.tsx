@@ -73,7 +73,7 @@ export const AwardsBadge: React.FC<
         accessibilityLabel={text}
       >
         <Ionicons name='trophy' size={13} color={Colors.warningLight} />
-        <Text className='text-white/70 text-sm ml-1'>{text}</Text>
+        <Text className='text-white/90 text-sm ml-1'>{text}</Text>
       </View>
     );
   }
