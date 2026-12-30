@@ -20,10 +20,11 @@ export interface ResolveOptions {
   /** Abort the whole resolution (cancels every in-flight probe). */
   signal?: AbortSignal;
   /**
-   * Custom proxy auth headers to send with each probe. They are secrets, so
-   * setting any keeps http untried unless https gives no answer at all.
+   * Custom proxy auth headers to send with the probe of each candidate. They
+   * are secrets, so having any keeps http untried unless https gives no answer
+   * at all.
    */
-  headers?: Record<string, string>;
+  headers?: (url: string) => Record<string, string>;
 }
 
 // Order in which to surface a failure when no candidate validated:
@@ -55,8 +56,8 @@ export async function resolveServerUrl(
   if (candidates.length === 0) return { ok: false, reason: "invalid" };
 
   const launch = (url: string) =>
-    runProbe(url, probe, timeoutMs, signal, headers);
-  const guarded = hasHeaders(headers);
+    runProbe(url, probe, timeoutMs, signal, headers?.(url));
+  const guarded = candidates.some((url) => hasHeaders(headers?.(url)));
 
   // Launch every probe in parallel but await them in preference order
   // (https first): as soon as a preferred candidate validates, adopt it

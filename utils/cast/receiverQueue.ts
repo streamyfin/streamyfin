@@ -113,8 +113,11 @@ const longestRising = (order: number[]): Set<number> => {
  * names one place. Removals go first, from the end so each index still names
  * its item; then every entry the receiver lacks in one PlayLast when they all
  * come last, else in one insert after the item playing; then one move for each
- * entry out of the longest run already in order. `steps` holds the queue after
- * each edit, `result` the queue once the receiver applied them all.
+ * entry out of the longest run already in order. After the last item, the
+ * insert does the same as PlayLast and names its version, so a second copy of
+ * it is refused; not when the queue comes round (`loops`), where the item
+ * playing may be the first one by the time it arrives. `steps` holds the queue
+ * after each edit, `result` the queue once the receiver applied them all.
  */
 export const planReceiverQueueEdits = <
   T extends { key: string; item: BaseItemDto },
@@ -122,6 +125,7 @@ export const planReceiverQueueEdits = <
   held: T[],
   index: number,
   wanted: T[],
+  loops = false,
 ): { edits: ReceiverQueueEdit[]; steps: T[][]; result: T[] } => {
   const queue = [...held];
   // The item playing, which moves as entries before it leave.
@@ -149,7 +153,11 @@ export const planReceiverQueueEdits = <
   if (missing.length > 0) {
     const last = wanted.slice(wanted.length - missing.length);
     const items = missing.map((entry) => entry.item);
-    if (last.every((entry, at) => entry === missing[at])) {
+    const playsLast = playing === queue.length - 1;
+    if (
+      (loops || !playsLast) &&
+      last.every((entry, at) => entry === missing[at])
+    ) {
       queue.push(...missing);
       push({ command: "PlayLast", options: { items } });
     } else {

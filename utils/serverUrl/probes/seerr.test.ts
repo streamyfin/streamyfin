@@ -13,7 +13,9 @@ test("finds a Seerr that only speaks http on its port, headers set", async () =>
   const asked = serveOrigins({ "http://192.0.2.10:5055": SEERR });
 
   await expect(
-    resolveServerUrl("192.0.2.10:5055", seerrProbe, { headers }),
+    resolveServerUrl("192.0.2.10:5055", seerrProbe, {
+      headers: () => headers,
+    }),
   ).resolves.toEqual({
     ok: true,
     url: "http://192.0.2.10:5055",
@@ -54,7 +56,7 @@ describe("keeps the headers off http when https", () => {
 
     await expect(
       resolveServerUrl("seerr.example.com", seerrProbe, {
-        headers,
+        headers: () => headers,
         timeoutMs: 20,
       }),
     ).resolves.toEqual({ ok: false, reason });

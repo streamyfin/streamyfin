@@ -56,6 +56,7 @@ const ROOT = join(__dirname, "..");
 const WINDOW_READERS = [
   // Sheets, as tall as the window allows.
   "components/GlobalModal.tsx",
+  "components/filters/FilterSheetContent.tsx",
   "components/seerr/RequestModal.tsx",
   // Compares the window with the tab it measures.
   "components/music/MiniPlayerTabContent.tsx",
