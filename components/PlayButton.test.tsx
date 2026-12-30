@@ -1431,3 +1431,11 @@ test.each([
     { item },
   );
 });
+
+// The end-to-end flows press Play by its id, whatever the language.
+test("the button carries a fixed id for the end-to-end flows", async () => {
+  mockTarget = mockNoTarget;
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  await act(async () => fireEvent.press(screen.getByTestId("play-button")));
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
