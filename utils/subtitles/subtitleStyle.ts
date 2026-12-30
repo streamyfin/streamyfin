@@ -3,6 +3,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
+import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
 import type {
   NativePlayerSubtitleStyle,
   SubtitleStyleConfig,
@@ -26,8 +27,27 @@ export interface SubtitleStyleTarget {
   setSubtitleAlignX?: (align: "left" | "center" | "right") => Promise<void>;
   setSubtitleAlignY?: (align: "top" | "center" | "bottom") => Promise<void>;
   setSubtitleStyle?: (style: SubtitleStyleConfig) => Promise<void>;
-  setSubtitleAssOverride?: (mode: "no" | "force") => Promise<void>;
+  setSubtitleAssOverride?: (mode: "no" | "force" | "strip") => Promise<void>;
 }
+
+/**
+ * What mpv does with the styles inside the subtitle it shows. The server hands
+ * an MP4's own MOV_TEXT track over as a SubRip file in which every line names
+ * the track's font size and corner. The size is in lines of the video, SubRip's
+ * in 288ths of the picture, so the text comes out several times too big: mpv
+ * has to leave both out, and with them the italics.
+ */
+export const subtitleAssOverride = (
+  settings: Settings,
+  subtitle?: MediaStream | null,
+): "no" | "force" | "strip" => {
+  if (
+    subtitle?.DeliveryMethod === "External" &&
+    subtitle.Codec?.toLowerCase() === "mov_text"
+  )
+    return "strip";
+  return hasCustomSubtitleStyle(settings) ? "force" : "no";
+};
 
 export const buildSubtitleStyle = (
   settings: Settings,
@@ -35,6 +55,8 @@ export const buildSubtitleStyle = (
     scale?: number;
     scaleLocked?: boolean;
     marginY?: number;
+    /** The server's subtitle that is shown, if it is one. */
+    subtitle?: MediaStream | null;
   } = {},
 ): NativePlayerSubtitleStyle => {
   const rawOpacity = Number(settings.subtitleBackgroundOpacity ?? 60);
@@ -57,7 +79,7 @@ export const buildSubtitleStyle = (
     font: settings.subtitleFont,
     background: settings.subtitleBackground ? `#${alpha}000000` : "",
     backgroundPadding: settings.subtitleBackgroundPadding ?? 8,
-    assOverride: hasCustomSubtitleStyle(settings) ? "force" : "no",
+    assOverride: subtitleAssOverride(settings, options.subtitle),
   };
 };
 
