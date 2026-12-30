@@ -29,8 +29,14 @@ jest.mock("expo-router", () => {
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
+jest.mock("@/components/music/MiniPlayerTabContent", () => ({
+  MiniPlayerTabContent: ({ children }: { children?: ReactNode }) => children,
+}));
 jest.mock("@/components/syncplay/SyncPlayButton", () => ({
   SyncPlayButton: () => null,
+}));
+jest.mock("@/providers/SyncPlayProvider", () => ({
+  useSyncPlay: () => ({ available: true }),
 }));
 jest.mock("@/components/PlatformDropdown", () => ({
   PlatformDropdown: () => null,
@@ -56,6 +62,7 @@ const LAYOUTS: Record<string, () => ComponentType> = {
     require("@/app/(auth)/(tabs)/(libraries)/_layout").default,
   "(search)": () => require("@/app/(auth)/(tabs)/(search)/_layout").default,
   "(more)": () => require("@/app/(auth)/(tabs)/(more)/_layout").default,
+  "(pinned)": () => require("@/app/(auth)/(tabs)/(pinned)/_layout").default,
   "(tv-watchlists)": () =>
     require("@/app/(auth)/(tabs)/(tv-watchlists)/_layout").default,
 };
@@ -86,7 +93,7 @@ describe("a video playlist", () => {
     mockScreens.length = 0;
   });
 
-  test.each(["(home)", "(libraries)", "(search)", "(more)"])(
+  test.each(["(home)", "(libraries)", "(search)", "(more)", "(pinned)"])(
     "%s registers its page with an empty title",
     async (tab) => {
       const Layout = LAYOUTS[tab]();

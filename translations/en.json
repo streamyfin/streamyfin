@@ -109,7 +109,6 @@
     "server_unreachable": "Server unreachable",
     "server_unreachable_message": "Could not reach the server.\nPlease check your network connection.",
     "oops": "Oops!",
-    "error_message": "Something went wrong.\nPlease log out and in again.",
     "continue_watching": "Continue watching",
     "continue": "Continue",
     "next_up": "Next up",
@@ -140,11 +139,12 @@
       "go_to_settings_button": "Go to Settings",
       "read_more": "Read more",
       "crash_reports_title": "Help improve Streamyfin",
-      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers. No account data or server addresses are included. You can turn this off here or anytime in settings."
+      "crash_reports_description": "Streamyfin sends anonymous crash and error reports to the developers, and a signal each time you use it, to know how often it crashes. No account data or server addresses are included. You can turn this off here or anytime in settings."
     },
     "settings": {
       "settings_title": "Settings",
       "disabled_by_admin": "Disabled by admin",
+      "profile_not_saved": "Jellyfin did not save this change. The setting is back to what it was.",
       "disabled_reasons": {
         "autoplay_off": "Turn on Auto-play next episode to change this.",
         "player_gestures_off": "Turn on Player gestures to change this.",
@@ -443,6 +443,8 @@
         "show_large_home_carousel": "Show large home carousel (beta)",
         "hide_libraries": "Hide libraries",
         "select_libraries_you_want_to_hide": "Select the libraries you want to hide from the Library tab and home page sections.",
+        "tab_bar_library": "Library in the tab bar",
+        "tab_bar_library_hint": "Give one library, such as your music or audiobooks, a tab of its own.",
         "disable_haptic_feedback": "Disable haptic feedback",
         "resume_dialog": "Ask to resume or start over",
         "confirm_before_stopping_playback": "Confirm before stopping playback",
@@ -500,7 +502,7 @@
         "opensubtitles_enabled": "Search OpenSubtitles",
         "opensubtitles_enabled_hint": "Let this device search OpenSubtitles directly when your Jellyfin server has no subtitle provider. Turning this off keeps subtitle searches on your server and leaves any saved API key alone.",
         "crash_reports": "Crash reports",
-        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+        "crash_reports_hint": "Send anonymous crash and error reports to the Streamyfin developers via Sentry, and a signal each time the app is used, to know how often it crashes. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
         "seerr": {
           "server_url": "Server URL",
           "server_url_hint": "Example: http(s)://your-host.url\n(add port if required)",
@@ -551,7 +553,8 @@
           "toasts": {
             "refreshed": "Settings refreshed from server",
             "refresh_failed": "Couldn't refresh settings from server",
-            "disabled": "Streamystats disabled"
+            "disabled": "Streamystats disabled",
+            "still_on": "Streamystats is still on, because your server provides its address. The Streamystats settings you can change were reset."
           },
           "refresh_from_server": "Refresh settings from server"
         },
@@ -650,7 +653,8 @@
           "pause": "Pause for 8 hours",
           "mute_show": "Turn off for this show",
           "paused": "Notifications paused for 8 hours",
-          "muted": "Notifications for this show turned off"
+          "muted": "Notifications for this show turned off",
+          "other_account": "This notification is for another account. Sign in to it to change its notifications."
         },
         "unsupported": "Your server's Streamyfin plugin does not offer notification choices yet.",
         "load_failed": "Couldn't load your notification choices.",
@@ -756,6 +760,7 @@
         "all_done": "Settings reset",
         "nothing_changed": "Nothing on this page was changed.",
         "profile_left": "The audio and subtitle settings of your Jellyfin profile were not reset, because the server did not answer or refused them. Try again later.",
+        "seerr_password_left": "Your Seerr password could not be erased and is still stored on this device. Signing out of Jellyfin tries again.",
         "changed": "Changed from the default"
       },
       "sections": {
@@ -929,6 +934,7 @@
     "no_results": "No results",
     "no_libraries_found": "No libraries found",
     "jump_to_letter": "Jump to letter",
+    "jump_failed": "Couldn't jump to that letter",
     "sort": "Sort",
     "letters": "A–Z",
     "tabs": {
@@ -953,6 +959,8 @@
       "cover": "Cover",
       "show_titles": "Show titles",
       "show_stats": "Show stats",
+      "show_in_tab_bar": "Show in tab bar",
+      "remove_from_tab_bar": "Remove from tab bar",
       "options_title": "Options"
     },
     "filters": {
@@ -971,7 +979,9 @@
       "title_count": "Filters · {{count}}",
       "reset": "Reset",
       "asc": "Ascending",
-      "desc": "Descending"
+      "asc_short": "Asc",
+      "desc": "Descending",
+      "desc_short": "Desc"
     }
   },
   "upcoming": {
@@ -1001,6 +1011,7 @@
     "auto_subtitles_restart_required": "These subtitles need playback to restart. Enable it in Settings, Audio and subtitles.",
     "auto_subtitles_none": "No subtitles available for this item",
     "shuffle": "Shuffle",
+    "stop_and_close": "Stop and close",
     "entire_series": "Entire series",
     "episode_count": "{{count}} episodes",
     "menu": {
@@ -1032,7 +1043,12 @@
       "audio_codec": "Audio codec",
       "stream_bitrate": "Bitrate",
       "resolution": "Resolution",
+      "sample_rate": "Sample rate",
+      "size": "Size",
       "transcode_reasons": "Transcode reasons",
+      "auto_up_to": "Auto, up to {{bitrate}}",
+      "auto_transcoded": "Auto, transcoded to fit {{bitrate}}",
+      "auto_no_limit": "Auto, no limit",
       "loading": "Loading..."
     },
     "mpv_player_title": "MPV player",
@@ -1056,6 +1072,7 @@
     "play_here": "Play on this device",
     "download_plays_here": "Downloads play on this device",
     "message_from_server": "Message from server: {{message}}",
+    "full_screen": "Full screen",
     "untitled_message_from_server": "Message from server",
     "next_episode": "Next episode",
     "previous_episode": "Previous episode",
@@ -1346,6 +1363,7 @@
     "decline": "Decline",
     "requested_by": "Requested by {{user}}",
     "unknown_user": "Unknown user",
+    "details_unavailable": "Could not load this title from Seerr.",
     "select": "Select",
     "select_seasons": "Select seasons",
     "select_all": "Select all",
@@ -1456,7 +1474,9 @@
       "network": "The connection to this device was lost",
       "failed": "The connection failed",
       "airplay": "AirPlay…",
-      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture."
+      "airplay_caption": "Sound only for videos. Use Screen Mirroring for the picture.",
+      "book_stays_here_title": "Playing on this phone",
+      "book_stays_here": "This TV cannot play this audiobook's files yet, so it plays here."
     }
   },
   "not_found": {
@@ -1477,11 +1497,17 @@
   },
   "music": {
     "title": "Music",
-    "no_track_playing": "No track playing",
+    "queue": "Queue",
+    "queue_track_count": "{{count}} tracks",
+    "queue_track_count_one": "{{count}} track",
+    "queue_track_count_other": "{{count}} tracks",
+    "queue_read_only_on_tv": "The order can't be changed while this TV is playing.",
     "queue_empty": "Queue is empty",
-    "playing_from_queue": "Playing from queue",
     "up_next": "Up next",
     "next_track": "Next track",
+    "previous_track": "Previous track",
+    "remove_from_queue": "Remove from queue",
+    "reorder": "Reorder",
     "now_playing": "Now playing",
     "missing_library_id": "Missing music library id.",
     "tabs": {
@@ -1489,16 +1515,19 @@
       "albums": "Albums",
       "artists": "Artists",
       "playlists": "Playlists",
-      "tracks": "Songs"
+      "tracks": "Songs",
+      "folders": "Folders"
     },
     "recently_added": "Recently added",
     "recently_played": "Recently played",
+    "recent_playlists": "Recent playlists",
     "frequently_played": "Frequently played",
     "top_tracks": "Top songs",
     "play": "Play",
     "pause": "Pause",
     "shuffle": "Shuffle",
     "play_top_tracks": "Play top songs",
+    "part_not_loaded": "Some of your music couldn't be loaded. Pull down to try again.",
     "no_suggestions": "No suggestions available",
     "no_albums": "No albums found",
     "no_artists": "No artists found",
@@ -1506,6 +1535,15 @@
     "album_not_found": "Album not found",
     "artist_not_found": "Artist not found",
     "playlist_not_found": "Playlist not found",
+    "no_songs": "No songs found",
+    "album_count": "{{count}} albums",
+    "album_count_one": "{{count}} album",
+    "album_count_other": "{{count}} albums",
+    "song_count": "{{count}} songs",
+    "song_count_one": "{{count}} song",
+    "song_count_other": "{{count}} songs",
+    "folder_empty": "This folder is empty",
+    "include_subfolders": "Include subfolders",
     "track_options": {
       "play_next": "Play next",
       "add_to_queue": "Add to queue",
@@ -1539,6 +1577,11 @@
       "failed_to_create": "Failed to create playlist",
       "delete_playlist": "Delete playlist",
       "playlist_options": "Playlist options",
+      "cannot_delete": "You don't have permission to delete this playlist.",
+      "delete_not_checked": "Couldn't check whether you can delete this playlist.",
+      "sort_not_loaded": "Couldn't load this order. These are the playlists loaded earlier.",
+      "show_as_list": "Show as list",
+      "show_as_covers": "Show as covers",
       "delete_confirm": "Are you sure you want to delete \"{{name}}\"? This action cannot be undone.",
       "deleted": "Playlist deleted",
       "failed_to_delete": "Failed to delete playlist"
@@ -1546,7 +1589,10 @@
     "sort": {
       "title": "Sort by",
       "alphabetical": "Alphabetical",
-      "date_created": "Date created"
+      "date_created": "Date created",
+      "recently_updated": "Recently updated",
+      "length": "Length",
+      "random": "Random"
     }
   },
   "audiobooks": {
@@ -1587,6 +1633,9 @@
     "chapter_count": "{{count}} chapters",
     "chapter_count_one": "{{count}} chapter",
     "chapter_count_other": "{{count}} chapters",
+    "chapter_count_length": "{{count}} chapters, {{length}}",
+    "chapter_count_length_one": "{{count}} chapter, {{length}}",
+    "chapter_count_length_other": "{{count}} chapters, {{length}}",
     "chapter_of": "{{current}} of {{total}}",
     "length_hours": "{{hours}} h {{minutes}} min",
     "length_minutes": "{{minutes}} min",
@@ -1610,19 +1659,22 @@
     "more": "More",
     "less": "Less",
     "now_playing": "Now playing",
-    "nothing_playing": "No book playing",
     "up_next": "Up next",
     "queue_empty": "No books queued. Add one from its menu.",
     "previous_chapter": "Previous chapter",
     "next_chapter": "Next chapter",
     "skip_back_seconds": "Back {{seconds}} seconds",
     "skip_forward_seconds": "Forward {{seconds}} seconds",
-    "output": "Output",
-    "bookmark": "Bookmark",
+    "open_panel": "Chapters, bookmarks and up next",
     "bookmarks": "Bookmarks",
     "add_bookmark": "Add a bookmark here",
-    "bookmark_added": "Bookmark added at {{time}}",
+    "bookmark_added_short": "Bookmark added",
+    "bookmark_count": "{{count}} bookmarks",
+    "bookmark_count_one": "{{count}} bookmark",
+    "bookmark_count_other": "{{count}} bookmarks",
+    "bookmark_into_chapter": "{{time}} into chapter {{number}}",
     "no_bookmarks": "No bookmarks yet",
+    "no_bookmarks_hint": "Mark a moment to come back to it later.",
     "sleep": {
       "title": "Sleep",
       "off": "Off",
@@ -1630,7 +1682,10 @@
       "minutes_one": "{{count}} minute",
       "minutes_other": "{{count}} minutes",
       "end_of_chapter": "End of chapter",
-      "chapter_short": "Chapter"
+      "chapter_short": "Chapter",
+      "end_of_track": "End of track",
+      "track_short": "Track",
+      "title_minutes_left": "Sleep, {{count}} min left"
     },
     "settings": {
       "playback_title": "Playback",
@@ -1780,6 +1835,11 @@
     "source_none": "None",
     "using_jellyfin_headers": "Using the Jellyfin headers",
     "no_jellyfin_headers": "No headers configured for Jellyfin",
+    "send_title": "Send your custom headers to this server?",
+    "send_question": "The custom headers set for {{service}} would go to {{address}}. They can hold secrets: only send them to a server you trust.",
+    "send": "Send",
+    "held_back": "The custom headers are not sent to {{address}}: they were set for another address.",
+    "send_to": "Send them to {{address}}",
     "integration_none": "No custom headers are sent to this service.",
     "security_note": "Header values are stored in the device keychain, not in the app's own storage.",
     "done": "Done",

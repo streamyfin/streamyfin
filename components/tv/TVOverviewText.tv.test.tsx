@@ -164,3 +164,14 @@ test("scrolling the overview counts as activity", async () => {
 
   expect(mockResetInactivityTimer).toHaveBeenCalledTimes(1);
 });
+
+// The padded preview took the focus with nothing in it.
+test("a description that is only markup shows no overview", async () => {
+  await render(
+    <Provider store={store}>
+      <OverviewText text='<p><br /></p>' />
+    </Provider>,
+  );
+
+  expect(screen.toJSON()).toBeNull();
+});

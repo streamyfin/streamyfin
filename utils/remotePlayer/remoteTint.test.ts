@@ -94,6 +94,36 @@ describe("remoteTint", () => {
   });
 });
 
+// The mini player asks for its own tones, lighter than the screen's: it lies
+// against a black page.
+describe("remoteTint at given tones", () => {
+  const tones = { top: 25, bottom: 15 };
+
+  test.each([
+    ["the color", "#3366CC", "#3366CC"],
+    ["the neutral, with no color", null, REMOTE_TINT_NEUTRAL.top],
+    ["the neutral, with a grey one", "#808080", REMOTE_TINT_NEUTRAL.top],
+  ])("keeps the hue of %s", (_label, color, hueOf) => {
+    const tint = remoteTint(color, tones);
+    const hue = lchOf(hueOf)!.h;
+    for (const [shade, tone] of [
+      [tint.top, tones.top],
+      [tint.bottom, tones.bottom],
+    ] as const) {
+      expect(Math.abs(lchOf(shade)!.l - tone)).toBeLessThanOrEqual(0.5);
+      expect(hueGap(lchOf(shade)!.h, hue)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  test("white text and the accent read on every hue", () => {
+    for (let hue = 0; hue < 360; hue += 30) {
+      const { top, accent } = remoteTint(saturated(hue), tones);
+      expect(contrastRatio("#FFFFFF", top)).toBeGreaterThanOrEqual(READABLE);
+      expect(contrastRatio(accent, top)).toBeGreaterThanOrEqual(READABLE);
+    }
+  });
+});
+
 describe("contrastRatio", () => {
   test("is WCAG's, either way round", () => {
     expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 5);

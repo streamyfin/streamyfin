@@ -6,12 +6,12 @@
  * anything down; native never sees ticks.
  */
 
+import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
+import type { AudioPlayerPress } from "./AudioPlayerPresentation.types";
 import type { OutputPickerStrings } from "./cast/Cast.types";
 
 export type NativePlayerPlayMethod =
-  | "DirectPlay"
-  | "DirectStream"
-  | "Transcode";
+  "DirectPlay" | "DirectStream" | "Transcode";
 
 export type NativePlayerStreamConfig = {
   url: string;
@@ -24,6 +24,8 @@ export type NativePlayerStreamConfig = {
   initialAudioMpvId?: number;
   playMethod?: NativePlayerPlayMethod;
   transcodeReasons?: string[];
+  /** What Auto asked the server for, as the technical info says it; none for a picked quality. */
+  autoQuality?: string;
   cacheConfig?: {
     enabled?: "auto" | "yes" | "no";
     cacheSeconds?: number;
@@ -80,11 +82,7 @@ export type NativePlayerChapter = {
 };
 
 export type NativePlayerSegmentType =
-  | "Intro"
-  | "Outro"
-  | "Recap"
-  | "Commercial"
-  | "Preview";
+  "Intro" | "Outro" | "Recap" | "Commercial" | "Preview";
 
 /**
  * What the player does with a segment. Resolved on the JS side from the
@@ -241,6 +239,8 @@ export type NativePlayerStrings = Partial<
     | "technicalInfo"
     | "playbackError"
     | "close"
+    /** The iPad panel's button for a screen reader. */
+    | "fullScreen"
     | "reset"
     | "off"
     | "quality"
@@ -528,6 +528,8 @@ export type NativePlayerEvents = {
   /** EOF with no next episode configured; native auto-dismisses after this. */
   onPlaybackEnded: (payload: { positionSec: number }) => void;
   onDismiss: (payload: NativePlayerDismissPayload) => void;
+  /** The audio or remote screen asks for the other place, by its full screen button or its chevron. iOS only. */
+  onPlaceRequested: (payload: { place: PlayerScreenPlace }) => void;
   /** Search sheet opened / language changed; answer via updateSubtitleSearch. */
   onSubtitleSearchRequested: (payload: { language: string }) => void;
   /** A result row was tapped; resultId keys into the last pushed results. */
@@ -560,4 +562,6 @@ export type NativePlayerEvents = {
   onTechnicalInfoRequested: (payload: Record<string, unknown>) => void;
   /** The remote player only: the panel closed, the screen with it included. */
   onTechnicalInfoClosed: (payload: Record<string, unknown>) => void;
+  /** The audio player only: a press on its screen, which JS answers through the audio session. */
+  onAudioPlayerAction: (payload: AudioPlayerPress) => void;
 };

@@ -20,6 +20,12 @@ export const REMOTE_TINT_BOTTOM_TONE = 10;
 export const REMOTE_TINT_MIN_CHROMA = 8;
 
 /**
+ * The HSV saturation up to which a text color read on iOS is a grey, not a color of the artwork: UIImageColors
+ * brings every one of them up to 0.15 (`minSaturation`), and rounding to 8-bit channels takes that a little past.
+ */
+export const IOS_TINTED_GREY_MAX_SATURATION = 0.17;
+
+/**
  * The background with no usable color: barely violet, at the two tones. The
  * native screens draw it too before a tint arrives (same mirrors as the accent).
  */

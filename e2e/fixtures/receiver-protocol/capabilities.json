@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "request": { "command": "GetCapabilities", "options": {} },
+  "cases": [
+    {
+      "name": "an answer with features",
+      "input": {
+        "data": {
+          "features": {
+            "m4b": {},
+            "playbackRate": { "max": 2, "min": 0.5 },
+            "queueEdit": {},
+            "sleepTimer": {}
+          },
+          "protocol": 1,
+          "version": "1a2b3c4"
+        },
+        "type": "capabilities"
+      },
+      "expected": {
+        "features": {
+          "m4b": {},
+          "playbackRate": { "max": 2, "min": 0.5 },
+          "queueEdit": {},
+          "sleepTimer": {}
+        },
+        "version": "1a2b3c4"
+      }
+    },
+    {
+      "name": "an answer with no feature",
+      "input": {
+        "data": {
+          "features": {},
+          "protocol": 1,
+          "version": "1a2b3c4"
+        },
+        "type": "capabilities"
+      },
+      "expected": {
+        "features": {},
+        "version": "1a2b3c4"
+      }
+    },
+    {
+      "name": "unknown feature keys are kept out",
+      "input": {
+        "data": {
+          "features": {
+            "queueEdit": {},
+            "skipIntro": { "seconds": 90 }
+          },
+          "protocol": 1,
+          "version": "1a2b3c4"
+        },
+        "type": "capabilities"
+      },
+      "expected": {
+        "features": {
+          "queueEdit": {}
+        },
+        "version": "1a2b3c4"
+      }
+    },
+    {
+      "name": "a receiver that answers Unknown command has no feature",
+      "input": {
+        "message": "Unknown command: GetCapabilities",
+        "type": "error"
+      },
+      "expected": {
+        "features": {},
+        "version": null
+      }
+    },
+    {
+      "name": "no answer within RECEIVER_STATUS_TIMEOUT_MS has no feature",
+      "input": null,
+      "expected": {
+        "features": {},
+        "version": null
+      }
+    }
+  ]
+}

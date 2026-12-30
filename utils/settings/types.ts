@@ -26,10 +26,7 @@ type Item<T> = T extends readonly (infer E)[] ? E : never;
 export type ShownOn = Readonly<Record<PlatformFamily, true | string>>;
 
 export type SectionId =
-  | "video-audio"
-  | "personalization"
-  | "connections"
-  | "advanced";
+  "video-audio" | "personalization" | "connections" | "advanced";
 
 export type PageId =
   | "playback"
@@ -71,7 +68,8 @@ export type OptionSource =
   | "musicCacheSizes"
   | "playbackSpeeds"
   | "subtitleColors"
-  | "subtitleFonts";
+  | "subtitleFonts"
+  | "tabBarLibraries";
 
 /** A piece made by hand, drawn by its own component. */
 export type CustomControl = "remotePlaybackQuality" | "castReceiver";
@@ -138,13 +136,7 @@ export type SettingCondition =
   | { readonly kind: "androidApi"; readonly atLeast: number };
 
 export type ValueKind =
-  | "boolean"
-  | "integer"
-  | "decimal"
-  | "text"
-  | "enum"
-  | "list"
-  | "object";
+  "boolean" | "integer" | "decimal" | "text" | "enum" | "list" | "object";
 
 /** What a future backup keeps the value with. */
 export type SettingScope = "device" | "deviceType" | "account";
@@ -213,8 +205,7 @@ export interface InternalEntry<K extends SettingKey> extends EntryBase<K> {
 }
 
 export type SettingEntry<K extends SettingKey> =
-  | DisplayedEntry<K>
-  | InternalEntry<K>;
+  DisplayedEntry<K> | InternalEntry<K>;
 
 export type SettingsRegistry = {
   readonly [K in SettingKey]: SettingEntry<K>;

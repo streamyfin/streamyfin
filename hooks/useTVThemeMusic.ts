@@ -270,5 +270,5 @@ export function useTVThemeMusic(itemId: string | undefined) {
         else beginCleanup();
       }, 0);
     };
-  }, [enabled, themeSongs, api]);
+  }, [enabled, themeSongs, api, order, user?.Id]);
 }

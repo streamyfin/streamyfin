@@ -281,7 +281,8 @@ export const logAndCaptureError = (
   }
   // A 401 is the session ending, on whichever request happened to be in
   // flight: JellyfinProvider's interceptor signs the user out and the login
-  // screen says the rest. utils/reportDataError leaves it out the same way.
+  // screen says the rest. Or the server refuses what the user may not do,
+  // which is no bug either. utils/reportDataError leaves both out the same way.
   if (isAxiosError(error) && error.response?.status === 401) {
     return;
   }

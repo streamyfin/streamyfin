@@ -175,16 +175,17 @@ const RequestModal = forwardRef<
       refetchOnMount: "always",
     });
 
+    // As Seerr's own form: a server with no profile or folder set for anime
+    // gives an anime those of any other series.
     const defaultProfile: QualityProfile | undefined = useMemo(
       () =>
         defaultServiceDetails?.profiles.find(
           (p) =>
             p.id ===
-            (isAnime
-              ? defaultServiceDetails.server?.activeAnimeProfileId
-              : defaultServiceDetails.server?.activeProfileId),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeProfileId) ||
+              defaultServiceDetails.server?.activeProfileId),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultFolder: RootFolder | undefined = useMemo(
@@ -192,11 +193,10 @@ const RequestModal = forwardRef<
         defaultServiceDetails?.rootFolders.find(
           (f) =>
             f.path ===
-            (isAnime
-              ? defaultServiceDetails?.server.activeAnimeDirectory
-              : defaultServiceDetails.server?.activeDirectory),
+            ((isAnime && defaultServiceDetails.server?.activeAnimeDirectory) ||
+              defaultServiceDetails.server?.activeDirectory),
         ),
-      [defaultServiceDetails],
+      [defaultServiceDetails, isAnime],
     );
 
     const defaultTags: Tag[] = useMemo(() => {
@@ -208,7 +208,7 @@ const RequestModal = forwardRef<
           )?.includes(t.id),
         ) ?? [];
       return tags;
-    }, [defaultServiceDetails]);
+    }, [defaultServiceDetails, isAnime]);
 
     const seasonTitle = useMemo(() => {
       if (!requestBody?.seasons || requestBody.seasons.length === 0) {
@@ -220,7 +220,7 @@ const RequestModal = forwardRef<
       return t("seerr.season_number", {
         season_number: requestBody.seasons[0],
       });
-    }, [requestBody?.seasons]);
+    }, [requestBody?.seasons, t]);
 
     // The service's active directory may not match any root folder (changed
     // or removed server-side), so `defaultFolder` — despite its type — can be
@@ -368,6 +368,12 @@ const RequestModal = forwardRef<
       defaultProfile,
       defaultFolder,
       defaultTags,
+      defaultService?.is4k,
+      defaultServiceDetails?.server.is4k,
+      requestMedia,
+      title,
+      seasonTitle,
+      onRequested,
     ]);
 
     const requestLabel = isSeries ? seriesLabel : t("seerr.request_button");
@@ -438,7 +444,9 @@ const RequestModal = forwardRef<
                   <Text
                     style={{
                       fontSize: 15,
-                      color: canToggleAll ? Colors.primary : SheetColors.idle,
+                      color: canToggleAll
+                        ? Colors.primaryLightRGB
+                        : SheetColors.idle,
                     }}
                   >
                     {selecting

@@ -345,6 +345,7 @@
           "description": null,
           "settings": [
             "hiddenLibraries",
+            "tabBarLibrary",
             "hideWatchlistsTab"
           ]
         },
@@ -4040,7 +4041,7 @@
       "secret": false,
       "onlyLocked": "Crash reports are the user's consent: only the user or an admin lock changes it",
       "title": "Crash reports",
-      "description": "Send anonymous crash and error reports to the Streamyfin developers via Sentry. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
+      "description": "Send anonymous crash and error reports to the Streamyfin developers via Sentry, and a signal each time the app is used, to know how often it crashes. Reports contain no account data; server addresses and tokens are removed before anything is sent.",
       "page": "logs",
       "group": "diagnostics",
       "platforms": {
@@ -5434,6 +5435,44 @@
       },
       "internal": null,
       "scope": "device"
+    },
+    {
+      "key": "tabBarLibrary",
+      "type": "TabBarLibrary | null",
+      "default": null,
+      "hasDefault": false,
+      "noDefaultReason": "none",
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "object",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Library in the tab bar",
+      "description": "Give one library, such as your music or audiobooks, a tab of its own.",
+      "page": "interface",
+      "group": "libraries",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "The TV bar has no tab for a library",
+        "androidtv": "The TV bar has no tab for a library"
+      },
+      "control": {
+        "kind": "select",
+        "source": "tabBarLibraries"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "account"
     },
     {
       "key": "tvThemeMusicEnabled",

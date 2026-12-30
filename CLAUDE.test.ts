@@ -207,6 +207,17 @@ describe("CLAUDE.md stays true", () => {
     expect(missing(indexedFacts, factFiles)).toEqual([]);
   });
 
+  // A path named in a pattern sends the reader to the code it describes: one
+  // that moved or was deleted (the old music player's, among them) misleads.
+  test("every repo path the key patterns name exists", () => {
+    const patterns = withoutFences(section(claudeMd, "Key patterns"));
+    const paths = backtickedTokens(patterns)
+      .map((token) => literalRepoPath(token, { requireKnownRoot: true }))
+      .filter((path): path is string => path !== undefined);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.filter((path) => !exists(path))).toEqual([]);
+  });
+
   test("every convention document referenced exists", () => {
     const links = [...claudeMd.matchAll(/\]\((docs\/[^)]+\.md)\)/g)].map(
       (match) => match[1],
@@ -316,7 +327,12 @@ describe("the review-pr skill stays true", () => {
     );
     const matrixCommands = listUnder(linting, "command");
     expect(matrixCommands.length).toBeGreaterThan(0);
-    expect(missing(scriptNames, matrixCommands)).toEqual([]);
+    const sharedJobCommands = [
+      ...linting.matchAll(/^ +run: bun run ([\w:-]+)$/gm),
+    ].map((match) => match[1]);
+    expect(
+      missing(scriptNames, [...matrixCommands, ...sharedJobCommands]),
+    ).toEqual([]);
 
     const scriptPaths = [
       ...runnable.matchAll(/(?:bun|bash) (scripts\/[\w./-]+)/g),
@@ -335,6 +351,7 @@ describe("agent and contributor doc links resolve", () => {
     ".github/copilot-instructions.md",
     ".claude/agents/tv-validator.md",
     "CONTRIBUTING.md",
+    ".claude/skills/pr-screenshots/SKILL.md",
     ".claude/skills/review-pr/SKILL.md",
     ".claude/skills/review-pr/references/lenses.md",
   ];

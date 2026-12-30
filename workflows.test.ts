@@ -116,6 +116,22 @@ describe("native-tests.yml", () => {
     expect(workflow).toContain("bash scripts/ios/run-native-checks.sh");
   });
 
+  // Maven Central answers 429 to hosted runners. Gradle and Robolectric each
+  // download on their own, so both have to be sent to the mirror, before the
+  // tests. The Gradle cache key hashes every .gradle file of the repository:
+  // the script has to stay out of it.
+  test("reads Maven Central through a mirror", () => {
+    const [before, tests] = withoutComments(
+      readWorkflow("native-tests.yml"),
+    ).split("./gradlew");
+    expect(tests).toBeDefined();
+    expect(before).toMatch(/> ~\/\.gradle\/init\.d\/[\w-]+\.gradle\b/);
+    expect(before).toContain("useMirror(repositories)");
+    expect(before).toContain(
+      "systemProperty 'robolectric.dependency.repo.url', mirror",
+    );
+  });
+
   // The JUnit and Swift readers replay the receiver vectors, and the Swift
   // checks live outside modules/: a change to any of them must start the job.
   test("starts on a change to what the native checks read", () => {
@@ -167,42 +183,9 @@ const repositoryFiles = (
   });
 };
 
-// The Cast API: the library, the receiver constants, and the module's own cast
-// API, meant to take over from the library.
-const CAST_PACKAGE = "react-native-google-cast";
-const CAST_SOURCES = ["constants/Cast", "modules/mpv-player/src/cast"];
-
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 // Specs and test doubles never reach the APK the smoke flow drives.
 const SPEC_OR_DOUBLE = /\.(test|perf-test)\.[cm]?[jt]sx?$|^test-utils\//;
-// The specifier of an import, an export from, an import() or a require().
-const IMPORT = /\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']/g;
-
-const isCastSource = (path: string) =>
-  CAST_SOURCES.some(
-    (source) =>
-      path === source ||
-      path.startsWith(`${source}/`) ||
-      path.startsWith(`${source}.`),
-  );
-
-const importsCastApi = (file: string, specifier: string) => {
-  if (specifier.startsWith("@/")) return isCastSource(specifier.slice(2));
-  if (specifier.startsWith(".")) {
-    return isCastSource(posix.join(posix.dirname(file), specifier));
-  }
-  return specifier === CAST_PACKAGE || specifier.startsWith(`${CAST_PACKAGE}/`);
-};
-
-/**
- * Whether `file`, whose text is `source`, is part of the Cast API or imports
- * it.
- */
-const usesCastApi = (file: string, source: string) =>
-  isCastSource(file) ||
-  [...source.matchAll(IMPORT)].some(([, specifier]) =>
-    importsCastApi(file, specifier),
-  );
 
 /**
  * A source file of the walk, read now. A file gone by the time it is read,
@@ -218,13 +201,6 @@ const sourceOf = (file: string) => {
   }
 };
 
-/** The source files among `files` that use the Cast API. */
-const castCodeIn = (files: string[]) =>
-  files.filter((file) => {
-    const source = sourceOf(file);
-    return source !== undefined && usesCastApi(file, source);
-  });
-
 /** The source files among `files` that carry one of the test ids `ids`. */
 const screensDrivenBy = (ids: string[], files: string[]) =>
   files.filter((file) => {
@@ -235,163 +211,72 @@ const screensDrivenBy = (ids: string[], files: string[]) =>
     );
   });
 
-const escapeRegExp = (text: string) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Whether the filter counts `file` under `rule`. dorny/paths-filter matches
- * with picomatch and `dot: true`, which compares the two strings first and
- * then reads the rule as a glob. Of the glob syntax only `*` and `**` are
- * modelled; the spelling test below fails on the rest.
- */
-const matches = (rule: string, file: string) => {
-  if (rule === file) return true;
-  const segments = rule.split("/");
-  const pattern = segments
-    .map((segment, index) => {
-      const last = index === segments.length - 1;
-      if (segment === "**") return last ? ".*" : "(?:[^/]*/)*";
-      const name = segment.split("*").map(escapeRegExp).join("[^/]*");
-      return last ? name : `${name}/`;
-    })
-    .join("");
-  return new RegExp(`^${pattern}$`).test(file);
-};
-
-// picomatch reads ( ) [ ] { } ? ! + @ as glob syntax: `app/(auth)/**` matches
-// app/auth/, not the route group. A rule that is a path of the repository is
-// safe, the string comparison matches it first.
-const GLOB_SYNTAX = /[()[\]{}?!+@]/;
-
 // Free disk space, dependencies, prebuild and the APK build: about 28 minutes
-// in the first runs of the workflow, and the throwaway server for the sheet
-// flow, about 3 more.
+// when the APK held three architectures, and the throwaway server for the sheet
+// flow, about 3 more. It holds one now; the bound stays, for a run without caches.
 const MINUTES_BEFORE_THE_EMULATOR = 33;
 
 describe("e2e-tier1-android.yml", () => {
   const workflow = readWorkflow("e2e-tier1-android.yml");
 
-  describe("the cast filter", () => {
-    // The emulator job costs half an hour, so it runs only on pull requests
-    // that touch cast code. The first filter named a components/cast/ that
-    // never existed and missed JellyfinCastStopReporter, which every launch on
-    // a phone mounts: a change there would have skipped the smoke flow.
-    const rules = listUnder(workflow, "cast");
+  test("drives screens by test ids the app has", () => {
+    // The flows are the ones the emulator steps run, whatever suite they
+    // belong to. They run at night and on request, so an id a screen lost
+    // would otherwise only show the next day.
+    const flows = [
+      ...new Set(
+        [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
+          (match) => match[1],
+        ),
+      ),
+    ];
+    expect(flows).not.toEqual([]);
+    const ids = flows
+      .flatMap((flow) => [
+        ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
+      ])
+      .map((match) => match[1]);
+    expect(ids).not.toEqual([]);
     const files = repositoryFiles();
-    const castCode = castCodeIn(files);
+    // A non-empty list here names ids no screen has: a typo, or a test id the
+    // flow needs and the screen lost.
+    expect(
+      ids.filter((id) => screensDrivenBy([id], files).length === 0),
+    ).toEqual([]);
+  });
 
-    test("runs on its own workflow", () => {
-      expect(rules).toContain(".github/workflows/e2e-tier1-android.yml");
-    });
+  // The TV font size rule's test writes a probe under components/tv/ and
+  // removes it, and Jest runs the two files at once: the walk listed the
+  // probe, then reading it failed with ENOENT (seen 2026-11-03).
+  test("passes over a file removed between the walk and its read", () => {
+    expect(
+      screensDrivenBy(
+        ["server-url"],
+        ["components/tv/.lint-probe-gone/Probe.tsx"],
+      ),
+    ).toEqual([]);
+  });
 
-    // The TV font size rule's test writes a probe under components/tv/ and
-    // removes it, and Jest runs the two files at once: the walk listed the
-    // probe, then reading it failed with ENOENT (seen 2026-11-03).
-    test("passes over a file removed between the walk and its read", () => {
-      expect(castCodeIn(["components/tv/.lint-probe-gone/Probe.tsx"])).toEqual(
-        [],
-      );
-      expect(
-        screensDrivenBy(
-          ["server-url"],
-          ["components/tv/.lint-probe-gone/Probe.tsx"],
-        ),
-      ).toEqual([]);
-    });
+  // The same probe's directory can go between the listing of components/tv/
+  // and its own.
+  test("passes over a directory removed between the walk and its read", () => {
+    expect(repositoryFiles("components/tv/.lint-probe-gone")).toEqual([]);
+  });
 
-    // The same probe's directory can go between the listing of components/tv/
-    // and its own.
-    test("passes over a directory removed between the walk and its read", () => {
-      expect(repositoryFiles("components/tv/.lint-probe-gone")).toEqual([]);
-    });
-
-    test("covers every file that uses the Cast API", () => {
-      // A non-empty list here names the files to add to the filter.
-      expect(
-        castCode.filter((file) => !rules.some((rule) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("covers the screens the flows drive", () => {
-      // The flows find their screens by test ids: a change to one of those
-      // screens would otherwise skip the flows that depend on it. The flows
-      // are the ones the emulator steps run, whatever suite they belong to.
-      const flows = [
-        ...new Set(
-          [...withoutComments(workflow).matchAll(/--flow (\S+\.yml)/g)].map(
-            (match) => match[1],
-          ),
-        ),
-      ];
-      expect(flows).not.toEqual([]);
-      const ids = flows
-        .flatMap((flow) => [
-          ...readFileSync(join(root, flow), "utf8").matchAll(/id: "([^"]+)"/g),
-        ])
-        .map((match) => match[1]);
-      // A non-empty list here names ids no screen has: a typo, or a test id
-      // the flow needs and the screen lost.
-      expect(
-        ids.filter((id) => screensDrivenBy([id], files).length === 0),
-      ).toEqual([]);
-      const screens = screensDrivenBy(ids, files);
-      expect(screens).not.toEqual([]);
-      expect(
-        screens.filter((file) => !rules.some((rule) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("names only rules that match a file", () => {
-      // A non-empty list here names rules left behind by a typo or a move.
-      expect(
-        rules.filter((rule) => !files.some((file) => matches(rule, file))),
-      ).toEqual([]);
-    });
-
-    test("spells its globs the way the filter reads them", () => {
-      expect(
-        rules.filter((rule) => GLOB_SYNTAX.test(rule) && !files.includes(rule)),
-      ).toEqual([]);
-    });
-
-    test.each([
-      [
-        "the library",
-        "components/cast/OutputButton.tsx",
-        'import { CastButton } from "react-native-google-cast";',
-      ],
-      [
-        "the library through require",
-        "app/_layout.tsx",
-        'const GoogleCast = require("react-native-google-cast");',
-      ],
-      [
-        "the receiver constants",
-        "hooks/useMusicCast.ts",
-        'import { RECEIVER_LOAD_TIMEOUT_MS } from "@/constants/Cast";',
-      ],
-      [
-        "the module's cast API",
-        "components/cast/OutputButton.tsx",
-        'import { presentOutputPicker } from "@/modules/mpv-player/src/cast";',
-      ],
-      [
-        "the module's cast API from inside the module",
-        "modules/mpv-player/src/index.ts",
-        'export * from "./cast/session";',
-      ],
-    ])("counts a file that imports %s", (_, file, source) => {
-      expect(usesCastApi(file, source)).toBe(true);
-    });
-
-    test("does not count a file that imports a namesake", () => {
-      expect(
-        usesCastApi(
-          "components/Casting.tsx",
-          'import { CASTING } from "@/constants/Casting";',
-        ),
-      ).toBe(false);
-    });
+  test("builds the APK for the emulator's architecture only", () => {
+    // app.json lists three, and each one compiles all the native code again.
+    const build = withoutComments(workflow)
+      .split(/\n(?=[ \t]*- name: )/)
+      .filter((step) => step.includes("run: bun run build:android:local"));
+    expect(build).toHaveLength(1);
+    const built = build[0].match(
+      /^ +ORG_GRADLE_PROJECT_reactNativeArchitectures: (\S+)$/m,
+    )?.[1];
+    const emulated = [
+      ...withoutComments(workflow).matchAll(/^ +arch: (\S+)$/gm),
+    ].map((match) => match[1]);
+    expect(emulated).not.toEqual([]);
+    expect([...new Set(emulated)]).toEqual([built]);
   });
 
   describe("the emulator steps", () => {
@@ -500,7 +385,6 @@ test("validates the signed iOS repack before the signed branch exits", () => {
 type UnpackShape = {
   entries: string[];
   files: string[];
-  skip?: string;
 };
 
 const permutations = (items: string[]): string[][] =>
@@ -541,9 +425,7 @@ const unpackCases: {
       {
         entries: ["control.json", "output.json", "pr-number"],
         files: ["control.json", "output.json", "pr-number"],
-        skip: "false",
       },
-      { entries: ["pr-number"], files: ["pr-number"], skip: "true" },
     ],
     invalid: [
       [
@@ -551,6 +433,7 @@ const unpackCases: {
         ["control.json", "output.json", "pr-number", "node_modules/.bin/bun"],
       ],
       ["the legacy shape", ["output.json", "pr-number"]],
+      ["only pr-number", ["pr-number"]],
       ["pr-number missing", ["control.json", "output.json"]],
       [
         "one file twice",
@@ -600,7 +483,7 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
 
   test.each(shapes)(
     "unpacks an accepted artifact shape, flat",
-    ({ entries, files, skip }) => {
+    ({ entries, files }) => {
       const orders = entries.length === 1 ? [entries] : permutations(entries);
       for (const order of orders) {
         const { code, asked, output } = unpack(order);
@@ -614,7 +497,7 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
           "-d",
           expect.any(String),
         ]);
-        expect(output).toBe(skip === undefined ? "" : `skip=${skip}\n`);
+        expect(output).toBe("");
       }
     },
   );
@@ -630,58 +513,32 @@ describe.each(unpackCases)("$name", ({ name, step, shapes, invalid }) => {
   );
 });
 
-describe("perf.yml", () => {
-  const workflow = withoutComments(readWorkflow("perf.yml"));
+// Neither gates a merge and both are slow, so they run on a pull request only
+// while it has their label, and another label neither starts nor cancels one.
+describe.each([
+  ["perf.yml", "perf"],
+  ["e2e-tier1-android.yml", "e2e"],
+])("%s on a pull request", (file, label) => {
+  const workflow = withoutComments(readWorkflow(file));
 
-  test("gates measurement on performance-relevant changes or the perf label", () => {
-    const gate = runOf(
-      readWorkflow("perf.yml"),
-      "🚦 Check whether performance measurement is needed",
-    );
-    const list = gate.match(/pathspecs=\(\n([\s\S]*?)\n\s*\)/)?.[1];
-    expect(list).toBeDefined();
-    const pathspecs = (list ?? "")
-      .split("\n")
-      .map((line) => line.trim().replace(/^'(.*)'$/, "$1"))
-      .map((pathspec) => pathspec.replace(/^:\(glob\)/, ""));
-    expect(pathspecs).toEqual([
-      "app/**",
-      "components/**",
-      "hooks/**",
-      "providers/**",
-      "services/**",
-      "utils/**",
-      "constants/**",
-      "modules/**",
-      "i18n*",
-      "test-utils/**",
-      "**/*.perf-test.*",
-      "jest.config.js",
-      "jest.perf.config.js",
-      "babel.config.js",
-      "tsconfig*.json",
-      "scripts/reassure-*.ts",
-      "package.json",
-      "bun.lock",
-      "patches/**/*.patch",
-      ".github/workflows/perf*.yml",
-    ]);
+  test(`runs only with the ${label} label`, () => {
     expect(workflow).toContain(
       "types: [opened, synchronize, reopened, labeled]",
     );
     expect(workflow).toContain(
-      "contains(github.event.pull_request.labels.*.name, 'perf')",
+      `if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, '${label}') && (github.event.action != 'labeled' || github.event.label.name == '${label}'))`,
     );
   });
 
-  test("does not let another label cancel or start a perf measurement", () => {
+  test("is not cancelled by another label", () => {
     expect(workflow).toContain(
-      "if: github.event.action != 'labeled' || github.event.label.name == 'perf'",
-    );
-    expect(workflow).toContain(
-      "github.event.action == 'labeled' && github.event.label.name != 'perf' && format('-{0}', github.run_id)",
+      `github.event.action == 'labeled' && github.event.label.name != '${label}' && format('-{0}', github.run_id)`,
     );
   });
+});
+
+describe("perf.yml", () => {
+  const workflow = withoutComments(readWorkflow("perf.yml"));
 
   test("supports manual check_stability dispatch running perf:stability", () => {
     expect(workflow).toMatch(
@@ -730,20 +587,6 @@ describe("perf-comment.yml contract", () => {
     expect(workflow).toContain("sparse-checkout: scripts/reassure-report.ts");
     expect(workflow).toContain("sparse-checkout-cone-mode: false");
     expect(workflow).toContain("persist-credentials: false");
-  });
-
-  test("skips checkout, rendering and commenting for a measurement-free artifact", () => {
-    const condition =
-      "if: steps.check.outputs.number && steps.unpack.outputs.skip != 'true'";
-    for (const name of [
-      "🛒 Checkout default branch",
-      "🍞 Setup Bun",
-      "✍️ Render the comment",
-      "🏷️ Adopt legacy performance comment",
-      "💬 Comment on the PR",
-    ]) {
-      expect(workflow).toContain(`- name: ${name}\n        ${condition}`);
-    }
   });
 
   test("renders success and failure comments with the head SHA and workflow run URL", () => {
@@ -912,7 +755,7 @@ describe("perf-comment.yml contract", () => {
       source.indexOf("- name: 🏷️ Adopt legacy performance comment"),
     ).toBeLessThan(source.indexOf("- name: 💬 Comment on the PR"));
     expect(workflow).toContain(
-      "uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88",
+      "uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe",
     );
     expect(workflow).toMatch(
       /number:\s*\$\{\{\s*steps\.check\.outputs\.number\s*\}\}/,
@@ -924,9 +767,15 @@ describe("perf-comment.yml contract", () => {
 
 describe("linting.yml", () => {
   // CONTRIBUTING.md asks for `bun run test` before a pull request, and CI runs
-  // the same commands as one job each. Both lists are kept by hand: CI gained
-  // the bench's own tests and the local gate did not.
-  const ciCommands = listUnder(readWorkflow("linting.yml"), "command");
+  // the same commands: one job each for those develop requires by name, one job
+  // for the rest. Both lists are kept by hand: CI gained the bench's own tests
+  // and the local gate did not.
+  const linting = withoutComments(readWorkflow("linting.yml"));
+  const matrixCommands = listUnder(linting, "command");
+  const sharedJobCommands = [
+    ...linting.matchAll(/^ +run: bun run ([\w:-]+)$/gm),
+  ].map((match) => match[1]);
+  const ciCommands = [...matrixCommands, ...sharedJobCommands];
   const localGate: string[] = JSON.parse(
     readFileSync(join(root, "package.json"), "utf8"),
   )
@@ -944,8 +793,35 @@ describe("linting.yml", () => {
         (command) => !CI_ONLY.includes(command) && !localGate.includes(command),
       ),
     ).toEqual([]);
+    expect(
+      localGate.filter((command) => !ciCommands.includes(command)),
+    ).toEqual([]);
+  });
+
+  // develop requires "🔍 Lint & Test (<command>)" by name: a command that leaves
+  // the matrix would block every pull request on a check that never comes.
+  test("keeps a job for each command develop requires", () => {
+    expect(linting).toMatch(
+      /name: "🔍 Lint & Test \(\$\{\{ matrix\.command \}\}\)"/,
+    );
+    expect([...matrixCommands].sort()).toEqual([
+      "check",
+      "format",
+      "lint",
+      "typecheck",
+    ]);
   });
 });
+
+// The merge queue ran these on the very commit it pushes to develop.
+test.each(["linting.yml", "check-lockfile.yml"])(
+  "%s does not run again on develop",
+  (name) => {
+    const workflow = withoutComments(readWorkflow(name));
+    expect(workflow).toMatch(/^ {2}merge_group:/m);
+    expect(workflow).not.toMatch(/^ {2}push:/m);
+  },
+);
 
 const workflowFiles = readdirSync(join(root, ".github/workflows")).filter(
   (name) => /\.ya?ml$/.test(name),
@@ -965,6 +841,204 @@ describe("every workflow", () => {
   });
 });
 
+/** The `on:` block of a workflow, without its comments. */
+const triggersOf = (name: string) =>
+  withoutComments(readWorkflow(name)).match(/^on:\n(?:(?: .*)?\n)+/m)?.[0] ??
+  "";
+
+describe("the caches", () => {
+  // A run reads the caches of its own branch and of the default one, so what a
+  // pull request or a merge queue entry saves serves no other. Those copies
+  // filled the 10 GB of the repository and pushed develop's caches out.
+  // setup-bun keeps the bun binary in the same place.
+  const USES_A_CACHE =
+    /uses: (actions\/cache(\/save)?@|oven-sh\/setup-bun@|\.\/\.github\/actions\/setup-ccache)/;
+  const eventsOf = (name: string) =>
+    [...triggersOf(name).matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]);
+  // A run started by hand does not make a workflow one that feeds develop.
+  const neverRunsOnDevelop = workflowFiles.filter((name) => {
+    const events = eventsOf(name).filter(
+      (event) => event !== "workflow_dispatch",
+    );
+    return (
+      events.length > 0 &&
+      events.every((event) => ["pull_request", "merge_group"].includes(event))
+    );
+  });
+  const cached = neverRunsOnDevelop.filter((name) =>
+    USES_A_CACHE.test(withoutComments(readWorkflow(name))),
+  );
+
+  test("are only read by a workflow of pull requests and the queue", () => {
+    expect(cached).not.toEqual([]);
+    // At the top level it holds for every job; one that sets its own mode
+    // would override it.
+    expect(
+      cached.filter((name) => {
+        const modes = [
+          ...withoutComments(readWorkflow(name)).matchAll(
+            /^( *)cache-mode: *(\S+)/gm,
+          ),
+        ].map((match) => `${match[1]}${match[2]}`);
+        return modes.length !== 1 || modes[0] !== "read";
+      }),
+    ).toEqual([]);
+  });
+});
+
+const nameOf = (file: string) =>
+  readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1] ?? file;
+
+// It runs on develop and on every pull request, and no other branch can restore
+// what a pull request saves: those copies pushed develop's out of the 10 GB.
+test("build-apps.yml saves its caches on develop only", () => {
+  const uses = [
+    withoutComments(readWorkflow("build-apps.yml")),
+    ...["setup-ccache", "setup-android-cache"].map((action) =>
+      readFileSync(join(root, `.github/actions/${action}/action.yml`), "utf8"),
+    ),
+  ].join("\n");
+  expect(uses).toContain("uses: ./.github/actions/cache-on-develop");
+  expect(uses).not.toMatch(/uses: actions\/cache(\/save)?@/);
+  const steps = readFileSync(
+    join(root, ".github/actions/cache-on-develop/action.yml"),
+    "utf8",
+  );
+  expect(
+    [...steps.matchAll(/- if: (.+)\n\s+uses: (actions\/cache\S*)@/g)].map(
+      ([, condition, action]) => [condition, action],
+    ),
+  ).toEqual([
+    ["github.ref == 'refs/heads/develop'", "actions/cache"],
+    ["github.ref != 'refs/heads/develop'", "actions/cache/restore"],
+  ]);
+});
+
+// A pull request runs the workflow of its merge with develop on the files of its
+// own head. One behind develop lacks an action added since, and the job failed
+// with "Can't find 'action.yml'" (run 49471212755).
+test("jobs on a pull request's head take the shared actions from the workflow's commit", () => {
+  const TAKES_THEM =
+    /if: github\.event_name == 'pull_request'\n +run: \|\n +git fetch .* origin "\$GITHUB_SHA"\n +git restore --source=FETCH_HEAD --worktree -- \.github\/actions\n/;
+  const jobs = workflowFiles.flatMap((name) =>
+    withoutComments(readWorkflow(name))
+      .split(/^ {2}(?=[\w-]+:\s*$)/m)
+      .filter(
+        (job) =>
+          job.includes("ref: ${{ github.event.pull_request.head.sha") &&
+          job.includes("uses: ./.github/actions/"),
+      )
+      .map((job) => ({ job, name: `${name} ${job.split(":")[0]}` })),
+  );
+  expect(jobs).not.toEqual([]);
+  expect(
+    jobs
+      .filter(({ job }) => {
+        const taken = job.search(TAKES_THEM);
+        return taken < 0 || taken > job.indexOf("uses: ./.github/actions/");
+      })
+      .map(({ name }) => name),
+  ).toEqual([]);
+});
+
+// A local action fetches the actions it uses when it runs. Two in one parallel
+// group fetched actions/cache at once and broke each other's copy.
+test("no parallel group runs a local action", () => {
+  const groups = workflowFiles.flatMap((file) =>
+    [
+      ...withoutComments(readWorkflow(file)).matchAll(
+        /^( *)- parallel:\n((?:\1 {4}.*\n|\n)+)/gm,
+      ),
+    ].map(([, , steps]) => ({ file, steps })),
+  );
+  expect(groups).not.toEqual([]);
+  expect(
+    groups
+      .filter(({ steps }) => /uses: ["']?\.\//.test(steps))
+      .map(({ file }) => file),
+  ).toEqual([]);
+});
+
+describe("notification.yml", () => {
+  const patterns = listUnder(triggersOf("notification.yml"), "workflows");
+  const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));
+  const answersAnother = (file: string) =>
+    /^ {2}workflow_run:/m.test(triggersOf(file));
+
+  test("follows what develop starts by itself", () => {
+    const startedByDevelop = workflowFiles.filter(
+      (file) =>
+        !answersAnother(file) &&
+        /^ {2}(schedule:|push:\n {4}branches: \[.*\bdevelop\b)/m.test(
+          triggersOf(file),
+        ),
+    );
+    expect(startedByDevelop).toContain("build-apps.yml");
+    // A non-empty list here names the workflows to add to notification.yml.
+    expect(
+      startedByDevelop.map(nameOf).filter((name) => !followed.includes(name)),
+    ).toEqual([]);
+  });
+
+  // A workflow that answers another one runs on develop for every pull request,
+  // so following those fills the list of runs with skipped notifications.
+  test("follows no workflow that answers another one", () => {
+    const names = workflowFiles
+      .filter((file) => !answersAnother(file))
+      .map(nameOf);
+    expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // GitHub reads each entry as a glob pattern: an unescaped "+" repeats the
+  // character before it, and the entry no longer matches its own workflow.
+  test("escapes the pattern characters of each name", () => {
+    expect(
+      patterns.filter((pattern) =>
+        /[*+?[\]!]/.test(pattern.replace(/\\./g, "")),
+      ),
+    ).toEqual([]);
+  });
+
+  // GitHub gives a fork's pull request no secret, so its ping can only fail.
+  test("announces no pull request of a fork", () => {
+    expect(readWorkflow("notification.yml")).toContain(
+      "github.event.pull_request.head.repo.full_name == github.repository",
+    );
+  });
+});
+
+// The action reads its text as a template. An expression GitHub fills in
+// becomes part of that template, so a title with a brace or a quote breaks the
+// message: event values go through the action's own EVENT_PAYLOAD.
+describe("the Discord messages", () => {
+  const messages = workflowFiles.flatMap((file) =>
+    withoutComments(readWorkflow(file))
+      .split(/^ {6}- /m)
+      .filter((step) => step.includes("uses: Ilshidur/action-discord@"))
+      .map((step) => ({
+        file,
+        args: step.match(/^ {10}args: \|\n((?: {12}.*\n)+)/m)?.[1] ?? "",
+      })),
+  );
+
+  test("are all read by this test", () => {
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.filter(({ args }) => !args)).toEqual([]);
+  });
+
+  test("take only the repository and the run from expressions", () => {
+    const FIXED = ["github.repository", "github.run_id", "github.server_url"];
+    expect(
+      messages.flatMap(({ file, args }) =>
+        [...args.matchAll(/\$\{\{\s*(.*?)\s*\}\}/g)]
+          .map((match) => match[1])
+          .filter((expression) => !FIXED.includes(expression))
+          .map((expression) => `${file}: ${expression}`),
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe("retry-runner-acquisition.yml", () => {
   const namesIn = (list: string | undefined): string[] =>
     JSON.parse(list ?? "[]");
@@ -976,11 +1050,35 @@ describe("retry-runner-acquisition.yml", () => {
 
   // A name no workflow answers to never fires: no error, no run.
   test("follows workflows that exist", () => {
-    const names = workflowFiles.map(
-      (file) => readWorkflow(file).match(/^name:\s*(.+?)\s*$/m)?.[1],
-    );
+    const names = workflowFiles.map(nameOf);
     expect(followed).not.toEqual([]);
     expect(followed.filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // notification.yml stays quiet on a predicted retry and does not follow this
+  // workflow, so a retry that breaks has nobody else to say so. A job that
+  // times out is cancelled, not failed, and at job level failure() and
+  // cancelled() both miss it: only the result of the job tells.
+  test("pings Discord itself when the retry breaks", () => {
+    const [, jobs] = withoutComments(
+      readWorkflow("retry-runner-acquisition.yml"),
+    ).split(/^jobs:\n/m);
+    const [, retry, ping, ...others] = jobs.split(/^ {2}(?=[\w-]+:\s*$)/m);
+    expect(others).toEqual([]);
+    expect(retry).toMatch(/^retry:/);
+    expect(ping).toMatch(/^ {4}needs: retry$/m);
+    expect(ping).toContain(
+      `if: \${{ always() && contains(fromJSON('["failure", "cancelled"]'), needs.retry.result) }}\n`,
+    );
+    expect(ping).toMatch(/^ {4}permissions: \{\}$/m);
+    expect(ping).toContain("secrets.WEBHOOK_FAILED_JOB_URL");
+    const action = /uses: Ilshidur\/action-discord@\w+/;
+    expect(ping?.match(action)?.[0]).toBe(
+      readWorkflow("notification.yml").match(action)?.[0],
+    );
+    // A Docker action: its image is built before the first step of its job, so
+    // in the retry's own job a broken build would stop the re-run and the ping.
+    expect(retry).not.toMatch(action);
   });
 
   // A workflow missing there pings Discord for a run that is being retried.

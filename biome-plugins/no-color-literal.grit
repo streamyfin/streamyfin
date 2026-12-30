@@ -1,0 +1,99 @@
+language js
+
+// Biome's Grit plugins cannot import a color table. Keep this snapshot in sync
+// with W3C CSS Color 4 §6.1 (https://www.w3.org/TR/css-color-4/#named-colors).
+function cssColorNames() {
+  return `(?ix:
+    aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|
+    blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|
+    chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|
+    darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|
+    darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|
+    darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|
+    deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|
+    forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|
+    greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|
+    lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|
+    lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|
+    lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|
+    lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|
+    mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|
+    mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|
+    midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|
+    olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|
+    paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|
+    powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|
+    salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|
+    slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|
+    turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen
+  )`
+}
+
+or {
+  or {
+    or {
+      JsStringLiteralExpression(),
+      JsxString()
+    } as $literal where {
+      $literal <: r"^.(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*\)).$"
+    },
+    JsTemplateChunkElement() as $literal where {
+      $literal <: r"^(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\(.*)$"
+    }
+  } where {
+    register_diagnostic(span=$literal, message="Never write a color literal. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="warn")
+  },
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement()
+  } as $classes where {
+    $names = cssColorNames(),
+    $classes <: r`(?s)^(?:.*[^A-Za-z0-9_-])?(?:bg|text|border|ring(?:-offset)?|divide|from|to|via|shadow|fill|stroke|outline|placeholder|decoration)(?:-[tblrxyse])?-(?:\\[(?:color:)?(?:#|rgb|hsl|$names\\])|(?:neutral|gray|zinc|slate|stone|purple|red|green|yellow|amber|blue|indigo|violet|pink|orange|emerald|teal|cyan|sky|lime|rose|fuchsia)-[0-9]).*$`,
+    register_diagnostic(span=$classes, message="Never use a color outside the palette. Use a class such as bg-surface or text-foreground-muted, see docs/conventions/colors.md.", severity="warn")
+  },
+  or {
+    `$key: $value`,
+    JsxAttribute(name=$key, initializer=$value)
+  } as $property where {
+    $key <: r"^['\"]?(?:color|[A-Za-z]*Color|fill|stroke)['\"]?$",
+    // Only direct props and top-level keys of a spread can select a variant.
+    not and {
+      or {
+        $property <: JsxAttribute(),
+        and {
+          $property <: within JsObjectExpression() as $object,
+          $object <: within JsxSpreadAttribute() until not or {
+            $object,
+            JsParenthesizedExpression(),
+            TsAsExpression(),
+            TsSatisfiesExpression(),
+            TsNonNullAssertionExpression()
+          }
+        }
+      },
+      $property <: within or {
+        JsxOpeningElement(name=$tag),
+        JsxSelfClosingElement(name=$tag)
+      },
+      or {
+        and { $tag <: r"^Button$", $key <: r"^['\"]?color['\"]?$" },
+        and {
+          $tag <: r"^ListItem(?:Content)?$",
+          $key <: r"^['\"]?(?:text|subtitle)Color['\"]?$"
+        }
+      }
+    },
+    $value <: contains or {
+      JsStringLiteralExpression(),
+      JsxString(),
+      // A template literal's text, which has no quotes.
+      JsTemplateChunkElement()
+    } as $name where {
+      $names = cssColorNames(),
+      $name <: r`^[^A-Za-z0-9_-]?$names[^A-Za-z0-9_-]?$`,
+      $name <: not within JsBinaryExpression()
+    },
+    register_diagnostic(span=$name, message="Never write a named color. Use a token of Colors from @/constants/Colors, see docs/conventions/colors.md.", severity="warn")
+  }
+}

@@ -109,18 +109,20 @@ export const lchOf = (color: string): Lch | null => {
  * The remote player's background from its artwork's color: the color's hue and
  * chroma, as much of the chroma as sRGB holds, at tone 20 on top and tone 10
  * below (CIELAB L*), so white text and the accent read whatever the artwork.
- * No color, or one too grey to tint with, gives the neutral.
+ * No color, or one too grey to tint with, gives the neutral. `tones` puts the
+ * tint, or the neutral's hue, at other tones: the mini player's.
  */
 export const remoteTint = (
   color: string | null | undefined,
+  tones?: { top: number; bottom: number },
 ): RemotePlayerTint => {
-  const source = color ? lchOf(color) : null;
-  if (!source || source.c < REMOTE_TINT_MIN_CHROMA) {
-    return { ...REMOTE_TINT_NEUTRAL, accent: REMOTE_PLAYER_ACCENT };
-  }
+  const read = color ? lchOf(color) : null;
+  const usable = read && read.c >= REMOTE_TINT_MIN_CHROMA ? read : null;
+  const source = usable ?? (tones ? lchOf(REMOTE_TINT_NEUTRAL.top) : null);
+  if (!source) return { ...REMOTE_TINT_NEUTRAL, accent: REMOTE_PLAYER_ACCENT };
   return {
-    top: atTone(source, REMOTE_TINT_TOP_TONE),
-    bottom: atTone(source, REMOTE_TINT_BOTTOM_TONE),
+    top: atTone(source, tones?.top ?? REMOTE_TINT_TOP_TONE),
+    bottom: atTone(source, tones?.bottom ?? REMOTE_TINT_BOTTOM_TONE),
     accent: REMOTE_PLAYER_ACCENT,
   };
 };

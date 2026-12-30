@@ -1,7 +1,7 @@
-import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View, type ViewProps } from "react-native";
+import { RowChevron } from "@/components/common/RowChevron";
 import { APP_LANGUAGES } from "@/i18n";
 import { useSettings } from "@/utils/atoms/settings";
 import { textCollator } from "@/utils/collation";
@@ -63,11 +63,7 @@ export const AppLanguageSelector: React.FC<Props> = () => {
                     (l) => l.value === settings?.preferedLanguage,
                   )?.label || t("home.settings.languages.system")}
                 </Text>
-                <Ionicons
-                  name='chevron-expand-sharp'
-                  size={18}
-                  color='#5A5960'
-                />
+                <RowChevron kind='expand' />
               </View>
             }
             title={t("home.settings.languages.title")}

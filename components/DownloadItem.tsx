@@ -1,7 +1,7 @@
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetView,
+  BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import type {
   BaseItemDto,
@@ -13,11 +13,12 @@ import { t } from "i18next";
 import { useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, Switch, View, type ViewProps } from "react-native";
+import { Alert, Platform, View, type ViewProps } from "react-native";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
@@ -525,7 +526,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         keyboardBehavior='interactive'
         keyboardBlurBehavior='restore'
       >
-        <BottomSheetView>
+        {/* The sheet stops at the screen's height, which a phone held sideways
+            reaches: Download is then a scroll away instead of out of reach. */}
+        <BottomSheetScrollView>
           <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
             <View>
               <Text className='font-bold text-2xl text-neutral-100'>
@@ -552,9 +555,12 @@ export const DownloadItems: React.FC<DownloadProps> = ({
               {itemsNotDownloaded.length > 1 && (
                 <View className='flex flex-row items-center justify-between w-full py-2'>
                   <Text>{t("item_card.download.download_unwatched_only")}</Text>
-                  <Switch
+                  <SettingSwitch
                     onValueChange={setDownloadUnwatchedOnly}
                     value={downloadUnwatchedOnly}
+                    accessibilityLabel={t(
+                      "item_card.download.download_unwatched_only",
+                    )}
                   />
                 </View>
               )}
@@ -635,7 +641,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
               {t("item_card.download.download_button")}
             </Button>
           </View>
-        </BottomSheetView>
+        </BottomSheetScrollView>
       </BottomSheetModal>
     </View>
   );

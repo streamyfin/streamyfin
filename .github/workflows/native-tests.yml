@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+# A cache saved here serves no other branch, and pushes develop's out of the 10 GB.
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -64,7 +67,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
         # Same pin as build-apps.yml: the default JDK of ubuntu-26.04 breaks the RN/AGP build.
@@ -96,6 +99,36 @@ jobs:
 
       - name: 🛠️ Generate project files
         run: bun run prebuild
+
+      # Maven Central answers 429 to hosted runners now and then, and one refused file fails the
+      # job before a test runs. The Gradle cache does not cover the test dependencies: its key is
+      # the one of build-apps.yml, which never downloads them. Google's mirror serves the same
+      # files. Written outside the repository: a .gradle file in it would change that key.
+      - name: 🪞 Read Maven Central through Google's mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'GRADLE'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+          def central = ['repo.maven.apache.org', 'repo1.maven.org']
+          def useMirror = { repositories ->
+            repositories.withType(MavenArtifactRepository).configureEach {
+              if (it.url.host in central) it.url = mirror
+            }
+          }
+          beforeSettings { settings ->
+            useMirror(settings.buildscript.repositories)
+            useMirror(settings.pluginManagement.repositories)
+            useMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+            useMirror(buildscript.repositories)
+            useMirror(repositories)
+            // Robolectric downloads its Android jars itself, while the tests run.
+            tasks.withType(Test).configureEach {
+              systemProperty 'robolectric.dependency.repo.url', mirror
+            }
+          }
+          GRADLE
 
       - name: 🧪 Run the module unit tests
         working-directory: android

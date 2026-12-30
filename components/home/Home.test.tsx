@@ -286,6 +286,28 @@ describe("Home (mobile)", () => {
     await flushQueryUpdates();
   });
 
+  // A served layout replaces the app's own rows, and used to take this one away.
+  it("ends the server's layout with the upcoming row when the setting is on", async () => {
+    stubServer();
+    api.mock
+      .onGet(/\/Shows\/Upcoming/)
+      .reply(200, { Items: makeItems(2, "Airing", "Movie") });
+    setMockSettings({
+      showUpcomingOnHome: true,
+      home: { sections: [{ title: "Movies first", items: {} }] },
+    });
+
+    await render(<Home />, { wrapper: QueryWrapper });
+
+    expect(await screen.findByText("Airing 0")).toBeTruthy();
+    const titles = screen.getAllByText(/^(Movies first|upcoming\.title)$/);
+    expect(titles.map((title) => title.props.children)).toEqual([
+      "Movies first",
+      "upcoming.title",
+    ]);
+    await flushQueryUpdates();
+  });
+
   // The plugin's limit is a page, not a total: a full page smaller than the
   // home's own must not read as the last one.
   it.each([
@@ -468,6 +490,39 @@ describe("Home (mobile)", () => {
     await waitFor(() => expect(section0Requests).toBe(1));
     await waitFor(() => expect(section2Requests).toBe(1));
     expect(await screen.findByText("CustomSection2 0")).toBeTruthy();
+    await flushQueryUpdates();
+  });
+
+  // A refresh during a short server outage replaced the whole home with the
+  // error screen, which had no way out but restarting the app.
+  it("keeps the home on screen when refreshing the libraries fails", async () => {
+    stubServer();
+    const client = createClient();
+    await render(<Home />, { wrapper: makeWrapper(client) });
+    await screen.findByText("Resume 0");
+
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await act(() => client.refetchQueries({ queryKey: ["home", "userViews"] }));
+    await flushQueryUpdates();
+
+    expect(client.getQueryState(["home", "userViews", "user-1"])?.status).toBe(
+      "error",
+    );
+    expect(screen.queryByText("home.oops")).toBeNull();
+    expect(screen.getByText("Resume 0")).toBeTruthy();
+  });
+
+  it("loads the home from the error screen's retry button", async () => {
+    stubServer();
+    api.mock.onGet(/\/UserViews\?/).reply(500);
+    await render(<Home />, { wrapper: QueryWrapper });
+    await screen.findByText("home.oops");
+
+    stubServer();
+    await fireEvent.press(screen.getByText("home.retry"));
+
+    expect(await screen.findByText("Resume 0")).toBeTruthy();
+    expect(screen.queryByText("home.oops")).toBeNull();
     await flushQueryUpdates();
   });
 

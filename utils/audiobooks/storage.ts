@@ -37,11 +37,6 @@ const writeJson = (key: string, value: unknown) => {
   }
 };
 
-/** The account a record belongs to, null when signed out. */
-export const accountKeyFor = (
-  user?: { Id?: string | null; ServerId?: string | null } | null,
-): string | null => (user?.Id ? `${user.ServerId ?? ""}:${user.Id}` : null);
-
 // ---------------------------------------------------------------- progress
 
 const isProgress = (value: unknown): value is LocalBookProgress =>
