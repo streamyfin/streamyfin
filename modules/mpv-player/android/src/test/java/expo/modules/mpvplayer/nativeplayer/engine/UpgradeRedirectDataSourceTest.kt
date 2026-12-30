@@ -3,8 +3,10 @@ package expo.modules.mpvplayer.nativeplayer.engine
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocketFactory
@@ -114,5 +116,67 @@ class UpgradeRedirectDataSourceTest {
         val error = assertThrows(HttpDataSource.InvalidResponseCodeException::class.java) { load(streamUrl) }
         assertEquals(404, error.responseCode)
         assertEquals(307, (error.suppressed.single() as HttpDataSource.InvalidResponseCodeException).responseCode)
+    }
+
+    /** The source of a player whose read timeout the held answers outlast. */
+    private fun impatientSource(): UpgradeRedirectDataSource {
+        val http = { DefaultHttpDataSource.Factory().setReadTimeoutMs(300).createDataSource() }
+        return UpgradeRedirectDataSource(StreamHeaderScope(streamUrl), http(), http())
+    }
+
+    private fun UpgradeRedirectDataSource.openAt(position: Long) {
+        open(DataSpec.Builder().setUri(streamUrl).setPosition(position).build())
+        close()
+    }
+
+    /** Asks for [position] while the server holds its answers; the requests that made. */
+    private fun UpgradeRedirectDataSource.requestsHeldAt(position: Long): Int {
+        val before = server.requestCount
+        repeat(2) { server.enqueue(MockResponse().setHeadersDelay(1, TimeUnit.SECONDS)) }
+        val error = assertThrows(HttpDataSource.HttpDataSourceException::class.java) { openAt(position) }
+        assertTrue(error.cause is SocketTimeoutException)
+        close()
+        return server.requestCount - before
+    }
+
+    @Test fun aSlowAnswerInAnOpenFileIsAskedForOnceMore() {
+        server.enqueue(MockResponse().setBody("media"))
+        val source = impatientSource()
+        source.openAt(0)
+        assertEquals(2, source.requestsHeldAt(1_000))
+        server.next()
+        assertEquals(List(2) { "bytes=1000-" }, List(2) { server.next().getHeader("Range") })
+    }
+
+    @Test fun theStartOfAnOpenFileIsAskedForOnceMoreToo() {
+        server.enqueue(MockResponse().setBody("media"))
+        val source = impatientSource()
+        source.openAt(0)
+        assertEquals(2, source.requestsHeldAt(0))
+    }
+
+    @Test fun aFileThatNeverOpenedIsLeftToThePlayer() {
+        assertEquals(1, impatientSource().requestsHeldAt(0))
+    }
+
+    @Test fun aServerThatStaysSilentIsNotAskedTwiceEachTime() {
+        server.enqueue(MockResponse().setBody("media"))
+        val source = impatientSource()
+        source.openAt(0)
+        assertEquals(2, source.requestsHeldAt(1_000))
+        assertEquals(1, source.requestsHeldAt(500))
+    }
+
+    @Test fun aCancelledLoadIsNotAskedForAgain() {
+        server.enqueue(MockResponse().setBody("media"))
+        val source = impatientSource()
+        source.openAt(0)
+        // Media3 interrupts the thread of a load it cancels, which the next seek waits for.
+        Thread.currentThread().interrupt()
+        try {
+            assertEquals(1, source.requestsHeldAt(1_000))
+        } finally {
+            Thread.interrupted()
+        }
     }
 }
