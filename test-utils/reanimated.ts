@@ -160,6 +160,7 @@ export const reanimatedModule = {
       return () => {
         reactions.delete(runner);
       };
+      // biome-ignore lint/correctness/useExhaustiveDependencies: the list belongs to the caller, as in the real one
     }, deps);
   },
   useSharedValue: <Value>(initial: Value) =>

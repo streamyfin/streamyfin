@@ -254,13 +254,12 @@ class AudioPlayerScreenTest {
     @Test
     fun theWholeLengthIsTheOneOfWhatPlaysNow() {
         val film = PlayerViewModel().apply {
-            displayPosition = 10.0
-            duration = 600.0
+            onPositionChanged(10.0, duration = 600.0, cacheSeconds = 0.0)
         }
         activity.setContentView(ComposeView(activity).apply { setContent { PlayerBottomBar(film) } })
         PlayerTestLooper.run()
         assertEquals("10:00", timeLeftSays())
-        film.duration = 1500.0
+        film.onPositionChanged(10.0, duration = 1500.0, cacheSeconds = 0.0)
         PlayerTestLooper.run()
         assertEquals("25:00", timeLeftSays())
     }

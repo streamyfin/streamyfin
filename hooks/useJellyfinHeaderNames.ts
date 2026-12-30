@@ -13,6 +13,7 @@ export const useJellyfinHeaderNames = () => {
   const serverUrl = storage.getString("serverUrl");
   // They are edited on another page, with this one still mounted.
   const version = useAtomValue(customHeadersVersionAtom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(version): a new version reads the saved headers again
   return useMemo(
     () => ({
       sent: Object.keys(getJellyfinHeaders(serverUrl)),
