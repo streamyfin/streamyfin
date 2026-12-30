@@ -1,6 +1,7 @@
 import {
   QueryClient,
   QueryClientProvider,
+  useInfiniteQuery,
   useQuery,
 } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react-native";
@@ -258,5 +259,43 @@ describe("ServerUrlProvider", () => {
     expect(screen.getByText("from the local URL")).toBeTruthy();
     // Nothing that was answered is asked twice.
     expect(asked).toEqual([REMOTE_URL, "answered", LOCAL_URL]);
+  });
+
+  test("asks again for the next page that still waits, not only the ones shown", async () => {
+    atHomeWith({ enabled: true, localUrl: LOCAL_URL, homeWifiSSIDs: ["Home"] });
+    let loadMore = () => {};
+    const List = () => {
+      const basePath = useAtomValue(apiAtom)?.basePath ?? "";
+      const { data, fetchNextPage } = useInfiniteQuery({
+        queryKey: ["list"],
+        initialPageParam: 1,
+        getNextPageParam: (_last, pages) => pages.length + 1,
+        queryFn: ({ pageParam }) =>
+          pageParam === 1 || basePath === LOCAL_URL
+            ? `page ${pageParam}`
+            : new Promise<string>(() => {}),
+      });
+      loadMore = () => void fetchNextPage();
+      return <Text>{data?.pages.join(", ") ?? "loading"}</Text>;
+    };
+    await render(
+      <Wrapper>
+        <List />
+      </Wrapper>,
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByText("page 1")).toBeTruthy();
+    await act(async () => loadMore());
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1_000);
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+
+    expect(screen.getByText("page 1, page 2")).toBeTruthy();
   });
 });

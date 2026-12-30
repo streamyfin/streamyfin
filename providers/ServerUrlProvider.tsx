@@ -1,8 +1,4 @@
-import {
-  notifyManager,
-  type Query,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import type React from "react";
 import {
@@ -131,19 +127,22 @@ function ServerUrlProviderMobile({ children }: Props): React.ReactElement {
   useEffect(() => {
     if (!api || movingToRef.current !== api.basePath) return;
     movingToRef.current = null;
-    const unanswered = new Set<Query>(
-      queryClient
-        .getQueryCache()
-        .findAll({ type: "active" })
-        .filter(
-          ({ state }) =>
-            state.fetchStatus !== "idle" || state.status === "error",
-        ),
-    );
-    const filters = { predicate: (query: Query) => unanswered.has(query) };
+    const unanswered = queryClient
+      .getQueryCache()
+      .findAll({ type: "active" })
+      .filter(
+        ({ state }) => state.fetchStatus !== "idle" || state.status === "error",
+      );
     notifyManager.batch(() => {
-      void queryClient.cancelQueries(filters);
-      void queryClient.refetchQueries(filters);
+      for (const query of unanswered) {
+        // Says which page a list was loading: a plain refetch only asks for the
+        // pages it already has.
+        const { fetchMeta } = query.state;
+        void query.cancel({ revert: true });
+        query
+          .fetch(undefined, { meta: fetchMeta ?? undefined })
+          .catch(() => {});
+      }
     });
   }, [api, queryClient]);
 
