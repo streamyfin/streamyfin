@@ -46,4 +46,5 @@ export const reactNavigationModule = {
   NavigationContext: createContext(undefined),
   HeaderHeightContext: createContext(undefined),
   useHeaderHeight: () => 64,
+  useStateForPath: () => undefined,
 };

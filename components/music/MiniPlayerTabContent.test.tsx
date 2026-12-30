@@ -54,7 +54,7 @@ jest.mock("@/utils/remotePlayer/openRemotePlayer", () => ({
 jest.mock("@/modules/system-volume/TabBottomInset", () => ({
   TabBottomInset: "TabBottomInset",
 }));
-/** iPadOS 26 and later, as playerPanel.test.ts holds. */
+/** iPadOS 27 and later, as playerPanel.test.ts holds. */
 let mockCapsule = false;
 jest.mock("@/utils/player/playerPanel", () =>
   // Not a getter beside a spread: Babel would read it once, on load.
@@ -413,6 +413,7 @@ describe("an iPad's tabs, held at the bottom", () => {
 
   // Nothing plays in either: the tabs are at the bottom without music too.
   test("leave the panel its room couched, and take it all upright", async () => {
+    mockCapsule = true;
     turnWindow(1210, 834);
     await render(tab());
     expect(reserves()).toEqual([410]);
@@ -421,7 +422,15 @@ describe("an iPad's tabs, held at the bottom", () => {
     expect(reserves()).toEqual([0]);
   });
 
+  // iPadOS 26 lays the tabs out forever once their bar is shorter than the window.
+  test("take all of the width couched too, before iPadOS 27", async () => {
+    turnWindow(1210, 834);
+    await render(tab());
+    expect(reserves()).toEqual([0]);
+  });
+
   test("stay where they are while a track plays", async () => {
+    mockCapsule = true;
     turnWindow(1210, 834);
     loadTrack();
     await render(tab());
@@ -462,7 +471,7 @@ describe("an iPad's tabs, held at the bottom", () => {
       expect(screen.getByTestId("bar").props.accessibilityHint).toBe("59");
     });
 
-    test("have it docked on all of the width before iPadOS 26", async () => {
+    test("have it docked on all of the width before iPadOS 27", async () => {
       await render(couched);
 
       expect(StyleSheet.flatten(box().props.style)).toMatchObject({

@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
+import { Colors } from "@/constants/Colors";
 import { MUSIC_COVER_TINT_TONES } from "@/constants/Music";
 import { useArtworkColor } from "@/hooks/useMiniPlayerTint";
 import { apiAtom } from "@/utils/atoms/api";
@@ -44,7 +45,7 @@ export const usePictureTint = (
     () => ({
       tint:
         color === undefined ? null : remoteTint(color, MUSIC_COVER_TINT_TONES),
-      buttonColors: { primary: tintedButtonColor(color), text: "#000000" },
+      buttonColors: { primary: tintedButtonColor(color), text: Colors.black },
     }),
     [color],
   );

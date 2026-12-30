@@ -4,10 +4,9 @@ import type React from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View, type ViewProps } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useWikidataAwards } from "@/hooks/useWikidataAwards";
 import { Badge } from "./Badge";
-
-const TROPHY_COLOR = "#e0b34a";
 
 /**
  * A single badge summarising a title's awards.
@@ -73,7 +72,7 @@ export const AwardsBadge: React.FC<
         accessible
         accessibilityLabel={text}
       >
-        <Ionicons name='trophy' size={13} color={TROPHY_COLOR} />
+        <Ionicons name='trophy' size={13} color={Colors.warningLight} />
         <Text className='text-white/70 text-sm ml-1'>{text}</Text>
       </View>
     );
@@ -89,7 +88,7 @@ export const AwardsBadge: React.FC<
         <Ionicons
           name='trophy'
           size={Platform.isTV ? 16 : 13}
-          color={TROPHY_COLOR}
+          color={Colors.warningLight}
         />
       }
     />

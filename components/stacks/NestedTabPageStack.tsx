@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import type { TFunction } from "i18next";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
+import { Colors } from "@/constants/Colors";
 
 type ICommonScreenOptions = ComponentProps<typeof Stack.Screen>["options"];
 
@@ -22,7 +23,7 @@ const HAS_SCROLL_EDGE_EFFECT =
  * the bar's own material, which `headerLargeStyle` clears at the top of a page.
  */
 export const stackScreenOptions: ICommonScreenOptions = {
-  headerTintColor: "white",
+  headerTintColor: Colors.foreground,
   headerBackButtonDisplayMode: "minimal",
   headerBlurEffect: HAS_SCROLL_EDGE_EFFECT
     ? "none"
@@ -98,9 +99,9 @@ export const nestedTabPageScreenOptions: Record<string, ICommonScreenOptions> =
 const watchlistSheetOptions: ICommonScreenOptions = {
   presentation: "modal",
   headerShown: !Platform.isTV,
-  headerStyle: { backgroundColor: "#171717" },
-  headerTintColor: "white",
-  contentStyle: { backgroundColor: "#171717" },
+  headerStyle: { backgroundColor: Colors.surface },
+  headerTintColor: Colors.foreground,
+  contentStyle: { backgroundColor: Colors.surface },
 };
 
 /**

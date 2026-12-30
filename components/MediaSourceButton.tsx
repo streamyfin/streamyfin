@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   TINTED_ROUND_BUTTON_COLOR,
   TINTED_ROUND_BUTTON_SIZE,
@@ -245,9 +246,13 @@ export const MediaSourceButton: React.FC<Props> = ({
         className='rounded-full z-10 items-center justify-center'
       >
         {!item ? (
-          <ActivityIndicator size='small' color='white' />
+          <ActivityIndicator size='small' color={Colors.foreground} />
         ) : (
-          <Ionicons name='options-outline' size={22} color='white' />
+          <Ionicons
+            name='options-outline'
+            size={22}
+            color={Colors.foreground}
+          />
         )}
       </View>
     </TouchableOpacity>
@@ -268,7 +273,7 @@ export const MediaSourceButton: React.FC<Props> = ({
       <Image
         systemName='slider.horizontal.3'
         size={18}
-        color='white'
+        color={Colors.foreground}
         modifiers={label}
       />
     ) : (

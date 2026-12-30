@@ -508,7 +508,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           fill={progress}
           width={PROGRESS_RING_WIDTH}
           tintColor={Colors.primary}
-          backgroundColor='white'
+          backgroundColor={Colors.white}
         />
       );
     }
@@ -559,10 +559,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         ref={bottomSheetModalRef}
         enableDynamicSizing
         handleIndicatorStyle={{
-          backgroundColor: "white",
+          backgroundColor: Colors.white,
         }}
         backgroundStyle={{
-          backgroundColor: "#171717",
+          backgroundColor: Colors.surface,
         }}
         onChange={handleSheetChanges}
         onDismiss={handleSheetDismiss}
@@ -578,11 +578,11 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         <BottomSheetScrollView>
           <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
             <View>
-              <Text className='font-bold text-2xl text-neutral-100'>
+              <Text className='font-bold text-2xl text-foreground'>
                 {choice ? t("item_card.download.download_button") : title}
               </Text>
               {!choice && (
-                <Text className='text-neutral-300'>
+                <Text className='text-foreground-soft'>
                   {subtitle ||
                     t("item_card.download.download_x_item", {
                       item_count: itemsToDownload.length,

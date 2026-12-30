@@ -33,6 +33,7 @@ import { SimilarItems } from "@/components/SimilarItems";
 import { CurrentSeries } from "@/components/series/CurrentSeries";
 import { SeasonEpisodesCarousel } from "@/components/series/SeasonEpisodesCarousel";
 import { SyncPlayQueueButton } from "@/components/syncplay/SyncPlayQueueButton";
+import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { PLAY_ROW, TINTED_ROUND_BUTTON_COLOR } from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
@@ -292,7 +293,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                 <SyncPlayQueueButton
                   items={[item]}
                   color={TINTED_ROUND_BUTTON_COLOR}
-                  iconColor='white'
+                  iconColor={Colors.foreground}
                 />
                 {/* It waits on the full item: after a failure it would spin
                     for good. */}

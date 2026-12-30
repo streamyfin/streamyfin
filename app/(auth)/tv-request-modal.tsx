@@ -21,9 +21,14 @@ import type { TVOptionItem } from "@/components/tv/TVOptionSelector";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
+import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
-import { canRequestForOthers, requestTagIds } from "@/utils/seerr/requests";
+import {
+  canRequestForOthers,
+  requestDefaults,
+  requestTagIds,
+} from "@/utils/seerr/requests";
 import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
   MediaRequestBody,
@@ -174,29 +179,14 @@ export default function TVRequestModalPage() {
     [picks, serverId, defaultServiceDetails, users],
   );
 
-  const defaultProfile: QualityProfile | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.profiles.find(
-        (p) => p.id === defaultServiceDetails.server?.activeProfileId,
-      ),
-    [defaultServiceDetails],
+  const {
+    profile: defaultProfile,
+    folder: defaultFolder,
+    tags: defaultTags,
+  } = useMemo(
+    () => requestDefaults(defaultServiceDetails, !!modalState?.isAnime),
+    [defaultServiceDetails, modalState?.isAnime],
   );
-
-  const defaultFolder: RootFolder | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.rootFolders.find(
-        (f) => f.path === defaultServiceDetails.server?.activeDirectory,
-      ),
-    [defaultServiceDetails],
-  );
-
-  const defaultTags: Tag[] = useMemo(() => {
-    return (
-      defaultServiceDetails?.tags.filter((t) =>
-        defaultServiceDetails?.server.activeTags?.includes(t.id),
-      ) ?? []
-    );
-  }, [defaultServiceDetails]);
 
   // Option builders
   const qualityProfileOptions: TVOptionItem<number>[] = useMemo(
@@ -329,6 +319,14 @@ export default function TVRequestModalPage() {
     },
     [defaultTags, serverId],
   );
+
+  // Back leaves a list open inside the sheet first. Without one the navigator
+  // closes the sheet.
+  useTVBackPress(() => {
+    if (!activeSelector) return false;
+    setActiveSelector(null);
+    return true;
+  }, [activeSelector]);
 
   const openSelector = (selector: Selector) => {
     // The answer to a request on its way closes the top route, this one only

@@ -1,0 +1,48 @@
+name: 🧹 Prune compile caches
+
+# Every full build on develop saves its compile caches under a key that ends with
+# the commit, about 2 GB for Android, and only the newest of each job is ever
+# restored. The older ones filled the 10 GB GitHub keeps for the repository, and
+# it dropped the iPhone's cache to make room. This deletes them as soon as a
+# build has saved newer ones. scripts/ci/prune-compile-caches.ts says which.
+#
+# A run that fails needs no ping: the next build's run deletes what it left.
+on:
+  workflow_run:
+    workflows: ["🏗️ Build Apps"]
+    types: [completed]
+    branches: [develop]
+
+permissions: {}
+
+jobs:
+  prune:
+    # A fork's pull request can come from a branch named develop too. A build
+    # that failed counts: the jobs that passed have saved their caches.
+    if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    name: 🧹 Delete the compile caches no build restores
+    permissions:
+      contents: read
+      actions: write # delete a cache
+    steps:
+      # The token can delete every cache, so the script always comes from the
+      # default branch.
+      - name: 📥 Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          show-progress: false
+          persist-credentials: false
+
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.5.0"
+
+      - name: 🧹 Keep the newest of each job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/prune-compile-caches.ts

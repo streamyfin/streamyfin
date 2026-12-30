@@ -1,3 +1,4 @@
+import { rememberHeaderValue } from "@/utils/redactHeaderValues";
 import type { CustomHeader } from "./types";
 
 /** RFC 7230 token characters — anything else is not a legal header name. */
@@ -24,13 +25,8 @@ function hasInvalidHeaderValueCharacters(value: string): boolean {
   return false;
 }
 
-/**
- * Converts stored header entries into a plain header map, dropping everything
- * that must never reach a request: disabled, blank, malformed, or duplicated
- * (case-insensitively) entries. The single source of truth for every call site
- * that turns configuration into request headers.
- */
-export function normalizeCustomHeaders(
+/** The header map `normalizeCustomHeaders` makes, for rows that are only read. */
+function sendableHeaders(
   headers?: CustomHeader[] | null,
 ): Record<string, string> {
   const result: Record<string, string> = {};
@@ -66,6 +62,21 @@ export function normalizeCustomHeaders(
 }
 
 /**
+ * Converts stored header entries into a plain header map, dropping everything
+ * that must never reach a request: disabled, blank, malformed, or duplicated
+ * (case-insensitively) entries. The single source of truth for every call site
+ * that turns configuration into request headers, and so where the log learns
+ * which values to keep out.
+ */
+export function normalizeCustomHeaders(
+  headers?: CustomHeader[] | null,
+): Record<string, string> {
+  const result = sendableHeaders(headers);
+  Object.values(result).forEach(rememberHeaderValue);
+  return result;
+}
+
+/**
  * The stored rows that survive `normalizeCustomHeaders`, in row form. Used
  * where rows are persisted rather than sent — a preset that was added but only
  * half filled in must not reach storage, where it would sit as a dead row and
@@ -74,7 +85,7 @@ export function normalizeCustomHeaders(
 export function usableCustomHeaders(
   headers?: CustomHeader[] | null,
 ): CustomHeader[] {
-  const usableKeys = new Set(Object.keys(normalizeCustomHeaders(headers)));
+  const usableKeys = new Set(Object.keys(sendableHeaders(headers)));
 
   return (headers ?? []).filter((header) => {
     const key = header?.key?.trim();

@@ -11,6 +11,7 @@ import { View } from "react-native";
 import type { SelectedOptions } from "@/components/ItemContent";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
 import type { OptionGroup } from "@/components/PlatformDropdown";
+import { Colors } from "@/constants/Colors";
 import {
   TINTED_ROUND_BUTTON_COLOR,
   TINTED_ROUND_BUTTON_SIZE,
@@ -73,7 +74,7 @@ describe("MediaSourceButton", () => {
 
     const image = getByTestId("swiftui-image");
     expect(image.props.systemName).toBe("slider.horizontal.3");
-    expect(image.props.color).toBe("white");
+    expect(image.props.color).toBe(Colors.foreground);
     expect(image.props.modifiers).toEqual([
       frame({
         width: TINTED_ROUND_BUTTON_SIZE,

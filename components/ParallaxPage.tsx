@@ -30,7 +30,7 @@ import Animated, {
   useScrollViewOffset,
   useSharedValue,
 } from "react-native-reanimated";
-import { ParallaxPageColors } from "@/constants/Colors";
+import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
 import { PICTURE_OVERLAP } from "@/constants/TintedPage";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
@@ -126,7 +126,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     if (!followsHeader) return;
     navigation?.setOptions({
       headerStyle: {
-        backgroundColor: isTitleUnderHeader ? "black" : "transparent",
+        backgroundColor: isTitleUnderHeader ? Colors.black : "transparent",
       },
     });
   }, [navigation, followsHeader, isTitleUnderHeader]);
@@ -202,7 +202,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
             {
               height: headerHeight,
               marginTop: -topInset,
-              backgroundColor: ParallaxPageColors.background,
+              backgroundColor: Colors.black,
             },
             headerAnimatedStyle,
           ]}
@@ -228,7 +228,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
               style={StyleSheet.absoluteFill}
             >
               <LinearGradient
-                colors={["transparent", "rgba(0,0,0,1)"]}
+                colors={["transparent", Colors.black]}
                 style={{
                   position: "absolute",
                   left: 0,
@@ -247,7 +247,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
               right: 0,
               top: PICTURE_OVERLAP,
               height: "100%",
-              backgroundColor: ParallaxPageColors.background,
+              backgroundColor: Colors.black,
             }}
           />
           {tint && (
@@ -268,7 +268,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
                 }}
               />
               <LinearGradient
-                colors={[tint.top, tint.bottom, ParallaxPageColors.background]}
+                colors={[tint.top, tint.bottom, Colors.black]}
                 locations={[0, 0.6, 1]}
                 style={{
                   position: "absolute",

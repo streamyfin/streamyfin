@@ -70,6 +70,7 @@ jest.mock("@/modules/mpv-player", () => {
     nativePlayerSeekTo: done,
     nativePlayerSetAudioTrack: done,
     nativePlayerSetSpeed: done,
+    nativePlayerSetSubtitleAssOverride: done,
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: done,
     nativePlayerToggleMute: done,

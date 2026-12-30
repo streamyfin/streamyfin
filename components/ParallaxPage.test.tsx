@@ -4,6 +4,7 @@ import {
   NavigationContext,
 } from "expo-router/react-navigation";
 import { StyleSheet, Text, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { ParallaxScrollView } from "./ParallaxPage";
 
@@ -86,7 +87,7 @@ describe("ParallaxScrollView", () => {
     });
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
     await scrollTo(PICTURE);
-    expect(mockSetOptions).toHaveBeenLastCalledWith(header("black"));
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
     await scrollTo(0);
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
   });
