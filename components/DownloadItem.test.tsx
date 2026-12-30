@@ -27,6 +27,11 @@ import {
 import type { OptionGroup } from "./PlatformDropdown";
 
 const mockStartBackgroundDownload = jest.fn();
+const mockPush = jest.fn();
+jest.mock("@/hooks/useAppRouter", () => ({
+  __esModule: true,
+  default: () => ({ push: mockPush }),
+}));
 let mockDownloadedItems: { item: BaseItemDto }[] = [];
 let mockSettings: Partial<Settings> | null = null;
 let mockProcesses: { item: BaseItemDto; progress: number }[] = [];
@@ -1417,6 +1422,31 @@ describe("DownloadItems, picking how much of a series", () => {
     await act(async () => mockSheetProps.onDismiss?.());
     await openSheet();
     expect(isPicked("episode")).toBe(true);
+  });
+
+  test("shows how far the one episode picked has come down", async () => {
+    mockProcesses = [{ item: SEASON[1], progress: 40 }];
+    await renderChoices();
+    const ring = hostViews("RNSVGCircle")[1];
+    const circumference = 2 * Math.PI * Number(ring?.props.r);
+    expect(ring?.props.strokeDashoffset).toBeCloseTo(circumference * 0.6);
+  });
+
+  // The button led to the downloads instead, so the rest had to wait.
+  test("lets the season be picked while one episode comes down", async () => {
+    mockProcesses = [{ item: SEASON[1], progress: 40 }];
+    await renderChoices();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  test("leads to the downloads once every episode is on its way or here", async () => {
+    mockDownloadedItems = [{ item: SEASON[0] }];
+    mockProcesses = [
+      { item: SEASON[1], progress: 40 },
+      { item: SEASON[2], progress: 0 },
+    ];
+    await renderChoices();
+    expect(mockPush).toHaveBeenCalledWith("/downloads");
   });
 
   test("an episode on the device cannot be picked, the season is", async () => {

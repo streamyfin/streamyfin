@@ -301,8 +301,18 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     [processes, itemIds],
   );
 
+  const itemsInProgressOrQueued = useMemo(() => {
+    const inProgress = itemsProcesses.length;
+    const inQueue = queue.filter((q) => itemIds.includes(q.item.Id)).length;
+    return inProgress + inQueue;
+  }, [itemsProcesses, queue, itemIds]);
+
+  // A series can have one episode on its way, picked alone in the sheet.
+  const showsOneItem =
+    itemIds.length === 1 || (!!choices && itemsInProgressOrQueued === 1);
+
   const progress = useMemo(() => {
-    if (itemIds.length === 1)
+    if (showsOneItem)
       return itemsProcesses.reduce((acc, p) => acc + (p.progress || 0), 0);
     return (
       ((itemIds.length -
@@ -310,7 +320,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         itemIds.length) *
       100
     );
-  }, [queue, itemsProcesses, itemIds]);
+  }, [queue, itemsProcesses, itemIds, showsOneItem]);
 
   const itemsQueued = useMemo(() => {
     const left = items.filter((i) => !isDownloaded(i.Id));
@@ -319,12 +329,6 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       left.every((p) => queue.some((q) => p.Id === q.item.Id))
     );
   }, [queue, items, isDownloaded]);
-
-  const itemsInProgressOrQueued = useMemo(() => {
-    const inProgress = itemsProcesses.length;
-    const inQueue = queue.filter((q) => itemIds.includes(q.item.Id)).length;
-    return inProgress + inQueue;
-  }, [itemsProcesses, queue, itemIds]);
 
   const navigateToDownloads = () => router.push("/downloads");
 
@@ -499,10 +503,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const renderButtonContent = () => {
     // For single item downloads, show progress if item is being processed
     // For multi-item downloads (season/series), show progress only if 2+ items are in progress or queued
-    const shouldShowProgress =
-      itemIds.length === 1
-        ? itemsProcesses.length > 0
-        : itemsInProgressOrQueued > 1;
+    const shouldShowProgress = showsOneItem
+      ? itemsProcesses.length > 0
+      : itemsInProgressOrQueued > 1;
 
     if (processes.length > 0 && shouldShowProgress) {
       return progress === 0 ? (
@@ -530,7 +533,18 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   };
 
   const onButtonPress = () => {
-    if (processes && itemsProcesses.length > 0) {
+    // With a choice to make, one on its way must not keep the others away.
+    const hasMoreToPick =
+      !!choices &&
+      items.some(
+        ({ Id }) =>
+          !isDownloaded(Id) &&
+          !itemsProcesses.some((p) => p.item.Id === Id) &&
+          !queue.some((q) => q.item.Id === Id),
+      );
+    if (hasMoreToPick) {
+      handlePresentModalPress();
+    } else if (itemsProcesses.length > 0) {
       navigateToDownloads();
     } else if (itemsQueued) {
       navigateToDownloads();
