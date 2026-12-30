@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -122,6 +123,12 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   const [isTitleUnderHeader, setIsTitleUnderHeader] = useState(false);
   const followsHeader =
     headerOverPicture && Platform.OS === "android" && !Platform.isTV;
+  const lastOffset = useRef(0);
+  const titleOffset = headerHeight - TITLE_RISE - headerInset;
+  // Turned, the phone moves the title without a scroll.
+  useEffect(() => {
+    setIsTitleUnderHeader(lastOffset.current > titleOffset);
+  }, [titleOffset]);
   useEffect(() => {
     if (!followsHeader) return;
     navigation?.setOptions({
@@ -177,11 +184,9 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         scrollEventThrottle={16}
         onScroll={(e) => {
           if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
-          if (followsHeader)
-            setIsTitleUnderHeader(
-              e.nativeEvent.contentOffset.y >
-                headerHeight - TITLE_RISE - headerInset,
-            );
+          if (!followsHeader) return;
+          lastOffset.current = e.nativeEvent.contentOffset.y;
+          setIsTitleUnderHeader(lastOffset.current > titleOffset);
         }}
       >
         <Animated.View ref={originRef} collapsable={false} />

@@ -17,23 +17,34 @@ const HEADER = 116;
 const PICTURE = 350;
 const mockSetOptions = jest.fn();
 
-const show = (
+const page = (
   props: Partial<React.ComponentProps<typeof ParallaxScrollView>> = {},
-) =>
-  render(
-    <NavigationContext.Provider value={{ setOptions: mockSetOptions } as never}>
-      <HeaderHeightContext.Provider value={HEADER}>
-        <ParallaxScrollView
-          testID='page'
-          {...props}
-          headerHeight={PICTURE}
-          headerImage={<View testID='picture' />}
-        >
-          <Text>Content</Text>
-        </ParallaxScrollView>
-      </HeaderHeightContext.Provider>
-    </NavigationContext.Provider>,
-  );
+) => (
+  <NavigationContext.Provider value={{ setOptions: mockSetOptions } as never}>
+    <HeaderHeightContext.Provider value={HEADER}>
+      <ParallaxScrollView
+        testID='page'
+        headerHeight={PICTURE}
+        {...props}
+        headerImage={<View testID='picture' />}
+      >
+        <Text>Content</Text>
+      </ParallaxScrollView>
+    </HeaderHeightContext.Provider>
+  </NavigationContext.Provider>
+);
+const show = (props?: Parameters<typeof page>[0]) => render(page(props));
+const scrollTo = (y: number) =>
+  fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
+    nativeEvent: {
+      contentOffset: { x: 0, y },
+      contentSize: { width: 400, height: 2000 },
+      layoutMeasurement: { width: 400, height: 800 },
+    },
+  });
+const header = (backgroundColor: string) => ({
+  headerStyle: { backgroundColor },
+});
 const pictureBox = () =>
   StyleSheet.flatten(screen.getByTestId("picture").parent?.props.style);
 
@@ -74,21 +85,22 @@ describe("ParallaxScrollView", () => {
   test("Android's header turns black once the title is under it", async () => {
     stubReactNative({ OS: "android" });
     await show({ headerOverPicture: true });
-    const scrollTo = (y: number) =>
-      fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
-        nativeEvent: {
-          contentOffset: { x: 0, y },
-          contentSize: { width: 400, height: 2000 },
-          layoutMeasurement: { width: 400, height: 800 },
-        },
-      });
-    const header = (backgroundColor: string) => ({
-      headerStyle: { backgroundColor },
-    });
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
     await scrollTo(PICTURE);
     expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
     await scrollTo(0);
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+  });
+
+  // The picture is shorter on a phone held sideways, so the title is higher up.
+  test("Android's header follows the title when the phone is turned", async () => {
+    stubReactNative({ OS: "android" });
+    const { rerender } = await show({ headerOverPicture: true });
+    await scrollTo(100);
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+    await rerender(page({ headerOverPicture: true, headerHeight: 230 }));
+    expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
+    await rerender(page({ headerOverPicture: true }));
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
   });
 
