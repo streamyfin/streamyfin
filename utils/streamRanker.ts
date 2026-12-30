@@ -50,6 +50,14 @@ abstract class StreamRankerStrategy {
     return score;
   }
 
+  /** The tracks in the picked language that a pick may land on. */
+  protected narrow(
+    _prevStream: MediaStream,
+    sameLanguage: MediaStream[],
+  ): MediaStream[] {
+    return sameLanguage;
+  }
+
   protected rank(
     prevIndex: number,
     prevSource: MediaSourceInfo,
@@ -112,6 +120,12 @@ abstract class StreamRankerStrategy {
             (stream) => stream.Language,
           );
 
+    // The language comes before a likeness in codec, title or place. Without
+    // it in this file, every track is weighed.
+    const candidates = sameLanguage.length
+      ? this.narrow(prevStream, sameLanguage)
+      : null;
+
     let newRelIndex = 0;
     for (const stream of mediaStreams) {
       if (stream.Type !== this.streamType) {
@@ -129,7 +143,8 @@ abstract class StreamRankerStrategy {
       console.debug(
         `AutoSet ${this.streamType} - Score ${score} for ${stream.Index} - ${stream.DisplayTitle}`,
       );
-      if (score > bestStreamScore && score >= 3) {
+      const isCandidate = !candidates || candidates.includes(stream);
+      if (isCandidate && score > bestStreamScore && score >= 3) {
         bestStreamScore = score;
         bestStreamIndex = stream.Index;
       }
@@ -153,6 +168,20 @@ abstract class StreamRankerStrategy {
 
 class SubtitleStreamRanker extends StreamRankerStrategy {
   streamType = "Subtitle";
+
+  /**
+   * Forced subtitles hold a few lines and regular ones all of them, so a pick
+   * stays on its kind whenever the file has it in that language.
+   */
+  protected narrow(
+    prevStream: MediaStream,
+    sameLanguage: MediaStream[],
+  ): MediaStream[] {
+    const sameKind = sameLanguage.filter(
+      (stream) => !!stream.IsForced === !!prevStream.IsForced,
+    );
+    return sameKind.length ? sameKind : sameLanguage;
+  }
 
   /**
    * Subtitle scoring that retains both language and mode across episodes.

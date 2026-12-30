@@ -104,6 +104,22 @@ describe("AudioStreamRanker", () => {
     ).toBe(false);
   });
 
+  // Codec, title and place together outweighed the language.
+  test("keeps the language over a track that looks the same otherwise", () => {
+    const german: MediaSourceInfo = {
+      MediaStreams: [video, audio(2, "ger", "aac", "Stereo")],
+    };
+    const both = [
+      video,
+      audio(1, "eng", "aac", "Stereo"),
+      audio(2, "ger", "flac", "Deutsch"),
+    ];
+
+    expect(
+      rank(new StreamRanker(new AudioStreamRanker()), 2, german, both),
+    ).toEqual({ index: 2, matched: true });
+  });
+
   // The same language, tagged "swe" in one file and "sv" in the other.
   test("keeps the language on a track tagged with its other code", () => {
     const swedish: MediaSourceInfo = {
@@ -154,4 +170,36 @@ describe("SubtitleStreamRanker", () => {
       ),
     ).toEqual({ index: 2, matched: true });
   });
+
+  // Codec, title and place together outweighed being forced.
+  test.each([
+    ["forced", true, 1, 2],
+    ["regular", false, 2, 1],
+  ])(
+    "keeps a %s track so when the other one looks closer",
+    (_mode, IsForced, prevIndex, index) => {
+      const swedish = (Index: number, Language: string, forced: boolean) => ({
+        ...subtitle(Index, Language),
+        IsForced: forced,
+        DisplayTitle: forced === IsForced ? "Other title" : "Swedish",
+      });
+      const picked = {
+        ...subtitle(prevIndex, "swe"),
+        IsForced,
+        DisplayTitle: "Swedish",
+      };
+      // Its place in the list is that of the other kind in the next file.
+      const before =
+        prevIndex === 1 ? [video, picked] : [video, subtitle(1, "eng"), picked];
+
+      expect(
+        rank(
+          new StreamRanker(new SubtitleStreamRanker()),
+          prevIndex,
+          { MediaStreams: before },
+          [video, swedish(1, "sv", false), swedish(2, "swe", true)],
+        ),
+      ).toEqual({ index, matched: true });
+    },
+  );
 });
