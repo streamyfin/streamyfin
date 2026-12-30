@@ -127,25 +127,29 @@ them.
   differently once the key exists.
 - **Disabled, blank, malformed and duplicated rows never reach a request.**
   `normalizeCustomHeaders` is the single gate.
-- **On Android, some requests drop them when a redirect leads to another
-  server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
-  session WebSocket does not follow such a redirect. Same host and port, or http
-  to https, keeps them: the rule is `HeaderScope` (`modules/network-session`),
-  and its clients apply it at each hop, to `Authorization` and to any other
-  header the app set. ExoPlayer loads through `UpgradeRedirectDataSource`, the
-  images of our native views through `ImageRequests`. A server that needs them
-  after a redirect, from `www` to the bare name for instance, has to be entered
-  at the address it redirects to. The check of a Jellyfin or Seerr address names
-  it; the one for Marlin and Streamystats accepts any answer. A download
-  by `File.downloadFileAsync` has a client of its own: `downloadFile`
+- **Some requests drop them when a redirect leads to another server.** On
+  Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
+  session WebSocket does not follow such a redirect. On iOS and tvOS: API calls,
+  `fetch`, images, trickplay, the lock screen artwork and the home carousel. Same
+  host and port, or http to https, keeps them: the rule is `HeaderScope`
+  (`modules/network-session`, one per platform), applied at each hop to
+  `Authorization` and to any other header the app set. On Android by the clients
+  of that module: ExoPlayer loads through `UpgradeRedirectDataSource`, the images
+  of our native views through `ImageRequests`. On iOS and tvOS by
+  `RedirectHeaderGuard`, the delegate of the images, trickplay, artwork and
+  carousel our native code loads, which also wraps the one of React Native,
+  expo/fetch and expo-image. A server that needs them after a redirect, from
+  `www` to the bare name for instance, has to be entered at the address it
+  redirects to. The check of a Jellyfin or Seerr address names it; the one for
+  Marlin and Streamystats accepts any answer. A download by
+  `File.downloadFileAsync` has a client of its own: `downloadFile`
   (`utils/customHeaders/downloadFile.ts`) stands in for it.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 
 ## Known limitations
 
-- **The rule on redirects covers the requests it names, and only those.** On iOS
-  and tvOS, a redirect is followed with the headers.
+- **The rule on redirects covers the requests it names, and only those.**
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load
