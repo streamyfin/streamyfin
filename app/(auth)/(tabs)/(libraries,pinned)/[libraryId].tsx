@@ -479,9 +479,16 @@ const LibraryPage = () => {
   // A saved sort this type of library does not offer acts as Name, A to Z. The
   // saved preference is left alone.
   const sortOptions = sortOptionsFor(library?.CollectionType);
+  // Read from the selection this page holds: following the atoms, a page left
+  // under an opened collection dropped its Letters button for the new sort, and
+  // the next button took the TV focus into the page on its way out.
+  const shownSort = useMemo(
+    () => heldFilters ?? { sortBy, sortOrder },
+    [heldFilters, sortBy, sortOrder],
+  );
   const activeSort = useMemo(
-    () => resolveSort({ sortBy, sortOrder }, sortOptions),
-    [sortBy, sortOrder, sortOptions],
+    () => resolveSort(shownSort, sortOptions),
+    [shownSort, sortOptions],
   );
   // A playlist about to take its own order has no selection yet: read now, its
   // list would be asked for by name first, then again.
@@ -506,7 +513,7 @@ const LibraryPage = () => {
 
   // While Name stands in for the saved sort, a pick of either half saves the
   // other half as shown. Kept as saved, it would come back with the pick.
-  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const isFallbackSort = activeSort.sortBy !== shownSort.sortBy;
   const setSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
