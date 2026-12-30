@@ -91,7 +91,9 @@ export function watchOpenings(
   const unsubscribes = [
     // Native tells a failure once: one passed over for a record that changed would be lost.
     onNetworkChange((network) => {
-      onceCompared(() => applyNetwork(network));
+      // Whether a cut was recent is told from here: native can take long to answer.
+      const heardAt = Date.now();
+      onceCompared(() => applyNetwork(network, heardAt));
     }),
     store.sub(apiAtom, onSessionChange),
     store.sub(userAtom, onSessionChange),

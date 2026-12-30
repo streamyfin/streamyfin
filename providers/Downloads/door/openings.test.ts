@@ -1,5 +1,8 @@
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
-import { DOWNLOAD_PENDING_CARRIED_KEY } from "@/constants/Downloads";
+import {
+  DOWNLOAD_NETWORK_LOSS_GRACE_MS,
+  DOWNLOAD_PENDING_CARRIED_KEY,
+} from "@/constants/Downloads";
 import type { ManagedDownloadOptions } from "@/modules/background-downloader";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import {
@@ -442,6 +445,23 @@ describe("a conversion cut on the way", () => {
       expect(getRecord(ID)?.attempts).toBe(0);
     },
   );
+
+  // The cut is recent when the loss is heard, and no longer when native answers at last.
+  test("keeps it when native is slow to answer", async () => {
+    await cut();
+    jest
+      .spyOn(native, "takeFailedDownloads")
+      .mockImplementationOnce(async () => {
+        say(false);
+        say(true);
+        const answeredAt = Date.now() + DOWNLOAD_NETWORK_LOSS_GRACE_MS + 1_000;
+        jest.spyOn(Date, "now").mockReturnValue(answeredAt);
+        return [];
+      });
+    leaveAndReturn();
+    await settle();
+    expect(getRecord(ID)?.attempts).toBe(0);
+  });
 
   // The title is handed over right after the comparison, with the tries it has left.
   test("is handed over with it when native no longer has the title", async () => {

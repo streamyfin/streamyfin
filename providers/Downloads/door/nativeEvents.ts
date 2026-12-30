@@ -172,13 +172,18 @@ export function applyRetrying(
 /**
  * Gives back the try a cut has cost when the network turns out to have gone with it, also once the
  * next one runs: iOS leaves it to wait. Only that, native says where the title is.
+ *
+ * @param heardAt when the system said so, which can be a while before it is applied.
  */
-export function applyNetwork(network: NetworkAccess): void {
+export function applyNetwork(
+  network: NetworkAccess,
+  heardAt = Date.now(),
+): void {
   for (const record of listRecords()) {
     if (!isInQueue(record) && record.state !== "paused") continue;
     const { attempts, resume } = settleNetwork(
       record.state === "running" ? { ...record, state: "queued" } : record,
-      recordContext(record, network),
+      { ...recordContext(record, network), now: heardAt },
     );
     if (attempts >= record.attempts) continue;
     saved(() => putRecord({ ...record, attempts, resume }));
