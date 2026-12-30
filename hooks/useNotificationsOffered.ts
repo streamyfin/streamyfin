@@ -11,6 +11,7 @@ import {
   myNotificationsKey,
 } from "@/utils/notificationPreferences";
 import { isNotFound, retryPluginRead } from "@/utils/pluginReads";
+import { confirmMissingRoute } from "@/utils/pluginSettingsSource";
 
 /**
  * Whether the server's plugin has the Notifications screen, false until it answered. A
@@ -35,8 +36,11 @@ export const useNotificationsOffered = (): boolean => {
         );
         return true;
       } catch (error) {
-        if (isNotFound(error)) return false;
-        throw error;
+        if (!isNotFound(error)) throw error;
+        // Kept for an hour, so never on a proxy's word: the last answer stands
+        // then, and the next visit asks again.
+        await confirmMissingRoute(api!);
+        return false;
       }
     },
     enabled: !!api && !!user?.Id,
