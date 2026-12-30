@@ -89,7 +89,7 @@ them.
 | Session WebSocket | third argument of RN's `WebSocket` in `WebSocketProvider` |
 | Images | `<Image>` from `components/common/ServerImage` (it carries expo-image's statics, so it is the only import a screen needs) and `getItemImage`, whose source wins when it already resolved them |
 | Image prefetch | `prefetchServerImage` |
-| Video playback | `MpvVideoSource.headers` in `direct-player` |
+| Video playback | `MpvVideoSource.headers` in `direct-player`, `stream.headers` in `buildNativePlayerConfig`. Next to them goes an `Authorization` with no token in it (`STREAM_AUTHORIZATION`): the stream's address holds the key |
 | Auto quality speed tests | `detectBitrate` (`utils/jellyfin/bitrateTest.ts`), which times the body with `expo/fetch` |
 | Now Playing artwork (iOS) | `nowPlayingMetadata.artworkHeaders` |
 | Video downloads | `BackgroundDownloader.enqueueDownload(..., headers)`, next to the session's `Authorization` (`withDownloadAuthorization`) |
@@ -145,6 +145,20 @@ them.
   Marlin and Streamystats accepts any answer. A download by
   `File.downloadFileAsync` has a client of its own: `downloadFile`
   (`utils/customHeaders/downloadFile.ts`) stands in for it.
+- **A value never reaches the log or Sentry.** `normalizeCustomHeaders` hands
+  each value it lets through to `rememberHeaderValue`, and `redactCredentials`
+  takes it out of every line, as typed, without its spaces, encoded, or
+  without its scheme (`Bearer`). A value shorter than
+  `MIN_REDACTED_HEADER_VALUE_LENGTH` is only taken out of OkHttp's own message
+  (`Unexpected char … value: …`), which quotes a value it refuses.
+  The headers an admin gave a home section in the plugin are held to the same
+  rule: `fetchCustomHomeSection` remembers them when it sends them, and
+  anything logged under a `headers` key keeps the names only, since the
+  plugin's settings are logged at every launch.
+- **Android cannot send a value outside ASCII everywhere.** OkHttp refuses it
+  for `fetch` (the sign-in check, the reachability probe), file downloads and
+  images. The session WebSocket goes without that header
+  (`withoutValuesRefusedBySocket`): the refusal would stop the app there.
 - **Local network URLs get no headers.** Headers are keyed on the remote
   address; a LAN URL reaches the server directly, bypassing the gateway.
 

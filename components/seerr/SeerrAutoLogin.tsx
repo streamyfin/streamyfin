@@ -73,6 +73,7 @@ export const SeerrAutoLogin: React.FC = () => {
   // A password sign-in in progress signs this user in to Seerr itself.
   const signingIn = useAtomValue(seerrSignInsAtLoginAtom);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(endedWithoutHeaders): an attempt that ended without the headers is looked at again
   useEffect(() => {
     const last = attempt.current;
     // Seen here as well as when it ends: its account can be back before that.

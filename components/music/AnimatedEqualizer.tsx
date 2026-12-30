@@ -42,7 +42,7 @@ const Bar: React.FC<{
         true,
       ),
     );
-  }, []);
+  }, [delay, duration, progress]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [

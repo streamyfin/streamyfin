@@ -32,6 +32,7 @@ const StorageUsage = (placement: TVRowPlacement) => {
   const { t } = useTranslation();
   // Read again after each clear: the page stays open under the question.
   const cacheVersion = useAtomValue(cacheVersionAtom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(cacheVersion): a new cacheVersion reads the disk again
   const space = useMemo(readDiskSpace, [cacheVersion]);
   return (
     <TVInfoRow
