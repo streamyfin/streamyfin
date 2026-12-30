@@ -1010,6 +1010,9 @@ export const Controls: FC<Props> = ({
     }
   }, []);
 
+  // A held arrow is released on the next player, which can't stop this one.
+  useEffect(() => clearContinuousSeekInterval, [clearContinuousSeekInterval]);
+
   const stopContinuousSeeking = useCallback(() => {
     clearContinuousSeekInterval();
     seekAccelerationRef.current = 1;

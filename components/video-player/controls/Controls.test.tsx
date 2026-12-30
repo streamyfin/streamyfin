@@ -773,6 +773,7 @@ describe("at the end of an episode", () => {
   const pause = jest.fn();
   const togglePlay = jest.fn();
   const setShowControls = jest.fn();
+  const seek = jest.fn();
 
   /**
    * The navigator around the player: its own effect says "focus", after the
@@ -808,7 +809,7 @@ describe("at the end of an episode", () => {
       togglePlay,
       play: () => {},
       pause,
-      seek: () => {},
+      seek,
       progress: progress as unknown as SharedValue<number>,
       isSeeking: makeSharedValue(false) as unknown as SharedValue<boolean>,
       cacheProgress: makeSharedValue(0) as unknown as SharedValue<number>,
@@ -827,7 +828,9 @@ describe("at the end of an episode", () => {
         <Player {...props} />
       </Navigator>
     );
-    const { rerender } = await render(player(), { wrapper: QueryWrapper });
+    const { rerender, unmount } = await render(player(), {
+      wrapper: QueryWrapper,
+    });
     const to = (ms: number) =>
       act(async () => {
         progress.value = ms;
@@ -835,6 +838,7 @@ describe("at the end of an episode", () => {
     await to(MINUTE);
     return {
       to,
+      unmount,
       /** Another screen came over the player, or went away. */
       focus: async (isFocused: boolean) => {
         mockIsFocused = isFocused;
@@ -1154,6 +1158,30 @@ describe("at the end of an episode", () => {
     jest.useRealTimers();
 
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  // The release of the arrow goes to the next player.
+  test("stops a held arrow's seek with its player", async () => {
+    const player = await start(TVControls, {}, false);
+    jest.useFakeTimers();
+    try {
+      await act(async () =>
+        mockRemote({
+          eventType: "longRight",
+          eventKeyAction: 0,
+        } as TVRemoteKeyEvent),
+      );
+      await act(async () => jest.advanceTimersByTime(400));
+      expect(seek).toHaveBeenCalled();
+      await player.unmount();
+      seek.mockClear();
+      jest.advanceTimersByTime(1000);
+
+      expect(seek).not.toHaveBeenCalled();
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
   });
 
   // A replace under a sheet is swallowed, and the episode has only one advance.
