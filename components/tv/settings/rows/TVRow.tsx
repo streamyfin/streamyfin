@@ -233,10 +233,11 @@ const styles = StyleSheet.create({
   // In the row's own margin, so that no text moves; without a top, the row
   // centers it.
   dot: { position: "absolute" },
+  // The title gives way first: a short value would otherwise break inside a word.
   value: {
     flexDirection: "row",
     alignItems: "center",
-    flexShrink: 1,
+    flexShrink: 0,
     maxWidth: "60%",
   },
   grown: { flexGrow: 1 },

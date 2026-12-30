@@ -18,9 +18,9 @@ class MediaSessionController(
     internal val target: MediaPlaybackTarget = object : MediaPlaybackTarget {
         override val isPlaying get() = viewModel.isPlaying
         override val isBuffering get() = viewModel.isBuffering
-        override val positionSeconds get() = viewModel.displayPosition
+        override val positionSeconds get() = viewModel.sessionPosition
         override val durationSeconds get() = viewModel.streamDuration
-        override val playbackSpeed get() = viewModel.speed
+        override val playbackSpeed get() = viewModel.playbackRate
         override val isNetworkSource get() = viewModel.sourceUrl.startsWith("http", ignoreCase = true)
         override val nowPlaying get() = nowPlayingInfo(viewModel.metadata)
         // The skips the on-screen and remote buttons use.
