@@ -488,6 +488,8 @@ final class MPVLayerRenderer {
     
     func start() throws {
         guard !isRunning else { return }
+        // Before mpv opens a decoder: it finds the system's VP9 one only once the app has asked for it.
+        _ = SupplementalDecoders.registered
         guard let handle = mpv_create() else {
             throw RendererError.mpvCreationFailed
         }

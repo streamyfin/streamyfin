@@ -1,4 +1,5 @@
 import { NativeModule, requireNativeModule } from "expo";
+import type { VideoDecoders } from "@/utils/profiles/codecSupport";
 
 import { MpvPlayerModuleEvents } from "./MpvPlayer.types";
 
@@ -13,6 +14,11 @@ declare class MpvPlayerModule extends NativeModule<MpvPlayerModuleEvents> {
    * older-binary cases.
    */
   supportsAv1HardwareDecode(): boolean;
+  /**
+   * What the device decodes in hardware, or null. Prefer `videoDecoders` from
+   * `@/utils/profiles/codecSupport`.
+   */
+  videoDecoders(): VideoDecoders | null;
 }
 
 // This call loads the native module object from the JSI.
