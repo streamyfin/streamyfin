@@ -759,7 +759,8 @@ export const PlayButton: React.FC<Props> = ({
         disabled={!pressable}
         accessibilityState={{ disabled: !pressable, busy: !!starting }}
         style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}
-        accessibilityLabel={t("accessibility.play_button")}
+        accessibilityRole='button'
+        accessibilityLabel={playLabel}
         accessibilityHint={t("accessibility.play_hint")}
         // Where a press plays, for screen readers. Always a value: React Native Android clears the whole
         // content description, label included, once it turns undefined.
