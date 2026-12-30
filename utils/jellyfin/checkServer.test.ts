@@ -875,6 +875,19 @@ describe("checkJellyfinServer: a saved header that cannot be sent", () => {
     expect(JSON.stringify(loggedMessages)).not.toContain("invented-key");
   });
 
+  // http is not tried once https answered: its header is not what failed.
+  test("is not named for an address that was not tried", async () => {
+    mockSavedHeaders.set(URL_TYPED, [header("X-Plain", "abc")]);
+    mockSavedHeaders.set("http://jf.example.org", [header("X-Other", "clé")]);
+    routes({ https: async () => statusResponse(403) });
+
+    const failure = await checkJellyfinServer("jf.example.org").catch((e) => e);
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(failure).toBeInstanceOf(HttpNotTriedError);
+    mockSavedHeaders.delete("http://jf.example.org");
+  });
+
   test("does not stop a server that answers without it", async () => {
     routes({ https: async () => okResponse() });
 

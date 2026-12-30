@@ -235,7 +235,6 @@ export async function checkJellyfinServer(
         customHeaders === undefined && isRoot && saved.length === 0;
       const sentHeaders = borrowed ? getServerCustomHeaders(typedUrl) : saved;
       const headers = normalizeCustomHeaders(sentHeaders);
-      notSent ??= refusedHeaderName(sentHeaders);
       withHeaders ||= hasHeaders(headers);
       // https answered, even if only to refuse: the headers stay off http. A
       // typed http:// never stops here, as no https probe came before it.
@@ -248,6 +247,7 @@ export async function checkJellyfinServer(
         if (httpsRefused && !notSent) throw new HttpNotTriedError();
         break;
       }
+      notSent ??= refusedHeaderName(sentHeaders);
       const infoUrl = `${url}/System/Info/Public`;
       const response = await fetchProbe(infoUrl, abort.signal, headers);
       answered = url.startsWith("https://");

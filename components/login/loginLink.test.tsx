@@ -38,6 +38,11 @@ jest.mock("@/utils/atoms/settings", () => {
     useSettings: () => ({ ...settingsModule.useSettings(), ...handles }),
   };
 });
+// The keys, and the header a sentence names.
+jest.mock("i18next", () => ({
+  t: (key: string, params?: { name?: string }) =>
+    key === "custom_headers.not_sent" ? `${key}: ${params?.name}` : key,
+}));
 jest.mock("@/hooks/useSeerr", () => {
   const seerr = {
     clearAllSeerrData: async () => {},
@@ -264,7 +269,7 @@ describe.each([
     await openLink({ server: "gateway.example.com" });
 
     expect(alert.mock.calls).toEqual([
-      ["login.connection_failed", "custom_headers.not_sent"],
+      ["login.connection_failed", "custom_headers.not_sent: X-Gateway"],
     ]);
     expect(selectedServer()).toBeUndefined();
   });
