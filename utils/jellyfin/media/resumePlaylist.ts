@@ -159,7 +159,8 @@ export const localResumePlaylist = async (
     folder.create({ intermediates: true });
     const file = new File(folder, "master.m3u8");
     try {
-      new File(folder, "main.m3u8").write(
+      // `write` only gives a promise: the player would open files not there yet.
+      new File(folder, "main.m3u8").writeSync(
         media
           .filter((line) => line !== "#EXT-X-ENDLIST")
           .join("\n")
@@ -168,7 +169,7 @@ export const localResumePlaylist = async (
             `#EXT-X-PLAYLIST-TYPE:EVENT\n#EXT-X-START:TIME-OFFSET=${startSeconds}`,
           ),
       );
-      file.write(
+      file.writeSync(
         master
           .map((line) => (line === mediaUrl ? "main.m3u8" : line))
           .join("\n"),

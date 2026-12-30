@@ -287,9 +287,9 @@ describe("localResumePlaylist", () => {
     "leaves nothing behind when a full disk refuses $refused",
     async ({ refused, writes }) => {
       const { File } = fileSystemModule;
-      const write = File.prototype.write;
+      const write = File.prototype.writeSync;
       const full = jest
-        .spyOn(File.prototype, "write")
+        .spyOn(File.prototype, "writeSync")
         .mockImplementation(function (
           this: InstanceType<typeof File>,
           content,
