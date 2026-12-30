@@ -31,7 +31,7 @@ const BaseItemHeader: React.FC<Props> = ({ item, ...props }) => {
     <View className='flex flex-col' {...props}>
       <View className='flex flex-col' {...props}>
         <View className='flex flex-row items-center justify-between'>
-          <Ratings item={item} className='mb-2' />
+          <Ratings item={item} className='flex-1 mr-2 mb-2' />
           <ItemActions item={item} />
         </View>
         {item.Type === "Episode" && (
