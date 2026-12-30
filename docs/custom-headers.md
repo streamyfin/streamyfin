@@ -127,16 +127,19 @@ them.
   differently once the key exists.
 - **Disabled, blank, malformed and duplicated rows never reach a request.**
   `normalizeCustomHeaders` is the single gate.
-- **On Android, some requests drop them when a redirect leads to another
-  server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
+- **Some requests drop them when a redirect leads to another server.** On
+  Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
   session WebSocket does not follow such a redirect, and ExoPlayer follows none
-  from https to http.
+  from https to http. On iOS and tvOS: API calls, `fetch`, images, trickplay,
+  the lock screen artwork and the home carousel.
   - Another server is another host or port than the address first asked, or http
     when that address is https. Each scheme's default port counts as none.
     `http://host` to `https://host` is the same server, `http://host:8096` to
     `https://host` is not.
   - `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range`
     may still go there, even set by the user. Never put a secret in one.
+  - On iOS and tvOS, URLSession drops `Authorization` at every redirect, one
+    within the same server included.
   - A server that needs the headers after such a redirect has to be entered at
     its final address. When the check of a Jellyfin address at sign-in, or of a
     Seerr address, fails, its error can name that address, but not when only
@@ -144,10 +147,11 @@ them.
     saved header it could not send first: the redirect can be the gateway's own,
     to its sign-in page. The other checks (local network address, Marlin,
     Streamystats) never name it.
-  - In the code: `HeaderScope` is the rule (`modules/network-session`), applied
-    by the clients of that module. `File.downloadFileAsync` has a client of its
-    own, so `downloadFile` (`utils/customHeaders/downloadFile.ts`) stands in for
-    it.
+  - In the code: `HeaderScope` is the rule (`modules/network-session`), one per
+    platform. The clients of that module apply it on Android,
+    `RedirectHeaderGuard` on iOS and tvOS. `File.downloadFileAsync` has a client
+    of its own, so `downloadFile` (`utils/customHeaders/downloadFile.ts`) stands
+    in for it.
 - **A value never reaches the log or Sentry.** `normalizeCustomHeaders` hands
   each value it lets through to `rememberHeaderValue`, and `redactCredentials`
   takes it out of every line, as typed, without its spaces, encoded, or
@@ -180,8 +184,7 @@ them.
 
 ## Known limitations
 
-- **The rule on redirects covers the requests it names, and only those.** On iOS
-  and tvOS, a redirect is followed with the headers.
+- **The rule on redirects covers the requests it names, and only those.**
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load
