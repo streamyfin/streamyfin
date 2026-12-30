@@ -12,7 +12,6 @@ import {
   KeyboardAvoidingView,
   type NativeEventSubscription,
   Platform,
-  Switch,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -22,6 +21,7 @@ import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { Input } from "@/components/common/Input";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 import JellyfinServerDiscovery from "@/components/JellyfinServerDiscovery";
 import { QuickConnectCodeModal } from "@/components/login/QuickConnectCodeModal";
@@ -551,13 +551,11 @@ export const Login: React.FC = () => {
                   onPress={() => setSaveAccount(!saveAccount)}
                   className='flex flex-row items-center py-2'
                   activeOpacity={0.7}
+                  accessibilityRole='switch'
+                  accessibilityLabel={t("save_account.save_for_later")}
+                  accessibilityState={{ checked: saveAccount }}
                 >
-                  <Switch
-                    value={saveAccount}
-                    onValueChange={setSaveAccount}
-                    trackColor={{ false: "#3f3f46", true: Colors.primary }}
-                    thumbColor='white'
-                  />
+                  <InertSwitch value={saveAccount} />
                   <Text className='ml-3 text-neutral-300'>
                     {t("save_account.save_for_later")}
                   </Text>

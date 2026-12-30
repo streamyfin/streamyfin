@@ -1,6 +1,7 @@
 const values = new Map<string, string>();
 const accessibility = new Map<string, number>();
 let locked = false;
+let refusesDeletes = false;
 
 type Options = { keychainAccessible?: number };
 
@@ -40,6 +41,7 @@ const write = (key: string, value: string, options?: Options) => {
 };
 
 const remove = (key: string) => {
+  if (refusesDeletes) throw new Error("Could not delete the item.");
   values.delete(key);
   accessibility.delete(key);
 };
@@ -72,6 +74,7 @@ export const clearSecureStore = () => {
   values.clear();
   accessibility.clear();
   locked = false;
+  refusesDeletes = false;
 };
 
 /** What a spec needs to set up or read back the stored values directly. */
@@ -80,4 +83,9 @@ export const secureStoreValues = values;
 /** Locks the phone, or unlocks it again with `false`. */
 export const lockSecureStore = (isLocked = true) => {
   locked = isLocked;
+};
+
+/** Makes every deletion fail and leave its item, or work again with `false`. */
+export const refuseSecureStoreDeletes = (refused = true) => {
+  refusesDeletes = refused;
 };

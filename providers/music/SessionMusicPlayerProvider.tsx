@@ -21,10 +21,10 @@ import {
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { logAndCaptureError } from "@/utils/log";
 import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
@@ -202,7 +202,7 @@ export const SessionMusicPlayerProvider: React.FC<{
         logAndCaptureError("Fetching tracks for playback failed", error);
       }
     },
-    [api, user?.Id, playQueue],
+    [api, user?.Id, playQueue, store],
   );
 
   const reorderQueue = useCallback((next: BaseItemDto[]) => {
@@ -305,7 +305,8 @@ export const SessionMusicPlayerProvider: React.FC<{
       queue,
       originalQueue,
       playing,
-      entries,
+      isMusic,
+      queueEdit,
       snapshot,
       loading,
       position,

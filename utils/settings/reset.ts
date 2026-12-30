@@ -28,7 +28,7 @@ export interface ResetPlan {
   readonly profileLeft: boolean;
 }
 
-const SEERR_KEYS: ReadonlySet<SettingKey> = new Set([
+export const SEERR_KEYS: ReadonlySet<SettingKey> = new Set([
   "seerrServerUrl",
   "seerrApiKey",
   "autoLoginSeerr",
