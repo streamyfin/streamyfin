@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import SearchPage from "@/app/(auth)/(tabs)/(search)/index";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -123,6 +124,20 @@ test("keeps Retry on screen until the new answer", async () => {
   await act(async () => answer(found(dune)));
   expect(await screen.findByText("Dune")).toBeTruthy();
   expect(screen.queryByText(FAILED)).toBeNull();
+});
+
+// Apple TV only moves down onto what is right below: from the filters, on the
+// left, the centered button is reached through a guide as wide as the page.
+test("leads down to Retry from anywhere above it", async () => {
+  mockAnswer = () => ({ status: 503 });
+  await searchDiscover("dune");
+  await screen.findByText(FAILED);
+
+  let guide = screen.getByText("home.retry").parent;
+  while (guide && !guide.props.autoFocus) guide = guide.parent;
+  expect(guide).toBeTruthy();
+  const around = StyleSheet.flatten(guide?.parent?.props.style) ?? {};
+  expect(around.alignItems ?? "stretch").toBe("stretch");
 });
 
 // A search that failed once is remembered as such, but nobody pressed Retry.

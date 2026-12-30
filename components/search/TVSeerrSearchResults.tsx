@@ -11,9 +11,8 @@ import {
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
-import { TVButton } from "@/components/tv/TVButton";
+import { TVGridRetry } from "@/components/tv/TVGridRetry";
 import { TVSeerrPosterCard } from "@/components/tv/TVSeerrPosterCard";
-import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import {
   TVHorizontalListBatching,
   useScaledTVSizes,
@@ -281,31 +280,27 @@ export const TVSeerrSearchResults: React.FC<TVSeerrSearchResultsProps> = ({
     return null;
   }
 
-  // Never asks for the focus: the native search field has it while typing. A
-  // retry only dims the button: disabled, it would send the focus away.
+  // Never asks for the focus: the native search field has it while typing. The
+  // text is centered rather than the column, which would shrink the button's
+  // focus guide: Apple TV would not reach it from the filters, on the left.
   if (failed) {
     return (
-      <View style={{ alignItems: "center", paddingTop: 40, gap: 16 }}>
-        <Text style={{ fontSize: typography.body, color: "#9CA3AF" }}>
+      <View style={{ paddingTop: 40 }}>
+        <Text
+          style={{
+            fontSize: typography.body,
+            color: "#9CA3AF",
+            textAlign: "center",
+          }}
+        >
           {t("seerr.search_unavailable")}
         </Text>
-        <TVButton
-          variant='secondary'
-          onPress={() => {
+        <TVGridRetry
+          onRetry={() => {
             if (!retrying) onRetry();
           }}
-          style={retrying ? { opacity: SEERR_BLOCKED_OPACITY } : undefined}
-        >
-          <Text
-            style={{
-              fontSize: typography.callout,
-              fontWeight: "bold",
-              color: "#FFFFFF",
-            }}
-          >
-            {t("home.retry")}
-          </Text>
-        </TVButton>
+          retrying={retrying}
+        />
       </View>
     );
   }
