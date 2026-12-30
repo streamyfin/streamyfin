@@ -172,20 +172,18 @@ Bug fixes, features and good bug reports are all welcome. For a large change, op
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/Alexk2309"><img src="https://github.com/Alexk2309.png?size=128" width="64" alt=""><br><sub><b>Alexk2309</b></sub></a></td>
-    <td align="center"><a href="https://github.com/herrrta"><img src="https://github.com/herrrta.png?size=128" width="64" alt=""><br><sub><b>herrrta</b></sub></a></td>
-    <td align="center"><a href="https://github.com/lostb1t"><img src="https://github.com/lostb1t.png?size=128" width="64" alt=""><br><sub><b>lostb1t</b></sub></a></td>
+    <td align="center"><a href="https://github.com/fredrikburmester"><img src="https://github.com/fredrikburmester.png?size=128" width="64" alt=""><br><sub><b>fredrikburmester</b></sub></a></td>
+    <td align="center"><a href="https://github.com/whoopsi-daisy"><img src="https://github.com/whoopsi-daisy.png?size=128" width="64" alt=""><br><sub><b>whoopsi-daisy</b></sub></a></td>
     <td align="center"><a href="https://github.com/Simon-Eklundh"><img src="https://github.com/Simon-Eklundh.png?size=128" width="64" alt=""><br><sub><b>Simon-Eklundh</b></sub></a></td>
-    <td align="center"><a href="https://github.com/topiga"><img src="https://github.com/topiga.png?size=128" width="64" alt=""><br><sub><b>topiga</b></sub></a></td>
-    <td align="center"><a href="https://github.com/lancechant"><img src="https://github.com/lancechant.png?size=128" width="64" alt=""><br><sub><b>lancechant</b></sub></a></td>
+    <td align="center"><a href="https://github.com/retardgerman"><img src="https://github.com/retardgerman.png?size=128" width="64" alt=""><br><sub><b>retardgerman</b></sub></a></td>
+    <td align="center"><a href="https://github.com/lostb1t"><img src="https://github.com/lostb1t.png?size=128" width="64" alt=""><br><sub><b>lostb1t</b></sub></a></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/simoncaron"><img src="https://github.com/simoncaron.png?size=128" width="64" alt=""><br><sub><b>simoncaron</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jakequade"><img src="https://github.com/jakequade.png?size=128" width="64" alt=""><br><sub><b>jakequade</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Ryan0204"><img src="https://github.com/Ryan0204.png?size=128" width="64" alt=""><br><sub><b>Ryan0204</b></sub></a></td>
-    <td align="center"><a href="https://github.com/retardgerman"><img src="https://github.com/retardgerman.png?size=128" width="64" alt=""><br><sub><b>retardgerman</b></sub></a></td>
-    <td align="center"><a href="https://github.com/whoopsi-daisy"><img src="https://github.com/whoopsi-daisy.png?size=128" width="64" alt=""><br><sub><b>whoopsi-daisy</b></sub></a></td>
+    <td align="center"><a href="https://github.com/Alexk2309"><img src="https://github.com/Alexk2309.png?size=128" width="64" alt=""><br><sub><b>Alexk2309</b></sub></a></td>
+    <td align="center"><a href="https://github.com/herrrta"><img src="https://github.com/herrrta.png?size=128" width="64" alt=""><br><sub><b>herrrta</b></sub></a></td>
     <td align="center"><a href="https://github.com/Gauvino"><img src="https://github.com/Gauvino.png?size=128" width="64" alt=""><br><sub><b>Gauvino</b></sub></a></td>
+    <td align="center"><a href="https://github.com/lancechant"><img src="https://github.com/lancechant.png?size=128" width="64" alt=""><br><sub><b>lancechant</b></sub></a></td>
+    <td align="center"><a href="https://github.com/topiga"><img src="https://github.com/topiga.png?size=128" width="64" alt=""><br><sub><b>topiga</b></sub></a></td>
   </tr>
 </table>
 
