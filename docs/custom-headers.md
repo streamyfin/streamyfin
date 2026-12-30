@@ -131,8 +131,9 @@ them.
   server:** API calls, `fetch`, images, downloads and both ExoPlayer paths. The
   session WebSocket does not follow such a redirect.
   - Another server is another host or port than the address first asked, or http
-    when that address is https. `http://host` to `https://host` is the same
-    server, `http://host:8096` to `https://host` is not.
+    when that address is https. Each scheme's default port counts as none.
+    `http://host` to `https://host` is the same server, `http://host:8096` to
+    `https://host` is not.
   - `Accept`, `Accept-Encoding`, `Content-Length`, `Content-Type` and `Range`
     may still go there, even set by the user. Never put a secret in one.
   - A server that needs the headers after such a redirect has to be entered at
