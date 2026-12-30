@@ -2,6 +2,7 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
+import { closestLanguageMatches } from "@/utils/jellyfin/subtitleUtils";
 
 abstract class StreamRankerStrategy {
   abstract streamType: string;
@@ -23,6 +24,7 @@ abstract class StreamRankerStrategy {
     stream: MediaStream,
     prevRelIndex: number,
     newRelIndex: number,
+    isSameLanguage: boolean,
   ): number {
     let score = 0;
 
@@ -41,11 +43,7 @@ abstract class StreamRankerStrategy {
     // The language alone clears the threshold: another version or release of
     // the same film often encodes the track differently (AAC against TrueHD),
     // titles it differently and lists it elsewhere, and the pick must survive.
-    if (
-      prevStream.Language &&
-      prevStream.Language !== "und" &&
-      prevStream.Language === stream.Language
-    ) {
+    if (isSameLanguage) {
       score += 3;
     }
 
@@ -103,6 +101,17 @@ abstract class StreamRankerStrategy {
       prevRelIndex += 1;
     }
 
+    // Two files can tag one language differently ("swe" and "sv"). Only the
+    // closest tags count, so "pt-BR" is not taken for a bare "por" beside it.
+    const sameLanguage =
+      prevStream.Language === "und"
+        ? []
+        : closestLanguageMatches(
+            mediaStreams.filter((stream) => stream.Type === this.streamType),
+            prevStream.Language,
+            (stream) => stream.Language,
+          );
+
     let newRelIndex = 0;
     for (const stream of mediaStreams) {
       if (stream.Type !== this.streamType) {
@@ -114,6 +123,7 @@ abstract class StreamRankerStrategy {
         stream,
         prevRelIndex,
         newRelIndex,
+        sameLanguage.includes(stream),
       );
 
       console.debug(
@@ -163,6 +173,7 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
     stream: MediaStream,
     prevRelIndex: number,
     newRelIndex: number,
+    isSameLanguage: boolean,
   ): number {
     let score = 0;
 
@@ -181,10 +192,8 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
 
     const prevHasLanguage =
       !!prevStream.Language && prevStream.Language !== "und";
-    const languageMatches =
-      prevHasLanguage && prevStream.Language === stream.Language;
 
-    if (languageMatches) {
+    if (isSameLanguage) {
       score += 3;
     } else if (prevHasLanguage) {
       // Previous track had a language but this candidate's differs — do not award

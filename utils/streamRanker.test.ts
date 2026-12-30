@@ -103,4 +103,55 @@ describe("AudioStreamRanker", () => {
       ).matched,
     ).toBe(false);
   });
+
+  // The same language, tagged "swe" in one file and "sv" in the other.
+  test("keeps the language on a track tagged with its other code", () => {
+    const swedish: MediaSourceInfo = {
+      MediaStreams: [video, audio(2, "swe", "aac", "Swedish - AAC")],
+    };
+    const other = [
+      video,
+      audio(1, "eng", "truehd", "English - TRUEHD"),
+      audio(2, "sv", "truehd", "Svenska - TRUEHD"),
+    ];
+
+    expect(
+      rank(new StreamRanker(new AudioStreamRanker()), 2, swedish, other),
+    ).toEqual({ index: 2, matched: true });
+  });
+
+  test("prefers the same variant of the language to a bare tag", () => {
+    const brazilian: MediaSourceInfo = {
+      MediaStreams: [video, audio(1, "pt-BR", "aac", "Brazilian - AAC")],
+    };
+    const both = [
+      video,
+      audio(1, "por", "aac", "Portuguese - AAC"),
+      audio(2, "pt-BR", "truehd", "Brazilian - TRUEHD"),
+    ];
+
+    expect(
+      rank(new StreamRanker(new AudioStreamRanker()), 1, brazilian, both),
+    ).toEqual({ index: 2, matched: true });
+  });
+});
+
+describe("SubtitleStreamRanker", () => {
+  test("keeps a forced track forced when its language has another code", () => {
+    const forced = { ...subtitle(1, "swe"), IsForced: true };
+    const other = [
+      video,
+      { ...subtitle(1, "sv"), DisplayTitle: "Svenska" },
+      { ...subtitle(2, "sv"), DisplayTitle: "Tvingad", IsForced: true },
+    ];
+
+    expect(
+      rank(
+        new StreamRanker(new SubtitleStreamRanker()),
+        1,
+        { MediaStreams: [video, forced] },
+        other,
+      ),
+    ).toEqual({ index: 2, matched: true });
+  });
 });
