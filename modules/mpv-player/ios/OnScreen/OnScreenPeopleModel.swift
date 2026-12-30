@@ -24,6 +24,8 @@ final class OnScreenPeopleModel: ObservableObject {
 	private var tracker = OnScreenTracker()
 	private var timer: Timer?
 	private var portraitLoad: Task<Void, Never>?
+	/// The load went through the whole cast.
+	private var hasPortraits = false
 	private var isActive = false
 	private var isBusy = false {
 		didSet {
@@ -112,7 +114,13 @@ final class OnScreenPeopleModel: ObservableObject {
 		// It may have been copied a moment ago, under hidden controls, and not looked at.
 		lastFrame = nil
 		lookNow()
-		// Whoever left the picture just before a pause is likely who it was made for.
+		lookAtRecent()
+	}
+
+	/// Whoever left the picture just before a pause is likely who it was made for. The first time in a title the
+	/// portraits are still loading then, and the pictures wait for them.
+	private func lookAtRecent() {
+		guard isActive, hasPortraits else { return }
 		let kept = recent
 		recent = []
 		for picture in kept { look(at: picture.position) { $0.faces(in: picture.image) } }
@@ -220,6 +228,11 @@ final class OnScreenPeopleModel: ObservableObject {
 					}
 				}
 			}
+			await MainActor.run { [weak self] in
+				guard let self, self.cast == cast, !Task.isCancelled else { return }
+				self.hasPortraits = true
+				self.lookAtRecent()
+			}
 		}
 	}
 
@@ -233,6 +246,7 @@ final class OnScreenPeopleModel: ObservableObject {
 	private func cancelPortraitLoad() {
 		portraitLoad?.cancel()
 		portraitLoad = nil
+		hasPortraits = false
 	}
 }
 
