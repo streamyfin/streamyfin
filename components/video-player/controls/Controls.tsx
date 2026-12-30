@@ -97,7 +97,7 @@ interface Props {
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
   /** Another item was picked: said before the router is asked for it. */
-  onGoToItem?: (itemId: string) => void;
+  onGoToItem?: (itemId: string, isAutoPlay: boolean) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -649,7 +649,7 @@ export const Controls: FC<Props> = ({
   const playingItem = item;
 
   const goToItemCommon = useCallback(
-    (item: BaseItemDto) => {
+    (item: BaseItemDto, isAutoPlay: boolean) => {
       if (!item || !settings) {
         return;
       }
@@ -711,7 +711,7 @@ export const Controls: FC<Props> = ({
           ? recorded.subtitleStreamIndex
           : defaultSubtitleIndex);
 
-      onGoToItem?.(item.Id ?? "");
+      onGoToItem?.(item.Id ?? "", isAutoPlay);
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -751,7 +751,7 @@ export const Controls: FC<Props> = ({
   const goToItemByUser = useCallback(
     (target: BaseItemDto) => {
       resetStillWatchingSession();
-      goToItemCommon(target);
+      goToItemCommon(target, false);
     },
     [goToItemCommon],
   );
@@ -779,7 +779,7 @@ export const Controls: FC<Props> = ({
       // on the shown prompt can make it no longer due.
       if (stillWatchingRequired || stillWatchingVisible) return;
       recordStillWatchingAutoplay();
-      goToItemCommon(nextItem);
+      goToItemCommon(nextItem, true);
     },
     [
       nextItem,

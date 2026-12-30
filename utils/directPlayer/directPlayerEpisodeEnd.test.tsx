@@ -11,14 +11,18 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
+import { AppState } from "react-native";
 import DirectPlayerPage from "@/app/(auth)/player/direct-player";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
-import { UNREPORTED_END_MS } from "@/constants/Playback";
+import {
+  AUTOPLAY_STARTED_INACTIVE_MS,
+  UNREPORTED_END_MS,
+} from "@/constants/Playback";
 import { StillWatchingPresets } from "@/constants/StillWatching";
 import type { MpvPlayerViewProps } from "@/modules";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
 import {
   markStillWatchingInput,
@@ -278,6 +282,7 @@ const dragTo = async (seconds: number) => {
 
 beforeEach(() => {
   stubReactNative();
+  AppState.currentState = "active";
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "debug").mockImplementation(() => {});
   mockParams = {
@@ -753,6 +758,225 @@ describe("on an iPhone, when an episode reaches its end", () => {
 
       expect(episodesAskedFor()).toEqual(["ep2"]);
     });
+  });
+});
+
+// Home touched in the last second: the file ends before iOS opens its window,
+// and autoplay is on its way to an episode that has none. That one played behind
+// the other app, sound only (4 times out of 11 on an iPhone).
+describe("on an iPhone, when the viewer leaves the app as an episode ends", () => {
+  const appBecomes = async (state: "active" | "inactive" | "background") => {
+    AppState.currentState = state;
+    await act(async () => emitAppState(state));
+  };
+  const nextOneComesIn = async () => {
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(mockPlayerProps?.source?.url).toContain("ep2"));
+    await act(async () => {
+      mockPlayerProps?.onLoad?.({ nativeEvent: { url: "" } });
+    });
+  };
+  /** mpv gives where it opens with the duration, then where it plays. */
+  const nextOnePlays = async (position = 0.1, opensAt = 0) => {
+    await announce({ isPaused: false, isPlaying: true });
+    await tick(opensAt);
+    await tick(position);
+  };
+  /** The items the server was told of, by the end of the report's path. */
+  const reported = (path: string) =>
+    api.mock.history.post
+      .filter(({ url }) => url?.endsWith(path))
+      .map(({ data }) => JSON.parse(data).ItemId);
+  const expectEndedAsInItsWindow = async () => {
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    await appBecomes("active");
+    await appBecomes("active");
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  };
+  const expectNextOneStillThere = async () => {
+    expect(screen.getByTestId("mpv-view")).toBeTruthy();
+    expect(mockPlayer.destroy).not.toHaveBeenCalled();
+    await appBecomes("active");
+    expect(mockRouter.back).not.toHaveBeenCalled();
+  };
+
+  test.each(["active", "inactive"] as const)(
+    "does not play the next one when it leaves while it loads (app %s at the end)",
+    async (atTheEnd) => {
+      await playUpTo(299.2);
+      await appBecomes(atTheEnd);
+      await reachEnd();
+      expect(episodesAskedFor()).toEqual(["ep2"]);
+      await appBecomes("inactive");
+      await appBecomes("background");
+
+      await screen.rerender(<DirectPlayerPage />);
+      await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
+      await act(async () => {});
+
+      expect(screen.queryByTestId("mpv-view")).toBeNull();
+      expect(reported("/Sessions/Playing")).toEqual(["ep1"]);
+      await expectEndedAsInItsWindow();
+    },
+  );
+
+  // On a fast network it starts before iOS says the app is in the background.
+  test("stops the next one when it started on the way out", async () => {
+    await playUpTo(299.2);
+    await reachEnd();
+    await appBecomes("inactive");
+    await nextOneComesIn();
+    await nextOnePlays();
+    expect(mockPlayer.destroy).not.toHaveBeenCalled();
+
+    await appBecomes("background");
+
+    expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1", "ep2"]));
+    await expectEndedAsInItsWindow();
+  });
+
+  // The controls go on a render after the end, and the app can be gone by then.
+  test("does not play the next one when it leaves before autoplay runs", async () => {
+    await playUpTo(299.2);
+    await act(async () => {
+      mockPlayerProps?.onPlaybackEnd?.({
+        nativeEvent: {
+          isInPictureInPicture: false,
+          isPictureInPictureStarting: false,
+        },
+      });
+      AppState.currentState = "background";
+      emitAppState("background");
+    });
+
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
+    await act(async () => {});
+
+    expect(screen.queryByTestId("mpv-view")).toBeNull();
+    await expectEndedAsInItsWindow();
+  });
+
+  // A position of 0 comes with the duration, before the first image: the
+  // episode has no window to go to yet.
+  test("does not take a position of 0 for a start", async () => {
+    await playUpTo(299.2);
+    await reachEnd();
+    await nextOneComesIn();
+    await tick(0);
+    await appBecomes("inactive");
+    await appBecomes("background");
+
+    expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+    await expectEndedAsInItsWindow();
+  });
+
+  // iOS says "inactive" for these too, and the viewer has not left.
+  test("plays the next one under Control Center, a notification or a call", async () => {
+    await playUpTo(299.2);
+    await appBecomes("inactive");
+    await reachEnd();
+    await nextOneComesIn();
+    await nextOnePlays();
+    await expectNextOneStillThere();
+  });
+
+  // It plays by then: leaving is a departure like any other, with its window.
+  test.each([
+    ["in the app", "active", 0.1],
+    ["behind Control Center", "inactive", AUTOPLAY_STARTED_INACTIVE_MS / 1000],
+  ] as const)(
+    "keeps the next one once it has played %s",
+    async (_where, state, position) => {
+      await playUpTo(299.2);
+      await reachEnd();
+      await appBecomes(state);
+      await nextOneComesIn();
+      await nextOnePlays(position);
+      await appBecomes("inactive");
+      await appBecomes("background");
+
+      await expectNextOneStillThere();
+    },
+  );
+
+  // It can open on the image before its resume point, seconds ahead of it.
+  test("keeps the next one while it plays up to its resume point", async () => {
+    await playUpTo(299.2);
+    await reachEnd();
+    mockParams.playbackPosition = String(200 * JELLYFIN_TICKS_PER_SECOND);
+    await nextOneComesIn();
+    expect(mockPlayerProps?.source?.startPosition).toBe(200);
+    await nextOnePlays(196, 195);
+    await appBecomes("inactive");
+    await appBecomes("background");
+
+    await expectNextOneStillThere();
+  });
+
+  // Its end can come once the app is away, with the window still opening. If
+  // iOS gives that up, the controls are back, behind the other app.
+  test("does not play the next one when the window it was opening fails", async () => {
+    await playUpTo(299.2);
+    await appBecomes("inactive");
+    await appBecomes("background");
+    await reachEnd(false, true);
+    await windowIsOpen(false);
+
+    await screen.rerender(<DirectPlayerPage />);
+    await waitFor(() => expect(reported("/Stopped")).toEqual(["ep1"]));
+    await act(async () => {});
+
+    expect(screen.queryByTestId("mpv-view")).toBeNull();
+    await expectEndedAsInItsWindow();
+  });
+
+  test("keeps the episode the viewer asked for with Next", async () => {
+    await playUpTo(299.2);
+    await act(async () => mockHeaderProps?.goToNextItem({}));
+    await appBecomes("inactive");
+    await appBecomes("background");
+    await nextOneComesIn();
+    await nextOnePlays();
+
+    await expectNextOneStillThere();
+  });
+
+  test("keeps the episode asked for with Next just after autoplay went on", async () => {
+    await playUpTo(299.2);
+    await reachEnd();
+    await act(async () => mockHeaderProps?.goToNextItem({}));
+    await appBecomes("inactive");
+    await appBecomes("background");
+    await nextOneComesIn();
+
+    await expectNextOneStillThere();
+  });
+
+  // Locked well before the end, with no window: not what this is about.
+  test("goes on as before when the app was in the background all along", async () => {
+    await playUpTo(292);
+    await appBecomes("inactive");
+    await appBecomes("background");
+    await tick(299.2);
+    await reachEnd();
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+    await nextOneComesIn();
+    await nextOnePlays();
+
+    await expectNextOneStillThere();
+  });
+
+  test("leaves Android as it was", async () => {
+    stubReactNative({ OS: "android" });
+    await playUpTo(299.2);
+    await announce({ isPaused: true, isPlaying: false });
+    expect(episodesAskedFor()).toEqual(["ep2"]);
+    await appBecomes("background");
+    await nextOneComesIn();
+
+    await expectNextOneStillThere();
   });
 });
 

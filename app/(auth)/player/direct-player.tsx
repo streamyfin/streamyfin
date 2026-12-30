@@ -55,6 +55,7 @@ import {
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
 import {
+  AUTOPLAY_STARTED_INACTIVE_MS,
   NEXT_EPISODE_COUNTDOWN_MS,
   PROGRESS_REPORT_INTERVAL,
   UNREPORTED_END_MS,
@@ -701,9 +702,8 @@ export default function DirectPlayerPage() {
     currentItemIdRef.current = itemId;
     routeItemIdRef.current = itemId;
   }, [itemId]);
-  const handleGoToItem = useCallback((nextItemId: string) => {
-    routeItemIdRef.current = nextItemId;
-  }, []);
+  // The episode autoplay went on to, until it has played in the app.
+  const autoPlayedItemIdRef = useRef<string | null>(null);
 
   /** Whether MPV has reported a position for the current stream. */
   const hasLivePosition = useCallback(
@@ -1283,6 +1283,16 @@ export default function DirectPlayerPage() {
       // MPV reports position in seconds, convert to ms
       const currentTime = position * 1000;
 
+      // Either way: it can open on an image before its resume point.
+      const movedMs = Math.abs(currentTime - ticksToMs(stream.startTicks));
+      if (
+        item.Id === autoPlayedItemIdRef.current &&
+        (AppState.currentState === "active"
+          ? movedMs > 0
+          : movedMs >= AUTOPLAY_STARTED_INACTIVE_MS)
+      )
+        autoPlayedItemIdRef.current = null;
+
       if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
@@ -1647,6 +1657,45 @@ export default function DirectPlayerPage() {
     stop();
     leavePlayer();
   }, [stream, item?.Id, itemId, stop, leavePlayer]);
+
+  // The app left as the episode ended, before iOS opened its window: the one
+  // autoplay goes on to has none, and would play behind another app, sound
+  // only. The session ends, as it does in the window. Only once iOS says
+  // "background": "inactive" is also Control Center, a notification or a call.
+  const endAutoPlayLeftBehind = useCallback(() => {
+    autoPlayedItemIdRef.current = null;
+    if (isPlaybackStoppedRef.current) return;
+    writeToLog("INFO", "Next episode not played: the app left at the end");
+    stopRef.current();
+    leavePlayer();
+  }, [leavePlayer]);
+  // The stream that ended as the app went to the background, for an autoplay
+  // that only runs after that. Not one that ends later, behind a locked screen.
+  const leftEndedStreamRef = useRef<Stream | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "background") return;
+      leftEndedStreamRef.current = endedStreamRef.current;
+      if (autoPlayedItemIdRef.current) endAutoPlayLeftBehind();
+    });
+    return () => subscription.remove();
+  }, [endAutoPlayLeftBehind]);
+
+  const handleGoToItem = useCallback(
+    (nextItemId: string, isAutoPlay: boolean) => {
+      routeItemIdRef.current = nextItemId;
+      autoPlayedItemIdRef.current = isAutoPlay ? nextItemId : null;
+      if (
+        isAutoPlay &&
+        AppState.currentState === "background" &&
+        stream &&
+        leftEndedStreamRef.current === stream
+      )
+        endAutoPlayLeftBehind();
+    },
+    [stream, endAutoPlayLeftBehind],
+  );
 
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean } }) => {
@@ -2423,8 +2472,10 @@ export default function DirectPlayerPage() {
                   // iOS is opening the window by itself: the controls go, as
                   // they do when the button asks for it, and come back if it
                   // does not open.
-                  if (e.nativeEvent.isPictureInPictureStarting)
+                  if (e.nativeEvent.isPictureInPictureStarting) {
                     setIsPipMode(true);
+                    leftEndedStreamRef.current = stream;
+                  }
                   if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
                 }}
                 onLoad={() => setIsVideoLoaded(true)}

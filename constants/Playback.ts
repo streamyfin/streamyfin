@@ -53,6 +53,14 @@ export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
 export const UNREPORTED_END_MS = 1_500;
 
 /**
+ * Media time, in ms, an episode autoplay went on to has to play with the app
+ * inactive before it counts as started. iOS says "inactive" on the way out, and
+ * "background" moments later; also for Control Center or a notification, where
+ * it can last. Until then, leaving the app ends the session.
+ */
+export const AUTOPLAY_STARTED_INACTIVE_MS = 5_000;
+
+/**
  * Longest one playback report may hold the native player's report queue, in
  * ms. Reports go out one at a time so the server sees them in order, and the
  * SDK client has no timeout of its own: without this, one request that never
