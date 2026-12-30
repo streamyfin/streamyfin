@@ -158,9 +158,7 @@ export default function FavoritesSeeAllScreen() {
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          ItemSeparatorComponent={() => (
-            <View style={{ height: grid.rowGap }} />
-          )}
+          ItemSeparatorComponent={grid.ItemSeparatorComponent}
           ListEmptyComponent={
             <View className='flex flex-col items-center justify-center h-full py-12'>
               {data ? (

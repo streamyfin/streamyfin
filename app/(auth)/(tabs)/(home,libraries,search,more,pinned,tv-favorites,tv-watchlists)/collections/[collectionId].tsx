@@ -447,7 +447,7 @@ const page: React.FC = () => {
         onEndReachedThreshold={0.5}
         ListHeaderComponent={filterBar}
         contentContainerStyle={{ paddingBottom: 24 }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
+        ItemSeparatorComponent={grid.ItemSeparatorComponent}
       />
       {grid.actionSheet}
     </>

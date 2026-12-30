@@ -39,7 +39,6 @@ jest.mock("@shopify/flash-list", () => {
 jest.mock("@/components/cards/useCardGrid", () => ({
   useCardGrid: ({ items }: { items: unknown[] }) => ({
     data: items,
-    rowGap: 0,
     actionSheet: null,
   }),
 }));

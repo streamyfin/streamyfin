@@ -66,7 +66,7 @@ export const StudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
           paddingLeft: insets.left,
           paddingRight: insets.right,
         }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
+        ItemSeparatorComponent={grid.ItemSeparatorComponent}
       />
       {grid.actionSheet}
     </>

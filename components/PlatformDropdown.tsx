@@ -6,6 +6,7 @@ import {
   type AccessibilityRole,
   Keyboard,
   Platform,
+  View as RNView,
   StyleSheet,
 } from "react-native";
 import { TouchableOpacity, View } from "react-native-css/components";
@@ -302,10 +303,10 @@ const PlatformDropdownComponent = ({
     // @expo/ui's <Host> can't size to content, so an in-flow invisible copy of
     // the trigger sizes the wrapper while the Host overlays the real Menu.
     return (
-      <View pointerEvents={isDisabled ? "none" : "auto"}>
-        <View pointerEvents='none' aria-hidden style={{ opacity: 0 }}>
+      <RNView pointerEvents={isDisabled ? "none" : "auto"}>
+        <RNView pointerEvents='none' aria-hidden style={{ opacity: 0 }}>
           {trigger}
-        </View>
+        </RNView>
         <Host
           style={[StyleSheet.absoluteFill, expoUIConfig?.hostStyle as any]}
           // SwiftUI would otherwise keep the Menu clear of the keyboard, and
@@ -411,7 +412,7 @@ const PlatformDropdownComponent = ({
             })}
           </FixedOrderMenu>
         </Host>
-      </View>
+      </RNView>
     );
   }
 

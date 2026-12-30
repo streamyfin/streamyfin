@@ -1152,9 +1152,7 @@ const LibraryPage = () => {
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          ItemSeparatorComponent={() => (
-            <View style={{ height: grid.rowGap }} />
-          )}
+          ItemSeparatorComponent={grid.ItemSeparatorComponent}
         />
       </FloatingChips>
       {isReady && canJumpToLetter && (
