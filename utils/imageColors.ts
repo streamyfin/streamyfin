@@ -1,10 +1,12 @@
+import { File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import type * as ImageColorsType from "react-native-image-colors";
 import {
   IOS_TINTED_GREY_MAX_SATURATION,
   REMOTE_TINT_MIN_CHROMA,
 } from "@/constants/RemotePlayer";
-import { optionsWithOptionalHeaders } from "@/utils/customHeaders";
+import { hasHeaders } from "@/utils/customHeaders";
+import { downloadFile } from "@/utils/customHeaders/downloadFile";
 import { lchOf } from "@/utils/remotePlayer/remoteTint";
 
 // TV builds exclude this module via plugins/withTVAutolinking.ts.
@@ -63,8 +65,9 @@ const dominantOrVivid = ({
  * a surface that takes the image's color, iOS gives its most vivid one instead,
  * and Android a vivid one in place of a grey.
  * The image may sit behind the user's access gateway, so the request carries
- * their headers; without them the download 403s. Null where the library is
- * absent; rejects when the image does not load.
+ * their headers; without them the download 403s. The library's own request
+ * would take them along a redirect: with any, it reads the image from the
+ * phone. Null where the library is absent; rejects when the image does not load.
  */
 export const extractImageColor = async (
   uri: string,
@@ -72,10 +75,23 @@ export const extractImageColor = async (
   { vivid = false }: { vivid?: boolean } = {},
 ): Promise<string | null> => {
   if (!ImageColors?.getColors) return null;
-  const colors = await ImageColors.getColors(
-    uri,
-    optionsWithOptionalHeaders({ fallback: "#fff", cache: false }, headers),
-  );
+  const getColors = (from: string) =>
+    ImageColors.getColors(from, { fallback: "#fff", cache: false });
+  let colors: Awaited<ReturnType<typeof getColors>>;
+  if (hasHeaders(headers)) {
+    const copy = new File(
+      Paths.cache,
+      `colors-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    );
+    try {
+      await downloadFile(uri, copy, {}, headers);
+      colors = await getColors(copy.uri);
+    } finally {
+      if (copy.exists) copy.delete();
+    }
+  } else {
+    colors = await getColors(uri);
+  }
   if (colors.platform === "android")
     return vivid ? dominantOrVivid(colors) : colors.dominant;
   if (colors.platform === "ios")
