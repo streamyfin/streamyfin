@@ -120,11 +120,20 @@ enum RedirectHeadersTests {
     other.stop()
   }
 
+  /// A header missing from what the server read has to be one that was not sent.
+  static func wholeRequests() async throws {
+    let server = try await RedirectServer()
+    await server.receive(pieces: ["GET /pieces HTTP/1.1\r\nHost: jf.example\r\n", "X-Gateway: secret\r\n\r\n"])
+    check(server.headers(of: "/pieces")?["x-gateway"] == "secret", "control: a request in two pieces is read whole")
+    server.stop()
+  }
+
   static func main() async throws {
     let images = FileManager.default.temporaryDirectory.appendingPathComponent("redirect-headers-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: images) }
 
     rule()
+    try await wholeRequests()
     try await libraries()
     try await redirects("player image") { url, headers in
       _ = await RemoteImageLoader(dir: images, maxBytes: 1_000_000).load(url, headers: headers) { $0 }
@@ -177,8 +186,10 @@ final class LibraryDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendab
   }
 
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    finished?.resume()
+    // Taken out first: once resumed, the caller may start the next load.
+    let done = finished
     finished = nil
+    done?.resume()
   }
 }
 
@@ -193,10 +204,7 @@ final class RedirectServer: @unchecked Sendable {
     listener.newConnectionHandler = { [weak self] connection in
       guard let self else { return }
       connection.start(queue: self.queue)
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
-        let answer = self.answer(String(decoding: data ?? Data(), as: UTF8.self))
-        connection.send(content: answer, completion: .contentProcessed { _ in connection.cancel() })
-      }
+      self.read(connection)
     }
     await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
       listener.stateUpdateHandler = { if case .ready = $0 { ready.resume() } }
@@ -220,6 +228,36 @@ final class RedirectServer: @unchecked Sendable {
   func headers(of path: String) -> [String: String]? { queue.sync { received[path] } }
 
   func stop() { queue.sync { listener.cancel() } }
+
+  /// Sends a request to this server piece by piece, and waits for its answer.
+  func receive(pieces: [String]) async {
+    let client = NWConnection(host: "127.0.0.1", port: listener.port!, using: .tcp)
+    client.start(queue: DispatchQueue(label: "pieces"))
+    for piece in pieces {
+      client.send(content: Data(piece.utf8), completion: .contentProcessed { _ in })
+      try? await Task.sleep(nanoseconds: 200_000_000)
+    }
+    await withCheckedContinuation { (answered: CheckedContinuation<Void, Never>) in
+      client.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { _, _, _, _ in answered.resume() }
+    }
+    client.cancel()
+  }
+
+  /// Until the blank line that ends the headers. A request cut before it is not recorded: a header it lacks may only
+  /// not have come yet.
+  private func read(_ connection: NWConnection, after start: Data = Data()) {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
+      let request = start + (data ?? Data())
+      if request.range(of: Data("\r\n\r\n".utf8)) != nil {
+        let answer = self.answer(String(decoding: request, as: UTF8.self))
+        connection.send(content: answer, completion: .contentProcessed { _ in connection.cancel() })
+      } else if isComplete || error != nil {
+        connection.cancel()
+      } else {
+        self.read(connection, after: request)
+      }
+    }
+  }
 
   private func answer(_ request: String) -> Data {
     let lines = request.components(separatedBy: "\r\n")
