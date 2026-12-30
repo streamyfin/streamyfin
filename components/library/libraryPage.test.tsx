@@ -1255,6 +1255,50 @@ test("offers a retry when an unscrollable TV grid fails to fill", async () => {
   expect(screen.queryByText("home.retry")).toBeNull();
 });
 
+// The focus leaves the page with Retry: on Android TV a second press opened the
+// tab it had landed on.
+test.each(["library", "items"] as const)(
+  "keeps Retry in place on the TV while the %s request is sent again",
+  async (request) => {
+    stubReactNative({ OS: "android", isTV: true });
+    down.add(request);
+    const { api } = await renderLibrary(LIBRARY_ID, shows(1));
+    const retry = await screen.findByText("home.retry");
+    const sort = screen.getByText("library.sort");
+    const sent = api.mock.history.get.length;
+    let answer = () => {};
+    api.axiosInstance.interceptors.request.use(async (config) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return config;
+    });
+
+    // Still down, then back.
+    for (const works of [false, true]) {
+      if (works) down.clear();
+      await fireEvent.press(retry);
+      await waitFor(() => expect(retry).toHaveStyle({ opacity: 0 }));
+      expect(screen.getByText("home.retry")).toBe(retry);
+      await fireEvent.press(retry);
+
+      await act(async () => answer());
+      if (!works) {
+        await waitFor(() => expect(retry).toHaveStyle({ opacity: 1 }));
+        expect(screen.getByText("home.retry")).toBe(retry);
+        expect(api.mock.history.get).toHaveLength(sent + 1);
+      }
+    }
+
+    api.axiosInstance.interceptors.request.clear();
+    await act(async () => answer());
+    expect(await screen.findByText("Show 1")).toBeTruthy();
+    expect(screen.queryByText("home.retry")).toBeNull();
+    // Mounted again with the library, for its preferred focus to be asked for.
+    expect(screen.getByText("library.sort") === sort).toBe(request === "items");
+  },
+);
+
 test("continues paging after the end is reached during a background refresh", async () => {
   stubReactNative({ OS: "android", isTV: true });
   const { api, client } = await renderLibrary(LIBRARY_ID, shows(37));

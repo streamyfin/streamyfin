@@ -16,6 +16,7 @@ import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useStudioItems } from "@/hooks/useStudioItems";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
+import { useTVRetrying } from "@/hooks/useTVRetrying";
 import { scaleSize } from "@/utils/scaleSize";
 
 const BOTTOM_PADDING = 60;
@@ -35,6 +36,7 @@ export const TVStudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
   const { showItemActions } = useTVItemActionModal();
   const { studio, items, isLoading, loadMore, retryLoad } =
     useStudioItems(studioId);
+  const retrying = useTVRetrying(studioId, isLoading, !!retryLoad);
 
   // The next page is asked for as the grid is scrolled, and a page that does
   // not fill the screen cannot be: at the smallest poster size one page of
@@ -80,10 +82,14 @@ export const TVStudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
       >
         {studio?.Name}
       </Text>
-      {isLoading ? (
+      {retryLoad || retrying ? (
+        <TVLoadError
+          onRetry={retryLoad}
+          retrying={retrying}
+          hasTVPreferredFocus
+        />
+      ) : isLoading ? (
         <Loader />
-      ) : retryLoad ? (
-        <TVLoadError onRetry={retryLoad} hasTVPreferredFocus />
       ) : items.length === 0 ? (
         <Text
           style={{

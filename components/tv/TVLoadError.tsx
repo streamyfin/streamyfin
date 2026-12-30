@@ -7,9 +7,12 @@ import { TVGridRetry } from "./TVGridRetry";
 /** The TV's LoadError, see components/common/LoadError. */
 export function TVLoadError({
   onRetry,
+  retrying = false,
   hasTVPreferredFocus,
 }: {
-  onRetry: () => void;
+  onRetry?: () => void;
+  /** See useTVRetrying. Shows a spinner on Retry, which then does nothing. */
+  retrying?: boolean;
   /** For a pushed screen where Retry is all there is to focus. */
   hasTVPreferredFocus?: boolean;
 }) {
@@ -26,7 +29,10 @@ export function TVLoadError({
         {t("common.something_went_wrong")}
       </Text>
       <TVGridRetry
-        onRetry={onRetry}
+        onRetry={() => {
+          if (!retrying) onRetry?.();
+        }}
+        retrying={retrying}
         hasTVPreferredFocus={hasTVPreferredFocus}
       />
     </View>

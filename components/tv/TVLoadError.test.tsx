@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import { TVLoadError } from "@/components/tv/TVLoadError";
 
@@ -18,4 +18,22 @@ test("keeps Retry's focus guide as wide as the page", async () => {
   expect(error.alignItems).toBeUndefined();
   // The collection centers what it shows in place of its posters.
   expect(error.alignSelf).toBe("stretch");
+});
+
+// Another press during React Query's wait between two tries would skip it.
+test("shows a spinner on Retry while it tries again, and ignores a press", async () => {
+  const onRetry = jest.fn();
+  const view = await render(<TVLoadError onRetry={onRetry} />);
+  const retry = screen.getByText("home.retry");
+  expect(retry).toHaveStyle({ opacity: 1 });
+
+  await view.rerender(<TVLoadError onRetry={onRetry} retrying />);
+  expect(screen.getByText("home.retry")).toBe(retry);
+  expect(retry).toHaveStyle({ opacity: 0 });
+  await fireEvent.press(retry);
+  expect(onRetry).not.toHaveBeenCalled();
+
+  await view.rerender(<TVLoadError onRetry={onRetry} />);
+  await fireEvent.press(retry);
+  expect(onRetry).toHaveBeenCalledTimes(1);
 });

@@ -935,6 +935,47 @@ test.each([
   },
 );
 
+// The focus leaves the page with Retry: on Android TV a second press opened the
+// tab it had landed on.
+test.each(["collection", "items"] as const)(
+  "keeps Retry in place on the TV while the %s request is sent again",
+  async (request) => {
+    stubReactNative({ OS: "android", isTV: true });
+    down.add(request);
+    const api = await renderCollection(1);
+    const retry = await screen.findByText("home.retry");
+    const sent = api.mock.history.get.length;
+    let answer = () => {};
+    api.axiosInstance.interceptors.request.use(async (config) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return config;
+    });
+
+    // Still down, then back.
+    for (const works of [false, true]) {
+      if (works) down.clear();
+      await fireEvent.press(retry);
+      await waitFor(() => expect(retry).toHaveStyle({ opacity: 0 }));
+      expect(screen.getByText("home.retry")).toBe(retry);
+      await fireEvent.press(retry);
+
+      await act(async () => answer());
+      if (!works) {
+        await waitFor(() => expect(retry).toHaveStyle({ opacity: 1 }));
+        expect(screen.getByText("home.retry")).toBe(retry);
+        expect(api.mock.history.get).toHaveLength(sent + 1);
+      }
+    }
+
+    api.axiosInstance.interceptors.request.clear();
+    await act(async () => answer());
+    expect(await screen.findByText("Movie 1")).toBeTruthy();
+    expect(screen.queryByText("home.retry")).toBeNull();
+  },
+);
+
 // A server that is down fails them along with the list.
 test.each([
   ["asks again for filter options that failed too", true, 2],

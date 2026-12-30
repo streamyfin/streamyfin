@@ -30,6 +30,7 @@ import {
 } from "@/hooks/useTVGridPaging";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
+import { useTVRetrying } from "@/hooks/useTVRetrying";
 import {
   genreFilterAtom,
   SortByOption,
@@ -101,6 +102,11 @@ export function TVCollectionContent({
   const sortOptions = sortOptionsFor(collection?.CollectionType);
   const activeSortBy = resolveSortKey(sortBy[0], sortOptions);
   const { hasNextPage, isFetchNextPageError } = pagination;
+  const retrying = useTVRetrying(
+    collection ? resultKey : "collection",
+    isLoading,
+    !!retryLoad,
+  );
 
   const rows = useMemo(
     () =>
@@ -298,9 +304,13 @@ export function TVCollectionContent({
   }, [setSelectedGenres, setSelectedYears, setSelectedTags]);
 
   if (!collection) {
-    if (isLoading) return loader;
+    if (isLoading && !retrying) return loader;
     return retryLoad ? (
-      <TVLoadError onRetry={retryLoad} hasTVPreferredFocus />
+      <TVLoadError
+        onRetry={retryLoad}
+        retrying={retrying}
+        hasTVPreferredFocus
+      />
     ) : null;
   }
 
@@ -392,10 +402,10 @@ export function TVCollectionContent({
         // a new filter loads, and the focus needs a filter button to land on.
         ListEmptyComponent={
           <View className='flex-1 items-center justify-center'>
-            {isLoading ? (
+            {isLoading && !retrying ? (
               loader
             ) : retryLoad ? (
-              <TVLoadError onRetry={retryLoad} />
+              <TVLoadError onRetry={retryLoad} retrying={retrying} />
             ) : (
               <Text
                 className='font-bold text-neutral-500'
