@@ -846,6 +846,56 @@ const triggersOf = (name: string) =>
   withoutComments(readWorkflow(name)).match(/^on:\n(?:(?: .*)?\n)+/m)?.[0] ??
   "";
 
+describe("release.yml", () => {
+  const eas = JSON.parse(readFileSync(join(root, "eas.json"), "utf8"));
+  /** The build targets of the matrix, each with its keys. */
+  const targets = withoutComments(readWorkflow("release.yml"))
+    .split(/^ {10}- (?=name: )/m)
+    .slice(1)
+    .map((entry) =>
+      Object.fromEntries(
+        [...entry.matchAll(/^(?: {12})?(\w+): (.+)$/gm)].map(
+          ([, key, value]) => [key, value.trim()],
+        ),
+      ),
+    )
+    .filter((target) => target.platform && target.profile);
+
+  test("builds every target with a profile and a build config that exist", () => {
+    expect(targets.length).toBeGreaterThan(0);
+    for (const { platform, profile } of targets) {
+      const config = eas.build[profile]?.[platform]?.config;
+      expect([profile, platform, config]).toEqual([
+        profile,
+        platform,
+        expect.any(String),
+      ]);
+      expect(existsSync(join(root, ".eas/build", config))).toBe(true);
+    }
+  });
+
+  test("submits every store build with a submit profile of its own", () => {
+    const submitted = targets.filter(({ submit }) => submit === "true");
+    expect(submitted.length).toBeGreaterThan(0);
+    for (const { platform, profile } of submitted) {
+      expect(eas.submit[profile]?.[platform]).toBeDefined();
+    }
+  });
+
+  test("gates every target with an environment of its own", () => {
+    const environments = targets.map(({ environment }) => environment);
+    expect(environments).not.toContain(undefined);
+    expect(new Set(environments).size).toBe(environments.length);
+  });
+
+  // Play's phone tracks refuse a build that requires leanback, its Android TV
+  // tracks one that does not.
+  test("sends the Android TV build to a TV track and the phone build to none", () => {
+    expect(eas.submit.production_tv.android.track).toMatch(/^tv:/);
+    expect(eas.submit.production.android.track).not.toMatch(/^tv:/);
+  });
+});
+
 describe("the caches", () => {
   // A run reads the caches of its own branch and of the default one, so what a
   // pull request or a merge queue entry saves serves no other. Those copies
