@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react-native";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
@@ -44,6 +44,13 @@ describe("isLightBehindClock", () => {
     );
   });
 
+  // White at the top and dark under it: the dark part comes with a scroll.
+  test("follows the picture as it moves up", () => {
+    const map = picture((_, y) => (y < 50 ? LIGHT : DARK));
+    expect(isLightBehindClock(map, BOX, 50, 0)).toBe(true);
+    expect(isLightBehindClock(map, BOX, 50, 40)).toBe(false);
+  });
+
   test("a picture that is light at one end only keeps the white clock", () => {
     expect(read(picture((x) => (x < 60 ? LIGHT : DARK)))).toBe(false);
   });
@@ -62,26 +69,47 @@ describe("useIsClockOnLight", () => {
 
   beforeEach(() => {
     jest.mocked(downloadBytes).mockReset().mockResolvedValue(new Uint8Array());
-    jest.mocked(pngLuminanceMap).mockReturnValue(picture(() => LIGHT));
+    jest
+      .mocked(pngLuminanceMap)
+      .mockReset()
+      .mockReturnValue(picture(() => LIGHT));
     getDefaultStore().set(apiAtom, makeApi());
   });
 
   test("Android asks for a small PNG and says a white picture is light", async () => {
     stubReactNative({ OS: "android" });
+    let arrive = (_: Uint8Array<ArrayBuffer>) => {};
+    jest
+      .mocked(downloadBytes)
+      .mockReturnValue(new Promise((resolve) => (arrive = resolve)));
     const { result } = await use();
-    expect(result.current).toBe(false);
-    await waitFor(() => expect(result.current).toBe(true));
+    await act(async () => result.current.onDisplay());
+    expect(result.current.isClockOnLight(0)).toBe(false);
+    await act(async () => arrive(new Uint8Array()));
+    await waitFor(() => expect(result.current.isClockOnLight(0)).toBe(true));
     const [url] = jest.mocked(downloadBytes).mock.calls[0];
     expect(url).toContain("fillWidth=100");
     expect(url).toContain("format=Png");
+  });
+
+  // It may still load, or fail, and the page behind it is black.
+  test("the clock stays white until the picture shows", async () => {
+    stubReactNative({ OS: "android" });
+    const { result } = await use();
+    await waitFor(() => expect(pngLuminanceMap).toHaveBeenCalled());
+    await act(async () => {});
+    expect(result.current.isClockOnLight(0)).toBe(false);
+    await act(async () => result.current.onDisplay());
+    await waitFor(() => expect(result.current.isClockOnLight(0)).toBe(true));
   });
 
   test("a picture that can't be read keeps the white clock", async () => {
     stubReactNative({ OS: "android" });
     jest.mocked(downloadBytes).mockRejectedValue(new Error("offline"));
     const { result } = await use();
+    await act(async () => result.current.onDisplay());
     await waitFor(() => expect(downloadBytes).toHaveBeenCalled());
-    expect(result.current).toBe(false);
+    expect(result.current.isClockOnLight(0)).toBe(false);
   });
 
   test("asks nothing on iOS, nor for a saved picture", async () => {

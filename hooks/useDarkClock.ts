@@ -14,13 +14,23 @@ export const useDarkClock = (isDark: boolean) => {
   const navigation = useContext(NavigationContext);
   useEffect(() => {
     if (!isDark) return;
-    if (navigation?.isFocused() ?? true) darken();
-    const stopFocus = navigation?.addListener("focus", darken);
-    const stopBlur = navigation?.addListener("blur", lighten);
+    // Behind another screen the clock is that one's, so it is left alone.
+    let isOurs = false;
+    const take = () => {
+      isOurs = true;
+      darken();
+    };
+    const giveBack = () => {
+      if (isOurs) lighten();
+      isOurs = false;
+    };
+    if (navigation?.isFocused() ?? true) take();
+    const stopFocus = navigation?.addListener("focus", take);
+    const stopBlur = navigation?.addListener("blur", giveBack);
     return () => {
       stopFocus?.();
       stopBlur?.();
-      lighten();
+      giveBack();
     };
   }, [isDark, navigation]);
 };

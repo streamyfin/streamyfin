@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import {
   CLOCK_LIGHT_LUMINANCE,
@@ -22,12 +22,13 @@ interface Box {
 
 /**
  * Whether most of a picture is light behind the clock and the status icons,
- * drawn from the top of the screen to cover `box`.
+ * drawn from the top of the screen to cover `box`, or from `shift` above it.
  */
 export const isLightBehindClock = (
   { width: columns, luminances }: LuminanceMap,
   box: Box,
   statusBarHeight: number,
+  shift = 0,
 ): boolean => {
   const rows = luminances.length / columns;
   const scale = Math.max(box.width / columns, box.height / rows);
@@ -37,7 +38,7 @@ export const isLightBehindClock = (
   let all = 0;
   luminances.forEach((luminance, at) => {
     const x = ((at % columns) + 0.5) * scale - left;
-    const y = (Math.floor(at / columns) + 0.5) * scale - top;
+    const y = (Math.floor(at / columns) + 0.5) * scale - top - shift;
     if (y < 0 || y > statusBarHeight || x < 0 || x > box.width) return;
     if (x > CLOCK_WIDTH && x < box.width - CLOCK_WIDTH) return;
     all++;
@@ -46,17 +47,25 @@ export const isLightBehindClock = (
   return light > all / 2;
 };
 
-/**
- * Whether Android's clock has to be dark over an item's picture. False until
- * that is known, and for a picture that can't be read.
- */
+/** What a page needs to keep Android's clock readable over its picture. */
+interface ClockOnPicture {
+  /**
+   * Whether the clock has to be dark with the picture moved up by `shift`.
+   * False until that is known, and for a picture that can't be read.
+   */
+  isClockOnLight: (shift: number) => boolean;
+  /** For the picture: until it shows, the clock is over the black page. */
+  onDisplay: () => void;
+}
+
+/** Tells where an item's picture is light behind Android's clock. */
 export const useIsClockOnLight = (
   item: BaseItemDto | null | undefined,
   kind: "backdrop" | "primary",
   { width, height }: Box,
   /** The server can be asked, and the picture is the one it has. */
   enabled: boolean,
-): boolean => {
+): ClockOnPicture => {
   const api = useAtomValue(apiAtom);
   const { top } = useSafeAreaInsets();
   const url = useMemo(() => {
@@ -79,8 +88,15 @@ export const useIsClockOnLight = (
     enabled: url !== null,
     staleTime: (query) => (query.state.data ? Number.POSITIVE_INFINITY : 0),
   });
-  return useMemo(
-    () => !!map && isLightBehindClock(map, { width, height }, top),
-    [map, width, height, top],
+  const [shownUrl, setShownUrl] = useState<string | null>(null);
+  const onDisplay = useCallback(() => setShownUrl(url), [url]);
+  const isShown = url !== null && shownUrl === url;
+  const isClockOnLight = useCallback(
+    (shift: number) =>
+      isShown &&
+      !!map &&
+      isLightBehindClock(map, { width, height }, top, shift),
+    [isShown, map, width, height, top],
   );
+  return { isClockOnLight, onDisplay };
 };

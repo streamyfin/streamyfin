@@ -80,8 +80,11 @@ interface Props extends ViewProps {
   headerOverPicture?: boolean;
   /** What Android's header then has behind its buttons, shared with `headerRight`. */
   headerBacking?: HeaderBackingState;
-  /** The picture is light behind Android's clock, which is white by itself. */
-  isClockOnLight?: boolean;
+  /**
+   * Whether the picture is light behind Android's clock, which is white by
+   * itself, once the page's scroll has moved it up by `shift`.
+   */
+  isClockOnLight?: (shift: number) => boolean;
   /** Colors the page fades to under its picture, on its way to black. */
   tint?: { top: string; bottom: string } | null;
 }
@@ -91,6 +94,11 @@ const TINT_HEIGHT = 620;
 const TINT_FADE_TOP = -170;
 const TINT_FADE_BOTTOM = 40;
 const TINT_FADE_MS = 250;
+
+/** How much of the page's scroll the picture stays behind by. */
+const PICTURE_LAG = 0.75;
+/** Steps the picture's move is told in, or every scroll event draws the page. */
+const CLOCK_SHIFT_STEP = 8;
 
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
@@ -104,7 +112,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   onEndReached,
   headerOverPicture = false,
   headerBacking,
-  isClockOnLight = false,
+  isClockOnLight,
   tint,
   ...props
 }: Props) => {
@@ -154,7 +162,13 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
       },
     });
   }, [navigation, followsHeader, isTitleUnderHeader]);
-  useDarkClock(followsHeader && isClockOnLight && !isTitleUnderHeader);
+  const [pictureShift, setPictureShift] = useState(0);
+  const isClockDark = useMemo(
+    () =>
+      followsHeader && !isTitleUnderHeader && !!isClockOnLight?.(pictureShift),
+    [followsHeader, isTitleUnderHeader, isClockOnLight, pictureShift],
+  );
+  useDarkClock(isClockDark);
   // A link can put another title in this screen: the header stays, the page is
   // a new one, and a blur keeps to the page it was made for.
   const pageId = useId();
@@ -186,7 +200,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           translateY: interpolate(
             scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
-            [-headerHeight / 2, 0, headerHeight * 0.75],
+            [-headerHeight / 2, 0, headerHeight * PICTURE_LAG],
           ),
         },
         {
@@ -224,7 +238,13 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
             if (isCloseToBottom(e.nativeEvent)) onEndReached?.();
             if (!followsHeader) return;
             lastOffset.current = e.nativeEvent.contentOffset.y;
-            setIsTitleUnderHeader(lastOffset.current > titleOffset);
+            const isUnder = lastOffset.current > titleOffset;
+            setIsTitleUnderHeader(isUnder);
+            if (isUnder) return;
+            const shift = lastOffset.current * (1 - PICTURE_LAG);
+            setPictureShift(
+              Math.round(shift / CLOCK_SHIFT_STEP) * CLOCK_SHIFT_STEP,
+            );
           }}
         >
           <Animated.View ref={originRef} collapsable={false} />

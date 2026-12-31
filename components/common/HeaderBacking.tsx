@@ -7,7 +7,7 @@ import {
   useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, View } from "react-native";
+import { I18nManager, Platform, StyleSheet, View } from "react-native";
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
@@ -104,7 +104,9 @@ export const HeaderBackButton: React.FC<{ backing?: HeaderBackingState }> = ({
       accessibilityLabel={t("common.back")}
       onPress={() => router.back()}
     >
-      <HeaderIcon name='backArrow' />
+      <View style={I18nManager.isRTL && styles.mirrored}>
+        <HeaderIcon name='backArrow' />
+      </View>
     </HeaderButton>
   );
   // The same box while the page loads, or the arrow moves once it is there.
@@ -124,6 +126,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  /** Back is to the right when the app reads from right to left. */
+  mirrored: { transform: [{ scaleX: -1 }] },
   back: { borderRadius: HEADER_BACKING.height / 2, overflow: "hidden" },
   shade: { backgroundColor: HEADER_BACKING.shade },
 });

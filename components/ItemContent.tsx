@@ -131,7 +131,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
 
   const headerHeight = useTintedHeaderHeight();
   const headerBacking = useHeaderBacking();
-  const isClockOnLight = useIsClockOnLight(
+  const { isClockOnLight, onDisplay } = useIsClockOnLight(
     item,
     headerImageKind,
     { width: windowWidth, height: headerHeight },
@@ -261,6 +261,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
               item={item}
               width={windowWidth}
               height={headerHeight}
+              onDisplay={onDisplay}
               style={{
                 width: "100%",
                 height: "100%",

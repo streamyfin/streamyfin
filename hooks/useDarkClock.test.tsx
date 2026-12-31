@@ -44,12 +44,25 @@ test("the clock is dark while the screen is shown, and white after it", async ()
   expect(listeners).toEqual({});
 });
 
+// Turning the phone can change what a page further back has behind its clock.
+test("a page that went behind another one leaves that one's clock", async () => {
+  const { rerender } = await renderHook(
+    ({ isDark }: { isDark: boolean }) => useDarkClock(isDark),
+    { wrapper, initialProps: { isDark: true } },
+  );
+  focused = false;
+  await act(async () => listeners.blur());
+  styles = [];
+  await rerender({ isDark: false });
+  expect(styles).toEqual([]);
+});
+
 test("a screen behind another one, or over a dark picture, leaves it alone", async () => {
   focused = false;
   const behind = await renderHook(() => useDarkClock(true), { wrapper });
   expect(styles).toEqual([]);
   await behind.unmount();
-  styles = [];
+  expect(styles).toEqual([]);
   await renderHook(() => useDarkClock(false), { wrapper });
   expect(styles).toEqual([]);
 });

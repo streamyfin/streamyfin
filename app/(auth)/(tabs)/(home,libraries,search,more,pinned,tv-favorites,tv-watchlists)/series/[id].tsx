@@ -196,7 +196,7 @@ const page: React.FC = () => {
     "backdrop",
     isOffline ? backdropUrl : null,
   );
-  const isClockOnLight = useIsClockOnLight(
+  const { isClockOnLight, onDisplay } = useIsClockOnLight(
     item,
     "backdrop",
     { width: windowWidth, height: headerHeight },
@@ -230,6 +230,7 @@ const page: React.FC = () => {
               source={{
                 uri: backdropUrl,
               }}
+              onDisplay={onDisplay}
               style={{
                 width: "100%",
                 height: "100%",

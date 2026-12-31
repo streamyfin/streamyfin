@@ -147,10 +147,28 @@ describe("ParallaxScrollView", () => {
     const setBarStyle = jest
       .spyOn(StatusBar, "setBarStyle")
       .mockImplementation(() => {});
-    await show({ headerOverPicture: true, isClockOnLight: true });
+    await show({ headerOverPicture: true, isClockOnLight: () => true });
     expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
     await scrollTo(PICTURE);
     expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
+    setBarStyle.mockRestore();
+  });
+
+  test("Android's clock follows the picture as the page scrolls", async () => {
+    stubReactNative({ OS: "android" });
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await show({
+      headerOverPicture: true,
+      isClockOnLight: (shift) => shift < 20,
+    });
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    // The picture moves a quarter of the way.
+    await scrollTo(120);
+    expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
+    await scrollTo(0);
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
     setBarStyle.mockRestore();
   });
 
