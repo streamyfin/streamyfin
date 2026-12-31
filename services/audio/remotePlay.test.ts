@@ -505,6 +505,31 @@ describe("songs added to the queue", () => {
     },
   );
 
+  test("songs added while a list played here is about to start go behind it", async () => {
+    const phone = setup();
+    phone.session.append([
+      { Id: "a", Type: "Audio" },
+      { Id: "b", Type: "Audio" },
+    ]);
+    const release = hold(phone.output, "setRemoteControls");
+    const played = phone.content.start([{ Id: "c", Type: "Audio" }], {
+      index: 0,
+    });
+    const before = choosePlay();
+    await phone.receive({
+      ItemIds: ["x", "y"],
+      PlayCommand: "PlayLast",
+      StartIndex: 1,
+    });
+    expect(phone.starts()).toBe(0);
+    release();
+    await played;
+    expect(phone.queue()).toEqual(["c", "x", "y"]);
+    expect(phone.playing()).toBe("c");
+    expect(phone.starts()).toBe(1);
+    expect(isLatestPlayChoice(before)).toBe(true);
+  });
+
   test("songs added after two lists sent together go behind the last one", async () => {
     const phone = setup();
     phone.server.holding = true;

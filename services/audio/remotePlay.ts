@@ -242,11 +242,13 @@ export const createRemotePlay = ({
           if (isNext) content.playNext(songs);
           else content.addToQueue(songs);
           if (waits || !isIdle) return null;
-          // Nothing plays: the songs start, in the queue left there.
-          addChoice = choosePlay();
           const first = session
             .getSnapshot()
             .entries.findIndex((entry) => !entries.includes(entry));
+          // A list played here is about to start: they go behind it.
+          if (first < 0) return null;
+          // Nothing plays: the songs start, in the queue left there.
+          addChoice = choosePlay();
           await session.jumpToIndex(first + index, {
             startSeconds,
             play: true,
