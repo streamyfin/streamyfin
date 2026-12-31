@@ -67,8 +67,10 @@ internal class OnScreenPeopleModel(
     private var people by mutableStateOf<List<OnScreenPersonRecord>>(emptyList())
     private var headers: Map<String, String>? = null
     private var portraits: List<Portrait> = emptyList()
+    /** Whose portrait arrived and shows no face: another try would not change it. */
+    private val faceless = mutableSetOf<String>()
     private var portraitLoad: Job? = null
-    /** The load went through the whole cast. */
+    /** A load went through the whole cast and got some of it: the kept pictures can be looked at. */
     private var hasPortraits = false
     private var hasReadPortrait = false
     private val portraitTimes = mutableListOf<Long>()
@@ -100,6 +102,7 @@ internal class OnScreenPeopleModel(
         if (isSameCast) return
         cancelPortraitLoad()
         portraits = emptyList()
+        faceless.clear()
         looks?.cancel()
         looks = null
         if (people.isEmpty() || isUnfit) return
@@ -215,23 +218,28 @@ internal class OnScreenPeopleModel(
     }
 
     /**
-     * Once per title, and again for what is missing when the names were turned off meanwhile. A portrait that fails
-     * to load, or shows no face, leaves its person unnamed.
+     * As the controls come up, for whoever is missing: a portrait that failed to load is asked for again the next
+     * time, one that shows no face is not.
      */
     private fun loadPortraits() {
-        if (!isEnabled || isUnfit || portraitLoad != null || people.isEmpty()) return
-        val missing = people.filter { person -> portraits.none { it.id == person.id } }
+        if (!isEnabled || isUnfit || portraitLoad?.isActive == true || people.isEmpty()) return
+        val missing = people.filter { person -> person.id !in faceless && portraits.none { it.id == person.id } }
         val headers = headers
         portraitLoad = scope.launch {
+            var failed = false
             for (group in missing.chunked(PORTRAITS_AT_ONCE)) {
                 val images = group.map { person -> async { person.id to loadPortrait(person.imageUrl, headers) } }
                 for (image in images) {
                     val (id, portrait) = image.await()
-                    readPortrait(id, portrait ?: continue)
+                    if (portrait == null) {
+                        failed = true
+                        continue
+                    }
+                    readPortrait(id, portrait)
                     if (isUnfit) return@launch
                 }
             }
-            hasPortraits = true
+            hasPortraits = !failed || portraits.isNotEmpty()
             lookNow()
         }
     }
@@ -242,7 +250,10 @@ internal class OnScreenPeopleModel(
             facesIn(image).firstOrNull() to clockMs() - start
         }
         if (hasNoModels) return turnOffForGood("its models cannot be loaded")
-        if (face == null) return
+        if (face == null) {
+            faceless += id
+            return
+        }
         portraits = portraits + Portrait(id, face)
         // The paused picture may hold them: look at it again.
         lastPicture = null

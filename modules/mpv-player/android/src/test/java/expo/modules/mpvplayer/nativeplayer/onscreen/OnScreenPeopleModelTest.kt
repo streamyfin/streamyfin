@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
 import expo.modules.mpvplayer.nativeplayer.OnScreenPersonRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerPresentConfigRecord
+import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
 import java.time.Duration
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
@@ -70,6 +72,8 @@ class OnScreenPeopleModelTest {
     private var settled = true
     private var clock = 0L
     private var readTakes = 0L
+    /** Portraits the server does not give. */
+    private val missing = mutableSetOf<String>()
     private val choice = Choice()
     private val reader = Reader(read) { clock += readTakes }
     private var opens = { reader }
@@ -77,7 +81,15 @@ class OnScreenPeopleModelTest {
     private val model by lazy {
         OnScreenPeopleModel(
             openReader = { opens() },
-            loadPortrait = { url, _ -> loaded += url; if (url == "ann") picture(ANN) else picture(BO) },
+            loadPortrait = { url, _ ->
+                loaded += url
+                when (url) {
+                    in missing -> null
+                    "ann" -> picture(ANN)
+                    "tree" -> picture(NOBODY)
+                    else -> picture(BO)
+                }
+            },
             choice = choice,
             worker = SameThread(),
             clockMs = { clock },
@@ -239,6 +251,92 @@ class OnScreenPeopleModelTest {
         screen = BO
         play(1)
         assertEquals(listOf("bo"), names)
+    }
+
+    @Test
+    fun theNextEpisodeNamesNobodyFromTheLastPictureOfTheOneBefore() {
+        model.setControlsShown(true)
+        model.setPeople(cast, "one", null)
+        play(1)
+        model.setControlsShown(false)
+        screen = ANN
+        play(1)
+
+        // Loaded in place: the controls come up over the old picture, before the new stream has one.
+        settled = false
+        model.setPeople(cast, "two", null)
+        model.setControlsShown(true)
+        position = 0.0
+        play(2)
+        assertEquals(emptyList<String>(), names)
+        screen = BO
+        settled = true
+        play(1)
+        assertEquals(listOf("bo"), names)
+    }
+
+    /** What the session does to change episode, with either engine. */
+    @Test
+    fun anEpisodeLoadedInPlaceIsNotSettledBeforeItsOwnPicture() {
+        val viewModel = PlayerViewModel()
+        viewModel.nameOnScreenPeople(model)
+        viewModel.onReadyToSeek()
+        viewModel.onLoadingChanged(false)
+        assertTrue(model.isSettled())
+
+        viewModel.prepareForReload()
+        viewModel.apply(PlayerPresentConfigRecord())
+        assertFalse(model.isSettled())
+        viewModel.onLoadingChanged(true)
+        viewModel.onReadyToSeek()
+        assertFalse("the file is open, its picture is not there", model.isSettled())
+        viewModel.onLoadingChanged(false)
+        assertTrue(model.isSettled())
+    }
+
+    @Test
+    fun aPortraitThatFailedIsAskedForAgainWithTheControls() {
+        missing += "ann"
+        val crowd = cast + person("tree")
+        screen = ANN
+        model.setControlsShown(true)
+        model.setPeople(crowd, "film", null)
+        play(2)
+        assertEquals("not again while the controls stay up", listOf("ann", "bo", "tree"), loaded)
+        assertEquals(emptyList<String>(), names)
+
+        missing.clear()
+        loaded.clear()
+        model.setControlsShown(false)
+        model.setControlsShown(true)
+        settle()
+        assertEquals("neither one that came nor one without a face", listOf("ann"), loaded)
+        assertEquals(listOf("ann"), names)
+
+        loaded.clear()
+        model.setControlsShown(false)
+        model.setControlsShown(true)
+        settle()
+        assertEquals(emptyList<String>(), loaded)
+    }
+
+    @Test
+    fun theKeptPicturesWaitForPortraitsThatAllFailed() {
+        missing += listOf("ann", "bo")
+        model.setPeople(cast, "film", null)
+        screen = ANN
+        play(1)
+        screen = NOBODY
+        play(1)
+        model.setControlsShown(true)
+        settle()
+        assertEquals(emptyList<Int>(), read)
+
+        missing.clear()
+        model.setControlsShown(false)
+        model.setControlsShown(true)
+        settle()
+        assertEquals(listOf("ann"), names)
     }
 
     @Test
