@@ -27,9 +27,10 @@ appId: com.fredrikburmester.streamyfin
     timeout: 30000
 - tapOn:
     point: "18%,29%"
-# The button names where it plays in its value, which Android joins to its label: matched as a prefix.
+# By its id: the button's name says what it plays ("Play", "Resume S1 E2").
 - extendedWaitUntil:
-    visible: "Play button.*"
+    visible:
+      id: "play-button"
     timeout: 30000
 # The header Cast button opens the output sheet, which starts the discovery; its panel replaces the list once
 # the receiver is connected, and back closes it.
@@ -52,7 +53,8 @@ appId: com.fredrikburmester.streamyfin
 - takeScreenshot: cast-connected
 # Play goes to the connected receiver, which the button names; there is no choice to make any more.
 - assertVisible: "Play on ${CAST_NAME}"
-- tapOn: "Play button.*"
+- tapOn:
+    id: "play-button"
 # Play opens our remote player over the item page: its TV button names the receiver with the session's state.
 - extendedWaitUntil:
     visible: "${CAST_NAME}, Connected"

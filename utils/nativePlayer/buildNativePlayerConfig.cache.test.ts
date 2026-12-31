@@ -96,6 +96,7 @@ describe("cacheConfig is mpv-only wire data", () => {
       userId: "user-1",
       settings: {
         ...defaultValues,
+        videoPlayer: VideoPlayer.MPV,
         mpvCacheEnabled: "yes",
         mpvCacheSeconds: 45,
         mpvDemuxerMaxBytes: 200,
@@ -149,7 +150,11 @@ describe("the video output driver", () => {
     const result = await buildNativePlayerConfig({
       api: makeConfiguredApi(),
       userId: "user-1",
-      settings: { ...defaultValues, mpvVoDriver: "gpu" },
+      settings: {
+        ...defaultValues,
+        videoPlayer: VideoPlayer.MPV,
+        mpvVoDriver: "gpu",
+      },
       req: { itemId: "item-1", offline: false },
       getDownloadedItemById: () => undefined,
       strings,
@@ -259,7 +264,7 @@ describe("the sidecar subtitle link pass", () => {
     const result = await buildNativePlayerConfig({
       api: makeConfiguredApi(),
       userId: "user-1",
-      settings: defaultValues,
+      settings: { ...defaultValues, videoPlayer: VideoPlayer.MPV },
       req: {
         itemId: "item-1",
         offline: false,
