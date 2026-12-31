@@ -757,10 +757,14 @@ export const Home = () => {
     [scrollY],
   );
   // A list that mounts again, after a lost connection say, is back at its top
-  // and sends no scroll event for it.
+  // and sends no scroll event for it. The same list keeps its place, though
+  // Animated attaches this ref again as Home renders.
+  const scrolledListRef = useRef<unknown>(null);
   const resetScroll = useCallback(
     (list: unknown) => {
-      if (list) scrollY.setValue(0);
+      if (!list || list === scrolledListRef.current) return;
+      scrolledListRef.current = list;
+      scrollY.setValue(0);
     },
     [scrollY],
   );

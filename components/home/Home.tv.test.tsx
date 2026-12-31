@@ -1599,6 +1599,16 @@ describe("Home.tv behaviours", () => {
       });
 
       expect(screen.getByTestId("tv-hero-text")).toHaveStyle({ opacity: 0 });
+
+      // The same list, still scrolled, though React attaches its ref again.
+      await screen.rerender(<Home />);
+      expect(screen.getByTestId("tv-hero-text")).toHaveStyle({ opacity: 0 });
+
+      // A new list, back at its top.
+      await act(async () => store.set(cacheVersionAtom, (v) => v + 1));
+      expect(await screen.findByTestId("tv-hero-text")).toHaveStyle({
+        opacity: 1,
+      });
     } finally {
       inJs.mockRestore();
       await act(async () => store.set(scaleAtom, {}));
