@@ -1,3 +1,4 @@
+import "@/augmentations";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   act,
@@ -7,19 +8,31 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { ReactElement } from "react";
+import { Text } from "react-native";
 import { toast } from "sonner-native";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { queueAtom } from "@/utils/atoms/queue";
 import type { Settings } from "@/utils/atoms/settings";
+import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
 import { getDownloadDecision } from "@/utils/jellyfin/media/downloadDecision";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { rememberSeriesTrack } from "@/utils/seriesTrackMemory";
-import { DownloadItems, DownloadSingleItem } from "./DownloadItem";
+import {
+  DownloadItems,
+  DownloadPageItem,
+  DownloadSingleItem,
+} from "./DownloadItem";
 import type { OptionGroup } from "./PlatformDropdown";
 
 const mockStartBackgroundDownload = jest.fn();
+const mockPush = jest.fn();
+jest.mock("@/hooks/useAppRouter", () => ({
+  __esModule: true,
+  default: () => ({ push: mockPush }),
+}));
 let mockDownloadedItems: { item: BaseItemDto }[] = [];
 let mockSettings: Partial<Settings> | null = null;
 let mockProcesses: { item: BaseItemDto; progress: number }[] = [];
@@ -57,13 +70,17 @@ jest.mock("./RoundButton", () => {
   return {
     RoundButton: ({
       onPress,
+      disabled,
       children,
     }: {
       onPress: () => void;
+      disabled?: boolean;
       children?: React.ReactNode;
     }) => (
       <View>
-        <Text onPress={onPress}>open-download-sheet</Text>
+        <Text disabled={disabled} onPress={disabled ? undefined : onPress}>
+          open-download-sheet
+        </Text>
         {children}
       </View>
     ),
@@ -94,6 +111,7 @@ jest.mock("@gorhom/bottom-sheet", () => {
 jest.mock("react-native-gesture-handler", () => ({
   ...jest.requireActual("@/test-utils/gestureHandler").gestureHandlerModule,
   ScrollView: jest.requireActual("react-native").ScrollView,
+  TouchableOpacity: jest.requireActual("react-native").TouchableOpacity,
 }));
 jest.mock("@/components/common/HeaderIcon", () => ({
   HeaderIcon: ({ name }: { name: string }) => {
@@ -206,8 +224,10 @@ const renderSeasonDownload = (items: BaseItemDto[]) =>
   );
 
 /** Presses Download in the sheet and lets the wait for its dismissal pass. */
-const confirmDownload = async () => {
-  await fireEvent.press(screen.getByText("item_card.download.download_button"));
+const confirmDownload = async (
+  label = "item_card.download.download_button",
+) => {
+  await fireEvent.press(screen.getByText(label));
   await act(async () => {
     await jest.runOnlyPendingTimersAsync();
   });
@@ -224,6 +244,7 @@ beforeEach(() => {
   mockDownloadedItems = [];
   mockSettings = null;
   mockProcesses = [];
+  getDefaultStore().set(queueAtom, []);
   mockIconMounts = {};
   mockIconsShown = {};
   mockSheetPropsByMount = [];
@@ -332,6 +353,26 @@ describe("DownloadSingleItem", () => {
       { rotate: "-90deg" },
     ]);
   });
+});
+
+// The page of an episode stays when another one is picked in its season row.
+test("a quality picked for one episode is not kept for the next", async () => {
+  jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+    url: "http://server/download",
+    sessionId: null,
+    mediaSource: MEDIA_SOURCE,
+  });
+  const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
+  const { rerender } = await render(<DownloadSingleItem item={episode(1)} />);
+  await openSheet();
+  await fireEvent.press(screen.getByText("1 Mb/s"));
+  await confirmDownload();
+  expect(quality()).toBe("1 Mb/s");
+
+  await rerender(<DownloadSingleItem item={episode(2)} />);
+  await openSheet();
+  await confirmDownload();
+  expect(quality()).toBe("Max");
 });
 
 describe("DownloadSingleItem, picking a version", () => {
@@ -1317,5 +1358,296 @@ describe("direct or transcode", () => {
 
       expect(signals["movie-1"][0]?.aborted).toBe(false);
     });
+  });
+});
+
+// The page shows before its files are known, and Download said there were none.
+describe("DownloadPageItem, before the full item is there", () => {
+  const button = () => screen.getByText("open-download-sheet");
+
+  test("waits for it", async () => {
+    const { rerender } = await render(
+      <DownloadPageItem item={MOVIE} isPending />,
+    );
+    expect(button().props.disabled).toBe(true);
+    await rerender(<DownloadPageItem item={MOVIE} />);
+    expect(button().props.disabled).toBeFalsy();
+  });
+
+  test("still leads to the downloads for one on the device", async () => {
+    mockDownloadedItems = [{ item: MOVIE }];
+    await render(<DownloadPageItem item={MOVIE} isPending />);
+    expect(button().props.disabled).toBe(false);
+  });
+});
+
+describe("DownloadItems, picking how much of a series", () => {
+  const SEASON = [episode(1), episode(2), episode(3)];
+  const CHOICES: DownloadChoice[] = [
+    { kind: "episode", items: [SEASON[1]] },
+    { kind: "season", items: SEASON },
+  ];
+  const sent = () =>
+    mockStartBackgroundDownload.mock.calls.map(([, item]) => item.Id);
+  const renderChoices = async (choices = CHOICES, items = SEASON) => {
+    await render(
+      <DownloadItems
+        items={items}
+        choices={choices}
+        MissingDownloadIconComponent={() => <Text>not all here</Text>}
+        DownloadedIconComponent={() => <Text>all here</Text>}
+      />,
+    );
+    await openSheet();
+  };
+  const detailOf = (kind: DownloadChoice["kind"]) =>
+    screen.getByTestId(`download-choice-${kind}`).props.accessibilityLabel;
+  const isPicked = (kind: DownloadChoice["kind"]) =>
+    screen.getByTestId(`download-choice-${kind}`).props.accessibilityState
+      .checked;
+
+  beforeEach(() => {
+    jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+      url: "http://server/download",
+      sessionId: null,
+      mediaSource: { Id: "source", MediaStreams: [] },
+    });
+  });
+
+  test("opens on the episode, and downloads that one alone", async () => {
+    await renderChoices();
+    expect(isPicked("episode")).toBe(true);
+    await confirmDownload("item_card.download.download_episode");
+    expect(sent()).toEqual(["episode-2"]);
+  });
+
+  test("downloads the season once that is picked", async () => {
+    await renderChoices();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual(["episode-1", "episode-2", "episode-3"]);
+  });
+
+  // The season picked last time would download far more than the button beside
+  // Play looks like it does.
+  test("opens on the episode again after a season was looked at", async () => {
+    await renderChoices();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    expect(isPicked("season")).toBe(true);
+    await act(async () => mockSheetProps.onDismiss?.());
+    await openSheet();
+    expect(isPicked("episode")).toBe(true);
+  });
+
+  // Play moved on to the next episode, in a season that stayed the same.
+  test("a quality picked for one episode is not kept for the next", async () => {
+    const sheet = (target: BaseItemDto) => (
+      <DownloadItems
+        items={SEASON}
+        choices={[
+          { kind: "episode", items: [target] },
+          { kind: "season", items: SEASON },
+        ]}
+        MissingDownloadIconComponent={() => <Text>not all here</Text>}
+        DownloadedIconComponent={() => <Text>all here</Text>}
+      />
+    );
+    const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
+    const { rerender } = await render(sheet(SEASON[0]));
+    await openSheet();
+    await fireEvent.press(screen.getByText("1 Mb/s"));
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await fireEvent.press(screen.getByTestId("download-choice-episode"));
+    await confirmDownload("item_card.download.download_episode");
+    expect(quality()).toBe("1 Mb/s");
+
+    await rerender(sheet(SEASON[1]));
+    await openSheet();
+    await confirmDownload("item_card.download.download_episode");
+    expect(quality()).toBe("Max");
+  });
+
+  test("shows how far the one episode picked has come down", async () => {
+    mockProcesses = [{ item: SEASON[1], progress: 40 }];
+    await renderChoices();
+    const ring = hostViews("RNSVGCircle")[1];
+    const circumference = 2 * Math.PI * Number(ring?.props.r);
+    expect(ring?.props.strokeDashoffset).toBeCloseTo(circumference * 0.6);
+  });
+
+  // The button led to the downloads instead, so the rest had to wait.
+  test("lets the season be picked while one episode comes down", async () => {
+    mockProcesses = [{ item: SEASON[1], progress: 40 }];
+    await renderChoices();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  // It opened on that episode, and Download only answered that it was coming.
+  test.each(["coming down", "queued"])(
+    "an episode %s is not offered again, the rest of its season is",
+    async (state) => {
+      if (state === "queued") {
+        getDefaultStore().set(queueAtom, [
+          { id: "job", item: SEASON[1], execute: async () => {} },
+        ]);
+      } else mockProcesses = [{ item: SEASON[1], progress: 40 }];
+      await renderChoices();
+      expect(
+        screen.getByTestId("download-choice-episode").props.accessibilityState,
+      ).toEqual({ checked: false, disabled: true });
+      expect(detailOf("episode")).toContain(
+        "home.downloads.live_activity.downloading",
+      );
+      expect(isPicked("season")).toBe(true);
+      await confirmDownload("item_card.download.download_episodes");
+      expect(sent()).toEqual(["episode-1", "episode-3"]);
+    },
+  );
+
+  test("leads to the downloads once every episode is on its way or here", async () => {
+    mockDownloadedItems = [{ item: SEASON[0] }];
+    mockProcesses = [
+      { item: SEASON[1], progress: 40 },
+      { item: SEASON[2], progress: 0 },
+    ];
+    await renderChoices();
+    expect(mockPush).toHaveBeenCalledWith("/downloads");
+  });
+
+  test("an episode on the device cannot be picked, the season is", async () => {
+    mockDownloadedItems = [{ item: SEASON[1] }];
+    await renderChoices();
+    expect(
+      screen.getByTestId("download-choice-episode").props.accessibilityState,
+    ).toEqual({ checked: false, disabled: true });
+    expect(isPicked("season")).toBe(true);
+  });
+
+  test("an episode with no file does not keep the series from being all here", async () => {
+    mockDownloadedItems = SEASON.map((item) => ({ item }));
+    const missing: BaseItemDto = { ...episode(4), LocationType: "Virtual" };
+    await renderChoices(CHOICES, [...SEASON, missing]);
+    expect(screen.getByText("all here")).toBeTruthy();
+    expect(screen.queryByText("not all here")).toBeNull();
+  });
+
+  // With one episode left the switch counted for nothing, and was gone: the
+  // watched one came down although it was still on.
+  test("unwatched only still counts for a season with one watched episode left", async () => {
+    const watched = { ...SEASON[0], UserData: { Key: "", Played: true } };
+    const season = [watched, SEASON[1]];
+    const choices: DownloadChoice[] = [
+      { kind: "episode", items: [SEASON[1]] },
+      { kind: "season", items: season },
+    ];
+    const sheet = () => (
+      <DownloadItems
+        items={season}
+        choices={choices}
+        MissingDownloadIconComponent={() => <></>}
+        DownloadedIconComponent={() => <></>}
+      />
+    );
+    const { rerender } = await render(sheet());
+    await openSheet();
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+
+    mockDownloadedItems = [{ item: SEASON[1] }];
+    await rerender(sheet());
+
+    expect(isPicked("season")).toBe(true);
+    expect(screen.getByRole("switch").props.value).toBe(true);
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual([]);
+  });
+
+  test("a season's size leaves out what unwatched only does", async () => {
+    const sized = (number: number, Played: boolean): BaseItemDto => ({
+      ...episode(number),
+      UserData: { Key: "", Played },
+      MediaSources: [
+        { Id: `source-${number}`, Size: number * 1e9, MediaStreams: [] },
+      ],
+    });
+    const season = [sized(1, true), sized(2, false), sized(4, false)];
+    await renderChoices(
+      [
+        { kind: "episode", items: [season[1]] },
+        { kind: "season", items: season },
+      ],
+      season,
+    );
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    const all = detailOf("season");
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    expect(all).toContain((7e9).bytesToReadable(1));
+    expect(detailOf("season")).toContain((6e9).bytesToReadable(1));
+  });
+
+  // Max still transcodes what the download profile refuses, such as surround
+  // sound when the audio is set to stereo.
+  test("no size is given once the server says it would transcode", async () => {
+    jest
+      .mocked(getDownloadDecision)
+      .mockResolvedValue({ kind: "transcode", reasons: [] });
+    const sized: BaseItemDto = {
+      ...SEASON[1],
+      MediaSources: [{ Id: "source-2", Size: 1e9, MediaStreams: [] }],
+    };
+    await renderChoices([{ kind: "episode", items: [sized] }], [sized]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    expect(
+      screen.getByText("item_card.download.decision_transcode_no_reason"),
+    ).toBeTruthy();
+    expect(detailOf("episode")).not.toContain((1e9).bytesToReadable(1));
+  });
+
+  test("an episode's size is that of the version picked, a season's is not", async () => {
+    const versions: BaseItemDto = {
+      ...SEASON[1],
+      MediaSources: [
+        { Id: "small", Name: "Small", Size: 1e9, MediaStreams: [] },
+        { Id: "large", Name: "Large", Size: 9e9, MediaStreams: [] },
+      ],
+    };
+    const other: BaseItemDto = {
+      ...SEASON[0],
+      MediaSources: [{ Id: "other", Size: 1e9, MediaStreams: [] }],
+    };
+    await renderChoices(
+      [
+        { kind: "episode", items: [versions] },
+        { kind: "season", items: [other, versions] },
+      ],
+      [other, versions],
+    );
+    expect(detailOf("episode")).toContain((1e9).bytesToReadable(1));
+    await fireEvent.press(screen.getByText("Large"));
+    expect(detailOf("episode")).toContain((9e9).bytesToReadable(1));
+    expect(detailOf("season")).toContain((2e9).bytesToReadable(1));
+  });
+
+  test("unwatched only opens on a choice that has unwatched episodes", async () => {
+    const seen = SEASON.slice(0, 2).map((item) => ({
+      ...item,
+      UserData: { Key: "", Played: true },
+    }));
+    mockDownloadedItems = [{ item: seen[1] }];
+    await renderChoices(
+      [
+        { kind: "episode", items: [seen[1]] },
+        { kind: "season", items: seen },
+        { kind: "series", items: [...seen, SEASON[2]] },
+      ],
+      [...seen, SEASON[2]],
+    );
+    expect(isPicked("season")).toBe(true);
+    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    expect(isPicked("series")).toBe(true);
+    await confirmDownload("item_card.download.download_episodes");
+    expect(sent()).toEqual(["episode-3"]);
   });
 });

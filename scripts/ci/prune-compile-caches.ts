@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-/** Delete the compile caches of develop that no build restores any more.
+/** Delete the caches of develop that a newer one replaces.
  *
  * setup-android-cache and setup-ccache end their key with the commit, so every
  * full build on develop saves a new entry. They restore by the part before the
@@ -9,9 +9,13 @@ import { execFileSync } from "node:child_process";
  * longest ago, so they pushed out the caches of the iPhone and the Apple TV,
  * which are only read when their native code changes.
  *
- * Only a key of that shape, on that one branch, is ever deleted. A key made
- * from a hash of files is left alone: a pull request behind develop can still
- * restore the old one by its exact name.
+ * What Gradle and Bun download on Linux is saved under a hash of the files that
+ * name the versions, 1.5 GB and 0.7 GB for each new one. Every workflow hashes
+ * the same files, so develop reads one key at a time. A pull request behind it
+ * asks for an older key, and gets the newest through restore-keys: that one was
+ * filled on top of the older ones, and only what it lacks is downloaded again.
+ *
+ * Only a key of one of these two shapes, on that one branch, is ever deleted.
  *
  * Usage: `bun scripts/ci/prune-compile-caches.ts [--ref refs/heads/<branch>] [--dry-run]`
  * with GH_TOKEN and GITHUB_REPOSITORY set. A dry run names what it would delete.
@@ -37,9 +41,12 @@ type Options = {
 const COMPILE_CACHE_KEY =
   /^((?:android-compile|ccache)-[\w-]+-(?:X86|X64|ARM|ARM64)-)[0-9a-f]{40}$/;
 
-/** What the compile caches of one job share: the prefix they are restored by. */
+/** `<runner.os>-<runner.arch>-<tool>-`, then a hash of files. */
+const DOWNLOAD_CACHE_KEY = /^(Linux-X64-(?:gradle|bun)-)[0-9a-f]{64}$/;
+
+/** What the caches that replace each other share: the prefix they are restored by. */
 export const familyOf = (key: string): string | undefined =>
-  key.match(COMPILE_CACHE_KEY)?.[1];
+  (key.match(COMPILE_CACHE_KEY) ?? key.match(DOWNLOAD_CACHE_KEY))?.[1];
 
 const createdAt = (cache: Cache): number => {
   const time = Date.parse(cache.created_at);

@@ -55,6 +55,7 @@ const SUBTITLE_FONTS = [
 export const subtitleFontChoices = (t: TFunction): ResolvedOption[] =>
   SUBTITLE_FONTS.map(([value, key]) => ({ value, label: t(key) }));
 
+// biome-ignore-start lint/plugin: subtitle colors the viewer picks, stored in their settings
 const SUBTITLE_COLORS = [
   ["#FFFFFF", "home.settings.subtitles.colors.white"],
   ["#FFFF00", "home.settings.subtitles.colors.yellow"],
@@ -63,6 +64,7 @@ const SUBTITLE_COLORS = [
   ["#FF00FF", "home.settings.subtitles.colors.magenta"],
   ["#FF0000", "home.settings.subtitles.colors.red"],
 ] as const;
+// biome-ignore-end lint/plugin: subtitle colors
 
 export const subtitleColorChoices = (t: TFunction): ResolvedOption[] =>
   SUBTITLE_COLORS.map(([value, key]) => ({ value, label: t(key) }));
