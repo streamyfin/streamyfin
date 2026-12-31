@@ -55,6 +55,11 @@ export const DOWNLOAD_PART_VALIDATOR_SUFFIX = ".part.validator";
 // Android it counts the whole request, so it leaves a slow line time for a sheet of a few hundred KB.
 export const FILE_DOWNLOAD_TIMEOUT_MS = 60_000;
 
+// Longest the server is waited for when it is asked again where to download a title from. The
+// request has no limit by itself, and the next comparison with the native queue waits for it. As
+// long as for a small file: a server can probe the media before it answers.
+export const DOWNLOAD_ADDRESS_TIMEOUT_MS = 60_000;
+
 // A failed download's toast says why and what to do in two or three lines, more than the four
 // seconds the Toaster gives a toast leave time to read.
 export const DOWNLOAD_FAILURE_TOAST_DURATION_MS = 8000;

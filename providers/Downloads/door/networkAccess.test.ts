@@ -45,9 +45,18 @@ describe("the network downloads go by", () => {
     ["one the system does not know yet", unknown, "unmetered"],
   ] as const)("is told for %s", async (_label, state, access) => {
     const { networkAccess, refreshNetworkAccess } = launch();
-    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(state);
+    jest.mocked(NetInfo.refresh).mockResolvedValueOnce(state);
     await refreshNetworkAccess();
     expect(networkAccess()).toBe(access);
+  });
+
+  // The library answers `fetch` with the last state it heard, not with the one there is now.
+  test("is asked of the system, not read from what was last heard", async () => {
+    const { networkAccess, refreshNetworkAccess } = launch();
+    jest.mocked(NetInfo.fetch).mockResolvedValueOnce(wifi);
+    jest.mocked(NetInfo.refresh).mockResolvedValueOnce(offline);
+    await refreshNetworkAccess();
+    expect(networkAccess()).toBe("none");
   });
 
   test("follows the changes, with one listener", () => {
@@ -64,7 +73,7 @@ describe("the network downloads go by", () => {
     const { networkAccess, refreshNetworkAccess } = launch();
     networkAccess();
     say(mobileData);
-    jest.mocked(NetInfo.fetch).mockRejectedValueOnce(new Error("no answer"));
+    jest.mocked(NetInfo.refresh).mockRejectedValueOnce(new Error("no answer"));
     await refreshNetworkAccess();
     expect(networkAccess()).toBe("metered");
   });

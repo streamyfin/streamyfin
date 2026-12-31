@@ -525,12 +525,13 @@ export const requestDownloadPlaybackInfo = async (
 
 export const getDownloadStreamUrl = async (
   params: DownloadRequestParams,
+  signal?: AbortSignal,
 ): Promise<{
   url: string | null;
   sessionId: string | null;
   mediaSource: MediaSourceInfo | undefined;
 } | null> => {
-  const info = await requestDownloadPlaybackInfo(params);
+  const info = await requestDownloadPlaybackInfo(params, signal);
   if (!info || !params.api) return null;
   return getDownloadUrl(params.api, info.mediaSource, info.sessionId);
 };

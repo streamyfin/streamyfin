@@ -1,5 +1,6 @@
 import NetInfo, { type NetInfoState } from "@react-native-community/netinfo";
 import {
+  DOWNLOAD_ADDRESS_TIMEOUT_MS,
   DOWNLOAD_NETWORK_LOSS_GRACE_MS,
   DOWNLOAD_PENDING_CARRIED_KEY,
 } from "@/constants/Downloads";
@@ -228,6 +229,38 @@ describe("an opening of the app", () => {
     ]);
   });
 
+  test("does not hold back the next one when the server takes the question and never answers", async () => {
+    jest.useFakeTimers();
+    try {
+      given("queued");
+      deleteTransfer(ID);
+      mockStreamUrl.mockImplementation(
+        (_params: unknown, signal?: AbortSignal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () =>
+              reject(new Error("canceled")),
+            );
+          }),
+      );
+      const compared = jest.spyOn(native, "getActiveDownloads");
+      watch();
+      await jest.advanceTimersByTimeAsync(DOWNLOAD_ADDRESS_TIMEOUT_MS - 1);
+      leaveAndReturn();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(compared).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(1);
+
+      expect(compared).toHaveBeenCalledTimes(2);
+      // Like a server that cannot be reached: no try is lost, and it is asked again.
+      expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 0 });
+      expect(mockStreamUrl).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(DOWNLOAD_ADDRESS_TIMEOUT_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("ends all the same when native could not be asked, with nothing to tell", async () => {
     given("running");
     const asked = jest
@@ -241,7 +274,7 @@ describe("an opening of the app", () => {
 
   test("stops there when the user signs out meanwhile", async () => {
     leavePending();
-    jest.mocked(NetInfo.fetch).mockImplementationOnce(async () => {
+    jest.mocked(NetInfo.refresh).mockImplementationOnce(async () => {
       signOut();
       throw new Error("no answer");
     });
@@ -255,11 +288,11 @@ describe("an opening of the app", () => {
   test("asks for the network first: it can have changed while the app was away", async () => {
     given("running", { taskId: 7 });
     nativeDownloads.setActive([]);
-    jest.mocked(NetInfo.fetch).mockResolvedValueOnce({
+    jest.mocked(NetInfo.refresh).mockResolvedValueOnce({
       type: "none",
       isConnected: false,
       details: null,
-    } as Awaited<ReturnType<typeof NetInfo.fetch>>);
+    } as Awaited<ReturnType<typeof NetInfo.refresh>>);
     watch();
     await settle();
     expect(getRecord(ID)).toMatchObject({

@@ -1,5 +1,6 @@
 import type { Api } from "@jellyfin/sdk";
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
+import { DOWNLOAD_ADDRESS_TIMEOUT_MS } from "@/constants/Downloads";
 import { getHeadersForUrl } from "@/utils/customHeaders";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { withDownloadAuthorization } from "../downloadHeaders";
@@ -50,7 +51,7 @@ function streamIndex(
 
 /**
  * Asks the server again where to download a title from, in the quality and with the tracks it was
- * asked for. Throws when the server cannot say.
+ * asked for. Throws when the server cannot say, or does not in time.
  */
 export async function resolveTransferUrl(
   { media, mediaSourceId, itemId }: DownloadRecord,
@@ -58,7 +59,7 @@ export async function resolveTransferUrl(
   { api, userId, audioMode }: DoorContext,
 ): Promise<{ url: string; mediaSource: MediaSourceInfo }> {
   if (!media) throw new Error("Nothing says what to download");
-  const answer = await getDownloadStreamUrl({
+  const params = {
     api,
     item: { ...media.item, Id: itemId },
     userId,
@@ -75,7 +76,12 @@ export async function resolveTransferUrl(
       media.userData?.subtitleStreamIndex,
     ),
     audioMode,
-  });
+  };
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), DOWNLOAD_ADDRESS_TIMEOUT_MS);
+  const answer = await getDownloadStreamUrl(params, deadline.signal).finally(
+    () => clearTimeout(timer),
+  );
   if (!answer?.url || !answer.mediaSource) {
     throw new Error("The server gave no address to download from");
   }

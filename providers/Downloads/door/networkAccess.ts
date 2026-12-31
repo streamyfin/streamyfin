@@ -36,11 +36,14 @@ export function onNetworkChange(
   return () => listeners.delete(listener);
 }
 
-/** Asks the system: iOS may not tell a change made while the app was away. */
+/**
+ * Asks native again: a change made while the app was away may not have been told, and Android tells
+ * none for a Wi-Fi that becomes metered. `fetch` would answer with what the library last heard.
+ */
 export async function refreshNetworkAccess(): Promise<void> {
   watch();
   try {
-    note(await NetInfo.fetch());
+    note(await NetInfo.refresh());
   } catch {
     // What it last said still stands.
   }
