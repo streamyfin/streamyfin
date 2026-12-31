@@ -118,6 +118,9 @@ class AndroidDevice:
         the first Back for itself."""
         self._adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
 
+    def stop_app(self, package: str) -> None:
+        self._adb("shell", "am", "force-stop", package)
+
     def logcat_clear(self) -> None:
         self._adb("logcat", "-G", LOGCAT_BUFFER, "-c")
 

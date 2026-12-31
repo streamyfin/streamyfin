@@ -3,6 +3,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from bench.devices import AdbFailed
+from bench.frames import FrameError
 from suites.playback import run
 from suites.playback.run import FLOWS, Case, Stage, run_case
 
@@ -15,12 +17,13 @@ class World:
     """The device, the server and Maestro in one, on one clock: an app that plays from the flow that
     presses Play to the one that leaves the player, and reports every ten seconds."""
 
-    def __init__(self, logcat=CLASSIC_MPV, failing=(), frozen=False, stays_open=False, second_black=0, difference=94):
+    def __init__(self, logcat=CLASSIC_MPV, failing=(), frozen=False, stays_open=False, second_black=0, difference=94, broken=()):
         self.now = 0.0
         self.events: list[str] = []
         self.env: dict[str, dict] = {}
         self.logcat = logcat
         self.failing = set(failing)
+        self.broken = set(broken)
         self.frozen = frozen
         self.stays_open = stays_open
         self.second_black = second_black
@@ -41,10 +44,11 @@ class World:
         self.events.append(flow)
         self.env[flow] = env
         self.now += 5
+        if flow.endswith("play-item"):
+            # The film starts, and only then may the flow fail: on the player it finds.
+            self.playing_since = self.now
         if flow in self.failing:
             return 1
-        if flow.endswith("play-item"):
-            self.playing_since = self.now
         if flow == "leave-player" and not self.stays_open:
             self.playing_since = None
         return 0
@@ -52,7 +56,15 @@ class World:
     # The device.
     def screencap(self, target):
         self.events.append(f"screencap {target.name}")
+        if target.name in self.broken:
+            raise AdbFailed("adb exec-out screencap: device offline")
         return target
+
+    def stop_app(self, package):
+        self.events.append("stop app")
+        self.playing_since = None
+        if "stop app" in self.broken:
+            raise AdbFailed("adb shell am force-stop: device offline")
 
     def skip_full_screen_notice(self):
         self.events.append("skip notice")
@@ -180,6 +192,55 @@ class VerdictTests(unittest.TestCase):
         world = World(failing={"tv-play-item"}, logcat=EXOPLAYER)
         outcome = run_case(case(), world.stage())
         self.assertEqual(outcome.data["engines"], ["exoplayer"])
+
+
+class CleanUpTests(unittest.TestCase):
+    """A case that fails leaves no film playing, and still ends on an outcome: main() writes the report from it."""
+
+    def test_a_film_that_started_is_stopped_when_its_flow_fails(self):
+        world = World(failing={"tv-play-item"})
+        [failure] = run_case(case(), world.stage()).failures
+        self.assertIn("tv-play-item", failure)
+        self.assertIsNone(world.playing_since)
+
+    def test_a_player_that_cannot_be_left_is_stopped(self):
+        world = World(failing={"leave-player"})
+        run_case(case(), world.stage())
+        self.assertIsNone(world.playing_since)
+
+    def test_a_native_case_stops_the_film_before_the_controls_go_back(self):
+        world = World(failing={"tv-play-item"})
+        run_case(case(controls="native"), world.stage())
+        self.assertEqual(world.events[-2:], ["stop app", "tv-choose-player"])
+
+    def test_a_case_that_left_the_player_does_not_stop_the_app(self):
+        world = World()
+        run_case(case(), world.stage())
+        self.assertNotIn("stop app", world.events)
+
+    def test_a_device_that_fails_is_a_failure_with_its_words(self):
+        world = World(broken={"end.png"})
+        [failure] = run_case(case(), world.stage()).failures
+        self.assertIn("device offline", failure)
+        self.assertIsNone(world.playing_since)
+
+    def test_a_picture_that_cannot_be_measured_is_a_failure(self):
+        world = World()
+        stage = world.stage()
+
+        def unreadable(_image):
+            raise FrameError("ffmpeg: no frame")
+
+        stage.pblack = unreadable
+        [failure] = run_case(case(), stage).failures
+        self.assertIn("no frame", failure)
+
+    def test_an_app_that_cannot_be_stopped_is_said_too(self):
+        world = World(failing={"tv-play-item"}, broken={"stop app"})
+        failures = run_case(case(controls="native"), world.stage()).failures
+        self.assertEqual(len(failures), 2)
+        self.assertIn("force-stop", failures[1])
+        self.assertEqual(world.events[-1], "tv-choose-player")
 
 
 class ArgumentTests(unittest.TestCase):

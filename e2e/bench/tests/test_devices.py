@@ -85,6 +85,10 @@ class AndroidDeviceTests(unittest.TestCase):
         _, command = self.run_with(lambda device: device.skip_full_screen_notice())
         self.assertEqual(command[1:], ["-s", "emulator-5554", "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
 
+    def test_an_app_is_stopped_by_its_package(self):
+        _, command = self.run_with(lambda device: device.stop_app("org.example"))
+        self.assertEqual(command[1:], ["-s", "emulator-5554", "shell", "am", "force-stop", "org.example"])
+
     def test_an_adb_error_is_raised_with_its_message(self):
         with self.assertRaisesRegex(AdbFailed, "device offline"):
             self.run_with(lambda device: device.logcat_clear(), returncode=1, stderr=b"error: device offline\n")

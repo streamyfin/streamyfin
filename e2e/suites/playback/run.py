@@ -24,9 +24,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from bench import frames, maestro
-from bench.devices import AndroidDevice
+from bench.devices import AdbFailed, AndroidDevice
 from bench.engines import engine_failures, engines_in
-from bench.jellyfin import CLIENT_NAME
+from bench.jellyfin import CLIENT_NAME, JellyfinHttpError
 from bench.playback import Sample, judge_window
 from bench.report import Report
 from bench.sessions import SessionView, snapshot
@@ -34,6 +34,7 @@ from bench.sessions import SessionView, snapshot
 SUITES = Path(__file__).resolve().parents[1]
 FLOWS = {path.stem: path for suite in ("login", "playback") for path in (SUITES / suite / "flows").glob("*.yml")}
 
+APP_ID = "com.fredrikburmester.streamyfin"
 DEFAULT_WINDOW_SECONDS = 30.0
 POLL_SECONDS = 2.0
 # On a TV the controls show over the film when it starts, and leave by themselves: a first picture taken with
@@ -102,6 +103,11 @@ class FlowFailed(Exception):
     pass
 
 
+# What can go wrong around a case, on the device, in ffmpeg or on the server: a failure of the case, whose report and
+# pictures are then kept. OSError is a server that does not answer.
+CASE_ERRORS = (FlowFailed, AdbFailed, frames.FrameError, JellyfinHttpError, OSError)
+
+
 def player_choice(engine: str, controls: str) -> dict[str, str]:
     return {"ENGINE_CHOICE": ENGINE_CHOICES[engine], "CONTROLS": CONTROLS_VALUES[controls]}
 
@@ -137,6 +143,7 @@ def session_closed(stage: Stage) -> bool:
 
 def run_case(case: Case, stage: Stage) -> Outcome:
     outcome = Outcome()
+    may_play = False
 
     def flow(name: str, **env: str) -> None:
         code = stage.play_flow(name, env)
@@ -152,17 +159,25 @@ def run_case(case: Case, stage: Stage) -> Outcome:
         else:
             stage.device.skip_full_screen_notice()
         stage.device.logcat_clear()
+        may_play = True
         try:
             _play(case, stage, outcome, flow)
         except FlowFailed:
             outcome.data["engines"] = sorted(engines_in(stage.device.logcat_dump()))
             raise
         flow("leave-player", PLAYER_VIEW=player_view(case), PLAY_BUTTON=PLAY_BUTTONS[case.kind])
+        may_play = False
         if not session_closed(stage):
             outcome.failures.append(f"The server still has the film playing {SESSION_CLOSE_SECONDS:g} s after the player was left")
-    except FlowFailed as error:
+    except CASE_ERRORS as error:
         outcome.failures.append(str(error))
     finally:
+        # A flow can fail on the player it opened, and the film would go on playing.
+        if may_play:
+            try:
+                stage.device.stop_app(APP_ID)
+            except AdbFailed as error:
+                outcome.failures.append(f"The film may still be playing: {error}")
         # The native controls are off unless asked for, and the next case on this device starts there.
         if case.kind == "tv" and case.controls == "native" and stage.play_flow("tv-choose-player", player_choice(case.engine, "classic")) != 0:
             outcome.failures.append("The controls were left on native: tv-choose-player failed")
