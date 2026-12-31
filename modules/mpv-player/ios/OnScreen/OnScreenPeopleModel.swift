@@ -20,11 +20,11 @@ final class OnScreenPeopleModel: ObservableObject {
 	private var itemId: String?
 	private var people: [OnScreenPersonRecord] = []
 	private var headers: [String: String]?
-	private var portraits: [(id: String, face: FaceEmbedding)] = []
+	private var portraits = CastPortraits()
 	private var tracker = OnScreenTracker()
 	private var timer: Timer?
 	private var portraitLoad: Task<Void, Never>?
-	/// The load went through the whole cast.
+	/// A load went through the whole cast, and there is someone to recognize or nobody left to ask for.
 	private var hasPortraits = false
 	private var isActive = false
 	private var isBusy = false {
@@ -74,7 +74,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		guard !isSameCast else { return }
 		cast += 1
 		cancelPortraitLoad()
-		portraits = []
+		portraits = CastPortraits()
 		timer?.invalidate()
 		timer = nil
 		guard !people.isEmpty else { return }
@@ -149,7 +149,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		if !isActive {
 			lastFrame = frame
 			keep(frame, at: position)
-		} else if !portraits.isEmpty {
+		} else if !portraits.faces.isEmpty {
 			lastFrame = frame
 			isBusy = true
 			look(at: position, done: { $0.isBusy = false }) { $0.faces(in: frame) }
@@ -177,7 +177,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		at position: Double, done: @escaping (OnScreenPeopleModel) -> Void = { _ in },
 		_ faces: @escaping (FrameReader) -> [FaceEmbedding]
 	) {
-		let portraits = portraits
+		let portraits = portraits.faces
 		let generation = generation
 		queue.async { [reader, weak self] in
 			let found = matchFaces(faces(reader), to: portraits)
@@ -197,11 +197,13 @@ final class OnScreenPeopleModel: ObservableObject {
 		if now.map(\.id) != listed.map(\.id) { listed = Array(now) }
 	}
 
-	/// Once per title, and again for what is missing when the names were turned off meanwhile. A portrait that
-	/// fails to load, or shows no face, leaves its person unnamed.
+	/// Once per title, and again for what is missing: when the names were turned off meanwhile, and the next time
+	/// the controls come up after a portrait could not be loaded or read. One that shows no face leaves its person
+	/// unnamed.
 	private func loadPortraits() {
 		guard isEnabled, portraitLoad == nil, !people.isEmpty else { return }
-		let missing = people.filter { person in !portraits.contains { $0.id == person.id } }
+		let missingIds = portraits.missing(of: people.map(\.id))
+		let missing = people.filter { missingIds.contains($0.id) }
 		let headers = headers, cast = cast
 		portraitLoad = Task { [weak self, queue, reader] in
 			await withTaskGroup(of: (id: String, image: CGImage)?.self) { group in
@@ -216,21 +218,24 @@ final class OnScreenPeopleModel: ObservableObject {
 				for await case let (id, image)? in group {
 					await Self.untilActive()
 					guard !Task.isCancelled else { return }
-					let face = await withCheckedContinuation { done in
-						queue.async { done.resume(returning: reader.portrait(image)) }
+					let read = await withCheckedContinuation { done in
+						queue.async { done.resume(returning: Result { try reader.portrait(image) }) }
 					}
-					guard let face else { continue }
+					// Not looked at, as when the app went to the background meanwhile: still to be asked for.
+					guard case let .success(face) = read else { continue }
 					await MainActor.run { [weak self] in
 						guard let self, self.cast == cast, !Task.isCancelled else { return }
-						self.portraits.append((id, face))
+						self.portraits.add(face, of: id)
 						// The paused picture may hold them: look at it again.
-						self.lastFrame = nil
+						if face != nil { self.lastFrame = nil }
 					}
 				}
 			}
 			await MainActor.run { [weak self] in
 				guard let self, self.cast == cast, !Task.isCancelled else { return }
-				self.hasPortraits = true
+				let isComplete = self.portraits.missing(of: self.people.map(\.id)).isEmpty
+				self.hasPortraits = isComplete || !self.portraits.faces.isEmpty
+				if !isComplete { self.portraitLoad = nil }
 				self.lookAtRecent()
 			}
 		}
@@ -270,11 +275,17 @@ private final class FrameReader {
 		return painter.image(of: frame, maxWidth: OnScreenConstants.maxWidth)
 	}
 
-	func portrait(_ image: CGImage) -> FaceEmbedding? {
-		faces(in: image).first
+	/// Nil when it shows no face.
+	func portrait(_ image: CGImage) throws -> FaceEmbedding? {
+		try read(image).first
 	}
 
 	func faces(in image: CGImage) -> [FaceEmbedding] {
+		(try? read(image)) ?? []
+	}
+
+	/// Throws for this picture only: without a model there is nobody to find, in any picture.
+	private func read(_ image: CGImage) throws -> [FaceEmbedding] {
 		guard !hasNoModel, #available(iOS 16.0, tvOS 16.0, *) else { return [] }
 		if finder == nil {
 			do {
@@ -291,7 +302,7 @@ private final class FrameReader {
 			// This picture only, as when the app goes to the background meanwhile. Said once.
 			if !hasLoggedFailure { Logger.shared.log("Who is on screen skipped a picture: \(error)", type: "Warn") }
 			hasLoggedFailure = true
-			return []
+			throw error
 		}
 	}
 

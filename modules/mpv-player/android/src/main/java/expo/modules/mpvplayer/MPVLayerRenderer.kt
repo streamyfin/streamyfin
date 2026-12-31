@@ -238,6 +238,9 @@ class MPVLayerRenderer(
     // Current video config
     private var currentUrl: String? = null
     private var currentHeaders: Map<String, String>? = null
+    // How mpv reaches the file it was told to open last. Set on the control queue, and like that
+    // queue replaced with every mpv instance: one that hung must not close the next one's.
+    @Volatile private var streamAccess = MpvStreamAccessSlot()
     // With the load they belong to, so that no other file takes them.
     private val pendingExternalSubtitles = AtomicReference<Pair<Long, List<String>>?>()
     // Persistent record of the external subtitle URLs attached to the
@@ -272,6 +275,12 @@ class MPVLayerRenderer(
      *  the system UI mode. */
     override val isTv: Boolean = isTvDevice()
 
+    private val gpuPadding = MpvGpuPadding(
+        voDriver = voDriver,
+        directDecoding = isTv && !isEmulator(),
+        warn = { Log.w(TAG, it) },
+    )
+
     override fun start(
         owner: PlayerEngine.Owner,
         onStarted: () -> Unit,
@@ -280,6 +289,7 @@ class MPVLayerRenderer(
         startupPause.started()
         controls = MpvControlQueue()
         videoTrack = videoTrackOn(controls)
+        streamAccess = MpvStreamAccessSlot()
         val mpvOwner = when (owner) {
             PlayerEngine.Owner.EMBEDDED_VIEW -> MpvOwnership.Owner.EMBEDDED_VIEW
             PlayerEngine.Owner.NATIVE_SESSION -> MpvOwnership.Owner.NATIVE_SESSION
@@ -496,6 +506,7 @@ class MPVLayerRenderer(
         startupPause.clear()
         // Not one control more after this; the teardown below goes last.
         val controls = this.controls
+        val streamAccess = this.streamAccess
         // Released by the teardown below, once mpv no longer renders into it.
         val sink = offscreenSink
         offscreenSink = null
@@ -554,6 +565,7 @@ class MPVLayerRenderer(
         // sink stays, as the hung mpv may still hold it.
         val handOver = Runnable {
             Log.w(TAG, "mpv does not answer its teardown: the next player starts without waiting for it")
+            streamAccess.close()
             // Should it answer later, its events are not the next file's.
             m.removeObserver(this)
             activeToken?.let(MpvOwnership::release)
@@ -561,6 +573,8 @@ class MPVLayerRenderer(
         mainHandler.postDelayed(handOver, TEARDOWN_TIMEOUT_MS)
         controls.close {
             val startedAt = System.nanoTime()
+            // Here, after a load that was still under way.
+            streamAccess.close()
             tearDownMpv(
                 handle = m,
                 observer = this,
@@ -930,6 +944,8 @@ class MPVLayerRenderer(
 
     /** The mpv side of [load], on the control queue. */
     private fun open(player: MPVLib, track: VideoTrackSuspension, config: VideoLoadConfig, generation: Long) {
+        // Read before the check, so that it is this player's.
+        val streamAccess = this.streamAccess
         // Held up by a hung mpv until after stop(): what follows is the next film's by now.
         if (mpv !== player) return
         // Read at MPV_EVENT_FILE_LOADED. Set here and not in load(), so that the
@@ -952,7 +968,10 @@ class MPVLayerRenderer(
         // mpv properties survive a loadfile, so headers set for a previous
         // item would otherwise be sent to the next one (possibly a remote
         // stream that must not see the proxy credentials).
-        replaceMpvHttpHeaders(config.headers, player::command)
+        val access = MpvStreamAccess.forVideo(config.url, config.headers)
+        // Before any call to mpv: one that hangs must not leave it open.
+        val replaced = streamAccess.set(access)
+        replaceMpvHttpHeaders(access.headers, player::command)
 
         // Set looping
         player.setPropertyString("loop-file", if (config.loop) "inf" else "no")
@@ -964,6 +983,8 @@ class MPVLayerRenderer(
         config.cacheSeconds?.let { player.setOptionString("cache-secs", it.toString()) }
         config.demuxerMaxBytes?.let { player.setOptionString("demuxer-max-bytes", "${it}MiB") }
         config.demuxerMaxBackBytes?.let { player.setOptionString("demuxer-max-back-bytes", "${it}MiB") }
+
+        gpuPadding.loading(player::setOptionString)
 
         player.setPropertyString("start", mpvStartOption(config.startPosition, config.isLive))
 
@@ -982,7 +1003,8 @@ class MPVLayerRenderer(
         // to this one.
         track.endForNextFile(player.trackProperties())
         // Load the file
-        player.command(arrayOf("loadfile", config.url, "replace"))
+        player.command(arrayOf("loadfile", access.address(config.url), "replace"))
+        replaced?.let(streamAccess::drop)
         // loadfile left this file as the playlist's only entry; its
         // MPV_EVENT_START_FILE is matched by that entry's id.
         val entryId = player.getPropertyInt("playlist/0/id")?.toLong()
@@ -1224,7 +1246,7 @@ class MPVLayerRenderer(
             val external = player.getPropertyBoolean("track-list/$i/external") ?: false
             track["external"] = external
             player.getPropertyString("track-list/$i/external-filename")?.let {
-                track["externalFilename"] = it
+                track["externalFilename"] = streamAccess.get()?.original(it) ?: it
             }
             player.getPropertyInt("track-list/$i/ff-index")?.let { track["ffIndex"] = it }
 
@@ -1279,10 +1301,13 @@ class MPVLayerRenderer(
         return ask(0) { it.getPropertyInt("sid") ?: 0 }
     }
     
+    /** What mpv opens for [url], next to the file it plays. */
+    private fun mpvAddress(url: String): String = streamAccess.get()?.address(url) ?: url
+
     override fun addSubtitleFile(url: String, select: Boolean) {
         val flag = if (select) "select" else "cached"
         controlForFile {
-            it.command(arrayOf("sub-add", url, flag))
+            it.command(arrayOf("sub-add", mpvAddress(url), flag))
             if (select) applyBidiModeFor(it, it.getPropertyInt("sid") ?: -1)
         }
         // Track runtime side-loads too, so they survive a resume-recovery
@@ -1735,6 +1760,12 @@ class MPVLayerRenderer(
                 val opened = loadGenerations.current ?: return
                 val player = mpv ?: return
                 val isReplaced = { mpv !== player || loadGenerations.current != opened }
+                // No frame is decoded yet, so video-params is still empty: the size is the container's.
+                val width = player.getPropertyInt("current-tracks/video/demux-w")
+                val height = player.getPropertyInt("current-tracks/video/demux-h")
+                val fps = player.getPropertyDouble("container-fps")
+                // The next file's choice is its own.
+                if (!isReplaced()) gpuPadding.opened(width, height, fps, player::setOptionString)
                 // Add external subtitles now that file is loaded
                 val pending = pendingExternalSubtitles.get()?.takeIf { it.first == opened }
                 val externalSubtitles = pending?.second.orEmpty()
@@ -1745,7 +1776,7 @@ class MPVLayerRenderer(
                         if (isReplaced()) return
                         android.util.Log.d("MPVRenderer", "Adding external subtitle [$index]: ${redactCredentials(subUrl)}")
                         // "auto" flag = add without auto-selecting (order preserved, MPVLib.command is sync)
-                        player.command(arrayOf("sub-add", subUrl, "auto"))
+                        player.command(arrayOf("sub-add", mpvAddress(subUrl), "auto"))
                     }
                 }
                 // The next file selects its own tracks once it is open.

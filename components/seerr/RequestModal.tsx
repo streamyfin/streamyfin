@@ -26,9 +26,11 @@ import { useSeerrSeasonRequest } from "@/hooks/useSeerrSeasonRequest";
 import { writeDebugLog } from "@/utils/log";
 import {
   canRequestForOthers,
+  picksFor,
   requestDefaults,
   requestTagIds,
   requestTagsLabel,
+  stillOffered,
 } from "@/utils/seerr/requests";
 import { rootFolderLabel } from "@/utils/seerr/rootFolder";
 import type {
@@ -74,12 +76,10 @@ const RequestModal = forwardRef<
     const { seerrApi, seerrUser, requestMedia } = useSeerr();
     const { height: windowHeight } = useWindowDimensions();
     const isSeries = type === "tv" && !!details;
-    // No user named until one is picked: Seerr refuses a request naming one,
-    // even the caller's own, from anyone who may not request for others.
-    const [requestOverrides, setRequestOverrides] = useState<MediaRequestBody>({
-      mediaId: Number(id),
-      mediaType: type,
-    });
+    // Only what the user changes. No user named until one is picked: Seerr
+    // refuses a request naming one, even the caller's own, from anyone who may
+    // not request for others.
+    const [picks, setPicks] = useState<Partial<MediaRequestBody>>({});
     const forOthers = canRequestForOthers(seerrUser?.permissions ?? 0);
 
     const [qualityProfileOpen, setQualityProfileOpen] = useState(false);
@@ -88,6 +88,71 @@ const RequestModal = forwardRef<
     const [usersOpen, setUsersOpen] = useState(false);
 
     const { t } = useTranslation();
+
+    // Reset all dropdown states when modal closes
+    const handleDismiss = useCallback(() => {
+      setQualityProfileOpen(false);
+      setRootFolderOpen(false);
+      setTagsOpen(false);
+      setUsersOpen(false);
+      onDismiss?.();
+    }, [onDismiss]);
+
+    const { data: serviceSettings } = useQuery({
+      queryKey: ["seerr", "request", type, "service"],
+      queryFn: async () =>
+        seerrApi?.service(type === "movie" ? "radarr" : "sonarr"),
+      enabled: advanced && !!seerrApi && !!seerrUser,
+      refetchOnMount: "always",
+    });
+
+    const { data: users } = useQuery({
+      queryKey: ["seerr", "users"],
+      queryFn: async () => seerrApi?.user({ take: 1000, sort: "displayname" }),
+      enabled: advanced && forOthers && !!seerrApi && !!seerrUser,
+      refetchOnMount: "always",
+    });
+
+    const defaultService = useMemo(
+      () => serviceSettings?.find?.((v) => v.isDefault),
+      [serviceSettings],
+    );
+
+    const serverId = defaultService?.id;
+
+    const { data: defaultServiceDetails } = useQuery({
+      queryKey: [
+        "seerr",
+        "request",
+        type,
+        "service",
+        "details",
+        defaultService?.id,
+      ],
+      queryFn: async () =>
+        seerrApi?.serviceDetails(
+          type === "movie" ? "radarr" : "sonarr",
+          defaultService!.id,
+        ),
+      enabled: advanced && !!seerrApi && !!seerrUser && !!defaultService,
+      refetchOnMount: "always",
+    });
+
+    // Read on each render, as on the TV: the server and its entries can change
+    // while the page is up, and what is shown is what is sent. Request can be
+    // pressed before the lists are read, unlike there: the picks then stand.
+    const requestOverrides = useMemo(() => {
+      const held = picksFor(picks, serverId);
+      const listsRead = defaultServiceDetails && (!held.userId || users);
+      return listsRead
+        ? stillOffered(held, defaultServiceDetails, users)
+        : held;
+    }, [picks, serverId, defaultServiceDetails, users]);
+    const pickFromService = useCallback(
+      (pick: Partial<MediaRequestBody>) =>
+        setPicks((prev) => ({ ...picksFor(prev, serverId), ...pick })),
+      [serverId],
+    );
 
     // The seasons, the quota and the button's state, shared with the TV's
     // season sheet.
@@ -120,58 +185,6 @@ const RequestModal = forwardRef<
       quotaUserId:
         (advanced && forOthers ? requestOverrides.userId : undefined) ??
         seerrUser?.id,
-    });
-
-    // Reset all dropdown states when modal closes
-    const handleDismiss = useCallback(() => {
-      setQualityProfileOpen(false);
-      setRootFolderOpen(false);
-      setTagsOpen(false);
-      setUsersOpen(false);
-      onDismiss?.();
-    }, [onDismiss]);
-
-    const { data: serviceSettings } = useQuery({
-      queryKey: ["seerr", "request", type, "service"],
-      queryFn: async () =>
-        seerrApi?.service(type === "movie" ? "radarr" : "sonarr"),
-      enabled: advanced && !!seerrApi && !!seerrUser,
-      refetchOnMount: "always",
-    });
-
-    const { data: users } = useQuery({
-      queryKey: ["seerr", "users"],
-      queryFn: async () => seerrApi?.user({ take: 1000, sort: "displayname" }),
-      enabled: advanced && forOthers && !!seerrApi && !!seerrUser,
-      refetchOnMount: "always",
-    });
-
-    const defaultService = useMemo(
-      () => serviceSettings?.find?.((v) => v.isDefault),
-      [serviceSettings],
-    );
-
-    const { data: defaultServiceDetails } = useQuery({
-      queryKey: [
-        "seerr",
-        "request",
-        type,
-        "service",
-        "details",
-        defaultService?.id,
-      ],
-      queryFn: async () => {
-        setRequestOverrides((prev) => ({
-          ...prev,
-          serverId: defaultService?.id,
-        }));
-        return seerrApi?.serviceDetails(
-          type === "movie" ? "radarr" : "sonarr",
-          defaultService!.id,
-        );
-      },
-      enabled: advanced && !!seerrApi && !!seerrUser && !!defaultService,
-      refetchOnMount: "always",
     });
 
     const {
@@ -218,11 +231,7 @@ const RequestModal = forwardRef<
               selected:
                 (requestOverrides.profileId || defaultProfile?.id) ===
                 profile.id,
-              onPress: () =>
-                setRequestOverrides((prev) => ({
-                  ...prev,
-                  profileId: profile.id,
-                })),
+              onPress: () => pickFromService({ profileId: profile.id }),
             })) || [],
         },
       ],
@@ -230,6 +239,7 @@ const RequestModal = forwardRef<
         defaultServiceDetails?.profiles,
         defaultProfile,
         requestOverrides.profileId,
+        pickFromService,
       ],
     );
 
@@ -244,11 +254,7 @@ const RequestModal = forwardRef<
               selected:
                 (requestOverrides.rootFolder || defaultFolder?.path) ===
                 folder.path,
-              onPress: () =>
-                setRequestOverrides((prev) => ({
-                  ...prev,
-                  rootFolder: folder.path,
-                })),
+              onPress: () => pickFromService({ rootFolder: folder.path }),
             })) || [],
         },
       ],
@@ -256,6 +262,7 @@ const RequestModal = forwardRef<
         defaultServiceDetails?.rootFolders,
         defaultFolder,
         requestOverrides.rootFolder,
+        pickFromService,
       ],
     );
 
@@ -273,11 +280,12 @@ const RequestModal = forwardRef<
               label: tag.label,
               value: tagIds.includes(tag.id),
               onToggle: () =>
-                setRequestOverrides((prev) => {
-                  const currentTags = requestTagIds(prev.tags, defaultTags);
+                setPicks((prev) => {
+                  const current = picksFor(prev, serverId);
+                  const currentTags = requestTagIds(current.tags, defaultTags);
                   const hasTag = currentTags.includes(tag.id);
                   return {
-                    ...prev,
+                    ...current,
                     tags: hasTag
                       ? currentTags.filter((id) => id !== tag.id)
                       : [...currentTags, tag.id],
@@ -286,7 +294,7 @@ const RequestModal = forwardRef<
             })) || [],
         },
       ],
-      [defaultServiceDetails?.tags, defaultTags, tagIds],
+      [defaultServiceDetails?.tags, defaultTags, tagIds, serverId],
     );
 
     const usersOptions = useMemo(
@@ -299,7 +307,7 @@ const RequestModal = forwardRef<
               value: user.id.toString(),
               selected: (requestOverrides.userId || seerrUser?.id) === user.id,
               onPress: () =>
-                setRequestOverrides((prev) => ({
+                setPicks((prev) => ({
                   ...prev,
                   userId: user.id,
                 })),
@@ -314,10 +322,13 @@ const RequestModal = forwardRef<
         // Only a user who may choose them sends a server, profile, folder,
         // tags or another user: Seerr picks its defaults for everyone else.
         ...(advanced && {
+          mediaId: Number(id),
+          mediaType: type,
           is4k: defaultService?.is4k || defaultServiceDetails?.server.is4k,
           profileId: defaultProfile?.id,
           rootFolder: defaultFolder?.path,
-          tags: defaultTags.map((t) => t.id),
+          // Left out until they are known: an empty list asks for no tag.
+          tags: defaultServiceDetails && defaultTags.map((t) => t.id),
         }),
         ...requestBody,
         ...(advanced && requestOverrides),
@@ -334,6 +345,8 @@ const RequestModal = forwardRef<
       );
     }, [
       advanced,
+      id,
+      type,
       isSeries,
       seasonsToRequest,
       requestBody,
@@ -341,8 +354,8 @@ const RequestModal = forwardRef<
       defaultProfile,
       defaultFolder,
       defaultTags,
+      defaultServiceDetails,
       defaultService?.is4k,
-      defaultServiceDetails?.server.is4k,
       requestMedia,
       title,
       seasonTitle,

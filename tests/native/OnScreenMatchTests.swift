@@ -6,6 +6,7 @@ enum OnScreenMatchTests {
 	static func main() {
 		testMatching()
 		testTracker()
+		testPortraits()
 		testAlignment()
 		print("OnScreenMatch tests passed")
 	}
@@ -50,6 +51,18 @@ enum OnScreenMatchTests {
 		tracker.saw(["ann"], at: 110, now: 110)
 		for kept in [97.0, 98, 99, 109] { tracker.saw(kept == 97 ? ["bo"] : [], at: kept, now: 110) }
 		precondition(tracker.listed(at: 110) == ["ann"], "a picture from before a skip neither removes nor adds anyone")
+	}
+
+	private static func testPortraits() {
+		let cast = ["ann", "bo", "cy"]
+		var portraits = CastPortraits()
+		precondition(portraits.missing(of: cast) == cast)
+		portraits.add(face(1), of: "ann")
+		portraits.add(nil, of: "bo")
+		precondition(portraits.faces.map(\.id) == ["ann"])
+		precondition(portraits.missing(of: cast) == ["cy"], "only one that never came is asked for again")
+		portraits.add(face(0.5), of: "cy")
+		precondition(portraits.missing(of: cast).isEmpty)
 	}
 
 	private static func testAlignment() {

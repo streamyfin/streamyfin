@@ -1,5 +1,9 @@
 import { CanceledError } from "axios";
-import { endsSeerrSession, sendSeerrRequest } from "./requestFlow";
+import {
+  endsSeerrSession,
+  lacksSeerrSession,
+  sendSeerrRequest,
+} from "./requestFlow";
 import { type MediaRequest, MediaRequestStatus } from "./types";
 
 const answer = (status: MediaRequestStatus) =>
@@ -185,5 +189,32 @@ describe("endsSeerrSession", () => {
     expect(endsSeerrSession(401, "get", "/api/v1/discover/movies")).toBe(false);
     expect(endsSeerrSession(500, "get", "/api/v1/discover/movies")).toBe(false);
     expect(endsSeerrSession(undefined, "get", "/api/v1/status")).toBe(false);
+  });
+});
+
+// What Seerr 3.5.2 answers once the cookie has expired and is no longer sent
+// (#3022): its request validator refuses the call before the route sees it.
+describe("lacksSeerrSession", () => {
+  const NO_COOKIE = { message: "cookie 'connect.sid' required", errors: [] };
+
+  test("is told by the 401 that asks for Seerr's own cookie", () => {
+    expect(lacksSeerrSession(401, NO_COOKIE)).toBe(true);
+  });
+
+  // A proxy in front of Seerr, or a password it does not take.
+  test.each([
+    ["a proxy's page", "<html><body>401 Authorization Required</body></html>"],
+    ["a proxy's own message", { message: "Unauthorized" }],
+    ["another cookie", { message: "cookie 'authelia_session' required" }],
+    ["a wrong password", { message: "INVALID_CREDENTIALS" }],
+    ["no body", undefined],
+    ["a message that is no text", { message: 401 }],
+  ])("is not told by a 401 with %s", (_, body) => {
+    expect(lacksSeerrSession(401, body)).toBe(false);
+  });
+
+  test("is not told by another status", () => {
+    expect(lacksSeerrSession(403, NO_COOKIE)).toBe(false);
+    expect(lacksSeerrSession(undefined, NO_COOKIE)).toBe(false);
   });
 });

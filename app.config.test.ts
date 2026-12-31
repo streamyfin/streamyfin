@@ -267,3 +267,21 @@ test("registers the Android TV launch background plugin on TV builds only", () =
   const { width, height } = readPngDimensions(TV_LAUNCH_LOGO_ASSET);
   expect(width).toBe(height);
 });
+
+// Google Play's Android TV track refuses a bundle that does not require
+// leanback, and Play hides a TV build that seems to need a camera or another
+// part TVs lack. The phone build must do neither.
+test("builds the TV app so that Google Play's Android TV track takes it", () => {
+  const tvPlugin = resolvedPlugins(true).find(
+    (plugin): plugin is [string, { androidTVRequired?: boolean }] =>
+      Array.isArray(plugin) && plugin[0] === "@react-native-tvos/config-tv",
+  );
+  expect(tvPlugin?.[1]?.androidTVRequired).toBe(true);
+
+  expect(resolvedPlugins(true).flat()).toContain(
+    "./plugins/withAndroidTVHardwareFeatures.ts",
+  );
+  expect(resolvedPlugins(false).flat()).not.toContain(
+    "./plugins/withAndroidTVHardwareFeatures.ts",
+  );
+});

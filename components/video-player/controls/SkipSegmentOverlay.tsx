@@ -32,6 +32,8 @@ interface Props {
   max: SharedValue<number>;
   isSeeking: SharedValue<boolean>;
   isPlaying: boolean;
+  /** The item played to its end and its file is closed. Only iOS says so. */
+  hasEnded: boolean;
   /** Id of the item being played, to scope the countdown to it. */
   itemId?: string | null;
   nextIsEpisode?: boolean;
@@ -97,6 +99,7 @@ export const SkipSegmentOverlay: FC<Props> = ({
   max,
   isSeeking,
   isPlaying,
+  hasEnded,
   itemId,
   nextIsEpisode,
   skipIntro,
@@ -164,6 +167,7 @@ export const SkipSegmentOverlay: FC<Props> = ({
         max={max}
         isSeeking={isSeeking}
         isPlaying={isPlaying}
+        hasEnded={hasEnded}
         itemId={itemId}
         nextIsEpisode={nextIsEpisode}
         onFinish={onNextEpisodeFinish}

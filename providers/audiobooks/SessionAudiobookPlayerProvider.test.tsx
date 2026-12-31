@@ -127,6 +127,15 @@ let speedMenu: AudioPlayerMenuLine[] = [];
 /** What the audio screen says of the sleep timer: the time left, or the line checked in its menu. */
 let shownTimer: string | undefined;
 
+const mockSubscribers = new Map<string, (data: unknown) => void>();
+jest.mock("@/providers/WebSocketProvider", () => ({
+  useWebSocketContext: () => ({
+    subscribe: (type: string, listener: (data: unknown) => void) => {
+      mockSubscribers.set(type, listener);
+      return () => mockSubscribers.delete(type);
+    },
+  }),
+}));
 const mockNetwork = { isConnected: true, serverConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockNetwork,
@@ -832,4 +841,21 @@ describe("the sleep timer entry", () => {
     await flush();
     expect(hook.result.current.sleepTimer).toEqual(shown);
   });
+});
+
+test("a Pause sent from another device pauses the book, a Stop closes it", async () => {
+  const hook = await mount();
+  await run(hook, (player) => player.playBook(book, { position: 1500 }));
+  await playingAt("k1", 500);
+  expect(hook.result.current.isPlaying).toBe(true);
+
+  await run(hook, () =>
+    mockSubscribers.get("Playstate")?.({ Command: "Pause" }),
+  );
+  expect(hook.result.current.isPlaying).toBe(false);
+
+  await run(hook, () =>
+    mockSubscribers.get("Playstate")?.({ Command: "Stop" }),
+  );
+  expect(hook.result.current.book).toBeNull();
 });

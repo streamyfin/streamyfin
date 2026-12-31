@@ -79,6 +79,55 @@ def android_devices(adb: Path | None = None) -> list[Device]:
     return parse_adb_devices(_run([str(adb or adb_path()), "devices", "-l"]))
 
 
+class AdbFailed(Exception):
+    """An adb command on one device that failed, with what adb said."""
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# Maestro writes the screen it reads to logcat: the 2 MiB of an emulator went round in 83 s, less than a case takes from
+# Play to the end of its window, and with them the line that names the engine.
+LOGCAT_BUFFER = "16M"
+
+
+class AndroidDevice:
+    """One Android device or emulator, always addressed by its serial."""
+
+    def __init__(self, serial: str, adb: Path | None = None):
+        self.serial = serial
+        self.adb = adb or adb_path()
+
+    def _adb(self, *arguments: str) -> bytes:
+        try:
+            result = subprocess.run([str(self.adb), "-s", self.serial, *arguments], capture_output=True, timeout=COMMAND_TIMEOUT, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise AdbFailed(f"adb {' '.join(arguments)}: {error}") from error
+        if result.returncode != 0:
+            raise AdbFailed(f"adb {' '.join(arguments)}: exit {result.returncode}, {result.stderr.decode(errors='replace').strip()}")
+        return result.stdout
+
+    def screencap(self, target: Path) -> Path:
+        picture = self._adb("exec-out", "screencap", "-p")
+        # screencap reports its own errors on stdout, with an exit code of 0.
+        if not picture.startswith(PNG_SIGNATURE):
+            raise AdbFailed(f"adb exec-out screencap: no picture, {picture[:200].decode(errors='replace').strip() or 'empty output'}")
+        target.write_bytes(picture)
+        return target
+
+    def skip_full_screen_notice(self) -> None:
+        """Marks "Viewing full screen" as read. A phone shows it over the first full screen it draws, and it takes
+        the first Back for itself."""
+        self._adb("shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+
+    def stop_app(self, package: str) -> None:
+        self._adb("shell", "am", "force-stop", package)
+
+    def logcat_clear(self) -> None:
+        self._adb("logcat", "-G", LOGCAT_BUFFER, "-c")
+
+    def logcat_dump(self) -> str:
+        return self._adb("logcat", "-d", "-v", "threadtime").decode(errors="replace")
+
+
 def parse_avds(text: str) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip() and not line.startswith("INFO")]
 

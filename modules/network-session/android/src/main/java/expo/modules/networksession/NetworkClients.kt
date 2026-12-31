@@ -15,12 +15,6 @@ internal object NetworkClients {
   private const val CACHE_DIRECTORY = "http-cache"
   private const val CACHE_BYTES = 10L * 1024 * 1024
 
-  // How long one address of a server may take to accept a connection. OkHttp 4 tries them one after
-  // the other, and React Native sets no limit: an IPv6 address that never answers kept the IPv4 one
-  // from being tried. Below the app's shortest server check (5 s, timeoutMs in
-  // utils/serverUrl/resolve.ts), and long enough for a lost first packet to be sent again twice.
-  private const val CONNECT_TIMEOUT_SECONDS = 4L
-
   fun install(cacheDir: File) {
     // XMLHttpRequest, expo/fetch, expo-image and the WebSocket all start from this one.
     OkHttpClientProvider.setOkHttpClientFactory(

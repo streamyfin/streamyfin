@@ -40,6 +40,8 @@ export type OnPictureInPictureChangePayload = {
 export type OnPlaybackEndEventPayload = {
   /** The video is in its window, and not on its way back to the player. */
   isInPictureInPicture: boolean;
+  /** The window is opening: `onPictureInPictureChange` says how that went. */
+  isPictureInPictureStarting: boolean;
 };
 
 export type NowPlayingMetadata = {
@@ -103,6 +105,7 @@ export type VideoSource = {
 };
 
 export type MpvPlayerViewProps = {
+  testID?: string;
   source?: VideoSource;
   style?: StyleProp<ViewStyle>;
   /** Metadata for iOS Control Center and Lock Screen now playing info */
