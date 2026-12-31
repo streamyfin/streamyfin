@@ -76,3 +76,48 @@ test.each([403, 502])(
     ).resolves.toEqual({ ok: false, reason: "unreachable" });
   },
 );
+
+test.each<[string, Exclude<FakeAnswer, string>]>([
+  [
+    "is cut short",
+    { status: 200, body: '{"version":', contentType: "application/json" },
+  ],
+  ["never ends", { status: 200, stalls: "ios" }],
+])("names where a redirect led when the body %s", async (_, answer) => {
+  serveOrigins({
+    [HTTPS]: { ...answer, url: "https://www.seerr.example.com/api/v1/status" },
+    [HTTP]: SEERR,
+  });
+
+  await expect(
+    resolveServerUrl("seerr.example.com", seerrProbe, {
+      headers: () => headers,
+      timeoutMs: 20,
+    }),
+  ).resolves.toEqual({
+    ok: false,
+    reason: "unreachable",
+    redirectedTo: "https://www.seerr.example.com",
+  });
+});
+
+// The headers do not follow a redirect to another server, which then refuses.
+test.each<[string, FakeAnswer]>([
+  ["refuses", { status: 403, url: "https://www.seerr.example.com/api" }],
+  [
+    "shows a login page",
+    { status: 200, body: "<html>", url: "https://www.seerr.example.com/login" },
+  ],
+])("names where a redirect led when that server %s", async (_, https) => {
+  serveOrigins({ [HTTPS]: https, [HTTP]: SEERR });
+
+  await expect(
+    resolveServerUrl("seerr.example.com", seerrProbe, {
+      headers: () => headers,
+    }),
+  ).resolves.toEqual({
+    ok: false,
+    reason: "wrong-service",
+    redirectedTo: "https://www.seerr.example.com",
+  });
+});

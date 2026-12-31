@@ -1,3 +1,4 @@
+import type { MediaStream } from "@jellyfin/sdk/lib/generated-client/models";
 import type { Settings } from "../atoms/settings";
 import {
   applySubtitleStyle,
@@ -61,6 +62,31 @@ describe("buildSubtitleStyle", () => {
         subtitleMarginY: undefined,
       } as unknown as Settings).assOverride,
     ).toBe("no");
+  });
+
+  describe("with an MP4's own subtitle as a file", () => {
+    const modeFor = (
+      Codec: string,
+      DeliveryMethod: MediaStream["DeliveryMethod"] = "External",
+      settings = baseSettings,
+    ) =>
+      buildSubtitleStyle(settings, {
+        subtitle: { Type: "Subtitle", Codec, DeliveryMethod },
+      }).assOverride;
+
+    // Its size is in lines of the video: 41 of 1080 came out as 41 of 288.
+    it("leaves the size out that each line carries", () => {
+      expect(modeFor("mov_text")).toBe("strip");
+      expect(
+        modeFor("mov_text", "External", { ...baseSettings, subtitleSize: 1.2 }),
+      ).toBe("strip");
+    });
+
+    it("keeps the styles of every other subtitle", () => {
+      expect(modeFor("subrip")).toBe("no");
+      expect(modeFor("ass")).toBe("no");
+      expect(modeFor("mov_text", "Embed")).toBe("no");
+    });
   });
 });
 

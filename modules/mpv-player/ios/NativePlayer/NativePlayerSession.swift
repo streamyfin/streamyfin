@@ -238,6 +238,10 @@ final class NativePlayerSession: PresentedPlayer {
 		}
 	}
 
+	func setSubtitleAssOverride(_ mode: String) {
+		rendering?.setSubtitleAssOverride(mode)
+	}
+
 	private func applySubtitleStyle(_ style: SubtitleStyleRecord) {
 		guard let rendering else { return }
 		if let marginY = style.marginY { rendering.setSubtitleMarginY(marginY) }

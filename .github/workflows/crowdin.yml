@@ -20,6 +20,8 @@ permissions:
 jobs:
   sync-translations:
     runs-on: ubuntu-26.04
+    env:
+      LOCALIZATION_BRANCH: I10n_crowdin_translations
 
     steps:
       - name: 📥 Checkout Repository
@@ -27,13 +29,39 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 🌐 Sync Translations with Crowdin
+      - name: 🍞 Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: "1.5.0"
+
+      - name: 📤 Upload to Crowdin
         uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
         with:
           upload_sources: true
           upload_translations: true
+          download_translations: false
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+
+      # GitHub refuses any push to the branch of a queued pull request.
+      - name: 🚦 Check the merge queue
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/crowdin-pr-queued.ts
+
+      - name: 📥 Download into the translations PR
+        id: download
+        if: steps.queue.outputs.queued != 'true'
+        # The next step decides: only a pull request queued meanwhile is accepted.
+        continue-on-error: true
+        uses: crowdin/github-action@c056ce8775da27bb0648edc1b2164349b2a25cc0 # v3.6.1
+        with:
+          upload_sources: false
           download_translations: true
-          localization_branch_name: I10n_crowdin_translations
+          localization_branch_name: ${{ env.LOCALIZATION_BRANCH }}
           create_pull_request: true
           pull_request_title: "feat: New Crowdin Translations"
           pull_request_body: "New Crowdin translations by [Crowdin GH Action](https://github.com/crowdin/github-action)"
@@ -49,3 +77,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
+
+      - name: 🚦 Explain a failed download
+        if: steps.download.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/ci/crowdin-pr-queued.ts --after-failure

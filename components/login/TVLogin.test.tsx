@@ -205,6 +205,29 @@ describe("TVLogin", () => {
     ]);
   });
 
+  test("says where the address redirects when no server answers there", async () => {
+    getDefaultStore().set(apiAtom as never, null as never);
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    jest.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        ({
+          ok: false,
+          status: 403,
+          url: "https://www.media.example.com/System/Info/Public",
+        }) as Response,
+    );
+    await render(<TVLogin />);
+
+    await fireEvent.press(screen.getByText("add server"));
+    await act(async () => {
+      await fireEvent.press(screen.getByText("connect"));
+    });
+
+    expect(alert.mock.calls).toEqual([
+      ["login.connection_failed", "login.address_redirects_elsewhere"],
+    ]);
+  });
+
   // The TV starts Quick Connect on its server and shows the code with a QR
   // code a phone approves it from. The TV then signs in by itself.
   test("shows the Quick Connect code and its QR code for the server", async () => {

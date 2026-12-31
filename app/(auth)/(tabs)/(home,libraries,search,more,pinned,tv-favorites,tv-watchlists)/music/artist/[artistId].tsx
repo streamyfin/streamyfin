@@ -7,6 +7,7 @@ import { useAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, View } from "react-native";
+import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";
@@ -29,7 +30,6 @@ export default function ArtistDetailScreen() {
   const [api] = useAtom(apiAtom);
   const [user] = useAtom(userAtom);
   const navigation = useNavigation();
-  const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
 
@@ -103,6 +103,7 @@ export default function ArtistDetailScreen() {
     ? artist
     : albums?.find((album) => album.ImageTags?.Primary);
   const isCoverPending = !hasPicture && loadingAlbums;
+  const headerHasButtons = useHeaderHasButtons(!!artist);
   const { headerOptions, listProps, topProps } = useCoverPage(artist, cover);
 
   useEffect(() => {
@@ -114,10 +115,11 @@ export default function ArtistDetailScreen() {
           : () => (
               <HeaderButtonGroup>
                 <OutputButton />
+                {artist && <AddToFavorites item={artist} />}
               </HeaderButtonGroup>
             ),
     });
-  }, [headerOptions, headerHasButtons, navigation]);
+  }, [headerOptions, headerHasButtons, navigation, artist]);
 
   const handlePlayAllTracks = useCallback(() => {
     if (topTracks && topTracks.length > 0) {

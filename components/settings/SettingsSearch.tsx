@@ -2,10 +2,12 @@
  * The search of the settings home (maquette D2 A): a field, and the rows it
  * finds, set from the results as on their page.
  */
+
 import { Ionicons } from "@expo/vector-icons";
 import { type ComponentType, Fragment, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useSettingsResults } from "@/hooks/useSettingsSearch";
 import type { PageResults } from "@/utils/settings/search";
 import type { PageId } from "@/utils/settings/types";
@@ -66,13 +68,13 @@ export const SettingsSearchField = ({
   const { t } = useTranslation();
   return (
     <View style={styles.field}>
-      <Ionicons name='search' size={18} color={GREY} />
+      <Ionicons name='search' size={18} color={Colors.foregroundMuted} />
       <TextInput
         testID='settings-search'
         value={value}
         onChangeText={onChange}
         placeholder={t("search.search")}
-        placeholderTextColor={GREY}
+        placeholderTextColor={Colors.foregroundMuted}
         accessibilityLabel={t("search.search")}
         autoCapitalize='none'
         autoCorrect={false}
@@ -87,7 +89,11 @@ export const SettingsSearchField = ({
           accessibilityRole='button'
           accessibilityLabel={t("home.settings.search.clear")}
         >
-          <Ionicons name='close-circle' size={18} color={GREY} />
+          <Ionicons
+            name='close-circle'
+            size={18}
+            color={Colors.foregroundMuted}
+          />
         </Pressable>
       ) : null}
     </View>
@@ -151,8 +157,6 @@ export const SettingsSearchResults = memo(function SettingsSearchResults({
   );
 });
 
-const GREY = "#8E8D91";
-
 const styles = StyleSheet.create({
   field: {
     flexDirection: "row",
@@ -161,8 +165,13 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 12,
     borderRadius: 12,
-    backgroundColor: "#262626",
+    backgroundColor: Colors.surfaceRaised,
   },
-  input: { flex: 1, color: "white", fontSize: 16, paddingVertical: 8 },
-  none: { textAlign: "center", color: GREY },
+  input: {
+    flex: 1,
+    color: Colors.foreground,
+    fontSize: 16,
+    paddingVertical: 8,
+  },
+  none: { textAlign: "center", color: Colors.foregroundMuted },
 });
