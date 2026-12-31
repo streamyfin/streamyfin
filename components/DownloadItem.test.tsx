@@ -2068,6 +2068,25 @@ describe("DownloadItems, picking seasons", () => {
     expect(sent()).toEqual(["s2e1", "s2e2", "s3e1", "s3e2"]);
   });
 
+  // One asked for before can still be on its way to the queue.
+  test("a season that leaves while the list is open is not chosen", async () => {
+    await open();
+    await listSeasons();
+    expect(row(2).props.accessibilityState.checked).toBe(true);
+    await act(async () => {
+      getDefaultStore().set(
+        queueAtom,
+        SHOW.slice(2, 4).map((item) => ({ id: item.Id!, item }) as never),
+      );
+    });
+    await choose();
+    // Nothing is ticked any more, so the list stays.
+    expect(row(2).props.accessibilityState.checked).toBe(false);
+    await fireEvent.press(row(3));
+    await choose();
+    expect(seasons()).toBe("Season 3");
+  });
+
   test("going back leaves the seasons as they were", async () => {
     await open();
     await listSeasons();
@@ -2155,6 +2174,21 @@ describe("DownloadItems, picking seasons", () => {
         await jest.runOnlyPendingTimersAsync();
       });
       expect(sent()).toEqual([]);
+    });
+
+    // The server may convert it to something smaller: it could not be asked.
+    test("only warns when the server could not say what comes down", async () => {
+      jest.mocked(getDownloadDecision).mockRejectedValue(new Error("offline"));
+      await open();
+      await tab("series");
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+      expect(
+        screen.getByText("item_card.download.not_enough_space"),
+      ).toBeTruthy();
+      await confirmDownload();
+      expect(sent()).toHaveLength(6);
     });
 
     // It is the most a conversion weighs: refusing on it would be a guess.

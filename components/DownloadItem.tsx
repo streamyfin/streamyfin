@@ -495,6 +495,14 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     setDraft(chosenSeasons.map(({ key }) => key));
     setListsSeasons(true);
   };
+  // One asked for before can reach the queue while the list is open: it is no
+  // longer one to choose.
+  useEffect(() => {
+    if (!listsSeasons) return;
+    const isOpen = (key: string) =>
+      seasons.some((s) => s.key === key && s.items.some(isLeft));
+    setDraft((keys) => (keys.every(isOpen) ? keys : keys.filter(isOpen)));
+  }, [listsSeasons, seasons, isLeft, setDraft]);
   const closeSeasons = useCallback(() => setListsSeasons(false), []);
   const chooseSeasons = () => {
     keepPickedTracks();
@@ -595,8 +603,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const isShortOfSpace =
     totalSize !== undefined && free !== undefined && totalSize.bytes > free;
   // An estimate is the most a file can weigh, and often well over what it does:
-  // that one is told, not refused.
-  const isTooLarge = isShortOfSpace && !totalSize.isEstimate;
+  // that one is told, not refused. Neither is one the server could not be asked
+  // about, which it may convert to something smaller.
+  const isTooLarge =
+    isShortOfSpace && !totalSize.isEstimate && decisions.failed === 0;
 
   const downloadLabel = () => {
     if (isBatch) {

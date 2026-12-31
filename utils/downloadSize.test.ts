@@ -121,6 +121,16 @@ describe("sizeOfDownload", () => {
     });
   });
 
+  test("a quality says nothing of a file that comes down as it is", () => {
+    expect(
+      sizeOfDownload(
+        item,
+        { Bitrate: 20_000_000 },
+        { maxBitrate: 4_000_000, isTranscoded: false },
+      ),
+    ).toEqual({ bytes: sizeAt(20_000_000), isEstimate: true });
+  });
+
   test("the version's own length goes over the item's", () => {
     const twice = { ...file, RunTimeTicks: 2 * HOUR };
     expect(sizeOfDownload(item, twice, { maxBitrate: 4_000_000 })?.bytes).toBe(
