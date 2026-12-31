@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
+import { PLAY_ROW } from "@/constants/TintedPage";
 import { CoverPageTop } from "./CoverPageTop";
 
 jest.mock("@/components/music/ArtworkImage", () => ({
@@ -70,7 +71,7 @@ describe("CoverPageTop", () => {
     const { marginTop } = StyleSheet.flatten(
       screen.getByTestId("cover-buttons").props.style,
     );
-    expect(marginTop).toBe(16);
+    expect(marginTop).toBe(PLAY_ROW.marginTop);
   });
 
   test("an album says who it is by", async () => {

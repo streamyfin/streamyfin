@@ -67,9 +67,10 @@ beforeEach(() => {
 afterEach(() => store.set(settingsAtom, null));
 
 // Changing the engine makes mpv's rows come and go, with their groups.
-it.each<[string, number, boolean]>([
+it.each<[string, number | undefined, boolean]>([
   ["mpv", VideoPlayer.MPV, true],
   ["ExoPlayer", VideoPlayer.ExoPlayer, false],
+  ["the unset default", undefined, false],
 ])(
   "with %s, shows or hides mpv's buffer and output",
   async (_engine, player, shown) => {

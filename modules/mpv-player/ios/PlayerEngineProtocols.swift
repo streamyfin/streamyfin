@@ -159,6 +159,10 @@ enum PictureInPictureStart {
 /// A remote target has none of it, and the chrome in remote mode never asks for it.
 protocol RenderingEngine: AnyObject {
 	var displayLayer: AVSampleBufferDisplayLayer { get }
+	/// The picture on screen, nil until a film's first and during a seek. Never to be written to.
+	var latestFrame: CVPixelBuffer? { get }
+	/// Another film is about to load in place: the picture on screen is not of what the player says it plays.
+	func willLoadVideo()
 	/// Off for a host that only shows a clip: the engine then takes no audio session and
 	/// offers no lock screen controls nor automatic picture in picture.
 	var backgroundPlayback: Bool { get set }
@@ -197,6 +201,11 @@ protocol RenderingEngine: AnyObject {
 	func setZoomedToFill(_ zoomed: Bool)
 	func isZoomedToFill() -> Bool
 	func getTechnicalInfo(completion: @escaping ([String: Any]) -> Void)
+}
+
+extension RenderingEngine {
+	var latestFrame: CVPixelBuffer? { nil }
+	func willLoadVideo() {}
 }
 
 /// The face of an engine that plays a list on a target: the current item, the next and

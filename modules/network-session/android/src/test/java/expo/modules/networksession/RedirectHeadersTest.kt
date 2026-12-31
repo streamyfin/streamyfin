@@ -169,8 +169,10 @@ class RedirectHeadersTest {
       }
     )
     assertTrue(answered.await(5, TimeUnit.SECONDS))
+    // Read first: cancelling an open socket reports a failure, which clears it.
+    val answer = status
     socket.cancel()
-    return status
+    return answer
   }
 
   @Test
