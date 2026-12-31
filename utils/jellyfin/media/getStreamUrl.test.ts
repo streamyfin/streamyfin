@@ -1004,6 +1004,7 @@ describe("a converted film resumed partway", () => {
     player = "mpv" as PlayerType,
     startTimeTicks = 40_000_000,
     transcodingUrl = TRANSCODE as string | null,
+    segments = `#EXT-X-TARGETDURATION:3\n${"#EXTINF:3,\n0.ts\n".repeat(20)}`,
   } = {}) => {
     stubReactNative({ OS: os });
     const api = makeApi();
@@ -1020,9 +1021,9 @@ describe("a converted film resumed partway", () => {
       .onGet(/main\.m3u8/)
       .reply(
         200,
-        `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:3\n${"#EXTINF:3,\n0.ts\n".repeat(20)}#EXT-X-ENDLIST\n`,
+        `#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n${segments}#EXT-X-ENDLIST\n`,
       );
-    api.mock.onGet(/\.ts/).reply(206, "G");
+    api.mock.onGet(/\.(ts|mp4)$/).reply(206, "G");
     const result = await getStreamUrl({
       api,
       item: { Id: "item-1", Type: "Movie" },
@@ -1035,6 +1036,7 @@ describe("a converted film resumed partway", () => {
       url: result!.url,
       serverUrl: result!.serverUrl,
       asked: api.mock.history.get.length,
+      lastAsked: api.mock.history.get.at(-1)?.url,
     };
   };
 
@@ -1068,4 +1070,28 @@ describe("a converted film resumed partway", () => {
       (await urlFor({ transcodingUrl: "/videos/item-1/stream.mp4?a=1" })).asked,
     ).toBe(0);
   });
+
+  // The players open at the whole second before the resume point, which can lie
+  // in the segment before: asked for after the later one, it would make the
+  // server convert twice.
+  test.each([
+    [129.2, 3.003, 42],
+    [129.129, 3.003, 42],
+    [130.6, 3.003, 43],
+    [132.132, 3.003, 43],
+    [300, 3, 99],
+  ])(
+    "resumed at %s s in MP4 segments of %s s, asks for segment %s first",
+    async (seconds, length, segment) => {
+      const list = Array.from(
+        { length: 120 },
+        (_, n) => `#EXTINF:${length},\n${n}.mp4\n`,
+      );
+      const { lastAsked } = await urlFor({
+        startTimeTicks: Math.round(seconds * 10_000_000),
+        segments: `#EXT-X-MAP:URI="-1.mp4"\n${list.join("")}`,
+      });
+      expect(lastAsked).toBe(`${SERVER}/videos/item-1/${segment}.mp4`);
+    },
+  );
 });

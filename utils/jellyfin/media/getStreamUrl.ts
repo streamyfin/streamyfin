@@ -9,8 +9,8 @@ import type {
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { Platform } from "react-native";
-import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { redactCredentials } from "@/utils/redactCredentials";
+import { ticksToSeconds } from "@/utils/time";
 import { markExpectedError } from "../../errors";
 import { generateDownloadProfile } from "../../profiles/download";
 import type { AudioTranscodeModeType, PlayerType } from "../../profiles/native";
@@ -457,7 +457,8 @@ export const getStreamUrl = async ({
           api,
           url,
           sessionId,
-          startTimeTicks / JELLYFIN_TICKS_PER_SECOND,
+          // The whole second the players open at.
+          ticksToSeconds(startTimeTicks),
           signal,
         )
       : null;
