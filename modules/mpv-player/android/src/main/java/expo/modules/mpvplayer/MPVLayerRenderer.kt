@@ -264,6 +264,12 @@ class MPVLayerRenderer(
      *  the system UI mode. */
     override val isTv: Boolean = isTvDevice()
 
+    private val gpuPadding = MpvGpuPadding(
+        voDriver = voDriver,
+        directDecoding = isTv && !isEmulator(),
+        warn = { Log.w(TAG, it) },
+    )
+
     override fun start(
         owner: PlayerEngine.Owner,
         onStarted: () -> Unit,
@@ -875,6 +881,8 @@ class MPVLayerRenderer(
         config.cacheSeconds?.let { player.setOptionString("cache-secs", it.toString()) }
         config.demuxerMaxBytes?.let { player.setOptionString("demuxer-max-bytes", "${it}MiB") }
         config.demuxerMaxBackBytes?.let { player.setOptionString("demuxer-max-back-bytes", "${it}MiB") }
+
+        gpuPadding.loading(player::setOptionString)
 
         player.setPropertyString("start", mpvStartOption(config.startPosition, config.isLive))
 
@@ -1642,6 +1650,12 @@ class MPVLayerRenderer(
                 val opened = loadGenerations.current ?: return
                 val player = mpv ?: return
                 val isReplaced = { mpv !== player || loadGenerations.current != opened }
+                // No frame is decoded yet, so video-params is still empty: the size is the container's.
+                val width = player.getPropertyInt("current-tracks/video/demux-w")
+                val height = player.getPropertyInt("current-tracks/video/demux-h")
+                val fps = player.getPropertyDouble("container-fps")
+                // The next file's choice is its own.
+                if (!isReplaced()) gpuPadding.opened(width, height, fps, player::setOptionString)
                 // Add external subtitles now that file is loaded
                 val pending = pendingExternalSubtitles.get()?.takeIf { it.first == opened }
                 val externalSubtitles = pending?.second.orEmpty()
