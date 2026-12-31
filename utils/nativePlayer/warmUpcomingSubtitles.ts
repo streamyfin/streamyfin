@@ -51,7 +51,7 @@ export const warmUpcomingSubtitles = async (params: {
       item: params.item,
       startTimeTicks: 0,
       userId: params.userId,
-      audioStreamIndex: params.audioStreamIndex ?? 0,
+      audioStreamIndex: params.audioStreamIndex,
       subtitleStreamIndex: params.subtitleStreamIndex,
       maxStreamingBitrate: params.maxStreamingBitrate,
       forceOriginal: params.forceOriginal,

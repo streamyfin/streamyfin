@@ -53,6 +53,8 @@ export type ToggleOption = {
 export type ActionOption = {
   type: "action";
   label: string;
+  /** iOS: an SF Symbol beside the label. */
+  systemImage?: string;
   onPress: () => void;
   disabled?: boolean;
 };
@@ -206,9 +208,11 @@ const BottomSheetContent: React.FC<{
       if (option.type === "action") {
         return {
           ...option,
+          // Closed first: an action can open a sheet of its own in this one's
+          // place, and closing after it took that one away.
           onPress: () => {
-            option.onPress();
             onClose?.();
+            option.onPress();
           },
         };
       }
@@ -400,6 +404,7 @@ const PlatformDropdownComponent = ({
                   <Button
                     key={`action-${groupIndex}-${optionIndex}`}
                     label={option.label}
+                    systemImage={option.systemImage as any}
                     modifiers={option.disabled ? [disabled(true)] : undefined}
                     onPress={() => {
                       option.onPress();

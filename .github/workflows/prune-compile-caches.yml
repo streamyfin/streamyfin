@@ -4,7 +4,8 @@ name: 🧹 Prune compile caches
 # the commit, about 2 GB for Android, and only the newest of each job is ever
 # restored. The older ones filled the 10 GB GitHub keeps for the repository, and
 # it dropped the iPhone's cache to make room. This deletes them as soon as a
-# build has saved newer ones. scripts/ci/prune-compile-caches.ts says which.
+# build has saved newer ones, and with them what Gradle and Bun downloaded for an
+# earlier version of the dependencies. scripts/ci/prune-compile-caches.ts says which.
 #
 # A run that fails needs no ping: the next build's run deletes what it left.
 on:
@@ -22,7 +23,7 @@ jobs:
     if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    name: 🧹 Delete the compile caches no build restores
+    name: 🧹 Delete the caches a newer one replaces
     permissions:
       contents: read
       actions: write # delete a cache
@@ -42,7 +43,7 @@ jobs:
           # renovate: datasource=npm depName=bun
           bun-version: "1.5.0"
 
-      - name: 🧹 Keep the newest of each job
+      - name: 🧹 Keep the newest of each kind
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/ci/prune-compile-caches.ts
