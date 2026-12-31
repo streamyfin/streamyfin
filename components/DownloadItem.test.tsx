@@ -1556,7 +1556,12 @@ describe("DownloadItems, picking languages for a season", () => {
             Name: "Other",
             DefaultAudioStreamIndex: 5,
             MediaStreams: [
-              { Type: "Audio", Index: 5, Language: "eng" },
+              {
+                Type: "Audio",
+                Index: 5,
+                Language: "eng",
+                DisplayTitle: "By hand",
+              },
               { Type: "Audio", Index: 6, Language: "ger" },
             ],
           },
@@ -1590,6 +1595,16 @@ describe("DownloadItems, picking languages for a season", () => {
       await fireEvent.press(screen.getByText("Other"));
       await confirmDownload("item_card.download.download_episodes");
       expect(pickedAudio()).toEqual([2, 6]);
+      // Next goes back to it after an episode that lacks the language.
+      const recorded = () => mockStartBackgroundDownload.mock.lastCall?.[6];
+      expect(recorded()).toMatchObject({ audio: true, subtitle: false });
+
+      // A track chosen by hand since is that episode's own.
+      await openSheet();
+      await fireEvent.press(screen.getByText(/By hand/));
+      await confirmDownload("item_card.download.download_episodes");
+      expect(pickedAudio()).toEqual([2, 6, 5]);
+      expect(recorded()).toBeUndefined();
     });
 
     // Play moved on to the next episode, as for the quality.
