@@ -17,8 +17,13 @@ sampler=$!
 if [ "$launcher" = off ]; then
   { echo "before: $(adb -s $S shell pidof com.google.android.tvlauncher)"
     adb -s $S shell pm disable-user --user 0 com.google.android.tvlauncher
-    sleep 2
+    # Disabled while it is in front, the system starts it again at once for its activity: stopped after that.
+    adb -s $S shell am force-stop com.google.android.tvlauncher
+    sleep 3
     echo "after: $(adb -s $S shell pidof com.google.android.tvlauncher)"
+    adb -s $S shell input keyevent HOME
+    sleep 3
+    echo "after Home: $(adb -s $S shell pidof com.google.android.tvlauncher)"
     adb -s $S shell pm list packages -d
   } 2>&1 | tee "$out/launcher.txt"
 fi
