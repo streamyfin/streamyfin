@@ -20,14 +20,19 @@ const NO_CLASS = new Set([
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
-/** The colors of the theme in global.css, by class name. */
-const themeColors = Object.fromEntries(
-  Array.from(
-    readFileSync(join(__dirname, "../global.css"), "utf8").matchAll(
-      /^\s*--color-([\w-]+):\s*([^;]+);/gm,
+/** The colors a stylesheet gives the theme, by class name. */
+const colorsIn = (css: string) =>
+  Object.fromEntries(
+    Array.from(
+      css
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .matchAll(/^\s*--color-([\w-]+):\s*([^;]+);/gm),
+      ([, name, value]) => [name, value.toLowerCase()],
     ),
-    ([, name, value]) => [name, value.toLowerCase()],
-  ),
+  );
+
+const themeColors = colorsIn(
+  readFileSync(join(__dirname, "../global.css"), "utf8"),
 );
 
 describe("the palette", () => {
@@ -40,6 +45,17 @@ describe("the palette", () => {
     );
 
     expect(themeColors).toMatchObject(expected);
+  });
+
+  test("a color in a comment is not in the theme", () => {
+    const css = `@theme {
+      /* Off for now:
+      --color-primary: #9334e9;
+      */
+      --color-accent: #C084FC;
+    }`;
+
+    expect(colorsIn(css)).toEqual({ accent: "#c084fc" });
   });
 
   // The class says the opacity in its name: white10 has to be 10%.

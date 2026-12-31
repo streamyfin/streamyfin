@@ -97,15 +97,44 @@ const problemWith = (tag: string, file: ts.SourceFile) => {
     : `wrap it in withClassName, in ${from}`;
 };
 
+/** An object's own className: a variable spread into it cannot be read here. */
+const isClassNameProperty = (node: ts.Node): boolean =>
+  ts.isObjectLiteralElement(node) &&
+  !!node.name &&
+  (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) &&
+  node.name.text === "className";
+
+/** Whether what is spread is an object written there, with a className in it. */
+const spreadsClassName = (node: ts.Expression): boolean => {
+  if (ts.isObjectLiteralExpression(node)) {
+    return node.properties.some(
+      (property) =>
+        isClassNameProperty(property) ||
+        (ts.isSpreadAssignment(property) &&
+          spreadsClassName(property.expression)),
+    );
+  }
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) {
+    return spreadsClassName(node.expression);
+  }
+  if (ts.isConditionalExpression(node)) {
+    return spreadsClassName(node.whenTrue) || spreadsClassName(node.whenFalse);
+  }
+  return (
+    ts.isBinaryExpression(node) &&
+    (spreadsClassName(node.left) || spreadsClassName(node.right))
+  );
+};
+
 const check = (path: string, source?: string) => {
   const file = parse(path, source);
   const problems: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      const carries = node.attributes.properties.some(
-        (attribute) =>
-          ts.isJsxAttribute(attribute) &&
-          attribute.name.getText() === "className",
+      const carries = node.attributes.properties.some((attribute) =>
+        ts.isJsxAttribute(attribute)
+          ? attribute.name.getText() === "className"
+          : spreadsClassName(attribute.expression),
       );
       const tag = node.tagName.getText();
       const problem = carries && problemWith(tag, file);
@@ -120,6 +149,49 @@ const check = (path: string, source?: string) => {
   visit(file);
   return problems;
 };
+
+const isPlus = (node: ts.Node): node is ts.BinaryExpression =>
+  ts.isBinaryExpression(node) &&
+  node.operatorToken.kind === ts.SyntaxKind.PlusToken;
+
+/** The pieces of a + b + c, in order. */
+const piecesOf = (node: ts.Expression): ts.Expression[] =>
+  isPlus(node) ? [...piecesOf(node.left), ...piecesOf(node.right)] : [node];
+
+/** The texts a piece can start or end with, undefined where only a run tells. */
+const edgesOf = (
+  node: ts.Expression,
+  side: "start" | "end",
+): (string | undefined)[] => {
+  if (ts.isStringLiteralLike(node)) return [node.text];
+  if (ts.isTemplateExpression(node)) {
+    const { head, templateSpans } = node;
+    const { text } =
+      side === "start" ? head : templateSpans[templateSpans.length - 1].literal;
+    return [text || undefined];
+  }
+  if (ts.isParenthesizedExpression(node)) return edgesOf(node.expression, side);
+  if (ts.isConditionalExpression(node)) {
+    return [...edgesOf(node.whenTrue, side), ...edgesOf(node.whenFalse, side)];
+  }
+  if (isPlus(node)) {
+    return edgesOf(side === "start" ? node.left : node.right, side);
+  }
+  return [undefined];
+};
+
+/** Whether two pieces can meet without a space, as far as their texts tell. */
+const isGlued = (left: ts.Expression, right: ts.Expression) =>
+  edgesOf(left, "end").some((end) =>
+    edgesOf(right, "start").some(
+      (start) =>
+        (end !== undefined || start !== undefined) &&
+        end !== "" &&
+        start !== "" &&
+        !/\s$/.test(end ?? "") &&
+        !/^\s/.test(start ?? ""),
+    ),
+  );
 
 /** The names a className glues together from pieces: no rule is made for them. */
 const gluedIn = (path: string, source?: string) => {
@@ -138,12 +210,21 @@ const gluedIn = (path: string, source?: string) => {
           );
       });
     }
+    if (isPlus(node)) {
+      const pieces = piecesOf(node);
+      if (pieces.slice(1).some((piece, index) => isGlued(pieces[index], piece)))
+        glued.push(`${path.replace(`${ROOT}/`, "")}: ${node.getText()}`);
+      // The whole chain is read at once, not once per +.
+      pieces.forEach(visit);
+      return;
+    }
     ts.forEachChild(node, visit);
   };
   const find = (node: ts.Node) => {
     if (
-      ts.isJsxAttribute(node) &&
-      /ClassName$|^className$/.test(node.name.getText())
+      (ts.isJsxAttribute(node) &&
+        /ClassName$|^className$/.test(node.name.getText())) ||
+      isClassNameProperty(node)
     )
       visit(node);
     else ts.forEachChild(node, find);
@@ -192,6 +273,41 @@ describe("className", () => {
     expect(sources.flatMap((path) => gluedIn(path))).toEqual([]);
   });
 
+  const gluedInApp = (className: string) =>
+    gluedIn(
+      join(ROOT, "app/probe.tsx"),
+      `const a = <View className={${className}} />`,
+    );
+
+  it.each([
+    '"bg-" + color + "-500"',
+    'color + "-500"',
+    '"p-4 bg-" + color',
+    '"p-4" + size',
+    '"bg-" + (on ? "red" : "blue") + "-500"',
+    "`p-4 bg-` + color",
+  ])("reports the name glued with + in %s", (className) => {
+    expect(gluedInApp(className)).toEqual([`app/probe.tsx: ${className}`]);
+  });
+
+  it.each([
+    '"p-4 " + size',
+    '"p-4" + " m-2"',
+    'size + " p-4 " + color',
+    '"p-4" + (on ? " m-2" : "")',
+    `\`p-4 \${size} \` + color`,
+    "sizes[index + 1]",
+  ])("lets + join whole names in %s", (className) => {
+    expect(gluedInApp(className)).toEqual([]);
+  });
+
+  it("reads the className of a spread object too", () => {
+    const source = 'const a = <View {...{ className: "bg-" + color }} />';
+    expect(gluedIn(join(ROOT, "app/probe.tsx"), source)).toEqual([
+      'app/probe.tsx: "bg-" + color',
+    ]);
+  });
+
   const inApp = (source: string) => check(join(ROOT, "app/probe.tsx"), source);
 
   it.each([
@@ -226,6 +342,16 @@ describe("className", () => {
       'import Text from "react-native-css/components" instead of "react-native"',
     ],
     [
+      "a bare one that gets it from a spread object",
+      'import { View } from "react-native"; <View {...{ className: "p-4" }} />',
+      'import View from "react-native-css/components" instead of "react-native"',
+    ],
+    [
+      "a bare one that gets it from an object spread on a condition",
+      'import { View } from "react-native"; <View {...(on && { "className": "p-4" })} />',
+      'import View from "react-native-css/components" instead of "react-native"',
+    ],
+    [
       "a React Native component the engine only passes on",
       'import { Modal } from "react-native-css/components"; <Modal className="p-4" />',
       "use style",
@@ -242,6 +368,10 @@ describe("className", () => {
   it.each([
     'import { View } from "react-native-css/components"; <View className="p-4" />',
     'import { View } from "react-native"; <View />',
+    'import { View } from "react-native-css/components"; <View {...{ className: "p-4" }} />',
+    'import { View } from "react-native"; <View {...{ style: { flex: 1 } }} />',
+    // What a variable holds cannot be read here.
+    'import { View } from "react-native"; <View {...props} />',
     'import { Text as Label } from "@/components/common/Text"; <Label className="p-4" />',
     'import Card from "@/components/seerr/PersonPoster"; <Card className="p-4" />',
     'import { Loader } from "@/components/Loader"; <Loader />',
