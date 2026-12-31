@@ -47,7 +47,9 @@ const ValueAndChevron = ({
   readonly kind: "forward" | "expand";
 }) => (
   <View style={styles.accessory}>
-    <RowText style={styles.value}>{value}</RowText>
+    <RowText numberOfLines={1} style={styles.value}>
+      {value}
+    </RowText>
     <RowChevron kind={kind} />
   </View>
 );
@@ -74,6 +76,8 @@ export const SheetMenuRow = ({
           testID={`${title} row`}
           title={title}
           description={note}
+          // A note needs the room beside a value, which is a language then.
+          wideAccessory={!note}
           dimmed={false}
           accessory={<ValueAndChevron value={value} kind='expand' />}
         />
@@ -99,6 +103,7 @@ export const SheetLinkRow = ({
     <RowFrame
       testID={`${title} row`}
       title={title}
+      wideAccessory
       dimmed={false}
       onPress={onPress}
       accessibilityRole='button'

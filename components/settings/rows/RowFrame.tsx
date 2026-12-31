@@ -125,6 +125,8 @@ interface RowFrameProps
   readonly accessory?: ReactNode;
   /** Puts the accessory under the title at any text size: a text field. */
   readonly stackAccessory?: boolean;
+  /** The accessory takes all the title leaves, and it shrinks, not the title. */
+  readonly wideAccessory?: boolean;
   /** The whole row acts: its press, and its test id. */
   readonly onPress?: () => void;
   readonly pressTestID?: string;
@@ -149,6 +151,7 @@ export const RowFrame = ({
   dimmed,
   accessory,
   stackAccessory = false,
+  wideAccessory = false,
   onPress,
   pressTestID,
   disabled,
@@ -209,7 +212,11 @@ export const RowFrame = ({
       {notice ? <LockNotice {...notice} /> : null}
     </>
   );
-  const textStyle = stacked && !leading ? styles.textStacked : styles.text;
+  const wide = wideAccessory && !stacked;
+  const textStyle = [
+    stacked && !leading ? styles.textStacked : styles.text,
+    wide && styles.textKept,
+  ];
   const text = place ? (
     <Pressable
       testID={`${testID}-open`}
@@ -248,6 +255,7 @@ export const RowFrame = ({
         <View
           style={[
             stacked ? styles.accessoryStacked : styles.accessory,
+            wide && styles.accessoryWide,
             dimmed && styles.dimmed,
           ]}
         >
@@ -319,6 +327,8 @@ const styles = StyleSheet.create({
   },
   noticeText: { fontSize: 12, color: Colors.foregroundMuted, flexShrink: 1 },
   accessory: { flexShrink: 0, maxWidth: "60%", alignItems: "flex-end" },
+  textKept: { flexShrink: 0 },
+  accessoryWide: { flexShrink: 1, maxWidth: undefined },
   accessoryStacked: { alignSelf: "stretch", alignItems: "flex-start" },
   dimmed: { opacity: 0.5 },
   pressed: { backgroundColor: Colors.surfaceRaised },
