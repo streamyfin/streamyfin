@@ -1586,6 +1586,7 @@ describe("a command another device sends to the book", () => {
       });
       // The chapter timer waits for the end of this file, not for a chapter of the next one.
       expect(context.output.argsOf("setStopAt").at(-1)).toBeNull();
+      expect(context.session.getSnapshot().sleepTimer.mode).toBe("endOfTrack");
     },
   );
 
