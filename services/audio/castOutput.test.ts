@@ -4844,6 +4844,29 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       expect(shown(session)).toBe("endOfTrack");
     });
 
+    // Nothing goes to the TV for that Next: it is on its way there already.
+    test("the end of the track goes again on the track a Next goes to while the TV goes on to it", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    test("that Next keeps it for its own track only", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.next();
+      await receiverStatus("b", "ps-2", "playing", 1);
+      await receiverStatus("b", "ps-2", "idle", 0, "finished");
+      await back(undefined, ["c", "ps-3", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }]);
+      expect(shown(session)).toBe("off");
+    });
+
     test("the end of the track goes again on a track tapped while the TV went on", async () => {
       const session = await musicOnTv({ sleepTimer: {} });
       await session.setSleepTimer("endOfTrack");

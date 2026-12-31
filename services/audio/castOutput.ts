@@ -292,10 +292,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let skipTarget: number | null = null;
   /**
    * The index the receiver finished, the session's next after it (-1 for
-   * none), and whether the TV goes first to an entry the session removed.
+   * none), whether the TV goes first to an entry the session removed, and
+   * whether that next one was asked for here since.
    */
-  let finished: { index: number; next: number; toRemoved: boolean } | null =
-    null;
+  let finished: {
+    index: number;
+    next: number;
+    toRemoved: boolean;
+    asked: boolean;
+  } | null = null;
   /** The play of an entry removed that the session answered: its reports are not moves. */
   let answeredPlaySession: string | null = null;
   /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
@@ -1523,6 +1528,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
               (unheardSleep.request.mode === "endOfItem" &&
                 !firstReport &&
                 !pendingStart &&
+                !finished?.asked &&
                 skipTarget === null))))
       ) {
         unheardSleep.settled = true;
@@ -1646,6 +1652,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
                   ? -1
                   : (index + 1) % receiverQueue.length,
             toRemoved,
+            asked: false,
           };
         }
       }
@@ -1964,6 +1971,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         if (goingOn) {
           // Where the receiver goes already: nothing to send.
           if (finished?.next === target) {
+            finished = { ...finished, asked: true };
             await applyPlan(plan, owner);
             await syncRate(owner);
             return;
