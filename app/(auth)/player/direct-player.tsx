@@ -1735,7 +1735,15 @@ export default function DirectPlayerPage() {
         livePositionStreamRef.current = stream;
       }
       if (stream) {
-        const asked = askSeek(stream, position);
+        // The player stops at the end, and no later report would say so. A
+        // channel's length is only its programme's.
+        const endMs = isLiveTvItem(item)
+          ? 0
+          : ticksToMs(getPlayingRunTimeTicks(item ?? {}, stream.mediaSource));
+        const asked = askSeek(
+          stream,
+          endMs > 0 ? Math.min(position, endMs) : position,
+        );
         askedSeekRef.current = asked;
         pausedSeekRef.current = isPlayingRef.current
           ? null
@@ -1749,7 +1757,7 @@ export default function DirectPlayerPage() {
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
-    [stream, hasLivePosition, progress],
+    [stream, item, hasLivePosition, progress],
   );
 
   const skipRemotely = (command: "Rewind" | "FastForward") => {

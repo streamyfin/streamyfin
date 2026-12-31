@@ -1375,6 +1375,41 @@ describe("direct player stop report", () => {
     });
   });
 
+  // The player stops at the end, and the phone's button asks for more.
+  describe("skipping past the end of a paused film", () => {
+    const skipPastTheEnd = async (item: object) => {
+      api.mock
+        .onGet(/\/Items\/item-1/)
+        .reply(200, { Id: "item-1", UserData: {}, ...item });
+      await openPlayer();
+      await announcePlaying();
+      await tick(3_395);
+      await announcePaused();
+      await act(async () => mockControlsProps?.seek(3_425_000));
+      await tick(3_399);
+    };
+
+    test("keeps the end, on screen and in the report", async () => {
+      await skipPastTheEnd({ Type: "Episode", RunTimeTicks: RUNTIME_TICKS });
+
+      expect(mockControlsProps?.progress.get()).toBe(3_400_000);
+      await leavePlayer();
+      expect(stopReports()[0].PositionTicks).toBe(RUNTIME_TICKS);
+    });
+
+    test.each([
+      ["a film of unknown length", { Type: "Episode" }],
+      [
+        "live television, whose length is the programme's",
+        { Type: "Program", RunTimeTicks: RUNTIME_TICKS },
+      ],
+    ])("keeps the place asked for on %s", async (_what, item) => {
+      await skipPastTheEnd(item);
+
+      expect(mockControlsProps?.progress.get()).toBe(3_425_000);
+    });
+  });
+
   // A stream refetch takes the MPV view off screen and puts a new one back,
   // which loads from the route's position and ticks at 0 again. A downloaded
   // file and a remote path keep the same URL across that refetch.
