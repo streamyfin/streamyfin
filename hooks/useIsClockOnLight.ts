@@ -25,8 +25,7 @@ interface PictureOptions {
   enabled: boolean;
   /**
    * The page draws the picture's blurhash until the picture is in, or for good
-   * when it fails. It is as light as the picture, and `onDisplay` never tells
-   * of it.
+   * when it fails. It is about as light, and `onDisplay` never tells of it.
    */
   showsBlurhash?: boolean;
 }
@@ -87,27 +86,33 @@ export const useIsClockOnLight = (
   }, [api, item, kind, enabled]);
   const url = picture && `${picture.url}&format=Png`;
   const hasBlurhash = showsBlurhash && !!picture?.ref.blurhash;
-  const { data: map } = useQuery({
-    queryKey: ["pictureLuminances", url],
+  const luminancesOf = (of: string | null) => ({
+    queryKey: ["pictureLuminances", of],
     queryFn: () =>
       downloadBytes(
-        url as string,
-        getJellyfinHeadersForUrl(url as string, api?.basePath),
+        of as string,
+        getJellyfinHeadersForUrl(of as string, api?.basePath),
       )
         .then(pngLuminanceMap)
         .catch(() => null),
-    enabled: url !== null,
-    staleTime: (query) => (query.state.data ? Number.POSITIVE_INFINITY : 0),
+    enabled: of !== null,
+    staleTime: (query: { state: { data?: LuminanceMap | null } }) =>
+      query.state.data ? Number.POSITIVE_INFINITY : 0,
   });
   const [shownUrl, setShownUrl] = useState<string | null>(null);
+  // Without a picture to draw, the old one goes too.
+  if (url === null && shownUrl !== null) setShownUrl(null);
   const onDisplay = useCallback(() => setShownUrl(url), [url]);
-  const isShown = url !== null && (hasBlurhash || shownUrl === url);
+  // With another item in the same page, Android keeps the old picture until the
+  // new one is in, and draws no blurhash over it.
+  const onScreenUrl = shownUrl ?? (hasBlurhash ? url : null);
+  // Asked for along with the picture, to be there when it shows.
+  useQuery(luminancesOf(url));
+  const { data: map } = useQuery(luminancesOf(onScreenUrl));
   const isClockOnLight = useCallback(
     (shift: number) =>
-      isShown &&
-      !!map &&
-      isLightBehindClock(map, { width, height }, top, shift),
-    [isShown, map, width, height, top],
+      !!map && isLightBehindClock(map, { width, height }, top, shift),
+    [map, width, height, top],
   );
   return { isClockOnLight, onDisplay };
 };

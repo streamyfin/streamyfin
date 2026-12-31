@@ -132,6 +132,75 @@ describe("useIsClockOnLight", () => {
     expect(none.result.current.isClockOnLight(0)).toBe(false);
   });
 
+  // An episode picked in the season's row: Android keeps the old picture until
+  // the new one is in, and draws no blurhash over it.
+  describe("another item in the same page", () => {
+    const episode = (tag: string | null) => ({
+      Id: `episode-${tag}`,
+      Type: "Episode" as const,
+      BackdropImageTags: tag ? [tag] : [],
+      ImageBlurHashes: tag ? { Backdrop: { [tag]: "LEHV6nWB2yk8" } } : {},
+    });
+    const start = async (first: string) => {
+      stubReactNative({ OS: "android" });
+      jest
+        .mocked(downloadBytes)
+        .mockImplementation(async (url) =>
+          Uint8Array.of(String(url).includes("light") ? 1 : 0),
+        );
+      jest
+        .mocked(pngLuminanceMap)
+        .mockImplementation(([isLight]) =>
+          picture(() => (isLight ? LIGHT : DARK)),
+        );
+      const page = await renderHook(
+        ({ tag }: { tag: string | null }) =>
+          useIsClockOnLight(episode(tag), "backdrop", BOX, {
+            enabled: true,
+            showsBlurhash: true,
+          }),
+        {
+          wrapper: QueryWrapper,
+          initialProps: { tag: first } as { tag: string | null },
+        },
+      );
+      await act(async () => page.result.current.onDisplay());
+      const isDark = () => page.result.current.isClockOnLight(0);
+      const pick = async (tag: string | null) => {
+        await page.rerender({ tag });
+        // Its small copy is in before the picture.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      };
+      const display = () => act(async () => page.result.current.onDisplay());
+      return { isDark, pick, display };
+    };
+
+    test("the clock stays white over the dark picture until the light one shows", async () => {
+      const { isDark, pick, display } = await start("dark");
+      await pick("light");
+      expect(isDark()).toBe(false);
+      await display();
+      expect(isDark()).toBe(true);
+    });
+
+    test("the clock stays dark over the light picture until the dark one shows", async () => {
+      const { isDark, pick, display } = await start("light");
+      await waitFor(() => expect(isDark()).toBe(true));
+      await pick("dark");
+      expect(isDark()).toBe(true);
+      await display();
+      expect(isDark()).toBe(false);
+    });
+
+    test("an item without a picture takes the old one away", async () => {
+      const { isDark, pick } = await start("dark");
+      await pick(null);
+      expect(isDark()).toBe(false);
+      await pick("light");
+      await waitFor(() => expect(isDark()).toBe(true));
+    });
+  });
+
   test("a picture that can't be read keeps the white clock", async () => {
     stubReactNative({ OS: "android" });
     jest.mocked(downloadBytes).mockRejectedValue(new Error("offline"));
