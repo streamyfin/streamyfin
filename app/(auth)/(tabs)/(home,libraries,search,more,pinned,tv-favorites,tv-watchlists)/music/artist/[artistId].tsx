@@ -148,7 +148,9 @@ export default function ArtistDetailScreen() {
   if (!artist) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.artist_not_found")}</Text>
+        <Text className='text-foreground-muted'>
+          {t("music.artist_not_found")}
+        </Text>
       </View>
     );
   }

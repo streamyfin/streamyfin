@@ -137,7 +137,7 @@ export const MusicTrackItem: React.FC<Props> = ({
       onLongPress={handleLongPress}
       delayLongPress={300}
       disabled={isUnavailableOffline}
-      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-purple-600/10" : ""}`}
+      className={`flex-row items-center py-1.5 pl-4 pr-3 ${isCurrentTrack ? "bg-primary/10" : ""}`}
       style={isUnavailableOffline ? { opacity: 0.5 } : undefined}
     >
       {/* Album artwork */}
@@ -148,7 +148,7 @@ export const MusicTrackItem: React.FC<Props> = ({
             height: ARTWORK_SIZE,
             borderRadius: 4,
             overflow: "hidden",
-            backgroundColor: "#1a1a1a",
+            backgroundColor: Colors.surface,
             marginRight: 12,
           }}
         >
@@ -160,8 +160,12 @@ export const MusicTrackItem: React.FC<Props> = ({
               cachePolicy='memory-disk'
             />
           ) : (
-            <View className='flex-1 items-center justify-center bg-neutral-800'>
-              <Ionicons name='musical-note' size={18} color='#737373' />
+            <View className='flex-1 items-center justify-center bg-surface-raised'>
+              <Ionicons
+                name='musical-note'
+                size={18}
+                color={Colors.foregroundDisabled}
+              />
             </View>
           )}
           {isTrackLoading && (
@@ -172,12 +176,12 @@ export const MusicTrackItem: React.FC<Props> = ({
                 left: 0,
                 right: 0,
                 bottom: 0,
-                backgroundColor: "rgba(0, 0, 0, 0.6)",
+                backgroundColor: Colors.black60,
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <ActivityIndicator size='small' color='white' />
+              <ActivityIndicator size='small' color={Colors.foreground} />
             </View>
           )}
         </View>
@@ -189,12 +193,15 @@ export const MusicTrackItem: React.FC<Props> = ({
           {isCurrentTrack && isPlaying && <AnimatedEqualizer />}
           <Text
             numberOfLines={1}
-            className={`flex-1 text-sm ${isCurrentTrack ? "text-purple-400 font-medium" : "text-white"}`}
+            className={`flex-1 text-sm ${isCurrentTrack ? "text-accent font-medium" : "text-foreground"}`}
           >
             {track.Name}
           </Text>
         </View>
-        <Text numberOfLines={1} className='text-neutral-500 text-xs mt-0.5'>
+        <Text
+          numberOfLines={1}
+          className='text-foreground-muted text-xs mt-0.5'
+        >
           {track.Artists?.join(", ") || track.AlbumArtist}
         </Text>
       </View>
@@ -211,13 +218,13 @@ export const MusicTrackItem: React.FC<Props> = ({
         <Ionicons
           name='checkmark-circle'
           size={14}
-          color='#22c55e'
+          color={Colors.success}
           style={{ marginRight: 8 }}
         />
       )}
 
       {/* Duration */}
-      <Text className='text-neutral-500 text-xs'>{duration}</Text>
+      <Text className='text-foreground-muted text-xs'>{duration}</Text>
 
       {/* Options button */}
       {onOptionsPress && (
@@ -226,7 +233,11 @@ export const MusicTrackItem: React.FC<Props> = ({
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className='pl-3 py-1'
         >
-          <Ionicons name='ellipsis-vertical' size={16} color='#737373' />
+          <Ionicons
+            name='ellipsis-vertical'
+            size={16}
+            color={Colors.foregroundDisabled}
+          />
         </TouchableOpacity>
       )}
     </TouchableOpacity>

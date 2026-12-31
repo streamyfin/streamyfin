@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useDeletePlaylist } from "@/hooks/usePlaylistMutations";
@@ -119,10 +120,10 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
       onChange={handleSheetChanges}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{
-        backgroundColor: "white",
+        backgroundColor: Colors.white,
       }}
       backgroundStyle={{
-        backgroundColor: "#171717",
+        backgroundColor: Colors.surface,
       }}
     >
       <BottomSheetView
@@ -133,26 +134,30 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
           paddingBottom: insets.bottom,
         }}
       >
-        <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
+        <View className='flex-col rounded-xl overflow-hidden bg-surface-raised'>
           <TouchableOpacity
             accessibilityRole='button'
             onPress={handleDeletePlaylist}
             disabled={!canDelete}
             className={`flex-row items-center px-4 py-3.5 ${canDelete ? "" : "opacity-40"}`}
           >
-            <Ionicons name='trash-outline' size={22} color='#ef4444' />
-            <Text className='text-red-500 ml-4 text-base'>
+            <Ionicons
+              name='trash-outline'
+              size={22}
+              color={Colors.dangerLight}
+            />
+            <Text className='text-danger-light ml-4 text-base'>
               {t("music.playlists.delete_playlist")}
             </Text>
           </TouchableOpacity>
         </View>
         {details && !canDelete && (
-          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+          <Text className='text-foreground-muted text-sm mt-2 px-1'>
             {t("music.playlists.cannot_delete")}
           </Text>
         )}
         {!details && (isError || isPaused) && (
-          <Text className='text-neutral-400 text-sm mt-2 px-1'>
+          <Text className='text-foreground-muted text-sm mt-2 px-1'>
             {t("music.playlists.delete_not_checked")}
           </Text>
         )}
@@ -162,7 +167,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
             onPress={() => refetch()}
             className='self-start mt-1 px-1 py-2'
           >
-            <Text className='text-purple-400 text-sm'>{t("home.retry")}</Text>
+            <Text className='text-accent text-sm'>{t("home.retry")}</Text>
           </TouchableOpacity>
         )}
       </BottomSheetView>
@@ -173,6 +178,6 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
 const _styles = StyleSheet.create({
   separator: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#404040",
+    backgroundColor: Colors.surfaceHigh,
   },
 });

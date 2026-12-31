@@ -103,7 +103,7 @@ export default function AlbumsScreen() {
   if (albums.length === 0 && !letter) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
-        <Text className='text-neutral-500'>{t("music.no_albums")}</Text>
+        <Text className='text-foreground-muted'>{t("music.no_albums")}</Text>
       </View>
     );
   }

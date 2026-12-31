@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 
 interface Props {
   onPlayAll: () => void;
@@ -36,12 +37,12 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
           onPress={onPlayAll}
           disabled={isStarting}
           accessibilityRole='button'
-          className='flex flex-row items-center bg-purple-600 px-6 py-3 rounded-full mr-3'
+          className='flex flex-row items-center bg-primary px-6 py-3 rounded-full mr-3'
         >
           {isStarting ? (
-            <ActivityIndicator size={20} color='white' />
+            <ActivityIndicator size={20} color={Colors.white} />
           ) : (
-            <Ionicons name='play' size={20} color='white' />
+            <Ionicons name='play' size={20} color={Colors.white} />
           )}
           <Text className='text-white font-medium ml-2'>
             {t("library.play_all")}
@@ -51,17 +52,17 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
           onPress={onShuffle}
           disabled={isStarting}
           accessibilityRole='button'
-          className='flex flex-row items-center bg-neutral-800 px-6 py-3 rounded-full'
+          className='flex flex-row items-center bg-surface-raised px-6 py-3 rounded-full'
         >
-          <Ionicons name='shuffle' size={20} color='white' />
-          <Text className='text-white font-medium ml-2'>
+          <Ionicons name='shuffle' size={20} color={Colors.foreground} />
+          <Text className='text-foreground font-medium ml-2'>
             {t("music.shuffle")}
           </Text>
         </TouchableOpacity>
       </View>
       {includeSubfolders && (
         <View className='flex flex-row items-center justify-between mt-3'>
-          <Text className='text-neutral-300'>
+          <Text className='text-foreground-soft'>
             {t("music.include_subfolders")}
           </Text>
           <SettingSwitch
@@ -72,7 +73,7 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
         </View>
       )}
       {subtitle ? (
-        <Text className='text-neutral-500 text-sm mt-3'>{subtitle}</Text>
+        <Text className='text-foreground-muted text-sm mt-3'>{subtitle}</Text>
       ) : null}
     </View>
   );

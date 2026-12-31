@@ -68,7 +68,7 @@ export const MusicLetterList = <T,>({
         ListEmptyComponent={
           // Nothing at the letter, nor after it.
           letters?.active ? (
-            <Text className='text-neutral-500 text-center mt-10'>
+            <Text className='text-foreground-muted text-center mt-10'>
               {t("library.no_results")}
             </Text>
           ) : undefined
