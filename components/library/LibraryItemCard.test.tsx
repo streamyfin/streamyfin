@@ -33,6 +33,11 @@ jest.mock("../common/TouchableItemRouter", () => ({
     children,
 }));
 
+let mockPageWidth = 390;
+jest.mock("@/hooks/usePageDimensions", () => ({
+  usePageDimensions: () => ({ width: mockPageWidth, height: 800 }),
+}));
+
 const LIBRARY: BaseItemDto = {
   Id: "library-1",
   Name: "Movies",
@@ -171,6 +176,28 @@ describe("LibraryItemCard", () => {
 
       expect(screen.getByText("Movies")).toBeTruthy();
     });
+  });
+
+  // 80 pt high at any width, the artwork of an iPad was a strip (#1997).
+  test.each([
+    ["an iPhone SE", 320, 80],
+    ["a large iPhone", 440, 80],
+    ["an iPad upright", 820, 149],
+    ["an iPad on its side", 1180, 215],
+  ])("gives a cover card its height on %s", async (_, width, height) => {
+    const options = useSettings().settings.libraryOptions;
+    const before = { ...options };
+    Object.assign(options, { display: "list", imageStyle: "cover" });
+    mockPageWidth = width;
+    try {
+      const { store } = await renderCard();
+      await act(async () => store.set(apiAtom, makeApi()));
+
+      expect(screen.getByTestId("library-cover")).toHaveStyle({ height });
+    } finally {
+      Object.assign(options, before);
+      mockPageWidth = 390;
+    }
   });
 
   // With its titles off, a cover card is identified by its artwork alone; a
