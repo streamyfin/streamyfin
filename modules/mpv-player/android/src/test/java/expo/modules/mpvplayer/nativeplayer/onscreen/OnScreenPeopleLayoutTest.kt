@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
@@ -108,7 +110,8 @@ class OnScreenPeopleLayoutTest {
         model.picture = { picture(Color.WHITE) }
         viewModel.nameOnScreenPeople(model)
         model.setPeople(cast, "film", null)
-        activity.setContentView(ComposeView(activity).apply { setContent { PlayerScreen(viewModel) } })
+        // The session's theme: its line height makes the title bar as high as it is.
+        activity.setContentView(ComposeView(activity).apply { setContent { MaterialTheme(darkColorScheme()) { PlayerScreen(viewModel) } } })
         PlayerTestLooper.run()
         assertEquals(cast.map { it.id }, model.listed.map { it.id })
     }

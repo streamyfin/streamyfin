@@ -37,10 +37,11 @@ class CardArrangementTest {
 
     @Test
     fun aRowThatDoesNotFitIsLeftOut() {
-        assertEquals(3 to 8, CardArrangement.rowsIn(room = 142, rows = 3, height = 42, gap = 8))
-        assertEquals("closer together before one goes", 3 to 4, CardArrangement.rowsIn(room = 134, rows = 3, height = 42, gap = 8))
-        assertEquals(2 to 4, CardArrangement.rowsIn(room = 133, rows = 3, height = 42, gap = 8))
-        assertEquals(0 to 4, CardArrangement.rowsIn(room = 41, rows = 1, height = 42, gap = 8))
-        assertEquals(0 to 4, CardArrangement.rowsIn(room = -20, rows = 2, height = 42, gap = 8))
+        fun rows(room: Int, rows: Int = 3) = CardArrangement.rowsIn(room, rows, height = 42, gap = 8, spare = 6)
+        assertEquals(CardRows(3, gap = 8, lift = 0), rows(room = 142))
+        assertEquals("closer together and up before one goes", CardRows(3, gap = 4, lift = 6), rows(room = 128))
+        assertEquals(CardRows(2, gap = 4, lift = 6), rows(room = 127))
+        assertEquals(CardRows(0, gap = 4, lift = 6), rows(room = 35, rows = 1))
+        assertEquals(CardRows(0, gap = 4, lift = 6), rows(room = -20))
     }
 }

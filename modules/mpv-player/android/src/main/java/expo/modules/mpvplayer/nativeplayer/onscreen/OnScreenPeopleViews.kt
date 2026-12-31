@@ -98,14 +98,14 @@ fun OnScreenPeopleStrip(
         val placed = cards.mapIndexed { index, card ->
             card.measure(Constraints(maxWidth = min(widths[index], arrangement.maxCard)))
         }
-        val (rowCount, rowGap) = CardArrangement.rowsIn(
+        val (rowCount, rowGap, lift) = CardArrangement.rowsIn(
             constraints.maxHeight - keepsFree.roundToPx(), placed.chunked(arrangement.inRow).size,
-            height = placed.maxOfOrNull { it.height } ?: 0, gap,
+            height = placed.maxOfOrNull { it.height } ?: 0, gap, spare = CARD_LIFT.roundToPx(),
         )
         val rows = placed.chunked(arrangement.inRow).take(rowCount)
         val height = rows.sumOf { row -> row.maxOf { it.height } } + rowGap * max(0, rows.size - 1)
         layout(constraints.maxWidth, height) {
-            var y = 0
+            var y = -lift
             for (row in rows) {
                 var x = 0
                 for (card in row) {
@@ -122,6 +122,8 @@ private val CARD_PORTRAIT = 34.dp
 private val CARD_PADDING = 4.dp
 private val CARD_END = 10.dp
 private val CARD_GAP = 8.dp
+/** The title bar's own padding, free under it. */
+private val CARD_LIFT = 8.dp
 
 /**
  * As few rows as fit, since they reach for the controls in the middle: long names are cut before a row more is
@@ -142,14 +144,16 @@ internal data class CardArrangement(val inRow: Int, val maxCard: Int) {
             } ?: CardArrangement(1, min(wide, available))
         }
 
-        /** How many of [rows] go in [room], and the gap between them: they move closer before one is left out. */
-        fun rowsIn(room: Int, rows: Int, height: Int, gap: Int): Pair<Int, Int> {
-            if (rows * height + (rows - 1) * gap <= room) return rows to gap
+        /** The rows that go in [room]: they move closer, and up into the [spare] height above, before one is left out. */
+        fun rowsIn(room: Int, rows: Int, height: Int, gap: Int, spare: Int): CardRows {
+            if (rows * height + (rows - 1) * gap <= room) return CardRows(rows, gap, lift = 0)
             val tight = gap / 2
-            return ((room + tight) / (height + tight)).coerceIn(0, rows) to tight
+            return CardRows(((room + spare + tight) / (height + tight)).coerceIn(0, rows), tight, spare)
         }
     }
 }
+
+internal data class CardRows(val count: Int, val gap: Int, val lift: Int)
 
 @Composable
 private fun Person(
