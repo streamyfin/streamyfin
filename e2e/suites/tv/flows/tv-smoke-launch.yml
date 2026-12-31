@@ -1,0 +1,10 @@
+# Tier 1 on Android TV: a fresh launch reaches the server screen. The TV twin of
+# suites/cast/flows/smoke-launch.yml, and like it needs a build that embeds the JS bundle.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: tv-login-add-server
+    timeout: 60000

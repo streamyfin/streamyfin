@@ -69,7 +69,7 @@ const mockParams = {
   paused: "",
 };
 type MockRemoval = (options: {
-  data: { action: { type: string } };
+  data: { action: { type: string; source?: string } };
   repeat: () => void;
 }) => void;
 // What the page last passed to usePreventRemove: whether it holds a removal,
@@ -88,6 +88,20 @@ const MockControlsView = ({ onPress }: { onPress?: () => void }) => {
 };
 /** Whether the page is the one on screen, or under another. */
 let mockIsFocused = true;
+type MockTransition = (event: { data: { closing: boolean } }) => void;
+/** What the page listens to of the player's way on and off the screen. */
+const mockTransitions = new Map<string, MockTransition>();
+const mockPlayerNavigation = {
+  addListener: (type: string, listener: MockTransition) => {
+    mockTransitions.set(type, listener);
+    return () => mockTransitions.delete(type);
+  },
+};
+/** One object for every render, as the router's. */
+const mockNavigation = {
+  isFocused: () => mockIsFocused,
+  getParent: () => mockPlayerNavigation,
+};
 const mockRouter = {
   setParams: jest.fn(),
   push: jest.fn(),
@@ -185,6 +199,7 @@ const mockStreamHold: {
   liveStreamId?: string;
   requiredHttpHeaders?: Record<string, string>;
   remote?: boolean;
+  url?: string;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -238,7 +253,7 @@ jest.mock("expo-router", () => ({
   },
   unstable_useIsNavigating: () => false,
   useIsFocused: () => mockIsFocused,
-  useNavigation: () => ({ isFocused: () => mockIsFocused }),
+  useNavigation: () => mockNavigation,
   useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
     .useFocusEffect,
 }));
@@ -388,7 +403,9 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
         ...(mockStreamHold.remote ? { IsRemote: true, Protocol: "Http" } : {}),
       },
       sessionId: `session-${item.Id}`,
-      url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      url:
+        mockStreamHold.url ??
+        `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
       requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
@@ -604,11 +621,13 @@ const pileUp = async (positions: number[], at = Date.now()) => {
  * Hardware back, the header button and a swipe all arrive as a removal, which
  * the page holds through usePreventRemove until it has stopped.
  */
-const removePlayer = async () => {
+const removePlayer = async (
+  action: { type: string; source?: string } = { type: "GO_BACK" },
+) => {
   await act(async () => {
     if (mockPreventRemove.held) {
       mockPreventRemove.onRemove?.({
-        data: { action: { type: "GO_BACK" } },
+        data: { action },
         repeat: mockRepeat,
       });
     }
@@ -650,6 +669,7 @@ describe("direct player stop report", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
+    mockStreamHold.url = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -1024,6 +1044,77 @@ describe("direct player stop report", () => {
       mockRepeat.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
+  });
+
+  // The turn to landscape can interrupt the page's opening on iOS: UIKit takes
+  // the page off, react-native-screens puts it back, and the router is told of a
+  // removal nobody asked for. The film closed by itself.
+  describe("when the native stack removes the page", () => {
+    /** Only the native stack names the page it pops. */
+    const nativePop = { type: "POP", source: "(auth)/player-key" };
+    const transition = (type: string, closing: boolean) =>
+      act(async () => mockTransitions.get(type)?.({ data: { closing } }));
+    /** The player starts to go before its opening ended. */
+    const interruptOpening = async () => {
+      await transition("transitionStart", false);
+      await transition("transitionStart", true);
+    };
+
+    beforeEach(() => mockRepeat.mockClear());
+    afterEach(() => stubReactNative());
+
+    const expectStoppedAndLeft = async () => {
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+      expect(mockRepeat).toHaveBeenCalledTimes(1);
+    };
+
+    test("an iPhone keeps playing through an interrupted opening, and still closes on Back", async () => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+
+      expect(mockPlayer.destroy).not.toHaveBeenCalled();
+      expect(stopReports()).toHaveLength(0);
+      expect(mockRepeat).not.toHaveBeenCalled();
+      expect(mockPreventRemove.held).toBe(true);
+
+      await removePlayer();
+      await expectStoppedAndLeft();
+    });
+
+    test("an iPhone stops and leaves once the page has opened", async () => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+      await transition("transitionEnd", false);
+
+      await transition("transitionStart", true);
+      await removePlayer(nativePop);
+      await expectStoppedAndLeft();
+    });
+
+    test.each([
+      ["Apple TV", { isTV: true }],
+      ["Android", { OS: "android" }],
+      ["Android TV", { OS: "android", isTV: true }],
+    ] as const)("%s stops and leaves", async (_name, platform) => {
+      stubReactNative(platform);
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+      await expectStoppedAndLeft();
+    });
+
+    test.each([
+      ["the next episode", { type: "REPLACE" }],
+      ["a dismissal the app asks for", { type: "POP" }],
+    ])("an iPhone stops and leaves for %s", async (_name, action) => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(action);
+      await expectStoppedAndLeft();
+    });
   });
 
   // A remote Stop, then a film that came in before the page could close.
@@ -1973,7 +2064,10 @@ describe("direct player stop report", () => {
     const reachEnd = async (isInPictureInPicture: boolean) => {
       await act(async () => {
         mockPlayerProps?.onPlaybackEnd?.({
-          nativeEvent: { isInPictureInPicture },
+          nativeEvent: {
+            isInPictureInPicture,
+            isPictureInPictureStarting: false,
+          },
         });
       });
     };
@@ -3604,6 +3698,29 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
   });
 
+  // MpvStreamAccess.kt tells the server's streams from a channel's own by it.
+  test("sends the Authorization on a remote source the server transcodes", async () => {
+    mockStreamHold.remote = true;
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
+  // A header of that name takes the place of the login.
+  test("keeps the Authorization off a remote source whose address holds a login", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "https://user:pass@jellyfin.example.com/iptv/1.ts";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+    });
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -4720,6 +4837,7 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
+    mockStreamHold.url = undefined;
     jest.restoreAllMocks();
   });
 

@@ -11,6 +11,7 @@ import androidx.media3.datasource.HttpDataSource.HttpDataSourceException
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -48,10 +49,35 @@ internal class StreamHeaderScope(private val streamUrl: String) {
  * followed here, and https to http still fails.
  */
 class UpgradeRedirectDataSource private constructor(private val source: HttpDataSource) : DataSource {
+  /** The file this source opened last, and whether it was asked for once more since. */
+  private var openedUri: Uri? = null
+  private var askedOnceMore = false
+
   override fun addTransferListener(transferListener: TransferListener) =
     source.addTransferListener(transferListener)
 
+  /**
+   * Asks once more for a file already open when the server took too long to answer. Media3 asks
+   * again by itself, but after a seek it asks for the byte the load before the seek had stopped
+   * at. To remove with Media3 1.12, which asks for the right one (androidx/media #3440).
+   */
   override fun open(dataSpec: DataSpec): Long {
+    val length = try {
+      openOnce(dataSpec)
+    } catch (error: HttpDataSourceException) {
+      // A load Media3 cancelled fails as interrupted, not as a timeout: nobody waits for it.
+      val again = error.cause is SocketTimeoutException && dataSpec.uri == openedUri && !askedOnceMore
+      if (!again) throw error
+      askedOnceMore = true
+      source.close()
+      openOnce(dataSpec)
+    }
+    openedUri = dataSpec.uri
+    askedOnceMore = false
+    return length
+  }
+
+  private fun openOnce(dataSpec: DataSpec): Long {
     try {
       return openSource(dataSpec)
     } catch (redirect: HttpDataSource.InvalidResponseCodeException) {
