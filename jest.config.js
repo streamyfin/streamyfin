@@ -19,6 +19,8 @@ module.exports = {
     // Tests read the className a component was given: the engine would resolve
     // it, against a global.css that Jest never compiles.
     "^react-native-css/components$": "react-native",
+    // What react-native's index loads for `Settings`.
+    "/Libraries/Settings/Settings$": "<rootDir>/test-utils/nativeSettings.ts",
     "^react-i18next$": "<rootDir>/test-utils/i18nextModule.ts",
     "^@gorhom/bottom-sheet$": "<rootDir>/test-utils/bottomSheetModule.ts",
     "^@react-native-community/netinfo$":

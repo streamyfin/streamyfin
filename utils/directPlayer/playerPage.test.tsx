@@ -175,6 +175,37 @@ const controls = () =>
   screen
     .queryAllByText(/^controls of /, { includeHiddenElements: true })
     .map((node) => node.props.children);
+/** The native screens around a text, the app's own stack first. */
+const nativeScreens = (text: string) => {
+  const found = [];
+  for (let node = screen.getByText(text).parent; node; node = node.parent)
+    if (node.type === "RNSScreen") found.unshift(node.props);
+  return found;
+};
+/**
+ * iOS starts to bring the player in. From the second film on, the native stack
+ * inside the player is a reused one, and it says at once that its page is there.
+ */
+const startOpening = (text: string, innerStack = "a reused") => {
+  const screens = nativeScreens(text);
+  for (const props of screens) props.onWillAppear();
+  if (innerStack === "a reused") screens.at(-1)?.onAppear();
+};
+/** iOS has brought a screen in, then starts to take one out. */
+const appear = (text: string) => {
+  for (const props of nativeScreens(text)) props.onAppear();
+};
+const disappear = (text: string) => {
+  for (const props of nativeScreens(text)) props.onWillDisappear();
+};
+/** What react-native-screens sends when iOS takes off a page that holds on. */
+const takeOff = (text: string) => {
+  const screens = nativeScreens(text);
+  disappear(text);
+  screens[0].onNativeDismissCancelled({ nativeEvent: { dismissCount: 1 } });
+  for (const props of screens) props.onDisappear();
+  for (const props of screens) props.onWillAppear();
+};
 const opened = (film: string) =>
   log.filter((entry) => entry.endsWith(` ${film}`));
 
@@ -381,6 +412,80 @@ test("closes a film under another screen when both are dismissed", async () => {
   await act(async () => play("a"));
   await act(async () => router.push("/(auth)/settings" as any));
   await act(async () => router.dismissAll());
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+// The turn to landscape interrupts the opening of the page on an iPhone, and
+// react-native-screens puts it back. A held up JS thread hears of both at once.
+test.each([
+  ["a new", "later"],
+  ["a new", "at once"],
+  ["a reused", "later"],
+  ["a reused", "at once"],
+])(
+  "stays up in %s stack when iOS interrupts its opening and the page is back %s",
+  async (innerStack, when) => {
+    await start();
+    await act(async () => playHere("a"));
+    await act(async () => startOpening("a@0", innerStack));
+    await act(async () => {
+      takeOff("a@0");
+      if (when === "at once") appear("a@0");
+    });
+    if (when === "later") await act(async () => appear("a@0"));
+    expect(log).toEqual(["open a@0"]);
+    expect(controls()).toEqual(["controls of a"]);
+
+    await back();
+    expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+    expect(screen.getByText("Home")).toBeTruthy();
+  },
+);
+
+// Only the opening is protected: a later removal goes through.
+test("closes when iOS takes it off once it has opened", async () => {
+  await start();
+  await act(async () => playHere("a"));
+  await act(async () => startOpening("a@0"));
+  await act(async () => appear("a@0"));
+  await act(async () => takeOff("a@0"));
+  expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+// The next episode comes up inside the player, which does not open again for it.
+test("closes the next episode when iOS takes it off", async () => {
+  await start();
+  await act(async () => playHere("a"));
+  await act(async () => startOpening("a@0"));
+  await act(async () => appear("a@0"));
+  await act(async () => nextEpisode("b"));
+  await act(async () => {
+    const page = nativeScreens("b@0").at(-1);
+    page?.onWillAppear();
+    page?.onAppear();
+  });
+  await act(async () => takeOff("b@0"));
+  expect(opened("b@0")).toEqual(["open b@0", "stop b@0", "close b@0"]);
+  expect(screen.getByText("Home")).toBeTruthy();
+});
+
+// The menu of a held back button: iOS has gone home, and the film with it.
+test("closes a film under another screen when iOS leaves both", async () => {
+  await start();
+  await act(async () => play("a"));
+  await act(async () => startOpening("a@0"));
+  await act(async () => takeOff("a@0"));
+  await act(async () => appear("a@0"));
+  // Settings comes over the film, which leaves the screen without being removed.
+  await act(async () => disappear("a@0"));
+  await act(async () => router.push("/(auth)/settings" as any));
+  await act(async () =>
+    nativeScreens("Settings")[0].onDismissed({
+      nativeEvent: { dismissCount: 2 },
+    }),
+  );
   expect(log).toEqual(["open a@0", "stop a@0", "close a@0"]);
   expect(screen.getByText("Home")).toBeTruthy();
 });

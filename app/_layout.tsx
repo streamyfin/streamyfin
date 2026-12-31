@@ -507,6 +507,14 @@ function Layout() {
                                             }}
                                           />
                                           <Stack.Screen
+                                            name='tv-login-option-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
                                             name='tv-account-action-modal'
                                             options={{
                                               headerShown: false,

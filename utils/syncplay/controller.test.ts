@@ -918,6 +918,177 @@ describe("SyncPlay server-coordinated playback", () => {
     expect(player.seek).toHaveBeenLastCalledWith(100_000_000);
   });
 
+  // A group told to start without its slow members (Play while it waits, or the
+  // 30 s wait of Jellyfin 12.1 running out) ignores their next stalls. It answers
+  // their Ready with the Unpause they already hold. Seen on 10.11.11, 12.4, 13.
+  describe("a member that stalls in a group that does not wait", () => {
+    let held: SyncPlayCommand;
+    const groupPosition = () =>
+      (Date.now() - Date.parse(held.When)) * JELLYFIN_TICKS_PER_MS;
+    const answer = () =>
+      controller.handleCommand({ ...held, EmittedAt: iso() });
+    /** Plays smoothly, with a progress event each second. */
+    const play = async (seconds: number) => {
+      for (let second = 0; second < seconds; second++) {
+        await tick(1000);
+        state.positionTicks += JELLYFIN_TICKS_PER_SECOND;
+        controller.notifyProgress();
+      }
+    };
+    const stall = async (seconds: number) => {
+      state.isBuffering = true;
+      controller.notifyBuffering(true);
+      await tick(seconds * 1000);
+      state.isBuffering = false;
+      controller.notifyBuffering(false);
+      await settle();
+    };
+
+    const startGroup = async () => {
+      await join();
+      queue();
+      await ready();
+      held = {
+        GroupId: group.GroupId,
+        PlaylistItemId: "playlist-1",
+        Command: "Unpause",
+        When: iso(),
+        EmittedAt: iso(),
+        PositionTicks: 0,
+      };
+      controller.handleCommand(held);
+      await tick(0);
+      await play(5);
+    };
+    const expectCatchUpAfter = async (seconds: number) => {
+      await stall(12);
+      answer();
+      await play(seconds - 1);
+      expect(player.seek).not.toHaveBeenCalled();
+      await play(1);
+      expect(player.seek).toHaveBeenCalledTimes(1);
+      expect(state.positionTicks).toBe(groupPosition());
+      player.seek.mockClear();
+    };
+    /** The next hold is then 20 s. */
+    const stallAfterCatchUp = async () => {
+      await expectCatchUpAfter(10);
+      await stall(1);
+    };
+
+    beforeEach(async () => {
+      await startGroup();
+      expect(player.seek).not.toHaveBeenCalled();
+    });
+
+    test("catches up with the group once playback has held", async () => {
+      await expectCatchUpAfter(10);
+      expect(transport.seek).not.toHaveBeenCalled();
+    });
+
+    test("a second jump, when the first lands short, is still the catch-up", async () => {
+      // A seek to a keyframe lands early, so another follows. The link then
+      // stalls four seconds after the first.
+      player.seek.mockImplementation((target) => {
+        state.positionTicks = target - 3 * JELLYFIN_TICKS_PER_SECOND;
+      });
+      const jumps: number[] = [];
+      for (let round = 0; round < 6; round++) {
+        await stall(4);
+        answer();
+        player.seek.mockClear();
+        for (let i = 0; i < 40 && !player.seek.mock.calls.length; i++)
+          await play(1);
+        await play(3);
+        jumps.push(player.seek.mock.calls.length);
+      }
+      // After 10, 20 and 40 s of picture. The 80 s it takes next never come.
+      expect(jumps).toEqual([2, 2, 2, 0, 0, 0]);
+    });
+
+    test("waits no longer for stalls that follow no catch-up", async () => {
+      state.positionTicks -= 3 * JELLYFIN_TICKS_PER_SECOND;
+      await play(1);
+      expect(player.seek).toHaveBeenCalledTimes(1);
+      player.seek.mockClear();
+      for (let i = 0; i < 4; i++) await stall(4);
+      await expectCatchUpAfter(10);
+    });
+
+    test("a group command does not make it forget a slow link", async () => {
+      await stallAfterCatchUp();
+      held = { ...held, When: iso(), EmittedAt: iso() };
+      state.positionTicks = 0;
+      controller.handleCommand(held);
+      await tick(0);
+      await play(60);
+      await expectCatchUpAfter(20);
+    });
+
+    test("another group starts from the shortest hold", async () => {
+      await stallAfterCatchUp();
+      await controller.leaveGroup();
+      state.isPlaying = false;
+      await startGroup();
+      player.seek.mockClear();
+      await expectCatchUpAfter(10);
+    });
+
+    test("does not jump over and over on a link that is only slow", async () => {
+      // Five seconds of picture, then four of loading, for five minutes.
+      for (let round = 0; round < 33; round++) {
+        await stall(4);
+        answer();
+        await play(5);
+      }
+      expect(player.seek).not.toHaveBeenCalled();
+      // Better, but each jump empties the buffer and stalls again.
+      for (let round = 0; round < 12; round++) {
+        await stall(4);
+        answer();
+        const jumps = player.seek.mock.calls.length;
+        for (
+          let second = 0;
+          second < 30 && player.seek.mock.calls.length === jumps;
+          second++
+        )
+          await play(1);
+      }
+      // After 10 s and 20 s of picture. The 40 s it takes next never come.
+      expect(player.seek).toHaveBeenCalledTimes(2);
+    });
+
+    test("a repeat received while still stalled proves nothing", async () => {
+      await stall(1);
+      answer();
+      state.isBuffering = true;
+      controller.notifyBuffering(true);
+      await settle();
+      answer();
+      state.isBuffering = false;
+      controller.notifyBuffering(false);
+      await play(30);
+      expect(player.seek).not.toHaveBeenCalled();
+    });
+
+    test("a newer group command wins over the catch-up", async () => {
+      await stall(12);
+      answer();
+      await play(5);
+      command("Unpause", 0, 60 * JELLYFIN_TICKS_PER_SECOND);
+      await tick(0);
+      expect(player.seek.mock.calls).toEqual([
+        [60 * JELLYFIN_TICKS_PER_SECOND],
+      ]);
+      // Its own drift is corrected at once, not after the hold.
+      state.positionTicks -= 3 * JELLYFIN_TICKS_PER_SECOND;
+      await play(2);
+      expect(player.seek).toHaveBeenCalledTimes(2);
+      await play(30);
+      expect(player.seek).toHaveBeenCalledTimes(2);
+    });
+  });
+
   test("a group the server joined after the client gave up is left again", async () => {
     transport.joinGroup.mockRejectedValueOnce(new Error("timeout"));
     await expect(controller.joinGroup(group.GroupId)).rejects.toThrow();

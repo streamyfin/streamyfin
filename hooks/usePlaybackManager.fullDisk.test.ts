@@ -8,12 +8,12 @@ import {
 } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
-  addDownloadedItem,
   clearAllDownloadedItems,
   getDownloadedItemById,
   removeDownloadedItem,
 } from "@/providers/Downloads/database";
 import type { DownloadedItem } from "@/providers/Downloads/types";
+import { addDownloadedItem } from "@/test-utils/downloadedItems";
 import type { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";

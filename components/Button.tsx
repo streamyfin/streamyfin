@@ -133,6 +133,7 @@ const BaseButton: React.FC<PropsWithChildren<ButtonProps>> = ({
 
   return Platform.isTV ? (
     <Pressable
+      testID={props.testID}
       className='w-full'
       // Dimmed with a press guard, never `disabled`: see docs/conventions/tv.md.
       onPress={() => {

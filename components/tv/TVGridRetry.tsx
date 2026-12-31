@@ -9,12 +9,16 @@ interface Props {
   onRetry: () => void;
   /** Shows a spinner. The button stays enabled: a disabled one loses the focus. */
   retrying?: boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
   hasTVPreferredFocus?: boolean;
 }
 
 export function TVGridRetry({
   onRetry,
   retrying = false,
+  onFocus,
+  onBlur,
   hasTVPreferredFocus,
 }: Props) {
   const { t } = useTranslation();
@@ -28,6 +32,8 @@ export function TVGridRetry({
       <TVButton
         variant='secondary'
         onPress={onRetry}
+        onFocus={onFocus}
+        onBlur={onBlur}
         hasTVPreferredFocus={hasTVPreferredFocus}
       >
         <View>

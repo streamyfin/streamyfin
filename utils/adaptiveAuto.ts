@@ -3,6 +3,7 @@ import {
   ADAPTIVE_END_MARGIN_SECONDS,
   ADAPTIVE_FULL_CACHE_SHARE,
   ADAPTIVE_GRACE_MS,
+  ADAPTIVE_LANDING_MARGIN_SECONDS,
   ADAPTIVE_LOW_CACHE_MS,
   ADAPTIVE_LOW_CACHE_SECONDS,
   ADAPTIVE_MIN_BITRATE,
@@ -111,9 +112,16 @@ export class AdaptiveAuto {
   private playing = false;
   private loading = false;
   private loadingSince: number | undefined;
-  private soughtAt: number | undefined;
+  /** Until when a load that starts is the seek's. */
+  private seekLoadUntil = 0;
   /** What the player loads now, it loads for a seek. */
   private seekLoad = false;
+  /** Where the cache a seek landed on ends, until media comes after it. */
+  private landedCacheEnd: number | undefined;
+  /** That load started once the seek had landed: its image came. */
+  private seekLoadLanded = false;
+  /** The wait is a change of track's, handled as a seek's. */
+  private trackLoad = false;
   /** Since when a stream that has shown no image yet loads. */
   private startingSince: number | undefined;
   /** This stream replaces one that showed no image: a start is lowered once. */
@@ -143,8 +151,11 @@ export class AdaptiveAuto {
     this.playing = false;
     this.loading = false;
     this.loadingSince = undefined;
-    this.soughtAt = undefined;
+    this.seekLoadUntil = 0;
     this.seekLoad = false;
+    this.landedCacheEnd = undefined;
+    this.seekLoadLanded = false;
+    this.trackLoad = false;
     this.startingSince = undefined;
     this.lowSince = undefined;
     this.nearEnd = false;
@@ -157,14 +168,36 @@ export class AdaptiveAuto {
   /** The player seeks: what it loads next says nothing of the link. */
   seeked(now: number): void {
     this.moved(now);
-    this.soughtAt = now;
+    this.seekLoadUntil = now + ADAPTIVE_GRACE_MS;
     this.seekLoad = this.loading;
+    this.landedCacheEnd = undefined;
+    this.seekLoadLanded = false;
+    this.trackLoad = false;
   }
 
-  /** The seek is over, or its load is about to be. */
-  landed(now: number): void {
-    this.moved(now);
-    this.soughtAt = undefined;
+  /**
+   * The seek is over, or its load is about to be. The player plays the cache it
+   * landed on; if nothing came by its end, it waits for the rest as a seek may.
+   */
+  landed(tick: Omit<AdaptiveTick, "duration">): void {
+    this.moved(tick.now);
+    this.seekLoadUntil = 0;
+    this.landedCacheEnd = tick.position + tick.cacheSeconds;
+  }
+
+  /**
+   * The player changes track: mpv empties its cache for some, and waits for the
+   * new one as it does for a seek, but says no seek.
+   */
+  trackChanged(now: number): void {
+    // Before the first image, the start's own wait goes on.
+    if (!this.started) return;
+    // So does a seek's: a transcode may be starting over for it.
+    const seeking =
+      !this.trackLoad &&
+      (now < this.seekLoadUntil || (this.seekLoad && !this.seekLoadLanded));
+    this.seeked(now);
+    this.trackLoad = !seeking;
   }
 
   private moved(now: number): void {
@@ -203,12 +236,15 @@ export class AdaptiveAuto {
       this.graceUntil = Math.max(this.graceUntil, now + ADAPTIVE_GRACE_MS);
     }
     // Some players say they load before they say they seek, others after.
-    this.seekLoad =
-      loading &&
-      (this.seekLoad ||
-        (!this.loading &&
-          this.soughtAt !== undefined &&
-          now < this.soughtAt + ADAPTIVE_GRACE_MS));
+    const landed = this.landedCacheEnd !== undefined;
+    const starts =
+      loading && !this.loading && (landed || now < this.seekLoadUntil);
+    this.seekLoad = loading && (this.seekLoad || starts);
+    // iOS can say a seek landed while it still loads, its image yet to come.
+    if (starts) this.seekLoadLanded = landed;
+    // mpv sends no tick while it waits: the cache it played before would read
+    // as a dead link.
+    if (starts) this.samples = [];
     this.playing = playing;
     this.loading = loading;
     if (!this.started && playing) this.startingSince ??= now;
@@ -223,6 +259,14 @@ export class AdaptiveAuto {
   }
 
   tick(tick: AdaptiveTick): AdaptiveAction | null {
+    if (this.landedCacheEnd !== undefined) {
+      const end = tick.position + tick.cacheSeconds;
+      // mpv can land with the cache it held before the seek: a lower end is right.
+      this.landedCacheEnd =
+        end > this.landedCacheEnd + ADAPTIVE_LANDING_MARGIN_SECONDS
+          ? undefined
+          : Math.min(this.landedCacheEnd, end);
+    }
     if (this.started && this.playing) {
       // Nothing came since the seek: that wait is the server's, not the link's.
       const first = this.samples[0];
@@ -325,7 +369,9 @@ export class AdaptiveAuto {
           now - from >= ADAPTIVE_STALL_BUDGET_MS &&
           this.slowThroughput(now) !== undefined;
         const overdue =
-          this.stream.playMethod !== "Transcode" &&
+          (this.stream.playMethod !== "Transcode" ||
+            this.seekLoadLanded ||
+            this.trackLoad) &&
           now - this.loadingSince >= ADAPTIVE_START_BUDGET_MS;
         return slowLink || overdue ? this.stepDown(now) : null;
       }

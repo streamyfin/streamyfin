@@ -15,8 +15,8 @@ jest.mock(
   () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
 );
 // Asks the server's plugin, whose answer only adds the Notifications page.
-jest.mock("@/hooks/useMyNotifications", () => ({
-  useMyNotifications: () => ({ supported: false, mine: undefined }),
+jest.mock("@/hooks/useNotificationsOffered", () => ({
+  useNotificationsOffered: () => false,
 }));
 // Reached at import by pages the results only link to.
 jest.mock("@/components/settings/SubtitlePreview", () => ({}));
