@@ -240,6 +240,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
         : session.append(items),
     );
 
+  /** A list is about to start: what is queued now goes behind it. */
+  const isStarting = () => queuedBehindStart !== null;
+
   /** Stops the music, a start still on its way included. */
   const stop = async () => {
     startGeneration += 1;
@@ -448,6 +451,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   return {
     start,
+    isStarting,
     stop,
     play,
     toggle,

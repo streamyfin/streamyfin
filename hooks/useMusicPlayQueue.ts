@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { followLocalStart } from "@/utils/audio/localStarts";
 import { writeErrorLog } from "@/utils/log";
 import {
   buildMusicQueueQuery,
@@ -60,8 +61,8 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
     [api, source, claimPlay, t, navigation],
   );
 
-  const playAll = useCallback(() => start(false), [start]);
-  const shuffle = useCallback(() => start(true), [start]);
+  const playAll = useCallback(() => followLocalStart(start(false)), [start]);
+  const shuffle = useCallback(() => followLocalStart(start(true)), [start]);
 
   return { playAll, shuffle, isStarting };
 };

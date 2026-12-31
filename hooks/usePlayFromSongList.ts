@@ -10,6 +10,7 @@ import {
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { followLocalStart } from "@/utils/audio/localStarts";
 import { writeInfoLog } from "@/utils/log";
 import type { SongListPage } from "@/utils/music/musicQueries";
 
@@ -45,7 +46,7 @@ export const usePlayFromSongList = (
   const { isConnected, serverConnected } = useNetworkStatus();
   const isOffline = !isConnected || serverConnected === false;
 
-  return useCallback(
+  const play = useCallback(
     async (track: BaseItemDto) => {
       const index = songs.findIndex((song) => song.Id === track.Id);
       const first = Math.max(0, index - MUSIC_PLAY_QUEUE_MAX_ITEMS / 2);
@@ -88,5 +89,9 @@ export const usePlayFromSongList = (
       playTrack,
       claimPlay,
     ],
+  );
+  return useCallback(
+    (track: BaseItemDto) => followLocalStart(play(track)),
+    [play],
   );
 };

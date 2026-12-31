@@ -11,6 +11,7 @@ import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.t
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { followLocalStart } from "@/utils/audio/localStarts";
 import {
   type Audiobook,
   type AudiobookChapter,
@@ -660,6 +661,10 @@ export const createBookContent = ({
     return load(book, point.partIndex, point.partPosition, playing);
   };
 
+  /** A book pressed here: songs another client adds while it is read wait for it. */
+  const startBook = (listed: Audiobook, options?: ResumeBookOptions) =>
+    followLocalStart(resumeBook(listed, options));
+
   const seekBook = (bookPositionSeconds: number) =>
     seekTo(bookPositionSeconds, true);
   const skipBook = (seconds: number) =>
@@ -739,13 +744,13 @@ export const createBookContent = ({
   // With nothing loaded there is nothing to wait for; a book still being read for its start counts as loaded.
   const bookAhead = () => state.book?.id ?? loadingBookId;
   const addToQueue = (book: Audiobook) => {
-    if (!bookAhead()) return void resumeBook(book);
+    if (!bookAhead()) return void startBook(book);
     if (bookAhead() === book.id) return;
     if (state.queue.some((queued) => queued.id === book.id)) return;
     setState({ queue: [...state.queue, book] });
   };
   const playNext = (book: Audiobook) => {
-    if (!bookAhead()) return void resumeBook(book);
+    if (!bookAhead()) return void startBook(book);
     if (bookAhead() === book.id) return;
     setState({
       queue: [book, ...state.queue.filter((queued) => queued.id !== book.id)],
@@ -765,7 +770,7 @@ export const createBookContent = ({
     const book = state.queue[index];
     if (!book) return;
     setState({ queue: state.queue.filter((_, i) => i !== index) });
-    void resumeBook(book);
+    void startBook(book);
   };
 
   /**
@@ -1126,7 +1131,7 @@ export const createBookContent = ({
         listeners.delete(listener);
       };
     },
-    resumeBook,
+    resumeBook: startBook,
     play,
     pause,
     toggle,

@@ -535,30 +535,46 @@ describe("songs added to the queue", () => {
     },
   );
 
-  test("songs added while a list played here is about to start go behind it", async () => {
-    const phone = setup();
-    phone.session.append([
-      { Id: "a", Type: "Audio" },
-      { Id: "b", Type: "Audio" },
-    ]);
-    const release = hold(phone.output, "setRemoteControls");
-    const played = phone.content.start([{ Id: "c", Type: "Audio" }], {
-      index: 0,
-    });
-    const before = choosePlay();
-    await phone.receive({
-      ItemIds: ["x", "y"],
-      PlayCommand: "PlayLast",
-      StartIndex: 1,
-    });
-    expect(phone.starts()).toBe(0);
-    release();
-    await played;
-    expect(phone.queue()).toEqual(["c", "x", "y"]);
-    expect(phone.playing()).toBe("c");
-    expect(phone.starts()).toBe(1);
-    expect(isLatestPlayChoice(before)).toBe(true);
-  });
+  test.each([
+    [
+      "a queue left there",
+      (phone: ReturnType<typeof setup>) =>
+        phone.session.append(["a", "b"].map((Id) => ({ Id, Type: "Audio" }))),
+    ],
+    ["an empty queue", () => {}],
+    [
+      "a book",
+      (phone: ReturnType<typeof setup>) =>
+        phone.session.playEntries("book", [{ Id: "book" }], {
+          index: 0,
+          play: false,
+        }),
+    ],
+  ])(
+    "songs added while a list played here is about to start go behind it, over %s",
+    async (_name, leave) => {
+      const phone = setup();
+      await leave(phone);
+      const startsBefore = phone.starts();
+      const release = hold(phone.output, "setRemoteControls");
+      const played = phone.content.start([{ Id: "c", Type: "Audio" }], {
+        index: 0,
+      });
+      const before = choosePlay();
+      await phone.receive({
+        ItemIds: ["x", "y"],
+        PlayCommand: "PlayLast",
+        StartIndex: 1,
+      });
+      expect(phone.starts()).toBe(startsBefore);
+      release();
+      await played;
+      expect(phone.queue()).toEqual(["c", "x", "y"]);
+      expect(phone.playing()).toBe("c");
+      expect(phone.starts()).toBe(startsBefore + 1);
+      expect(isLatestPlayChoice(before)).toBe(true);
+    },
+  );
 
   test.each([
     ["an empty queue", []],

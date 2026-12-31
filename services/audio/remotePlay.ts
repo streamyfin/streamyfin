@@ -18,6 +18,7 @@ import {
 } from "@/modules/mpv-player/src/NativePlayerPresentation";
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
+import { waitForLocalStarts } from "@/utils/audio/localStarts";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import { queueWindow } from "@/utils/cast/jellyfinReceiver";
 import {
@@ -242,12 +243,27 @@ export const createRemotePlay = ({
       if (areSongsDropped()) return null;
 
       if (isAdd) {
+        // A play pressed here before them keeps its turn: they go behind what it starts.
+        const isReadHere = !(await waitForLocalStarts(
+          REMOTE_PLAY_QUEUE_TIMEOUT_MS,
+        ));
+        if (areSongsDropped()) return null;
+        const isStartingHere = content.isStarting();
         const { kind, live, state, entries } = session.getSnapshot();
         const isIdle = !live || state === "ended" || state === "error";
         const isClaimed = !isUnclaimed() && !isLatestAddClaim();
-        const waits = isVideoSessionOpen() || isOvertaken() || isClaimed;
+        const waits =
+          isReadHere ||
+          isStartingHere ||
+          isVideoSessionOpen() ||
+          isOvertaken() ||
+          isClaimed;
         // Added to a book, songs replace it and start: not over what plays instead, nor over a book started since.
-        if (kind === "book" && (waits || entries !== entriesBefore))
+        if (
+          kind === "book" &&
+          !isStartingHere &&
+          (waits || entries !== entriesBefore)
+        )
           return null;
         if (waits || (kind === "music" && entries.length > 0)) {
           if (isNext) content.playNext(songs);
@@ -256,8 +272,6 @@ export const createRemotePlay = ({
           const first = session
             .getSnapshot()
             .entries.findIndex((entry) => !entries.includes(entry));
-          // A list played here is about to start: they go behind it.
-          if (first < 0) return null;
           // Nothing plays: the songs start, in the queue left there.
           addChoice = choosePlay();
           await session.jumpToIndex(first + index, {
