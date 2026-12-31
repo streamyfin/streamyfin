@@ -20,6 +20,7 @@ import {
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { musicContent } from "@/services/audio/musicContent";
 import { networkStatusModule } from "@/test-utils/appProviders";
 import {
   type CastDoubleState,
@@ -29,9 +30,13 @@ import {
 } from "@/test-utils/cast";
 import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
-import type { makeApi } from "@/test-utils/jellyfinApi";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import {
+  apiAtom as sessionApiAtom,
+  userAtom as sessionUserAtom,
+} from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
@@ -3476,6 +3481,93 @@ describe("a play from elsewhere beside the remote's panel", () => {
     expect(router.navigate).toHaveBeenCalledWith(
       expect.stringContaining("direct-player?"),
     );
+  });
+});
+
+// The type of the item it starts with tells the two apart, read once for both.
+describe("a play from another client, by what it starts with", () => {
+  const { store: appStore } =
+    jest.requireActual<typeof import("@/utils/store")>("@/utils/store");
+  let startMusic: jest.SpiedFunction<typeof musicContent.start>;
+  const receiveA = async (item: BaseItemDto) => {
+    startMusic = jest.spyOn(musicContent, "start").mockResolvedValue(undefined);
+    const server = makeApi();
+    server.mock.onGet().reply((config) => {
+      const isList = !config.url?.includes(`/Items/${item.Id}`);
+      return [200, isList ? { Items: [item] } : item];
+    });
+    appStore.set(sessionApiAtom, server);
+    appStore.set(sessionUserAtom, { Id: "user-1" });
+    await mount();
+    await act(async () => socketMessage("Play", { ItemIds: [item.Id] }));
+    await waitFor(() =>
+      expect(startMusic.mock.calls.length + mockNegotiation.count).toBe(1),
+    );
+  };
+  afterEach(() => {
+    appStore.set(sessionApiAtom, null);
+    appStore.set(sessionUserAtom, null);
+  });
+
+  test.each([true, false])(
+    "a song goes to the music player, native support %s",
+    async (available) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+        .mockReturnValue(available);
+      const song: BaseItemDto = { Id: "song-1", Type: "Audio" };
+      await receiveA(song);
+      expect(startMusic).toHaveBeenCalledWith(
+        [song],
+        expect.objectContaining({ index: 0 }),
+      );
+      expect(mockNative.presented).toEqual([]);
+      expect(router.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  // Its stream can take seconds: opened after them, it cut the songs asked for since.
+  test("songs sent while a film is on its way keep it from opening", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    holdNegotiations();
+    await act(async () => void play("item-2"));
+    await act(async () => socketMessage("Play", { ItemIds: ["song-1"] }));
+    await waitFor(() => expect(startMusic).toHaveBeenCalled());
+    await releaseNegotiations();
+    expect(mockNative.presented).toEqual([]);
+  });
+
+  test("songs still being read as the phone joins a SyncPlay group do not start", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const server = makeApi();
+    server.mock.onGet().reply(async () => {
+      await held;
+      return [200, { Id: "song-2", Type: "Audio" }];
+    });
+    appStore.set(sessionApiAtom, server);
+    await act(async () => socketMessage("Play", { ItemIds: ["song-2"] }));
+    mockSyncPlay.enabled = true;
+    try {
+      answer();
+      await settle();
+      expect(server.mock.history.get.length).toBeGreaterThan(0);
+      expect(startMusic).not.toHaveBeenCalled();
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+  });
+
+  test("a film goes to the video player, which does not read it again", async () => {
+    const film: BaseItemDto = { Id: "film-1", Type: "Movie" };
+    await receiveA(film);
+    expect(startMusic).not.toHaveBeenCalled();
+    expect(mockNegotiation.params.at(-1)).toMatchObject({ item: film });
   });
 });
 

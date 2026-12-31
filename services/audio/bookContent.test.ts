@@ -12,6 +12,7 @@ import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { waitForLocalStarts } from "@/utils/audio/localStarts";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
 import { resolveTrackSource } from "@/utils/audio/trackSource";
 import type { Audiobook } from "@/utils/audiobooks/books";
@@ -443,6 +444,54 @@ describe("a book from a library list", () => {
 
     expect(context.session.getSnapshot().kind).toBe("book");
     expect(context.starts().at(-1)?.play).toBe(false);
+  });
+
+  it("songs another client adds wait until it is on the session", async () => {
+    let answer: (book: Audiobook) => void = () => {};
+    const withDetail = () =>
+      new Promise<Audiobook>((resolve) => (answer = resolve));
+    const context = started(setup(undefined, undefined, withDetail));
+
+    const loading = context.content.resumeBook(bare(), { position: 100 });
+    expect(await waitForLocalStarts(1)).toBe(false);
+    answer(bookWith());
+    expect(await waitForLocalStarts(1000)).toBe(true);
+
+    expect(context.session.getSnapshot().kind).toBe("book");
+    await loading;
+  });
+
+  it("songs another client adds wait for the last book pressed only", async () => {
+    const answers: ((book: Audiobook) => void)[] = [];
+    const withDetail = () =>
+      new Promise<Audiobook>((resolve) => answers.push(resolve));
+    const context = started(setup(undefined, undefined, withDetail));
+
+    void context.content.resumeBook(bare());
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const loading = context.content.resumeBook(bare());
+    // The first press is past its time, the second one is not.
+    const waiting = waitForLocalStarts(100);
+    answers[1](bookWith());
+    await loading;
+    expect(await waiting).toBe(true);
+    answers[0](bookWith());
+  });
+
+  it("songs another client adds still wait for it once the book before it is marked finished", async () => {
+    let answer: (book: Audiobook) => void = () => {};
+    const withDetail = () =>
+      new Promise<Audiobook>((resolve) => (answer = resolve));
+    const context = started(setup(undefined, undefined, withDetail));
+    await context.content.resumeBook(bookWith());
+
+    const loading = context.content.resumeBook({ ...bare(), id: "other" });
+    await context.content.markFinishedHere(bookWith());
+    expect(await waitForLocalStarts(1)).toBe(false);
+    context.session.claimPlay();
+    expect(await waitForLocalStarts(1)).toBe(true);
+    answer(bookWith());
+    await loading;
   });
 
   it("marked finished while its detail is read, it does not play and stays finished", async () => {
