@@ -539,11 +539,12 @@ describe("a Seerr client replaced by another", () => {
     );
 
     const api = result.current.seerr.seerrApi as SeerrApi;
-    const { promise, resolve } = Promise.withResolvers<200 | 403>();
+    const { promise, resolve } =
+      Promise.withResolvers<[status: 200 | 401 | 403, body: unknown]>();
     api.axios.defaults.adapter = async (config) => {
-      const status = await promise;
+      const [status, data] = await promise;
       const response = {
-        data: [],
+        data,
         status,
         statusText: "",
         headers: { "set-cookie": ["connect.sid=late"] },
@@ -553,8 +554,8 @@ describe("a Seerr client replaced by another", () => {
       throw new AxiosError("no", "ERR", config, undefined, response);
     };
     const read = api.service("radarr").catch(() => {});
-    const answer = async (status: 200 | 403) => {
-      resolve(status);
+    const answer = async (status: 200 | 401 | 403, body: unknown = []) => {
+      resolve([status, body]);
       await act(async () => read);
     };
     return { result, api, answer };
@@ -642,6 +643,44 @@ describe("a Seerr client replaced by another", () => {
       await signedOut();
       queryClient.clear();
     }
+  });
+
+  // Seerr's answer once the cookie has expired, 30 days after the sign-in: the
+  // client stayed, every read failed, and no sign-in ran (#3022).
+  const NO_COOKIE = { message: "cookie 'connect.sid' required" };
+  test.each([false, true])(
+    "leaves the app signed out once its cookie has expired, image cache %s",
+    async (cacheImages) => {
+      const { result, answer } = await reading({ cacheImages });
+
+      await answer(401, NO_COOKIE);
+
+      expect(stored()).toEqual({ user: undefined, cookies: undefined });
+      expect(result.current.seerr.seerrUser).toBeUndefined();
+      expect(result.current.seerr.seerrApi).toBeUndefined();
+    },
+  );
+
+  test("keeps its session when a proxy in front of Seerr answers 401", async () => {
+    const { result, answer } = await reading();
+
+    await answer(401, { message: "Unauthorized" });
+
+    expect(stored()).toEqual({ user: { id: 7 }, cookies: FIRST });
+    expect(result.current.seerr.seerrUser).toEqual({ id: 7 });
+  });
+
+  test("leaves the next session when its own cookie had expired", async () => {
+    const { result, answer } = await reading();
+    await act(async () =>
+      result.current.seerr.setSeerrUser({ id: 8 } as never),
+    );
+    storage.setAny(SEERR_USER_STORAGE_KEY, { id: 8 });
+
+    await answer(401, NO_COOKIE);
+
+    expect(stored().user).toEqual({ id: 8 });
+    expect(result.current.seerr.seerrUser).toEqual({ id: 8 });
   });
 
   // What the client does not depend on leaves it the session's.

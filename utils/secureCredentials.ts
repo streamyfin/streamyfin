@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { ACCOUNT_REMOVAL_WAIT_MS } from "@/constants/Jellyfin";
 import { refusedHeaderName, savableHeaders } from "./customHeaders/normalize";
 import {
   bumpCustomHeadersVersion,
@@ -17,6 +18,7 @@ import {
   getSeerrPassword,
   saveSeerrPassword,
 } from "./seerrPassword";
+import { settledWithin } from "./settledWithin";
 
 const CREDENTIAL_KEY_PREFIX = "credential_";
 const MULTI_ACCOUNT_MIGRATED_KEY = "multiAccountMigrated";
@@ -201,16 +203,79 @@ export async function deleteAccountCredential(
   serverUrl: string,
   userId: string,
 ): Promise<void> {
+  // Forgetting the account also forgets its Seerr password: it must
+  // not outlive the credential it belongs to. It goes first: if the keychain
+  // refuses, the account stays listed and still signs in.
+  await deleteSeerrPassword(serverUrl, userId);
+
   const key = credentialKey(serverUrl, userId);
   await SecureStore.deleteItemAsync(key);
-
-  // Forgetting the account also forgets its Seerr password: it must
-  // not outlive the credential it belongs to.
-  await deleteSeerrPassword(serverUrl, userId);
 
   // Remove account from previousServers
   removeAccountFromServer(serverUrl, userId);
 }
+
+// The last removal or move asked for, which the next one waits for.
+let lastChange: Promise<void> = Promise.resolve();
+
+/**
+ * Runs the removal of an account and the move of a server one after the other.
+ * A move copies the accounts it found when it started, and would bring back
+ * one removed meanwhile.
+ */
+const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+  const run = lastChange.then(change);
+  // Its time starts once it runs, not while it waits for the one before.
+  lastChange = lastChange.then(() =>
+    settledWithin(run, ACCOUNT_REMOVAL_WAIT_MS),
+  );
+  return run;
+};
+
+/**
+ * Settles once the removals and moves asked for so far are over, each given
+ * ACCOUNT_REMOVAL_WAIT_MS from its own start. Never rejects.
+ */
+export const accountChangesSettled = (): Promise<void> => lastChange;
+
+// Where the servers moved since the app started, for the pages opened before.
+const movedTo = new Map<string, string>();
+
+/**
+ * The address a server is saved under now, for a page opened before it moved.
+ * One saved again under the old address keeps it.
+ */
+export const savedServerAddress = (serverUrl: string): string =>
+  getPreviousServers().some(({ address }) => address === serverUrl)
+    ? serverUrl
+    : (movedTo.get(serverUrl) ?? serverUrl);
+
+/**
+ * Removes a saved account the user forgets, and resolves to the credential it
+ * had. A keychain that will not hand that over must not keep the account: it
+ * goes all the same, and this resolves to null.
+ */
+export const removeSavedAccount = (
+  serverUrl: string,
+  userId: string,
+): Promise<ServerCredential | null> =>
+  inTurn(async () => {
+    // A page opened before the server moved still asks for its old address.
+    // Only then: the account can be saved at the root as an entry of its own.
+    const isSavedThere = getPreviousServers().some(
+      (server) =>
+        server.address === serverUrl &&
+        server.accounts.some((account) => account.userId === userId),
+    );
+    const address = isSavedThere
+      ? serverUrl
+      : (movedTo.get(serverUrl) ?? serverUrl);
+    const credential = await getAccountCredential(address, userId).catch(
+      () => null,
+    );
+    await deleteAccountCredential(address, userId);
+    return credential;
+  });
 
 /**
  * Get all credentials for a server (by iterating through accounts).
@@ -590,10 +655,10 @@ function mergeAccounts(
  * list is written leaves the old entry listed with all it had, so a saved
  * login still works under it and the next run does the move again.
  */
-export async function renameSavedServer(
-  from: string,
-  to: string,
-): Promise<void> {
+export const renameSavedServer = (from: string, to: string): Promise<void> =>
+  inTurn(() => moveSavedServer(from, to));
+
+async function moveSavedServer(from: string, to: string): Promise<void> {
   if (from === to) return;
   const source = getPreviousServers().find((s) => s.address === from);
   if (!source) return;
@@ -630,6 +695,7 @@ export async function renameSavedServer(
     return server.address === to ? [] : [server];
   });
   storage.set("previousServers", JSON.stringify(updated));
+  movedTo.set(from, to);
 
   for (const account of source.accounts) {
     await removeAccountSecrets(from, account.userId);

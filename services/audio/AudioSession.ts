@@ -167,6 +167,8 @@ export interface AudioSession {
    * another account supersede it; music claims at its own press.
    */
   claimPlay(): () => boolean;
+  /** The same for a play that gives way to a claim made since, and makes none itself. */
+  watchClaims(): () => boolean;
   play(): Promise<void>;
   pause(): Promise<void>;
   toggle(): Promise<void>;
@@ -175,7 +177,8 @@ export interface AudioSession {
   previous(): Promise<void>;
   jumpToIndex(
     index: number,
-    options?: { startSeconds?: number },
+    /** `play` starts it whatever the queue did; by default a paused queue stays paused. */
+    options?: { startSeconds?: number; play?: boolean },
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
@@ -1156,10 +1159,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   // ------------------------------------------------------------ the session
 
-  const claimPlay = () => {
-    playClaims += 1;
+  const watchClaims = () => {
     const claim = playClaims;
     return () => claim === playClaims;
+  };
+  const claimPlay = () => {
+    playClaims += 1;
+    return watchClaims();
   };
 
   const session: AudioSession = {
@@ -1263,6 +1269,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     claimPlay,
+    watchClaims,
 
     async play() {
       if (!currentEntry(queue)) return;
@@ -1358,7 +1365,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       queue = jumpQueueToIndex(queue, index);
       failedKeys.delete(queue.entries[index].key);
       persistQueue();
-      await startCurrent(options.startSeconds ?? 0, playWhenReady || !started);
+      await startCurrent(
+        options.startSeconds ?? 0,
+        options.play ?? (playWhenReady || !started),
+      );
     },
 
     insertNext(items) {

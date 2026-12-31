@@ -61,12 +61,19 @@ jest.mock(
 const mockSavedLogin = jest.fn();
 const mockPasswordLogin = jest.fn();
 const mockLogout = jest.fn();
+const mockRemoveSaved = jest.fn(async (_server: string, userId: string) => {
+  mockServers = mockServers.map((server) => ({
+    ...server,
+    accounts: server.accounts.filter((account) => account.userId !== userId),
+  }));
+});
 jest.mock("@/providers/JellyfinProvider", () => ({
   ...jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
   useJellyfin: () => ({
     loginWithSavedCredential: mockSavedLogin,
     loginWithPassword: mockPasswordLogin,
     logout: mockLogout,
+    removeSavedCredential: mockRemoveSaved,
   }),
 }));
 jest.mock("@/providers/SyncPlayProvider", () => ({
@@ -288,4 +295,96 @@ describe("the account page of a TV", () => {
       alert.mockRestore();
     },
   );
+
+  describe("once the picker forgot an account", () => {
+    const forget = (userId: string) => {
+      const account = mockServers[0].accounts.find(
+        (saved) => saved.userId === userId,
+      );
+      if (!account) throw new Error(`No saved account ${userId}`);
+      return picker()?.onAccountRemove(account);
+    };
+    const expectNobodyToSwitchTo = async () => {
+      jest.mocked(appRouter.push).mockClear();
+      await press("switch-user");
+      expect(picker()).toBeNull();
+      expect(appRouter.push).not.toHaveBeenCalled();
+    };
+
+    // The row is greyed then, and still takes the focus: it says why.
+    it("forgets it for good, and the row takes the focus back and says nobody is left", async () => {
+      await render(page());
+      await press("switch-user");
+      await act(async () => forget("user-2"));
+      await closePicker();
+      expect(mockRemoveSaved.mock.calls).toEqual([[SERVER, "user-2"]]);
+
+      await nextFrame();
+      expect(mockRequestTVFocus).toHaveBeenCalledTimes(1);
+      expect(mockRequestTVFocus.mock.calls[0][0]?.props?.testID).toBe(
+        "setting-switch-user",
+      );
+      await fireEvent(control("switch-user"), "focus");
+      expect(
+        within(screen.getByTestId("tv-settings-panel")).getByText(
+          en.home.settings.switch_user.no_other_account,
+        ),
+      ).toBeOnTheScreen();
+      await expectNobodyToSwitchTo();
+    });
+
+    it("offers the accounts that are left", async () => {
+      mockServers[0].accounts.push({
+        userId: "user-3",
+        username: "guest",
+        securityType: "pin",
+        savedAt: 3,
+      });
+      await render(page());
+      await press("switch-user");
+      await act(async () => forget("user-2"));
+      await closePicker();
+      await press("switch-user");
+      expect(picker()?.accounts.map(({ userId }) => userId)).toEqual([
+        "user-1",
+        "user-3",
+      ]);
+    });
+
+    // A slow keychain: the picker is closed before the account is gone.
+    it("does not offer one gone only after the picker closed", async () => {
+      const removal = Promise.withResolvers<void>();
+      const remove = mockRemoveSaved.getMockImplementation();
+      mockRemoveSaved.mockImplementationOnce(async (...account) => {
+        await removal.promise;
+        await remove?.(...account);
+      });
+      await render(page());
+      await press("switch-user");
+      const removed = forget("user-2");
+      await closePicker();
+      await act(async () => {
+        removal.resolve();
+        await removed;
+      });
+      await expectNobodyToSwitchTo();
+    });
+
+    // A sign-in the server refuses forgets the account too.
+    it("does not offer one its refused sign-in forgot", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+      mockSavedLogin.mockImplementationOnce(async () => {
+        await mockRemoveSaved(SERVER, "user-2");
+        throw new Error(en.server.session_expired);
+      });
+      await render(page());
+      await press("switch-user");
+      await act(async () =>
+        picker()?.onAccountSelect(mockServers[0].accounts[1]),
+      );
+      await closePicker();
+      alert.mockRestore();
+      await expectNobodyToSwitchTo();
+    });
+  });
 });

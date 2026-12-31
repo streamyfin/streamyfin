@@ -131,7 +131,8 @@ const Animated = {
 export const reanimatedModule = {
   default: Animated,
   ...Animated,
-  FadeOut: {},
+  FadeIn: { duration: () => ({}) },
+  FadeOut: { duration: () => ({}) },
   // A worklet asking for a function to run on the JS thread: here it is
   // already there.
   runOnJS:
@@ -167,8 +168,10 @@ export const reanimatedModule = {
     useRef(makeSharedValue(initial)).current,
   // The real one is a ref the UI thread resolves; a plain ref stands in.
   useAnimatedRef: () => useRef(null),
-  useScrollViewOffset: (_animatedRef: unknown) =>
-    useRef(makeSharedValue(0)).current,
+  useScrollViewOffset: (_animatedRef: unknown, provided?: unknown) => {
+    const offset = useRef(makeSharedValue(0)).current;
+    return provided ?? offset;
+  },
   useDerivedValue: <Value>(updater: () => Value) => ({ value: updater() }),
   useAnimatedStyle: (updater: () => object) => updater(),
   // The real one updates the props on the UI thread whenever a shared value

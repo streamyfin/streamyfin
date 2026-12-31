@@ -37,6 +37,10 @@ jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
+jest.mock("@/providers/NativePlayerProvider", () => {
+  const closePictureInPicture = async () => {};
+  return { useNativePlayer: () => ({ closePictureInPicture }) };
+});
 jest.mock(
   "@/providers/AudioStorage",
   () => jest.requireActual("@/test-utils/music").audioStorageModule,

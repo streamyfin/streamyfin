@@ -171,6 +171,18 @@ class QueueRulesTest {
     assertFalse(QueueRules.goesOnAlone(waiting))
   }
 
+  @Test
+  fun `the app in front gives a try to a wait for room without an end, whatever its size says`() {
+    val endless = failed(conversion(), NO_SPACE)!!
+    val sized = endless.copy(details = DownloadDetails(estimatedTotalBytes = 400))
+    for (waiting in listOf(endless, sized)) {
+      val tried = QueueRules.onAppOpened(waiting)
+      assertEquals(waiting.copy(state = QueueState.QUEUED, tries = 0), tried)
+    }
+    val others = listOf(managed(), diskFull(1), serverGone(1), failed(conversion().copy(attempts = 1), CUT)!!)
+    for (other in others) assertEquals(other, QueueRules.onAppOpened(other))
+  }
+
   // The network.
 
   @Test
