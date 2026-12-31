@@ -44,6 +44,13 @@ jest.mock("@/components/tv", () => ({
   TVOptionCard: jest.requireActual("@/components/tv/TVOptionCard").TVOptionCard,
 }));
 // The provider is only here for its guard.
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );
