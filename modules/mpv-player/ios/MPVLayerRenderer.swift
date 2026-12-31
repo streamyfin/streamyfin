@@ -1736,8 +1736,8 @@ final class MPVLayerRenderer {
             // overlay is already rendered at display-layer size by MPVKit.
             var width: Int64 = 0
             var height: Int64 = 0
-            _ = getProperty(handle: handle, name: "video-out-params/w", format: MPV_FORMAT_INT64, value: &width)
-            _ = getProperty(handle: handle, name: "video-out-params/h", format: MPV_FORMAT_INT64, value: &height)
+            _ = getProperty(handle: handle, name: "video-out-params/dw", format: MPV_FORMAT_INT64, value: &width)
+            _ = getProperty(handle: handle, name: "video-out-params/dh", format: MPV_FORMAT_INT64, value: &height)
             guard width > 0, height > 0 else { return }
             let w = CGFloat(width), h = CGFloat(height)
             let fit = min(subtitleCanvas.width / w, subtitleCanvas.height / h)
