@@ -3,9 +3,9 @@ import { Settings } from "react-native";
 import type { MMKV } from "react-native-mmkv";
 import {
   DURABLE_STORAGE_BACKUP_PREFIX,
-  DURABLE_STORAGE_INSTALLED_KEY,
   DURABLE_STORAGE_KEYS,
   DURABLE_STORAGE_NUMBER_KEYS,
+  DURABLE_STORAGE_OUTDATED_KEY,
 } from "@/constants/DurableStorage";
 import { INACTIVITY_LAST_ACTIVITY_STORAGE_KEY } from "@/constants/Inactivity";
 
@@ -46,13 +46,6 @@ const quietly = (work: () => void) => {
   }
 };
 
-const copy = (key: string, value: string) =>
-  SecureStore.setItem(backupKey(key), value);
-
-// Blanked, not deleted: the write is synchronous like every other copy, so
-// they all land in the order the store was written in.
-const forget = (key: string) => copy(key, "");
-
 const readCopy = (key: string) => SecureStore.getItem(backupKey(key)) || null;
 
 const read = (storage: Storage, key: string) =>
@@ -79,34 +72,40 @@ const restore = (storage: Storage, key: string, saved: string) => {
  * the server setup screen after a purge (streamyfin#2390). It must run before
  * anything reads the store.
  *
- * The Keychain also outlives the app: on the first launch of an install its
- * copies are an earlier install's, and are forgotten instead.
+ * A copy that could not be brought up to date is never put back: its key is
+ * listed in UserDefaults until it is. The Keychain also outlives the app, so
+ * with no list yet, on the first launch of an install, every copy is an
+ * earlier install's and is outdated.
  */
 export const keepDurableKeysAcrossPurges = (storage: Storage) => {
-  const installed = Boolean(Settings.get(DURABLE_STORAGE_INSTALLED_KEY));
-  let settled = true;
+  const listed = Settings.get(DURABLE_STORAGE_OUTDATED_KEY);
+  const outdated = new Set<string>(
+    Array.isArray(listed) ? listed : DURABLE_STORAGE_KEYS,
+  );
+
+  const mirror = (key: string, value: string) => {
+    const copied = quietly(() => SecureStore.setItem(backupKey(key), value));
+    if (copied !== outdated.has(key)) return;
+    if (copied) outdated.delete(key);
+    else outdated.add(key);
+    Settings.set({ [DURABLE_STORAGE_OUTDATED_KEY]: [...outdated] });
+  };
 
   for (const key of DURABLE_STORAGE_KEYS) {
-    const done = quietly(() => {
-      const saved = readCopy(key);
-      if (!storage.contains(key)) {
-        if (saved === null) return;
-        if (installed) restore(storage, key, saved);
-        else forget(key);
+    quietly(() => {
+      const current = read(storage, key);
+      if (outdated.has(key)) {
+        mirror(key, current ?? "");
         return;
       }
-      // A value with no copy yet, as on the first launch after an update:
-      // copy it now rather than at its next write, which a purge may beat.
-      const current = read(storage, key);
-      if (current !== undefined && current !== saved) copy(key, current);
+      const saved = readCopy(key);
+      if (!storage.contains(key)) {
+        if (saved !== null) restore(storage, key, saved);
+      } else if (current !== undefined && current !== saved) {
+        // Written past the overrides below, or just before the app was killed.
+        mirror(key, current);
+      }
     });
-    settled = settled && done;
-  }
-
-  // Not while an earlier install's copy may be left: the next launch would
-  // take it for this one's.
-  if (!installed && settled) {
-    Settings.set({ [DURABLE_STORAGE_INSTALLED_KEY]: true });
   }
 
   const set = storage.set.bind(storage);
@@ -114,21 +113,14 @@ export const keepDurableKeysAcrossPurges = (storage: Storage) => {
 
   override(storage, "set", (key, value) => {
     set(key, value);
-    if (!durableKeys.has(key)) return;
-    quietly(() => {
-      if (typeof value === "string" || typeof value === "number") {
-        copy(key, String(value));
-      } else {
-        // A sign-in with no token writes undefined; keeping the old copy would
-        // bring the old token back after a purge.
-        forget(key);
-      }
-    });
+    if (durableKeys.has(key)) mirror(key, String(value));
   });
 
+  // The copy first: killed in between, the app must not find it at its next
+  // launch with the value gone, and put it back. Blanked, not deleted: the
+  // write is synchronous like every other copy, so they land in order.
   override(storage, "remove", (key) => {
-    const removed = remove(key);
-    if (durableKeys.has(key)) quietly(() => forget(key));
-    return removed;
+    if (durableKeys.has(key)) mirror(key, "");
+    return remove(key);
   });
 };

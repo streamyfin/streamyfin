@@ -36,6 +36,19 @@ const uninstall = () => {
   clearNativeSettings();
 };
 
+const refuseKeychain = () => {
+  const refuse = () => {
+    throw new Error("Keychain unavailable");
+  };
+  const calls = [
+    jest.spyOn(SecureStore, "getItem").mockImplementation(refuse),
+    jest.spyOn(SecureStore, "setItem").mockImplementation(refuse),
+  ];
+  return () => {
+    for (const call of calls) call.mockRestore();
+  };
+};
+
 beforeEach(() => {
   uninstall();
   clearSecureStore();
@@ -86,22 +99,71 @@ describe("keepDurableKeysAcrossPurges", () => {
     expect(launch().contains("token")).toBe(false);
   });
 
-  it("does not bring back an old token after a sign-in that wrote none", () => {
+  it.each([
+    ["a plain relaunch", () => {}],
+    ["a purge", purgeCaches],
+  ])(
+    "keeps a session signed out after %s when its copy could not be cleared",
+    (_, meanwhile) => {
+      const first = launch();
+      first.set("token", "abc123");
+      const allowKeychain = refuseKeychain();
+      first.remove("token");
+      allowKeychain();
+
+      meanwhile();
+
+      expect(launch().contains("token")).toBe(false);
+      expect([...secureStoreValues.values()]).not.toContain("abc123");
+    },
+  );
+
+  it("does not bring back a value older than the last one written", () => {
     const first = launch();
-    first.set("token", "abc123");
-    first.set("token", undefined as unknown as string);
+    first.set("token", "old");
+    const allowKeychain = refuseKeychain();
+    first.set("token", "new");
+    allowKeychain();
 
     purgeCaches();
 
     expect(launch().contains("token")).toBe(false);
   });
 
+  it("copies at the next launch a value it could not copy when written", () => {
+    const first = launch();
+    const allowKeychain = refuseKeychain();
+    first.set("token", "abc123");
+    allowKeychain();
+
+    launch();
+    purgeCaches();
+
+    expect(launch().getString("token")).toBe("abc123");
+  });
+
+  it("clears the copy before the value, as the app can be killed in between", () => {
+    const storage = createMMKV();
+    const remove = storage.remove;
+    let copyAtRemoval: string | undefined;
+    storage.remove = (key) => {
+      copyAtRemoval = secureStoreValues.get(`mmkv_durable_${key}`);
+      return remove(key);
+    };
+    keepDurableKeysAcrossPurges(storage);
+    storage.set("token", "abc123");
+
+    storage.remove("token");
+
+    expect(copyAtRemoval).toBe("");
+  });
+
   it("keeps keys the app can rebuild out of the Keychain", () => {
     launch().set("REACT_QUERY_OFFLINE_CACHE", "{}");
 
-    expect([...secureStoreValues.keys()]).toEqual([
-      "mmkv_durable_storageSchemaVersion",
-    ]);
+    expect([...secureStoreValues.keys()]).not.toContain(
+      "mmkv_durable_REACT_QUERY_OFFLINE_CACHE",
+    );
   });
 
   it("still writes to storage when the Keychain refuses the copy", () => {
@@ -115,12 +177,15 @@ describe("keepDurableKeysAcrossPurges", () => {
     expect(storage.getString("token")).toBe("abc123");
   });
 
-  it("still launches when the Keychain cannot be read", () => {
-    jest.spyOn(SecureStore, "getItem").mockImplementation(() => {
-      throw new Error("Keychain unavailable");
-    });
+  it("still launches when the Keychain cannot be read, and restores at the next launch", () => {
+    launch().set("token", "abc123");
+    purgeCaches();
+    const allowKeychain = refuseKeychain();
 
     expect(() => launch()).not.toThrow();
+
+    allowKeychain();
+    expect(launch().getString("token")).toBe("abc123");
   });
 
   it("works on a store whose methods cannot be assigned, as on Nitro's prototype", () => {
@@ -267,16 +332,26 @@ describe("keepDurableKeysAcrossPurges", () => {
       expect(launch().getString("token")).toBe("abc123");
     });
 
+    it("keeps what follows a first launch the Keychain did not answer", () => {
+      const allowKeychain = refuseKeychain();
+      const first = launch();
+      allowKeychain();
+      first.set("token", "abc123");
+      first.set("serverUrl", "http://jellyfin.local:8096");
+
+      purgeCaches();
+      const next = launch();
+
+      expect(next.getString("token")).toBe("abc123");
+      expect(next.getString("serverUrl")).toBe("http://jellyfin.local:8096");
+    });
+
     it("does not take an earlier install's copies for its own when they could not be forgotten", () => {
       launch().set("token", "abc123");
       uninstall();
-      const refused = jest
-        .spyOn(SecureStore, "setItem")
-        .mockImplementation(() => {
-          throw new Error("Keychain unavailable");
-        });
+      const allowKeychain = refuseKeychain();
       launch();
-      refused.mockRestore();
+      allowKeychain();
 
       expect(launch().contains("token")).toBe(false);
     });

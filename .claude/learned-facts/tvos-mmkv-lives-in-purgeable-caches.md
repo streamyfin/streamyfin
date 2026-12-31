@@ -20,14 +20,18 @@ Strings are mirrored, and numbers for the keys in `DURABLE_STORAGE_NUMBER_KEYS`.
 A write through `useMMKVString` goes through another instance and is not.
 
 The Keychain also survives deleting the app, so an empty store alone does not
-tell a purge from a reinstall. A mark in UserDefaults does
-(`DURABLE_STORAGE_INSTALLED_KEY`, through React Native's `Settings`): it
-survives a purge and goes with the app. Without the mark the copies are an
-earlier install's and are forgotten. Never store a value there: `settings`
-holds API keys, and UserDefaults is not encrypted.
+tell a purge from a reinstall. A list in UserDefaults does
+(`DURABLE_STORAGE_OUTDATED_KEY`, through React Native's `Settings`): it
+survives a purge and goes with the app. It names the keys whose copy is not up
+to date, because the Keychain refused the write; such a copy is never restored,
+and the next launch or write brings it up to date. No list yet means a first
+launch: every copy is an earlier install's, so all of them are out of date.
+Only names go there, never a value: `settings` holds API keys, and
+UserDefaults is not encrypted.
 
 A removed key's copy is blanked, not deleted, so that copies stay in the order
-of the writes; a blank copy reads as none. A restored session gets a last
+of the writes; a blank copy reads as none. It is blanked before the value
+leaves the store, so an app killed in between does not restore it. A restored session gets a last
 activity of 0, so an inactivity timeout signs it out.
 
 The wrapper replaces `set` and `remove` with `Object.defineProperty` on the

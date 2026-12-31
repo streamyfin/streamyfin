@@ -43,8 +43,9 @@ export const DURABLE_STORAGE_NUMBER_KEYS: readonly string[] = [
 export const DURABLE_STORAGE_BACKUP_PREFIX = "mmkv_durable_";
 
 /**
- * UserDefaults key saying this install has already launched. UserDefaults
- * outlives a purge and goes with the app, while the Keychain outlives both:
- * this is what tells a purge from a reinstall.
+ * UserDefaults key listing the durable keys whose Keychain copy is not up to
+ * date, by name only. UserDefaults outlives a purge and goes with the app,
+ * while the Keychain outlives both: a missing list tells a reinstall from a
+ * purge.
  */
-export const DURABLE_STORAGE_INSTALLED_KEY = "durable_storage_installed";
+export const DURABLE_STORAGE_OUTDATED_KEY = "durable_storage_outdated";
