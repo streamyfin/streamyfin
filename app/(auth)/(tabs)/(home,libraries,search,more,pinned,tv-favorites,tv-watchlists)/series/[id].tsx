@@ -200,7 +200,7 @@ const page: React.FC = () => {
     item,
     "backdrop",
     { width: windowWidth, height: headerHeight },
-    !isOffline,
+    { enabled: !isOffline },
   );
 
   if (!item)

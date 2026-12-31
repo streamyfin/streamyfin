@@ -62,10 +62,22 @@ describe("useIsClockOnLight", () => {
     Type: "Movie" as const,
     BackdropImageTags: ["tag"],
   };
-  const use = (enabled = true) =>
-    renderHook(() => useIsClockOnLight(item, "backdrop", BOX, enabled), {
-      wrapper: QueryWrapper,
-    });
+  const withBlurhash = {
+    ...item,
+    ImageBlurHashes: { Backdrop: { tag: "LEHV6nWB2yk8" } },
+  };
+  const use = (
+    options: Partial<Parameters<typeof useIsClockOnLight>[3]> = {},
+    shown: typeof item = item,
+  ) =>
+    renderHook(
+      () =>
+        useIsClockOnLight(shown, "backdrop", BOX, {
+          enabled: true,
+          ...options,
+        }),
+      { wrapper: QueryWrapper },
+    );
 
   beforeEach(() => {
     jest.mocked(downloadBytes).mockReset().mockResolvedValue(new Uint8Array());
@@ -103,6 +115,23 @@ describe("useIsClockOnLight", () => {
     await waitFor(() => expect(result.current.isClockOnLight(0)).toBe(true));
   });
 
+  // The picture's blurhash is as light, and stays when the picture fails.
+  test("the clock does not wait for the picture over its blurhash", async () => {
+    stubReactNative({ OS: "android" });
+    const { result } = await use({ showsBlurhash: true }, withBlurhash);
+    await waitFor(() => expect(result.current.isClockOnLight(0)).toBe(true));
+  });
+
+  test("the clock waits where no blurhash is drawn, or there is none", async () => {
+    stubReactNative({ OS: "android" });
+    const notDrawn = await use({}, withBlurhash);
+    const none = await use({ showsBlurhash: true });
+    await waitFor(() => expect(pngLuminanceMap).toHaveBeenCalled());
+    await act(async () => {});
+    expect(notDrawn.result.current.isClockOnLight(0)).toBe(false);
+    expect(none.result.current.isClockOnLight(0)).toBe(false);
+  });
+
   test("a picture that can't be read keeps the white clock", async () => {
     stubReactNative({ OS: "android" });
     jest.mocked(downloadBytes).mockRejectedValue(new Error("offline"));
@@ -116,7 +145,7 @@ describe("useIsClockOnLight", () => {
     stubReactNative({ OS: "ios" });
     await use();
     stubReactNative({ OS: "android" });
-    await use(false);
+    await use({ enabled: false });
     expect(downloadBytes).not.toHaveBeenCalled();
   });
 });

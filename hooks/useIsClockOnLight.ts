@@ -12,12 +12,23 @@ import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/utils/atoms/api";
 import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { downloadBytes } from "@/utils/downloadBytes";
-import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
+import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { type LuminanceMap, pngLuminanceMap } from "@/utils/pngLuminances";
 
 interface Box {
   width: number;
   height: number;
+}
+
+interface PictureOptions {
+  /** The server can be asked, and the picture is the one it has. */
+  enabled: boolean;
+  /**
+   * The page draws the picture's blurhash until the picture is in, or for good
+   * when it fails. It is as light as the picture, and `onDisplay` never tells
+   * of it.
+   */
+  showsBlurhash?: boolean;
 }
 
 /**
@@ -54,7 +65,7 @@ interface ClockOnPicture {
    * False until that is known, and for a picture that can't be read.
    */
   isClockOnLight: (shift: number) => boolean;
-  /** For the picture: until it shows, the clock is over the black page. */
+  /** For the picture: until something of it shows, the clock is over the black page. */
   onDisplay: () => void;
 }
 
@@ -63,19 +74,19 @@ export const useIsClockOnLight = (
   item: BaseItemDto | null | undefined,
   kind: "backdrop" | "primary",
   { width, height }: Box,
-  /** The server can be asked, and the picture is the one it has. */
-  enabled: boolean,
+  { enabled, showsBlurhash = false }: PictureOptions,
 ): ClockOnPicture => {
   const api = useAtomValue(apiAtom);
   const { top } = useSafeAreaInsets();
-  const url = useMemo(() => {
+  const picture = useMemo(() => {
     if (!enabled || Platform.OS !== "android" || Platform.isTV) return null;
-    const picture = getItemImageUrl(api, item, kind, {
+    return resolveItemImageUrl(api, item, kind, {
       width: CLOCK_SAMPLE_WIDTH,
       pixels: true,
     });
-    return picture && `${picture}&format=Png`;
   }, [api, item, kind, enabled]);
+  const url = picture && `${picture.url}&format=Png`;
+  const hasBlurhash = showsBlurhash && !!picture?.ref.blurhash;
   const { data: map } = useQuery({
     queryKey: ["pictureLuminances", url],
     queryFn: () =>
@@ -90,7 +101,7 @@ export const useIsClockOnLight = (
   });
   const [shownUrl, setShownUrl] = useState<string | null>(null);
   const onDisplay = useCallback(() => setShownUrl(url), [url]);
-  const isShown = url !== null && shownUrl === url;
+  const isShown = url !== null && (hasBlurhash || shownUrl === url);
   const isClockOnLight = useCallback(
     (shift: number) =>
       isShown &&

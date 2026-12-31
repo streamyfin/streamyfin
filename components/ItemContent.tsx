@@ -135,7 +135,7 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     item,
     headerImageKind,
     { width: windowWidth, height: headerHeight },
-    !isOffline,
+    { enabled: !isOffline, showsBlurhash: true },
   );
 
   const [selectedOptions, setSelectedOptions] = useState<
