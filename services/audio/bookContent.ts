@@ -662,8 +662,15 @@ export const createBookContent = ({
   };
 
   /** A book pressed here: songs another client adds while it is read wait for it. */
-  const startBook = (listed: Audiobook, options?: ResumeBookOptions) =>
-    followLocalStart(resumeBook(listed, options));
+  const startBook = (listed: Audiobook, options?: ResumeBookOptions) => {
+    const started = resumeBook(listed, options);
+    const request = opening;
+    // The claim is read again each time: closing another book gives this one a new claim.
+    const endStart = followLocalStart(
+      () => request === opening && isLatestPlay(),
+    );
+    return started.finally(endStart);
+  };
 
   const seekBook = (bookPositionSeconds: number) =>
     seekTo(bookPositionSeconds, true);

@@ -23,7 +23,7 @@ jest.mock("@/providers/AudioStorage", () => ({
 }));
 jest.mock("@/constants/Audio", () => ({
   ...jest.requireActual("@/constants/Audio"),
-  REMOTE_PLAY_QUEUE_TIMEOUT_MS: 200,
+  REMOTE_PLAY_QUEUE_TIMEOUT_MS: 400,
 }));
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async () => null,
@@ -211,5 +211,54 @@ describe("songs added while a play pressed here before them reads its songs", ()
     expect(phone.starts()).toBe(0);
     await finish(LIST);
     expect(phone.playing()).toBe("c");
+  });
+
+  test("an answer that never comes holds several of them no longer than one", async () => {
+    const phone = await setup(["a"]);
+    const finish = await phone.press("Play all");
+    const joined: number[] = [];
+    await Promise.all(
+      ["x", "y", "z"].map((id) =>
+        phone.receive("PlayLast", id).then(() => joined.push(Date.now())),
+      ),
+    );
+    expect(phone.queue()).toEqual(["a", "x", "y", "z"]);
+    expect(joined[2] - joined[0]).toBeLessThan(200);
+    await finish(LIST);
+  });
+
+  test("they start at once when a PlayNow, stopped since, took its place", async () => {
+    const phone = await setup([]);
+    const finish = await phone.press("Play all");
+    await phone.receive("PlayNow", "y");
+    await phone.content.stop();
+    const sentAt = Date.now();
+    await phone.receive("PlayLast", "x");
+    expect(Date.now() - sentAt).toBeLessThan(200);
+    expect(phone.playing()).toBe("x");
+    await finish(LIST);
+    expect(phone.queue()).toEqual(["x"]);
+  });
+
+  test("a song tapped here meanwhile ends their wait", async () => {
+    const phone = await setup([]);
+    await phone.press("Play all");
+    const added = phone.receive("PlayLast", "x");
+    await settle();
+    const tappedAt = Date.now();
+    await phone.content.start([song("e")], { index: 0 });
+    await added;
+    expect(Date.now() - tappedAt).toBeLessThan(200);
+    expect(phone.queue()).toEqual(["e", "x"]);
+    expect(phone.playing()).toBe("e");
+  });
+
+  test("another account does not wait for it", async () => {
+    const phone = await setup([]);
+    await phone.press("Play all");
+    store.set(userAtom, { Id: "user-b" });
+    phone.session.configure({ api: makeApi(), userId: "user-b" });
+    await phone.receive("PlayLast", "x");
+    expect(phone.playing()).toBe("x");
   });
 });

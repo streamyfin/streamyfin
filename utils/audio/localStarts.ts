@@ -1,28 +1,31 @@
-const reading = new Set<Promise<unknown>>();
+import { LOCAL_START_POLL_MS } from "@/constants/Audio";
 
-/** Follows a play pressed here until it started or gave up: songs another client adds meanwhile wait for it. */
-export const followLocalStart = <T>(start: Promise<T>): Promise<T> => {
+interface LocalStart {
+  pressedAt: number;
+  isWanted: () => boolean;
+}
+
+const reading = new Set<LocalStart>();
+
+/**
+ * Follows a play pressed here until the returned end is called: songs another client adds meanwhile wait for it, as
+ * long as `isWanted` says nothing took its place.
+ */
+export const followLocalStart = (isWanted: () => boolean) => {
+  const start = { pressedAt: Date.now(), isWanted };
   reading.add(start);
-  const end = () => void reading.delete(start);
-  start.then(end, end);
-  return start;
+  return () => void reading.delete(start);
 };
 
-/** Waits for the plays pressed here: false when one still reads what to play after `timeoutMs`. */
+/** Waits for the play pressed here: false when it still reads what to play `timeoutMs` after its press. */
 export const waitForLocalStarts = async (
   timeoutMs: number,
 ): Promise<boolean> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let isLate = false;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(() => {
-      isLate = true;
-      resolve();
-    }, timeoutMs);
-  });
-  // Another one may be pressed during the wait.
-  while (reading.size > 0 && !isLate)
-    await Promise.race([Promise.allSettled([...reading]), late]);
-  clearTimeout(timer);
-  return reading.size === 0;
+  for (;;) {
+    // Asked again each time: a stop or a newer play drops it without a word.
+    const start = [...reading].find(({ isWanted }) => isWanted());
+    if (!start) return true;
+    if (Date.now() - start.pressedAt >= timeoutMs) return false;
+    await new Promise((resolve) => setTimeout(resolve, LOCAL_START_POLL_MS));
+  }
 };

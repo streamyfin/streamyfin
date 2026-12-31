@@ -243,7 +243,8 @@ export const createRemotePlay = ({
       if (areSongsDropped()) return null;
 
       if (isAdd) {
-        // A play pressed here before them keeps its turn: they go behind what it starts.
+        // A play pressed here before them keeps its turn: they go behind what it starts. The time counts from its
+        // press, so songs added one after the other share it.
         const isReadHere = !(await waitForLocalStarts(
           REMOTE_PLAY_QUEUE_TIMEOUT_MS,
         ));

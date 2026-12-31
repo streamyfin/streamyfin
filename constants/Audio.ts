@@ -59,3 +59,6 @@ export const REMOTE_PLAY_ITEM_TIMEOUT_MS = 3_000;
 
 /** Longest wait for each batch of the songs such a command lists. Past it, the songs of the other batches play. */
 export const REMOTE_PLAY_QUEUE_TIMEOUT_MS = 10_000;
+
+/** How often, in ms, songs another client adds check whether the play pressed here before them has started. */
+export const LOCAL_START_POLL_MS = 50;

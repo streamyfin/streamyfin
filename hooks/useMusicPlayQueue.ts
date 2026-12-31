@@ -37,6 +37,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
       startingRef.current = true;
       setIsStarting(true);
       const isLatestPlay = claimPlay();
+      const endStart = followLocalStart(isLatestPlay);
       try {
         const response = await getLibraryApi(api).getItems(
           buildMusicQueueQuery(source, { shuffle }),
@@ -54,6 +55,7 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
         writeErrorLog("Music play queue failed to start", error);
         toast.error(t("common.something_went_wrong"));
       } finally {
+        endStart();
         startingRef.current = false;
         setIsStarting(false);
       }
@@ -61,8 +63,8 @@ export const useMusicPlayQueue = (source: MusicQueueSource | null) => {
     [api, source, claimPlay, t, navigation],
   );
 
-  const playAll = useCallback(() => followLocalStart(start(false)), [start]);
-  const shuffle = useCallback(() => followLocalStart(start(true)), [start]);
+  const playAll = useCallback(() => start(false), [start]);
+  const shuffle = useCallback(() => start(true), [start]);
 
   return { playAll, shuffle, isStarting };
 };

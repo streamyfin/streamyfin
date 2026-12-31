@@ -46,7 +46,7 @@ export const usePlayFromSongList = (
   const { isConnected, serverConnected } = useNetworkStatus();
   const isOffline = !isConnected || serverConnected === false;
 
-  const play = useCallback(
+  return useCallback(
     async (track: BaseItemDto) => {
       const index = songs.findIndex((song) => song.Id === track.Id);
       const first = Math.max(0, index - MUSIC_PLAY_QUEUE_MAX_ITEMS / 2);
@@ -57,6 +57,7 @@ export const usePlayFromSongList = (
       }
 
       const isLatestPlay = claimPlay();
+      const endStart = followLocalStart(isLatestPlay);
       let rest: BaseItemDto[] = [];
       // Aborted by hand: the request's own timeout only counts idle time on
       // iOS, and a slow answer would keep going past it.
@@ -75,6 +76,7 @@ export const usePlayFromSongList = (
         writeInfoLog("Playing the loaded songs only, the rest failed", error);
       } finally {
         clearTimeout(timer);
+        endStart();
       }
       if (!isLatestPlay()) return;
       playTrackRef.current(track, queueAround([...songs, ...rest], first));
@@ -89,9 +91,5 @@ export const usePlayFromSongList = (
       playTrack,
       claimPlay,
     ],
-  );
-  return useCallback(
-    (track: BaseItemDto) => followLocalStart(play(track)),
-    [play],
   );
 };
