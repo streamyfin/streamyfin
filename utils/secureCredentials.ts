@@ -16,7 +16,6 @@ import {
   getSeerrPassword,
   saveSeerrPassword,
 } from "./seerrPassword";
-import { stripLegacyRoutePrefix } from "./serverUrl/legacyRoutePrefix";
 import { settledWithin } from "./settledWithin";
 
 const CREDENTIAL_KEY_PREFIX = "credential_";
@@ -237,6 +236,9 @@ const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
  */
 export const accountChangesSettled = (): Promise<void> => lastChange;
 
+// Where the servers moved since the app started, for the pages opened before.
+const movedTo = new Map<string, string>();
+
 /**
  * Removes a saved account the user forgets, and resolves to the credential it
  * had. A keychain that will not hand that over must not keep the account: it
@@ -248,6 +250,7 @@ export const removeSavedAccount = (
 ): Promise<ServerCredential | null> =>
   inTurn(async () => {
     // A page opened before the server moved still asks for its old address.
+    // Only then: the account can be saved at the root as an entry of its own.
     const isSavedThere = getPreviousServers().some(
       (server) =>
         server.address === serverUrl &&
@@ -255,7 +258,7 @@ export const removeSavedAccount = (
     );
     const address = isSavedThere
       ? serverUrl
-      : stripLegacyRoutePrefix(serverUrl);
+      : (movedTo.get(serverUrl) ?? serverUrl);
     const credential = await getAccountCredential(address, userId).catch(
       () => null,
     );
@@ -670,6 +673,7 @@ async function moveSavedServer(from: string, to: string): Promise<void> {
     return server.address === to ? [] : [server];
   });
   storage.set("previousServers", JSON.stringify(updated));
+  movedTo.set(from, to);
 
   for (const account of source.accounts) {
     await removeAccountSecrets(from, account.userId);

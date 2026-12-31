@@ -468,6 +468,33 @@ describe("renameSavedServer", () => {
     },
   );
 
+  // The accounts sheet on phones keeps a removed account until it is opened
+  // again. The same user can be saved at the root too, as another entry.
+  test("leaves the account saved at the root when the one under the prefix is removed twice", async () => {
+    // A server no test here moves: a move is remembered while the app runs.
+    const ROOT = "https://twice.example.com";
+    const PREFIXED = `${ROOT}/emby`;
+    await saved("a", { serverUrl: PREFIXED });
+    await saved("a", { serverUrl: ROOT, token: "token-root" });
+
+    await removeSavedAccount(PREFIXED, "a");
+    expect(await removeSavedAccount(PREFIXED, "a")).toBeNull();
+
+    expect(await getAccountCredential(PREFIXED, "a")).toBeNull();
+    expect(await getAccountCredential(ROOT, "a")).toMatchObject({
+      token: "token-root",
+    });
+    expect(
+      getPreviousServers().map(({ address, accounts }) => [
+        address,
+        accounts.length,
+      ]),
+    ).toEqual([
+      [PREFIXED, 0],
+      [ROOT, 1],
+    ]);
+  });
+
   // Unlike a removal the user asked for, one that only found no credential
   // under the old address must not reach the account at the new one.
   test("keeps an account a sign-in did not find under the address its server left", async () => {

@@ -31,6 +31,7 @@ import {
   credentialKey,
   getAccountCredential,
   getPreviousServers,
+  renameSavedServer,
   saveAccountCredential,
   updateServerCustomHeaders,
   updateServerLocalConfig,
@@ -206,6 +207,12 @@ const saveAccount = (
     securityType: "none",
     ...overrides,
   });
+
+/** The account of a server saved under the prefix, then moved to its root. */
+const saveAccountOfMovedServer = async () => {
+  await saveAccount({ serverUrl: LEGACY_SERVER });
+  await renameSavedServer(LEGACY_SERVER, SERVER);
+};
 
 beforeEach(() => {
   clearMmkv();
@@ -1369,7 +1376,7 @@ describe("JellyfinProvider saved account removal", () => {
   // The TV sign-in page keeps the address it was opened with, and the server
   // can have moved off it since: the account and its session are at the root.
   it("lets a sign-in on the address a server left wait for that end too", async () => {
-    await saveAccount();
+    await saveAccountOfMovedServer();
     server
       .onPost(`${LEGACY_SERVER}/Users/AuthenticateByName`)
       .reply(200, { AccessToken: FRESH_TOKEN, User: USER });
@@ -1460,7 +1467,7 @@ describe("JellyfinProvider saved account removal", () => {
   // A sheet opened before the server moved removes at the root address, where
   // the user can sign in meanwhile.
   it("lets a sign-in at the root wait for a removal asked on the address the server left", async () => {
-    await saveAccount();
+    await saveAccountOfMovedServer();
     server
       .onPost(`${SERVER}/Users/AuthenticateByName`)
       .reply(200, { AccessToken: FRESH_TOKEN, User: USER });
