@@ -11,7 +11,11 @@ import { SETTINGS_BY_ACCOUNT_KEY } from "@/utils/accountSettings";
 import { pluginRefreshOverlay } from "@/utils/atoms/settingsOverrides";
 import { INTEGRATION_CONFIG_KEY_PREFIX } from "@/utils/customHeaders/integrations";
 import { acceptedOriginsKey } from "@/utils/customHeaders/origins";
-import { runStorageMigrations } from "@/utils/migrations";
+import * as log from "@/utils/log";
+import {
+  LATEST_SCHEMA_VERSION,
+  runStorageMigrations,
+} from "@/utils/migrations";
 import {
   PLUGIN_APPLIED_DEFAULTS_KEY,
   PLUGIN_SETTINGS_ACCOUNT_KEY,
@@ -315,6 +319,27 @@ describe("keepDurableKeysAcrossPurges", () => {
     expect(launch().getNumber(INACTIVITY_LAST_ACTIVITY_STORAGE_KEY)).toBe(0);
   });
 
+  it("expires a session before restoring it, as the app can be killed in between", () => {
+    launch().set("token", "abc123");
+    purgeCaches();
+    const storage = createMMKV();
+    const set = storage.set;
+    let activityAtRestore: number | undefined;
+    storage.set = (key, value) => {
+      if (key === "token") {
+        activityAtRestore = storage.getNumber(
+          INACTIVITY_LAST_ACTIVITY_STORAGE_KEY,
+        );
+      }
+      set(key, value);
+    };
+
+    keepDurableKeysAcrossPurges(storage);
+
+    expect(storage.getString("token")).toBe("abc123");
+    expect(activityAtRestore).toBe(0);
+  });
+
   it("keeps the last activity of a session no purge touched", () => {
     const first = launch();
     first.set("token", "abc123");
@@ -351,6 +376,17 @@ describe("keepDurableKeysAcrossPurges", () => {
   });
 
   describe("on the first launch of an install", () => {
+    it("runs no migration", () => {
+      const logged = jest.spyOn(log, "writeInfoLog");
+
+      const storage = launch();
+
+      expect(logged).not.toHaveBeenCalled();
+      expect(storage.getNumber("storageSchemaVersion")).toBe(
+        LATEST_SCHEMA_VERSION,
+      );
+    });
+
     it("opens as new after a reinstall, and forgets the earlier install", () => {
       const before = launch();
       before.set("token", "abc123");

@@ -63,14 +63,15 @@ const readStoredList = (storage: Storage): unknown => {
 };
 
 const restore = (storage: Storage, key: string, saved: string) => {
+  // The purge took the last activity too. Counting from now would leave a TV
+  // left alone past its inactivity timeout signed in, so count from long ago:
+  // InactivityProvider signs out if there is a timeout. Before the token:
+  // killed in between, the next launch restores both.
+  if (key === "token") storage.set(INACTIVITY_LAST_ACTIVITY_STORAGE_KEY, 0);
   storage.set(
     key,
     DURABLE_STORAGE_NUMBER_KEYS.includes(key) ? Number(saved) : saved,
   );
-  // The purge took the last activity too. Counting from now would leave a TV
-  // left alone past its inactivity timeout signed in, so count from long ago:
-  // InactivityProvider signs out if there is a timeout.
-  if (key === "token") storage.set(INACTIVITY_LAST_ACTIVITY_STORAGE_KEY, 0);
 };
 
 /**
