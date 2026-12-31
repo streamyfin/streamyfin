@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import useRouter from "@/hooks/useAppRouter";
+import { userAtom } from "@/utils/atoms/api";
 import {
   type TVOptionItem,
   tvOptionModalAtom,
@@ -35,7 +36,11 @@ export const useTVOptionModal = () => {
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
       armPressedOpener();
-      const pushed = router.push("/(auth)/tv-option-modal");
+      const pushed = router.push(
+        store.get(userAtom)?.Id
+          ? "/(auth)/tv-option-modal"
+          : "/tv-login-option-modal",
+      );
       // Another sheet is on its way up, and reads the same atom.
       if (!pushed) store.set(tvOptionModalAtom, previous);
       return pushed;

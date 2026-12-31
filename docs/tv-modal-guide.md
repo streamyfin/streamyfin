@@ -183,6 +183,11 @@ Add the modal route to `app/_layout.tsx`:
 />
 ```
 
+A screen shown before sign-in cannot open a route of `(auth)`: with no user, the guard
+(`redirectForAuth`) replaces it with a new sign-in page, and what was typed is lost. Such a
+modal needs a route outside `(auth)`, as `tv-account-select-modal` has. `useTVOptionModal`
+serves both sides: signed out, it opens the same sheet at `/tv-login-option-modal`.
+
 ### Usage
 
 ```typescript

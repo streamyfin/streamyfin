@@ -26,42 +26,41 @@ import { episodeCode } from "@/utils/episodeLabel";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
+import {
+  type TVPlayerCardPlacement,
+  useTVPlayerCardPlacement,
+} from "./hooks/useTVPlayerCardPlacement";
 
-export interface TVNextEpisodeCountdownProps {
+export interface TVNextEpisodeCountdownProps extends TVPlayerCardPlacement {
   nextItem: BaseItemDto;
   api: Api | null;
-  show: boolean;
   isPlaying: boolean;
   onFinish: () => void;
   /** Called when user presses the card to skip to next episode */
   onPlayNext?: () => void;
-  /** Whether controls are visible - affects card position */
-  controlsVisible?: boolean;
   /** Callback ref setter for focus guide destination pattern */
   refSetter?: (ref: ViewInstance | null) => void;
   /** Whether this component should receive initial focus */
   hasTVPreferredFocus?: boolean;
+  /** Told as the card gains and loses the focus. It cannot tell of its own unmount. */
+  onFocusChange?: (focused: boolean) => void;
   /** Destination used when moving down from this card */
   playButtonRef?: ViewInstance | null;
 }
-
-// Position constants — kept in sync with TVSkipSegmentCard (the two are
-// mutually exclusive). See TVSkipSegmentCard for the BOTTOM_WITH_CONTROLS
-// rationale (220 sits just above the controls bar; 300 floated too high).
-const BOTTOM_WITH_CONTROLS = scaleSize(220);
-const BOTTOM_WITHOUT_CONTROLS = scaleSize(120);
 
 export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
   ({
     nextItem,
     api,
-    show,
     isPlaying,
     onFinish,
     onPlayNext,
-    controlsVisible = false,
+    controlsVisible,
+    buttonsTop,
+    buttonsRight,
     refSetter,
     hasTVPreferredFocus = true,
+    onFocusChange,
     playButtonRef: downDestination,
   }) => {
     const typography = useScaledTVTypography();
@@ -73,6 +72,8 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
       useTVFocusAnimation({
         scaleAmount: 1.05,
         duration: 120,
+        onFocus: () => onFocusChange?.(true),
+        onBlur: () => onFocusChange?.(false),
       });
 
     onFinishRef.current = onFinish;
@@ -84,42 +85,14 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
       width: scaleSize(180),
     });
 
-    // Animated position based on controls visibility
-    const bottomPosition = useSharedValue(
-      controlsVisible ? BOTTOM_WITH_CONTROLS : BOTTOM_WITHOUT_CONTROLS,
-    );
-
-    useEffect(() => {
-      const target = controlsVisible
-        ? BOTTOM_WITH_CONTROLS
-        : BOTTOM_WITHOUT_CONTROLS;
-      bottomPosition.value = withTiming(target, {
-        duration: 300,
-        easing: Easing.out(Easing.quad),
-      });
-    }, [controlsVisible, bottomPosition]);
-
-    const containerAnimatedStyle = useAnimatedStyle(() => ({
-      bottom: bottomPosition.value,
-    }));
+    const placementStyle = useTVPlayerCardPlacement({
+      controlsVisible,
+      buttonsTop,
+      buttonsRight,
+    });
 
     // Progress animation - pause/resume without resetting
-    const prevShowRef = useRef(false);
-
     useEffect(() => {
-      const justStartedShowing = show && !prevShowRef.current;
-      prevShowRef.current = show;
-
-      if (!show) {
-        cancelAnimation(progress);
-        progress.value = 0;
-        return;
-      }
-
-      if (justStartedShowing) {
-        progress.value = 0;
-      }
-
       if (!isPlaying) {
         cancelAnimation(progress);
         return;
@@ -144,7 +117,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
         cancelled.value = true;
         cancelAnimation(progress);
       };
-    }, [show, isPlaying, progress, cancelled, finish]);
+    }, [isPlaying, progress, cancelled, finish]);
 
     const progressStyle = useAnimatedStyle(() => ({
       width: `${progress.value * 100}%`,
@@ -152,15 +125,13 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
 
     const styles = useMemo(() => createStyles(typography), [typography]);
 
-    if (!show) return null;
-
     // A play queue can line up a movie, which has neither a series nor an
     // episode number to show.
     const isEpisode = nextItem.Type === "Episode";
 
     return (
       <Animated.View
-        style={[styles.container, containerAnimatedStyle]}
+        style={[styles.container, placementStyle]}
         pointerEvents='box-none'
       >
         <Pressable
@@ -172,7 +143,7 @@ export const TVNextEpisodeCountdown: FC<TVNextEpisodeCountdownProps> = memo(
           focusable={true}
         >
           <RNAnimated.View
-            style={[animatedStyle, focused && styles.focusedCard]}
+            style={[styles.card, animatedStyle, focused && styles.focusedCard]}
           >
             <BlurView intensity={80} tint='dark' style={styles.blur}>
               <View style={styles.innerContainer}>
@@ -226,8 +197,11 @@ const createStyles = (typography: ReturnType<typeof useScaledTVTypography>) =>
   StyleSheet.create({
     container: {
       position: "absolute",
-      right: scaleSize(80),
       zIndex: 100,
+    },
+    card: {
+      // Grows away from the control buttons and the end of their row.
+      transformOrigin: "right bottom",
     },
     focusedCard: {
       shadowColor: "#fff",

@@ -19,6 +19,7 @@ import { TVSheetTiming } from "@/constants/TVSheet";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { makeSharedValue } from "@/test-utils/reanimated";
 import { openRoutes, pressMenu } from "@/test-utils/tvModalRoutes";
+import { userAtom } from "@/utils/atoms/api";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
 import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
 import { useStopBeforeLeaving } from "@/utils/directPlayer/playerPage";
@@ -214,7 +215,13 @@ const ask = async () => {
   return app;
 };
 
+beforeEach(() => {
+  // Signed out, a sheet opens on a route of its own.
+  store.set(userAtom, { Id: "user" });
+});
+
 afterEach(() => {
+  store.set(userAtom, null);
   store.set(settingsAtom, null);
   store.set(tvOptionModalAtom, null);
 });
