@@ -75,7 +75,7 @@ import { useDownload } from "@/providers/DownloadProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
-import { useSettings } from "@/utils/atoms/settings";
+import { type Settings, useSettings } from "@/utils/atoms/settings";
 import type { TVOptionItem } from "@/utils/atoms/tvOptionModal";
 import { bitrateLabel, toBitrateRequest } from "@/utils/bitrate";
 import { choosePlay, currentPlayChoice } from "@/utils/cast/playTarget";
@@ -121,6 +121,22 @@ interface ItemContentTVProps {
   itemWithSources?: BaseItemDto | null;
   isLoading?: boolean;
 }
+
+/** The options moved to `mediaSource`, with the tracks picked by hand. */
+const onVersion = (
+  options: SelectedOptions,
+  item: BaseItemDto,
+  mediaSource: MediaSourceInfo,
+  settings: Settings | null,
+  picks: TrackPicks,
+): SelectedOptions => ({
+  ...options,
+  mediaSource,
+  ...tracksOnVersion(item, mediaSource, settings, picks),
+  // A subtitle saved on this device belongs to the item, not to one of its
+  // versions.
+  ...(options.subtitlePath && { subtitleIndex: options.subtitleIndex }),
+});
 
 // Export as both ItemContentTV (for direct requires) and ItemContent (for platform-resolved imports)
 export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
@@ -229,16 +245,36 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
       [api, item],
     );
 
-    // Set default play options
+    // Set default play options. The same item loaded again, with a subtitle
+    // just downloaded for one, keeps what was picked by hand instead.
+    const lastDefaultSource = useRef(defaultMediaSource);
     useEffect(() => {
-      picks.current = {};
-      setSelectedOptions(() => ({
-        bitrate: defaultBitrate,
-        mediaSource: defaultMediaSource ?? undefined,
-        subtitleIndex:
-          downloadedTracks?.subtitleStreamIndex ?? defaultSubtitleIndex ?? -1,
-        audioIndex: downloadedTracks?.audioStreamIndex ?? defaultAudioIndex,
-      }));
+      const before = lastDefaultSource.current;
+      lastDefaultSource.current = defaultMediaSource;
+      const isReload =
+        !!before &&
+        before !== defaultMediaSource &&
+        before.Id === defaultMediaSource?.Id;
+      const reloadedSources = isReload
+        ? itemWithSources?.MediaSources
+        : undefined;
+      if (!reloadedSources) picks.current = {};
+      const picked = picks.current;
+      setSelectedOptions((prev) => {
+        const reloaded = reloadedSources?.find(
+          (source) => source.Id === prev?.mediaSource?.Id,
+        );
+        if (prev && item && reloaded) {
+          return onVersion(prev, item, reloaded, settings, picked);
+        }
+        return {
+          bitrate: defaultBitrate,
+          mediaSource: defaultMediaSource ?? undefined,
+          subtitleIndex:
+            downloadedTracks?.subtitleStreamIndex ?? defaultSubtitleIndex ?? -1,
+          audioIndex: downloadedTracks?.audioStreamIndex ?? defaultAudioIndex,
+        };
+      });
     }, [
       defaultAudioIndex,
       defaultBitrate,
@@ -580,22 +616,10 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
     const handleMediaSourceChange = useCallback(
       (mediaSource: MediaSourceInfo) => {
         if (!item) return;
-        const tracks = tracksOnVersion(
-          item,
-          mediaSource,
-          settings,
-          picks.current,
-        );
+        const picked = picks.current;
         setSelectedOptions((prev) =>
           prev
-            ? {
-                ...prev,
-                mediaSource,
-                ...tracks,
-                // A subtitle saved on this device belongs to the item, not to
-                // one of its versions.
-                ...(prev.subtitlePath && { subtitleIndex: prev.subtitleIndex }),
-              }
+            ? onVersion(prev, item, mediaSource, settings, picked)
             : undefined,
         );
       },
