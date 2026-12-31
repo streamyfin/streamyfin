@@ -1,5 +1,6 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, renderHook } from "@testing-library/react-native";
+import type { DownloadedItem } from "@/providers/Downloads/types";
 import { useShuffleQueue } from "./useShuffleQueue";
 
 const mockPlayMedia = jest.fn();
@@ -15,6 +16,10 @@ jest.mock("jotai", () => ({
   ...jest.requireActual("jotai"),
   useSetAtom: () => mockSetShuffleQueue,
 }));
+let mockDownload: Partial<DownloadedItem> | undefined;
+jest.mock("@/providers/Downloads/database", () => ({
+  getDownloadedItemById: () => mockDownload,
+}));
 jest.mock("@/hooks/useServerVersion", () => ({
   useServerVersion: () => "12.0.0",
 }));
@@ -22,8 +27,8 @@ jest.mock("@/utils/jellyfin/getDefaultPlaySettings", () => ({
   // Where an item starts is covered by getDefaultPlaySettings.test.ts.
   getAdjacentStartTicks: (item: BaseItemDto) =>
     item.UserData?.PlaybackPositionTicks,
-  getDefaultPlaySettings: () => ({
-    mediaSource: { Id: "source" },
+  getDefaultPlaySettings: (item: BaseItemDto) => ({
+    mediaSource: item.MediaSources?.[0] ?? { Id: "source" },
     audioIndex: 0,
     subtitleIndex: -1,
     bitrate: mockDefaultBitrate,
@@ -84,6 +89,76 @@ describe("useShuffleQueue", () => {
 
     expect(mockPlayMedia).not.toHaveBeenCalled();
     expect(mockSetShuffleQueue).not.toHaveBeenCalled();
+  });
+
+  // The mocked defaults are track 0 without subtitles. Records written by 0.51
+  // and older name no tracks: those start on the defaults, as they always did.
+  test.each([
+    ["the languages it was made in", { isTranscoded: false }, [2, -1]],
+    ["its defaults when the record is too old to name any", {}, [0, -1]],
+  ])(
+    "starts a download on %s",
+    async (_, made, [audioIndex, subtitleIndex]) => {
+      mockDownload = {
+        mediaSource: { Id: "source" },
+        userData: { audioStreamIndex: 2, subtitleStreamIndex: -1, ...made },
+      } as Partial<DownloadedItem>;
+      const { result } = await renderHook(() => useShuffleQueue());
+      await act(async () => {
+        result.current.startShuffle([{ Id: "episode-1", Type: "Episode" }], {
+          isOffline: true,
+        });
+      });
+      mockDownload = undefined;
+
+      expect(mockPlayMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          itemId: "episode-1",
+          offline: true,
+          audioIndex,
+          subtitleIndex,
+        }),
+        expect.anything(),
+      );
+    },
+  );
+
+  // CodeRabbit on #2958: looked for in the server's first version, the subtitle
+  // recorded for another one was taken for missing.
+  test("finds a download's subtitle in the version downloaded", async () => {
+    mockDownload = {
+      mediaSource: {
+        Id: "downloaded-version",
+        MediaStreams: [{ Type: "Subtitle", Index: 3, DeliveryMethod: "Embed" }],
+      },
+      userData: {
+        audioStreamIndex: 2,
+        subtitleStreamIndex: 3,
+        isTranscoded: false,
+      },
+    };
+    const { result } = await renderHook(() => useShuffleQueue());
+    await act(async () => {
+      result.current.startShuffle(
+        [
+          {
+            Id: "episode-1",
+            Type: "Episode",
+            MediaSources: [{ Id: "server-version", MediaStreams: [] }],
+          },
+        ],
+        { isOffline: true },
+      );
+    });
+    mockDownload = undefined;
+
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mediaSourceId: "downloaded-version",
+        subtitleIndex: 3,
+      }),
+      expect.anything(),
+    );
   });
 
   // Read as its value, Auto had none and the queue played without a cap.

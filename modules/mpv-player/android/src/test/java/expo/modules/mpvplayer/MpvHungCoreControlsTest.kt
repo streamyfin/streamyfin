@@ -400,6 +400,17 @@ class MpvHungCoreControlsTest {
         assertEquals(1.0, renderer.getSpeed(), 0.0)
     }
 
+    @Test fun aSubtitleSizeStuckInAHungMpvDoesNotHoldBackTheNextOnes() {
+        held += mpv.coreAnswers
+        renderer.setSubtitleScale(2.0)
+        assertTrue(mpv.reached.await(5, TimeUnit.SECONDS))
+        renderer.stop()
+        startMpv()
+        mpv.coreAnswers.countDown()
+        renderer.setSubtitleScale(1.5)
+        waitFor("sub-scale=1.5")
+    }
+
     // A pause just before the swap must not end up on the next episode.
     @Test fun mpvGetsAnEpisodeSwapInTheOrderItWasAskedFor() {
         renderer.pause()

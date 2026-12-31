@@ -46,6 +46,21 @@ export const TRANSCODE_PROGRESS_POLL_INTERVAL = 5_000;
 export const NEXT_EPISODE_COUNTDOWN_MS = 10_000;
 
 /**
+ * Wall-clock time, in ms, a file can play up to its end after a seek without
+ * the player reporting a position: it reports one a second, and the one a seek
+ * lands on can be missed. Times the speed, this is media time.
+ */
+export const UNREPORTED_END_MS = 1_500;
+
+/**
+ * Media time, in ms, an episode autoplay went on to has to play with the app
+ * inactive before it counts as started. iOS says "inactive" on the way out, and
+ * "background" moments later; also for Control Center or a notification, where
+ * it can last. Until then, leaving the app ends the session.
+ */
+export const AUTOPLAY_STARTED_INACTIVE_MS = 5_000;
+
+/**
  * Longest one playback report may hold the native player's report queue, in
  * ms. Reports go out one at a time so the server sees them in order, and the
  * SDK client has no timeout of its own: without this, one request that never
@@ -70,9 +85,11 @@ export type Bitrate = {
 };
 
 /**
- * The streaming caps, highest first: what a download is made at, what the
- * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
- * remote playback quality a receiver plays at. Max caps nothing.
+ * The streaming caps, highest first: what the pickers of this device offer
+ * after Auto (`PLAYBACK_BITRATES`), and the remote playback quality a receiver
+ * plays at. Max caps nothing.
+ *
+ * Downloads left it for `VIDEO_BITRATES`, which the rest is to move to.
  */
 export const BITRATES: Bitrate[] = [
   { key: MAX_BITRATE_KEY, value: undefined },
@@ -82,6 +99,28 @@ export const BITRATES: Bitrate[] = [
   { key: "1 Mb/s", value: 1_000_000 },
   { key: "500 Kb/s", value: 500_000 },
   { key: "250 Kb/s", value: 250_000 },
+];
+
+/**
+ * The caps jellyfin-web offers for a video, under the names it gives them
+ * (`src/components/qualityOptions.js`), highest first after Max.
+ */
+export const VIDEO_BITRATES: Bitrate[] = [
+  { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "120 Mbps", value: 120_000_000 },
+  { key: "80 Mbps", value: 80_000_000 },
+  { key: "60 Mbps", value: 60_000_000 },
+  { key: "40 Mbps", value: 40_000_000 },
+  { key: "20 Mbps", value: 20_000_000 },
+  { key: "15 Mbps", value: 15_000_000 },
+  { key: "10 Mbps", value: 10_000_000 },
+  { key: "8 Mbps", value: 8_000_000 },
+  { key: "6 Mbps", value: 6_000_000 },
+  { key: "4 Mbps", value: 4_000_000 },
+  { key: "3 Mbps", value: 3_000_000 },
+  { key: "1.5 Mbps", value: 1_500_000 },
+  { key: "720 kbps", value: 720_000 },
+  { key: "420 kbps", value: 420_000 },
 ];
 
 /**

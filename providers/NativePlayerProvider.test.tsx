@@ -2540,6 +2540,11 @@ test("the next download's subtitle is chosen among those its menu lists", async 
     getDownloadedItemById: (id: string) =>
       id === "item-2" ? download : undefined,
   } as unknown as typeof mockDownloads;
+  mockDefaultPlaySettings.mockReturnValueOnce({
+    mediaSource: download.mediaSource,
+    audioIndex: undefined,
+    subtitleIndex: -1,
+  });
   try {
     await mount();
     await act(async () => {
@@ -2560,6 +2565,12 @@ test("the next download's subtitle is chosen among those its menu lists", async 
     mockDownloadUtils = mockDownloads;
   }
 
+  // Nothing carried over, so it plays what its download was made with.
+  expect(mockNegotiation.params.at(-1)?.req).toMatchObject({
+    itemId: "item-2",
+    audioIndex: 1,
+    subtitleIndex: 3,
+  });
   expect(mockDefaultPlaySettings).toHaveBeenCalledTimes(1);
   expect(mockDefaultPlaySettings.mock.calls[0][0]).toMatchObject({
     Id: "item-2",

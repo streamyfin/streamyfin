@@ -29,11 +29,15 @@ import { storage } from "@/utils/mmkv";
 import { offerSettingsLinkOnce } from "@/utils/notificationPermissions";
 import { isPlainTap, notificationRoute } from "@/utils/notificationRoute";
 import { Notifications } from "@/utils/notifications";
+import { onAppForeground } from "@/utils/onAppForeground";
 
 /**
- * Asks for notifications once per install, and says whether they are allowed.
+ * Asks for notifications once per install, and says whether they are allowed:
+ * null when that cannot be read, which is not a refusal.
  */
-const checkAndRequestPermissions = async (Notifications: any) => {
+const checkAndRequestPermissions = async (
+  Notifications: any,
+): Promise<boolean | null> => {
   try {
     const hasAskedBefore = storage.getString(PERMISSION_ASKED_KEY);
     let granted = false;
@@ -73,13 +77,14 @@ const checkAndRequestPermissions = async (Notifications: any) => {
       error,
     );
     console.error("Error checking/requesting notification permissions:", error);
-    return false;
+    return null;
   }
 };
 
 /**
  * Listens for notifications from mount on, and registers this device for them.
- * Returns the Expo push token once it is known.
+ * Returns the Expo push token once it is known, and null when notifications are
+ * refused: the server then has to forget the one it was given.
  *
  * The listeners are registered once on mount and never re-added: a response
  * must never be missed. The registration runs in the effect, not after the
@@ -87,11 +92,12 @@ const checkAndRequestPermissions = async (Notifications: any) => {
  * `setImmediate`, which is a microtask, so deferring through it changes
  * nothing. It re-runs for a different user or a changed admin flag only, not
  * for each new `user` object: `userAtom` takes a new object with the same Id
- * twice per launch. The push token is fetched once per mount of the hook, not
- * per process. A failed fetch is retried only when the user or the admin flag
- * changes.
+ * twice per launch, and when the app comes back from the system settings with
+ * another answer. The push token is fetched once per mount of the hook, not per
+ * process, and again once notifications are allowed again. A failed fetch is
+ * retried only when the registration runs again.
  */
-export const useNotificationRegistration = (): ExpoPushToken | undefined => {
+export const useNotificationRegistration = (): string | null | undefined => {
   const user = useAtomValue(userAtom);
   const userId = user?.Id;
   const isAdministrator = !!user?.Policy?.IsAdministrator;
@@ -101,8 +107,12 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
   const latestRouter = useRef(router);
   latestRouter.current = router;
 
-  const [expoPushToken, setExpoPushToken] = useState<ExpoPushToken>();
+  const [expoPushToken, setExpoPushToken] = useState<string | null>();
   const tokenFetch = useRef<"idle" | "pending" | "done">("idle");
+  // The last answer read: undefined until there is one, null when it could not
+  // be read.
+  const allowed = useRef<boolean | null | undefined>(undefined);
+  const tokenRequest = useRef(0);
   // A newer registration run supersedes one still awaiting: only the latest
   // may register or unregister the sessions task.
   const registrationRunRef = useRef(0);
@@ -154,14 +164,16 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
     const pushToken: EventSubscription = notifications.addPushTokenListener(
       (devicePushToken: DevicePushToken) => {
         if (tokenFetch.current !== "done") return;
+        const request = ++tokenRequest.current;
         notifications
           .getExpoPushTokenAsync({
             projectId: EXPO_PROJECT_ID,
             devicePushToken,
           })
           .then((token: ExpoPushToken) => {
+            if (request !== tokenRequest.current) return;
             tokenFetch.current = "done";
-            setExpoPushToken(token);
+            setExpoPushToken(token.data);
           })
           .catch((reason: any) => {
             writeErrorLog("Failed to refresh Expo push token", reason);
@@ -180,7 +192,7 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
     if (Platform.isTV || !Notifications) return;
     const notifications = Notifications;
 
-    const registerNotifications = async () => {
+    const registerNotifications = async (foregroundAnswer?: boolean) => {
       const run = ++registrationRunRef.current;
       // The task survives an admin signing out or switching to a non-admin
       // account, and would keep polling sessions under the wrong one. Before
@@ -192,7 +204,7 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
           }
         });
       }
-      if (Platform.OS === "android") {
+      if (foregroundAnswer === undefined && Platform.OS === "android") {
         await notifications.setNotificationChannelAsync("default", {
           name: "default",
           importance: notifications.AndroidImportance.DEFAULT,
@@ -210,11 +222,22 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
         );
       }
 
-      const granted = await checkAndRequestPermissions(notifications);
+      const granted =
+        foregroundAnswer ?? (await checkAndRequestPermissions(notifications));
+      // A newer run started while the permission check was out: it owns the
+      // answer and whatever comes next.
+      if (run !== registrationRunRef.current) return;
+      // One that cannot be read leaves the last answer as it was.
+      allowed.current = granted ?? allowed.current ?? null;
       if (!granted) {
+        if (granted === false) {
+          tokenRequest.current++;
+          tokenFetch.current = "idle";
+          setExpoPushToken(null);
+        }
         // The task only sets the app badge, which shows nothing without the
         // permission, and it would keep polling sessions in the background.
-        if (isAdministrator && run === registrationRunRef.current) {
+        if (isAdministrator) {
           void unregisterBackgroundFetchAsyncSessions();
         }
         console.log(
@@ -222,34 +245,37 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
         );
         return;
       }
-      // A newer run started while the permission check was out: it owns
-      // whatever comes next.
-      if (run !== registrationRunRef.current) return;
+
+      if (foregroundAnswer && Platform.OS === "ios") {
+        await offerSettingsLinkOnce(notifications, storage);
+        if (run !== registrationRunRef.current) return;
+      }
 
       if (isAdministrator) {
         await registerBackgroundFetchAsyncSessions();
+        if (run !== registrationRunRef.current) return;
       }
 
       // only create push token for real devices (pointless for emulators)
       if (Device.isDevice && tokenFetch.current === "idle") {
+        const request = ++tokenRequest.current;
         tokenFetch.current = "pending";
         notifications
           .getExpoPushTokenAsync({
             projectId: EXPO_PROJECT_ID,
           })
           .then((token: ExpoPushToken) => {
-            // The roll listener may already have refreshed it: that token is
-            // newer than the one this fetch was started with.
-            if (tokenFetch.current === "done") return;
+            if (request !== tokenRequest.current) return;
             if (token) {
               console.log("Expo push token obtained");
               tokenFetch.current = "done";
-              setExpoPushToken(token);
+              setExpoPushToken(token.data);
             } else {
               tokenFetch.current = "idle";
             }
           })
           .catch((reason: any) => {
+            if (request !== tokenRequest.current) return;
             tokenFetch.current = "idle";
             console.error("Failed to get push token:", reason);
             writeErrorLog("Failed to get Expo push token", reason);
@@ -258,6 +284,25 @@ export const useNotificationRegistration = (): ExpoPushToken | undefined => {
     };
 
     void registerNotifications();
+    let foregroundRead = 0;
+    const stopForeground = onAppForeground(() => {
+      // Still being asked, and the prompt itself brings the app back.
+      if (allowed.current === undefined) return;
+      const read = ++foregroundRead;
+      notifications
+        .getPermissionsAsync()
+        .then(({ status }) => {
+          const granted = status === "granted";
+          if (read === foregroundRead && granted !== allowed.current) {
+            void registerNotifications(granted);
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      foregroundRead++;
+      stopForeground();
+    };
   }, [userId, isAdministrator]);
 
   return expoPushToken;
