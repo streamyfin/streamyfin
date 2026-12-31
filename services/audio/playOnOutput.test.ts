@@ -302,6 +302,33 @@ test("follows the position, a pause, and the device moving on through the list",
   ]);
 });
 
+// The session answers an advance at once: the device has to count as playing by then, not as at the end still.
+describe("the device going back into a queue that ended", () => {
+  const goesBack = async (upcoming: SessionEntry[]) => {
+    const context = await playingB({ upcoming: [c, d] });
+    context.says("playing", "d", 1);
+    context.says("ended", "d", 199);
+    context.output.subscribe((event) => {
+      if (event.type === "advanced")
+        void context.output.setUpcoming(upcoming, [a]);
+    });
+    context.says("playing", "b", 1);
+    await jest.advanceTimersByTimeAsync(PLAY_ON_QUEUE_EDIT_WAIT_MS);
+    return context;
+  };
+
+  test("is told the repeat set since", async () => {
+    const { repeats } = await goesBack([b, b]);
+    expect(repeats).toEqual(["RepeatOne"]);
+  });
+
+  test("gets the order set since", async () => {
+    const { loads } = await goesBack([d, c]);
+    expect(loads).toHaveLength(2);
+    expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
+  });
+});
+
 // The phone asleep hears nothing for some tracks, and someone at the device can choose any of them.
 test.each([
   ["several tracks on", "d"],

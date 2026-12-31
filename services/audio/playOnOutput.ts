@@ -264,6 +264,9 @@ export const createPlayOnOutput = ({
       return;
     }
     const entry = held[index];
+    // Before an advance is said: what the session answers it with goes by these.
+    playing = phase === "playing" || phase === "between";
+    stopped = phase === "stopped" || phase === "ended";
     if (index !== at) {
       const from = held[at];
       const fromPositionSeconds = position;
@@ -286,7 +289,6 @@ export const createPlayOnOutput = ({
       if (mine !== generation) return;
     }
     position = state.record.positionSec;
-    playing = phase === "playing" || phase === "between";
     const durationSeconds =
       state.record.durationSec || ticksToSecondsExact(entry.item.RunTimeTicks);
     const shown = `${entry.key} ${phase}`;
@@ -307,13 +309,11 @@ export const createPlayOnOutput = ({
         return;
       }
       ended = true;
-      stopped = true;
       position = 0;
       emit({ type: "ended", key: entry.key, positionSeconds: durationSeconds });
       return;
     }
     ended = false;
-    stopped = phase === "stopped";
     if (!changed) {
       emit({
         type: "progress",
