@@ -8,13 +8,16 @@ bun run e2e:setup
 adb -s emulator-5554 reverse tcp:18096 tcp:18096
 python3 e2e/suites/playback/run.py --device emulator-5554 --kind tv --engine mpv --controls classic
 python3 e2e/suites/playback/run.py --device emulator-5554 --kind tv --engine exoplayer --controls native --signed-in
+adb -s emulator-5556 reverse tcp:18096 tcp:18096
 python3 e2e/suites/playback/run.py --device emulator-5556 --kind phone
 ```
 
+**A case erases the app's data before it signs in**, accounts and settings included. Run it on a device
+you can lose, or pass `--signed-in`, which keeps the data of an app an earlier case signed in.
+
 Android TV has four cases: MPV and ExoPlayer, each under the app's own controls (`classic`) and under
 the native player's (`native`). A phone plays with MPV: ExoPlayer ships for Android TV only.
-`--signed-in` keeps the data of an app an earlier case signed in. `--window` is the time watched, 30 s
-unless given. FFmpeg has to be installed, as `e2e:setup` already asks.
+`--window` is the time watched, 30 s unless given. FFmpeg has to be installed, as `e2e:setup` already asks.
 
 ## What a case does
 
@@ -22,7 +25,8 @@ unless given. FFmpeg has to be installed, as `e2e:setup` already asks.
 then signs in, picks the engine and the controls in Settings, whatever they were on, clears logcat, opens
 the film from its library, whose order never changes, and presses Play. Once the player is up and its controls are gone, it watches the window, leaves the
 player and waits for the server to close the session. A native case puts the controls back on
-`classic`, even when it failed.
+`classic`, even when it failed. A case that fails once the film may have started stops the app, so
+nothing goes on playing, and still writes its report.
 
 ## What proves the playback
 
