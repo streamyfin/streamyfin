@@ -129,7 +129,7 @@ const MatchControl = ({
         marginBottom: 12,
         padding: 3,
         borderRadius: 10,
-        backgroundColor: SheetColors.field,
+        backgroundColor: Colors.surfaceRaised,
       }}
     >
       {[false, true].map((all) => {
@@ -145,9 +145,7 @@ const MatchControl = ({
               alignItems: "center",
               padding: 6,
               borderRadius: 8,
-              backgroundColor: selected
-                ? SheetColors.fieldSelected
-                : "transparent",
+              backgroundColor: selected ? Colors.surfaceHigh : "transparent",
             }}
           >
             <Text
@@ -158,7 +156,7 @@ const MatchControl = ({
               style={{
                 fontSize: 14,
                 fontWeight: "600",
-                color: selected ? "white" : SheetColors.secondaryText,
+                color: selected ? Colors.foreground : Colors.foregroundMuted,
               }}
             >
               {all
