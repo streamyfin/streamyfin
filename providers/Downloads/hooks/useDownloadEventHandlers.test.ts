@@ -672,6 +672,45 @@ describe("the card of a download", () => {
     expect(mockSendDownloadNotification).not.toHaveBeenCalled();
   });
 
+  // The server can take long to give the new address, or never do.
+  it.each(["complete", "error"] as const)(
+    "goes back in line before the server gives a new address (%s)",
+    async (event) => {
+      putOnItsWay({
+        ...record,
+        taskId: 46,
+        item: { ...item, RunTimeTicks: HOUR },
+        mediaSource: { TranscodingUrl: "/videos/item-1/stream.mp4" },
+      });
+      fakeFiles.add(VIDEO);
+      fakeFiles.setContent(VIDEO, transcodedMp4({ mediaSeconds: 3 }));
+      let answer = (_nothing: null) => {};
+      mockStreamUrl.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const cards = await showCards();
+      mockListeners.started?.({ ...started, taskId: 46 });
+      expect(cards()).toEqual([["item-1", "downloading"]]);
+
+      const settled =
+        event === "complete"
+          ? mockListeners.complete?.({ ...completed, taskId: 46 })
+          : mockListeners.error?.({
+              taskId: 46,
+              itemId: "item-1",
+              error: "HTTP error: 403",
+              failure: { kind: "http", status: 403 },
+            });
+
+      expect(cards()).toEqual([["item-1", "queued"]]);
+      answer(null);
+      await settled;
+      expect(cards()).toEqual([["item-1", "queued"]]);
+    },
+  );
+
   // The token can have changed since: it is asked for once more, with a new address.
   it("goes back in line without a word after a first refusal", async () => {
     putOnItsWay({ ...record, taskId: 42 });

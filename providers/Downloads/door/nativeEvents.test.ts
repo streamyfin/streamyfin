@@ -779,6 +779,19 @@ describe("a transfer that completes", () => {
       expect(enqueued()).toEqual([]);
     });
 
+    test("does not tell the end of the same title asked for again meanwhile", async () => {
+      given("running", { source: long, taskId: 7 });
+      mockStreamUrl.mockImplementation(async () => {
+        cancelDownload(ID);
+        given("done", { source: long, createdAt: 2 });
+        return { url: NEW_URL, mediaSource: long };
+      });
+
+      expect(await short()).toBeUndefined();
+
+      expect(getRecord(ID)?.state).toBe("done");
+    });
+
     test("waits with the others when the queue is paused", async () => {
       given("running", { source: long, taskId: 7 });
       storage.set(DOWNLOAD_QUEUE_PAUSED_KEY, true);

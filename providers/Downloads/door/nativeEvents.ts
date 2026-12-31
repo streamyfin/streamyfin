@@ -194,8 +194,10 @@ export function applyNetwork(
 async function handOverAgain(
   record: DownloadRecord,
   context: DoorContext,
+  onBackInLine?: () => void,
 ): Promise<DownloadRecord | undefined> {
   if (!isInQueue(record)) return record;
+  onBackInLine?.();
   try {
     // The pause may not have got to this one yet.
     if (isQueuePaused()) await pauseInNative(record.id);
@@ -203,17 +205,22 @@ async function handOverAgain(
   } catch (error) {
     writeErrorLog("Could not hand over a download again", error);
   }
-  return getRecord(record.id);
+  const current = getRecord(record.id);
+  // Cancelled and asked for again meanwhile: that download tells its own end.
+  return current?.createdAt === record.createdAt ? current : undefined;
 }
 
 /**
  * Native gave the title up. That is a failure to show, but for the first refusal by the server:
  * the token or the proxy's headers may have changed, so the title is handed over once more with a
  * new address.
+ *
+ * @param onBackInLine runs once the record says so, before the server is asked for that address.
  */
 export async function applyError(
   event: DownloadErrorEvent,
   context: DoorContext,
+  onBackInLine?: () => void,
 ): Promise<DownloadRecord | undefined> {
   const record = recordOf(event);
   if (!record) return undefined;
@@ -221,7 +228,7 @@ export async function applyError(
   const next = saved(() =>
     noteFailure(record, failure, context.network, keptBytes),
   );
-  return next && handOverAgain(next, context);
+  return next && handOverAgain(next, context, onBackInLine);
 }
 
 /**
@@ -229,10 +236,13 @@ export async function applyError(
  * A video no record waits for was cancelled while it ended, and is deleted.
  *
  * A conversion that ended short is handed over once more, as another conversion.
+ *
+ * @param onBackInLine runs once the record says so, before the server is asked for its address.
  */
 export async function applyCompleted(
   event: DownloadCompleteEvent,
   context: DoorContext,
+  onBackInLine?: () => void,
 ): Promise<DownloadRecord | undefined> {
   // A music download, which follows its own tasks.
   if (!event.itemId) return undefined;
@@ -246,5 +256,5 @@ export async function applyCompleted(
     record,
     new File(filePathToUri(destinationPathOf(record))),
   );
-  return next && handOverAgain(next, context);
+  return next && handOverAgain(next, context, onBackInLine);
 }
