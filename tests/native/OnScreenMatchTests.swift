@@ -47,6 +47,7 @@ enum OnScreenMatchTests {
 		testConstants(cases.constants)
 		cases.matching.forEach(testMatching)
 		cases.tracker.forEach(testTracker)
+		testPortraits()
 		cases.alignment.forEach(testAlignment)
 		print("OnScreenMatch tests passed")
 	}
@@ -74,6 +75,18 @@ enum OnScreenMatchTests {
 		}
 		tracker.clear()
 		precondition(tracker.listed(at: test.steps.last?.now ?? 0).isEmpty, "\(test.name): cleared")
+	}
+
+	private static func testPortraits() {
+		let cast = ["ann", "bo", "cy"]
+		var portraits = CastPortraits()
+		precondition(portraits.missing(of: cast) == cast)
+		portraits.add(FaceEmbedding([1, 0]), of: "ann")
+		portraits.add(nil, of: "bo")
+		precondition(portraits.faces.map(\.id) == ["ann"])
+		precondition(portraits.missing(of: cast) == ["cy"], "only one that never came is asked for again")
+		portraits.add(FaceEmbedding([0, 1]), of: "cy")
+		precondition(portraits.missing(of: cast).isEmpty)
 	}
 
 	private static func testAlignment(_ test: Cases.Alignment) {
