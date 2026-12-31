@@ -34,18 +34,21 @@ jobs:
     steps:
       - name: ⏱️ Note the start
         run: |
+          # AMD runners never lost adb: 0 cuts in five jobs. The probe only means something on an Intel one.
+          if grep -q GenuineIntel /proc/cpuinfo; then echo "PLAY=1" >> "$GITHUB_ENV"; else echo "::notice::AMD, nothing to play"; fi
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor|Flags' | cut -c1-160
           free -m; df -h /
 
       - name: 📥 Checkout code
+        if: ${{ env.PLAY }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           show-progress: false
           persist-credentials: false
 
       - name: 🗑️ Free Disk Space
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
         with:
           tool-cache: false
@@ -58,20 +61,21 @@ jobs:
           swap-storage: false
 
       - name: 🍞 Setup Bun
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
           bun-version: "1.5.0"
 
       - name: ☕ Set up JDK 17
+        if: ${{ env.PLAY }}
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
 
       - name: 💾 Cache Bun dependencies
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -80,7 +84,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: 💾 Cache Gradle global
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -91,15 +95,15 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-gradle-
 
       - name: 📦 Install dependencies
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         run: bun install --frozen-lockfile
 
       - name: 🛠️ Generate project files
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         run: bun run prebuild:tv
 
       - name: 🚀 Build the APK
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         env:
           EXPO_TV: "1"
           NODE_ENV: production
@@ -110,11 +114,11 @@ jobs:
         run: bun run build:android:local
 
       - name: 📏 Count the APK's native libraries per architecture
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -o ' lib/[^/]*' | sort | uniq -c
 
       - name: 🎬 Start the throwaway Jellyfin
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         # The flows sign in, and the playback cases need a film: the SyncPlay suite's
         # throwaway server, on the runner's loopback, which the emulator reaches through adb reverse. Its
         # accounts and password are the ones setup.py creates for local use, not secrets.
@@ -123,7 +127,7 @@ jobs:
           python3 e2e/suites/syncplay/setup.py
 
       - name: 🧰 Install Maestro
-        if: ${{ !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.probe }}
         env:
           # The version proven on the bench; bump it on purpose, with a real run.
           MAESTRO_VERSION: "2.8.0"
@@ -132,6 +136,7 @@ jobs:
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
 
       - name: 🧰 Enable KVM for the emulator
+        if: ${{ env.PLAY }}
         # Linux runners expose /dev/kvm to root only; without this the emulator runs unaccelerated and misses its boot timeout.
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -139,6 +144,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: 🧾 The renderers this emulator offers, and what the build left in memory
+        if: ${{ env.PLAY }}
         run: |
           mkdir -p measure-out
           PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
@@ -150,7 +156,7 @@ jobs:
           grep -qE "^ *$(echo '${{ matrix.gpu }}' | sed 's/_indirect//') +->" measure-out/help-gpu.txt
 
       - name: 📤 Keep the APK for a later measure
-        if: ${{ !inputs.probe && matrix.config == 'A' }}
+        if: ${{ env.PLAY && !inputs.probe && matrix.config == 'A' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tv-apk-x86_64
@@ -158,6 +164,7 @@ jobs:
           retention-days: 3
 
       - name: 📏 Measure
+        if: ${{ env.PLAY }}
         timeout-minutes: 27
         env:
           PROBE: ${{ inputs.probe && '1' || '' }}
@@ -173,7 +180,7 @@ jobs:
           script: e2e/measure/run.sh ${{ matrix.launcher }}
 
       - name: 🗜️ Gather
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PLAY }}
         run: |
           cp /tmp/adb.*.log measure-out/ || true
           free -m > measure-out/runner-after.txt
@@ -182,7 +189,7 @@ jobs:
           du -sh measure-out
 
       - name: 📤 Upload the measure
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.PLAY }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measure-${{ matrix.config }}

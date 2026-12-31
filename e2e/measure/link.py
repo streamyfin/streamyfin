@@ -61,8 +61,9 @@ def spin(on: bool) -> None:
         adb(PIPE, "shell", f"while read -r p; do kill $p; done < {GUEST}/spin; rm -f {GUEST}/spin")
 
 
-def fill() -> None:
-    adb(PIPE, "shell", "logcat -G 16M -c; m=$(head -c 2600 /dev/urandom | base64 -w 0); i=0; while [ $i -lt 1000 ]; do log -t fill \"$i $m\"; i=$((i+1)); done", timeout=180)
+def fill(buffer: str, lines: int) -> None:
+    """`log` keeps 1 KB of a message, and a new size empties the buffer: written after it."""
+    adb(PIPE, "shell", f"logcat -G {buffer} -c; m=$(head -c 720 /dev/urandom | base64 -w 0); for w in 1 2; do (i=0; while [ $i -lt {lines // 2} ]; do log -t fill \"$i $m\"; i=$((i+1)); done) & done; wait", timeout=180)
 
 
 def main() -> int:
@@ -84,14 +85,15 @@ def main() -> int:
             back = ready(link)
             file.write(json.dumps({"at": round(started, 2), "turn": turn, "busy": busy, "arm": arm, "read": read, "code": code, "bytes": len(out), "seconds": round(seconds, 2), "cuts": broken, "back": back}) + "\n")
             file.flush()
-            count = tally.setdefault((arm, read, busy), [0, 0, 0])
+            count = tally.setdefault((arm, read, busy), [0, 0, 0, 0])
             count[0] += any(link in line for line in broken)
             count[1] += 1
             count[2] += code != 0
+            count[3] = max(count[3], len(out))
 
         while time.time() < until:
             busy = turn % 2 == 1
-            fill()
+            fill("16M", 3400)
             if busy:
                 spin(True)
             # The order turns too: neither link always comes first.
@@ -100,15 +102,15 @@ def main() -> int:
                 for read in READS:
                     for link in order:
                         read_once("normal" if link == PIPE else "tcp", link, read, busy)
-            adb(PIPE, "shell", "logcat -G 256K")
+            fill("256K", 400)
             for _ in range(2):
                 read_once(SMALL, PIPE, "logcat", busy)
             if busy:
                 ready(PIPE)
                 spin(False)
             turn += 1
-    for (arm, read, busy), (cut, failed, reads) in sorted((key, (c, f, n)) for key, (c, n, f) in tally.items()):
-        print(f"link: {arm:12} {read:13} {'busy' if busy else 'idle'}: {cut} cuts, {failed} failed, of {reads} reads", flush=True)
+    for (arm, read, busy), (cut, reads, failed, most) in sorted(tally.items()):
+        print(f"link: {arm:12} {read:13} {'busy' if busy else 'idle'}: {cut} cuts, {failed} failed, of {reads} reads, {most} bytes at most", flush=True)
     return 0
 
 
