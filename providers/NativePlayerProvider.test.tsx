@@ -379,7 +379,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     const playSessionId = `play-session-${mockNegotiation.count}`;
     const url = `https://jellyfin.example.com/Videos/${req.itemId}/stream?PlaySessionId=${playSessionId}`;
     return {
-      config: { stream: { url, autoplay: true } },
+      config: { stream: { url, autoplay: true }, engine: mockEngine },
       seed: {
         item: item ?? {
           Id: req.itemId,
@@ -3854,8 +3854,12 @@ describe("Auto during playback", () => {
     );
   });
 
-  test("asks nothing for a seek the server is slow to answer, until it landed", async () => {
-    const tick = (extra: { trackingOnly?: boolean; didSeek?: boolean }) =>
+  test("asks nothing for a seek the server is slow to answer, until media came", async () => {
+    const tick = (extra: {
+      trackingOnly?: boolean;
+      didSeek?: boolean;
+      cacheSeconds?: number;
+    }) =>
       act(async () =>
         mockNative.emit("onProgress", {
           position: 90,
@@ -3882,11 +3886,140 @@ describe("Auto during playback", () => {
     await settle();
     expect(mockNegotiation.params).toHaveLength(1);
 
-    // A stall counts again after the landing's grace.
+    // Nothing came since it landed: that wait is still the seek's.
     await playerState(true);
     await wait(7_000);
     await settle();
+    expect(mockNegotiation.params).toHaveLength(1);
+
+    // Media came: a stall counts again.
+    await tick({ cacheSeconds: 5 });
+    await playerState(false);
+    await wait(1_000);
+    await playerState(true);
+    await wait(3_000);
+    await settle();
     expect(mockNegotiation.params).toHaveLength(2);
+  });
+
+  // mpv empties its cache for some tracks and says no seek: picking a subtitle
+  // read as a slow link.
+  describe("once another track is picked", () => {
+    const pick = async (kind: "audio" | "subtitle", jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind,
+          jellyfinIndex,
+          positionSec: 6,
+        }),
+      );
+      await settle();
+    };
+    /** The player loads for longer than a stall may last. */
+    const load = async () => {
+      await playerState(true);
+      await wait(7_000);
+      await settle();
+    };
+    const listSubtitles = () =>
+      jest
+        .spyOn(nativePlayerMock, "nativePlayerGetSubtitleTracks")
+        .mockResolvedValue([
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+        ] as never);
+
+    beforeEach(async () => {
+      mockNegotiation.streams = [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Subtitle", Index: 3, Language: "fre" },
+        { Type: "Subtitle", Index: 4, Language: "eng" },
+      ];
+      mockNegotiation.audioIndex = 1;
+      mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+      listSubtitles();
+    });
+
+    const start = async (engine: typeof mockEngine = "mpv") => {
+      mockEngine = engine;
+      await mount();
+      await playAt("auto");
+      await playerState(false);
+      await wait(6_000);
+    };
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "asks nothing while the player loads the %s",
+      async (kind, index) => {
+        await start();
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "counts a stall after the same %s is picked again",
+      async (kind, index) => {
+        await start();
+        await pick(kind, index);
+        await wait(6_000);
+
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(2);
+      },
+    );
+
+    test("counts a stall after the subtitles are turned off", async () => {
+      await start();
+      await pick("subtitle", 4);
+      await wait(6_000);
+
+      await pick("subtitle", -1);
+      await load();
+
+      expect(mockNegotiation.params).toHaveLength(2);
+    });
+
+    // ExoPlayer changes track without loading again: its wait is the link's.
+    describe.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)("on ExoPlayer, the %s", (kind, index) => {
+      test("counts a stall", async () => {
+        await start("exoplayer");
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(2);
+      });
+
+      // The player keeps the engine it opened with, whatever the setting says.
+      test("counts a stall after the setting changed and the stream was swapped", async () => {
+        await start("exoplayer");
+        mockEngine = "mpv";
+        await stall();
+        await loaded();
+        expect(mockNative.loaded).toHaveLength(1);
+        await playerState(false);
+        await wait(6_000);
+
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(3);
+      });
+    });
   });
 
   test("asks again after a while when the lower stream could not start", async () => {

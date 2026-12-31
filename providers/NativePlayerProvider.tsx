@@ -60,6 +60,7 @@ import {
   isNativePlayerPresented,
   isNativePlayerSyncPlayAvailable,
   loadNativePlayerStream,
+  type NativePlayerConfig,
   type NativePlayerDismissReason,
   type NativePlayerEpisodeListItem,
   type NativePlayerNextEpisode,
@@ -262,6 +263,12 @@ const putMpvOnAudio = async (
   }
 };
 
+/** Tells Auto the track changed. ExoPlayer loads nothing again for it, mpv may. */
+const noteTrackChange = (session: NativeSession) => {
+  if (session.engine === "exoplayer") return;
+  session.adaptive?.trackChanged(Date.now());
+};
+
 /**
  * One presented native-player session. Mirrors the ref discipline of
  * direct-player.tsx: everything the event handlers read must live here, not
@@ -270,6 +277,8 @@ const putMpvOnAudio = async (
 interface NativeSession extends NativePlayerSessionSeed {
   isReady: boolean;
   isBuffering: boolean;
+  /** The engine the player opened with: a swap keeps it, a changed setting too. */
+  engine: NativePlayerConfig["engine"];
   /** Auto adapting the stream it asked for; none for a quality the user picked. */
   adaptive?: AdaptiveAuto;
   /** Looks at a stall while it lasts: the player sends nothing meanwhile. */
@@ -1617,6 +1626,7 @@ const NativePlayerProviderInner: React.FC<{
         ...built.seed,
         isReady: false,
         isBuffering: true,
+        engine: built.config.engine,
         syncPlaylistItemId: built.config.syncPlay?.currentPlaylistItemId,
         currentAudioIndex: built.seed.audioIndex,
         currentSubtitleIndex: built.seed.subtitleIndex,
@@ -1814,6 +1824,7 @@ const NativePlayerProviderInner: React.FC<{
             // the previous stream: one paused before onLoad never said so.
             if (!syncRef.current.enabled) session.hasPlaybackStarted = true;
           }
+          session.engine = previous.engine;
           showSession();
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
@@ -2341,10 +2352,12 @@ const NativePlayerProviderInner: React.FC<{
         });
         return;
       }
+      const changed = jellyfinIndex !== session.currentAudioIndex;
       session.currentAudioIndex = jellyfinIndex;
       await nativePlayerSetAudioTrack(target.mpvId);
       // Another play may have taken the player during that hop.
       if (sessionRef.current !== session) return;
+      if (changed) noteTrackChange(session);
       pushTrackMenus(session);
     },
     [replaceStream, pushTrackMenus],
@@ -2408,6 +2421,12 @@ const NativePlayerProviderInner: React.FC<{
         session.localSubtitle?.active
       ) {
         return;
+      }
+      if (
+        result.kind === "select" &&
+        (activeLocal || jellyfinIndex !== previousIndex)
+      ) {
+        noteTrackChange(session);
       }
       if (result.kind === "notFound" || result.kind === "burnedIn") {
         // A sidecar the config could not deliver has no track yet. One that
@@ -2999,21 +3018,14 @@ const NativePlayerProviderInner: React.FC<{
         if (info) void reportNativeProgress(session, info).catch(() => {});
         const { adaptive } = session;
         if (adaptive) {
-          const now = Date.now();
+          const { position, duration, cacheSeconds } = payload;
+          const tick = { now: Date.now(), position, duration, cacheSeconds };
           if (payload.trackingOnly) {
-            adaptive.seeked(now);
+            adaptive.seeked(tick.now);
           } else if (payload.didSeek) {
-            adaptive.landed(now);
+            adaptive.landed(tick);
           } else {
-            adapt(
-              session,
-              adaptive.tick({
-                now,
-                position: payload.position,
-                duration: payload.duration,
-                cacheSeconds: payload.cacheSeconds,
-              }),
-            );
+            adapt(session, adaptive.tick(tick));
           }
         }
       }),
