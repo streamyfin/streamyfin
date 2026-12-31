@@ -56,7 +56,6 @@ const ROOT = join(__dirname, "..");
 const WINDOW_READERS = [
   // Sheets, as tall as the window allows.
   "components/DownloadItem.tsx",
-  "components/downloads/DownloadSeasonList.tsx",
   "components/GlobalModal.tsx",
   "components/filters/FilterSheetContent.tsx",
   "components/login/QuickConnectCodeModal.tsx",

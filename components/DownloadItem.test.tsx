@@ -116,16 +116,23 @@ jest.mock("@gorhom/bottom-sheet", () => {
     ...actual,
     BottomSheetFooter: ({ children }: { children: React.ReactNode }) =>
       children,
+    BottomSheetHandle: () => null,
     BottomSheetModal: forwardRef(
       (
-        props: { onDismiss?: () => void; footerComponent?: React.FC },
+        props: {
+          onDismiss?: () => void;
+          handleComponent?: React.FC;
+          footerComponent?: React.FC;
+        },
         ref: unknown,
       ) => {
         const [mount] = useState(() => mockSheetPropsByMount.length);
         mockSheetPropsByMount[mount] = props;
         mockSheetProps = props;
-        // The library's double leaves the footer out.
+        // The library's double leaves both of these out.
         return [
+          props.handleComponent &&
+            createElement(props.handleComponent, { key: "handle" }),
           createElement(actual.BottomSheetModal, {
             ...props,
             ref,

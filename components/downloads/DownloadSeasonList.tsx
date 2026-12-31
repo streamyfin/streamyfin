@@ -2,6 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetFooter,
   type BottomSheetFooterProps,
+  BottomSheetHandle,
+  type BottomSheetHandleProps,
   type BottomSheetScrollViewMethods,
   type ScrollEventsHandlersHookType,
   useScrollEventsHandlersDefault,
@@ -10,7 +12,7 @@ import { type PrimitiveAtom, useAtom, useAtomValue } from "jotai";
 import type React from "react";
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { TouchableOpacity } from "react-native-gesture-handler";
 import { Button } from "@/components/Button";
 import { SheetScrollView } from "@/components/common/SheetContent";
@@ -28,6 +30,8 @@ export type SeasonDraftAtom = PrimitiveAtom<string[]>;
 
 /** The rows in sight above the season the list opens on, the last one cut to show there are more. */
 const ROWS_ABOVE = 2.5;
+/** The most of the list they take: one held sideways has no room for them all. */
+const SHARE_ABOVE = 0.3;
 const MARK_SIZE = 24;
 
 /**
@@ -77,7 +81,6 @@ interface Props {
   detailOf: (season: DownloadSeason) => string;
   /** Whether there is something of it still to download. */
   hasLeft: (season: DownloadSeason) => boolean;
-  onBack: () => void;
 }
 
 /** The seasons to tick, in the sheet's own place, scrolled to the one Play is on. */
@@ -88,23 +91,26 @@ export const DownloadSeasonList: React.FC<Props> = ({
   isDownloaded,
   detailOf,
   hasLeft,
-  onBack,
 }) => {
   const { t } = useTranslation();
   const [draft, setDraft] = useAtom(draftAtom);
-  const { height: windowHeight } = useWindowDimensions();
 
   const list = useRef<BottomSheetScrollViewMethods>(null);
   const currentRow = useRef<{ y: number; height: number }>(undefined);
   const contentHeight = useRef(0);
+  const viewport = useRef(0);
   const isPlaced = useRef(false);
-  const showCurrent = (viewport: number) => {
+  // The three come in any order: a sheet already at its full height keeps it,
+  // and lays the list out once, before its rows are known.
+  const showCurrent = () => {
+    if (!viewport.current) return;
     // As high as its rows until the sheet has a height, with nowhere to scroll.
-    const end = contentHeight.current - viewport;
+    const end = contentHeight.current - viewport.current;
     if (isPlaced.current || !currentRow.current || end <= 0) return;
     isPlaced.current = true;
     const { y, height } = currentRow.current;
-    const top = Math.max(y - ROWS_ABOVE * height, 0);
+    const above = Math.min(ROWS_ABOVE * height, SHARE_ABOVE * viewport.current);
+    const top = Math.max(y - above, 0);
     list.current?.scrollTo({ y: Math.min(top, end), animated: false });
   };
 
@@ -118,43 +124,16 @@ export const DownloadSeasonList: React.FC<Props> = ({
       ref={list}
       scrollEventsHandlersHook={useHandlersOnceDragged}
       enableFooterMarginAdjustment
-      stickyHeaderIndices={[0]}
-      // The header brings it: outside of it, rows would show above the header.
       contentContainerStyle={styles.content}
-      onLayout={({ nativeEvent: { layout } }) => showCurrent(layout.height)}
+      onLayout={({ nativeEvent: { layout } }) => {
+        viewport.current = layout.height;
+        showCurrent();
+      }}
       onContentSizeChange={(_width: number, height: number) => {
         contentHeight.current = height;
+        showCurrent();
       }}
     >
-      {/* A sticky header loses its own style to the view it is wrapped in. */}
-      <View>
-        <View style={styles.header}>
-          <TouchableOpacity
-            testID='download-seasons-back'
-            accessibilityRole='button'
-            accessibilityLabel={t("common.back")}
-            onPress={onBack}
-            hitSlop={8}
-          >
-            <View style={styles.back}>
-              <Ionicons
-                name='chevron-back'
-                size={20}
-                color={Colors.foreground}
-              />
-            </View>
-          </TouchableOpacity>
-          <RowText
-            accessibilityRole='header'
-            numberOfLines={1}
-            style={styles.title}
-          >
-            {t("item_card.seasons")}
-          </RowText>
-          {/* As wide as the button, so that the title is in the middle. */}
-          <View style={styles.beside} />
-        </View>
-      </View>
       <SheetCard>
         {seasons.map((season) => {
           const { key, items } = season;
@@ -178,6 +157,7 @@ export const DownloadSeasonList: React.FC<Props> = ({
                 key === current
                   ? ({ nativeEvent: { layout } }) => {
                       currentRow.current = layout;
+                      showCurrent();
                     }
                   : undefined
               }
@@ -211,6 +191,47 @@ export const DownloadSeasonList: React.FC<Props> = ({
   );
 };
 
+/**
+ * The way back and the title, under the sheet's handle: it stays in place as
+ * the list scrolls. A sticky one was missing when the list opened scrolled.
+ */
+export const DownloadSeasonHeader: React.FC<
+  BottomSheetHandleProps & {
+    indicatorStyle: StyleProp<ViewStyle>;
+    onBack: () => void;
+  }
+> = ({ onBack, ...handle }) => {
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  return (
+    <>
+      <BottomSheetHandle {...handle} />
+      <View style={[styles.header, sideInsetPadding(insets, SHEET_PADDING)]}>
+        <TouchableOpacity
+          testID='download-seasons-back'
+          accessibilityRole='button'
+          accessibilityLabel={t("common.back")}
+          onPress={onBack}
+          hitSlop={8}
+        >
+          <View style={styles.back}>
+            <Ionicons name='chevron-back' size={20} color={Colors.foreground} />
+          </View>
+        </TouchableOpacity>
+        <RowText
+          accessibilityRole='header'
+          numberOfLines={1}
+          style={styles.title}
+        >
+          {t("item_card.seasons")}
+        </RowText>
+        {/* As wide as the button, so that the title is in the middle. */}
+        <View style={styles.beside} />
+      </View>
+    </>
+  );
+};
+
 /** The button under the list, which stays in place as the list scrolls. */
 export const DownloadSeasonFooter: React.FC<
   BottomSheetFooterProps & {
@@ -230,7 +251,12 @@ export const DownloadSeasonFooter: React.FC<
           { paddingBottom: insets.bottom + SHEET_PADDING },
         ]}
       >
-        <Button color='purple' disabled={count === 0} onPress={onChoose}>
+        <Button
+          color='purple'
+          textClassName='text-center'
+          disabled={count === 0}
+          onPress={onChoose}
+        >
           {t("item_card.download.choose_seasons", { count })}
         </Button>
       </View>
@@ -242,9 +268,7 @@ const BACK_SIZE = 36;
 
 const styles = StyleSheet.create({
   content: { paddingTop: 0, paddingBottom: SHEET_PADDING },
-  // Opaque: the rows scroll under it.
   header: {
-    backgroundColor: Colors.surface,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
