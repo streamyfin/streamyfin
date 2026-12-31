@@ -1,7 +1,7 @@
-"""Which link to the emulator breaks during a long read: its adb pipe, or adbd over TCP through a port redirection.
+"""Does a long read break the adb link of the emulator while a film's worth of data comes the other way?
 
-Both are read in turn, in one emulator and on one machine, so a difference comes from the link. The count is the adb
-server's own log: a sample of `adb devices` once a second misses most of these cuts.
+Three arms in turn, in one emulator: the traffic through `adb reverse` as the nightly has it, the same traffic straight
+from the host's address, and both over adbd's TCP port. Cuts are counted in the adb server's own log.
 """
 
 from __future__ import annotations
@@ -9,24 +9,23 @@ from __future__ import annotations
 import glob
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 OUT = Path(sys.argv[1])
-MINUTES = float(os.environ.get("LINK_MINUTES", "15"))
+MINUTES = float(os.environ.get("LINK_MINUTES", "10"))
 PIPE, TCP = "emulator-5554", "127.0.0.1:5600"
+PORT = 19000
 GUEST = "/data/local/tmp"
 BLOB = f"{GUEST}/blob"
-READS = {
-    # What Maestro 2.8.0 runs at the end of every flow: the whole log, and one as short as after leave-player.
-    "logcat": ["shell", "logcat -v time -d"],
-    "logcat-short": ["shell", "logcat -v time -d -t 30"],
-    # It pulls the app's APK at every launchApp that names no permission.
-    "pull": ["pull", BLOB, "/tmp/blob"],
-}
-SMALL = "small buffer"
+READS = {"none": ["shell", "sleep 1"], "logcat": ["shell", "logcat -v time -d"], "pull": ["pull", BLOB, "/tmp/blob"]}
+# The arm: the link read, and the address the guest takes its traffic from.
+ARMS = {"reverse": (PIPE, "127.0.0.1", 19001), "direct": (PIPE, "10.0.2.2", PORT), "tcp": (TCP, "127.0.0.1", 19002)}
+sent = [0]
 
 
 def adb(link: str, *arguments: str, timeout: float = 60) -> tuple[int, bytes]:
@@ -53,64 +52,75 @@ def ready(link: str, seconds: float = 20) -> bool:
     return False
 
 
-def spin(on: bool) -> None:
-    """Two loops that keep both guest cores busy, as a film does."""
+def serve() -> None:
+    """Sends 16 MB to whoever connects, as fast as it is taken."""
+    server = socket.create_server(("127.0.0.1", PORT))
+    chunk = os.urandom(65536)
+
+    def send(client: socket.socket) -> None:
+        with client:
+            try:
+                for _ in range(256):
+                    client.sendall(chunk)
+                    sent[0] += len(chunk)
+            except OSError:
+                pass
+
+    while True:
+        threading.Thread(target=send, args=(server.accept()[0],), daemon=True).start()
+
+
+def tunnel(link: str, port: int) -> None:
+    """A cut takes the reverse with it."""
+    if f"tcp:{port}".encode() not in adb(link, "reverse", "--list")[1]:
+        adb(link, "reverse", f"tcp:{port}", f"tcp:{PORT}")
+
+
+def traffic(on: bool, host: str = "", port: int = 0) -> None:
     if on:
-        adb(PIPE, "shell", f"for n in 1 2; do setsid sh -c 'echo $$ >> {GUEST}/spin; while :; do :; done' </dev/null >/dev/null 2>&1 & done")
+        loop = f"echo $$ > {GUEST}/traffic; while :; do nc {host} {port} > /dev/null || sleep 0.2; done"
+        adb(PIPE, "shell", f"setsid sh -c '{loop}' </dev/null >/dev/null 2>&1 &")
     else:
-        adb(PIPE, "shell", f"while read -r p; do kill $p; done < {GUEST}/spin; rm -f {GUEST}/spin")
-
-
-def fill(buffer: str, lines: int) -> None:
-    """`log` keeps 1 KB of a message, and a new size empties the buffer: written after it."""
-    adb(PIPE, "shell", f"logcat -G {buffer} -c; m=$(head -c 720 /dev/urandom | base64 -w 0); for w in 1 2; do (i=0; while [ $i -lt {lines // 2} ]; do log -t fill \"$i $m\"; i=$((i+1)); done) & done; wait", timeout=180)
+        adb(PIPE, "shell", f"kill -9 -- -$(cat {GUEST}/traffic); rm -f {GUEST}/traffic")
 
 
 def main() -> int:
+    threading.Thread(target=serve, daemon=True).start()
     print(adb(PIPE, "emu", "redir", "add", "tcp:5600:5555"), flush=True)
     print(subprocess.run(["adb", "connect", TCP], capture_output=True, text=True, timeout=30, check=False).stdout, flush=True)
-    links = [link for link in (PIPE, TCP) if ready(link)]
-    print("links:", links, flush=True)
+    arms = [arm for arm, (link, *_) in ARMS.items() if ready(link)]
+    print("links:", arms, flush=True)
     adb(PIPE, "shell", f"head -c 48000000 /dev/urandom > {BLOB}")
-    tally: dict[tuple, list[int]] = {}
+    adb(PIPE, "shell", "logcat -G 16M -c; m=$(head -c 720 /dev/urandom | base64 -w 0); for w in 1 2; do (i=0; while [ $i -lt 1700 ]; do log -t fill \"$i $m\"; i=$((i+1)); done) & done; wait", timeout=180)
+    tally: dict[tuple, list[float]] = {}
     until, turn = time.time() + MINUTES * 60, 0
     with (OUT / "links.jsonl").open("a") as file:
-
-        def read_once(arm: str, link: str, read: str, busy: bool) -> None:
-            before, started = len(cuts()), time.time()
-            code, out = adb(link, *READS[read])
-            seconds = time.time() - started
-            time.sleep(0.4)
-            broken = [line.split(" : ", 1)[1] for line in cuts()[before:]]
-            back = ready(link)
-            file.write(json.dumps({"at": round(started, 2), "turn": turn, "busy": busy, "arm": arm, "read": read, "code": code, "bytes": len(out), "seconds": round(seconds, 2), "cuts": broken, "back": back}) + "\n")
-            file.flush()
-            count = tally.setdefault((arm, read, busy), [0, 0, 0, 0])
-            count[0] += any(link in line for line in broken)
-            count[1] += 1
-            count[2] += code != 0
-            count[3] = max(count[3], len(out))
-
         while time.time() < until:
-            busy = turn % 2 == 1
-            fill("16M", 3400)
-            if busy:
-                spin(True)
-            # The order turns too: neither link always comes first.
-            order = links if turn % 4 < 2 else links[::-1]
-            for _ in range(2):
-                for read in READS:
-                    for link in order:
-                        read_once("normal" if link == PIPE else "tcp", link, read, busy)
-            fill("256K", 400)
-            for _ in range(2):
-                read_once(SMALL, PIPE, "logcat", busy)
-            if busy:
+            for step in range(len(arms)):
+                arm = arms[(step + turn) % len(arms)]
+                link, host, port = ARMS[arm]
+                traffic(True, host, port)
+                for _ in range(2):
+                    for read, command in READS.items():
+                        if port != PORT:
+                            tunnel(link, port)
+                        time.sleep(0.5)
+                        before, started, moved = len(cuts()), time.time(), sent[0]
+                        code, out = adb(link, *command)
+                        seconds, moved = time.time() - started, sent[0] - moved
+                        time.sleep(0.4)
+                        broken = [line.split(" : ", 1)[1] for line in cuts()[before:]]
+                        back = ready(link)
+                        file.write(json.dumps({"at": round(started, 2), "turn": turn, "arm": arm, "read": read, "code": code, "bytes": len(out), "seconds": round(seconds, 2), "sent": moved, "cuts": broken, "back": back}) + "\n")
+                        file.flush()
+                        count = tally.setdefault((arm, read), [0, 0, 0, 0, 0])
+                        for i, value in enumerate((any(link in line for line in broken), 1, code != 0, moved / 1e6, seconds)):
+                            count[i] += value
                 ready(PIPE)
-                spin(False)
+                traffic(False)
             turn += 1
-    for (arm, read, busy), (cut, reads, failed, most) in sorted(tally.items()):
-        print(f"link: {arm:12} {read:13} {'busy' if busy else 'idle'}: {cut} cuts, {failed} failed, of {reads} reads, {most} bytes at most", flush=True)
+    for (arm, read), (cut, reads, failed, moved, seconds) in sorted(tally.items()):
+        print(f"link: {arm:8} {read:7}: {cut} cuts, {failed} failed, of {reads} reads; {moved / seconds:.0f} MB/s to the guest meanwhile", flush=True)
     return 0
 
 
