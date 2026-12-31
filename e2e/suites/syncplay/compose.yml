@@ -34,7 +34,7 @@ services:
     image: lscr.io/linuxserver/radarr:7.0.3.10918-ls328@sha256:044788f5508b7f67a3e0368cdd142c77c4d4cd5aec2efaba53e1a68b6b6231e7
     container_name: ${SYNCPLAY_RADARR_CONTAINER:-streamyfin-syncplay-e2e-radarr}
     ports:
-      - "${SYNCPLAY_BIND:-127.0.0.1}:${SYNCPLAY_RADARR_PORT:-17878}:7878"
+      - "${SYNCPLAY_BIND:-127.0.0.1}:${SYNCPLAY_RADARR_PORT:-27878}:7878"
     volumes:
       - ./.state/radarr:/config
       - ./.state/radarr-media:/radarr-media

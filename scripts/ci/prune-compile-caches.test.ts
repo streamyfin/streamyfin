@@ -6,6 +6,7 @@ import {
 
 const DEVELOP = "refs/heads/develop";
 const sha = (digit: string) => digit.repeat(40);
+const hash = (digit: string) => digit.repeat(64);
 
 const cache = (
   id: number,
@@ -25,6 +26,8 @@ const PHONE = "android-compile-phone-X64-";
 const TV = "android-compile-tv-X64-";
 const IOS = "ccache-ios-phone-unsigned-ARM64-";
 const TVOS = "ccache-tvos-ARM64-";
+const GRADLE = "Linux-X64-gradle-";
+const BUN = "Linux-X64-bun-";
 
 /** GitHub as `gh` shows it: one answer to the list, and every deletion recorded. */
 const github = (caches: Cache[] | Error) => {
@@ -81,6 +84,20 @@ describe("pruneCompileCaches", () => {
     expect(deleted.sort()).toEqual([1, 2, 5, 7]);
   });
 
+  // One per version of the dependencies: a pull request behind develop falls back
+  // on the newest, which was filled on top of the one it asks for.
+  it("keeps the newest download cache of Gradle and of Bun", () => {
+    const { gh, deleted } = github([
+      cache(1, `${GRADLE}${hash("a")}`, "2026-12-30T15:56:35Z"),
+      cache(2, `${GRADLE}${hash("b")}`, "2026-12-30T16:17:43Z"),
+      cache(3, `${BUN}${hash("a")}`, "2026-12-30T15:08:49Z"),
+      cache(4, `${BUN}${hash("b")}`, "2026-12-30T16:23:40Z"),
+      cache(5, `${BUN}${hash("c")}`, "2026-12-30T16:19:02Z"),
+    ]);
+    expect(run(gh).ok).toBe(true);
+    expect(deleted.sort()).toEqual([1, 3, 5]);
+  });
+
   // restore-keys gives the entry created last. A pull request that started
   // before it was saved can still have read an older one since.
   it("goes by the creation, not by the last read", () => {
@@ -120,8 +137,14 @@ describe("pruneCompileCaches", () => {
   });
 
   it.each([
-    ["a hash of files", (n: string) => `Linux-X64-gradle-${n.repeat(64)}`],
-    ["a Bun cache", (n: string) => `macOS-ARM64-bun-${n.repeat(64)}`],
+    [
+      "the project's own Gradle folder",
+      (n: string) => `Linux-X64-android-gradle-develop-${hash(n)}`,
+    ],
+    ["the Mac's Bun cache", (n: string) => `macOS-ARM64-bun-${hash(n)}`],
+    ["a commit in place of a hash", (n: string) => `${GRADLE}${sha(n)}`],
+    ["a hash in place of a commit", (n: string) => `${PHONE}${hash(n)}`],
+    ["something after the hash", (n: string) => `${BUN}${hash(n)}-v2`],
     ["a Bun binary", (n: string) => `bun-${n.repeat(27)}=`],
     ["a short commit", (n: string) => `${PHONE}${n.repeat(39)}`],
     ["a long commit", (n: string) => `${PHONE}${n.repeat(41)}`],

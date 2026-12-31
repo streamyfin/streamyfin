@@ -184,8 +184,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(docker.radarr_listen(OWNED), ("*", 7878))
         self.assertEqual(docker.radarr_address_for_seerr(OWNED), ("radarr", 7878))
         self.assertEqual(docker.radarr_path("movies-offline"), "/radarr-media/movies-offline")
-        self.assertEqual(local.radarr_listen(NATIVE), ("127.0.0.1", 17878))
-        self.assertEqual(local.radarr_address_for_seerr(NATIVE), ("127.0.0.1", 17878))
+        self.assertEqual(local.radarr_listen(NATIVE), ("127.0.0.1", 27878))
+        self.assertEqual(local.radarr_address_for_seerr(NATIVE), ("127.0.0.1", 27878))
         with mock.patch.object(setup, "STATE", Path("/checkout/.state")):
             self.assertEqual(local.radarr_path("movies-offline"), "/checkout/.state/radarr-media/movies-offline")
 
@@ -241,8 +241,8 @@ class OwnershipTest(unittest.TestCase):
                 with processes.installed(lsof={"18096": [111], "15055": [999]}):
                     with self.assertRaisesRegex(RuntimeError, "15055.*999"):
                         backend.NativeBackend().refuse_foreign(NATIVE)
-                with processes.installed(lsof={"18096": [111], "17878": [999]}):
-                    with self.assertRaisesRegex(RuntimeError, "17878.*999"):
+                with processes.installed(lsof={"18096": [111], "27878": [999]}):
+                    with self.assertRaisesRegex(RuntimeError, "27878.*999"):
                         backend.NativeBackend().refuse_foreign(NATIVE)
                 with processes.installed(lsof={"18096": [111]}):
                     backend.NativeBackend().refuse_foreign(NATIVE)

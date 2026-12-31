@@ -1,10 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useMemo } from "react";
-import { View, type ViewProps } from "react-native";
-import { Colors } from "@/constants/Colors";
+import { View } from "react-native";
 import { useSeerr } from "@/hooks/useSeerr";
 import type {
   MovieDetails,
@@ -13,57 +10,7 @@ import type {
   TvResult,
 } from "@/utils/seerr/types";
 import { MediaType } from "@/utils/seerr/types";
-import { AwardsBadge } from "./AwardsBadge";
 import { Badge } from "./Badge";
-
-interface Props extends ViewProps {
-  item?: BaseItemDto | null;
-}
-
-export const Ratings: React.FC<Props> = ({ item, ...props }) => {
-  if (!item) return null;
-  return (
-    // NativeWind hands the caller's className over as a style in the props, so
-    // the row keeps its own classes and the caller's come on top.
-    <View
-      {...props}
-      className='flex flex-row flex-wrap items-center mt-2 gap-2'
-    >
-      {item.OfficialRating && (
-        <Badge text={item.OfficialRating} variant='gray' />
-      )}
-      {item.CommunityRating && (
-        <Badge
-          text={item.CommunityRating.toFixed(1)}
-          variant='gray'
-          iconLeft={
-            <Ionicons name='star' size={14} color={Colors.warningLight} />
-          }
-        />
-      )}
-      {item.CriticRating && (
-        <Badge
-          text={item.CriticRating}
-          variant='gray'
-          iconLeft={
-            <Image
-              source={
-                item.CriticRating < 60
-                  ? require("@/assets/images/rt_rotten.svg")
-                  : require("@/assets/images/rt_fresh.svg")
-              }
-              style={{
-                width: 14,
-                height: 14,
-              }}
-            />
-          }
-        />
-      )}
-      <AwardsBadge item={item} />
-    </View>
-  );
-};
 
 export const SeerrRatings: React.FC<{
   result: MovieResult | TvResult | TvDetails | MovieDetails;

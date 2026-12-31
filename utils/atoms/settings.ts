@@ -261,8 +261,8 @@ export type HomeSectionLatestResolver = {
   includeItemTypes?: Array<BaseItemKind>;
 };
 
-// Video player enum. MPV is the universal default; ExoPlayer is an
-// opt-in alternative on Android TV, selectable via settings.videoPlayer.
+// Video player enum. ExoPlayer is the default on Android TV and MPV
+// everywhere else; settings.videoPlayer switches Android TV between the two.
 // Native is the fully-native chrome (iOS/Android mobile, plus the TV
 // toggles) — it decodes with the selected engine, see
 // getActiveVideoPlayerEngine.
@@ -311,11 +311,12 @@ export const isNativePlayerSupportedAndroidTV =
   Platform.OS === "android" && Boolean(Platform.isTV);
 
 /**
- * The DECODING ENGINE for the current settings — never `Native`. MPV is the
- * universal default; ExoPlayer is an opt-in alternative on Android TV. The
- * engine axis is independent of the controls axis: the fully-native chrome
- * decodes with this same engine (see NativePlayerConfig.engine), so the
- * device profile and the chrome's engine must both resolve from here.
+ * The DECODING ENGINE for the current settings — never `Native`. ExoPlayer
+ * is the default on Android TV; MPV is the default everywhere else, and an
+ * explicit MPV pick on Android TV is honored. The engine axis is independent
+ * of the controls axis: the fully-native chrome decodes with this same engine
+ * (see NativePlayerConfig.engine), so the device profile and the chrome's
+ * engine must both resolve from here.
  */
 export const getActiveVideoPlayerEngine = (
   settings:
@@ -328,8 +329,12 @@ export const getActiveVideoPlayerEngine = (
     | null
     | undefined,
 ): VideoPlayer => {
-  if (isExoPlayerSupported && settings?.videoPlayer === VideoPlayer.ExoPlayer) {
-    return VideoPlayer.ExoPlayer;
+  if (isExoPlayerSupported) {
+    // The setting stays unset until the user picks a player, so an unset
+    // value resolves to Android TV's default rather than MPV.
+    return settings?.videoPlayer === VideoPlayer.MPV
+      ? VideoPlayer.MPV
+      : VideoPlayer.ExoPlayer;
   }
   return VideoPlayer.MPV;
 };
@@ -467,7 +472,7 @@ export type Settings = {
   home?: Home | null;
   preferedLanguage?: string;
   searchEngine: "Marlin" | "Jellyfin" | "Streamystats";
-  /** Video player backend. Defaults to MPV when unset (see getActiveVideoPlayer). */
+  /** Video player backend. Defaults to ExoPlayer on Android TV and MPV elsewhere when unset (see getActiveVideoPlayer). */
   videoPlayer?: VideoPlayer;
   marlinServerUrl?: string;
   streamyStatsServerUrl?: string;
@@ -701,7 +706,7 @@ export const defaultValues: Settings = {
   preferedLanguage: undefined,
   searchEngine: "Jellyfin",
   // videoPlayer intentionally undefined — resolved at runtime via
-  // getActiveVideoPlayer() so existing installs are unaffected.
+  // getActiveVideoPlayer(): ExoPlayer on Android TV, MPV elsewhere.
   marlinServerUrl: "",
   streamyStatsServerUrl: "",
   streamyStatsMovieRecommendations: false,
@@ -742,6 +747,7 @@ export const defaultValues: Settings = {
   subtitleBackgroundOpacity: 60,
   subtitleBackgroundPadding: 8,
   subtitleFont: "System",
+  // biome-ignore lint/plugin: a subtitle color, saved in settings
   subtitleColor: "#FFFFFF",
   subtitleMarginY: 25,
   subtitleAlignX: "center",
