@@ -22,14 +22,15 @@ jobs:
   measure:
     name: 📏 ${{ matrix.config }} (launcher ${{ matrix.launcher }}, ${{ matrix.gpu }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { config: A, launcher: "on", gpu: swiftshader_indirect }
-          - { config: B, launcher: "off", gpu: swiftshader_indirect }
-          - { config: C, launcher: "off", gpu: swangle }
+          - { config: P1, launcher: "off", gpu: swiftshader_indirect }
+          - { config: P2, launcher: "off", gpu: swiftshader_indirect }
+          - { config: P3, launcher: "off", gpu: swiftshader_indirect }
+          - { config: P4, launcher: "off", gpu: swiftshader_indirect }
     steps:
       - name: ⏱️ Note the start
         run: |
@@ -144,7 +145,7 @@ jobs:
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install emulator --channel=0 > /dev/null
           "$ANDROID_HOME/emulator/emulator" -help-gpu | tee measure-out/help-gpu.txt
-          { free -m; ps -eo rss,pcpu,etime,comm,args --sort=-rss | cut -c1-200 | head -15; } | tee measure-out/runner-before.txt
+          { lscpu | grep -E 'Model name|^CPU'; free -m; ps -eo rss,pcpu,etime,comm,args --sort=-rss | cut -c1-200 | head -15; } | tee measure-out/runner-before.txt
           # swiftshader_indirect is the old spelling the runner action still passes.
           grep -qE "^ *$(echo '${{ matrix.gpu }}' | sed 's/_indirect//') +->" measure-out/help-gpu.txt
 
@@ -157,7 +158,7 @@ jobs:
           retention-days: 3
 
       - name: 📏 Measure
-        timeout-minutes: 54
+        timeout-minutes: 27
         env:
           PROBE: ${{ inputs.probe && '1' || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0

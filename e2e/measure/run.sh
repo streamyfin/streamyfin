@@ -34,12 +34,11 @@ for _ in 1 2 3 4 5 6; do
 done
 adb -s $S push e2e/measure/guest.sh /data/local/tmp/hb.sh
 adb -s $S shell 'setsid sh /data/local/tmp/hb.sh </dev/null >/dev/null 2>&1 &'
-adb -s $S shell 'mkdir -p /data/local/tmp/lc; setsid logcat -b all -v threadtime -f /data/local/tmp/lc/0.txt -r 16384 -n 20 </dev/null >/dev/null 2>&1 &'
+[ -n "${PROBE:-}" ] || adb -s $S shell 'mkdir -p /data/local/tmp/lc; setsid logcat -b all -v threadtime -f /data/local/tmp/lc/0.txt -r 16384 -n 20 </dev/null >/dev/null 2>&1 &'
 
 if [ -n "${PROBE:-}" ]; then
-  # The guest's loops have to outlive a lost transport, or a cut would hide itself.
-  sleep 20; adb reconnect; sleep 10; adb kill-server; sleep 5; adb devices; sleep 15
-  code=0
+  python3 -u e2e/measure/link.py "$out"
+  code=$?
 else
   python3 e2e/bench/maestro.py --device $S --flow e2e/suites/tv/flows/tv-smoke-launch.yml --timeout 300
   python3 -u e2e/measure/measure.py "$out"
