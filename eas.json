@@ -93,6 +93,10 @@
       "env": {
         "EXPO_TV": "1"
       },
+      "android": {
+        "image": "latest",
+        "config": "android-production.yml"
+      },
       "ios": {
         "credentialsSource": "local",
         "config": "ios-production.yml"
@@ -123,6 +127,11 @@
       "ios": {
         "appleTeamId": "MWD5K362T8",
         "ascAppId": "6593660679"
+      },
+      "android": {
+        "serviceAccountKeyPath": "./google-service-account.json",
+        "track": "tv:beta",
+        "releaseStatus": "completed"
       }
     }
   }
