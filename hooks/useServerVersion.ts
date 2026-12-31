@@ -17,13 +17,17 @@ interface Options {
  * and shape as the other readers of the server's public info, so they share
  * one request.
  */
-export const useServerVersion = ({
+export const useServerVersion = (options?: Options) =>
+  useServerVersionState(options).version;
+
+/** `useServerVersion`, plus whether the first answer is still on its way. */
+export const useServerVersionState = ({
   enabled = true,
   staleTime = SERVER_INFO_STALE_TIME_MS,
 }: Options = {}) => {
   const api = useAtomValue(apiAtom);
 
-  const { data: serverInfo } = useQuery({
+  const { data: serverInfo, isLoading } = useQuery({
     queryKey: ["jellyfin", "serverInfo"],
     queryFn: async (): Promise<PublicSystemInfo | null> => {
       if (!api) return null;
@@ -33,5 +37,5 @@ export const useServerVersion = ({
     staleTime,
   });
 
-  return serverInfo?.Version;
+  return { version: serverInfo?.Version, isLoading };
 };

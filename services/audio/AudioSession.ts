@@ -6,6 +6,7 @@ import type {
 import i18next from "i18next";
 import { Alert, AppState } from "react-native";
 import {
+  AUDIO_ENGINE_BUSY,
   AUDIO_REPORT_INTERVAL_SECONDS,
   AUDIO_RESTART_NEAR_END_SECONDS,
   AUDIO_SESSION_STORAGE_KEY,
@@ -20,7 +21,7 @@ import type {
   AudioRemoteControls,
 } from "@/modules/mpv-player/src/audio/Audio.types";
 import { remoteTarget } from "@/modules/mpv-player/src/cast";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import {
   type AudioQueue,
   advanceTo,
@@ -69,6 +70,7 @@ import type {
   NowPlayingInfo,
   OutputEvent,
   OutputFeatures,
+  OutputStart,
   SessionEntry,
   SleepMode,
   SleepTimerState,
@@ -155,6 +157,8 @@ export interface AudioSession {
       shuffled?: boolean;
       /** A press sent it: see `OutputStart.reveal`. */
       reveal?: boolean;
+      /** The next book of the queue, started by itself: a press still waiting stays the latest. */
+      unasked?: boolean;
     },
   ): Promise<void>;
   /**
@@ -175,6 +179,8 @@ export interface AudioSession {
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
+  /** Arms the next track again, as where it plays from changed: whichever it is, or only if it is `itemId`. */
+  rearmNext(itemId?: string): void;
   removeAt(index: number): void;
   move(from: number, to: number): void;
   clearUpcoming(): void;
@@ -302,10 +308,21 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   /** Every upcoming key the output was handed, for an output that holds the queue itself. */
   let armedUpcoming = "";
   const failedKeys = new Set<string>();
+  // The next track that failed last, until one opens: a second in a row is the
+  // network, not the tracks. None is skipped then, and the next one is armed
+  // again at the next report, or tried at the end of this one.
+  let failedNextKey: string | null = null;
+  let retryNext = false;
   // The entry that failed from the phone's own copy and was started again,
-  // once: a cache copy can go between its arming and its opening (cleared,
-  // evicted past the cache's limit, purged by the system).
+  // once, from the server: the copy can be damaged, or go between its arming
+  // and its opening (cleared, evicted past the cache's limit, purged by the
+  // system).
   let localRetryKey: string | null = null;
+  // The entry heard since its start: failing after that, it was cut, not unplayable.
+  let heardKey: string | null = null;
+  // The entry skipped because it did not open, and its place, until one plays:
+  // a second in a row is the network, and the queue goes back to wait there.
+  let skipped: { key: string; position: number } | null = null;
   // A book whose next part failed to open stops at the end of this one.
   let stopAfterCurrent = false;
   // The armed next slot held the current entry again (repeat one) and failed
@@ -559,6 +576,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     }
     armedNextKey = first;
     armedUpcoming = all;
+    retryNext = false;
     output
       .setUpcoming(upcoming, queue.entries.slice(0, queue.index))
       .catch(ignore);
@@ -600,7 +618,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const startCurrent = async (
     startSeconds: number,
     play: boolean,
-    reveal = false,
+    {
+      reveal,
+      skipLocalCopy,
+      skippedBefore = null,
+    }: Pick<OutputStart, "reveal" | "skipLocalCopy"> & {
+      skippedBefore?: typeof skipped;
+    } = {},
   ) => {
     const entry = currentEntry(queue);
     if (!entry) return;
@@ -608,6 +632,11 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     const generation = startGeneration;
     started = true;
     replayAtEnd = false;
+    // The same track again, from the server: heard from its copy, it is still one that was cut.
+    if (!skipLocalCopy) heardKey = null;
+    skipped = skippedBefore;
+    failedNextKey = null;
+    retryNext = false;
     dropStopPoint();
     awaitingCurrentKey = entry.key;
     pendingStartSeconds = startSeconds;
@@ -637,6 +666,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         play,
         rate,
         ...(reveal ? { reveal } : {}),
+        ...(skipLocalCopy ? { skipLocalCopy } : {}),
       });
     } catch (error) {
       if (generation === startGeneration) {
@@ -697,17 +727,23 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const onEnded = (key: string, positionSeconds: number) => {
     if (!started || key !== currentKey()) return;
     reportStop(positionSeconds);
-    if (replayAtEnd) {
+    // Only while the entry still comes after itself: repeat may be off since,
+    // or a sleep asked at its end.
+    if (replayAtEnd && upcomingList()[0]?.key === key) {
       void startCurrent(0, true);
       return;
     }
+    replayAtEnd = false;
     // The next entry was still opening, so the output had nothing to advance
     // to: it starts now. A TV ends with its queue in hand when its own timer
     // stops it there.
-    if (armedNextKey !== null && !output.reportsItself) {
-      queue = advanceTo(queue, armedNextKey);
+    const nextKey = retryNext ? (upcomingList()[0]?.key ?? null) : armedNextKey;
+    if (nextKey !== null && !output.reportsItself) {
+      queue = advanceTo(queue, nextKey);
       persistQueue();
-      void startCurrent(0, playWhenReady);
+      // Two tracks failed already while this one played: no other is tried.
+      const skippedBefore = retryNext ? { key: nextKey, position: 0 } : null;
+      void startCurrent(0, playWhenReady, { skippedBefore });
       return;
     }
     started = false;
@@ -725,6 +761,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       if (next !== null) {
         queue = jumpQueueToIndex(queue, next);
         position = 0;
+        durationSeconds = ticksToSecondsExact(
+          currentEntry(queue)?.item.RunTimeTicks,
+        );
         playbackState = "paused";
       } else {
         playbackState = "ended";
@@ -749,13 +788,21 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
   const takeUpEngineRestart = (
     event: Extract<OutputEvent, { type: "state" }>,
   ) => {
-    if (playbackState !== "ended" && playbackState !== "paused") return;
     const entry = currentEntry(queue);
     if (!entry) return;
-    if (event.key !== entry.key) {
+    // The track that failed, played again from a headset: the engine opened it.
+    const isRetry =
+      playbackState === "error" &&
+      event.key === entry.key &&
+      event.cause === "remote";
+    if (playbackState !== "ended" && playbackState !== "paused" && !isRetry)
+      return;
+    // A place picked since the end is where it goes on, not the engine's 0.
+    const from = playbackState === "paused" ? position : 0;
+    if (event.key !== entry.key || from > 0) {
       // Silenced first: the engine's track would be heard until the load.
       output.pause().catch(ignore);
-      void startCurrent(0, true);
+      void startCurrent(from, true);
       return;
     }
     started = true;
@@ -778,6 +825,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     dropStopPoint();
     const expected = armedNextKey;
     armedNextKey = null;
+    replayAtEnd = false;
+    heardKey = null;
     position = 0;
     if (event.toKey === expected) {
       queue = advanceTo(queue, event.toKey);
@@ -806,31 +855,57 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     notifyPosition();
   };
 
-  const handleError = (key: string | null, slot: "current" | "next") => {
+  const handleError = ({
+    key,
+    slot,
+    message,
+  }: Extract<OutputEvent, { type: "error" }>) => {
     if (!started) return;
     const current = currentKey();
     if (slot === "current") {
       // A late error of an entry no longer current is not this one's.
       if (key !== null && key !== current) return;
       reportStop(position);
-      // Resolved again, the entry plays from the stream once its copy is gone.
+      // A video holds the engine: every track would be refused, from any source.
+      const refused = message === AUDIO_ENGINE_BUSY;
       if (
         current &&
+        !refused &&
         current !== localRetryKey &&
         media[current]?.url.startsWith("file://")
       ) {
         localRetryKey = current;
-        void startCurrent(position, playWhenReady);
+        void startCurrent(position, playWhenReady, {
+          skipLocalCopy: true,
+          skippedBefore: skipped,
+        });
         return;
       }
-      if (kind === "music" && current) {
-        failedKeys.add(current);
-        const next = nextIndex();
-        if (next !== null) {
-          queue = jumpQueueToIndex(queue, next);
+      // Cut while it played, the engine could not open it again: the server is
+      // gone, and the tracks after it would fail too. The queue waits there.
+      const wasCut = current === heardKey && !output.reportsItself;
+      const back = output.reportsItself
+        ? -1
+        : queue.entries.findIndex((entry) => entry.key === skipped?.key);
+      if (kind === "music" && current && !wasCut && !refused) {
+        if (skipped && back >= 0) {
+          queue = jumpQueueToIndex(queue, back);
+          position = skipped.position;
+          durationSeconds = ticksToSecondsExact(
+            currentEntry(queue)?.item.RunTimeTicks,
+          );
           persistQueue();
-          void startCurrent(0, playWhenReady);
-          return;
+          notifyPosition();
+        } else {
+          failedKeys.add(current);
+          const next = nextIndex();
+          if (next !== null) {
+            const skippedBefore = { key: current, position };
+            queue = jumpQueueToIndex(queue, next);
+            persistQueue();
+            void startCurrent(0, playWhenReady, { skippedBefore });
+            return;
+          }
         }
       }
       started = false;
@@ -838,9 +913,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       updateLease();
       playbackState = "error";
       loadingKey = null;
-      if (awaitingCurrentKey !== null && !output.reportsItself) {
+      if (
+        (awaitingCurrentKey !== null || currentKey() !== current) &&
+        !output.reportsItself
+      ) {
         // It never opened: the engine still plays the entry before it, which
-        // no pause or stop of the session would reach any more.
+        // no pause or stop of the session would reach any more. Nor is what it
+        // holds the entry the queue went back to.
         awaitingCurrentKey = null;
         dropEngineSleep();
         output.stop().catch(ignore);
@@ -856,7 +935,17 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     } else if (kind === "music") {
       // The track after it plays instead: the one that failed is skipped.
       failedKeys.add(key);
-      rearm();
+      const isCut = failedNextKey !== null || upcomingList().length === 0;
+      if (isCut && !output.reportsItself) {
+        failedKeys.delete(key);
+        if (failedNextKey) failedKeys.delete(failedNextKey);
+        failedNextKey = null;
+        armedNextKey = null;
+        retryNext = true;
+      } else {
+        failedNextKey = key;
+        rearm();
+      }
     } else {
       stopAfterCurrent = true;
       armedNextKey = null;
@@ -884,6 +973,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           notify();
         } else {
           armedMedia = { ...armedMedia, [event.key]: info };
+          failedNextKey = null;
         }
         break;
       }
@@ -899,8 +989,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         // The engine stopped, nobody paused: its error state drops the play
         // asked, and the error right behind it decides. A music skip keeps it.
         if (event.state !== "error") playWhenReady = event.playWhenReady;
-        if (event.state === "playing" && event.key === localRetryKey) {
-          localRetryKey = null;
+        if (event.state === "playing") {
+          heardKey = event.key;
+          skipped = null;
+          if (event.key === localRetryKey) localRetryKey = null;
         }
         position = event.positionSeconds;
         if (event.durationSeconds > 0) durationSeconds = event.durationSeconds;
@@ -931,6 +1023,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
           progressTicks = 0;
           reportProgress(position);
           writeStored();
+          if (retryNext) rearm();
         }
         notifyPosition();
         break;
@@ -958,7 +1051,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         notify();
         break;
       case "error":
-        handleError(event.key, event.slot);
+        handleError(event);
         break;
       case "lost":
         if (!started) break;
@@ -1139,9 +1232,15 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
     async playEntries(nextKind, items, options) {
       // Music claimed at its press: here, it would drop a press made since.
-      if (nextKind === "book") claimPlay();
+      if (nextKind === "book" && !options.unasked) claimPlay();
       if (started) reportStop(position);
       const keepRepeat = nextKind === "music" && kind === "music";
+      // A timer set for a book is not for the music after it, nor the reverse.
+      if (kind !== nextKind && sleep.mode !== "off") {
+        const isOutputs = keepsSleepTimer() || sleep.mode === "duration";
+        sleep = { mode: "off", remainingMs: null };
+        if (isOutputs) output.setSleepTimer(null).catch(ignore);
+      }
       kind = nextKind;
       failedKeys.clear();
       localRetryKey = null;
@@ -1158,11 +1257,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       ownRate = options.rate ?? 1;
       rate = ownRate;
       persistQueue();
-      await startCurrent(
-        options.startSeconds ?? 0,
-        options.play ?? true,
-        options.reveal,
-      );
+      await startCurrent(options.startSeconds ?? 0, options.play ?? true, {
+        reveal: options.reveal,
+      });
     },
 
     claimPlay,
@@ -1182,7 +1279,9 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
         const from = playbackState === "ended" || atEnd ? 0 : position;
         // Asked again after a failure: every entry skipped gets another try.
         if (playbackState === "error") failedKeys.clear();
-        await startCurrent(from, true);
+        // Its copy failed and nothing was heard since: only the server is left to ask.
+        const skipLocalCopy = currentKey() === localRetryKey;
+        await startCurrent(from, true, { skipLocalCopy });
         return;
       }
       playWhenReady = true;
@@ -1225,9 +1324,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       position = seconds;
       notifyPosition();
       if (!started) {
+        // Picked after the end: the next play starts there, not over.
+        if (playbackState === "ended") {
+          playbackState = "paused";
+          notify();
+        }
         writeStored();
         return;
       }
+      // Still resolving: it starts there, and its start report says so.
+      if (awaitingCurrentKey !== null) pendingStartSeconds = seconds;
       // The report follows the output's seeked event, at the position reached.
       await output.seekTo(seconds);
     },
@@ -1238,13 +1344,12 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     async previous() {
-      if (position > PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS) {
-        await session.seekTo(0);
-        return;
-      }
       const index = previousIndex(queue);
-      if (index === null) await session.seekTo(0);
-      else await session.jumpToIndex(index);
+      if (index !== null && position <= PREVIOUS_RESTARTS_TRACK_AFTER_SECONDS)
+        await session.jumpToIndex(index);
+      // The queue is finished: a seek alone would play nothing.
+      else if (playbackState === "ended") await startCurrent(0, true);
+      else await session.seekTo(0);
     },
 
     async jumpToIndex(index, options = {}) {
@@ -1264,6 +1369,16 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     append(items) {
       kind ??= "music";
       edit(appendToQueue(queue, items, nextKey));
+    },
+    rearmNext(itemId) {
+      const next = queue.entries.find((entry) => entry.key === armedNextKey);
+      // A TV plays its own stream: emptied, its queue would lose what follows.
+      if (!started || output.reportsItself || !next) return;
+      if (itemId !== undefined && next.item.Id !== itemId) return;
+      // Off the output first, or the engine goes on fetching the stream.
+      output.setUpcoming([]).catch(ignore);
+      armedNextKey = null;
+      rearm();
     },
     removeAt(index) {
       edit(removeFromQueue(queue, index));
@@ -1297,10 +1412,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
     async setVolume(volume) {
       if (!started) return;
-      await output.setVolume(volume);
       // The next track was armed with the old volume: armed again, it resolves with the new one.
+      // Off the phone first, or the engine could advance to it meanwhile; emptied, a TV's queue would lose what follows.
+      if (!output.reportsItself) output.setUpcoming([]).catch(ignore);
+      const changing = output.setVolume(volume);
       armedNextKey = null;
       rearm();
+      await changing;
     },
 
     async setStopAt(seconds) {
@@ -1372,7 +1490,8 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       notify();
       await previous.stop().catch(ignore);
       // A paused queue waits on the new output for a play: a TV would start what it loads.
-      if (wasStarted && play) await startCurrent(from, true, options?.reveal);
+      if (wasStarted && play)
+        await startCurrent(from, true, { reveal: options?.reveal });
       else if (wasStarted) {
         playWhenReady = false;
         updateLease();
@@ -1397,15 +1516,22 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
 // ------------------------------------------------------------ the app's one instance
 
+// Required on first use: AudioStorage loads the native downloader, which a
+// spec of the session has no reason to stand up.
+const audioStorage = () =>
+  require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
+
+/** The setting is about songs: a book always plays from its copy. */
+export const prefersLocalCopies = (kind: AudioKind | null) =>
+  kind === "book" ||
+  store.get(effectiveSettingsAtom).preferLocalAudio !== false;
+
 /** The phone's own copy of a track, unless the user prefers the stream (`preferLocalAudio` off). */
-export const localCopyOf = (itemId: string | undefined): string | null => {
-  if (store.get(settingsAtom)?.preferLocalAudio === false) return null;
-  // Required on first use: AudioStorage loads the native downloader, which
-  // a spec of the session has no reason to stand up.
-  return (
-    require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage")
-  ).getLocalPath(itemId);
-};
+export const localCopyOf = (
+  itemId: string | undefined,
+  kind: AudioKind | null,
+): string | null =>
+  prefersLocalCopies(kind) ? audioStorage().getLocalPath(itemId) : null;
 
 let appAccount: AudioAccount | null = null;
 let appSession: AudioSession | null = null;
@@ -1413,22 +1539,26 @@ let appSession: AudioSession | null = null;
 const musicVolume = (item: BaseItemDto) =>
   getNormalizationVolume(
     toTrackNormalizationGains(item),
-    store.get(settingsAtom)?.musicNormalizationMode ??
+    store.get(effectiveSettingsAtom).musicNormalizationMode ??
       DEFAULT_MUSIC_NORMALIZATION_MODE,
   );
 
 const appOutput = createPhoneOutput({
-  resolve: (entry) => {
+  resolve: async (entry, { skipLocalCopy, slot }) => {
+    // The next track streamed beside its look-ahead copy is fetched twice. The
+    // one to play now does not wait.
+    const kind = appSession?.getSnapshot().kind ?? null;
+    if (slot === "next" && entry.item.Id && prefersLocalCopies(kind))
+      await audioStorage().whenDownloaded(entry.item.Id);
     const account = appAccount;
-    if (!account) return Promise.reject(new Error("No account to play from"));
+    if (!account) throw new Error("No account to play from");
     return resolveTrackSource(entry, {
       api: account.api,
       userId: account.userId,
       profile: generateAudioProfile(),
-      localPath: localCopyOf,
+      localPath: (itemId) => (skipLocalCopy ? null : localCopyOf(itemId, kind)),
       // Normalization is for music; a book plays at its own level.
-      volumeFor: (item) =>
-        appSession?.getSnapshot().kind === "music" ? musicVolume(item) : 1,
+      volumeFor: (item) => (kind === "music" ? musicVolume(item) : 1),
     });
   },
 });

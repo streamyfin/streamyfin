@@ -1,5 +1,6 @@
 import type React from "react";
 import { useEffect } from "react";
+import type { ColorValue } from "react-native";
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -29,9 +30,9 @@ type ProgressCircleProps = {
   /** Stroke width of the ring. */
   width: number;
   /** Colour of the progress part. */
-  tintColor: string;
+  tintColor: ColorValue;
   /** Colour of the remaining part. */
-  backgroundColor: string;
+  backgroundColor: ColorValue;
 };
 
 /** A ring that fills clockwise from the top, easing to each new value. */

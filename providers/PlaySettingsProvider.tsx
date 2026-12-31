@@ -100,7 +100,7 @@ export const PlaySettingsProvider: React.FC<{ children: React.ReactNode }> = ({
           mediaSourceId: newSettings?.mediaSource?.Id,
           startTimeTicks: 0,
           maxStreamingBitrate: newSettings?.bitrate?.value,
-          audioStreamIndex: newSettings?.audioIndex ?? 0,
+          audioStreamIndex: newSettings?.audioIndex ?? undefined,
           subtitleStreamIndex: newSettings?.subtitleIndex ?? -1,
           userId: user.Id,
         });

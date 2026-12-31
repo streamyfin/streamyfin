@@ -310,6 +310,18 @@ describe("GlobalModal, opened again", () => {
     expect(modal.isVisible).toBe(true);
   });
 
+  // An action in Android's menu: the menu closes, and the action opens SyncPlay
+  // in the same press.
+  it("opens what is asked for in the same press that closed it", async () => {
+    modal.hideModal();
+    tapChip("syncplay");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("syncplay")).toBeTruthy();
+    expect(screen.queryByText("filters")).toBeNull();
+    expect(modal.isVisible).toBe(true);
+  });
+
   it("shows the last sheet asked for while it was closing", async () => {
     modal.hideModal();
     await wait(CLOSE_MS / 2);
@@ -438,6 +450,60 @@ describe("GlobalModal, opened again", () => {
       expect(isUp()).toBe(true);
     },
   );
+});
+
+// What a page keeps to close its own sheet as it leaves, whatever came since.
+describe("the close a sheet is opened with", () => {
+  it("closes that sheet", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(false);
+    expect(modal.isVisible).toBe(false);
+    tapChip();
+    await settle();
+    expect(isUp()).toBe(true);
+  });
+
+  // Every day's case: a menu used, put away, then the page it was on left.
+  it("does not hold back the next sheet once its own was swiped away", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    swipe(-1);
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(false);
+    tapChip("sort");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+    expect(modal.isVisible).toBe(true);
+  });
+
+  it("leaves the sheet that took its place", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    tapChip("sort");
+    await settle();
+    close();
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+  });
+
+  it("leaves the sheet asked for while its own was closing", async () => {
+    const close = modal.showModal(<Text>menu</Text>);
+    await settle();
+    modal.hideModal();
+    await wait(CLOSE_MS / 2);
+    tapChip("sort");
+    close();
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("sort")).toBeTruthy();
+  });
 });
 
 describe("the custom headers of a saved server", () => {

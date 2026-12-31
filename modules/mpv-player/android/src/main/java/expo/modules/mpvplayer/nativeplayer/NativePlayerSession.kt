@@ -967,6 +967,10 @@ class NativePlayerSession(
         }
     }
 
+    fun setSubtitleAssOverride(mode: String) {
+        rendering?.setSubtitleAssOverride(mode)
+    }
+
     private fun applySubtitleStyle(style: SubtitleStyleRecord) {
         val appearance = mutableMapOf<String, Any>()
         style.color?.let { appearance["color"] = it }

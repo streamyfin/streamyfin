@@ -12,7 +12,12 @@ export type ResolveFailureReason =
 
 export type ResolveResult =
   | { ok: true; url: string; meta?: Record<string, unknown> }
-  | { ok: false; reason: ResolveFailureReason };
+  | {
+      ok: false;
+      reason: ResolveFailureReason;
+      /** The other server the address redirects to, which gave that answer. */
+      redirectedTo?: string;
+    };
 
 export interface ResolveOptions {
   /** Per-candidate probe timeout in ms. Default 5000. */
@@ -20,10 +25,11 @@ export interface ResolveOptions {
   /** Abort the whole resolution (cancels every in-flight probe). */
   signal?: AbortSignal;
   /**
-   * Custom proxy auth headers to send with each probe. They are secrets, so
-   * setting any keeps http untried unless https gives no answer at all.
+   * Custom proxy auth headers to send with the probe of each candidate. They
+   * are secrets, so having any keeps http untried unless https gives no answer
+   * at all.
    */
-  headers?: Record<string, string>;
+  headers?: (url: string) => Record<string, string>;
 }
 
 // Order in which to surface a failure when no candidate validated:
@@ -55,8 +61,8 @@ export async function resolveServerUrl(
   if (candidates.length === 0) return { ok: false, reason: "invalid" };
 
   const launch = (url: string) =>
-    runProbe(url, probe, timeoutMs, signal, headers);
-  const guarded = hasHeaders(headers);
+    runProbe(url, probe, timeoutMs, signal, headers?.(url));
+  const guarded = candidates.some((url) => hasHeaders(headers?.(url)));
 
   // Launch every probe in parallel but await them in preference order
   // (https first): as soon as a preferred candidate validates, adopt it
@@ -66,6 +72,7 @@ export async function resolveServerUrl(
   // launched together, the http one would send them in clear text.
   const probes = guarded ? [] : candidates.map(launch);
   const outcomes: ServerProbeOutcome[] = [];
+  let redirectedTo: string | undefined;
   for (let i = 0; i < candidates.length; i++) {
     const outcome = await (guarded ? launch(candidates[i]) : probes[i]);
     // An abort that lands while a probe is completing must win over its
@@ -80,9 +87,14 @@ export async function resolveServerUrl(
     if (guarded && (outcome.status === "wrong-service" || outcome.answered)) {
       const failed =
         outcome.status === "unreachable" && outcome.answered === "failed";
-      return { ok: false, reason: failed ? "unreachable" : "wrong-service" };
+      return {
+        ok: false,
+        reason: failed ? "unreachable" : "wrong-service",
+        redirectedTo: outcome.redirectedTo,
+      };
     }
     outcomes.push(outcome);
+    redirectedTo ??= outcome.redirectedTo;
   }
 
   // An abort mid-flight surfaces as unreachable probes; report it for what
@@ -93,7 +105,7 @@ export async function resolveServerUrl(
   for (const reason of FAILURE_PRIORITY) {
     const hit = outcomes.find((outcome) => outcome.status === reason);
     if (hit) {
-      return { ok: false, reason };
+      return { ok: false, reason, redirectedTo };
     }
   }
   return { ok: false, reason: "unreachable" };

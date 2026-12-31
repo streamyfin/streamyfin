@@ -220,6 +220,7 @@ jest.mock("@/modules/mpv-player", () => {
       }
     },
     nativePlayerSetSpeed: done,
+    nativePlayerSetSubtitleAssOverride: jest.fn(async () => undefined),
     nativePlayerSetSubtitleTrack: done,
     nativePlayerShowNotice: jest.fn(done),
     nativePlayerToggleMute: jest.fn(done),
@@ -803,6 +804,7 @@ const nativePlayerMock = jest.requireMock("@/modules/mpv-player") as {
   nativePlayerSetSubtitleTrack: (id: number) => Promise<void>;
   nativePlayerAddExternalSubtitle: jest.Mock;
   nativePlayerDisableSubtitles: jest.Mock;
+  nativePlayerSetSubtitleAssOverride: jest.Mock;
   nativePlayerGetSubtitleTracks: jest.Mock;
   nativePlayerSeekTo: jest.Mock;
   showNativePlayer: jest.Mock;
@@ -2342,6 +2344,118 @@ describe("a subtitle pick in the player", () => {
   );
 });
 
+// The server hands an MP4's own subtitle over with a size in every line that is
+// several times too big. Other files keep their styles, italics for example.
+describe("the styles inside a subtitle", () => {
+  const fileOf = (name: string | number) => `${CACHE}/subtitles/${name}.srt`;
+  const text = (Index: number, Codec: string) => ({
+    Type: "Subtitle",
+    Index,
+    Codec,
+    IsTextSubtitleStream: true,
+    DeliveryMethod: "External",
+    DeliveryUrl: fileOf(Index),
+  });
+  const plain = { ...mockRemoteSubtitles };
+  const lastMode = () =>
+    nativePlayerMock.nativePlayerSetSubtitleAssOverride.mock.calls.at(-1)?.[0];
+  const pick = async (jellyfinIndex: number) => {
+    await act(async () =>
+      mockNative.emit("onTrackSelectionRequested", {
+        kind: "subtitle",
+        jellyfinIndex,
+        positionSec: 30,
+      }),
+    );
+    await settle();
+  };
+
+  beforeEach(() => {
+    mockNegotiation.streams = [text(3, "mov_text"), text(4, "subrip")];
+    nativePlayerMock.nativePlayerSetSubtitleAssOverride.mockClear();
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue(
+      [3, 4, "found"].map((name, at) => ({
+        id: at + 1,
+        external: true,
+        externalFilename: fileOf(name),
+      })),
+    );
+  });
+
+  afterEach(() => {
+    mockNegotiation.streams = undefined;
+    nativePlayerMock.nativePlayerGetSubtitleTracks.mockResolvedValue([]);
+    Object.assign(mockRemoteSubtitles, plain);
+  });
+
+  test("are left out only while an MP4's own subtitle is shown", async () => {
+    await mount();
+    await open("item-1");
+
+    await pick(3);
+    expect(lastMode()).toBe("strip");
+    await pick(4);
+    expect(lastMode()).toBe("no");
+  });
+
+  test("count again in a file downloaded while playing", async () => {
+    mockRemoteSubtitles.searchAsync = async () => [
+      { id: "found", language: "ger" },
+    ];
+    mockRemoteSubtitles.downloadAsync = async () => ({
+      type: "local",
+      path: fileOf("found"),
+    });
+    await mount();
+    await open("item-1");
+    await pick(3);
+    expect(lastMode()).toBe("strip");
+
+    await act(async () =>
+      mockNative.emit("onSubtitleSearchRequested", { language: "ger" }),
+    );
+    await settle();
+    await act(async () =>
+      mockNative.emit("onSubtitleDownloadRequested", {
+        resultId: "found",
+        positionSec: 30,
+      }),
+    );
+    await settle();
+    expect(lastMode()).toBe("no");
+
+    // Back to it from the menu, over the MP4's own.
+    await pick(3);
+    expect(lastMode()).toBe("strip");
+    await pick(localSubtitleIndex(0));
+    expect(lastMode()).toBe("no");
+
+    // The next episode starts while the player is still changing the track: it
+    // brought its own mode, and the old episode's must not come after it.
+    let trackSet!: () => void;
+    jest
+      .spyOn(nativePlayerMock, "nativePlayerSetSubtitleTrack")
+      .mockImplementationOnce(
+        () => new Promise<void>((resolve) => (trackSet = resolve)),
+      );
+    await pick(localSubtitleIndex(0));
+    await act(async () =>
+      mockNative.emit("onNextEpisodeRequested", {
+        reason: "userTap",
+        positionSec: 60,
+      }),
+    );
+    await settle();
+    expect(mockNative.loaded).toHaveLength(1);
+    nativePlayerMock.nativePlayerSetSubtitleAssOverride.mockClear();
+    await act(async () => trackSet());
+    await settle();
+    expect(
+      nativePlayerMock.nativePlayerSetSubtitleAssOverride,
+    ).not.toHaveBeenCalled();
+  });
+});
+
 describe("a track pick when the disk is too full to remember it", () => {
   test("still changes the track", async () => {
     const { rememberSeriesTrackFromRow } = jest.requireActual<
@@ -3361,6 +3475,41 @@ describe("Auto during playback", () => {
       expect.anything(),
       250_000 / 0.7,
     );
+  });
+
+  test("asks nothing for a seek the server is slow to answer, until it landed", async () => {
+    const tick = (extra: { trackingOnly?: boolean; didSeek?: boolean }) =>
+      act(async () =>
+        mockNative.emit("onProgress", {
+          position: 90,
+          duration: 1800,
+          progress: 0,
+          cacheSeconds: 0,
+          ...extra,
+        }),
+      );
+    await mount();
+    await playAt("auto");
+    await playerState(false);
+    await wait(6_000);
+
+    await playerState(true);
+    await tick({ trackingOnly: true });
+    for (let second = 0; second < 9; second++) {
+      await tick({});
+      await wait(1_000);
+    }
+    await tick({ didSeek: true });
+    await playerState(false);
+    await wait(1_000);
+    await settle();
+    expect(mockNegotiation.params).toHaveLength(1);
+
+    // A stall counts again after the landing's grace.
+    await playerState(true);
+    await wait(7_000);
+    await settle();
+    expect(mockNegotiation.params).toHaveLength(2);
   });
 
   test("asks again after a while when the lower stream could not start", async () => {

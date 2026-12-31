@@ -1,5 +1,8 @@
 import CryptoKit
 import Foundation
+#if canImport(NetworkSession)
+import NetworkSession
+#endif
 
 /// The player's images, the server's kept in `dir`: an artwork seen online is still there when the app starts again with
 /// no network. The system's cache would not do: the server gives an image no duration unless its address names its
@@ -27,7 +30,8 @@ struct RemoteImageLoader {
 		if let image = read(url).flatMap(decode) { return image }
 		var request = URLRequest(url: url)
 		headers?.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-		guard let (data, response) = try? await Self.session.data(for: request), let image = decode(data) else { return nil }
+		guard let (data, response) = try? await Self.session.data(for: request, delegate: RedirectHeaderGuard.shared),
+			  let image = decode(data) else { return nil }
 		if (response as? HTTPURLResponse)?.statusCode == 200 { write(url, data) }
 		return image
 	}

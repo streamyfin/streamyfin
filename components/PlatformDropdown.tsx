@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { type Atom, atom, useAtomValue, useSetAtom } from "jotai";
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AccessibilityRole,
@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
+import { InertSwitch } from "@/components/common/SettingSwitch";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -52,6 +53,8 @@ export type ToggleOption = {
 export type ActionOption = {
   type: "action";
   label: string;
+  /** iOS: an SF Symbol beside the label. */
+  systemImage?: string;
   onPress: () => void;
   disabled?: boolean;
 };
@@ -85,6 +88,11 @@ interface PlatformDropdownProps {
   bottomSheetConfig?: {
     enableDynamicSizing?: boolean;
     enablePanDownToClose?: boolean;
+    /**
+     * Closes the sheet as this dropdown goes. The sheet is the whole app's: it
+     * stays up otherwise, over whatever comes next.
+     */
+    closeOnUnmount?: boolean;
   };
   /**
    * What screen readers call the control, and what it is set to. On iOS the
@@ -97,37 +105,34 @@ interface PlatformDropdownProps {
   accessibilityRole?: AccessibilityRole;
 }
 
-const ToggleSwitch: React.FC<{ value: boolean }> = ({ value }) => (
-  <View
-    className={`w-12 h-7 rounded-full ${value ? "bg-purple-600" : "bg-neutral-600"} flex-row items-center`}
-  >
-    <View
-      className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform ${value ? "translate-x-6" : "translate-x-1"}`}
-    />
-  </View>
-);
-
 const OptionItem: React.FC<{ option: Option; isLast?: boolean }> = ({
   option,
   isLast,
 }) => {
   const isToggle = option.type === "toggle";
   const isAction = option.type === "action";
-  const handlePress = isToggle
-    ? option.onToggle
-    : (option as RadioOption | ActionOption).onPress;
+  const handlePress = isToggle ? option.onToggle : option.onPress;
 
   return (
     <>
       <TouchableOpacity
         onPress={handlePress}
         disabled={option.disabled}
+        {...(isToggle && {
+          accessibilityRole: "switch",
+          accessibilityLabel: option.label,
+          accessibilityState: { checked: option.value },
+        })}
         className={`px-4 py-3 flex flex-row items-center justify-between ${option.disabled ? "opacity-50" : ""}`}
       >
         <Text className='flex-1 text-white'>{option.label}</Text>
         {isToggle ? (
-          <ToggleSwitch value={option.value} />
-        ) : isAction ? null : (option as RadioOption).selected ? (
+          <InertSwitch
+            testID='option-switch'
+            value={option.value}
+            disabled={option.disabled}
+          />
+        ) : isAction ? null : option.selected ? (
           <Ionicons name='checkmark-circle' size={24} color={Colors.primary} />
         ) : (
           <Ionicons name='ellipse-outline' size={24} color='#6b7280' />
@@ -203,9 +208,11 @@ const BottomSheetContent: React.FC<{
       if (option.type === "action") {
         return {
           ...option,
+          // Closed first: an action can open a sheet of its own in this one's
+          // place, and closing after it took that one away.
           onPress: () => {
-            option.onPress();
             onClose?.();
+            option.onPress();
           },
         };
       }
@@ -249,10 +256,16 @@ const PlatformDropdownComponent = ({
     publishGroups(groups);
   }, [groups, publishGroups]);
 
+  const closeSheet = useRef<() => void>(undefined);
+  const closeOnUnmount = bottomSheetConfig?.closeOnUnmount;
+  useEffect(() => {
+    if (closeOnUnmount) return () => closeSheet.current?.();
+  }, [closeOnUnmount]);
+
   // Handle controlled open state for Android
   useEffect(() => {
     if (Platform.OS === "android" && controlledOpen === true && !isDisabled) {
-      showModal(
+      closeSheet.current = showModal(
         <BottomSheetContent
           title={title}
           groupsAtom={groupsAtom}
@@ -324,6 +337,21 @@ const PlatformDropdownComponent = ({
 
               const items = [];
 
+              const radioButtons = radioOptions.map((option, optionIndex) => (
+                <Button
+                  key={`radio-${groupIndex}-${optionIndex}`}
+                  label={option.label}
+                  systemImage={
+                    option.selected ? "checkmark.circle.fill" : "circle"
+                  }
+                  modifiers={option.disabled ? [disabled(true)] : undefined}
+                  onPress={() => {
+                    option.onPress();
+                    onOptionSelect?.(option.value);
+                  }}
+                />
+              ));
+
               // Group radio options under a submenu ONLY if there's a title
               // Otherwise render as individual buttons
               if (radioOptions.length > 0) {
@@ -344,44 +372,11 @@ const PlatformDropdownComponent = ({
                       key={`submenu-${groupIndex}`}
                       label={displayTitle}
                     >
-                      {radioOptions.map((option, optionIndex) => (
-                        <Button
-                          key={`radio-${groupIndex}-${optionIndex}`}
-                          label={option.label}
-                          systemImage={
-                            option.selected ? "checkmark.circle.fill" : "circle"
-                          }
-                          modifiers={
-                            option.disabled ? [disabled(true)] : undefined
-                          }
-                          onPress={() => {
-                            option.onPress();
-                            onOptionSelect?.(option.value);
-                          }}
-                        />
-                      ))}
+                      {radioButtons}
                     </FixedOrderMenu>,
                   );
                 } else {
-                  // Render radio options as direct buttons
-                  radioOptions.forEach((option, optionIndex) => {
-                    items.push(
-                      <Button
-                        key={`radio-${groupIndex}-${optionIndex}`}
-                        label={option.label}
-                        systemImage={
-                          option.selected ? "checkmark.circle.fill" : "circle"
-                        }
-                        modifiers={
-                          option.disabled ? [disabled(true)] : undefined
-                        }
-                        onPress={() => {
-                          option.onPress();
-                          onOptionSelect?.(option.value);
-                        }}
-                      />,
-                    );
-                  });
+                  items.push(...radioButtons);
                 }
               }
 
@@ -409,6 +404,7 @@ const PlatformDropdownComponent = ({
                   <Button
                     key={`action-${groupIndex}-${optionIndex}`}
                     label={option.label}
+                    systemImage={option.systemImage as any}
                     modifiers={option.disabled ? [disabled(true)] : undefined}
                     onPress={() => {
                       option.onPress();
@@ -429,7 +425,7 @@ const PlatformDropdownComponent = ({
   const handlePress = () => {
     // Up for a field on the same page, it would cover the sheet.
     Keyboard.dismiss();
-    showModal(
+    closeSheet.current = showModal(
       <BottomSheetContent
         title={title}
         groupsAtom={groupsAtom}
