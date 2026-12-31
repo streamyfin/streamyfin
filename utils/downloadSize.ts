@@ -92,7 +92,8 @@ export function sizeOfDownload(
     return { bytes: source.Size, isEstimate: false };
   }
   const bytes = estimateTranscodeSize(
-    maxBitrate,
+    // A file that comes down as it is keeps its own bitrate.
+    isTranscoded ? maxBitrate : undefined,
     source?.Bitrate,
     // A version can have a length of its own.
     source?.RunTimeTicks ?? item.RunTimeTicks,

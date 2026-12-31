@@ -69,6 +69,7 @@ export function DownloadDecisionSummary({
       (decision?.kind === "transcode" &&
         !(
           isCapped &&
+          decision.reasons.length > 0 &&
           decision.reasons.every((reason) => QUALITY_REASONS.has(reason))
         )),
   );

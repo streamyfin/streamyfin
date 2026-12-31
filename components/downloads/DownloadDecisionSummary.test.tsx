@@ -111,6 +111,16 @@ describe("DownloadDecisionSummary", () => {
     expect(screen.getByText(/^S01E02 .*Subtitles burned in$/)).toBeTruthy();
   });
 
+  it("does not take a transcode without a reason for the quality's", async () => {
+    await render(
+      <Summary
+        isCapped
+        decisions={decisionsOf([transcode(episode(1, 1), [])])}
+      />,
+    );
+    expect(screen.getByText("Will be transcoded")).toBeTruthy();
+  });
+
   it("gives a single transcode's reasons", async () => {
     await render(
       <DownloadDecisionSummary
