@@ -1,11 +1,9 @@
 import type { TFunction } from "i18next";
-import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
 import { BITRATES, type Bitrate } from "@/constants/Playback";
 import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
-import { Text } from "./common/Text";
-import { type OptionGroup, PlatformDropdown } from "./PlatformDropdown";
+import { SheetMenuRow } from "./downloads/SheetRows";
 
 // The list moved to constants/Playback.ts, which utils read without this
 // component's UI.
@@ -27,75 +25,53 @@ export const bitrateOptions = (
     selected: bitrate.key === selected?.key,
   }));
 
-interface Props extends React.ComponentProps<typeof View> {
+interface Props {
   onChange: (value: Bitrate) => void;
   selected?: Bitrate | null;
+  /** Whether a quality is worth offering: whether it is lighter than the files. */
+  isOffered: (bitrate: Bitrate) => boolean;
+  /** What the download weighs at a quality, or nothing when that is not known. */
+  sizeOf: (bitrate: Bitrate) => string | undefined;
 }
 
+/** The quality of a download, each with what it weighs. */
 export const BitrateSelector: React.FC<Props> = ({
   onChange,
   selected,
-  ...props
+  isOffered,
+  sizeOf,
 }) => {
-  const isTv = Platform.isTV;
-  const [open, setOpen] = useState(false);
   const { t } = useTranslation();
-
-  const optionGroups: OptionGroup[] = useMemo(
-    () => [
-      {
-        options: BITRATES.map((bitrate) => ({
-          type: "radio" as const,
-          label: bitrate.key,
-          value: bitrate,
-          selected: bitrate.key === selected?.key,
-          onPress: () => onChange(bitrate),
-        })),
-      },
-    ],
-    [selected, onChange],
-  );
-
-  const handleOptionSelect = (optionId: string) => {
-    const selectedBitrate = BITRATES.find((b) => b.key === optionId);
-    if (selectedBitrate) {
-      onChange(selectedBitrate);
-    }
-    setOpen(false);
+  const labelOf = (bitrate: Bitrate) => {
+    // A download at Max is the file as it is.
+    const name = bitrate.value
+      ? bitrate.key
+      : t("item_card.download.original_quality");
+    return [name, sizeOf(bitrate)].filter(Boolean).join(" · ");
   };
-
-  const trigger = (
-    <View className='flex flex-col' {...props}>
-      <Text className='opacity-50 mb-1 text-xs'>{t("item_card.quality")}</Text>
-      <TouchableOpacity
-        className='bg-neutral-900 h-10 rounded-xl border-neutral-800 border px-3 py-2 flex flex-row items-center justify-between'
-        onPress={() => setOpen(true)}
-      >
-        <Text numberOfLines={1}>
-          {BITRATES.find((b) => b.key === selected?.key)?.key}
-        </Text>
-      </TouchableOpacity>
-    </View>
+  const shown = BITRATES.find(({ key }) => key === selected?.key);
+  // The one picked stays, also where it is not worth it: it can be the default.
+  const offered = BITRATES.filter(
+    (bitrate) => bitrate === shown || isOffered(bitrate),
   );
 
-  if (isTv) return null;
+  if (Platform.isTV) return null;
 
   return (
-    <PlatformDropdown
-      groups={optionGroups}
-      trigger={trigger}
+    <SheetMenuRow
       title={t("item_card.quality")}
-      accessibilityLabel={t("item_card.quality")}
-      accessibilityValue={selected?.key}
-      open={open}
-      onOpenChange={setOpen}
-      onOptionSelect={handleOptionSelect}
-      expoUIConfig={{
-        hostStyle: { flex: 1 },
-      }}
-      bottomSheetConfig={{
-        enablePanDownToClose: true,
-      }}
+      value={shown ? labelOf(shown) : ""}
+      groups={[
+        {
+          options: offered.map((bitrate) => ({
+            type: "radio" as const,
+            label: labelOf(bitrate),
+            value: bitrate,
+            selected: bitrate === shown,
+            onPress: () => onChange(bitrate),
+          })),
+        },
+      ]}
     />
   );
 };

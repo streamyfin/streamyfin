@@ -47,7 +47,7 @@ export async function newTransfer(
       estimatedTotalBytes: estimateDownloadActivitySize(
         mediaSource,
         bitrate,
-        item.RunTimeTicks,
+        mediaSource.RunTimeTicks ?? item.RunTimeTicks,
       ),
     });
   } catch (error) {

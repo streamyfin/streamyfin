@@ -1,4 +1,8 @@
-import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import type { TFunction } from "i18next";
 import {
   DOWNLOAD_BITS_PER_BYTE,
   DOWNLOAD_SIZE_OVERHEAD,
@@ -47,6 +51,86 @@ export function estimateTranscodeSize(
   );
   if (bitrates.length === 0) return undefined;
   return estimateDownloadSize(Math.min(...bitrates), runTimeTicks);
+}
+
+/** What a download weighs, wherever the app says so. */
+export interface SizeOfDownload {
+  bytes: number;
+  /** Worked out from bitrate and length, with the 10% on top. */
+  isEstimate: boolean;
+}
+
+/**
+ * Whether the server has to convert a file to keep to a bitrate. It sends one
+ * already at or under it as it is, and one whose bitrate it does not know is
+ * taken for heavier.
+ */
+export const exceedsBitrate = (
+  source: Pick<MediaSourceInfo, "Bitrate"> | null | undefined,
+  maxBitrate: number | undefined,
+): boolean =>
+  !!maxBitrate && !(source?.Bitrate && source.Bitrate <= maxBitrate);
+
+/**
+ * What one download weighs, for the sheet, its card and the running download
+ * alike: the file's own size when it comes down as it is, and an estimate when
+ * the server converts it or gives no size. Undefined when there is not enough
+ * to tell. `isTranscoded` is what the server said, once it did.
+ */
+export function sizeOfDownload(
+  item: Pick<BaseItemDto, "RunTimeTicks">,
+  source:
+    | Pick<MediaSourceInfo, "Size" | "Bitrate" | "RunTimeTicks">
+    | null
+    | undefined,
+  {
+    maxBitrate,
+    isTranscoded = exceedsBitrate(source, maxBitrate),
+  }: { maxBitrate?: number; isTranscoded?: boolean },
+): SizeOfDownload | undefined {
+  if (!isTranscoded && source?.Size) {
+    return { bytes: source.Size, isEstimate: false };
+  }
+  const bytes = estimateTranscodeSize(
+    maxBitrate,
+    source?.Bitrate,
+    // A version can have a length of its own.
+    source?.RunTimeTicks ?? item.RunTimeTicks,
+  );
+  return bytes ? { bytes, isEstimate: true } : undefined;
+}
+
+/**
+ * What several weigh together. Undefined when one is not known: a sum with a
+ * gap in it would promise less than what comes down.
+ */
+export function sizeOfDownloads(
+  sizes: readonly (SizeOfDownload | undefined)[],
+): SizeOfDownload | undefined {
+  if (sizes.length === 0) return undefined;
+  const total: SizeOfDownload = { bytes: 0, isEstimate: false };
+  for (const size of sizes) {
+    if (!size) return undefined;
+    total.bytes += size.bytes;
+    total.isEstimate ||= size.isEstimate;
+  }
+  return total;
+}
+
+/** A size in the few digits a choice needs: 1.1 GB, 22.1 GB, 598 GB. */
+export function readableDownloadSize(bytes: number): string {
+  const unit =
+    1000 ** Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1000));
+  return bytes.bytesToReadable(bytes / unit >= 100 ? 0 : 1);
+}
+
+/** The same, with the sign of an estimate before one: "≈ 13.2 GB". */
+export function downloadSizeLabel(
+  t: TFunction,
+  { bytes, isEstimate }: SizeOfDownload,
+): string {
+  const size = readableDownloadSize(bytes);
+  return isEstimate ? t("item_card.download.about_size", { size }) : size;
 }
 
 /** Direct downloads report their real length; do not seed an estimated total. */

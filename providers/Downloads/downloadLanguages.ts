@@ -55,7 +55,8 @@ export const pickKey = (pick: LanguageOption["pick"]): string => {
   return pick.forced ? forcedKey(key) : key;
 };
 
-const pickOf = (
+/** The language a track is picked by, or undefined when it has none. */
+export const pickOf = (
   stream: MediaStream | undefined,
   kind: TrackKind,
 ): LanguagePick | undefined => {

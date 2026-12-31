@@ -10,12 +10,16 @@ import { getDefaultStore } from "jotai";
 import type { ReactElement } from "react";
 import { Text } from "react-native";
 import { toast } from "sonner-native";
+import type { JobStatus } from "@/providers/Downloads/types";
 import { userAtom } from "@/providers/JellyfinProvider";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { queueAtom } from "@/utils/atoms/queue";
 import type { Settings } from "@/utils/atoms/settings";
-import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
+import {
+  type DownloadChoice,
+  seriesDownloadChoices,
+} from "@/utils/downloads/seriesDownloadChoices";
 import { getDownloadDecision } from "@/utils/jellyfin/media/downloadDecision";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
@@ -25,6 +29,7 @@ import {
   DownloadPageItem,
   DownloadSingleItem,
 } from "./DownloadItem";
+import { DownloadCard } from "./downloads/DownloadCard";
 import type { OptionGroup } from "./PlatformDropdown";
 
 const mockStartBackgroundDownload = jest.fn();
@@ -64,6 +69,19 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
   getDownloadStreamUrl: jest.fn(),
 }));
 jest.mock("@/utils/jellyfin/media/downloadDecision");
+// `t` answers with its key alone, which would hide what an estimate says.
+jest.mock("@/utils/downloadSize", () => {
+  const actual = jest.requireActual("@/utils/downloadSize");
+  const about = (_key: string, { size }: { size: string }) => `≈ ${size}`;
+  return {
+    ...actual,
+    downloadSizeLabel: (_t: unknown, size: unknown) =>
+      actual.downloadSizeLabel(about, size),
+  };
+});
+jest.mock("@/hooks/useNetworkAwareQueryClient", () => ({
+  useNetworkAwareQueryClient: () => ({ invalidateQueries: jest.fn() }),
+}));
 // The header button, as something a spec can press to open the sheet.
 jest.mock("./RoundButton", () => {
   const { Text, View } = jest.requireActual("react-native");
@@ -96,12 +114,26 @@ jest.mock("@gorhom/bottom-sheet", () => {
   const { forwardRef, createElement, useState } = jest.requireActual("react");
   return {
     ...actual,
+    BottomSheetFooter: ({ children }: { children: React.ReactNode }) =>
+      children,
     BottomSheetModal: forwardRef(
-      (props: { onDismiss?: () => void }, ref: unknown) => {
+      (
+        props: { onDismiss?: () => void; footerComponent?: React.FC },
+        ref: unknown,
+      ) => {
         const [mount] = useState(() => mockSheetPropsByMount.length);
         mockSheetPropsByMount[mount] = props;
         mockSheetProps = props;
-        return createElement(actual.BottomSheetModal, { ...props, ref });
+        // The library's double leaves the footer out.
+        return [
+          createElement(actual.BottomSheetModal, {
+            ...props,
+            ref,
+            key: "sheet",
+          }),
+          props.footerComponent &&
+            createElement(props.footerComponent, { key: "footer" }),
+        ];
       },
     ),
   };
@@ -229,6 +261,13 @@ const hostViews = (type: string) => {
 const textIn = (node: HostView | string): string[] =>
   typeof node === "string" ? [node] : (node.children ?? []).flatMap(textIn);
 
+/** What a row of the sheet is set to, with the line under its title. */
+const settingOf = (title: string) =>
+  screen.getByTestId(`${title} value`).props.accessibilityLabel;
+
+/** The size a season or an episode would come down with, by the quality row. */
+const sizeShown = () => settingOf("item_card.quality").split(" · ")[1];
+
 const renderSeasonDownload = (items: BaseItemDto[]) =>
   render(
     <DownloadItems
@@ -240,9 +279,12 @@ const renderSeasonDownload = (items: BaseItemDto[]) =>
 
 /** Presses Download in the sheet and lets the wait for its dismissal pass. */
 const confirmDownload = async (
-  label = "item_card.download.download_button",
+  label:
+    | string
+    | RegExp = /^item_card\.download\.download_(button|movie|episodes?)$/,
 ) => {
-  await fireEvent.press(screen.getByText(label));
+  // The title over the sheet can read the same: the button is the last.
+  await fireEvent.press(screen.getAllByText(label).at(-1)!);
   await act(async () => {
     await jest.runOnlyPendingTimersAsync();
   });
@@ -338,14 +380,14 @@ describe("DownloadSingleItem", () => {
 
   // The sheet asked for the bitrates lowest first, to be read bottom up in an
   // iOS menu that reversed them. Menus keep their order now, so Max came last.
-  test("lists the bitrates from Max down", async () => {
+  test("lists the qualities from the original down", async () => {
     await render(<DownloadSingleItem item={MOVIE} />);
 
     const bitrates = screen
-      .getAllByText(/^(Max|\d+ [MK]b\/s)$/)
+      .getAllByText(/^(item_card\.download\.original_quality|\d+ [MK]b\/s)$/)
       .map((option) => option.props.children);
     expect(bitrates).toEqual([
-      "Max",
+      "item_card.download.original_quality",
       "8 Mb/s",
       "4 Mb/s",
       "2 Mb/s",
@@ -981,9 +1023,11 @@ describe("the quality of a download", () => {
 
     // The sheet lists its qualities as it renders, as the test above reads them: Auto is none of them.
     const qualities = screen
-      .getAllByText(/^(Auto|item_card\.quality_auto|Max|\d+ [MK]b\/s)$/)
+      .getAllByText(
+        /^(Auto|item_card\.quality_auto|item_card\.download\.original_quality|\d+ [MK]b\/s)$/,
+      )
       .map((option) => option.props.children);
-    expect(qualities).toContain("Max");
+    expect(qualities).toContain("item_card.download.original_quality");
     expect(qualities).not.toContain("Auto");
     expect(qualities).not.toContain("item_card.quality_auto");
   });
@@ -1142,7 +1186,7 @@ describe("DownloadItems, sending one episode of a season", () => {
     const watched = { ...episode(1), UserData: { Key: "", Played: true } };
     await renderSeasonDownload([watched, episode(2)]);
 
-    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch"));
     await confirmDownload();
 
     expect(getDownloadStreamUrl).toHaveBeenCalledTimes(1);
@@ -1180,9 +1224,7 @@ test.each([
 
   const [sheet] = hostViews("RCTScrollView");
 
-  expect(sheet && textIn(sheet)).toContain(
-    "item_card.download.download_button",
-  );
+  expect(sheet && textIn(sheet).at(-1)).toMatch(/^item_card\.download\./);
 });
 
 describe("direct or transcode", () => {
@@ -1254,7 +1296,7 @@ describe("direct or transcode", () => {
         .map((row) => String(row.props.children).split("  ")[0]);
     expect(listed()).toEqual(["Episode 1", "Episode 2", "Episode 3"]);
 
-    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch"));
 
     expect(listed()).toEqual(["Episode 2", "Episode 3"]);
     // Episodes 2 and 3 were answered already; the toggle only shrinks the set.
@@ -1458,7 +1500,7 @@ describe("DownloadItems, picking languages for a season", () => {
 
   test("leaves every episode its default when nothing is picked", async () => {
     await renderSeasonDownload(SEASON);
-    expect(screen.queryByText(/item_card\.download\.missing_/)).toBeNull();
+    expect(settingOf("item_card.audio")).toBe("English");
     await confirmDownload();
     expect(requested()).toEqual([
       [1, -1],
@@ -1472,9 +1514,9 @@ describe("DownloadItems, picking languages for a season", () => {
     await fireEvent.press(
       screen.getAllByText("item_card.download.language_in_some")[0],
     );
-    expect(
-      screen.getByText("item_card.download.missing_audio"),
-    ).toBeOnTheScreen();
+    expect(settingOf("item_card.audio")).toBe(
+      "German, item_card.download.episodes_get",
+    );
   });
 
   // The check answers for the download that will be made, tracks included.
@@ -1540,9 +1582,7 @@ describe("DownloadItems, picking languages for a season", () => {
         screen.getAllByText("item_card.download.language_in_some")[0],
       );
       await pick("season");
-      expect(
-        screen.getByTestId("item_card.audio value").props.accessibilityLabel,
-      ).toBe("Danish");
+      expect(settingOf("item_card.audio")).toMatch(/^Danish, /);
     });
 
     // CodeRabbit on #2958: the one episode left came down in its default.
@@ -1672,7 +1712,7 @@ describe("DownloadItems, picking how much of a series", () => {
     screen.getByTestId(`download-choice-${kind}`).props.accessibilityLabel;
   const isPicked = (kind: DownloadChoice["kind"]) =>
     screen.getByTestId(`download-choice-${kind}`).props.accessibilityState
-      .checked;
+      .selected;
 
   beforeEach(() => {
     jest.mocked(getDownloadStreamUrl).mockResolvedValue({
@@ -1682,29 +1722,27 @@ describe("DownloadItems, picking how much of a series", () => {
     });
   });
 
-  test("opens on the episode, and downloads that one alone", async () => {
+  test("opens on the season, and downloads the episode alone once picked", async () => {
     await renderChoices();
-    expect(isPicked("episode")).toBe(true);
+    expect(isPicked("season")).toBe(true);
+    await fireEvent.press(screen.getByTestId("download-choice-episode"));
     await confirmDownload("item_card.download.download_episode");
     expect(sent()).toEqual(["episode-2"]);
   });
 
-  test("downloads the season once that is picked", async () => {
+  test("downloads the season", async () => {
     await renderChoices();
-    await fireEvent.press(screen.getByTestId("download-choice-season"));
     await confirmDownload("item_card.download.download_episodes");
     expect(sent()).toEqual(["episode-1", "episode-2", "episode-3"]);
   });
 
-  // The season picked last time would download far more than the button beside
-  // Play looks like it does.
-  test("opens on the episode again after a season was looked at", async () => {
+  test("opens on the season again after the episode was looked at", async () => {
     await renderChoices();
-    await fireEvent.press(screen.getByTestId("download-choice-season"));
-    expect(isPicked("season")).toBe(true);
+    await fireEvent.press(screen.getByTestId("download-choice-episode"));
+    expect(isPicked("episode")).toBe(true);
     await act(async () => mockSheetProps.onDismiss?.());
     await openSheet();
-    expect(isPicked("episode")).toBe(true);
+    expect(isPicked("season")).toBe(true);
   });
 
   // Play moved on to the next episode, in a season that stayed the same.
@@ -1762,7 +1800,7 @@ describe("DownloadItems, picking how much of a series", () => {
       await renderChoices();
       expect(
         screen.getByTestId("download-choice-episode").props.accessibilityState,
-      ).toEqual({ checked: false, disabled: true });
+      ).toEqual({ selected: false, disabled: true });
       expect(detailOf("episode")).toContain(
         "home.downloads.live_activity.downloading",
       );
@@ -1787,7 +1825,7 @@ describe("DownloadItems, picking how much of a series", () => {
     await renderChoices();
     expect(
       screen.getByTestId("download-choice-episode").props.accessibilityState,
-    ).toEqual({ checked: false, disabled: true });
+    ).toEqual({ selected: false, disabled: true });
     expect(isPicked("season")).toBe(true);
   });
 
@@ -1819,13 +1857,15 @@ describe("DownloadItems, picking how much of a series", () => {
     const { rerender } = await render(sheet());
     await openSheet();
     await fireEvent.press(screen.getByTestId("download-choice-season"));
-    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch"));
 
     mockDownloadedItems = [{ item: SEASON[1] }];
     await rerender(sheet());
 
     expect(isPicked("season")).toBe(true);
-    expect(screen.getByRole("switch").props.value).toBe(true);
+    expect(screen.getByRole("switch").props.accessibilityState.checked).toBe(
+      true,
+    );
     await confirmDownload("item_card.download.download_episodes");
     expect(sent()).toEqual([]);
   });
@@ -1847,15 +1887,14 @@ describe("DownloadItems, picking how much of a series", () => {
       season,
     );
     await fireEvent.press(screen.getByTestId("download-choice-season"));
-    const all = detailOf("season");
-    await fireEvent(screen.getByRole("switch"), "valueChange", true);
-    expect(all).toContain((7e9).bytesToReadable(1));
-    expect(detailOf("season")).toContain((6e9).bytesToReadable(1));
+    expect(sizeShown()).toBe("7 GB");
+    await fireEvent.press(screen.getByRole("switch"));
+    expect(sizeShown()).toBe("6 GB");
   });
 
   // Max still transcodes what the download profile refuses, such as surround
   // sound when the audio is set to stereo.
-  test("no size is given once the server says it would transcode", async () => {
+  test("the file's own size goes once the server says it would transcode", async () => {
     jest
       .mocked(getDownloadDecision)
       .mockResolvedValue({ kind: "transcode", reasons: [] });
@@ -1870,7 +1909,7 @@ describe("DownloadItems, picking how much of a series", () => {
     expect(
       screen.getByText("item_card.download.decision_transcode_no_reason"),
     ).toBeTruthy();
-    expect(detailOf("episode")).not.toContain((1e9).bytesToReadable(1));
+    expect(sizeShown()).toBeUndefined();
   });
 
   test("an episode's size is that of the version picked, a season's is not", async () => {
@@ -1892,10 +1931,13 @@ describe("DownloadItems, picking how much of a series", () => {
       ],
       [other, versions],
     );
-    expect(detailOf("episode")).toContain((1e9).bytesToReadable(1));
+    expect(sizeShown()).toBe("2 GB");
+    await fireEvent.press(screen.getByTestId("download-choice-episode"));
+    expect(sizeShown()).toBe("1 GB");
     await fireEvent.press(screen.getByText("Large"));
-    expect(detailOf("episode")).toContain((9e9).bytesToReadable(1));
-    expect(detailOf("season")).toContain((2e9).bytesToReadable(1));
+    expect(sizeShown()).toBe("9 GB");
+    await fireEvent.press(screen.getByTestId("download-choice-season"));
+    expect(sizeShown()).toBe("2 GB");
   });
 
   test("unwatched only opens on a choice that has unwatched episodes", async () => {
@@ -1913,9 +1955,243 @@ describe("DownloadItems, picking how much of a series", () => {
       [...seen, SEASON[2]],
     );
     expect(isPicked("season")).toBe(true);
-    await fireEvent(screen.getByRole("switch"), "valueChange", true);
+    await fireEvent.press(screen.getByRole("switch"));
     expect(isPicked("series")).toBe(true);
     await confirmDownload("item_card.download.download_episodes");
     expect(sent()).toEqual(["episode-3"]);
+  });
+});
+
+describe("DownloadItems, picking seasons", () => {
+  const GERMAN = { Type: "Audio" as const, Index: 2, Language: "ger" };
+  /** 2 GB each; German audio in the first two seasons only. */
+  const of = (season: number, number: number): BaseItemDto => ({
+    ...episode(number),
+    Id: `s${season}e${number}`,
+    SeriesName: "Harbor Lights",
+    SeasonId: `season-${season}`,
+    SeasonName: `Season ${season}`,
+    ParentIndexNumber: season,
+    IndexNumber: number,
+    MediaSources: [
+      {
+        Id: `source-s${season}e${number}`,
+        Size: 2e9,
+        Bitrate: 20e6,
+        RunTimeTicks: 20_000_000_000,
+        DefaultAudioStreamIndex: 1,
+        DefaultSubtitleStreamIndex: -1,
+        MediaStreams: [
+          { Type: "Audio", Index: 1, Language: "eng" },
+          ...(season < 3 ? [GERMAN] : []),
+          { Type: "Subtitle", Index: 3, Language: "swe" },
+        ],
+      },
+    ],
+  });
+  const SHOW = [1, 2, 3].flatMap((season) => [of(season, 1), of(season, 2)]);
+  const target = SHOW[2];
+  const sheet = (show = SHOW) => (
+    <DownloadItems
+      items={show}
+      choices={seriesDownloadChoices(show, target)}
+      MissingDownloadIconComponent={() => <></>}
+      DownloadedIconComponent={() => <></>}
+    />
+  );
+  const open = async (show?: BaseItemDto[]) => {
+    const view = await render(sheet(show));
+    await openSheet();
+    return view;
+  };
+  // The tab reads the same.
+  const seasonsRow = { name: "item_card.seasons" };
+  const seasons = () =>
+    screen.getByRole("button", seasonsRow).props.accessibilityValue.text;
+  const listSeasons = () =>
+    fireEvent.press(screen.getByRole("button", seasonsRow));
+  const row = (season: number) =>
+    screen.getByTestId(`download-season-season-${season}-press`);
+  const tab = (kind: DownloadChoice["kind"]) =>
+    fireEvent.press(screen.getByTestId(`download-choice-${kind}`));
+  const choose = () =>
+    fireEvent.press(screen.getByText("item_card.download.choose_seasons"));
+  const sent = () =>
+    mockStartBackgroundDownload.mock.calls.map(([, item]) => item.Id);
+  const button = () =>
+    screen.getAllByText(/^item_card\.download\.download_episodes?$/).at(-1)!;
+
+  beforeEach(() => {
+    jest.mocked(getDownloadStreamUrl).mockResolvedValue({
+      url: "http://server/download",
+      sessionId: null,
+      mediaSource: MEDIA_SOURCE,
+    });
+  });
+
+  test("opens on the season Play is on, and downloads the ones ticked", async () => {
+    await open();
+    expect(seasons()).toBe("Season 2");
+    await listSeasons();
+    expect(row(2).props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(row(3));
+    await choose();
+    expect(seasons()).toBe("2, 3");
+    await confirmDownload();
+    expect(sent()).toEqual(["s2e1", "s2e2", "s3e1", "s3e2"]);
+  });
+
+  test("going back leaves the seasons as they were", async () => {
+    await open();
+    await listSeasons();
+    await fireEvent.press(row(3));
+    await fireEvent.press(screen.getByTestId("download-seasons-back"));
+    expect(seasons()).toBe("Season 2");
+    await listSeasons();
+    expect(row(3).props.accessibilityState.checked).toBe(false);
+  });
+
+  test("no season ticked is nothing to choose", async () => {
+    await open();
+    await listSeasons();
+    await fireEvent.press(row(2));
+    await choose();
+    expect(screen.getByTestId("download-seasons-back")).toBeTruthy();
+  });
+
+  test("a season on the device cannot be ticked, and the next one is offered", async () => {
+    mockDownloadedItems = [{ item: SHOW[2] }, { item: SHOW[3] }];
+    await open();
+    expect(seasons()).toBe("Season 3");
+    await listSeasons();
+    expect(row(2).props.accessibilityState).toMatchObject({
+      checked: false,
+      disabled: true,
+    });
+    expect(row(2).props.accessibilityLabel).toBe(
+      "Season 2, home.downloads.live_activity.completed",
+    );
+  });
+
+  test("starts from the season of the page again the next time", async () => {
+    await open();
+    await listSeasons();
+    await fireEvent.press(row(1));
+    await choose();
+    expect(seasons()).toBe("1, 2");
+    await act(async () => mockSheetProps.onDismiss?.());
+    await openSheet();
+    expect(seasons()).toBe("Season 2");
+  });
+
+  test("a series of one season has no seasons to pick", async () => {
+    await open(SHOW.slice(2, 4));
+    expect(screen.queryByRole("button", seasonsRow)).toBeNull();
+    expect(
+      screen.getByTestId("download-choice-season").props.accessibilityLabel,
+    ).toBe("Season 2");
+  });
+
+  // A track is one episode's; what is meant by picking it is its language.
+  test("a language picked for the episode goes to the seasons and back", async () => {
+    await open();
+    await tab("episode");
+    await fireEvent.press(screen.getByText("Audio Stream 2"));
+    await fireEvent.press(screen.getByText("Subtitle Stream 3"));
+    await tab("series");
+    expect(settingOf("item_card.audio")).toBe(
+      "ger, item_card.download.episodes_get",
+    );
+    expect(settingOf("player.menu.subtitles")).toBe("swe");
+    await tab("episode");
+    expect(settingOf("item_card.audio")).toBe("Audio Stream 2");
+    await confirmDownload();
+    expect(mockStartBackgroundDownload.mock.lastCall?.slice(4, 6)).toEqual([
+      2, 3,
+    ]);
+  });
+
+  describe("and what they weigh", () => {
+    // The spec's device has 10 GB left.
+    test("turns down what does not fit, and says so", async () => {
+      await open();
+      expect(sizeShown()).toBe("4 GB");
+      expect(screen.getByText("item_card.download.free_space")).toBeTruthy();
+
+      await tab("series");
+      expect(sizeShown()).toBe("12 GB");
+      expect(
+        screen.getByText("item_card.download.not_enough_space"),
+      ).toBeTruthy();
+      await fireEvent.press(button());
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+      expect(sent()).toEqual([]);
+    });
+
+    // It is the most a conversion weighs: refusing on it would be a guess.
+    test("only warns when an estimate does not fit", async () => {
+      await open(SHOW.concat([4, 5, 6].map((season) => of(season, 1))));
+      await tab("series");
+      await fireEvent.press(screen.getByText(/^8 Mb\/s/));
+      expect(sizeShown()).toBe("≈ 19.8 GB");
+      expect(
+        screen.getByText("item_card.download.not_enough_space"),
+      ).toBeTruthy();
+      await confirmDownload();
+      expect(sent()).toHaveLength(9);
+    });
+
+    test.each([
+      ["the original", /^item_card\.download\.original_quality/, undefined],
+      ["a lower quality", /^4 Mb\/s/, "/transcode"],
+    ])(
+      "the card says the same of %s",
+      async (_name, quality, TranscodingUrl) => {
+        jest.mocked(getDownloadStreamUrl).mockImplementation(
+          async ({ item }) =>
+            ({
+              url: "http://server/file",
+              mediaSource: { ...item?.MediaSources?.[0], TranscodingUrl },
+            }) as never,
+        );
+        await open();
+        await tab("episode");
+        await fireEvent.press(screen.getByText(quality));
+        const said = sizeShown();
+        expect(said).toMatch(TranscodingUrl ? /^≈ \d/ : /^\d/);
+        await confirmDownload();
+
+        const [, item, mediaSource, maxBitrate] =
+          mockStartBackgroundDownload.mock.lastCall!;
+        await render(
+          <DownloadCard
+            process={
+              {
+                id: item.Id,
+                status: "downloading",
+                progress: 0,
+                bytesDownloaded: 1e6,
+                item,
+                mediaSource,
+                maxBitrate,
+              } as JobStatus
+            }
+          />,
+        );
+        expect(screen.getByText(`1 MB / ${said}`)).toBeTruthy();
+      },
+    );
+
+    test("offers no quality at or above that of the files", async () => {
+      const light = SHOW.map((item) => ({
+        ...item,
+        MediaSources: [{ ...item.MediaSources![0], Bitrate: 2e6 }],
+      }));
+      await open(light);
+      expect(screen.queryByText(/^[24] Mb\/s/)).toBeNull();
+      expect(screen.getByText(/^1 Mb\/s/)).toBeTruthy();
+    });
   });
 });

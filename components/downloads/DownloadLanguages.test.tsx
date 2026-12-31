@@ -7,10 +7,7 @@ import type { OptionGroup } from "@/components/PlatformDropdown";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import en from "@/translations/en.json";
 import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
-import {
-  DownloadLanguageNotes,
-  DownloadLanguagePickers,
-} from "./DownloadLanguages";
+import { DownloadLanguagePickers } from "./DownloadLanguages";
 
 jest.mock("react-i18next", () =>
   jest.requireActual("@/test-utils/realI18next"),
@@ -96,21 +93,13 @@ const Sheet = ({
   const [picks, setPicks] = useState<LanguagePicks>({});
   picked = picks;
   return (
-    <>
-      <DownloadLanguagePickers
-        items={items}
-        allItems={allItems}
-        settings={null}
-        picks={picks}
-        onChange={setPicks}
-      />
-      <DownloadLanguageNotes
-        items={items}
-        allItems={allItems}
-        settings={null}
-        picks={picks}
-      />
-    </>
+    <DownloadLanguagePickers
+      items={items}
+      allItems={allItems}
+      settings={null}
+      picks={picks}
+      onChange={setPicks}
+    />
   );
 };
 const open = (items: BaseItemDto[]) =>
@@ -171,12 +160,8 @@ test("names the episode without the language, or counts several", async () => {
   ]);
   await fireEvent.press(screen.getByText("German · 2 of 3"));
   await fireEvent.press(screen.getByText("Swedish · 1 of 3"));
-  expect(
-    screen.getByText("S1 E2 has no German audio and gets English"),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByText("2 episodes have no Swedish subtitles and get none"),
-  ).toBeOnTheScreen();
+  expect(value("Audio")).toBe("German, S1 E2 gets English");
+  expect(value("Subtitles")).toBe("Swedish, 2 episodes get no subtitles");
 });
 
 // CodeRabbit on #2958: "Unwatched only" left the sheet saying "ger".
@@ -186,10 +171,7 @@ test("still names a picked language no episode is left with", async () => {
   await fireEvent.press(screen.getByText("German · 1 of 2"));
   await screen.rerender(<Sheet items={[all[1]]} allItems={all} />);
 
-  expect(value("Audio")).toBe("German");
-  expect(
-    screen.getByText("S1 E2 has no German audio and gets English"),
-  ).toBeOnTheScreen();
+  expect(value("Audio")).toBe("German, S1 E2 gets English");
 });
 
 test("lists forced subtitles on a row of their own", async () => {
@@ -197,10 +179,40 @@ test("lists forced subtitles on a row of their own", async () => {
     episode(1, [ENGLISH], [SWEDISH, ["swe", "Swedish", true]]),
     episode(2, [ENGLISH], [SWEDISH]),
   ]);
-  expect(value("Subtitle")).toBe("None");
-  expect(rows("Subtitle")).toEqual([
+  expect(value("Subtitles")).toBe("None");
+  expect(rows("Subtitles")).toEqual([
     "* None",
     "Swedish",
     "Swedish, forced · 1 of 2",
   ]);
+});
+
+// Gauvino on #2958: Russian writes 1, 21 and 31 in one form, and all of them
+// named the first episode as if it were the only one.
+test("counts the episodes in a language with one form for 1 and 21", async () => {
+  i18next.addResourceBundle("ru", "translation", {
+    item_card: {
+      audio: "Audio",
+      download: {
+        language_in_some: "{{language}}",
+        episode_gets: "only {{episode}}: {{language}}",
+        episodes_get_one: "{{count}} one: {{language}}",
+        episodes_get_many: "{{count}} many: {{language}}",
+      },
+    },
+  });
+  await i18next.changeLanguage("ru");
+  try {
+    const without = (length: number) =>
+      Array.from({ length }, (_, i) => episode(i + 2, [ENGLISH]));
+    await open([episode(1, [ENGLISH, GERMAN]), ...without(21)]);
+    await fireEvent.press(screen.getByText("German"));
+    expect(value("Audio")).toBe("German, 21 one: English");
+    await screen.rerender(
+      <Sheet items={[episode(1, [ENGLISH, GERMAN]), ...without(1)]} />,
+    );
+    expect(value("Audio")).toBe("German, only S1 E2: English");
+  } finally {
+    await i18next.changeLanguage("en");
+  }
 });

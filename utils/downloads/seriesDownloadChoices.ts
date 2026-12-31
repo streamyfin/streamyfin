@@ -11,13 +11,20 @@ export interface DownloadChoice {
   items: BaseItemDto[];
 }
 
-const seasonKey = (episode: BaseItemDto) =>
-  episode.SeasonId ?? episode.ParentIndexNumber;
+/** One season of a series, with the episodes of it that have a file. */
+export interface DownloadSeason {
+  key: string;
+  items: BaseItemDto[];
+}
+
+export const seasonKey = (episode: BaseItemDto): string =>
+  String(episode.SeasonId ?? episode.ParentIndexNumber ?? "");
 
 /**
  * What the download button of a series offers, the smallest first: the episode
  * Play starts, the season it is in, and all of it. An episode without a file is
- * left out, and so is a choice that holds the same as the one before it.
+ * left out, and so is a choice that holds the same as another: the series when
+ * it is one season, a season when it is the one episode there is.
  */
 export const seriesDownloadChoices = (
   episodes: BaseItemDto[],
@@ -33,35 +40,83 @@ export const seriesDownloadChoices = (
     { kind: "season", items: season },
     { kind: "series", items: all },
   ];
-  return choices.filter(
-    ({ items }, index) =>
-      items.length > 0 && items.length !== choices[index - 1]?.items.length,
+  return choices.filter(({ kind, items }) => {
+    if (items.length === 0) return false;
+    // Of several seasons, one with a single episode is still one to pick from.
+    if (kind === "season")
+      return all.length > season.length || season.length > episode.length;
+    if (kind === "series") return all.length > season.length;
+    return true;
+  });
+};
+
+/** The seasons of a series by number, those without one last. */
+export const downloadSeasons = (episodes: BaseItemDto[]): DownloadSeason[] => {
+  const seasons = new Map<string, DownloadSeason>();
+  for (const episode of episodes) {
+    const key = seasonKey(episode);
+    const season = seasons.get(key);
+    if (season) season.items.push(episode);
+    else seasons.set(key, { key, items: [episode] });
+  }
+  const number = ({ items }: DownloadSeason) =>
+    items[0].ParentIndexNumber ?? Number.POSITIVE_INFINITY;
+  return [...seasons.values()].sort((a, b) =>
+    // Two without a number are as good as equal, and Infinity - Infinity is not.
+    number(a) === number(b) ? 0 : number(a) - number(b),
   );
 };
 
-/** How many seasons the episodes are from, the specials aside. */
-export const countSeasons = (episodes: BaseItemDto[]): number =>
-  new Set(
-    episodes
-      .filter((episode) => episode.ParentIndexNumber !== 0)
-      .map(seasonKey),
-  ).size;
+/**
+ * The season the sheet starts from: the one Play is on, or once `hasSome` says
+ * no to it the next one, and one before it when no later one is left.
+ */
+export const startingSeason = (
+  seasons: DownloadSeason[],
+  current: string | undefined,
+  hasSome: (season: DownloadSeason) => boolean,
+): DownloadSeason | undefined => {
+  const at = Math.max(
+    seasons.findIndex(({ key }) => key === current),
+    0,
+  );
+  return [...seasons.slice(at), ...seasons.slice(0, at)].find(hasSome);
+};
+
+/** Above this many runs, "2, 4, 6, 8, 10" says less than how many there are. */
+const MAX_SEASON_RUNS = 4;
 
 /**
- * The size of the original files, or null when one of them is not known. Each
- * episode's first version, except the one `picked` is a version of.
+ * The picked seasons in short, "1–3, 12": `picked` out of `seasons`, both in
+ * order. Null when that gets too long, or a season has no number to go by.
  */
-export const totalSize = (
-  episodes: BaseItemDto[],
-  picked?: MediaSourceInfo,
-): number | null => {
-  let total = 0;
-  for (const { MediaSources: versions } of episodes) {
-    const version =
-      versions?.find(({ Id }) => !!Id && Id === picked?.Id) ?? versions?.[0];
-    const size = version?.Size;
-    if (!size) return null;
-    total += size;
+export const seasonNumbers = (
+  seasons: DownloadSeason[],
+  picked: DownloadSeason[],
+): string | null => {
+  const runs: { first: number; last: number; count: number }[] = [];
+  let previousAt = Number.NaN;
+  for (const season of picked) {
+    const number = season.items[0].ParentIndexNumber;
+    // 0 is the specials, which go by their name.
+    if (!number) return null;
+    const at = seasons.indexOf(season);
+    const run = runs.at(-1);
+    if (run && at === previousAt + 1) {
+      run.last = number;
+      run.count += 1;
+    } else runs.push({ first: number, last: number, count: 1 });
+    previousAt = at;
   }
-  return total > 0 ? total : null;
+  const parts = runs.flatMap(({ first, last, count }): (string | number)[] =>
+    count > 2 ? [`${first}–${last}`] : count > 1 ? [first, last] : [first],
+  );
+  return parts.length > MAX_SEASON_RUNS ? null : parts.join(", ");
 };
+
+/** The version an item is downloaded in: its first, except the one `picked` is of. */
+export const versionToDownload = (
+  { MediaSources: versions }: BaseItemDto,
+  picked?: MediaSourceInfo,
+): MediaSourceInfo | undefined =>
+  versions?.find(({ Id }) => !!Id && Id === picked?.Id) ?? versions?.[0];

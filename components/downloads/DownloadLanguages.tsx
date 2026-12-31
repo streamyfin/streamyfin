@@ -1,20 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Platform,
-  type StyleProp,
-  TouchableOpacity,
-  View,
-  type ViewStyle,
-} from "react-native";
-import { Text } from "@/components/common/Text";
-import {
-  type OptionGroup,
-  PlatformDropdown,
-} from "@/components/PlatformDropdown";
+import { Platform } from "react-native";
+import type { OptionGroup } from "@/components/PlatformDropdown";
 import { useLanguageNames } from "@/hooks/useLanguageNames";
 import {
   type LanguageOption,
@@ -29,6 +19,7 @@ import type { Settings } from "@/utils/atoms/settings";
 import { textCollator } from "@/utils/collation";
 import { episodeCode } from "@/utils/episodeLabel";
 import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
+import { SheetMenuRow } from "./SheetRows";
 
 /** The row for "leave each episode its own". */
 const EACH_DEFAULT = "default";
@@ -45,6 +36,36 @@ const pickLabel = (
   return pick.forced
     ? t("item_card.download.language_forced", { language })
     : language;
+};
+
+const episodeLabel = (episode: BaseItemDto): string =>
+  episodeCode(episode, " ") || (episode.Name ?? "");
+
+/** What the episodes without the picked language get in its place. */
+const missingText = (
+  t: TFunction,
+  { items, fallback }: MissingLanguage,
+  nameOf: NameOf,
+): string => {
+  const count = items.length;
+  // One episode is named. Told by the number, not by the plural form: Russian
+  // has one form for 1, 21 and 31.
+  const isOne = count === 1;
+  const episode = episodeLabel(items[0]);
+  if (!fallback) {
+    return isOne
+      ? t("item_card.download.episode_gets_default", { episode })
+      : t("item_card.download.episodes_get_default", { count });
+  }
+  if (fallback === NO_SUBTITLES) {
+    return isOne
+      ? t("item_card.download.episode_gets_no_subtitles", { episode })
+      : t("item_card.download.episodes_get_no_subtitles", { count });
+  }
+  const language = pickLabel(t, fallback, nameOf);
+  return isOne
+    ? t("item_card.download.episode_gets", { episode, language })
+    : t("item_card.download.episodes_get", { count, language });
 };
 
 interface PickerProps {
@@ -69,7 +90,6 @@ const LanguagePicker: React.FC<
   }
 > = ({ items, settings, picks, onChange, kind, nameOf, title }) => {
   const { t, i18n } = useTranslation();
-  const [open, setOpen] = useState(false);
 
   const { options, total, byDefault } = useMemo(
     () =>
@@ -119,41 +139,29 @@ const LanguagePicker: React.FC<
     return [{ options: rows }];
   }, [options, total, selected, byDefault, picks, kind, nameOf, onChange, t]);
 
-  if (options.length === 0) return null;
+  const note = useMemo(() => {
+    const missing = missingLanguage({ items, settings, picks, kind });
+    return missing && missingText(t, missing, nameOf);
+  }, [items, settings, picks, kind, nameOf, t]);
 
-  const value = selected
-    ? pickLabel(t, selected, nameOf)
-    : t("common.track_default");
+  // "Unwatched only" can leave a picked language without any episode to offer.
+  if (options.length === 0 && !picks[kind]) return null;
 
   return (
-    <PlatformDropdown
-      groups={groups}
-      trigger={
-        <View className='flex flex-col'>
-          <Text className='opacity-50 mb-1 text-xs'>{title}</Text>
-          <TouchableOpacity
-            className='bg-surface h-10 rounded-xl border-surface-raised border px-3 py-2 flex flex-row items-center justify-between'
-            onPress={() => setOpen(true)}
-          >
-            <Text numberOfLines={1}>{value}</Text>
-          </TouchableOpacity>
-        </View>
-      }
+    <SheetMenuRow
       title={title}
-      accessibilityLabel={title}
-      accessibilityValue={value}
-      open={open}
-      onOpenChange={setOpen}
-      onOptionSelect={() => setOpen(false)}
-      expoUIConfig={{ hostStyle: { flex: 1 } }}
-      bottomSheetConfig={{ enablePanDownToClose: true }}
+      value={
+        selected ? pickLabel(t, selected, nameOf) : t("common.track_default")
+      }
+      note={note}
+      groups={groups}
     />
   );
 };
 
 /**
- * The audio and subtitle languages of a season or series download, beside
- * Quality. A picker with nothing to offer is not there.
+ * The audio and subtitle languages of a season or series download, and which
+ * episodes lack them. A row with nothing to offer is not there.
  */
 export const DownloadLanguagePickers: React.FC<PickerProps> = (props) => {
   const { t } = useTranslation();
@@ -171,62 +179,8 @@ export const DownloadLanguagePickers: React.FC<PickerProps> = (props) => {
         {...props}
         kind='subtitle'
         nameOf={nameOf}
-        title={t("item_card.subtitles.label")}
+        title={t("player.menu.subtitles")}
       />
     </>
-  );
-};
-
-const episodeLabel = (episode: BaseItemDto): string =>
-  episodeCode(episode, " ") || (episode.Name ?? "");
-
-const missingText = (
-  t: TFunction,
-  kind: TrackKind,
-  { pick, items, fallback }: MissingLanguage,
-  nameOf: NameOf,
-): string => {
-  const params = {
-    count: items.length,
-    episode: episodeLabel(items[0]),
-    language: pickLabel(t, pick, nameOf),
-    fallback: fallback && pickLabel(t, fallback, nameOf),
-  };
-  if (kind === "audio") {
-    return fallback
-      ? t("item_card.download.missing_audio", params)
-      : t("item_card.download.missing_audio_default", params);
-  }
-  if (fallback === NO_SUBTITLES) {
-    return t("item_card.download.missing_subtitles_none", params);
-  }
-  return fallback
-    ? t("item_card.download.missing_subtitles", params)
-    : t("item_card.download.missing_subtitles_default", params);
-};
-
-/** Which episodes lack a picked language, and what they get instead. */
-export const DownloadLanguageNotes: React.FC<
-  Omit<PickerProps, "onChange"> & { style?: StyleProp<ViewStyle> }
-> = ({ items, allItems, settings, picks, style }) => {
-  const { t } = useTranslation();
-  const nameOf = useLanguageNames(allItems);
-  const notes = useMemo(
-    () =>
-      (["audio", "subtitle"] as const).flatMap((kind) => {
-        const missing = missingLanguage({ items, settings, picks, kind });
-        return missing ? [missingText(t, kind, missing, nameOf)] : [];
-      }),
-    [items, settings, picks, nameOf, t],
-  );
-  if (notes.length === 0) return null;
-  return (
-    <View style={style}>
-      {notes.map((note) => (
-        <Text key={note} className='text-sm text-neutral-300'>
-          {note}
-        </Text>
-      ))}
-    </View>
   );
 };
