@@ -101,6 +101,7 @@ export type VideoSource = {
 };
 
 export type MpvPlayerViewProps = {
+  testID?: string;
   source?: VideoSource;
   style?: StyleProp<ViewStyle>;
   /** Metadata for iOS Control Center and Lock Screen now playing info */

@@ -1386,6 +1386,7 @@
     "requested_by": "Requested by {{user}}",
     "unknown_user": "Unknown user",
     "details_unavailable": "Could not load this title from Seerr.",
+    "search_unavailable": "Could not search Seerr.",
     "select": "Select",
     "select_seasons": "Select seasons",
     "select_all": "Select all",

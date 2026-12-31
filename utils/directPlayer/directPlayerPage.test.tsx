@@ -69,7 +69,7 @@ const mockParams = {
   paused: "",
 };
 type MockRemoval = (options: {
-  data: { action: { type: string } };
+  data: { action: { type: string; source?: string } };
   repeat: () => void;
 }) => void;
 // What the page last passed to usePreventRemove: whether it holds a removal,
@@ -88,6 +88,20 @@ const MockControlsView = ({ onPress }: { onPress?: () => void }) => {
 };
 /** Whether the page is the one on screen, or under another. */
 let mockIsFocused = true;
+type MockTransition = (event: { data: { closing: boolean } }) => void;
+/** What the page listens to of the player's way on and off the screen. */
+const mockTransitions = new Map<string, MockTransition>();
+const mockPlayerNavigation = {
+  addListener: (type: string, listener: MockTransition) => {
+    mockTransitions.set(type, listener);
+    return () => mockTransitions.delete(type);
+  },
+};
+/** One object for every render, as the router's. */
+const mockNavigation = {
+  isFocused: () => mockIsFocused,
+  getParent: () => mockPlayerNavigation,
+};
 const mockRouter = {
   setParams: jest.fn(),
   push: jest.fn(),
@@ -239,7 +253,7 @@ jest.mock("expo-router", () => ({
   },
   unstable_useIsNavigating: () => false,
   useIsFocused: () => mockIsFocused,
-  useNavigation: () => ({ isFocused: () => mockIsFocused }),
+  useNavigation: () => mockNavigation,
   useFocusEffect: jest.requireActual("@/test-utils/expoRouter").expoRouterModule
     .useFocusEffect,
 }));
@@ -607,11 +621,13 @@ const pileUp = async (positions: number[], at = Date.now()) => {
  * Hardware back, the header button and a swipe all arrive as a removal, which
  * the page holds through usePreventRemove until it has stopped.
  */
-const removePlayer = async () => {
+const removePlayer = async (
+  action: { type: string; source?: string } = { type: "GO_BACK" },
+) => {
   await act(async () => {
     if (mockPreventRemove.held) {
       mockPreventRemove.onRemove?.({
-        data: { action: { type: "GO_BACK" } },
+        data: { action },
         repeat: mockRepeat,
       });
     }
@@ -1028,6 +1044,77 @@ describe("direct player stop report", () => {
       mockRepeat.mock.invocationCallOrder[0],
     );
     expect(mockPreventRemove.held).toBe(false);
+  });
+
+  // The turn to landscape can interrupt the page's opening on iOS: UIKit takes
+  // the page off, react-native-screens puts it back, and the router is told of a
+  // removal nobody asked for. The film closed by itself.
+  describe("when the native stack removes the page", () => {
+    /** Only the native stack names the page it pops. */
+    const nativePop = { type: "POP", source: "(auth)/player-key" };
+    const transition = (type: string, closing: boolean) =>
+      act(async () => mockTransitions.get(type)?.({ data: { closing } }));
+    /** The player starts to go before its opening ended. */
+    const interruptOpening = async () => {
+      await transition("transitionStart", false);
+      await transition("transitionStart", true);
+    };
+
+    beforeEach(() => mockRepeat.mockClear());
+    afterEach(() => stubReactNative());
+
+    const expectStoppedAndLeft = async () => {
+      await waitFor(() => expect(stopReports()).toHaveLength(1));
+      expect(mockPlayer.destroy).toHaveBeenCalledTimes(1);
+      expect(mockRepeat).toHaveBeenCalledTimes(1);
+    };
+
+    test("an iPhone keeps playing through an interrupted opening, and still closes on Back", async () => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+
+      expect(mockPlayer.destroy).not.toHaveBeenCalled();
+      expect(stopReports()).toHaveLength(0);
+      expect(mockRepeat).not.toHaveBeenCalled();
+      expect(mockPreventRemove.held).toBe(true);
+
+      await removePlayer();
+      await expectStoppedAndLeft();
+    });
+
+    test("an iPhone stops and leaves once the page has opened", async () => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+      await transition("transitionEnd", false);
+
+      await transition("transitionStart", true);
+      await removePlayer(nativePop);
+      await expectStoppedAndLeft();
+    });
+
+    test.each([
+      ["Apple TV", { isTV: true }],
+      ["Android", { OS: "android" }],
+      ["Android TV", { OS: "android", isTV: true }],
+    ] as const)("%s stops and leaves", async (_name, platform) => {
+      stubReactNative(platform);
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(nativePop);
+      await expectStoppedAndLeft();
+    });
+
+    test.each([
+      ["the next episode", { type: "REPLACE" }],
+      ["a dismissal the app asks for", { type: "POP" }],
+    ])("an iPhone stops and leaves for %s", async (_name, action) => {
+      await openPlayer();
+      await interruptOpening();
+      await removePlayer(action);
+      await expectStoppedAndLeft();
+    });
   });
 
   // A remote Stop, then a film that came in before the page could close.
