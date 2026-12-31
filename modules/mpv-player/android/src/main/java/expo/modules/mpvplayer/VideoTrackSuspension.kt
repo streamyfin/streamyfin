@@ -77,10 +77,16 @@ internal class VideoTrackSuspension(
         }
     }
 
-    fun suspend(props: TrackProperties) {
+    /**
+     * [tracksSelected] is asked on [worker], right before the switch. Until a
+     * file is open mpv answers aid and vid with the option, "auto", which says
+     * nothing of the tracks it has, and vid=no then fails a file without audio.
+     */
+    fun suspend(props: TrackProperties, tracksSelected: () -> Boolean = { true }) {
         val askedFor = epoch.get()
         worker.execute {
             if (askedFor != epoch.get()) return@execute
+            if (!tracksSelected()) return@execute
             try {
                 // Without an audio track there is nothing left to play: mpv
                 // would reach the end of the file.

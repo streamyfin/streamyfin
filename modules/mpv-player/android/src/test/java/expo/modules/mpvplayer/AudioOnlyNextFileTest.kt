@@ -212,6 +212,7 @@ class AudioOnlyNextFileTest {
 
     /** FILE_LOADED reads mpv on its own thread, which hangs too: only its outcome is played. */
     private fun MPVLayerRenderer.fileLoadedInHungMpv() {
+        set("tracksSelected", true)
         MPVLayerRenderer::class.java.getDeclaredMethod("scheduleAudioOnly")
             .apply { isAccessible = true }
             .invoke(this)
@@ -309,6 +310,31 @@ class AudioOnlyNextFileTest {
         texture.release()
     }
 
+    // Fifth review of #2441: until the file is open, mpv answers aid and vid with
+    // the option, "auto". The switch took that for a track and wrote vid=no, and
+    // mpv refuses a file without an audio track then: nothing left to play.
+    @Test fun aFileStillOpeningKeepsItsVideoUntilItsTracksAreSelected() {
+        val renderer = renderer()
+        val mpv = mpvs.last()
+        mpv.properties.putAll(mapOf("aid" to "auto", "vid" to "auto"))
+        renderer.load(VideoLoadConfig(url = "file:///slow.mkv", audioOnlyWhenHidden = true))
+        mpv.waitFor("get playlist/0/id")
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+
+        renderer.detachSurface()
+        audioOnlyDelayPasses()
+        // Behind the switch in the queue, so that one is through by then.
+        renderer.setSubtitlePosition(77)
+        mpv.waitFor("sub-pos=77")
+        assertFalse("vid=no" in mpv.received)
+
+        // Open at last: its own switch comes now.
+        mpv.properties.putAll(mapOf("aid" to "1", "vid" to "1"))
+        renderer.fileLoaded()
+        audioOnlyDelayPasses()
+        mpv.waitFor("vid=no")
+    }
+
     // The JS player hands the same source over again when only the setting
     // changed. It took that for nothing new and kept the setting it loaded with.
     @Test fun theSettingChangedForTheFilePlayingAppliesWithoutLoadingItAgain() {
@@ -317,6 +343,8 @@ class AudioOnlyNextFileTest {
         val film = VideoLoadConfig(url = "file:///film.mkv", audioOnlyWhenHidden = false)
         renderer.load(film)
         mpv.waitFor("get playlist/0/id")
+        renderer.event(MPVLib.MPV_EVENT_START_FILE)
+        renderer.fileLoaded()
         val view = MpvPlayerView(RuntimeEnvironment.getApplication(), appContext())
         view.set("renderer", renderer)
         view.set("loadedConfig", film)

@@ -641,7 +641,8 @@ class MPVLayerRenderer(
     private fun enterAudioOnly() {
         if (!audioOnlyWhenHidden || !isRunning || surface != null) return
         val m = mpv ?: return
-        videoTrack.suspend(m.trackProperties())
+        // A file still opening schedules its own switch once loaded (FILE_LOADED).
+        videoTrack.suspend(m.trackProperties()) { tracksSelected }
     }
 
     /** Switches to audio only after AUDIO_ONLY_DELAY_MS if still hidden then. */
