@@ -120,6 +120,39 @@ describe("a keychain slow to delete", () => {
     expect(next).toHaveBeenCalled();
   });
 
+  // The next one has already gone ahead of a read that slow.
+  test.each([
+    ["erased", deleteSeerrPassword, undefined],
+    [
+      "changed",
+      (serverUrl: string, userId: string) =>
+        saveSeerrPassword(serverUrl, userId, "battery staple"),
+      "battery staple",
+    ],
+  ])(
+    "does not bring back a password %s while its old copy was read",
+    async (_what, change, kept) => {
+      secureStoreValues.set(`jellyseerrpw_${account}`, "correct horse");
+      jest
+        .spyOn(SecureStore, "getItemAsync")
+        .mockResolvedValueOnce(null)
+        .mockImplementationOnce(async () => {
+          await new Promise((resolve) =>
+            setTimeout(resolve, 2 * ACCOUNT_REMOVAL_WAIT_MS),
+          );
+          return "correct horse";
+        });
+      const moving = getSeerrPassword("https://media.example", "user-1");
+      const changed = change("https://media.example", "user-1");
+
+      await jest.advanceTimersByTimeAsync(2 * ACCOUNT_REMOVAL_WAIT_MS);
+      await Promise.all([moving, changed]);
+
+      expect(secureStoreValues.get(`seerrpw_${account}`)).toBe(kept);
+      expect(secureStoreValues.has(`jellyseerrpw_${account}`)).toBe(false);
+    },
+  );
+
   // The time spent behind one that never ends is not the next one's.
   test("holds the next one even after it had to wait itself", async () => {
     deletions()

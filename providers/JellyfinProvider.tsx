@@ -20,10 +20,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { toast } from "sonner-native";
-import {
-  ACCOUNT_REMOVAL_WAIT_MS,
-  SIGN_OUT_SESSION_END_TIMEOUT_MS,
-} from "@/constants/Jellyfin";
+import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
 import {
   PUSH_DEVICE_PATH,
   PUSH_REGISTRATION_TIMEOUT_MS,
@@ -72,6 +69,7 @@ import { onAppForeground } from "@/utils/onAppForeground";
 import { inRegistrationOrder } from "@/utils/pushRegistration";
 import {
   type AccountSecurityType,
+  accountChangesSettled,
   addAccountToServer,
   addServerToList,
   deleteAccountCredential,
@@ -95,6 +93,7 @@ import {
   signInToSeerrAtLogin,
   signInToSeerrWithApiKey,
 } from "@/utils/seerrSignInAtLogin";
+import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
 import { sameServerAddress } from "@/utils/serverUrl/sameAddress";
 import { settledWithin } from "@/utils/settledWithin";
 import { store } from "@/utils/store";
@@ -1131,6 +1130,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
   );
 
   const removeSavedCredentialMutation = useMutation({
+    // Same as a removed server below: it happens on the device.
+    networkMode: "always",
     mutationFn: async ({
       serverUrl,
       userId,
@@ -1158,11 +1159,12 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
         },
       );
       // From the start: a sign-in let through while the keychain is at it would
-      // have its new login removed with the old one, and its session ended.
-      holdSignInsUntil(
-        settledWithin(removal, ACCOUNT_REMOVAL_WAIT_MS),
-        serverUrl,
-      );
+      // have its new login removed with the old one, and its session ended. At
+      // the root too, where the account is once the server moved there.
+      const over = accountChangesSettled();
+      for (const address of [serverUrl, stripLegacyRoutePrefix(serverUrl)]) {
+        holdSignInsUntil(over, address);
+      }
       await removal;
     },
     onError: (error) => {

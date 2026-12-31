@@ -1193,6 +1193,27 @@ describe("JellyfinProvider saved account removal", () => {
     expect(getPreviousServers()).toEqual([]);
   });
 
+  // On TV the card of an account being removed ignores presses: it would stay
+  // so until the network came back.
+  it("removes a saved account while the device is offline", async () => {
+    await saveAccount();
+    const provider = await renderProvider();
+    onlineManager.setOnline(false);
+    try {
+      await act(() =>
+        within(
+          provider.removeSavedCredential(SERVER, USER.Id),
+          "waited for the network",
+        ),
+      );
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(await getAccountCredential(SERVER, USER.Id)).toBeNull();
+    expect(getPreviousServers()[0]?.accounts).toEqual([]);
+  });
+
   it("ends the sessions of a removed server whose other account the keychain will not hand over", async () => {
     await saveAccount();
     await saveOtherAccount();
@@ -1436,6 +1457,31 @@ describe("JellyfinProvider saved account removal", () => {
     },
   );
 
+  // A sheet opened before the server moved removes at the root address, where
+  // the user can sign in meanwhile.
+  it("lets a sign-in at the root wait for a removal asked on the address the server left", async () => {
+    await saveAccount();
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: FRESH_TOKEN, User: USER });
+    const provider = await renderProvider();
+    await provider.selectServer(SERVER);
+    const keychain = held(undefined);
+    holdTheDelete(() => keychain.answered);
+
+    const removed = provider.removeSavedCredential(LEGACY_SERVER, USER.Id);
+    const signedIn = provider.signIn(USER.Name, "secret");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const early = requests(byPassword).length;
+
+    keychain.answer();
+    await act(async () => {
+      await Promise.all([removed, signedIn]);
+    });
+    expect(early).toBe(0);
+    expect(requests(byPassword)).toHaveLength(1);
+  });
+
   // A sign-in only ever waits for a removal still under way.
   it.each<[string, (provider: Provider) => Promise<void>]>([
     ["no account is being removed", async () => {}],
@@ -1505,6 +1551,43 @@ describe("JellyfinProvider saved account removal", () => {
       jest.useRealTimers();
     }
     expect(storage.getString("token")).toBe(FRESH_TOKEN);
+  });
+
+  // The time a removal spends behind another one is not its own.
+  it("still holds a sign-in once a removal that waited its turn runs", async () => {
+    await saveAccount();
+    await saveOtherAccount();
+    server
+      .onPost(`${SERVER}/Users/AuthenticateByName`)
+      .reply(200, { AccessToken: FRESH_TOKEN, User: USER });
+    const provider = await renderProvider();
+    await provider.selectServer(SERVER);
+    const stuck = held(undefined);
+    const keychain = held(undefined);
+    holdTheDelete(async (key) => {
+      if (key === credentialKey(SERVER, OTHER_USER.Id)) await stuck.answered;
+      if (key === credentialKey(SERVER, USER.Id)) await keychain.answered;
+    });
+
+    jest.useFakeTimers();
+    try {
+      void provider.removeSavedCredential(SERVER, OTHER_USER.Id);
+      const removed = provider.removeSavedCredential(SERVER, USER.Id);
+      const signedIn = provider.signIn(USER.Name, "secret");
+      await act(() =>
+        jest.advanceTimersByTimeAsync(ACCOUNT_REMOVAL_WAIT_MS + 1),
+      );
+      const early = requests(byPassword).length;
+
+      keychain.answer();
+      await act(async () => {
+        await Promise.all([removed, signedIn]);
+      });
+      expect(early).toBe(0);
+      expect(requests(byPassword)).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

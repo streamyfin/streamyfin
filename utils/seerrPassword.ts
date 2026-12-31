@@ -22,14 +22,20 @@ function seerrPasswordKey(
  * see it come back.
  */
 const lastByAccount = new Map<string, Promise<void>>();
+/** The operation each account is at. */
+const currentByAccount = new Map<string, symbol>();
 const inTurn = <T>(
   serverUrl: string,
   userId: string,
-  run: () => Promise<T>,
+  run: (isCurrent: () => boolean) => Promise<T>,
 ): Promise<T> => {
   const account = seerrPasswordKey(serverUrl, userId);
   const last = lastByAccount.get(account) ?? Promise.resolve();
-  const turn = last.then(run);
+  const turn = last.then(() => {
+    const current = Symbol();
+    currentByAccount.set(account, current);
+    return run(() => currentByAccount.get(account) === current);
+  });
   // A keychain that never answers must not hold up the next one for good. Its
   // time starts once it runs, not while it waits for the one before.
   lastByAccount.set(
@@ -78,7 +84,7 @@ export function getSeerrPassword(
   serverUrl: string,
   userId: string,
 ): Promise<string | null> {
-  return inTurn(serverUrl, userId, async () => {
+  return inTurn(serverUrl, userId, async (isCurrent) => {
     const key = seerrPasswordKey(serverUrl, userId);
     const current = await SecureStore.getItemAsync(key);
     if (current !== null) return current;
@@ -90,7 +96,8 @@ export function getSeerrPassword(
       LEGACY_SEERR_PASSWORD_KEY_PREFIX,
     );
     const legacy = await SecureStore.getItemAsync(legacyKey);
-    if (legacy !== null) {
+    // Too slow, the next operation went ahead: what it erased or saved stands.
+    if (legacy !== null && isCurrent()) {
       await SecureStore.setItemAsync(key, legacy);
       await SecureStore.deleteItemAsync(legacyKey);
     }

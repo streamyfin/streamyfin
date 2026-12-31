@@ -232,6 +232,12 @@ const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
 };
 
 /**
+ * Settles once the removals and moves asked for so far are over, each given
+ * ACCOUNT_REMOVAL_WAIT_MS from its own start. Never rejects.
+ */
+export const accountChangesSettled = (): Promise<void> => lastChange;
+
+/**
  * Removes a saved account the user forgets, and resolves to the credential it
  * had. A keychain that will not hand that over must not keep the account: it
  * goes all the same, and this resolves to null.
