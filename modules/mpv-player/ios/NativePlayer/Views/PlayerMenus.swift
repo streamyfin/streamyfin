@@ -281,6 +281,15 @@ struct MoreMenu<MenuLabel: View>: View {
 					Label(viewModel.str("lockControls", "Lock controls"), systemImage: "lock")
 				}
 			}
+			if viewModel.capabilities.onScreenPeople, viewModel.canNameOnScreenPeople {
+				Button {
+					viewModel.toggleOnScreenPeople()
+				} label: {
+					Label(
+						viewModel.str("onScreenPeople", "Who's on screen"),
+						systemImage: viewModel.namesOnScreenPeople ? "checkmark" : "person.crop.rectangle")
+				}
+			}
 			if viewModel.capabilities.technicalInfo {
 				Button {
 					viewModel.showTechnicalInfo.toggle()

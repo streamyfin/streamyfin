@@ -18,6 +18,8 @@ player=$ios/NativePlayer
 sources=(
   $ios/Logger.swift
   $ios/PlayerEngineProtocols.swift
+  modules/network-session/ios/HeaderScope.swift
+  modules/network-session/ios/RedirectHeaderGuard.swift
   $ios/Cast/ReceiverProtocol.swift
   $ios/Cast/RemotePlaybackSnapshot.swift
   $ios/Cast/RemoteTarget.swift
@@ -33,6 +35,7 @@ sources=(
   $player/PlayerConfig.swift
   $player/PlayerConstants.swift
   $player/PlayerViewModel.swift
+  $player/RemoteImageLoader.swift
   $player/Remote/RemoteNavigation.swift
   $player/Remote/RemoteScreenModel.swift
   $player/ScrubOrigin.swift
@@ -41,6 +44,10 @@ sources=(
   $player/TrickplayProvider.swift
   $player/TrickplaySession.swift
   $player/Views/SegmentSkipLabel.swift
+  $ios/OnScreen/FaceFinder.swift
+  $ios/OnScreen/FramePainter.swift
+  $ios/OnScreen/OnScreenMatch.swift
+  $ios/OnScreen/OnScreenPeopleModel.swift
 )
 swiftc "${flags[@]}" -I "$test_dir" -L "$test_dir" -lExpoModulesCore \
   "${sources[@]}" tests/native/PlayerAutoHideTests.swift -o "$test_dir/test"

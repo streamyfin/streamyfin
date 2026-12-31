@@ -416,6 +416,14 @@ struct TVControlsRow: View {
 			) {
 				viewModel.toggleZoomToFill()
 			}
+			if viewModel.canNameOnScreenPeople {
+				menuRow(
+					label: viewModel.str("onScreenPeople", "Who's on screen"),
+					selected: viewModel.namesOnScreenPeople
+				) {
+					viewModel.toggleOnScreenPeople()
+				}
+			}
 			menuRow(
 				label: viewModel.str("technicalInfo", "Technical info"),
 				selected: viewModel.showTechnicalInfo

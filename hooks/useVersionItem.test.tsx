@@ -6,6 +6,7 @@ import { useVersionItem, useVersionItemState } from "./useVersionItem";
 
 let mockServerVersion = "12.0.0";
 let mockOffline = false;
+let mockServerInfo: () => Promise<{ data: { Version: string } }>;
 const mockGetItem = jest.fn();
 
 jest.mock("@/providers/JellyfinProvider", () => {
@@ -20,9 +21,7 @@ jest.mock("@/providers/OfflineModeProvider", () => ({
 }));
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
   getSystemApi: () => ({
-    getPublicSystemInfo: async () => ({
-      data: { Version: mockServerVersion },
-    }),
+    getPublicSystemInfo: () => mockServerInfo(),
   }),
   getLibraryApi: () => ({ getItem: mockGetItem }),
 }));
@@ -62,6 +61,7 @@ const render = async (mediaSourceId: string) => {
 beforeEach(() => {
   mockServerVersion = "12.0.0";
   mockOffline = false;
+  mockServerInfo = async () => ({ data: { Version: mockServerVersion } });
   mockGetItem.mockReset();
   mockGetItem.mockResolvedValue({ data: alternate });
 });
@@ -100,8 +100,9 @@ test("says the version item is on its way, and when it has arrived", async () =>
     },
   );
 
-  await waitFor(() => expect(result.current.isPending).toBe(true));
-  expect(result.current.versionItem).toBe(primary);
+  // Asked for by now: the wait for the server's version is over.
+  await waitFor(() => expect(mockGetItem).toHaveBeenCalled());
+  expect(result.current).toEqual({ versionItem: primary, isPending: true });
 
   await act(async () => deliver({ data: alternate }));
 
@@ -136,9 +137,91 @@ test("is not waiting when the primary version is selected", async () => {
   expect(mockGetItem).not.toHaveBeenCalled();
 });
 
-// A failed request is not a wait: the primary's data is all there is, and
-// Play must not stay locked behind it.
-test("stops waiting when the version item cannot be fetched", async () => {
+describe("before the server has said its version", () => {
+  const renderState = async (mediaSourceId: string) => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+      },
+    });
+    const { result } = await renderHook(
+      () => useVersionItemState(primary, versions, mediaSourceId),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={client}>
+            <JotaiProvider store={createStore()}>{children}</JotaiProvider>
+          </QueryClientProvider>
+        ),
+      },
+    );
+    return result;
+  };
+
+  // Whether the version has a resume point of its own is not known yet.
+  test("waits with another version selected, then has its item", async () => {
+    let answer = () => {};
+    mockServerInfo = () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ data: { Version: "12.0.0" } });
+      });
+    const result = await renderState("alt");
+    expect(result.current).toEqual({ versionItem: primary, isPending: true });
+
+    await act(async () => answer());
+    await waitFor(() =>
+      expect(result.current).toEqual({
+        versionItem: alternate,
+        isPending: false,
+      }),
+    );
+  });
+
+  test("does not wait with the primary version selected", async () => {
+    mockServerInfo = () => new Promise(() => {});
+    const result = await renderState("primary");
+    expect(result.current).toEqual({ versionItem: primary, isPending: false });
+  });
+
+  test("stops waiting when the server does not say", async () => {
+    mockServerInfo = async () => {
+      throw new Error("no answer");
+    };
+    const result = await renderState("alt");
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(result.current.versionItem).toBe(primary);
+  });
+});
+
+// The player's request for the server's version can hang when the network is
+// gone, and a download has the item's own state whatever the answer.
+test("offline, does not wait for the server's version", async () => {
+  mockOffline = true;
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { gcTime: Number.POSITIVE_INFINITY, retry: false },
+    },
+  });
+  void client.prefetchQuery({
+    queryKey: ["jellyfin", "serverInfo"],
+    queryFn: () => new Promise(() => {}),
+  });
+  const { result } = await renderHook(
+    () => useVersionItemState(primary, versions, "alt"),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>
+          <JotaiProvider store={createStore()}>{children}</JotaiProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  expect(client.isFetching({ queryKey: ["jellyfin", "serverInfo"] })).toBe(1);
+  expect(result.current).toEqual({ versionItem: primary, isPending: false });
+});
+
+// A failed request is not a wait: Play must not stay locked behind it. The
+// primary's resume point is another cut's, so this one starts from the top.
+test("starts a version from the top when its item cannot be fetched", async () => {
   mockGetItem.mockRejectedValue(new Error("offline"));
   const client = new QueryClient({
     defaultOptions: {
@@ -158,7 +241,14 @@ test("stops waiting when the version item cannot be fetched", async () => {
 
   await waitFor(() => expect(mockGetItem).toHaveBeenCalled());
   await waitFor(() => expect(result.current.isPending).toBe(false));
-  expect(result.current.versionItem).toBe(primary);
+  expect(result.current.versionItem).toEqual({
+    ...primary,
+    UserData: {
+      ...primary.UserData,
+      PlaybackPositionTicks: 0,
+      PlayedPercentage: 0,
+    },
+  });
 });
 
 test("keeps the item's own UserData before Jellyfin 12", async () => {
