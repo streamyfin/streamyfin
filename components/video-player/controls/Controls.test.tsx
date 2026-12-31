@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { type ReactNode, useEffect } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
@@ -797,6 +797,7 @@ describe("at the end of an episode", () => {
     creditsEndMs = RUNTIME_MS,
     playbackSpeed = 1,
     item = episode("ep1"),
+    openedAtMs = MINUTE,
   ) => {
     store.set(settingsAtom, { ...defaultValues, ...settings });
     const progress = makeSharedValue(0);
@@ -840,7 +841,7 @@ describe("at the end of an episode", () => {
       act(async () => {
         progress.value = ms;
       });
-    await to(MINUTE);
+    await to(openedAtMs);
     return {
       to,
       unmount,
@@ -1230,6 +1231,57 @@ describe("at the end of an episode", () => {
     expect(mockReplace).toHaveBeenCalledTimes(1);
   });
 
+  // mpv's last positions come after Home. The next episode then played behind
+  // the other app.
+  describe("with the app left just before the end", () => {
+    const listeners = new Set<(state: string) => void>();
+    const emit = (state: string) =>
+      act(async () => {
+        for (const listener of listeners) listener(state);
+      });
+    const { addEventListener } = AppState;
+    beforeEach(() => {
+      AppState.addEventListener = ((
+        _event: string,
+        listener: (state: string) => void,
+      ) => {
+        listeners.add(listener);
+        return { remove: () => listeners.delete(listener) };
+      }) as unknown as typeof addEventListener;
+    });
+    afterEach(() => {
+      AppState.addEventListener = addEventListener;
+    });
+
+    test("goes on once playback resumes, not before", async () => {
+      const player = await start(TVControls);
+      await player.to(RUNTIME_MS - 2_200);
+      await emit("inactive");
+      await player.to(RUNTIME_MS - 1_200);
+      await emit("background");
+      await player.playing(false);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await emit("active");
+      expect(mockReplace).not.toHaveBeenCalled();
+      await player.playing(true);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    // A system panel over the app: the film goes on under it.
+    test("goes on as the app comes back still playing", async () => {
+      const player = await start(TVControls);
+      await player.to(RUNTIME_MS - 9_000);
+      await emit("inactive");
+      await act(async () => mockEndAnimation());
+      await player.to(RUNTIME_MS);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await emit("active");
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // mpv on Apple TV reports no pause at the end, so nothing else says it.
   describe("the TV's inactivity sign-out", () => {
     test("counts again once the player stays on the end", async () => {
@@ -1243,6 +1295,21 @@ describe("at the end of an episode", () => {
       // Back into the episode, still playing.
       await to(RUNTIME_MS - MINUTE);
       expect(mockHoldInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again when playback opens in the last moments", async () => {
+      const { to } = await start(
+        TVControls,
+        { autoPlayNextEpisode: false },
+        true,
+        RUNTIME_MS,
+        1,
+        episode("ep1"),
+        RUNTIME_MS - 1_000,
+      );
+      await to(RUNTIME_MS);
+
+      expect(mockCountInactivity).toHaveBeenCalled();
     });
 
     test("counts again under the question", async () => {

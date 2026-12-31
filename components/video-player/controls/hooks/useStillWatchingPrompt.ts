@@ -156,6 +156,12 @@ export function useStillWatchingPrompt({
     item.Id,
   ]);
 
+  // A real tick, not the 0/0 a freshly mounted item starts from.
+  const isInLastMoments =
+    currentTime > 0 &&
+    maxMs > 0 &&
+    remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS;
+
   // A due or unanswered prompt holds autoplay, whoever asks for it; a tap on
   // the shown prompt can make it no longer due.
   const holdsAutoplay = stillWatchingRequired || stillWatchingVisible;
@@ -171,10 +177,9 @@ export function useStillWatchingPrompt({
     // or the countdown would auto-advance under an unanswered prompt.
     willShowNextEpisode: autoPlayWanted && !holdsAutoplay,
     /** This episode has played, and is in its last moments. */
-    isAtEnd:
-      stillWatchingArmed &&
-      maxMs > 0 &&
-      remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS,
+    isAtEnd: stillWatchingArmed && isInLastMoments,
+    /** The same, also for one opened there. */
+    isInLastMoments,
     /** For every navigation, before it. */
     disarmStillWatching: useCallback(() => {
       stillWatchingArmedRef.current = false;

@@ -46,6 +46,7 @@ import {
 import { NEXT_EPISODE_COUNTDOWN_MS } from "@/constants/Playback";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
+import { useIsAppAway } from "@/hooks/useIsAppAway";
 import { useMediaSegments } from "@/hooks/useMediaSegments";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import type { SegmentType } from "@/hooks/useSegmentSkipper";
@@ -614,6 +615,7 @@ export const Controls: FC<Props> = ({
     holdsAutoplay,
     willShowNextEpisode,
     isAtEnd,
+    isInLastMoments,
     disarmStillWatching,
   } = useStillWatchingPrompt({
     item,
@@ -636,7 +638,7 @@ export const Controls: FC<Props> = ({
   // reaches the end without the pause event that lets go of it. A channel goes
   // on past the runtime of its programme.
   const { pauseInactivityTimer, resumeInactivityTimer } = useInactivity();
-  const staysAtEnd = isAtEnd && !willShowNextEpisode && !isLiveTV;
+  const staysAtEnd = isInLastMoments && !willShowNextEpisode && !isLiveTV;
   const endLetGoRef = useRef(false);
   useEffect(() => {
     if (staysAtEnd) {
@@ -1392,20 +1394,29 @@ export const Controls: FC<Props> = ({
 
   // Once per episode: the card's countdown and the end can both ask for it.
   const autoPlayedFromRef = useRef<string | null>(null);
+  const isAppAway = useIsAppAway();
   const handleAutoPlayFinish = useCallback(() => {
-    // A replace is swallowed under a sheet: the end asks again once it closes.
-    if (!isPlayerFocused) return;
+    // A replace is swallowed under a sheet, and would play behind another app:
+    // the end asks again once the player is back.
+    if (!isPlayerFocused || isAppAway) return;
     if (exitingRef.current || autoPlayedFromRef.current === item.Id) return;
     autoPlayedFromRef.current = item.Id ?? null;
     goToNextItem({ isAutoPlay: true });
-  }, [goToNextItem, item.Id, isPlayerFocused]);
+  }, [goToNextItem, item.Id, isPlayerFocused, isAppAway]);
 
   // The card counts eight seconds of its own. One that came later than that, a
   // key having called the prompt off, would leave the episode on its last frame.
+  // mpv still sends a position after the viewer left and it paused: back in the
+  // app, the next episode waits for Play.
+  const endedAwayRef = useRef(false);
   useEffect(() => {
-    if (staysPaused) return;
+    if (isAppAway) endedAwayRef.current = isAtEnd;
+    else if (isPlaying || !isAtEnd) endedAwayRef.current = false;
+    if (staysPaused || endedAwayRef.current) return;
     if (isAtEnd && willShowNextEpisode && !isExiting) handleAutoPlayFinish();
   }, [
+    isAppAway,
+    isPlaying,
     staysPaused,
     isAtEnd,
     willShowNextEpisode,
