@@ -142,6 +142,7 @@ let mockPlayerMounts = 0;
 type ControlsProps = {
   isBuffering: boolean;
   showControls: boolean;
+  setShowControls: (shown: boolean) => void;
   progress: { get: () => number; set: (ms: number) => void };
   isSeeking: { set: (seeking: boolean) => void };
   seek: (ms: number) => void;
@@ -162,6 +163,7 @@ type ControlsProps = {
 };
 let mockControlsProps: ControlsProps | null = null;
 const mockControlsPress = jest.fn();
+const mockVibrate = jest.fn();
 let mockSubtitleTracks: Track[] | null = null;
 /** The sections of the phone's playback menu, as last rendered. */
 let mockPhoneMenuGroups: OptionGroup[] = [];
@@ -286,7 +288,7 @@ jest.mock("@/providers/OfflineModeProvider", () => ({
   OfflineModeProvider: ({ children }: { children: React.ReactNode }) =>
     children,
 }));
-jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => mockNoop }));
+jest.mock("@/hooks/useHaptic", () => ({ useHaptic: () => mockVibrate }));
 jest.mock("@/hooks/useOrientation", () => ({
   useOrientation: () => ({
     lockOrientation: mockNoop,
@@ -644,6 +646,7 @@ describe("direct player stop report", () => {
     mockPlayerMounts = 0;
     mockControlsProps = null;
     mockControlsPress.mockClear();
+    mockVibrate.mockClear();
     mockSeekReaction = null;
     mockTranscodingUrl = undefined;
     mockMediaStreams = [];
@@ -1363,6 +1366,16 @@ describe("direct player stop report", () => {
 
     await announceLoading(false);
     expect(mockControlsProps?.isBuffering).toBe(false);
+  });
+
+  // Only the controls know whether a finger or their delay asked for it.
+  test("hides the controls without a vibration of its own", async () => {
+    await openPlayer();
+
+    await act(async () => mockControlsProps?.setShowControls(false));
+
+    expect(mockControlsProps?.showControls).toBe(false);
+    expect(mockVibrate).not.toHaveBeenCalled();
   });
 
   test.each(["TvChannel", "Program"])(

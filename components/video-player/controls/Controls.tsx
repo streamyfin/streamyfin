@@ -366,13 +366,14 @@ export const Controls: FC<Props> = ({
   });
 
   const toggleControls = useCallback(() => {
+    lightHapticFeedback();
     if (showControls) {
       setShowAudioSlider(false);
       setShowControls(false);
     } else {
       setShowControls(true);
     }
-  }, [showControls, setShowControls]);
+  }, [showControls, setShowControls, lightHapticFeedback]);
 
   // Remote control hook
   const {
@@ -791,19 +792,20 @@ export const Controls: FC<Props> = ({
   const screenReaderEnabled = useScreenReaderEnabled();
   // The same conditions as the Native player's canAutoHide. What opens deeper
   // in the tree (the menu, a sheet, a slider) holds them through the context.
-  const { handleControlsInteraction, holdControls } = useControlsTimeout({
-    showControls,
-    isSliding: isSliding || isRemoteSliding,
-    episodeView,
-    onHideControls: hideControls,
-    timeout: CONTROLS_CONSTANTS.TIMEOUT,
-    disabled:
-      !isPlaying ||
-      isBuffering ||
-      showSubtitleScale ||
-      showTechnicalInfo ||
-      screenReaderEnabled,
-  });
+  const { handleControlsInteraction, holdControls, touchHandlers } =
+    useControlsTimeout({
+      showControls,
+      isSliding: isSliding || isRemoteSliding,
+      episodeView,
+      onHideControls: hideControls,
+      timeout: CONTROLS_CONSTANTS.TIMEOUT,
+      disabled:
+        !isPlaying ||
+        isBuffering ||
+        showSubtitleScale ||
+        showTechnicalInfo ||
+        screenReaderEnabled,
+    });
 
   const switchOnEpisodeMode = useCallback(() => {
     setEpisodeView(true);
@@ -816,6 +818,7 @@ export const Controls: FC<Props> = ({
     <View
       style={styles.controlsContainer}
       pointerEvents='box-none'
+      {...touchHandlers}
       // Any touch on the player counts as "still watching", the idle half of
       // the prompt's rule, and gives the controls their whole delay again. The
       // capture phase sees every touch before a child claims it, and returning
@@ -848,7 +851,10 @@ export const Controls: FC<Props> = ({
             <AndroidSubtitleScaleOverlay
               visible={showSubtitleScale}
               onClose={closeSubtitleScale}
-              onBackgroundPress={hideControls}
+              onBackgroundPress={() => {
+                lightHapticFeedback();
+                hideControls();
+              }}
             />
           )}
           {/* Technical Info Overlay - rendered outside animated views to stay visible */}

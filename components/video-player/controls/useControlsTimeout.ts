@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import type { GestureResponderEvent } from "react-native";
 import { useOpenMenuHold } from "./hooks/useOpenMenuHold";
 
 interface UseControlsTimeoutProps {
@@ -66,8 +67,29 @@ export const useControlsTimeout = ({
 
   useOpenMenuHold(canHide, holdControls);
 
+  // A finger holds them wherever it is, moving or not: a slider says nothing
+  // before it moves, and a speed boost ends with the controls it began on.
+  const releaseTouchRef = useRef<(() => void) | null>(null);
+  const touchHandlers = useMemo(() => {
+    const release = () => {
+      releaseTouchRef.current?.();
+      releaseTouchRef.current = null;
+    };
+    return {
+      onTouchStart: () => {
+        releaseTouchRef.current ??= holdControls();
+      },
+      onTouchEnd: (event: GestureResponderEvent) => {
+        if (event.nativeEvent.touches.length === 0) release();
+      },
+      onTouchCancel: release,
+    };
+  }, [holdControls]);
+
   return {
     handleControlsInteraction,
     holdControls,
+    /** For the view around the whole player. */
+    touchHandlers,
   };
 };
