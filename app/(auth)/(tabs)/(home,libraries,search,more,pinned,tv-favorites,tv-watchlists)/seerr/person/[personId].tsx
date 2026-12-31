@@ -68,9 +68,7 @@ function MobilePersonPage({ personId }: { personId: string }) {
           {!!born && <Text className='opacity-50'>{born}</Text>}
         </>
       )}
-      MainContent={() => (
-        <OverviewText text={details?.biography} className='mt-4' />
-      )}
+      MainContent={() => <OverviewText text={details?.biography} />}
       renderItem={(item, _index) => <SeerrPoster item={item} />}
     />
   );
