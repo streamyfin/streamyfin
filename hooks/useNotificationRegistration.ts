@@ -111,7 +111,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
   // The last answer read: undefined until there is one, null when it could not
   // be read.
   const allowed = useRef<boolean | null | undefined>(undefined);
-  const [permissionChanges, setPermissionChanges] = useState(0);
+  const tokenRequest = useRef(0);
   // A newer registration run supersedes one still awaiting: only the latest
   // may register or unregister the sessions task.
   const registrationRunRef = useRef(0);
@@ -163,14 +163,14 @@ export const useNotificationRegistration = (): string | null | undefined => {
     const pushToken: EventSubscription = notifications.addPushTokenListener(
       (devicePushToken: DevicePushToken) => {
         if (tokenFetch.current !== "done") return;
+        const request = ++tokenRequest.current;
         notifications
           .getExpoPushTokenAsync({
             projectId: EXPO_PROJECT_ID,
             devicePushToken,
           })
           .then((token: ExpoPushToken) => {
-            // Refused while the refresh was out.
-            if (allowed.current === false) return;
+            if (request !== tokenRequest.current) return;
             tokenFetch.current = "done";
             setExpoPushToken(token.data);
           })
@@ -180,25 +180,10 @@ export const useNotificationRegistration = (): string | null | undefined => {
       },
     );
 
-    // The system settings can change the answer while the app is away.
-    const stopForeground = onAppForeground(() => {
-      // Still being asked, and the prompt itself brings the app back.
-      if (allowed.current === undefined) return;
-      notifications
-        .getPermissionsAsync()
-        .then(({ status }) => {
-          if ((status === "granted") !== allowed.current) {
-            setPermissionChanges((changes) => changes + 1);
-          }
-        })
-        .catch(() => {});
-    });
-
     return () => {
       received?.remove();
       response?.remove();
       pushToken?.remove();
-      stopForeground();
     };
   }, []);
 
@@ -206,7 +191,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
     if (Platform.isTV || !Notifications) return;
     const notifications = Notifications;
 
-    const registerNotifications = async () => {
+    const registerNotifications = async (foregroundAnswer?: boolean) => {
       const run = ++registrationRunRef.current;
       // The task survives an admin signing out or switching to a non-admin
       // account, and would keep polling sessions under the wrong one. Before
@@ -218,7 +203,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
           }
         });
       }
-      if (Platform.OS === "android") {
+      if (foregroundAnswer === undefined && Platform.OS === "android") {
         await notifications.setNotificationChannelAsync("default", {
           name: "default",
           importance: notifications.AndroidImportance.DEFAULT,
@@ -236,7 +221,8 @@ export const useNotificationRegistration = (): string | null | undefined => {
         );
       }
 
-      const granted = await checkAndRequestPermissions(notifications);
+      const granted =
+        foregroundAnswer ?? (await checkAndRequestPermissions(notifications));
       // A newer run started while the permission check was out: it owns the
       // answer and whatever comes next.
       if (run !== registrationRunRef.current) return;
@@ -244,6 +230,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
       allowed.current = granted ?? allowed.current ?? null;
       if (!granted) {
         if (granted === false) {
+          tokenRequest.current++;
           tokenFetch.current = "idle";
           setExpoPushToken(null);
         }
@@ -258,6 +245,11 @@ export const useNotificationRegistration = (): string | null | undefined => {
         return;
       }
 
+      if (foregroundAnswer && Platform.OS === "ios") {
+        await offerSettingsLinkOnce(notifications, storage);
+        if (run !== registrationRunRef.current) return;
+      }
+
       if (isAdministrator) {
         await registerBackgroundFetchAsyncSessions();
         if (run !== registrationRunRef.current) return;
@@ -265,18 +257,14 @@ export const useNotificationRegistration = (): string | null | undefined => {
 
       // only create push token for real devices (pointless for emulators)
       if (Device.isDevice && tokenFetch.current === "idle") {
+        const request = ++tokenRequest.current;
         tokenFetch.current = "pending";
         notifications
           .getExpoPushTokenAsync({
             projectId: EXPO_PROJECT_ID,
           })
           .then((token: ExpoPushToken) => {
-            // The roll listener may already have refreshed it: that token is
-            // newer than the one this fetch was started with. Or notifications
-            // were refused while the fetch was out.
-            if (tokenFetch.current === "done" || allowed.current === false) {
-              return;
-            }
+            if (request !== tokenRequest.current) return;
             if (token) {
               console.log("Expo push token obtained");
               tokenFetch.current = "done";
@@ -286,8 +274,8 @@ export const useNotificationRegistration = (): string | null | undefined => {
             }
           })
           .catch((reason: any) => {
-            // A fetch started after this one may have its token already.
-            if (tokenFetch.current === "pending") tokenFetch.current = "idle";
+            if (request !== tokenRequest.current) return;
+            tokenFetch.current = "idle";
             console.error("Failed to get push token:", reason);
             writeErrorLog("Failed to get Expo push token", reason);
           });
@@ -295,7 +283,26 @@ export const useNotificationRegistration = (): string | null | undefined => {
     };
 
     void registerNotifications();
-  }, [userId, isAdministrator, permissionChanges]);
+    let foregroundRead = 0;
+    const stopForeground = onAppForeground(() => {
+      // Still being asked, and the prompt itself brings the app back.
+      if (allowed.current === undefined) return;
+      const read = ++foregroundRead;
+      notifications
+        .getPermissionsAsync()
+        .then(({ status }) => {
+          const granted = status === "granted";
+          if (read === foregroundRead && granted !== allowed.current) {
+            void registerNotifications(granted);
+          }
+        })
+        .catch(() => {});
+    });
+    return () => {
+      foregroundRead++;
+      stopForeground();
+    };
+  }, [userId, isAdministrator]);
 
   return expoPushToken;
 };

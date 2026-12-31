@@ -349,10 +349,13 @@ test("notices a refusal made in the system settings when the app comes back", as
   await settle();
   expect(result.current).toBe("tok");
 
-  answerPermission("denied");
+  mockNotifications.getPermissionsAsync
+    .mockResolvedValueOnce({ status: "denied" })
+    .mockRejectedValue(new Error("permission unavailable"));
   await comeBack();
 
   expect(result.current).toBeNull();
+  expect(mockNotifications.getPermissionsAsync).toHaveBeenCalledTimes(2);
 });
 
 test("gets a token again once notifications are allowed again", async () => {
@@ -395,6 +398,31 @@ test("a token that arrives after a refusal is not kept", async () => {
   await act(async () => resolveToken({ data: "tok" }));
 
   expect(result.current).toBeNull();
+});
+
+test("a refresh from before a refusal cannot replace the new token", async () => {
+  const { result } = await renderHook(() => useNotificationRegistration(), {
+    wrapper,
+  });
+  await settle();
+  let finish: (token: { data: string }) => void = () => {};
+  mockNotifications.getExpoPushTokenAsync.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const listener = mockNotifications.addPushTokenListener.mock.calls[0][0];
+  listener({ type: "ios", data: "old-device-token" });
+  answerPermission("denied");
+  await comeBack();
+  expect(result.current).toBeNull();
+
+  answerPermission("granted");
+  mockNotifications.getExpoPushTokenAsync.mockResolvedValue({ data: "new" });
+  await comeBack();
+  expect(result.current).toBe("new");
+  await act(async () => finish({ data: "old" }));
+  expect(result.current).toBe("new");
 });
 
 test("an answer read for the previous account does not replace a newer one", async () => {
