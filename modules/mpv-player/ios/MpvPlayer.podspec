@@ -10,6 +10,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
   s.dependency 'MPVKit'
+  s.dependency 'NetworkSession'
   # Google Cast SDK for the module's Cast support (ios/Cast), phones and tablets only: tvOS
   # compiles a stub. The variant without Bluetooth stopped at 4.8.0 (2023, no arm64
   # simulator), so this is the same pod the app linked through the library.
@@ -42,4 +43,6 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
+  # The face model of "who is on screen", and its license.
+  s.resource_bundles = { 'OnScreenModels' => ['OnScreen/Models/*'] }
 end

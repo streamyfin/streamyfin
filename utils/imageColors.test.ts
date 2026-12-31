@@ -1,4 +1,7 @@
+import axios from "axios";
+import MockAdapter from "axios-mock-adapter";
 import type * as ImageColorsType from "react-native-image-colors";
+import { fakeFiles } from "@/test-utils/fileSystem";
 import { extractImageColor } from "./imageColors";
 
 // The library decodes the image in native code; this spec gives it the answer each platform would.
@@ -18,7 +21,10 @@ beforeEach(() => {
 });
 
 describe("extractImageColor", () => {
-  test("the extraction sends the custom headers", async () => {
+  // The library's own request would take them along a redirect.
+  test("with custom headers the image is downloaded with them, and read from the phone", async () => {
+    const server = new MockAdapter(axios);
+    server.onGet(POSTER).reply(200, new ArrayBuffer(4));
     getColors.mockResolvedValue({
       platform: "ios",
       background: "#111111",
@@ -30,11 +36,13 @@ describe("extractImageColor", () => {
     const headers = { "X-Gateway-Token": "bench" };
 
     await expect(extractImageColor(POSTER, headers)).resolves.toBe("#5AA2C4");
-    expect(getColors).toHaveBeenCalledWith(POSTER, {
+    expect(server.history.get[0]).toMatchObject({ url: POSTER, headers });
+    expect(getColors).toHaveBeenCalledWith(expect.stringMatching(/^file:/), {
       fallback: "#fff",
       cache: false,
-      headers,
     });
+    expect(fakeFiles.remaining()).toEqual([]);
+    server.restore();
   });
 
   test("with no custom headers the request grows no headers key", async () => {

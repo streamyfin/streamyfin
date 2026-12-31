@@ -6,12 +6,26 @@ export type TVLibrarySheetOption = {
   selected: boolean;
 };
 
+/**
+ * A card that sets something about its whole group, such as "All". It brings
+ * its own action and no value: the values are names from the server, which can
+ * be any text.
+ */
+export type TVLibrarySheetSetting = {
+  key: string;
+  label: string;
+  selected: boolean;
+  onSelect: () => void;
+};
+
 /** One thing a sheet lets the viewer set: a filter, the sort field, a letter. */
 export type TVLibrarySheetGroup = {
   key: string;
   label: string;
   /** What is set right now, shown next to the label. */
   summary: string;
+  /** Always in front of the options. */
+  settings?: TVLibrarySheetSetting[];
   options: TVLibrarySheetOption[];
   onSelect: (value: string) => void;
   /**

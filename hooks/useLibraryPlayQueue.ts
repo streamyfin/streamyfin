@@ -1,4 +1,4 @@
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { NavigationContext } from "expo-router/react-navigation";
 import { useAtomValue } from "jotai";
 import { useCallback, useContext, useRef, useState } from "react";
@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { useShuffleQueue } from "@/hooks/useShuffleQueue";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
 import {
   buildLibraryQueueQuery,
   type LibraryItemsFilter,
@@ -19,6 +20,7 @@ import { writeErrorLog } from "@/utils/log";
  */
 export const useLibraryPlayQueue = (filter: LibraryItemsFilter | null) => {
   const api = useAtomValue(apiAtom);
+  const client = useQueryClient();
   const { t } = useTranslation();
   const { startQueue } = useShuffleQueue();
   const navigation = useContext(NavigationContext);
@@ -33,17 +35,19 @@ export const useLibraryPlayQueue = (filter: LibraryItemsFilter | null) => {
       startingRef.current = true;
       setIsStarting(true);
       try {
-        const response = await getLibraryApi(api).getItems(
-          buildLibraryQueueQuery(filter, { shuffle }),
-          libraryLanguageOptions(filter),
-        );
+        const response = await fetchLibraryItems({
+          api,
+          client,
+          request: buildLibraryQueueQuery(filter, { shuffle }),
+          options: libraryLanguageOptions(filter),
+        });
         // The answer can arrive after the user left the page, or after an
         // earlier tap already opened the player. Starting then would present
         // a player nobody asked for, or swap the queue under the one playing.
         if (navigation?.isFocused?.() === false) return;
         // The grid can show items while the queue comes back empty: an audio
         // playlist, or a library whose last match was just deleted.
-        if (!startQueue(response.data.Items ?? [])) {
+        if (!startQueue(response.Items ?? [])) {
           toast(t("library.no_results"));
         }
       } catch (error) {
@@ -54,7 +58,7 @@ export const useLibraryPlayQueue = (filter: LibraryItemsFilter | null) => {
         setIsStarting(false);
       }
     },
-    [api, filter, startQueue, t, navigation],
+    [api, client, filter, startQueue, t, navigation],
   );
 
   const playAll = useCallback(() => start(false), [start]);

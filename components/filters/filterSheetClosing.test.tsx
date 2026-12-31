@@ -26,27 +26,32 @@ jest.mock(
 );
 
 let leavePage: () => void;
+let offerMatchAll: () => void;
 let nameSortLikeGenres: () => void;
 const set = jest.fn();
 const setSort = jest.fn();
 
 const Page = () => {
   const [genres, setGenres] = useState(["Drama"]);
+  const [matchAll, setMatchAll] = useState<boolean>();
+  offerMatchAll = () => setMatchAll(false);
   const [sortTitle, setSortTitle] = useState("Sort by");
   nameSortLikeGenres = () => setSortTitle("Genres");
   return (
     <>
       <FilterButton
         // The harder case: a page that builds its chip again on a choice.
-        key={genres.join()}
+        key={`${genres} ${matchAll}`}
         id='movies'
         title='Genres'
         options={["Action", "Comedy", "Drama"]}
         values={genres}
-        set={(values) => {
-          set(values);
-          setGenres(values);
+        set={(...choice) => {
+          set(...choice);
+          setGenres(choice[0]);
+          setMatchAll(choice[1]);
         }}
+        matchAll={matchAll}
         renderItemLabel={(item) => item}
         multiple
       />
@@ -161,6 +166,16 @@ test.each(waysOut)(
   },
 );
 
+// The rows end above the keyboard and the sheet stays where it is. The modal is
+// shared, so the next sheet has to be back at what it does by itself.
+test("makes room for the keyboard inside the sheet, in this sheet only", async () => {
+  await openGenres();
+  expect(mockSheet.props?.keyboardBehavior).toBe("extend");
+
+  await sheetClosed();
+  expect(mockSheet.props?.keyboardBehavior).toBeUndefined();
+});
+
 // The list lives in the app's one modal, not in the page that opened it.
 test("applies once when the page left before the list closed", async () => {
   await openGenres();
@@ -206,6 +221,25 @@ test("opened again while it closes, it starts from what was just applied", async
   expect(set.mock.calls).toEqual([
     [["Drama", "Action"]],
     [["Drama", "Action", "Comedy"]],
+  ]);
+});
+
+test("opened again while it closes, it keeps how the choices combine", async () => {
+  await act(async () => offerMatchAll());
+  await openGenres();
+  await fireEvent.press(screen.getByText("library.filters.match_all"));
+  await pressDone();
+  const [chip] = screen.getAllByText("Genres");
+  await fireEvent.press(chip);
+  await sheetGone();
+
+  await pick("Action");
+  await pressDone();
+  await sheetGone();
+
+  expect(set.mock.calls).toEqual([
+    [["Drama"], true],
+    [["Drama", "Action"], true],
   ]);
 });
 

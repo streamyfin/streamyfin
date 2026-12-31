@@ -74,7 +74,12 @@ internal class RecordingLocalEngine : RemoteOnlyEngine(), PlayerEngine {
     override fun setSubtitleBackgroundColor(color: String) {}
     override fun setSubtitleAssOverride(mode: String) {}
     override fun setZoomedToFill(zoomed: Boolean) { rendered += "setZoomedToFill $zoomed" }
-    override fun getTechnicalInfo(): Map<String, Any> = mapOf("videoCodec" to "h264")
+    /** The thread the technical info was last read on. */
+    var infoThread: Thread? = null
+    override fun getTechnicalInfo(): Map<String, Any> {
+        infoThread = Thread.currentThread()
+        return mapOf("videoCodec" to "h264")
+    }
     override val videoWidth = 1920
     override val videoHeight = 1080
 }

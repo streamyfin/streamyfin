@@ -11,6 +11,7 @@ import { Text } from "@/components/common/Text";
 import SeerrMediaIcon from "@/components/seerr/SeerrMediaIcon";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
+import { POSTER_ASPECT_RATIO } from "@/constants/Values";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrCanRequest } from "@/hooks/useSeerrCanRequest";
 import type {
@@ -42,20 +43,20 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
 
   const backdropSrc = useMemo(
     () => seerrApi?.imageProxy(item?.backdropPath, SEERR_BACKDROP_SIZE),
-    [item, seerrApi, horizontal],
+    [item, seerrApi],
   );
 
   const posterSrc = useMemo(
     () => seerrApi?.imageProxy(item?.posterPath, "w300_and_h450_face"),
-    [item, seerrApi, horizontal],
+    [item, seerrApi],
   );
 
-  const title = useMemo(() => getTitle(item), [item]);
-  const releaseYear = useMemo(() => getYear(item), [item]);
-  const mediaType = useMemo(() => getMediaType(item), [item]);
+  const title = useMemo(() => getTitle(item), [item, getTitle]);
+  const releaseYear = useMemo(() => getYear(item), [item, getYear]);
+  const mediaType = useMemo(() => getMediaType(item), [item, getMediaType]);
 
   const size = useMemo(() => (horizontal ? "h-28" : "w-28"), [horizontal]);
-  const ratio = useMemo(() => (horizontal ? "15/10" : "10/15"), [horizontal]);
+  const ratio = horizontal ? 1 / POSTER_ASPECT_RATIO : POSTER_ASPECT_RATIO;
 
   const [canRequest] = useSeerrCanRequest(item);
 
@@ -70,7 +71,11 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
     >
       <View className={"flex flex-col mr-2 h-auto"}>
         <View
-          className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size} aspect-[${ratio}]`}
+          testID='seerr-poster-box'
+          className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size}`}
+          // As a style: NativeWind keeps a class built at run time empty for the
+          // whole app when no loaded module declares it.
+          style={{ aspectRatio: ratio }}
         >
           <Animated.View style={imageAnimatedStyle}>
             <Image

@@ -6,6 +6,8 @@ export type TVRequestModalState = {
   title: string;
   id: number;
   mediaType: MediaType;
+  /** Whether Sonarr's settings for anime are the ones to start from. */
+  isAnime: boolean;
   onRequested: () => void;
 } | null;
 
