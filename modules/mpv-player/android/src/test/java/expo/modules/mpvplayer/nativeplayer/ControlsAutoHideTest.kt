@@ -68,6 +68,19 @@ class ControlsAutoHideTest {
     @Test
     fun anOpenMenuHoldsThem() = assertHolds(open = viewModel::menuOpened, close = viewModel::menuClosed)
 
+    /** Too short for the delay to notice: it looks every 250 ms, here at 3750 and 4000. */
+    @Test
+    fun aMenuClosedAtOnceStillGivesTheWholeDelay() {
+        pass(3_800)
+        viewModel.menuOpened()
+        pass(150)
+        viewModel.menuClosed()
+        pass(3_500)
+        assertTrue("the whole delay starts over", viewModel.controlsVisible)
+        pass(1_000)
+        assertFalse("the controls leave in the end", viewModel.controlsVisible)
+    }
+
     @Test
     fun theSubtitleSizePanelHoldsThem() = assertHolds(
         open = { viewModel.showSubtitleScaleOverlay = true },

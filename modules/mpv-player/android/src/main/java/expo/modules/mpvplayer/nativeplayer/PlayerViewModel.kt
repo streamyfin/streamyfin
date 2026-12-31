@@ -786,6 +786,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
 
     fun menuClosed() {
         openMenus--
+        // A menu closed at once can fall between two looks of the delay.
+        scheduleAutoHide()
     }
 
     /** TalkBack reads the controls one by one, which takes longer than the delay. The session answers. */
