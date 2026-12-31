@@ -1,65 +1,42 @@
 name: 🎯 E2E tier 1 (Android)
 
-# Maestro flows on an Android emulator against a release build, the only variant that embeds
-# the JS bundle (a debug build is an Expo dev client that waits for Metro). Cast discovery
-# does not work on emulators, so the cast flows drive fake receivers switched on at build
-# time.
-# Two jobs, a phone and an Android TV, whose build is another prebuild and another APK. They
-# spend most of their time on the build and gate nothing. So they run on develop every night,
-# and on a pull request only while it has the `e2e` label: add it to one that touches Cast code,
-# the player, the login through the server's web page, or the bench itself.
-
+# Throwaway branch: measures why adb loses the TV emulator during native MPV. Never merged.
 on:
-  schedule:
-    - cron: "0 2 * * *"
-  pull_request:
-    types: [opened, synchronize, reopened, labeled]
-    branches: [develop, master]
   workflow_dispatch:
+    inputs:
+      probe:
+        description: Prove the instruments only, without the app
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A cache a pull request saves serves no other branch, and pushes develop's out of the 10 GB.
-# The nightly run reads them too: build-apps.yml saves the ones it shares.
 cache-mode: read
 
 concurrency:
-  # Another label skips the job, and must not cancel the run under way.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'e2e' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  maestro:
-    name: 🤖 Maestro on the Android emulator (${{ matrix.device }})
-    if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
+  measure:
+    name: 📏 ${{ matrix.config }} (launcher ${{ matrix.launcher }}, ${{ matrix.gpu }})
     runs-on: ubuntu-26.04
-    timeout-minutes: ${{ matrix.job-minutes }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         include:
-          - device: phone
-            expo-tv: "0"
-            prebuild: prebuild
-            api-level: 34
-            target: google_apis
-            # The runner's default screen.
-            profile: ""
-            fake-cast: "true"
-            flows-minutes: 22
-            job-minutes: 75
-          - device: tv
-            expo-tv: "1"
-            prebuild: prebuild:tv
-            api-level: 36
-            target: android-tv
-            profile: tv_1080p
-            # The app has no Cast on a TV.
-            fake-cast: "false"
-            flows-minutes: 40
-            job-minutes: 110
+          - { config: A, launcher: "on", gpu: swiftshader_indirect }
+          - { config: B, launcher: "off", gpu: swiftshader_indirect }
+          - { config: C, launcher: "off", gpu: swangle }
     steps:
+      - name: ⏱️ Note the start
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor|Flags' | cut -c1-160
+          free -m; df -h /
+
       - name: 📥 Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +44,7 @@ jobs:
           persist-credentials: false
 
       - name: 🗑️ Free Disk Space
+        if: ${{ !inputs.probe }}
         uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
         with:
           tool-cache: false
@@ -79,6 +57,7 @@ jobs:
           swap-storage: false
 
       - name: 🍞 Setup Bun
+        if: ${{ !inputs.probe }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
@@ -91,6 +70,7 @@ jobs:
           java-version: "17"
 
       - name: 💾 Cache Bun dependencies
+        if: ${{ !inputs.probe }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -99,6 +79,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: 💾 Cache Gradle global
+        if: ${{ !inputs.probe }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -109,25 +90,30 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-gradle-
 
       - name: 📦 Install dependencies
+        if: ${{ !inputs.probe }}
         run: bun install --frozen-lockfile
 
       - name: 🛠️ Generate project files
-        run: bun run ${{ matrix.prebuild }}
+        if: ${{ !inputs.probe }}
+        run: bun run prebuild:tv
 
       - name: 🚀 Build the APK
+        if: ${{ !inputs.probe }}
         env:
-          EXPO_TV: ${{ matrix.expo-tv }}
+          EXPO_TV: "1"
           NODE_ENV: production
           # The fake receivers in place of the Cast SDK's (e2e/README.md): a tier 1 build, never a store one.
-          ORG_GRADLE_PROJECT_streamyfinFakeCastDevices: ${{ matrix.fake-cast }}
+          ORG_GRADLE_PROJECT_streamyfinFakeCastDevices: "false"
           # The emulator's architecture, in place of the three of app.json.
           ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
         run: bun run build:android:local
 
       - name: 📏 Count the APK's native libraries per architecture
+        if: ${{ !inputs.probe }}
         run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -o ' lib/[^/]*' | sort | uniq -c
 
       - name: 🎬 Start the throwaway Jellyfin
+        if: ${{ !inputs.probe }}
         # The flows sign in, and the playback cases need a film: the SyncPlay suite's
         # throwaway server, on the runner's loopback, which the emulator reaches through adb reverse. Its
         # accounts and password are the ones setup.py creates for local use, not secrets.
@@ -136,6 +122,7 @@ jobs:
           python3 e2e/suites/syncplay/setup.py
 
       - name: 🧰 Install Maestro
+        if: ${{ !inputs.probe }}
         env:
           # The version proven on the bench; bump it on purpose, with a real run.
           MAESTRO_VERSION: "2.8.0"
@@ -150,53 +137,55 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: 📱 Run the flows on the emulator
-        id: maestro-run
-        # The failure is kept for the retry step below, which fails the job for real.
-        continue-on-error: true
-        # A hung attempt has to fail, not run into the job's timeout: a cancelled job skips the
-        # retry and the upload. A stalled flow is stopped after 5 minutes, and the runner
-        # then shuts the emulator down. This bound covers the flows, the boot and the install,
-        # and keeps both attempts within the job, whose other steps take about 20 minutes.
-        timeout-minutes: ${{ matrix.flows-minutes }}
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: ${{ matrix.api-level }}
-          arch: x86_64
-          target: ${{ matrix.target }}
-          profile: ${{ matrix.profile }}
-          emulator-boot-timeout: 900
-          disable-animations: true
-          script: e2e/suites/tier1-android.sh ${{ matrix.device }}
-
-      - name: 🧹 Stop a leftover emulator
-        # A first attempt cut by its timeout-minutes leaves the runner action no time to kill
-        # its emulator, and the retry would attach to that stale one on the same port.
-        if: steps.maestro-run.outcome == 'failure'
+      - name: 🧾 The renderers this emulator offers, and what the build left in memory
         run: |
-          "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 emu kill || true
+          mkdir -p measure-out
+          PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install emulator --channel=0 > /dev/null
+          "$ANDROID_HOME/emulator/emulator" -help-gpu | tee measure-out/help-gpu.txt
+          { free -m; ps -eo rss,pcpu,etime,comm,args --sort=-rss | cut -c1-200 | head -15; } | tee measure-out/runner-before.txt
+          # swiftshader_indirect is the old spelling the runner action still passes.
+          grep -qE "^ *$(echo '${{ matrix.gpu }}' | sed 's/_indirect//') +->" measure-out/help-gpu.txt
 
-      - name: 📱 Retry the flows once
-        # A cold emulator sometimes misses the first launch; the flow is idempotent.
-        if: steps.maestro-run.outcome == 'failure'
-        timeout-minutes: ${{ matrix.flows-minutes }}
+      - name: 📤 Keep the APK for a later measure
+        if: ${{ !inputs.probe && matrix.config == 'A' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tv-apk-x86_64
+          path: android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
+
+      - name: 📏 Measure
+        timeout-minutes: 54
+        env:
+          PROBE: ${{ inputs.probe && '1' || '' }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ matrix.api-level }}
+          api-level: 36
           arch: x86_64
-          target: ${{ matrix.target }}
-          profile: ${{ matrix.profile }}
+          target: android-tv
+          profile: tv_1080p
           emulator-boot-timeout: 900
           disable-animations: true
-          script: e2e/suites/tier1-android.sh ${{ matrix.device }}
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
+          script: e2e/measure/run.sh ${{ matrix.launcher }}
 
-      - name: 📤 Upload Maestro artifacts
-        # On a success too: the reports hold what each playback was judged on.
+      - name: 🗜️ Gather
+        if: ${{ !cancelled() }}
+        run: |
+          cp /tmp/adb.*.log measure-out/ || true
+          free -m > measure-out/runner-after.txt
+          sudo dmesg -T | tail -300 > measure-out/dmesg.txt || true
+          find measure-out -name '*.txt' -size +1M -exec gzip {} +
+          du -sh measure-out
+
+      - name: 📤 Upload the measure
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: maestro-artifacts-${{ matrix.device }}
+          name: measure-${{ matrix.config }}
           path: |
+            measure-out/
             ~/.maestro/tests/
-            e2e/reports/
           retention-days: 7
