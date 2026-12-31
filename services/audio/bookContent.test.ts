@@ -1566,6 +1566,29 @@ describe("a command another device sends to the book", () => {
     },
   );
 
+  // The file can run past the length the server says.
+  it.each([1000, 1005])(
+    "a seek to %i s stays in the file that plays",
+    async (place) => {
+      const context = await playingAt(300);
+      await context.content.setBookSleepTimer({ mode: "chapter" });
+      context.reset();
+      context.content.handleServerCommand({
+        Command: "Seek",
+        SeekPositionTicks: place * TICKS,
+      });
+      await flush();
+      expect(context.output.argsOf("seekTo")).toEqual([place]);
+      expect(context.starts()).toEqual([]);
+      expect(getLocalProgress(ACCOUNT, "p1")).toMatchObject({
+        partIndex: 0,
+        partPosition: place,
+      });
+      // The chapter timer waits for the end of this file, not for a chapter of the next one.
+      expect(context.output.argsOf("setStopAt").at(-1)).toBeNull();
+    },
+  );
+
   it("a seek without a place is ignored", async () => {
     const context = await playingAt(300);
     context.content.handleServerCommand({ Command: "Seek" });

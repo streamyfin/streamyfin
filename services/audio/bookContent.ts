@@ -323,9 +323,10 @@ export const createBookContent = ({
     const { book, chapters, sleepTimer } = state;
     if (!book || sleepTimer.mode !== "chapter" || !isBook()) return;
     const position = bookPositionSeconds ?? bookPosition().position;
-    const chapter = chapters[chapterIndexAt(chapters, position)];
+    // Past the server's length, the file playing is still this part's.
+    const chapter = chapters[chapterInPlay(chapters, position)];
     if (!chapter) return;
-    const { partIndex } = locateBookPosition(book, position);
+    const partIndex = partIndexNow();
     const offset = partOffsets(book)[partIndex];
     const partEnd =
       offset + ticksToSecondsExact(book.parts[partIndex]?.RunTimeTicks);
@@ -607,11 +608,23 @@ export const createBookContent = ({
         startSeconds: target.partPosition,
       });
     }
+    settleSeek(position, picked);
+  };
+
+  const settleSeek = (position: number, picked: boolean) => {
     armChapterStop(position);
     showChapter();
     // A place picked by hand is where Play starts: no step back for the pause before it.
     if (picked) pausedAt = null;
     persist(picked ? { pickedAt: now() } : {});
+  };
+
+  /** To a place of the file that plays, even past the length the server says. */
+  const seekInPart = async (book: Audiobook, partPosition: number) => {
+    const place = Math.max(partPosition, 0);
+    const position = toBookPosition(book, partIndexNow(), place);
+    await session.seekTo(place);
+    settleSeek(position, true);
   };
 
   const resumeBook = async (
@@ -903,8 +916,7 @@ export const createBookContent = ({
       case PlaystateCommand.Seek:
         // The server knows the part as the item playing.
         if (typeof command.SeekPositionTicks === "number") {
-          const place = ticksToSecondsExact(command.SeekPositionTicks);
-          void seekBook(toBookPosition(book, partIndexNow(), place));
+          void seekInPart(book, ticksToSecondsExact(command.SeekPositionTicks));
         }
         break;
     }
