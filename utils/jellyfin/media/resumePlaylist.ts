@@ -150,8 +150,10 @@ export const localResumePlaylist = async (
     const [startTicks, segmentTicks] = [startSeconds, segmentSeconds].map(
       (seconds) => Math.round(seconds * JELLYFIN_TICKS_PER_SECOND),
     );
-    const segment =
-      media.filter(isAddress)[Math.floor(startTicks / segmentTicks)];
+    // Where a segment starts, mpv can open the one before: asked for after the
+    // later one, it would make the server convert twice.
+    const index = Math.max(Math.ceil(startTicks / segmentTicks) - 1, 0);
+    const segment = media.filter(isAddress)[index];
     if (!segment || !isServers(segment)) return null;
     // Left while the playlists were read: no file is written, no segment asked for.
     if (signal?.aborted) return null;

@@ -141,8 +141,9 @@ describe("localResumePlaylist", () => {
   // frame rate makes them a little longer than 3 s.
   describe.each([
     { fps: 23.976, seconds: 3.003, atTwoHours: 2397 },
-    { fps: 24, seconds: 3, atTwoHours: 2400 },
-    { fps: 25, seconds: 3, atTwoHours: 2400 },
+    // Segment 2400 starts at two hours.
+    { fps: 24, seconds: 3, atTwoHours: 2399 },
+    { fps: 25, seconds: 3, atTwoHours: 2399 },
     { fps: 29.97, seconds: 3.003, atTwoHours: 2397 },
     { fps: 59.94, seconds: 3.003, atTwoHours: 2397 },
   ])("a film converted at $fps fps", ({ seconds, atTwoHours }) => {
@@ -154,6 +155,12 @@ describe("localResumePlaylist", () => {
       {
         where: "where a segment starts",
         start: Number((43 * seconds).toFixed(3)),
+        segment: 42,
+      },
+      // 129.129 / 3.003 comes out just under 43, 132.132 / 3.003 at 44.
+      {
+        where: "where the next one starts",
+        start: Number((44 * seconds).toFixed(3)),
         segment: 43,
       },
       { where: "two hours in", start: 7200, segment: atTwoHours },
