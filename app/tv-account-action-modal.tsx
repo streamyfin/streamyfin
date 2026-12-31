@@ -59,7 +59,7 @@ const TVAccountActionCard: React.FC<{
           height: 60,
           backgroundColor: focused
             ? isDestructive
-              ? Colors.danger
+              ? Colors.dangerDark
               : Colors.white
             : isDestructive
               ? Colors.dangerSubtle
@@ -77,7 +77,7 @@ const TVAccountActionCard: React.FC<{
           color={
             focused
               ? isDestructive
-                ? Colors.foreground
+                ? Colors.white
                 : Colors.black
               : isDestructive
                 ? Colors.danger
@@ -89,7 +89,7 @@ const TVAccountActionCard: React.FC<{
             fontSize: typography.callout,
             color: focused
               ? isDestructive
-                ? Colors.foreground
+                ? Colors.white
                 : Colors.black
               : isDestructive
                 ? Colors.danger

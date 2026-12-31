@@ -57,7 +57,7 @@ const TVAccountSelectAction: React.FC<{
           flexDirection: "row",
           backgroundColor: focused
             ? isDestructive
-              ? Colors.danger
+              ? Colors.dangerDark
               : Colors.white
             : isDestructive
               ? Colors.dangerSubtle
@@ -76,7 +76,7 @@ const TVAccountSelectAction: React.FC<{
           color={
             focused
               ? isDestructive
-                ? Colors.foreground
+                ? Colors.white
                 : Colors.black
               : isDestructive
                 ? Colors.danger
@@ -88,7 +88,7 @@ const TVAccountSelectAction: React.FC<{
             fontSize: typography.callout,
             color: focused
               ? isDestructive
-                ? Colors.foreground
+                ? Colors.white
                 : Colors.black
               : isDestructive
                 ? Colors.danger
