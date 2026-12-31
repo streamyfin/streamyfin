@@ -1165,6 +1165,69 @@ describe("direct player stop report", () => {
     expect(stopReports()[0].PositionTicks).toBe(0);
   });
 
+  describe("on a paused film", () => {
+    // mpv lands a seek on the keyframe before it, and says so.
+    const KEYFRAME_S = 10.4167;
+    const land = (seconds: number) =>
+      tick(Math.floor(seconds / KEYFRAME_S) * KEYFRAME_S);
+    /** A press on the bar, as the controls make it. */
+    const step = async (ms: number) => {
+      const controls = mockControlsProps;
+      if (!controls) throw new Error("no controls");
+      const target = controls.progress.get() + ms;
+      await act(async () => {
+        controls.progress.set(target);
+        controls.seek(target);
+      });
+      return target / 1000;
+    };
+    const RIGHT = 10_000;
+    const LEFT = -10_000;
+
+    beforeEach(async () => {
+      mockPlayer.seekTo.mockClear();
+      await openPlayer();
+      await announcePlaying();
+      await tick(54);
+      await announcePaused();
+    });
+
+    test("presses in a row add up, whatever keyframe each one lands on", async () => {
+      for (const ms of [RIGHT, RIGHT, RIGHT, LEFT, LEFT, LEFT, LEFT]) {
+        await land(await step(ms));
+      }
+
+      expect(mockPlayer.seekTo.mock.lastCall).toEqual([44]);
+      expect(mockControlsProps?.progress.get()).toBe(44_000);
+    });
+
+    test("the landing of an earlier press does not undo a later one", async () => {
+      const first = await step(RIGHT);
+      await step(RIGHT);
+      await land(first);
+      await step(RIGHT);
+
+      expect(mockPlayer.seekTo.mock.lastCall).toEqual([84]);
+    });
+
+    test("the position follows the player again once it plays", async () => {
+      await land(await step(LEFT));
+      await announcePlaying();
+      await tick(42);
+
+      expect(mockControlsProps?.progress.get()).toBe(42_000);
+    });
+
+    test("a seek made while it played holds nothing back", async () => {
+      await announcePlaying();
+      await step(LEFT);
+      await announcePaused();
+      await tick(41.67);
+
+      expect(mockControlsProps?.progress.get()).toBe(41_670);
+    });
+  });
+
   // A stream refetch takes the MPV view off screen and puts a new one back,
   // which loads from the route's position and ticks at 0 again. A downloaded
   // file and a remote path keep the same URL across that refetch.

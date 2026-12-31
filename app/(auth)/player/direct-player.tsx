@@ -262,6 +262,9 @@ export default function DirectPlayerPage() {
   const livePositionStreamRef = useRef<Stream | null>(null);
   // The last seek asked for: a remote skip that follows at once adds to it.
   const askedSeekRef = useRef<AskedSeek | null>(null);
+  // The last seek asked for while paused. mpv lands on the keyframe before it,
+  // and a next step counted from there would drift further with every press.
+  const pausedSeekRef = useRef<AskedSeek | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -1286,8 +1289,13 @@ export default function DirectPlayerPage() {
       }
       livePositionStreamRef.current = stream;
 
+      if (isPlayingRef.current) pausedSeekRef.current = null;
+      const pausedSeek = pausedSeekRef.current;
       // MPV reports position in seconds, convert to ms
-      const currentTime = position * 1000;
+      const currentTime =
+        pausedSeek?.playback === stream
+          ? pausedSeek.positionMs
+          : position * 1000;
 
       if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
@@ -1677,7 +1685,12 @@ export default function DirectPlayerPage() {
         progress.set(position);
         livePositionStreamRef.current = stream;
       }
-      if (stream) askedSeekRef.current = askSeek(stream, position);
+      if (stream) {
+        askedSeekRef.current = askSeek(stream, position);
+        pausedSeekRef.current = isPlayingRef.current
+          ? null
+          : askedSeekRef.current;
+      }
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
