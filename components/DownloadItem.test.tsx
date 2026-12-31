@@ -384,16 +384,24 @@ describe("DownloadSingleItem", () => {
     await render(<DownloadSingleItem item={MOVIE} />);
 
     const bitrates = screen
-      .getAllByText(/^(item_card\.download\.original_quality|\d+ [MK]b\/s)$/)
+      .getAllByText(/^(item_card\.download\.original_quality|[\d.]+ [Mk]bps)$/)
       .map((option) => option.props.children);
     expect(bitrates).toEqual([
       "item_card.download.original_quality",
-      "8 Mb/s",
-      "4 Mb/s",
-      "2 Mb/s",
-      "1 Mb/s",
-      "500 Kb/s",
-      "250 Kb/s",
+      "120 Mbps",
+      "80 Mbps",
+      "60 Mbps",
+      "40 Mbps",
+      "20 Mbps",
+      "15 Mbps",
+      "10 Mbps",
+      "8 Mbps",
+      "6 Mbps",
+      "4 Mbps",
+      "3 Mbps",
+      "1.5 Mbps",
+      "720 kbps",
+      "420 kbps",
     ]);
   });
 
@@ -422,9 +430,9 @@ test("a quality picked for one episode is not kept for the next", async () => {
   const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
   const { rerender } = await render(<DownloadSingleItem item={episode(1)} />);
   await openSheet();
-  await fireEvent.press(screen.getByText("1 Mb/s"));
+  await fireEvent.press(screen.getByText("1.5 Mbps"));
   await confirmDownload();
-  expect(quality()).toBe("1 Mb/s");
+  expect(quality()).toBe("1.5 Mbps");
 
   await rerender(<DownloadSingleItem item={episode(2)} />);
   await openSheet();
@@ -1024,12 +1032,24 @@ describe("the quality of a download", () => {
     // The sheet lists its qualities as it renders, as the test above reads them: Auto is none of them.
     const qualities = screen
       .getAllByText(
-        /^(Auto|item_card\.quality_auto|item_card\.download\.original_quality|\d+ [MK]b\/s)$/,
+        /^(Auto|item_card\.quality_auto|item_card\.download\.original_quality|[\d.]+ [Mk]bps)$/,
       )
       .map((option) => option.props.children);
     expect(qualities).toContain("item_card.download.original_quality");
     expect(qualities).not.toContain("Auto");
     expect(qualities).not.toContain("item_card.quality_auto");
+  });
+
+  test("starts from a cap of its own when the default is none of them", async () => {
+    mockSettings = { defaultBitrate: { key: "2 Mb/s", value: 2_000_000 } };
+    await render(<DownloadSingleItem item={MOVIE} />);
+
+    expect(settingOf("item_card.quality")).toBe("1.5 Mbps");
+    await confirmDownload();
+
+    expect(getDownloadStreamUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ maxStreamingBitrate: 1_500_000 }),
+    );
   });
 
   test("keeps a fixed default quality", async () => {
@@ -1761,11 +1781,11 @@ describe("DownloadItems, picking how much of a series", () => {
     const quality = () => mockStartBackgroundDownload.mock.lastCall?.[3].key;
     const { rerender } = await render(sheet(SEASON[0]));
     await openSheet();
-    await fireEvent.press(screen.getByText("1 Mb/s"));
+    await fireEvent.press(screen.getByText("1.5 Mbps"));
     await fireEvent.press(screen.getByTestId("download-choice-season"));
     await fireEvent.press(screen.getByTestId("download-choice-episode"));
     await confirmDownload("item_card.download.download_episode");
-    expect(quality()).toBe("1 Mb/s");
+    expect(quality()).toBe("1.5 Mbps");
 
     await rerender(sheet(SEASON[1]));
     await openSheet();
@@ -2134,7 +2154,7 @@ describe("DownloadItems, picking seasons", () => {
     test("only warns when an estimate does not fit", async () => {
       await open(SHOW.concat([4, 5, 6].map((season) => of(season, 1))));
       await tab("series");
-      await fireEvent.press(screen.getByText(/^8 Mb\/s/));
+      await fireEvent.press(screen.getByText(/^8 Mbps/));
       expect(sizeShown()).toBe("≈ 19.8 GB");
       expect(
         screen.getByText("item_card.download.not_enough_space"),
@@ -2145,7 +2165,7 @@ describe("DownloadItems, picking seasons", () => {
 
     test.each([
       ["the original", /^item_card\.download\.original_quality/, undefined],
-      ["a lower quality", /^4 Mb\/s/, "/transcode"],
+      ["a lower quality", /^4 Mbps/, "/transcode"],
     ])(
       "the card says the same of %s",
       async (_name, quality, TranscodingUrl) => {
@@ -2190,8 +2210,8 @@ describe("DownloadItems, picking seasons", () => {
         MediaSources: [{ ...item.MediaSources![0], Bitrate: 2e6 }],
       }));
       await open(light);
-      expect(screen.queryByText(/^[24] Mb\/s/)).toBeNull();
-      expect(screen.getByText(/^1 Mb\/s/)).toBeTruthy();
+      expect(screen.queryByText(/^[34] Mbps/)).toBeNull();
+      expect(screen.getByText(/^1\.5 Mbps/)).toBeTruthy();
     });
   });
 });

@@ -70,9 +70,11 @@ export type Bitrate = {
 };
 
 /**
- * The streaming caps, highest first: what a download is made at, what the
- * pickers of this device offer after Auto (`PLAYBACK_BITRATES`), and the
- * remote playback quality a receiver plays at. Max caps nothing.
+ * The streaming caps, highest first: what the pickers of this device offer
+ * after Auto (`PLAYBACK_BITRATES`), and the remote playback quality a receiver
+ * plays at. Max caps nothing.
+ *
+ * Downloads left it for `VIDEO_BITRATES`, which the rest is to move to.
  */
 export const BITRATES: Bitrate[] = [
   { key: MAX_BITRATE_KEY, value: undefined },
@@ -82,6 +84,28 @@ export const BITRATES: Bitrate[] = [
   { key: "1 Mb/s", value: 1_000_000 },
   { key: "500 Kb/s", value: 500_000 },
   { key: "250 Kb/s", value: 250_000 },
+];
+
+/**
+ * The caps jellyfin-web offers for a video, under the names it gives them
+ * (`src/components/qualityOptions.js`), highest first after Max.
+ */
+export const VIDEO_BITRATES: Bitrate[] = [
+  { key: MAX_BITRATE_KEY, value: undefined },
+  { key: "120 Mbps", value: 120_000_000 },
+  { key: "80 Mbps", value: 80_000_000 },
+  { key: "60 Mbps", value: 60_000_000 },
+  { key: "40 Mbps", value: 40_000_000 },
+  { key: "20 Mbps", value: 20_000_000 },
+  { key: "15 Mbps", value: 15_000_000 },
+  { key: "10 Mbps", value: 10_000_000 },
+  { key: "8 Mbps", value: 8_000_000 },
+  { key: "6 Mbps", value: 6_000_000 },
+  { key: "4 Mbps", value: 4_000_000 },
+  { key: "3 Mbps", value: 3_000_000 },
+  { key: "1.5 Mbps", value: 1_500_000 },
+  { key: "720 kbps", value: 720_000 },
+  { key: "420 kbps", value: 420_000 },
 ];
 
 /**
