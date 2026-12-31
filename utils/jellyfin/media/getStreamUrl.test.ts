@@ -6,11 +6,16 @@ jest.mock(
   () => jest.requireActual("@/test-utils/stubModules").expoWithoutNativeModule,
 );
 
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { bodyContaining, makeApi } from "@/test-utils/jellyfinApi";
 import { isExpectedError } from "@/utils/errors";
 import type { PlayerType } from "../../profiles/native";
 import { getSubtitleProfiles } from "../../profiles/subtitles";
 import { getDownloadStreamUrl, getStreamUrl } from "./getStreamUrl";
+
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 
 describe("getStreamUrl", () => {
   test("direct play URL carries the source container and the ApiKey", async () => {
@@ -1040,7 +1045,10 @@ describe("a converted film resumed partway", () => {
     };
   };
 
-  afterEach(() => stubReactNative());
+  afterEach(() => {
+    stubReactNative();
+    setJellyfinHeaders();
+  });
 
   // Android may clear the local playlist from the cache: the player then goes
   // back to the server's.
@@ -1048,6 +1056,14 @@ describe("a converted film resumed partway", () => {
     expect(await urlFor()).toMatchObject({
       url: LOCAL,
       serverUrl: `${SERVER}${TRANSCODE}`,
+    });
+  });
+
+  test("keeps the server's playlist when the user set custom headers for it", async () => {
+    setJellyfinHeaders({ "X-Proxy-Key": "value" }, SERVER);
+    expect(await urlFor()).toEqual({
+      url: `${SERVER}${TRANSCODE}`,
+      asked: 0,
     });
   });
 

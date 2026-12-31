@@ -9,6 +9,7 @@ import type {
 import { BaseItemKind } from "@jellyfin/sdk/lib/generated-client/models/base-item-kind";
 import { getLibraryApi, getMediaInfoApi } from "@jellyfin/sdk/lib/utils/api";
 import { Platform } from "react-native";
+import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { redactCredentials } from "@/utils/redactCredentials";
 import { ticksToSeconds } from "@/utils/time";
 import { markExpectedError } from "../../errors";
@@ -447,12 +448,14 @@ export const getStreamUrl = async ({
 
   // Android only: the FFmpeg of the iOS and tvOS builds (8.1) seeks to the wrong
   // place in this playlist. ExoPlayer opens at the resume point by itself.
+  // With custom headers, a film resumes through the server's playlist.
   const resumeUrl =
     Platform.OS === "android" &&
     player === "mpv" &&
     startTimeTicks > 0 &&
     sessionId &&
-    mediaSource.TranscodingUrl?.includes(".m3u8")
+    mediaSource.TranscodingUrl?.includes(".m3u8") &&
+    !getJellyfinHeadersForUrl(url, api.basePath)
       ? await localResumePlaylist(
           api,
           url,
