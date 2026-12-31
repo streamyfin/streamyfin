@@ -2,6 +2,7 @@ import { mediaTypeOf } from "./media";
 import { hasPermission, Permission } from "./permissions";
 import { unrequestedSeasons } from "./seasons";
 import {
+  type MediaRequestBody,
   MediaRequestStatus,
   MediaStatus,
   MediaType,
@@ -180,3 +181,41 @@ export const requestTagsLabel = (
     .filter((tag) => ids.includes(tag.id))
     .map((tag) => tag.label)
     .join(", ") || undefined;
+
+/**
+ * The picks that hold for a service: what was picked from another one means
+ * nothing to it, only the user the request is for stays.
+ */
+export const picksFor = (
+  picks: Partial<MediaRequestBody>,
+  serverId: number | undefined,
+): Partial<MediaRequestBody> =>
+  picks.serverId === serverId ? picks : { userId: picks.userId, serverId };
+
+/**
+ * The picks still on offer. A refresh can remove an entry already picked, or
+ * one an open list still shows: its row falls back to the default, and so does
+ * the request. A dropped key is left out, undefined would hide the default.
+ * Of picked tags, only those left are sent, as the row shows them.
+ */
+export const stillOffered = (
+  { profileId, rootFolder, userId, tags, ...rest }: Partial<MediaRequestBody>,
+  service:
+    | {
+        profiles: QualityProfile[];
+        rootFolders: RootFolder[];
+        tags: ServarrTag[];
+      }
+    | undefined,
+  users: { id: number }[] | undefined,
+): Partial<MediaRequestBody> => ({
+  ...rest,
+  ...(service?.profiles.some((p) => p.id === profileId) && { profileId }),
+  ...(service?.rootFolders.some((f) => f.path === rootFolder) && {
+    rootFolder,
+  }),
+  ...(users?.some((u) => u.id === userId) && { userId }),
+  ...(tags && {
+    tags: tags.filter((id) => service?.tags.some((tag) => tag.id === id)),
+  }),
+});

@@ -4,7 +4,7 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
@@ -14,12 +14,14 @@ import {
 } from "react-native";
 import { Colors } from "@/constants/Colors";
 import {
-  MEDIA_OPTIONS_BUTTON_FILL_OPACITY,
-  MEDIA_OPTIONS_BUTTON_SIZE,
-} from "@/constants/Values";
-import type { ThemeColors } from "@/hooks/useImageColorsReturn";
+  TINTED_ROUND_BUTTON_COLOR,
+  TINTED_ROUND_BUTTON_SIZE,
+} from "@/constants/TintedPage";
 import { useSettings } from "@/utils/atoms/settings";
-import { withAlpha } from "@/utils/color";
+import {
+  type TrackPicks,
+  tracksOnVersion,
+} from "@/utils/jellyfin/tracksOnVersion";
 import { rememberSeriesTrackFromRow } from "@/utils/seriesTrackMemory";
 import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { buildAudioMenu, buildSubtitleMenu } from "@/utils/subtitles/trackMenu";
@@ -39,38 +41,26 @@ const { accessibilityLabel, background, frame, shapes } = Platform.isTV
 interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item?: BaseItemDto | null;
   selectedOptions: SelectedOptions;
+  /** Called for what is picked here alone: the page sets the defaults. */
   setSelectedOptions: React.Dispatch<
     React.SetStateAction<SelectedOptions | undefined>
   >;
-  colors?: ThemeColors;
+  /** Opens the file's technical details, from the end of the menu. */
+  onShowDetails?: () => void;
 }
 
 export const MediaSourceButton: React.FC<Props> = ({
   item,
   selectedOptions,
   setSelectedOptions,
-  colors,
+  onShowDetails,
 }: Props) => {
   const { t } = useTranslation();
   const { settings } = useSettings();
   const [open, setOpen] = useState(false);
-
-  const effectiveColors = colors || {
-    primary: Colors.primary,
-    text: "#000000",
-  };
-
-  useEffect(() => {
-    const firstMediaSource = item?.MediaSources?.[0];
-    if (!firstMediaSource) return;
-    setSelectedOptions((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        mediaSource: firstMediaSource,
-      };
-    });
-  }, [item, setSelectedOptions]);
+  // Which tracks were picked, and on which version: turning subtitles off is a
+  // pick too, though it can look the same as a default.
+  const picks = useRef<{ itemId?: string; tracks: TrackPicks }>({ tracks: {} });
 
   const getMediaSourceDisplayName = useCallback((source: MediaSourceInfo) => {
     const videoStream = source.MediaStreams?.find((x) => x.Type === "Video");
@@ -108,6 +98,16 @@ export const MediaSourceButton: React.FC<Props> = ({
 
   const optionGroups: OptionGroup[] = useMemo(() => {
     const groups: OptionGroup[] = [];
+    const picksOf = ({ Id }: BaseItemDto): TrackPicks =>
+      picks.current.itemId === Id ? picks.current.tracks : {};
+    const rememberPick = (kind: keyof TrackPicks, index: number) => {
+      const source = selectedOptions.mediaSource;
+      if (!item || !source) return;
+      picks.current = {
+        itemId: item.Id,
+        tracks: { ...picksOf(item), [kind]: { source, index } },
+      };
+    };
 
     // Bitrate group
     groups.push({
@@ -134,8 +134,14 @@ export const MediaSourceButton: React.FC<Props> = ({
           value: source,
           selected: source.Id === selectedOptions.mediaSource?.Id,
           onPress: () =>
+            // The indexes of the version left name other tracks in this one.
             setSelectedOptions(
-              (prev) => prev && { ...prev, mediaSource: source },
+              (prev) =>
+                prev && {
+                  ...prev,
+                  mediaSource: source,
+                  ...tracksOnVersion(item, source, settings, picksOf(item)),
+                },
             ),
         })),
       });
@@ -156,6 +162,7 @@ export const MediaSourceButton: React.FC<Props> = ({
             setSelectedOptions(
               (prev) => prev && { ...prev, audioIndex: row.index },
             );
+            rememberPick("audio", row.index);
             rememberSeriesTrackFromRow({
               item,
               kind: "audio",
@@ -177,6 +184,7 @@ export const MediaSourceButton: React.FC<Props> = ({
           setSelectedOptions(
             (prev) => prev && { ...prev, subtitleIndex: row.index },
           );
+          rememberPick("subtitle", row.index);
           rememberSeriesTrackFromRow({
             item,
             kind: "subtitle",
@@ -192,8 +200,22 @@ export const MediaSourceButton: React.FC<Props> = ({
       });
     }
 
+    if (onShowDetails) {
+      groups.push({
+        options: [
+          {
+            type: "action" as const,
+            label: t("item_card.more_details"),
+            systemImage: "info.circle",
+            onPress: onShowDetails,
+          },
+        ],
+      });
+    }
+
     return groups;
   }, [
+    onShowDetails,
     item,
     selectedOptions,
     audioRows,
@@ -204,7 +226,7 @@ export const MediaSourceButton: React.FC<Props> = ({
     settings,
   ]);
 
-  const size = MEDIA_OPTIONS_BUTTON_SIZE;
+  const size = TINTED_ROUND_BUTTON_SIZE;
   const trigger = (
     <TouchableOpacity
       disabled={!item}
@@ -213,8 +235,7 @@ export const MediaSourceButton: React.FC<Props> = ({
     >
       <View
         style={{
-          backgroundColor: effectiveColors.primary,
-          opacity: MEDIA_OPTIONS_BUTTON_FILL_OPACITY,
+          backgroundColor: TINTED_ROUND_BUTTON_COLOR,
           width: size,
           height: size,
         }}
@@ -225,9 +246,13 @@ export const MediaSourceButton: React.FC<Props> = ({
         className='rounded-full z-10 items-center justify-center'
       >
         {!item ? (
-          <ActivityIndicator size='small' color={effectiveColors.text} />
+          <ActivityIndicator size='small' color={Colors.foreground} />
         ) : (
-          <Ionicons name='list' size={24} color={effectiveColors.text} />
+          <Ionicons
+            name='options-outline'
+            size={22}
+            color={Colors.foreground}
+          />
         )}
       </View>
     </TouchableOpacity>
@@ -240,17 +265,15 @@ export const MediaSourceButton: React.FC<Props> = ({
   // button's name too.
   const label = [
     frame({ width: size, height: size }),
-    background(
-      withAlpha(effectiveColors.primary, MEDIA_OPTIONS_BUTTON_FILL_OPACITY),
-      shapes.circle(),
-    ),
+    background(TINTED_ROUND_BUTTON_COLOR, shapes.circle()),
     accessibilityLabel(t("item_card.media_options")),
   ];
   const nativeLabel =
     Platform.OS !== "ios" || Platform.isTV ? undefined : item ? (
       <Image
-        systemName='list.bullet'
-        color={effectiveColors.text}
+        systemName='slider.horizontal.3'
+        size={18}
+        color={Colors.foreground}
         modifiers={label}
       />
     ) : (

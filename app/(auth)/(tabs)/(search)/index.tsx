@@ -107,7 +107,7 @@ export default function SearchPage() {
 
   const { q } = params as { q: string };
 
-  const [searchType, setSearchType] = useState<SearchType>("Library");
+  const [pickedType, setSearchType] = useState<SearchType>("Library");
 
   // Pulling down asks again for what the screen shows: Discover's rows and
   // the results of either search.
@@ -138,6 +138,9 @@ export default function SearchPage() {
 
   const { settings } = useSettings();
   const { seerrApi, seerrUser } = useSeerr();
+  // Seerr can sign out while Discover is open, and its tabs go with it.
+  // Covered by components/search/SearchPage.test.tsx.
+  const searchType = seerrApi ? pickedType : "Library";
   const [seerrOrderBy, setSeerrOrderBy] = useState<SeerrSearchSort>(
     SeerrSearchSort[SeerrSearchSort.DEFAULT] as unknown as SeerrSearchSort,
   );

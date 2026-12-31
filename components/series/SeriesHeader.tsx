@@ -1,17 +1,21 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { View } from "react-native";
-import { plainText } from "@/utils/textTools";
 import { Text } from "../common/Text";
+import { ItemHeader } from "../ItemHeader";
 import { ItemCredits } from "../item/ItemCredits";
-import { Ratings } from "../Ratings";
-import { ItemActions } from "./SeriesActions";
+import { OverviewText } from "../OverviewText";
 
 interface Props {
   item: BaseItemDto;
+  logoUrl?: string | null;
+  /** The page's color behind the title; null until it is read. */
+  pageColor?: string | null;
+  /** Between the title and the description: the play buttons. */
+  children?: ReactNode;
 }
 
-export const SeriesHeader = ({ item }: Props) => {
+export const SeriesHeader = ({ item, logoUrl, pageColor, children }: Props) => {
   const startYear = useMemo(() => {
     if (item?.StartDate) {
       return new Date(item.StartDate)
@@ -41,7 +45,7 @@ export const SeriesHeader = ({ item }: Props) => {
   const yearString = useMemo(() => {
     if (startYear && endYear) {
       if (startYear === endYear) return startYear;
-      return `${startYear} - ${endYear}`;
+      return `${startYear}–${endYear}`;
     }
     if (startYear) {
       return startYear;
@@ -53,27 +57,20 @@ export const SeriesHeader = ({ item }: Props) => {
   }, [startYear, endYear]);
 
   return (
-    <View className='px-4 py-4'>
-      <Text className='text-3xl font-bold' style={{ lineHeight: 38 }}>
-        {item?.Name}
-      </Text>
-      {Boolean(yearString) && (
-        // An explicit line height: without one the descenders spill past the
-        // text's box, and whatever follows is laid out against the box.
-        <Text
-          className='opacity-50'
-          style={{ lineHeight: 20, marginBottom: 16 }}
-        >
-          {yearString}
+    <View className='px-4 pt-2 pb-5'>
+      <ItemHeader
+        item={item}
+        logoUrl={logoUrl}
+        pageColor={pageColor}
+        years={yearString}
+      />
+      {children}
+      <OverviewText text={item.Overview} lines={3} className='mt-6' />
+      {!!item.Genres?.length && (
+        <Text className='text-white/70 text-sm mt-4'>
+          {item.Genres.join(" · ")}
         </Text>
       )}
-      {/* Top-aligned: the actions are taller than the badges, and centring
-          them pulled the badge row up towards the year. */}
-      <View className='flex flex-row items-start justify-between mb-2'>
-        <Ratings item={item} className='flex-1 mr-2' />
-        <ItemActions item={item} />
-      </View>
-      <Text>{plainText(item.Overview ?? "")}</Text>
       <ItemCredits people={item.People} className='mt-4' />
     </View>
   );

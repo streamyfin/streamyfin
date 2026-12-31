@@ -10,6 +10,7 @@ import {
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { followLocalStart } from "@/utils/audio/localStarts";
 import { writeInfoLog } from "@/utils/log";
 import type { SongListPage } from "@/utils/music/musicQueries";
 
@@ -56,6 +57,7 @@ export const usePlayFromSongList = (
       }
 
       const isLatestPlay = claimPlay();
+      const endStart = followLocalStart(isLatestPlay);
       let rest: BaseItemDto[] = [];
       // Aborted by hand: the request's own timeout only counts idle time on
       // iOS, and a slow answer would keep going past it.
@@ -74,6 +76,7 @@ export const usePlayFromSongList = (
         writeInfoLog("Playing the loaded songs only, the rest failed", error);
       } finally {
         clearTimeout(timer);
+        endStart();
       }
       if (!isLatestPlay()) return;
       playTrackRef.current(track, queueAround([...songs, ...rest], first));

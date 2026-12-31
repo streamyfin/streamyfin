@@ -37,7 +37,11 @@ import {
 } from "@/utils/seerr/media";
 import { seerrKeyFor } from "@/utils/seerr/pluginKey";
 import { isSeerrQuery, touchedByRequest } from "@/utils/seerr/queries";
-import { endsSeerrSession, sendSeerrRequest } from "@/utils/seerr/requestFlow";
+import {
+  endsSeerrSession,
+  lacksSeerrSession,
+  sendSeerrRequest,
+} from "@/utils/seerr/requestFlow";
 import { seerrQueryString } from "@/utils/seerr/search";
 import { rememberSeerrSession } from "@/utils/seerr/session";
 import { genresOf, slidersOf } from "@/utils/seerr/sliders";
@@ -182,13 +186,15 @@ export class SeerrApi {
    * `stillCurrent` is whether the stored session is still the client's: for one
    * that signs an account in, while that account is the one signed in to the
    * app; for useSeerr's, until another replaces it. After that the client
-   * neither writes nor clears it.
+   * neither writes nor clears it. `onSessionExpired` is called once the
+   * session is erased because Seerr no longer gets its cookie.
    */
   constructor(
     baseUrl: string,
     customHeaders?: Record<string, string>,
     apiKey?: string,
     private stillCurrent: () => boolean = () => true,
+    private onSessionExpired?: () => void,
   ) {
     this.axios = axios.create({
       baseURL: baseUrl,
@@ -599,6 +605,7 @@ export class SeerrApi {
       this.customHeaders,
       this.apiKey,
       this.stillCurrent,
+      this.onSessionExpired,
     );
     api.actAsUserId = this.actAsUserId;
     api.cacheImages = true;
@@ -686,14 +693,16 @@ export class SeerrApi {
             truncateForLog(error.response.data),
           );
         }
+        const expired = lacksSeerrSession(status, error.response?.data);
         // Only a read refused means the session is gone: a request past the
         // quota is refused with a 403 too, and signed the user out of Seerr.
         // Not the session of an account that has signed in since.
         if (
-          endsSeerrSession(status, error.config?.method, path) &&
+          (expired || endsSeerrSession(status, error.config?.method, path)) &&
           this.ownsStoredSession()
         ) {
           clearSeerrStorageData();
+          if (expired) this.onSessionExpired?.();
         }
         return Promise.reject(error);
       },
@@ -761,8 +770,9 @@ const seerrClientBasisAtom = selectAtom(
 );
 
 /**
- * Signs out on screen a session a refused read already erased from the device
- * (`endsSeerrSession`), so that the sign-in, automatic or not, can open another.
+ * Signs out on screen a session a refused request already erased from the device
+ * (`endsSeerrSession`, `lacksSeerrSession`), so that the sign-in, automatic or
+ * not, can open another.
  * With an API key nothing has to be opened: the session goes back on the device.
  */
 export const endErasedSeerrSessionAtom = atom(null, (get, set) => {
@@ -814,6 +824,8 @@ export const useSeerr = () => {
         // Reads leave together: one refused late, without the headers sent
         // since, erased the session the next client had just been given.
         () => jotaiStore.get(seerrClientBasisAtom) === basis,
+        // Now rather than at the next launch: until then every read failed.
+        () => jotaiStore.set(endErasedSeerrSessionAtom),
       );
       api.actAsUserId = user.id;
       return api;

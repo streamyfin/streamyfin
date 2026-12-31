@@ -15,8 +15,10 @@
  * or earlier — a symbol added later renders as a blank box on older devices.
  */
 
-import { Feather } from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
 import { SymbolView } from "expo-symbols";
+import { Platform, View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { HEADER_ICON_SIZE } from "./HeaderButton";
 
 /**
@@ -76,6 +78,44 @@ const FALLBACK_GLYPHS: Partial<
   castConnected: "cast",
 };
 
+/** The disc's share of the icon, the same as the circle in `check_circle`. */
+const PLAYED_DISC_SCALE = 20 / 24;
+/** The check's share of the disc, as on a watched series' poster. */
+const PLAYED_CHECK_SCALE = 0.65;
+
+/**
+ * Android's watched icon. The bundled Material font only has outlines, so
+ * `check_circle` tinted purple is a thin dark ring that disappears on a dark
+ * picture. This is the filled one iOS has: a disc in the tint, a white check.
+ */
+const PlayedDisc: React.FC<{ size: number; color: string }> = ({
+  size,
+  color,
+}) => {
+  const disc = Math.round(size * PLAYED_DISC_SCALE);
+  return (
+    <View
+      testID='played-disc'
+      style={{
+        width: disc,
+        height: disc,
+        // The icon's own box, so the buttons beside it stay where they are.
+        margin: (size - disc) / 2,
+        borderRadius: disc / 2,
+        backgroundColor: color,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Ionicons
+        name='checkmark'
+        size={Math.round(disc * PLAYED_CHECK_SCALE)}
+        color={Colors.white}
+      />
+    </View>
+  );
+};
+
 interface Props {
   name: HeaderIconName;
   /** Defaults to white; pass a colour to signal a toggle's "on" state. */
@@ -89,6 +129,10 @@ export const HeaderIcon: React.FC<Props> = ({
   tintColor = "white",
   size = HEADER_ICON_SIZE,
 }) => {
+  if (name === "played" && Platform.OS === "android") {
+    return <PlayedDisc size={size} color={tintColor} />;
+  }
+
   const fallbackGlyph = FALLBACK_GLYPHS[name];
 
   return (

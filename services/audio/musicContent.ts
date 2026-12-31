@@ -195,12 +195,20 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   const start = async (
     items: BaseItemDto[],
-    options: { index: number; shuffled?: boolean },
+    options: {
+      index: number;
+      startSeconds?: number;
+      shuffled?: boolean;
+      /** For a play that claimed the session before it came here: true once something since then drops it. */
+      isDropped?: () => boolean;
+    },
   ) => {
     startGeneration += 1;
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
-    const isLatestPlay = session.claimPlay();
+    const { isDropped } = options;
+    // A claim of its own would drop a book asked for since that play.
+    const isLatestPlay = isDropped ? () => !isDropped() : session.claimPlay();
     const bookBefore = bookEntries();
     const behind: (() => void)[] = [];
     queuedBehindStart = behind;
@@ -210,14 +218,18 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       if (queuedBehindStart === behind) queuedBehindStart = null;
     }
     if (generation !== startGeneration) return;
-    // A book asked for meanwhile is the later press; one its queue started by itself is not.
     const book = bookEntries();
     const bookCame = book !== null && book !== bookBefore;
-    if (bookCame && !isLatestPlay()) return;
+    // A book asked for meanwhile is the later press, still being read or not: music here would let it go.
+    // One its queue started by itself is not, nor is the end of the one that played.
+    if (book !== null && !isLatestPlay()) return;
+    const resetsControls = bookCame || !isLatestPlay();
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
+    if (isDropped?.()) return;
     const starting = session.playEntries("music", items, {
       index: options.index,
+      startSeconds: options.startSeconds,
       repeat: savedRepeat(),
       shuffled: options.shuffled ?? savedShuffle(),
       rate: 1,
@@ -225,8 +237,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       reveal: true,
     });
     for (const add of behind) add();
-    // That book set its controls over these.
-    if (bookCame) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    // That book, or one asked for meanwhile, set its controls over these.
+    if (resetsControls) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     await starting;
     triggerLookahead();
   };
@@ -247,6 +259,9 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
         ? session.insertNext(items)
         : session.append(items),
     );
+
+  /** A list is about to start: what is queued now goes behind it. */
+  const isStarting = () => queuedBehindStart !== null;
 
   /** Stops the music, a start still on its way included. */
   const stop = async () => {
@@ -465,6 +480,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   return {
     start,
+    isStarting,
     stop,
     play,
     toggle,
