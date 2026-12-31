@@ -1,10 +1,12 @@
+import "@/augmentations";
 import {
-  convertedDownloadSize,
-  downloadSizeAt,
+  downloadSizeLabel,
   estimateDownloadActivitySize,
   estimateTranscodeSize,
-  originalDownloadSize,
-  totalDownloadSize,
+  exceedsBitrate,
+  readableDownloadSize,
+  sizeOfDownload,
+  sizeOfDownloads,
 } from "./downloadSize";
 
 // One hour, in ticks.
@@ -77,80 +79,112 @@ describe("download Live Activity totals", () => {
   });
 });
 
-describe("the size the download sheet announces", () => {
-  const level = { maxWidth: 1280, maxHeight: 720, bitrate: 4_000_000 };
-  // 4 Mb/s for an hour, without the margin the progress estimate adds.
-  const AT_LEVEL = 1_800_000_000;
-  const heavy = {
-    Size: 9_000_000_000,
-    Bitrate: 20_000_000,
-    RunTimeTicks: HOUR,
-  };
-  const light = { Size: 700_000_000, Bitrate: 1_555_555, RunTimeTicks: HOUR };
+describe("sizeOfDownload", () => {
+  const item = { RunTimeTicks: HOUR };
+  const file = { Size: 9_000_000_000, Bitrate: 20_000_000, RunTimeTicks: HOUR };
+  const exact = { bytes: 9_000_000_000, isEstimate: false };
 
-  test("the original weighs exactly what the server says", () => {
-    expect(originalDownloadSize(heavy)).toBe(9_000_000_000);
-    expect(downloadSizeAt(heavy, undefined)).toBe(9_000_000_000);
+  test("an original weighs what the server says, with nothing on top", () => {
+    expect(sizeOfDownload(item, file, {})).toEqual(exact);
   });
 
-  test("an original without a size is not guessed from its bitrate", () => {
-    for (const Size of [undefined, null, 0]) {
-      expect(originalDownloadSize({ ...heavy, Size })).toBeUndefined();
-      expect(downloadSizeAt({ ...heavy, Size }, undefined)).toBeUndefined();
+  test("a lower quality is an estimate with the 10% on top", () => {
+    expect(sizeOfDownload(item, file, { maxBitrate: 4_000_000 })).toEqual({
+      bytes: sizeAt(4_000_000),
+      isEstimate: true,
+    });
+  });
+
+  test("a quality at or above the file's own bitrate sends the file", () => {
+    for (const maxBitrate of [20_000_000, 40_000_000]) {
+      expect(sizeOfDownload(item, file, { maxBitrate })).toEqual(exact);
     }
   });
 
-  test("a conversion weighs its bitrate times the duration", () => {
-    expect(convertedDownloadSize(heavy, level)).toBe(AT_LEVEL);
-    expect(downloadSizeAt(heavy, level)).toBe(AT_LEVEL);
-  });
-
-  // A whole film converted by Jellyfin 13 and weighed on disk, 48 min at 8 Mb/s.
-  test("a conversion is announced within 5% of a file weighed on disk", () => {
-    const weighed = 2_834_506_287;
-    const announced = convertedDownloadSize(
-      { RunTimeTicks: 29_151_700_000 },
-      { maxWidth: 1920, maxHeight: 1080, bitrate: 8_000_000 },
-    );
-    expect(announced).toBe(2_915_170_000);
-    expect(Math.abs((announced ?? 0) / weighed - 1)).toBeLessThan(0.05);
-  });
-
-  test("a conversion without a duration has no size of its own", () => {
-    for (const RunTimeTicks of [undefined, null, 0]) {
-      expect(
-        convertedDownloadSize({ ...heavy, RunTimeTicks }, level),
-      ).toBeUndefined();
-    }
-  });
-
-  test("an original lighter than the level is what counts", () => {
-    expect(downloadSizeAt(light, level)).toBe(700_000_000);
-  });
-
-  test("at a level, the one size that is known stands", () => {
-    expect(downloadSizeAt({ ...heavy, Size: null }, level)).toBe(AT_LEVEL);
-    expect(downloadSizeAt({ ...heavy, RunTimeTicks: null }, level)).toBe(
-      9_000_000_000,
-    );
-    expect(downloadSizeAt({ Bitrate: 20_000_000 }, level)).toBeUndefined();
-  });
-
-  test("a season adds up the lighter of the two, episode by episode", () => {
-    expect(totalDownloadSize([heavy, light], level)).toBe(
-      AT_LEVEL + 700_000_000,
-    );
-    expect(totalDownloadSize([heavy, light], undefined)).toBe(9_700_000_000);
-  });
-
-  test("a season with an episode of unknown size has no total", () => {
-    expect(totalDownloadSize([heavy, {}], level)).toBeUndefined();
+  test("what the server said goes over the bitrates", () => {
+    expect(sizeOfDownload(item, file, { isTranscoded: true })).toEqual({
+      bytes: sizeAt(20_000_000),
+      isEstimate: true,
+    });
     expect(
-      totalDownloadSize([heavy, { ...light, Size: null }], undefined),
-    ).toBeUndefined();
+      sizeOfDownload(item, file, {
+        maxBitrate: 4_000_000,
+        isTranscoded: false,
+      }),
+    ).toEqual(exact);
   });
 
-  test("nothing to download weighs nothing", () => {
-    expect(totalDownloadSize([], level)).toBe(0);
+  test("an original without a size is estimated from its bitrate", () => {
+    expect(sizeOfDownload(item, { Bitrate: 2_000_000 }, {})).toEqual({
+      bytes: sizeAt(2_000_000),
+      isEstimate: true,
+    });
   });
+
+  test("a quality says nothing of a file that comes down as it is", () => {
+    expect(
+      sizeOfDownload(
+        item,
+        { Bitrate: 20_000_000 },
+        { maxBitrate: 4_000_000, isTranscoded: false },
+      ),
+    ).toEqual({ bytes: sizeAt(20_000_000), isEstimate: true });
+  });
+
+  test("the version's own length goes over the item's", () => {
+    const twice = { ...file, RunTimeTicks: 2 * HOUR };
+    expect(sizeOfDownload(item, twice, { maxBitrate: 4_000_000 })?.bytes).toBe(
+      2 * sizeAt(4_000_000),
+    );
+  });
+
+  test("is not known without a size and a length, or without a file", () => {
+    expect(sizeOfDownload({}, { Bitrate: 2_000_000 }, {})).toBeUndefined();
+    expect(
+      sizeOfDownload({}, { Size: 1, Bitrate: 9_000_000 }, { maxBitrate: 1 }),
+    ).toBeUndefined();
+    expect(sizeOfDownload(item, undefined, {})).toBeUndefined();
+  });
+});
+
+describe("sizeOfDownloads", () => {
+  test("adds them up, an estimate as soon as one of them is", () => {
+    const exact = { bytes: 5, isEstimate: false };
+    expect(sizeOfDownloads([exact, exact])).toEqual({
+      bytes: 10,
+      isEstimate: false,
+    });
+    expect(sizeOfDownloads([exact, { bytes: 7, isEstimate: true }])).toEqual({
+      bytes: 12,
+      isEstimate: true,
+    });
+  });
+
+  // A sum with a gap in it would promise less than what comes down.
+  test("is not known when one of them is not", () => {
+    expect(
+      sizeOfDownloads([{ bytes: 5, isEstimate: false }, undefined]),
+    ).toBeUndefined();
+    expect(sizeOfDownloads([])).toBeUndefined();
+  });
+});
+
+test("a file of unknown bitrate is taken for heavier than the quality", () => {
+  expect(exceedsBitrate({}, 4_000_000)).toBe(true);
+  expect(exceedsBitrate({ Bitrate: 4_000_000 }, 4_000_000)).toBe(false);
+  expect(exceedsBitrate({ Bitrate: 5_000_000 }, undefined)).toBe(false);
+});
+
+test("sizes are written in few digits, an estimate with its sign", () => {
+  expect(
+    [1_125_000_000, 22_050_000_000, 598_400_000_000, 0].map(
+      readableDownloadSize,
+    ),
+  ).toEqual(["1.1 GB", "22.1 GB", "598 GB", "0 Bytes"]);
+  const t = ((key: string, { size }: { size: string }) =>
+    `${key} ${size}`) as never;
+  expect(downloadSizeLabel(t, { bytes: 1e9, isEstimate: false })).toBe("1 GB");
+  expect(downloadSizeLabel(t, { bytes: 1e9, isEstimate: true })).toBe(
+    "item_card.download.about_size 1 GB",
+  );
 });

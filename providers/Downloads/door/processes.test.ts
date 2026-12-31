@@ -78,12 +78,12 @@ describe("the card of a download", () => {
   test("keeps the bitrate asked for while it has no address", () => {
     const record = given("queued", { source: conversion });
     const asked = getRequest(record.wantedBy[0]!)!;
-    putRequest({ ...asked, quality: { bitrate: 4_000_000, original: false } });
+    putRequest({ ...asked, quality: { bitrate: 10_000_000, original: false } });
     deleteTransfer(ID);
 
     expect(toJobStatus(record)).toMatchObject({
       inputUrl: "",
-      maxBitrate: { value: 4_000_000 },
+      maxBitrate: { key: "10 Mbps", value: 10_000_000 },
     });
   });
 

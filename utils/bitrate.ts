@@ -7,7 +7,7 @@ import {
   NATIVE_AUTO_QUALITY_INDEX,
   NATIVE_MAX_QUALITY_INDEX,
 } from "@/constants/Bitrate";
-import { BITRATES, type Bitrate } from "@/constants/Playback";
+import { BITRATES, type Bitrate, VIDEO_BITRATES } from "@/constants/Playback";
 import { isLiveTvItem } from "@/utils/jellyfin/media/isLiveTvItem";
 
 export const formatBitrate = (bitrate?: number | null) => {
@@ -27,6 +27,13 @@ export const AUTO_BITRATE: Bitrate = {
   value: undefined,
 };
 export const MAX_BITRATE: Bitrate = { key: MAX_BITRATE_KEY, value: undefined };
+
+/** A cap with its name, from its value: a download keeps the value alone. */
+export const bitrateOf = (value: number | undefined): Bitrate =>
+  // The old list is behind the downloads made before the other one came.
+  [...VIDEO_BITRATES, ...BITRATES].find(
+    (bitrate) => bitrate.value === value,
+  ) ?? { key: String(value), value };
 
 /**
  * The qualities the pickers of this device offer, the default first: Auto,
@@ -150,9 +157,18 @@ export const fromNativeQualityIndex = (index: number): BitrateRequest => {
   return index === NATIVE_MAX_QUALITY_INDEX ? MAX_BITRATE_VALUE : index;
 };
 
-/** A download is a file, with no connection to adapt to: Auto is Max there. */
-export const toDownloadBitrate = (bitrate: Bitrate): Bitrate =>
-  isAutoBitrate(bitrate) ? MAX_BITRATE : bitrate;
+/**
+ * The default quality as the download sheet offers it. A download is a file,
+ * with no connection to adapt to: Auto is Max there. The settings still offer
+ * caps the sheet does not, and those go to the next one down, or to the lowest.
+ */
+export const toDownloadBitrate = ({ value }: Bitrate): Bitrate => {
+  const [max, ...caps] = VIDEO_BITRATES;
+  if (!value) return max;
+  return (
+    caps.find((cap) => cap.value && cap.value <= value) ?? caps[caps.length - 1]
+  );
+};
 
 /** The other qualities are named by their key, the same in every language. */
 export const bitrateLabel = (t: TFunction, bitrate: Bitrate): string =>
