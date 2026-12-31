@@ -119,6 +119,14 @@ is corrected with a local seek, never a group seek. Not after this client buffer
 the server re-times the group around a stalled member and sends the new Unpause to
 everyone else, so this client's command describes a timeline the group has left.
 
+**Catching up.** A group told to start without its slow members does not wait: by Play
+while it is waiting, or by the server itself after 30 s since Jellyfin 12.1. It then
+ignores their stalls until its next state change, and answers their Ready with the
+Unpause they already hold. That repeat is the proof the timeline still stands, and drift
+is corrected again, once playback has held for `SYNCPLAY_CATCH_UP_HOLD_MS`. A catch-up
+that stalls within that time doubles it, so a link that is only slow does not jump over
+and over.
+
 **Ignore wait** belongs to this session, is acknowledged over HTTP only, and resets with
 membership. It takes the session out of the readiness barrier, but the server still
 pauses the group when an ignored member reports Buffering.

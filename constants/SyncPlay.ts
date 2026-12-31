@@ -56,6 +56,13 @@ export const SYNCPLAY_DRIFT_THRESHOLD_TICKS = JELLYFIN_TICKS_PER_SECOND * 0.75;
 export const SYNCPLAY_DRIFT_GRACE_MS = 1_500;
 /** Shortest gap between two drift corrections, in ms. */
 export const SYNCPLAY_DRIFT_COOLDOWN_MS = 3_000;
+/**
+ * How long playback must hold after a stall the group did not wait for before
+ * this client catches up, in ms. The seek drops what is buffered, so a link
+ * that is only slow would stall and jump without end. Doubled each time the
+ * catch-up itself stalls within it.
+ */
+export const SYNCPLAY_CATCH_UP_HOLD_MS = 10_000;
 
 /**
  * How long the native player may report loading before the group hears of
