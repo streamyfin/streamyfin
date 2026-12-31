@@ -181,6 +181,20 @@ export function holdSignInsUntil(work: Promise<void>, serverUrl: string): void {
   });
 }
 
+const pendingEnds = (serverUrl: string): Promise<void>[] =>
+  addressesOf(serverUrl).flatMap((address) => {
+    const end = ending.get(address);
+    return end ? [end] : [];
+  });
+
+/**
+ * Settles once the ends queued for this server so far have. For a hold of its
+ * own on them: `sessionEndsSettled` would find that hold and wait for it.
+ */
+export const queuedSessionEnds = async (serverUrl: string): Promise<void> => {
+  await Promise.all(pendingEnds(serverUrl));
+};
+
 /**
  * Settles once the session ends queued for this server have. The server ends
  * every session of the device when it ends one, so a sign-in, Quick Connect
@@ -191,10 +205,7 @@ export async function sessionEndsSettled(serverUrl: string): Promise<void> {
   // Read again after each wait: an end filed meanwhile takes the place of the
   // one waited for, and would otherwise go out after the sign-in.
   for (;;) {
-    const pending = addressesOf(serverUrl).flatMap((address) => {
-      const end = ending.get(address);
-      return end ? [end] : [];
-    });
+    const pending = pendingEnds(serverUrl);
     if (pending.length === 0) return;
     await Promise.all(pending);
   }

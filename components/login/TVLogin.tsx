@@ -29,6 +29,7 @@ import {
   getPreviousServers,
   type SavedServer,
   type SavedServerAccount,
+  savedServerAddress,
 } from "@/utils/secureCredentials";
 import {
   isRemovingAccount,
@@ -328,8 +329,9 @@ export const TVLogin: React.FC = () => {
   };
 
   const openAddUser = (address: string) => {
-    // Set the server in JellyfinProvider and go to add-user
-    setServer({ address });
+    // Set the server in JellyfinProvider and go to add-user. Under the address
+    // it left, it would be saved again, with no accounts.
+    setServer({ address: savedServerAddress(address) });
     setCurrentScreen("add-user");
   };
 

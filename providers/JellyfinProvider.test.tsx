@@ -1395,6 +1395,25 @@ describe("JellyfinProvider saved account removal", () => {
     expect(requests(byPassword)).toHaveLength(1);
   });
 
+  // Its local address can be the one it left: that wait then waited for itself,
+  // and the sign-in for as long as an end may take.
+  it("lets that sign-in go as soon as the end is over when the old address is the local one", async () => {
+    await saveAccountOfMovedServer();
+    updateServerLocalConfig(SERVER, {
+      localUrl: LEGACY_SERVER,
+      homeWifiSSIDs: [],
+      enabled: true,
+    });
+    const provider = await renderProvider();
+    await act(() => provider.removeSavedCredential(LEGACY_SERVER, USER.Id));
+    await waitFor(() => expect(sessionEnds()).toHaveLength(1));
+
+    await within(
+      Promise.all([LEGACY_SERVER, SERVER].map(sessionEndsSettled)),
+      "the sign-ins still wait once the end is over",
+    );
+  });
+
   // The same with a keychain that takes its time: let in while the removal is
   // still at it, the sign-in would have its new login removed with the old one.
   const holdTheRead = (wait: (key: string) => Promise<void>) => {

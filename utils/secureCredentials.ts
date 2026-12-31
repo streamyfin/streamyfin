@@ -240,6 +240,15 @@ export const accountChangesSettled = (): Promise<void> => lastChange;
 const movedTo = new Map<string, string>();
 
 /**
+ * The address a server is saved under now, for a page opened before it moved.
+ * One saved again under the old address keeps it.
+ */
+export const savedServerAddress = (serverUrl: string): string =>
+  getPreviousServers().some(({ address }) => address === serverUrl)
+    ? serverUrl
+    : (movedTo.get(serverUrl) ?? serverUrl);
+
+/**
  * Removes a saved account the user forgets, and resolves to the credential it
  * had. A keychain that will not hand that over must not keep the account: it
  * goes all the same, and this resolves to null.

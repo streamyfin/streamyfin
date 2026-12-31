@@ -538,13 +538,18 @@ describe("renameSavedServer", () => {
     await saved("b");
     await saved("c");
     const remove = SecureStore.deleteItemAsync;
+    const firstDelete = new Map<string, () => Promise<unknown>>([
+      [credentialKey(OLD, "a"), () => new Promise(() => {})],
+      [credentialKey(OLD, "b"), () => new Promise((r) => setTimeout(r, 5000))],
+    ]);
     jest.useFakeTimers();
     try {
       jest
         .spyOn(SecureStore, "deleteItemAsync")
-        .mockImplementationOnce(() => new Promise(() => {}))
-        .mockImplementationOnce(async (key) => {
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+        .mockImplementation(async (key) => {
+          const wait = firstDelete.get(key);
+          firstDelete.delete(key);
+          await wait?.();
           await remove(key);
         });
       void removeSavedAccount(OLD, "a");

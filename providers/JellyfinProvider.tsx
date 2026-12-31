@@ -51,6 +51,7 @@ import {
   endSessionOnServerAfter,
   holdSignInsUntil,
   proxyHeadersNow,
+  queuedSessionEnds,
   sessionEndsSettled,
 } from "@/utils/jellyfin/endSession";
 import {
@@ -1150,7 +1151,7 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
           if (savedOn !== serverUrl) {
             holdSignInsUntil(
               settledWithin(
-                sessionEndsSettled(savedOn),
+                queuedSessionEnds(savedOn),
                 SIGN_OUT_SESSION_END_TIMEOUT_MS,
               ),
               serverUrl,

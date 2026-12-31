@@ -2,8 +2,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
 import { Alert, Pressable, Text } from "react-native";
 import { TVLogin } from "@/components/login/TVLogin";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { clearSecureStore } from "@/test-utils/secureStore";
 import { pressTVBack } from "@/test-utils/tvBackPress";
 import {
+  addServerToList,
   deleteAccountCredential,
   getAccountCredential,
   getPreviousServers,
@@ -74,10 +77,14 @@ const savedNames = () =>
   getPreviousServers()[0].accounts.map(({ username }) => username);
 
 /** Opens Bea's PIN pad, asks for "Forgot PIN?" and answers the alert. */
-const forgetPIN = async (answer: "common.cancel" | "common.continue") => {
+const forgetPIN = async (
+  answer: "common.cancel" | "common.continue",
+  onceSelected?: () => Promise<void>,
+) => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   await render(<TVLogin />);
   await fireEvent.press(screen.getByText("saved server"));
+  await onceSelected?.();
   await fireEvent.press(screen.getByText("Bea"));
   await fireEvent.press(await screen.findByText("pin.forgot_pin"));
   const buttons = alert.mock.lastCall?.[2];
@@ -87,6 +94,8 @@ const forgetPIN = async (answer: "common.cancel" | "common.continue") => {
 };
 
 beforeEach(async () => {
+  clearMmkv();
+  clearSecureStore();
   await save("user-1", "Ada");
   await save("user-2", "Bea");
 });
@@ -135,6 +144,30 @@ test("the account is gone from the users of a server that moved meanwhile", asyn
   expect(savedNames()).toEqual(["Ada"]);
   expect(screen.getByText("Ada")).toBeTruthy();
   expect(screen.queryByText("Bea")).toBeNull();
+});
+
+// A sign-in moves the server even when it then fails, and the page goes on with
+// the old address: saved again, it had no accounts and hid those at the root.
+test("the other accounts are still there when the server moved before", async () => {
+  const LEFT = "https://moved.example.com/emby";
+  const ROOT = "https://moved.example.com";
+  await renameSavedServer(SERVER, LEFT);
+  jest
+    .spyOn(mockJellyfin, "setServer")
+    .mockImplementation(({ address }) => addServerToList(address));
+  jest
+    .spyOn(mockJellyfin, "removeSavedCredential")
+    .mockImplementation(async (serverUrl, userId) => {
+      await removeSavedAccount(serverUrl, userId);
+    });
+  await forgetPIN("common.continue", () => renameSavedServer(LEFT, ROOT));
+  await act(async () => {
+    pressTVBack();
+  });
+
+  expect(screen.getByText("Ada")).toBeTruthy();
+  expect(screen.queryByText("Bea")).toBeNull();
+  expect(getPreviousServers().map(({ address }) => address)).toEqual([ROOT]);
 });
 
 test("Cancel removes nothing and stays on the PIN", async () => {
