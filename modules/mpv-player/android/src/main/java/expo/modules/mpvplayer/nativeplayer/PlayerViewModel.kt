@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -1172,8 +1173,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         rendering?.setZoomedToFill(isZoomedToFill)
     }
 
-    /** What the technical info overlay shows: empty for an engine without a screen. */
-    fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
+    /**
+     * What the technical info overlay shows: empty for an engine without a screen. Read off the caller's thread: the
+     * overlay asks every second from the main one, and a slow mpv takes seconds to answer.
+     */
+    suspend fun technicalInfo(): Map<String, Any> = withContext(Dispatchers.IO) { technicalInfoOf(engine) }
 
     /** The panel's line on the quality, finished in JS: what Auto asked the server for this stream. */
     var autoQuality by mutableStateOf<String?>(null)

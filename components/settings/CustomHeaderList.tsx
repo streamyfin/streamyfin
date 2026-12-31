@@ -196,9 +196,6 @@ export function CustomHeaderList({
         groups.map((group) => (
           <View
             key={rowIds[group.indices[0]]}
-            // Spacing is explicit rather than `gap-y-*`: that utility lands as
-            // a leading margin on every child here, so a nested one indents the
-            // whole card away from its own top padding.
             className='bg-surface border border-outline rounded-xl p-4'
           >
             {group.preset ? (

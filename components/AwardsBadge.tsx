@@ -3,6 +3,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
+import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
 import { useWikidataAwards } from "@/hooks/useWikidataAwards";
 import { Badge } from "./Badge";
@@ -14,8 +16,12 @@ import { Badge } from "./Badge";
  * glance; otherwise it falls back to the overall wins/nominations tally.
  */
 export const AwardsBadge: React.FC<
-  ViewProps & { item?: BaseItemDto | null }
-> = ({ item, ...props }) => {
+  ViewProps & {
+    item?: BaseItemDto | null;
+    /** A line of text, like the facts it stands under, instead of a badge. */
+    plain?: boolean;
+  }
+> = ({ item, plain = false, ...props }) => {
   const { t } = useTranslation();
   const awards = useWikidataAwards(item);
 
@@ -57,6 +63,20 @@ export const AwardsBadge: React.FC<
     } else {
       return null;
     }
+  }
+
+  if (plain) {
+    return (
+      <View
+        {...props}
+        className='flex-row items-center justify-center mt-1'
+        accessible
+        accessibilityLabel={text}
+      >
+        <Ionicons name='trophy' size={13} color={Colors.warningLight} />
+        <Text className='text-white/90 text-sm ml-1'>{text}</Text>
+      </View>
+    );
   }
 
   return (

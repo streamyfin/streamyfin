@@ -11,6 +11,7 @@ interface Props extends ViewProps {
   background?: boolean;
   size?: "default" | "large";
   hapticFeedback?: boolean;
+  disabled?: boolean;
 }
 
 /** Keeps the touch target at 44pt now that the large box is glyph-sized. */

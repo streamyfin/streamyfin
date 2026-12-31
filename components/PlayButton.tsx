@@ -66,6 +66,8 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
   item: BaseItemDto;
   selectedOptions: SelectedOptions;
   colors?: ThemeColors;
+  /** What it says in place of Play, or Resume and the time left. */
+  label?: string;
   /** The item holds everything the player reads, so it is handed over instead of fetched again. */
   itemIsComplete?: boolean;
   /** Waits for the complete item when it has not arrived yet; null or a failure leaves it to the player. */
@@ -74,6 +76,12 @@ interface Props extends React.ComponentProps<typeof TouchableOpacity> {
 
 const ANIMATION_DURATION = 500;
 const MIN_PLAYBACK_WIDTH = 15;
+/**
+ * The part of the pill's side padding that a long label takes first, so the time left stays readable between the
+ * round buttons of a small phone. A shorter one leaves it whole.
+ */
+const LABEL_SIDE_ROOM = { width: 16, flexShrink: 1000 };
+const LABEL_MIN_FONT_SCALE = 0.7;
 /** The light band's width, in percent of the button. */
 const SWEEP_BAND_WIDTH = 40;
 
@@ -127,6 +135,7 @@ export const PlayButton: React.FC<Props> = ({
   item,
   selectedOptions,
   colors,
+  label,
   disabled,
   itemIsComplete,
   loadCompleteItem,
@@ -646,6 +655,8 @@ export const PlayButton: React.FC<Props> = ({
   const downloadHere =
     destination.where === "here" && destination.reason === "download";
 
+  const progressTicksShown = item?.UserData?.PlaybackPositionTicks ?? 0;
+
   const derivedTargetWidth = useDerivedValue(() => {
     if (!item?.RunTimeTicks) return 0;
     const userData = item.UserData;
@@ -730,16 +741,28 @@ export const PlayButton: React.FC<Props> = ({
     ),
   }));
 
+  const playLabel =
+    label ??
+    (progressTicksShown
+      ? t("item_card.resume_time_left", {
+          time: runtimeTicksToMinutes(
+            (item?.RunTimeTicks ?? 0) - progressTicksShown,
+          ),
+        })
+      : t("common.play"));
+
   // A send to the target stays open to a long press: Play here is the way out of a stuck one.
   const pressable = !!item && !disabled && (!starting || starting.toTarget);
 
   return (
-    <View className='flex-1'>
+    <View className='shrink'>
       <TouchableOpacity
+        testID='play-button'
         disabled={!pressable}
         accessibilityState={{ disabled: !pressable, busy: !!starting }}
         style={starting ? { opacity: PLAY_STARTING_OPACITY } : undefined}
-        accessibilityLabel={t("accessibility.play_button")}
+        accessibilityRole='button'
+        accessibilityLabel={playLabel}
         accessibilityHint={t("accessibility.play_hint")}
         // Where a press plays, for screen readers. Always a value: React Native Android clears the whole
         // content description, label included, once it turns undefined.
@@ -781,38 +804,30 @@ export const PlayButton: React.FC<Props> = ({
               borderRadius: 9999,
             },
             animatedAverageStyle,
-            { opacity: 0.5 },
+            // Nothing watched: one solid color, not the rest of a progress bar.
+            { opacity: !progressTicksShown ? 1 : 0.5 },
           ]}
         />
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: effectiveColors.primary,
-            borderStyle: "solid",
-          }}
-          className='flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12 w-full '
-        >
+        <View className='flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12'>
+          <View style={LABEL_SIDE_ROOM} />
           {/* Shrinks to the pill: a receiver's name can be long, and the glyphs stay beside it. */}
           <View
-            className='flex flex-row items-center gap-x-2 px-4'
+            className='flex flex-row items-center gap-x-2 px-3'
             style={{ flexShrink: 1, maxWidth: "100%" }}
           >
+            <Animated.Text style={animatedTextStyle}>
+              <Ionicons name='play' size={20} />
+            </Animated.Text>
             <Animated.Text
               numberOfLines={1}
-              style={[animatedTextStyle, { fontWeight: "bold", flexShrink: 1 }]}
+              adjustsFontSizeToFit
+              minimumFontScale={LABEL_MIN_FONT_SCALE}
+              style={[
+                animatedTextStyle,
+                { fontSize: 16, fontWeight: "600", flexShrink: 1 },
+              ]}
             >
-              {targetLabel ?? (
-                <>
-                  {runtimeTicksToMinutes(
-                    (item?.RunTimeTicks || 0) -
-                      (item?.UserData?.PlaybackPositionTicks || 0),
-                  )}
-                  {(item?.UserData?.PlaybackPositionTicks || 0) > 0 && " left"}
-                </>
-              )}
-            </Animated.Text>
-            <Animated.Text style={animatedTextStyle}>
-              <Ionicons name='play-circle' size={24} />
+              {targetLabel ?? playLabel}
             </Animated.Text>
             {targetLabel && (
               <Animated.Text
@@ -834,6 +849,7 @@ export const PlayButton: React.FC<Props> = ({
               </Animated.Text>
             )}
           </View>
+          <View style={LABEL_SIDE_ROOM} />
         </View>
       </TouchableOpacity>
       {downloadHere && (

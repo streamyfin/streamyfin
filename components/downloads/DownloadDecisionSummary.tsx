@@ -2,7 +2,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type StyleProp, TouchableOpacity, type ViewStyle } from "react-native";
+import { TouchableOpacity } from "react-native";
 import { View } from "react-native-css/components";
 import { ScrollView } from "react-native-gesture-handler";
 import { Text } from "@/components/common/Text";
@@ -38,11 +38,8 @@ const reasonsOf = (t: TFunction, decision: ItemDecision) =>
  */
 export function DownloadDecisionSummary({
   decisions,
-  style,
 }: {
   decisions: DownloadDecisions;
-  // The sheet's space-y column spaces its children through this.
-  style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -53,7 +50,7 @@ export function DownloadDecisionSummary({
     const only = decisions.items[0];
     if (only.status === "failed") {
       return (
-        <View style={style}>
+        <View>
           <Text className='text-sm text-neutral-400'>
             {t("item_card.download.decision_failed")}
           </Text>
@@ -62,7 +59,7 @@ export function DownloadDecisionSummary({
     }
     if (only.decision?.kind === "direct") {
       return (
-        <View style={style}>
+        <View>
           <Text className='text-sm text-green-400'>
             {t("item_card.download.decision_direct")}
           </Text>
@@ -71,7 +68,7 @@ export function DownloadDecisionSummary({
     }
     if (only.decision?.kind === "transcode") {
       return (
-        <View style={style}>
+        <View>
           <Text className='text-sm text-yellow-400'>
             {only.decision.reasons.length > 0
               ? t("item_card.download.decision_transcode", {
@@ -83,7 +80,7 @@ export function DownloadDecisionSummary({
       );
     }
     return (
-      <View style={style}>
+      <View>
         <Text className='text-sm text-neutral-400'>
           {t("item_card.download.decision_checking")}
         </Text>
@@ -93,7 +90,7 @@ export function DownloadDecisionSummary({
 
   if (decisions.checked < decisions.total) {
     return (
-      <View style={style}>
+      <View>
         <Text className='text-sm text-neutral-400'>
           {t("item_card.download.decisions_progress", {
             checked: decisions.checked,
@@ -117,7 +114,7 @@ export function DownloadDecisionSummary({
         : "text-neutral-400";
 
   return (
-    <View style={style}>
+    <View>
       <TouchableOpacity
         accessibilityRole={expandable ? "button" : undefined}
         accessibilityState={expandable ? { expanded } : undefined}

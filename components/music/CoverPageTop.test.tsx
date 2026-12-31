@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { PLAY_ROW } from "@/constants/TintedPage";
 import { CoverPageTop } from "./CoverPageTop";
 
 jest.mock("@/components/music/ArtworkImage", () => ({
@@ -66,8 +68,10 @@ describe("CoverPageTop", () => {
   // A gap class took the row's top margin with it (#2936).
   test("the buttons keep their distance to the text above", async () => {
     await show();
-    const { className } = screen.getByTestId("cover-buttons").props;
-    expect(className.split(" ")).toContain("mt-4");
+    const { marginTop } = StyleSheet.flatten(
+      screen.getByTestId("cover-buttons").props.style,
+    );
+    expect(marginTop).toBe(PLAY_ROW.marginTop);
   });
 
   test("an album says who it is by", async () => {

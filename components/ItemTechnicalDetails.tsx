@@ -9,9 +9,8 @@ import type {
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
 import type React from "react";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity } from "react-native";
 import { View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Colors } from "@/constants/Colors";
@@ -23,74 +22,68 @@ import { Text } from "./common/Text";
 
 interface Props {
   source?: MediaSourceInfo;
+  ref: React.Ref<BottomSheetModal>;
 }
 
-export const ItemTechnicalDetails: React.FC<Props> = ({ source }) => {
-  const bottomSheetModalRef = useRef<BottomSheetModal>(null);
+/** The file's size, codecs and tracks, in a sheet the page opens through `ref`. */
+export const ItemTechnicalDetailsSheet: React.FC<Props> = ({ source, ref }) => {
   const { t } = useTranslation();
 
   return (
-    <View className='px-4 mt-2 mb-4'>
-      <Text className='text-lg font-bold mb-4'>{t("item_card.video")}</Text>
-      <TouchableOpacity onPress={() => bottomSheetModalRef.current?.present()}>
-        <VideoStreamInfo source={source} />
-        <Text className='text-accent'>{t("item_card.more_details")}</Text>
-      </TouchableOpacity>
-      <BottomSheetModal
-        ref={bottomSheetModalRef}
-        snapPoints={["80%"]}
-        handleIndicatorStyle={{
-          backgroundColor: Colors.white,
-        }}
-        backgroundStyle={{
-          backgroundColor: Colors.surface,
-        }}
-        backdropComponent={(props: BottomSheetBackdropProps) => (
-          <BottomSheetBackdrop
-            {...props}
-            disappearsOnIndex={-1}
-            appearsOnIndex={0}
-          />
-        )}
-      >
-        <BottomSheetScrollView>
-          <View className='flex flex-col gap-y-2 p-4 mb-4'>
-            <View>
-              <Text className='text-lg font-bold mb-4'>
-                {t("item_card.video")}
-              </Text>
-              <VideoStreamInfo source={source} />
-            </View>
-
-            <View>
-              <Text className='text-lg font-bold mb-2'>
-                {t("item_card.audio")}
-              </Text>
-              <AudioStreamInfo
-                audioStreams={
-                  source?.MediaStreams?.filter(
-                    (stream) => stream.Type === "Audio",
-                  ) || []
-                }
-              />
-            </View>
-
-            <View>
-              <Text className='text-lg font-bold mb-2'>
-                {t("item_card.subtitles.label")}
-              </Text>
-              <SubtitleStreamInfo
-                subtitleStreams={
-                  source?.MediaStreams?.filter(
-                    (stream) => stream.Type === "Subtitle",
-                  ) || []
-                }
-              />
-            </View>
+    <BottomSheetModal
+      ref={ref}
+      snapPoints={["80%"]}
+      handleIndicatorStyle={{
+        backgroundColor: Colors.white,
+      }}
+      backgroundStyle={{
+        backgroundColor: Colors.surface,
+      }}
+      backdropComponent={(props: BottomSheetBackdropProps) => (
+        <BottomSheetBackdrop
+          {...props}
+          disappearsOnIndex={-1}
+          appearsOnIndex={0}
+        />
+      )}
+    >
+      <BottomSheetScrollView>
+        <View className='flex flex-col gap-y-2 p-4 mb-4'>
+          <View>
+            <Text className='text-lg font-bold mb-4'>
+              {t("item_card.video")}
+            </Text>
+            <VideoStreamInfo source={source} />
           </View>
-        </BottomSheetScrollView>
-      </BottomSheetModal>
-    </View>
+
+          <View>
+            <Text className='text-lg font-bold mb-2'>
+              {t("item_card.audio")}
+            </Text>
+            <AudioStreamInfo
+              audioStreams={
+                source?.MediaStreams?.filter(
+                  (stream) => stream.Type === "Audio",
+                ) || []
+              }
+            />
+          </View>
+
+          <View>
+            <Text className='text-lg font-bold mb-2'>
+              {t("item_card.subtitles.label")}
+            </Text>
+            <SubtitleStreamInfo
+              subtitleStreams={
+                source?.MediaStreams?.filter(
+                  (stream) => stream.Type === "Subtitle",
+                ) || []
+              }
+            />
+          </View>
+        </View>
+      </BottomSheetScrollView>
+    </BottomSheetModal>
   );
 };
 

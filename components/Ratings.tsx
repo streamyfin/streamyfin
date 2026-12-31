@@ -1,11 +1,7 @@
-import { Ionicons } from "@expo/vector-icons";
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useMemo } from "react";
-import { type ViewProps } from "react-native";
 import { View } from "react-native-css/components";
-import { Colors } from "@/constants/Colors";
 import { useSeerr } from "@/hooks/useSeerr";
 import type {
   MovieDetails,
@@ -14,56 +10,7 @@ import type {
   TvResult,
 } from "@/utils/seerr/types";
 import { MediaType } from "@/utils/seerr/types";
-import { withClassName } from "@/utils/withClassName";
-import { AwardsBadge } from "./AwardsBadge";
 import { Badge } from "./Badge";
-import { BadgeRow } from "./BadgeRow";
-
-interface Props extends ViewProps {
-  item?: BaseItemDto | null;
-}
-
-const BaseRatings: React.FC<Props> = ({ item, ...props }) => {
-  if (!item) return null;
-  return (
-    <BadgeRow {...props}>
-      {item.OfficialRating && (
-        <Badge text={item.OfficialRating} variant='gray' />
-      )}
-      {item.CommunityRating && (
-        <Badge
-          text={item.CommunityRating.toFixed(1)}
-          variant='gray'
-          iconLeft={
-            <Ionicons name='star' size={14} color={Colors.warningLight} />
-          }
-        />
-      )}
-      {item.CriticRating && (
-        <Badge
-          text={item.CriticRating}
-          variant='gray'
-          iconLeft={
-            <Image
-              source={
-                item.CriticRating < 60
-                  ? require("@/assets/images/rt_rotten.svg")
-                  : require("@/assets/images/rt_fresh.svg")
-              }
-              style={{
-                width: 14,
-                height: 14,
-              }}
-            />
-          }
-        />
-      )}
-      <AwardsBadge item={item} />
-    </BadgeRow>
-  );
-};
-
-export const Ratings = withClassName(BaseRatings);
 
 export const SeerrRatings: React.FC<{
   result: MovieResult | TvResult | TvDetails | MovieDetails;

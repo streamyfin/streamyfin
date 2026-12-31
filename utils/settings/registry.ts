@@ -1284,7 +1284,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     kind: "enum",
     tsType: "VideoPlayer",
     // Unset on purpose: getActiveVideoPlayer resolves it, so installs that
-    // never chose keep following the platform's default.
+    // never chose keep following the platform's default — ExoPlayer on
+    // Android TV, MPV elsewhere.
     default: undefined,
     control: selectOf<VideoPlayer>()(
       [

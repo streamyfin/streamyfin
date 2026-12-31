@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
 import { View } from "react-native-css/components";
+import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
 import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import { Text } from "@/components/common/Text";
@@ -37,7 +38,6 @@ export default function AlbumDetailScreen() {
   const [user] = useAtom(userAtom);
   const navigation = useNavigation();
   const router = useRouter();
-  const headerHasButtons = useHeaderHasButtons();
   const { t } = useTranslation();
   const { playQueue } = useMusicPlayer();
 
@@ -86,6 +86,7 @@ export default function AlbumDetailScreen() {
     enabled: !!api && !!user?.Id && !!albumId,
   });
 
+  const headerHasButtons = useHeaderHasButtons(!!album);
   const { headerOptions, listProps, topProps } = useCoverPage(album);
 
   useEffect(() => {
@@ -97,10 +98,11 @@ export default function AlbumDetailScreen() {
           : () => (
               <HeaderButtonGroup>
                 <OutputButton />
+                {album && <AddToFavorites item={album} />}
               </HeaderButtonGroup>
             ),
     });
-  }, [headerOptions, headerHasButtons, navigation]);
+  }, [headerOptions, headerHasButtons, navigation, album]);
 
   const totalDuration = useMemo(() => {
     if (!tracks) return "";

@@ -9,6 +9,8 @@ import { withClassName } from "@/utils/withClassName";
 interface Props extends ViewProps {
   text?: string | null;
   characterLimit?: number;
+  /** Without a heading: this many lines, and a press for the rest. */
+  lines?: number;
 }
 
 const TVOverviewText:
@@ -18,6 +20,7 @@ const TVOverviewText:
 const BaseOverviewText: React.FC<Props> = ({
   text: description,
   characterLimit,
+  lines,
   ...props
 }) => {
   const text = description ? plainText(description) : "";
@@ -26,6 +29,8 @@ const BaseOverviewText: React.FC<Props> = ({
   // Not keyed by text: a refreshed overview would replace the button that waits
   // for the focus while the dialog is open.
   if (TVOverviewText) return <TVOverviewText text={text} {...props} />;
+
+  if (lines) return <OverviewLines text={text} lines={lines} {...props} />;
 
   return (
     <MobileOverviewText
@@ -70,5 +75,27 @@ const MobileOverviewText: React.FC<Props> = ({
         </View>
       </TouchableOpacity>
     </View>
+  );
+};
+
+const OverviewLines: React.FC<{ text: string; lines: number } & ViewProps> = ({
+  text,
+  lines,
+  ...props
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      onPress={() => setIsOpen((open) => !open)}
+      {...props}
+    >
+      <Text
+        numberOfLines={isOpen ? undefined : lines}
+        className='text-white/80 text-sm leading-5'
+      >
+        {text}
+      </Text>
+    </TouchableOpacity>
   );
 };
