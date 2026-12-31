@@ -8,6 +8,10 @@ on:
         description: One job per slot, those on an AMD runner stop at once
         type: string
         default: '["P1","P2","P3","P4"]'
+      any-machine:
+        description: Play on an AMD runner too
+        type: boolean
+        default: false
       check:
         description: Prove that each arm does what it says, on any runner, with the APK of an earlier run
         type: boolean
@@ -35,8 +39,7 @@ jobs:
     steps:
       - name: ⏱️ Note the start
         run: |
-          # AMD runners never lost adb: 0 cuts in five jobs. The probe only means something on an Intel one.
-          if ${{ inputs.check }} || grep -q GenuineIntel /proc/cpuinfo; then echo "PLAY=1" >> "$GITHUB_ENV"; else echo "::notice::AMD, nothing to play"; fi
+          if ${{ inputs.check || inputs.any-machine }} || grep -q GenuineIntel /proc/cpuinfo; then echo "PLAY=1" >> "$GITHUB_ENV"; else echo "::notice::AMD, nothing to play"; fi
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor|Flags' | cut -c1-160
           free -m; df -h /
@@ -170,7 +173,7 @@ jobs:
         run: |
           git fetch --depth 1 origin "$GITHUB_REF_NAME"
           git checkout FETCH_HEAD -- e2e/measure
-          echo "scripts of $(git rev-parse FETCH_HEAD)"
+          echo "scripts of $(git rev-parse FETCH_HEAD), tree $(git rev-parse FETCH_HEAD:e2e/measure)"
 
       - name: 📏 Measure
         if: ${{ env.PLAY }}
