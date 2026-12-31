@@ -5470,7 +5470,7 @@
     {
       "key": "tvTypographyScale",
       "type": "TVTypographyScale",
-      "default": "default",
+      "default": "large",
       "hasDefault": true,
       "noDefaultReason": null,
       "wireDefault": null,

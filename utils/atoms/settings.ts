@@ -808,7 +808,7 @@ export const defaultValues: Settings = {
   matchRefreshRate: false,
   showHomeBackdrop: true,
   showHeroCarousel: true,
-  tvTypographyScale: TVTypographyScale.Default,
+  tvTypographyScale: TVTypographyScale.Large,
   showSeriesPosterOnEpisode: false,
   tvThemeMusicEnabled: true,
   // Appearance

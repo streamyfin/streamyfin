@@ -876,6 +876,49 @@ describe("loading the settings", () => {
   });
 });
 
+describe("the TV display size", () => {
+  const store = getDefaultStore();
+  const displaySize = () => store.get(effectiveSettingsAtom).tvTypographyScale;
+
+  beforeEach(() => {
+    clearMmkv();
+    store.set(settingsAtom, null);
+  });
+
+  afterEach(() => {
+    store.set(settingsAtom, null);
+    store.set(pluginSettingsAtom, undefined);
+  });
+
+  // #2984: from a sofa, the text of a first launch was too small to read.
+  test("is large on a first launch", async () => {
+    await renderHook(() => useSettings());
+
+    expect(displaySize()).toBe("large");
+  });
+
+  test.each(["small", "default", "extraLarge"])(
+    "stays %s for a viewer who has it",
+    async (size) => {
+      storage.set(SETTINGS_KEY, JSON.stringify({ tvTypographyScale: size }));
+      await renderHook(() => useSettings());
+
+      expect(displaySize()).toBe(size);
+    },
+  );
+
+  test("is the one the admin locked", async () => {
+    await renderHook(() => useSettings());
+    await act(async () => {
+      store.set(pluginSettingsAtom, {
+        tvTypographyScale: { locked: true, value: "default" },
+      } as never);
+    });
+
+    expect(displaySize()).toBe("default");
+  });
+});
+
 describe("the stop playback confirmation", () => {
   test("is off until the user turns it on", () => {
     // Jellyfin's Android TV app, Wholphin, Swiftfin and Plex all leave
