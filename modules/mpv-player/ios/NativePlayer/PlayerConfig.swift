@@ -55,6 +55,15 @@ struct ChapterRecord: Record {
 	@Field var startSec: Double = 0
 }
 
+/// A cast member the player can recognize (OnScreenPeopleModel).
+struct OnScreenPersonRecord: Record {
+	@Field var id: String = ""
+	@Field var name: String = ""
+	/// The character.
+	@Field var role: String?
+	@Field var imageUrl: String = ""
+}
+
 struct MediaSegmentRecord: Record {
 	/// "Intro" | "Outro" | "Recap" | "Commercial" | "Preview"
 	@Field var type: String = ""
@@ -248,6 +257,8 @@ struct PlayerPresentConfigRecord: Record {
 	@Field var tracks: TrackMenusRecord?
 	@Field var subtitleStyle: SubtitleStyleRecord?
 	@Field var ui: UIOptionsRecord = UIOptionsRecord()
+	/// The cast with a portrait, for who is on screen; empty turns it off.
+	@Field var people: [OnScreenPersonRecord] = []
 	/// Which engine decodes the stream ("mpv" | "exoplayer"). iOS builds mpv
 	/// only: the module refuses any other name (NativeEngineKind) rather than
 	/// running mpv in its place.

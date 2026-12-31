@@ -1146,6 +1146,7 @@
     "swipe_down_settings": "Swipe down for settings",
     "ends_at": "Ends at {{time}}",
     "zoom_to_fill": "Zoom to fill",
+    "whos_on_screen": "Who's on screen",
     "picture_in_picture": "Picture in picture",
     "playing_on_external_display": "Playing on the external display",
     "subtitle_sync": "Subtitle sync",
@@ -1394,6 +1395,7 @@
     "page_of": "Page {{current}} of {{total}}",
     "no_programs": "No programs available",
     "no_channels": "No channels available",
+    "channels_refresh_failed": "Couldn't refresh channels. Showing saved results.",
     "tabs": {
       "programs": "Programs",
       "guide": "Guide",

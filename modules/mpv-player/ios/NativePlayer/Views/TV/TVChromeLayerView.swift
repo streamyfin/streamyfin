@@ -45,7 +45,14 @@ struct TVChromeLayerView: View {
 				|| viewModel.seekFeedbackVisible {
 				scrims
 				VStack {
-					TVMetadataHeader(viewModel: viewModel)
+					// Side by side: a long title ends where the names begin.
+					HStack(alignment: .top, spacing: 40) {
+						TVMetadataHeader(viewModel: viewModel)
+						if viewModel.controlsVisible, !viewModel.isScrubbing {
+							OnScreenPeoplePanel(
+								model: viewModel.onScreenPeople, imageHeaders: viewModel.imageHeaders)
+						}
+					}
 					Spacer()
 					// Tight: nothing sits between the button row and the track
 					// now that the chapter label moved down under the elapsed
