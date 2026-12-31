@@ -9,10 +9,11 @@ from suites.playback import run
 
 REPO = Path(__file__).resolve().parents[3]
 FLOWS = sorted((REPO / "e2e" / "suites").glob("*/flows/*.yml"))
-APP_FOLDERS = ("app", "components", "modules")
+# `utils` for the keys and the page names of the settings, which their ids are built from.
+APP_FOLDERS = ("app", "components", "modules", "utils")
 APP_SUFFIXES = {".tsx", ".ts", ".kt"}
-# Ids the app builds from a value; the flow gives the whole id, the app the start of it.
-BUILT_PREFIXES = ("tv-poster-", "setting-", "choice-", "tv-nav-")
+# Ids the app builds from a value, with the template that builds them; the longest prefix first.
+BUILT_IDS = {"tv-poster-": "`tv-poster-${", "setting-page-": "`page-${", "setting-": "`setting-${", "choice-": "`choice-${", "tv-nav-": "`tv-nav-${"}
 # Set by the system: the back button of an iOS navigation bar.
 SYSTEM_IDS = {"BackButton"}
 # `id:` in a selector, `TARGET:` in what a flow hands the focus flows of suites/tv.
@@ -40,7 +41,12 @@ def is_set(identifier: str, sources: str) -> bool:
     identifier = identifier.removesuffix(".*")
     if any(f"{quote}{identifier}{quote}" in sources for quote in "\"'"):
         return True
-    return any(identifier.startswith(prefix) and f"{prefix}${{" in sources for prefix in BUILT_PREFIXES)
+    prefix = next((prefix for prefix in BUILT_IDS if identifier.startswith(prefix)), None)
+    if prefix is None or BUILT_IDS[prefix] not in sources:
+        return False
+    value = identifier.removeprefix(prefix)
+    # The value is a key, a quoted name or a route's; a flow that takes it from its caller, or any of them, says none.
+    return not value or "${" in value or re.search(rf"""["'(]{re.escape(value)}["')]|\b{re.escape(value)}\??:""", sources) is not None
 
 
 class FlowIdTests(unittest.TestCase):
@@ -52,11 +58,20 @@ class FlowIdTests(unittest.TestCase):
         self.assertEqual(flow_ids("- runFlow:\n    file: focus-down.yml\n    env:\n      TARGET: tv-nav-home\n"), {"tv-nav-home"})
 
     def test_an_unknown_id_is_not_set(self):
-        sources = "testID='login-connect' testID={`setting-${id}`}"
+        sources = "testID='login-connect' testID={`setting-${id}`} videoPlayer: {"
         self.assertTrue(is_set("login-connect", sources))
         self.assertTrue(is_set("setting-videoPlayer", sources))
         self.assertFalse(is_set("login-connec", sources))
         self.assertFalse(is_set("choice-MPV", sources))
+
+    def test_a_built_id_ends_on_a_value_the_app_has(self):
+        sources = "`setting-${id}` `page-${page.id}` `tv-nav-${key}` `choice-${label}` nativePlayer: { id: \"video-player\" name='(tv-settings)'"
+        for known in ("setting-nativePlayer", "setting-page-video-player", "tv-nav-tv-settings", "tv-nav-.*", "choice-${ENGINE_CHOICE}"):
+            with self.subTest(id=known):
+                self.assertTrue(is_set(known, sources))
+        for unknown in ("setting-nativePlayre", "setting-page-video-plaeyr", "tv-nav-settings"):
+            with self.subTest(id=unknown):
+                self.assertFalse(is_set(unknown, sources))
 
     def test_every_id_of_the_flows_is_set_by_the_app(self):
         self.assertTrue(FLOWS)
