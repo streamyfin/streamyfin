@@ -44,9 +44,12 @@ class Arm:
     link: str
     buffer: str = "16M"
     permissions: bool = False
+    # logd counts its size compressed, and what Maestro writes there, the screen it reads, is nine tenths of the log and
+    # packs very well: 256K still held 3.3 MB. So its tag is silenced too.
+    maestro_log: bool = True
 
 
-ARMS = {"normal": Arm(PIPE), "tcp": Arm(TCP), "less": Arm(PIPE, buffer="256K", permissions=True)}
+ARMS = {"normal": Arm(PIPE), "tcp": Arm(TCP), "less": Arm(PIPE, buffer="256K", permissions=True, maestro_log=False)}
 # Every order of the three, so that each arm comes after each other one as often.
 ORDERS = [order.split() for order in ("normal tcp less", "less tcp normal", "tcp less normal", "normal less tcp", "less normal tcp", "tcp normal less")]
 # What `all: allow`, Maestro's default, ends up granting on API 36: named, so that it need not read them in the APK.
@@ -159,6 +162,14 @@ def named_permissions(flow: Path) -> Path:
     return copy
 
 
+def let_maestro_log(link: str, on: bool) -> bool:
+    """Whether a line under Maestro's tag now reaches the log, tried for real."""
+    adb(link, "shell", "setprop log.tag.Maestro " + ("''" if on else "S"))
+    mark = f"mark-{time.time():.0f}"
+    adb(link, "shell", f"log -t Maestro {mark}")
+    return mark in adb(link, "shell", "logcat -d -t 200 -s Maestro")[1]
+
+
 class CountingDevice(AndroidDevice):
     dumped: int | None = None
 
@@ -218,6 +229,7 @@ def main() -> int:
             return code
 
         tunneled = tunnel(arm.link)
+        logs_maestro = let_maestro_log(arm.link, arm.maestro_log)
         stage = playback.Stage(play_flow=play_flow, device=device, server=playback.Server(client, session), artifacts=folder)
         bytes_before, cuts_before, started = traffic.read(), len(cuts()), time.time()
         try:
@@ -231,7 +243,7 @@ def main() -> int:
         moved = {str(port): [round((bytes_after.get(port, (0, 0))[way] - bytes_before.get(port, (0, 0))[way]) / 1e6, 2) for way in (0, 1)] for port in (5555, 5600)}
         mine = [line for line in lines if f"{arm.link}:" in line]
         note(
-            "case", number=number, block=block, arm=name, start=round(started, 1), seconds=round(ended - started, 1), tunnel=tunneled,
+            "case", number=number, block=block, arm=name, start=round(started, 1), seconds=round(ended - started, 1), tunnel=tunneled, maestroLogs=logs_maestro,
             cuts=[line.split(" : ", 1)[-1] for line in mine], otherCuts=[line.split(" : ", 1)[-1] for line in lines if line not in mine],
             passed=not failures, failures=failures, flows=played, benchLog=device.dumped, sentReceivedMB=moved,
             advanced=data.get("advancedSeconds"), engines=data.get("engines"),
