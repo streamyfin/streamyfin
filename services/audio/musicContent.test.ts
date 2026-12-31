@@ -1142,6 +1142,22 @@ describe("music on the audio session", () => {
       expect(cachedIds()).toEqual(["e", "f"]);
     });
 
+    it("takes no place for a song the user downloads while its address is asked", async () => {
+      serve({ b: 200, c: 100 });
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 2 });
+      const starting = content.start(items("a", "b", "c"), { index: 0 });
+      jest.mocked(getAudioStreamUrl).mockImplementationOnce(async () => {
+        jest
+          .mocked(isPermanentlyDownloaded)
+          .mockImplementation((id) => id === "b");
+        return direct("b", 200 * MB);
+      });
+      await starting;
+      await flush();
+      expect(cachedIds()).toEqual(["c"]);
+    });
+
     it("does not count the songs the user downloaded: they are not in the cache", async () => {
       serve({ d: 200 });
       jest.mocked(isDownloading).mockImplementation((id) => id === "b");

@@ -134,15 +134,16 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       .flatMap(({ item }) => item.Id ?? []);
     const isHere = (itemId: string) =>
       !!audioStorage.getLocalPath(itemId) || audioStorage.isDownloading(itemId);
+    // Kept by the user, or about to be: such a song takes no place in the cache.
+    const isUserDownload = (itemId: string) =>
+      audioStorage.isPermanentlyDownloaded(itemId) ||
+      audioStorage.isPermanentDownloading(itemId);
     let bytesLeft = lookaheadBudgetBytes(settings);
     // The songs a queue before this one still fetches end in the cache as well.
     const fetching = [...aheadBytes.keys()].filter(audioStorage.isDownloading);
     // The cache's own copies have their share already, not what the user downloaded.
     for (const itemId of new Set([...upcoming.filter(isHere), ...fetching])) {
-      if (
-        !audioStorage.isPermanentlyDownloaded(itemId) &&
-        !audioStorage.isPermanentDownloading(itemId)
-      )
+      if (!isUserDownload(itemId))
         bytesLeft -=
           audioStorage.getStoredSize(itemId) ?? aheadBytes.get(itemId) ?? 0;
     }
@@ -160,6 +161,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
+        // Downloaded by the user since.
+        if (isUserDownload(itemId)) continue;
         // A transcode is made on the fly: nothing to keep.
         if (!stream?.url || stream.isTranscoding) continue;
         // Too big, or of a size the server does not say: it streams, and the next one may fit.
