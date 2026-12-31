@@ -269,9 +269,10 @@ export default function DirectPlayerPage() {
   const askedSeekRef = useRef<AskedSeek | null>(null);
   // The last seek asked for while paused. mpv lands on the keyframe before it,
   // and a next step counted from there would drift further with every press.
-  const pausedSeekRef = useRef<(AskedSeek & { landedMs?: number }) | null>(
-    null,
-  );
+  // `landedAt` is when it landed, Infinity while the player still loads.
+  const pausedSeekRef = useRef<
+    (AskedSeek & { landedAt: number; landedMs?: number }) | null
+  >(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -1331,7 +1332,7 @@ export default function DirectPlayerPage() {
       // the page did not ask for, from the lock screen or a headset.
       const hasMovedSince =
         pausedSeek?.landedMs !== undefined &&
-        Date.now() - pausedSeek.at >= REMOTE_SEEK_SETTLE_MS &&
+        Date.now() - pausedSeek.landedAt >= REMOTE_SEEK_SETTLE_MS &&
         Math.abs(reportedMs - pausedSeek.landedMs) >= PAUSED_SEEK_TOLERANCE_MS;
       if (pausedSeek?.playback !== stream || hasMovedSince)
         pausedSeekRef.current = null;
@@ -1576,7 +1577,13 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
-      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
+      if (isLoading !== undefined) {
+        nativeLoadingRef.current = isLoading;
+        const seek = pausedSeekRef.current;
+        // Later than that, it is another seek that loads.
+        if (seek && Date.now() - seek.landedAt < REMOTE_SEEK_SETTLE_MS)
+          seek.landedAt = isLoading ? Number.POSITIVE_INFINITY : Date.now();
+      }
 
       if (playing) {
         setPlaying(true);
@@ -1728,10 +1735,16 @@ export default function DirectPlayerPage() {
         livePositionStreamRef.current = stream;
       }
       if (stream) {
-        askedSeekRef.current = askSeek(stream, position);
+        const asked = askSeek(stream, position);
+        askedSeekRef.current = asked;
         pausedSeekRef.current = isPlayingRef.current
           ? null
-          : askedSeekRef.current;
+          : {
+              ...asked,
+              landedAt: nativeLoadingRef.current
+                ? Number.POSITIVE_INFINITY
+                : asked.at,
+            };
       }
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);

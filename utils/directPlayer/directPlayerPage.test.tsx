@@ -1274,6 +1274,97 @@ describe("direct player stop report", () => {
       expect(mockControlsProps?.progress.get()).toBe(64_000);
     });
 
+    // mpv says the place asked for as it sets off, then the keyframe.
+    describe("on a slow server", () => {
+      let start: number;
+      const at = (ms: number) =>
+        jest.spyOn(Date, "now").mockReturnValue(start + ms);
+      const loading = (isLoading: boolean) => announceState({ isLoading });
+      const LANDED_MS = 2 * REMOTE_SEEK_SETTLE_MS;
+      const shown = () => mockControlsProps?.progress.get();
+
+      beforeEach(() => {
+        start = Date.now();
+        at(0);
+      });
+
+      /** A step whose seek is still on its way long after it was asked for. */
+      const stepSlowly = async () => {
+        const target = await step(RIGHT);
+        await loading(true);
+        await tick(target);
+        at(LANDED_MS);
+        return target;
+      };
+
+      // Android says the landing before the end of the loading, iOS after it.
+      test.each(["before", "after"])(
+        "keeps the place asked for when the landing is told %s the loading ends",
+        async (order) => {
+          const target = await stepSlowly();
+          if (order === "before") await land(target);
+          await loading(false);
+          if (order === "after") await land(target);
+
+          expect(shown()).toBe(64_000);
+          await leavePlayer();
+          expect(stopReports()[0].PositionTicks).toBe(640_000_000);
+        },
+      );
+
+      test("keeps it when the seek before ends right after it is asked for", async () => {
+        await stepSlowly();
+        const target = await step(RIGHT);
+        await loading(false);
+        await loading(true);
+        await tick(target);
+        at(2 * LANDED_MS);
+        await land(target);
+        await loading(false);
+
+        expect(shown()).toBe(74_000);
+      });
+
+      test("follows a seek from the lock screen once it has landed", async () => {
+        await land(await stepSlowly());
+        await loading(false);
+        at(LANDED_MS + REMOTE_SEEK_SETTLE_MS);
+        await loading(true);
+        await tick(1200);
+        await tick(1198);
+        await loading(false);
+
+        expect(shown()).toBe(1_198_000);
+      });
+
+      describe("that never says it landed", () => {
+        test("follows the player again once it plays", async () => {
+          await stepSlowly();
+          await announcePlaying();
+          await tick(54);
+
+          expect(shown()).toBe(54_000);
+        });
+
+        test("does not hold the next film", async () => {
+          await stepSlowly();
+          const mounts = mockPlayerMounts;
+          mockParams.itemId = "item-2";
+          mockParams.playbackPosition = "";
+          try {
+            await screen.rerender(<DirectPlayerPage />);
+            await waitFor(() => expect(mockPlayerMounts).toBe(mounts + 1));
+            await tick(700);
+
+            expect(shown()).toBe(700_000);
+          } finally {
+            mockParams.itemId = "item-1";
+            mockParams.playbackPosition = String(RESUME_TICKS);
+          }
+        });
+      });
+    });
+
     test("a seek made while it played holds nothing back", async () => {
       await announcePlaying();
       await step(LEFT);
