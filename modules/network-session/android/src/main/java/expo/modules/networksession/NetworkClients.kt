@@ -6,6 +6,7 @@ import com.facebook.react.modules.network.OkHttpClientFactory
 import com.facebook.react.modules.network.OkHttpClientProvider
 import com.facebook.react.modules.websocket.WebSocketModule
 import java.io.File
+import java.util.concurrent.TimeUnit
 import okhttp3.Cache
 
 /** Keeps the headers of React Native's, expo/fetch's and expo-image's requests to the server they are meant for. */
@@ -18,7 +19,10 @@ internal object NetworkClients {
     // XMLHttpRequest, expo/fetch, expo-image and the WebSocket all start from this one.
     OkHttpClientProvider.setOkHttpClientFactory(
       OkHttpClientFactory {
-        OkHttpClientProvider.createClientBuilder().addNetworkInterceptor(RedirectHeaders()).build()
+        OkHttpClientProvider.createClientBuilder()
+          .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+          .addNetworkInterceptor(RedirectHeaders())
+          .build()
       }
     )
     // The factory is not told who asks, and expo-image already keeps its images on disk: the

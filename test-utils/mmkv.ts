@@ -1,5 +1,8 @@
 type StoredValue = boolean | number | string;
 
+/** Buffers aside, which the app never stores. */
+const STORABLE_TYPES = new Set(["boolean", "number", "string"]);
+
 const values = new Map<string, StoredValue>();
 /** Set while the disk is full: whether a key can still be written. */
 let canWrite: ((key: string) => boolean) | undefined;
@@ -21,6 +24,10 @@ let canWrite: ((key: string) => boolean) | undefined;
 export const mmkvModule = {
   createMMKV: () => ({
     set: (key: string, value: StoredValue) => {
+      // As its Nitro bridge does, before the value reaches MMKV.
+      if (!STORABLE_TYPES.has(typeof value)) {
+        throw new Error(`MMKV.set(...): Cannot convert "${value}"!`);
+      }
       if (canWrite && !canWrite(key)) {
         throw new Error(`MMKV.set(...): Failed to set value for key "${key}"!`);
       }

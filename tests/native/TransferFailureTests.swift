@@ -65,10 +65,20 @@ enum TransferFailureTests {
         for code in [NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
                      NSURLErrorClientCertificateRequired, NSURLErrorBadURL, NSURLErrorUnsupportedURL,
                      NSURLErrorAppTransportSecurityRequiresSecureConnection,
-                     NSURLErrorHTTPTooManyRedirects, NSURLErrorCannotWriteToFile, NSURLErrorUnknown] {
+                     NSURLErrorHTTPTooManyRedirects, NSURLErrorCannotWriteToFile] {
             expect(url(code), answered: false, .failed(.other))
             expect(url(code), answered: true, .failed(.other))
         }
+
+        // iOS lost its own transfer service, and says so with a bare "unknown". With a cause under
+        // it, it is something else.
+        expect(url(NSURLErrorUnknown), answered: false, .failed(.cut))
+        expect(url(NSURLErrorUnknown), answered: true, .failed(.cut))
+        let refused = error(NSPOSIXErrorDomain, Int(EACCES))
+        expect(url(NSURLErrorUnknown, [NSUnderlyingErrorKey: refused]),
+               answered: false, .failed(.other))
+        expect(url(NSURLErrorUnknown, [NSUnderlyingErrorKey: full]),
+               answered: false, .failed(.noSpace))
 
         // An answer that is not the file: an error, or a web page sent as a success.
         func refusal(_ status: Int, _ contentType: String?) -> TransferFailure? {

@@ -1,4 +1,6 @@
 import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -6,6 +8,8 @@ from unittest import mock
 from bench.config import CastTarget
 from bench.config import BenchConfigError
 from bench.devices import (
+    AdbFailed,
+    AndroidDevice,
     Device,
     DiscoveryFailed,
     adb_path,
@@ -41,6 +45,53 @@ class AndroidTests(unittest.TestCase):
             self.assertEqual(adb_path(), Path("/other/platform-tools/adb"))
         with mock.patch.dict(os.environ, {"ANDROID_HOME": "", "ANDROID_SDK_ROOT": ""}):
             self.assertEqual(adb_path(), Path.home() / "Library/Android/sdk/platform-tools/adb")
+
+
+class AndroidDeviceTests(unittest.TestCase):
+    """What the bench reads off one Android device, always by its serial: a phone and a TV may share
+    the machine's adb."""
+
+    PNG = b"\x89PNG\r\n\x1a\nrest"
+
+    def run_with(self, action, stdout=b"", returncode=0, stderr=b""):
+        answer = subprocess.CompletedProcess([], returncode, stdout, stderr)
+        with mock.patch("bench.devices.subprocess.run", return_value=answer) as run:
+            result = action(AndroidDevice("emulator-5554", adb=Path("/sdk/adb")))
+        return result, run.call_args.args[0]
+
+    def test_a_screenshot_is_written_as_the_device_sends_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "screen.png"
+            _, command = self.run_with(lambda device: device.screencap(target), stdout=self.PNG)
+            self.assertEqual(target.read_bytes(), self.PNG)
+        self.assertEqual(command, ["/sdk/adb", "-s", "emulator-5554", "exec-out", "screencap", "-p"])
+
+    def test_a_screenshot_that_is_no_picture_is_an_error(self):
+        # screencap prints its own errors on stdout and still ends with 0 through exec-out.
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "screen.png"
+            with self.assertRaises(AdbFailed):
+                self.run_with(lambda device: device.screencap(target), stdout=b"Failed to take screenshot")
+            self.assertFalse(target.exists())
+
+    def test_logcat_is_cleared_then_read_once(self):
+        _, command = self.run_with(lambda device: device.logcat_clear())
+        self.assertEqual(command[1:], ["-s", "emulator-5554", "logcat", "-G", "16M", "-c"])
+        text, command = self.run_with(lambda device: device.logcat_dump(), stdout=b"line \xff\n")
+        self.assertEqual(command[1:], ["-s", "emulator-5554", "logcat", "-d", "-v", "threadtime"])
+        self.assertEqual(text, "line \ufffd\n")
+
+    def test_the_full_screen_notice_is_marked_as_read(self):
+        _, command = self.run_with(lambda device: device.skip_full_screen_notice())
+        self.assertEqual(command[1:], ["-s", "emulator-5554", "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"])
+
+    def test_an_app_is_stopped_by_its_package(self):
+        _, command = self.run_with(lambda device: device.stop_app("org.example"))
+        self.assertEqual(command[1:], ["-s", "emulator-5554", "shell", "am", "force-stop", "org.example"])
+
+    def test_an_adb_error_is_raised_with_its_message(self):
+        with self.assertRaisesRegex(AdbFailed, "device offline"):
+            self.run_with(lambda device: device.logcat_clear(), returncode=1, stderr=b"error: device offline\n")
 
 
 class SimulatorTests(unittest.TestCase):

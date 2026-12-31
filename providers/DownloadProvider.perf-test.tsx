@@ -20,6 +20,11 @@ jest.mock(
   () => new Proxy({}, { get: (_, name: string) => mockDatabase[name] }),
 );
 
+// A launch asks for the network before it settles the downloads.
+jest.mock("@react-native-community/netinfo", () =>
+  jest.requireActual("@react-native-community/netinfo/jest/netinfo-mock.js"),
+);
+
 const SERIES = 20;
 const SEASONS = 3;
 const EPISODES_PER_SEASON = 10;

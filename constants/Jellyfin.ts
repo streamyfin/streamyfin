@@ -55,6 +55,14 @@ export const SERVER_INFO_STALE_TIME_MS = 12 * 60 * 60 * 1000;
 export const SIGN_OUT_SESSION_END_TIMEOUT_MS = 15_000;
 
 /**
+ * How long a sign-in, or the move of a saved server to another address, waits
+ * for the removal of a saved account, and an operation on a Seerr password for
+ * the one before it. The keychain answers well within it; one that never does
+ * must not keep anyone out.
+ */
+export const ACCOUNT_REMOVAL_WAIT_MS = 10_000;
+
+/**
  * How long a change of the user's profile waits for a read of that profile
  * before it goes out over the one already known. Past it, a server that never
  * answers would hold the change back for good.
