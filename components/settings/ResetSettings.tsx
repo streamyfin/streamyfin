@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontSize: 15,
-    color: Colors.primaryLightRGB,
+    color: Colors.accent,
     textAlign: "center",
   },
   faded: { opacity: 0.5 },

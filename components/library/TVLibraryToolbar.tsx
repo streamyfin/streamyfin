@@ -69,10 +69,10 @@ export const TVLibraryToolbar: React.FC<Props> = ({
   const typography = useScaledTVTypography();
   const buttons = useRef<Record<string, ViewInstance | null>>({});
 
-  // A disabled Play all cannot take preferred focus while the movie grid loads;
-  // tvOS can then fall back to Home's native tab (docs/conventions/tv.md).
+  // A disabled Play all cannot take preferred focus while a movie or playlist
+  // grid loads; the focus then falls back to the tab bar (docs/conventions/tv.md).
   const preferredActionKey =
-    Platform.isTV && Platform.OS === "ios" && actions[0]?.key === "play"
+    Platform.isTV && actions[0]?.key === "play"
       ? (
           actions.find((action) => action.key === "sort" && !action.disabled) ??
           actions.find((action) => !action.disabled)

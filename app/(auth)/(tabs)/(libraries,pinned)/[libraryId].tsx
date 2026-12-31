@@ -4,7 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { FlashListRef } from "@shopify/flash-list";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useFocusEffect,
   useIsFocused,
@@ -33,6 +33,7 @@ import {
   HeaderButtonGroup,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
+import { LoadError } from "@/components/common/LoadError";
 import { ResultsFlashList } from "@/components/common/ResultsFlashList";
 import { Text } from "@/components/common/Text";
 import { FilterBar } from "@/components/filters/FilterBar";
@@ -84,6 +85,8 @@ import {
   getMultiFilterPreference,
   getSortByPreference,
   getSortOrderPreference,
+  matchAllAtom,
+  matchAllPreferenceAtom,
   officialRatingFilterAtom,
   officialRatingPreferenceAtom,
   SortByOption,
@@ -112,6 +115,8 @@ import {
   isQueueableLibrary,
   type LibraryItemsFilter,
   libraryLanguageOptions,
+  type MatchList,
+  withMatchAll,
 } from "@/utils/library/libraryItemsQuery";
 import { sortOptionsFor } from "@/utils/library/librarySortOptions";
 import {
@@ -125,6 +130,7 @@ import {
   type Sort,
 } from "@/utils/library/sortOption";
 import { writeToLog } from "@/utils/log";
+import { retryFailed } from "@/utils/query/retryFailed";
 import { withSelected } from "@/utils/selectedFirst";
 
 /** Items per request of the grid, which are read as the screen comes near. */
@@ -181,6 +187,7 @@ const LibraryPage = () => {
     tagsFilterAtom,
     screenId,
   );
+  const [matchAll, setMatchAll] = useScreenFilter(matchAllAtom, screenId);
   const [selectedAudioLanguages, setSelectedAudioLanguages] = useScreenFilter(
     audioLanguageFilterAtom,
     screenId,
@@ -238,6 +245,7 @@ const LibraryPage = () => {
   const [, setOfficialRatingPreference] = useAtom(officialRatingPreferenceAtom);
   const [, setYearPreference] = useAtom(yearPreferenceAtom);
   const [, setTagPreference] = useAtom(tagPreferenceAtom);
+  const [, setMatchAllPreference] = useAtom(matchAllPreferenceAtom);
   const [, setAudioLanguagePreference] = useAtom(audioLanguagePreferenceAtom);
   const [, setSubtitleLanguagePreference] = useAtom(
     subtitleLanguagePreferenceAtom,
@@ -331,6 +339,10 @@ const LibraryPage = () => {
       );
       setSelectedYears(kept?.years ?? saved(yearPreferenceAtom));
       setSelectedTags(kept?.tags ?? saved(tagPreferenceAtom));
+      setMatchAll(
+        kept?.matchAllChosen ??
+          getMultiFilterPreference(savedId, store.get(matchAllPreferenceAtom)),
+      );
       setSelectedAudioLanguages(
         kept?.audioLanguages ?? saved(audioLanguagePreferenceAtom),
       );
@@ -349,6 +361,7 @@ const LibraryPage = () => {
       setSelectedOfficialRatings,
       setSelectedYears,
       setSelectedTags,
+      setMatchAll,
       setSelectedAudioLanguages,
       setSelectedSubtitleLanguages,
       setFilterOwner,
@@ -383,19 +396,44 @@ const LibraryPage = () => {
     [savedId, setFilterByPreference, _setFilterBy, keepPick],
   );
 
-  // Genres / years / tags: update the active atom then save the
-  // choice (mirrors saveSortBy, and avoids a save-effect that would write the
-  // outgoing library's selection onto the incoming one). A functional update
-  // too: a multiple choice applies as its list closes, with the setter of the
-  // render that opened it, so nothing here or in the setters below may be read
-  // from that render.
+  // Genres / years / tags, and how the picks of a list combine: update the
+  // active atom then save the choice (mirrors saveSortBy, and avoids a
+  // save-effect that would write the outgoing library's selection onto the
+  // incoming one). A functional update too: a multiple choice applies as its
+  // list closes, with the setter of the render that opened it, so nothing here
+  // or in the setters below may be read from that render.
+  const setListMatchAll = useCallback(
+    (list: MatchList, all: boolean) => {
+      setMatchAll((current) => withMatchAll(current, list, all));
+      keepPick({
+        matchAllChosen: withMatchAll(
+          keptFiltersRef.current?.matchAllChosen ?? [],
+          list,
+          all,
+        ),
+      });
+      setMatchAllPreference((saved) => ({
+        ...saved,
+        [savedId]: withMatchAll(
+          getMultiFilterPreference(savedId, saved),
+          list,
+          all,
+        ),
+      }));
+    },
+    [savedId, setMatchAllPreference, setMatchAll, keepPick, keptFiltersRef],
+  );
+
+  // The phone's list hands back how its picks combine together with them, so
+  // that closing it asks the server once.
   const setGenres = useCallback(
-    (genres: string[]) => {
+    (genres: string[], all?: boolean) => {
       setSelectedGenres(genres);
       keepPick({ genres });
+      if (all !== undefined) setListMatchAll("genres", all);
       setGenrePreference((saved) => ({ ...saved, [savedId]: genres }));
     },
-    [savedId, setGenrePreference, setSelectedGenres, keepPick],
+    [savedId, setGenrePreference, setSelectedGenres, setListMatchAll, keepPick],
   );
 
   const setYears = useCallback(
@@ -408,12 +446,13 @@ const LibraryPage = () => {
   );
 
   const setTags = useCallback(
-    (tags: string[]) => {
+    (tags: string[], all?: boolean) => {
       setSelectedTags(tags);
       keepPick({ tags });
+      if (all !== undefined) setListMatchAll("tags", all);
       setTagPreference((saved) => ({ ...saved, [savedId]: tags }));
     },
-    [savedId, setTagPreference, setSelectedTags, keepPick],
+    [savedId, setTagPreference, setSelectedTags, setListMatchAll, keepPick],
   );
 
   const setAudioLanguages = useCallback(
@@ -463,6 +502,7 @@ const LibraryPage = () => {
   );
 
   const nrOfCols = posterGridColumns(windowWidth);
+  const queryClient = useQueryClient();
 
   // A playlist opens in its own order unless the user chose a sort for it. The
   // focus effect may have run before the library loaded and applied the name
@@ -508,9 +548,16 @@ const LibraryPage = () => {
   // A saved sort this type of library does not offer acts as Name, A to Z. The
   // saved preference is left alone.
   const sortOptions = sortOptionsFor(library?.CollectionType);
+  // Read from the selection this page holds: following the atoms, a page left
+  // under an opened collection dropped its Letters button for the new sort, and
+  // the next button took the TV focus into the page on its way out.
+  const shownSort = useMemo(
+    () => heldFilters ?? { sortBy, sortOrder },
+    [heldFilters, sortBy, sortOrder],
+  );
   const activeSort = useMemo(
-    () => resolveSort({ sortBy, sortOrder }, sortOptions),
-    [sortBy, sortOrder, sortOptions],
+    () => resolveSort(shownSort, sortOptions),
+    [shownSort, sortOptions],
   );
   // A playlist about to take its own order has no selection yet: read now, its
   // list would be asked for by name first, then again.
@@ -536,7 +583,7 @@ const LibraryPage = () => {
 
   // While Name stands in for the saved sort, a pick of either half saves the
   // other half as shown. Kept as saved, it would come back with the pick.
-  const isFallbackSort = activeSort.sortBy !== sortBy;
+  const isFallbackSort = activeSort.sortBy !== shownSort.sortBy;
   const setSortBy = useCallback(
     (sortBy: SortByOption[]) => {
       if (isFallbackSort) saveSortOrder(activeSort.sortOrder);
@@ -579,6 +626,7 @@ const LibraryPage = () => {
           ownFilters.officialRatings,
           ownFilters.years,
           ownFilters.tags,
+          ownFilters.matchAll,
           ownFilters.audioLanguages,
           ownFilters.subtitleLanguages,
           ownFilters.sortBy,
@@ -623,6 +671,7 @@ const LibraryPage = () => {
         officialRatings: ownFilters.officialRatings,
         years: ownFilters.years,
         tags: ownFilters.tags,
+        matchAll: ownFilters.matchAll,
         audioLanguages: ownFilters.audioLanguages,
         subtitleLanguages: ownFilters.subtitleLanguages,
         serverVersion,
@@ -699,6 +748,18 @@ const LibraryPage = () => {
       toast.dismiss("library-grid");
     };
   }, [itemsGrid.failedAt, isFocused]);
+  // Set when nothing was ever loaded and nothing is loading. The tab counts sit
+  // under the key of the list, and wait for the server's version.
+  const retryLoad =
+    !itemsGrid.shown && !itemsGrid.isLoading
+      ? () =>
+          retryFailed(queryClient, [
+            ["library", libraryId],
+            ["library-items", libraryId],
+            ["filters"],
+            ["jellyfin", "serverInfo"],
+          ])
+      : undefined;
 
   // A playlist normally opens the music playlist screen, which plays its
   // entries through the music player. The ones listed under a library hold that
@@ -808,6 +869,7 @@ const LibraryPage = () => {
                 title={t("library.filters.genres")}
                 renderItemLabel={(item) => item.toString()}
                 multiple
+                matchAll={matchAll.includes("genres")}
               />
             ),
           },
@@ -838,6 +900,7 @@ const LibraryPage = () => {
                 title={t("library.filters.tags")}
                 renderItemLabel={(item) => item.toString()}
                 multiple
+                matchAll={matchAll.includes("tags")}
               />
             ),
           },
@@ -902,6 +965,7 @@ const LibraryPage = () => {
       setYears,
       selectedTags,
       setTags,
+      matchAll,
       library,
       selectedOfficialRatings,
       setOfficialRatings,
@@ -1021,10 +1085,13 @@ const LibraryPage = () => {
         ready={isReady}
         tabState={tabState}
         itemsGrid={itemsGrid}
+        retryLoad={retryLoad}
+        retryKey={`${libraryId}|${filterSignature}|${jumpSerial}`}
         filters={{
           genres: [selectedGenres, setGenres],
           years: [selectedYears, setYears],
           tags: [selectedTags, setTags],
+          matchAll: [matchAll, setListMatchAll],
           officialRatings: [selectedOfficialRatings, setOfficialRatings],
           languages: languageFilterEntries,
           sortBy: [activeSort.sortBy, setSortBy],
@@ -1074,6 +1141,8 @@ const LibraryPage = () => {
                   an empty library. */}
               {itemsGrid.isLoading || !isReady ? (
                 <Loader />
+              ) : retryLoad ? (
+                <LoadError onRetry={retryLoad} />
               ) : (
                 <Text className='font-bold text-xl text-neutral-500'>
                   {t("library.no_results")}

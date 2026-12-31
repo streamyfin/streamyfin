@@ -423,6 +423,10 @@ class NativePlayerModule : Module() {
             this@NativePlayerModule.session?.engine?.disableSubtitles()
         }
 
+        AsyncFunction("setSubtitleAssOverride") { mode: String ->
+            this@NativePlayerModule.session?.setSubtitleAssOverride(mode)
+        }
+
         AsyncFunction("getAudioTracks") { promise: Promise ->
             val r = this@NativePlayerModule.session?.engine
             if (r == null) {

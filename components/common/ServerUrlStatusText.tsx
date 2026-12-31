@@ -23,6 +23,11 @@ export const serverUrlStatusMessage = (
     case "ok":
       return t("server_url.resolved", { url: state.resolvedUrl });
     case "error":
+      if (state.redirectedTo) {
+        return t("server_url.redirects_elsewhere", {
+          address: state.redirectedTo,
+        });
+      }
       return state.reason === "wrong-service"
         ? t("server_url.wrong_service")
         : state.reason === "invalid" || state.reason === "empty"

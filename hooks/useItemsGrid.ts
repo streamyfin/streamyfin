@@ -1,6 +1,5 @@
 import type { LibraryApiGetItemsRequest } from "@jellyfin/sdk/lib/generated-client/api/library-api";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   hashKey,
   notifyManager,
@@ -22,9 +21,11 @@ import {
 } from "react";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import type { AlphabetJumpParams } from "@/utils/jellyfin/alphabetJump";
+import { fetchLibraryItems } from "@/utils/library/fetchLibraryItems";
+import type { ItemsRequest } from "@/utils/library/libraryItemsQuery";
 
 /** What a grid lists. `limit` is how many items one request reads of it. */
-export type GridRequest = LibraryApiGetItemsRequest &
+export type GridRequest = ItemsRequest &
   Required<Pick<LibraryApiGetItemsRequest, "limit">>;
 
 /** A tap on a letter. */
@@ -168,10 +169,13 @@ export const useItemsGrid = ({
     part: LibraryApiGetItemsRequest,
     signal: AbortSignal,
   ): Promise<ListPage> => {
-    const { data } = await getLibraryApi(api!).getItems(
-      { ...request, ...part },
-      { ...options, signal },
-    );
+    const data = await fetchLibraryItems({
+      api: api!,
+      client,
+      request: { ...request, ...part },
+      options,
+      signal,
+    });
     return { items: data.Items ?? [], total: data.TotalRecordCount ?? 0 };
   };
 

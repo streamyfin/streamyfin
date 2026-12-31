@@ -12,6 +12,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.util.LruCache
 import androidx.annotation.RequiresApi
+import expo.modules.networksession.ImageRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -19,8 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -174,18 +173,8 @@ internal object HeroImageLoader {
 
   private fun fetch(key: CacheKey, headers: Map<String, String>): CacheEntry? {
     return try {
-      val connection = (URL(key.url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 10_000
-        readTimeout = 20_000
-        for ((name, value) in headers) {
-          setRequestProperty(name, value)
-        }
-      }
-      try {
-        if (connection.responseCode !in 200..299) {
-          return null
-        }
-        val bytes = connection.inputStream.use { it.readBytes() }
+      ImageRequests.get(key.url, headers).use { response ->
+        val bytes = response.body?.takeIf { response.isSuccessful }?.bytes() ?: return null
         val target = key.target
         val decoded: CacheEntry? = if (target == null) {
           decodeImage(bytes, target = null)?.let(CacheEntry::Image)
@@ -193,8 +182,6 @@ internal object HeroImageLoader {
           decodeBackdropPair(bytes, target)?.let(CacheEntry::Backdrop)
         }
         decoded?.also { cache.put(key, it) }
-      } finally {
-        connection.disconnect()
       }
     } catch (_: Exception) {
       null
