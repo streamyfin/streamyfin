@@ -29,10 +29,11 @@ server log, the session the server records, the receiver on the TV.
   `python3 e2e/bench/maestro.py --flow <flow> --device <id>`. Without `--device`, a flow runs on
   the one emulator or simulator running and never on a phone: the smoke flow clears the app's
   data. In CI every night on `develop`, on pull requests into `develop` labeled `e2e`, and on demand
-  (`.github/workflows/e2e-tier1-android.yml`): the smoke
-  flow, then the output sheet on the fake receivers, signed in to a throwaway server
-  (`e2e/suites/cast/README.md`), then the login through the server's web page
-  (`e2e/suites/login/README.md`). For local browsing flows, seed the optional throwaway catalog
+  (`.github/workflows/e2e-tier1-android.yml`), one job on a phone and one on an Android TV, which
+  both play `e2e/suites/tier1-android.sh`. The phone: the smoke flow, the output sheet on the fake
+  receivers, signed in to a throwaway server (`e2e/suites/cast/README.md`), the login through the
+  server's web page (`e2e/suites/login/README.md`), then a film. The TV: the smoke flow, then a film
+  on both engines, under both sets of controls (`e2e/suites/playback/README.md`). For local browsing flows, seed the optional throwaway catalog
   with `bun run e2e:seed` after the SyncPlay server setup (see `suites/syncplay/README.md`), pass
   `--syncplay` to the bench to hand the flow its sign-in, and remove it with `bun run e2e:down`.
   On iOS under Xcode 27.2, Maestro 2.8.0's driver takes over 30 minutes to come up: the runner

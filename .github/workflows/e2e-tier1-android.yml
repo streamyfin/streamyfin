@@ -4,9 +4,10 @@ name: 🎯 E2E tier 1 (Android)
 # the JS bundle (a debug build is an Expo dev client that waits for Metro). Cast discovery
 # does not work on emulators, so the cast flows drive fake receivers switched on at build
 # time.
-# The job takes about 45 minutes, most of it the build, and gates nothing. So it runs on
-# develop every night, and on a pull request only while it has the `e2e` label: add it to one
-# that touches Cast code, the login through the server's web page, or the bench itself.
+# Two jobs, a phone and an Android TV, whose build is another prebuild and another APK. They
+# spend most of their time on the build and gate nothing. So they run on develop every night,
+# and on a pull request only while it has the `e2e` label: add it to one that touches Cast code,
+# the player, the login through the server's web page, or the bench itself.
 
 on:
   schedule:
@@ -30,10 +31,34 @@ concurrency:
 
 jobs:
   maestro:
-    name: 🤖 Maestro on the Android emulator
+    name: 🤖 Maestro on the Android emulator (${{ matrix.device }})
     if: github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'e2e') && (github.event.action != 'labeled' || github.event.label.name == 'e2e'))
     runs-on: ubuntu-26.04
-    timeout-minutes: 75
+    timeout-minutes: ${{ matrix.job-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            expo-tv: "0"
+            prebuild: prebuild
+            api-level: 34
+            target: google_apis
+            # The runner's default screen.
+            profile: ""
+            fake-cast: "true"
+            flows-minutes: 22
+            job-minutes: 75
+          - device: tv
+            expo-tv: "1"
+            prebuild: prebuild:tv
+            api-level: 36
+            target: android-tv
+            profile: tv_1080p
+            # The app has no Cast on a TV.
+            fake-cast: "false"
+            flows-minutes: 40
+            job-minutes: 110
     steps:
       - name: 📥 Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,14 +112,14 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: 🛠️ Generate project files
-        run: bun run prebuild
+        run: bun run ${{ matrix.prebuild }}
 
       - name: 🚀 Build the APK
         env:
-          EXPO_TV: 0
+          EXPO_TV: ${{ matrix.expo-tv }}
           NODE_ENV: production
           # The fake receivers in place of the Cast SDK's (e2e/README.md): a tier 1 build, never a store one.
-          ORG_GRADLE_PROJECT_streamyfinFakeCastDevices: "true"
+          ORG_GRADLE_PROJECT_streamyfinFakeCastDevices: ${{ matrix.fake-cast }}
           # The emulator's architecture, in place of the three of app.json.
           ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
         run: bun run build:android:local
@@ -103,7 +128,7 @@ jobs:
         run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -o ' lib/[^/]*' | sort | uniq -c
 
       - name: 🎬 Start the throwaway Jellyfin
-        # The sheet flow signs in, as the Cast button shows only with a server session: the SyncPlay suite's
+        # The flows sign in, and the playback cases need a film: the SyncPlay suite's
         # throwaway server, on the runner's loopback, which the emulator reaches through adb reverse. Its
         # accounts and password are the ones setup.py creates for local use, not secrets.
         run: |
@@ -130,24 +155,19 @@ jobs:
         # The failure is kept for the retry step below, which fails the job for real.
         continue-on-error: true
         # A hung attempt has to fail, not run into the job's timeout: a cancelled job skips the
-        # retry and the upload. maestro.py stops a stalled flow after 5 minutes, and the runner
-        # then shuts the emulator down. This bound covers the three flows, the boot and the install,
-        # and keeps both attempts within the job: the steps before them took about 31 minutes when
-        # the APK held three architectures.
-        timeout-minutes: 18
+        # retry and the upload. A stalled flow is stopped after 5 minutes, and the runner
+        # then shuts the emulator down. This bound covers the flows, the boot and the install,
+        # and keeps both attempts within the job, whose other steps take about 20 minutes.
+        timeout-minutes: ${{ matrix.flows-minutes }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
           emulator-boot-timeout: 900
           disable-animations: true
-          script: |
-            adb install -r android/app/build/outputs/apk/release/app-release.apk
-            adb reverse tcp:18096 tcp:18096
-            python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml --timeout 300
-            python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-receivers.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-host --env PASSWORD=SyncPlay-local-2026
-            python3 e2e/bench/maestro.py --flow e2e/suites/login/flows/browser-quick-connect-android.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-guest --env PASSWORD=SyncPlay-local-2026
+          script: e2e/suites/tier1-android.sh ${{ matrix.device }}
 
       - name: 🧹 Stop a leftover emulator
         # A first attempt cut by its timeout-minutes leaves the runner action no time to kill
@@ -159,25 +179,24 @@ jobs:
       - name: 📱 Retry the flows once
         # A cold emulator sometimes misses the first launch; the flow is idempotent.
         if: steps.maestro-run.outcome == 'failure'
-        timeout-minutes: 18
+        timeout-minutes: ${{ matrix.flows-minutes }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
-          target: google_apis
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
           emulator-boot-timeout: 900
           disable-animations: true
-          script: |
-            adb install -r android/app/build/outputs/apk/release/app-release.apk
-            adb reverse tcp:18096 tcp:18096
-            python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/smoke-launch.yml --timeout 300
-            python3 e2e/bench/maestro.py --flow e2e/suites/cast/flows/output-sheet-fake-receivers.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-host --env PASSWORD=SyncPlay-local-2026
-            python3 e2e/bench/maestro.py --flow e2e/suites/login/flows/browser-quick-connect-android.yml --timeout 300 --env SERVER_URL=http://127.0.0.1:18096 --env USERNAME=syncplay-guest --env PASSWORD=SyncPlay-local-2026
+          script: e2e/suites/tier1-android.sh ${{ matrix.device }}
 
       - name: 📤 Upload Maestro artifacts
-        if: failure()
+        # On a success too: the reports hold what each playback was judged on.
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: maestro-artifacts
-          path: ~/.maestro/tests/
+          name: maestro-artifacts-${{ matrix.device }}
+          path: |
+            ~/.maestro/tests/
+            e2e/reports/
           retention-days: 7
