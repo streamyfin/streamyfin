@@ -56,6 +56,15 @@ class JudgeWindowTests(unittest.TestCase):
         [failure] = self.failures(samples(lambda at: 8 + at, lambda at: 0 if at < 20 else 20))
         self.assertIn("without a playback report", failure)
 
+    def test_the_gap_between_reports_is_the_server_s_not_the_reading_s(self):
+        # Read every two seconds, a report shows up to two seconds late: 14.5 s apart can look like 16, and 15.8 like 14.
+        def reports(*times):
+            return lambda at: max([time for time in times if time <= at], default=-5)
+
+        self.assertEqual(self.failures(samples(lambda at: 8 + at, reports(1.9, 16.4, 26))), [])
+        [failure] = self.failures(samples(lambda at: 8 + at, reports(2.1, 17.9, 26)))
+        self.assertIn("15.8 s without a playback report", failure)
+
     def test_reports_at_one_position_fail(self):
         # Each report puts the position back, and the server moves it until the next one.
         [failure] = self.failures(samples(lambda at: 8 + at % 10, every_ten_seconds))

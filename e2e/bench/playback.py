@@ -54,12 +54,19 @@ def judge_window(samples: list[Sample], window_seconds: float, item_id: str) -> 
     if any(view.last_playback_check_in is None for view in views):
         failures.append("The server gives no LastPlaybackCheckIn, so nothing says the player reported")
         return WindowVerdict(failures, advanced)
-    reported_at = [after.at for before, after in zip(samples, samples[1:]) if after.view.last_playback_check_in != before.view.last_playback_check_in]
-    if not reported_at:
+    # On the server's clock: a report is only read up to one poll after it came in.
+    check_ins = [views[0].last_playback_check_in]
+    read_at = samples[0].at
+    for sample in samples[1:]:
+        if sample.view.last_playback_check_in != check_ins[-1]:
+            check_ins.append(sample.view.last_playback_check_in)
+            read_at = sample.at
+    if len(check_ins) == 1:
         failures.append("The player sent no playback report during the window: the server moved the position alone")
     else:
-        marks = [samples[0].at, *reported_at, samples[-1].at]
-        gap = max(after - before for before, after in zip(marks, marks[1:]))
+        gaps = [(after - before).total_seconds() for before, after in zip(check_ins, check_ins[1:])]
+        # After the last one, the silence is at least the time since it was read.
+        gap = max(*gaps, samples[-1].at - read_at)
         if gap > MAX_REPORT_GAP_SECONDS:
-            failures.append(f"The session went {gap:g} s without a playback report, {MAX_REPORT_GAP_SECONDS:g} s at most")
-    return WindowVerdict(failures, advanced, len(reported_at))
+            failures.append(f"The session went {gap:.1f} s without a playback report, {MAX_REPORT_GAP_SECONDS:g} s at most")
+    return WindowVerdict(failures, advanced, len(check_ins) - 1)
