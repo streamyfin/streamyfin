@@ -2,6 +2,7 @@ package expo.modules.mpvplayer
 
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -70,6 +71,20 @@ class MpvStreamAccessTest {
         Socket("127.0.0.1", URL(access.address(STREAM)).port).close()
     }.isSuccess
 
+    /**
+     * On Linux, a thread still in accept() lets a last connection in just after the close, for about a
+     * millisecond. A port that is still open past the limit was left open.
+     */
+    private fun refuses(access: MpvStreamAccess): Boolean {
+        val startedAt = System.nanoTime()
+        while (answers(access)) {
+            if (System.nanoTime() - startedAt > TimeUnit.MILLISECONDS.toNanos(CLOSING_MS)) return false
+            // Without a pause, the tries use up the ports of the machine, and a failed one looks like a refusal.
+            Thread.sleep(RETRY_MS)
+        }
+        return true
+    }
+
     @Test
     fun aHungMpvLeavesNothingOpen() {
         val slot = MpvStreamAccessSlot()
@@ -82,7 +97,7 @@ class MpvStreamAccessTest {
         slot.close()
         slot.set(late)
 
-        assertFalse(answers(playing) || answers(opening) || answers(late))
+        assertTrue(refuses(playing) && refuses(opening) && refuses(late))
         assertNull(slot.get())
     }
 
@@ -95,7 +110,7 @@ class MpvStreamAccessTest {
 
             assertSame(second, slot.get())
             assertTrue(answers(second))
-            assertFalse(answers(first))
+            assertTrue(refuses(first))
         }
     }
 
@@ -110,5 +125,7 @@ class MpvStreamAccessTest {
     private companion object {
         const val STREAM = "https://server.test/Videos/1/stream.mkv?static=true"
         const val SUBTITLE = "https://server.test/Videos/1/1/Subtitles/3/0/Stream.srt?api_key=a b"
+        const val CLOSING_MS = 1_000L
+        const val RETRY_MS = 20L
     }
 }
