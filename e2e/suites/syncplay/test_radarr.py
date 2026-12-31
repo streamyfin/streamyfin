@@ -72,10 +72,10 @@ def docker_host_folder(state):
 class ConfigTest(unittest.TestCase):
     def test_config_is_written_once_with_a_private_key_radarr_then_owns(self):
         with TemporaryDirectory() as directory, mock.patch.object(setup, "STATE", Path(directory)):
-            radarr.write_config("127.0.0.1", 17878)
+            radarr.write_config("127.0.0.1", 27878)
             path = Path(directory) / "radarr" / "config.xml"
             text = path.read_text()
-            self.assertIn("<Port>17878</Port>", text)
+            self.assertIn("<Port>27878</Port>", text)
             self.assertIn("<BindAddress>127.0.0.1</BindAddress>", text)
             self.assertRegex(radarr.api_key(), r"^[0-9a-f]{32}$")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -137,7 +137,7 @@ class EnsureReadyTest(unittest.TestCase):
             media = state / "radarr-media"
             self.assertEqual(fake.registered, [str(media / "movies"), str(media / "movies-offline")])
             server = ensure_radarr.call_args.args[3]
-            self.assertEqual((server["hostname"], server["port"]), ("127.0.0.1", 17878))
+            self.assertEqual((server["hostname"], server["port"]), ("127.0.0.1", 27878))
             self.assertEqual(server["activeDirectory"], str(media / "movies-offline"))
 
     def test_an_offline_folder_that_still_reports_free_space_is_refused(self):

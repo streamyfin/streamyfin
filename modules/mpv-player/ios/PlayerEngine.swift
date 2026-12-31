@@ -12,7 +12,13 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	weak var delegate: PlayerEngineDelegate?
 
 	/// Hosts add this to their layer tree and update its frame on layout.
-	let displayLayer = AVSampleBufferDisplayLayer()
+	private let keepingLayer = FrameKeepingDisplayLayer()
+	var displayLayer: AVSampleBufferDisplayLayer { keepingLayer }
+	/// None during a seek, nor while the next film opens: the one kept is from where playback was, and the
+	/// position is already where it goes.
+	var latestFrame: CVPixelBuffer? { isOpening || renderer?.isSeeking == true ? nil : keepingLayer.latestFrame }
+	/// From just before a load until its first picture. Main thread.
+	private var isOpening = false
 
 	private var renderer: MPVLayerRenderer?
 	private var pipController: PiPController?
@@ -307,6 +313,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	// MARK: - Loading
 
+	func willLoadVideo() {
+		isOpening = true
+		keepingLayer.dropFrame()
+	}
+
 	/// - Parameter force: reload even when the URL matches the current one.
 	///   The presented native player re-negotiates streams in place (burned-in
 	///   subtitles, bitrate changes) where the URL can legitimately repeat.
@@ -325,6 +336,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		pipController?.setLive(config.isLive)
 		closingPictureInPicture.forgetStart()
 		loadGeneration &+= 1
+		willLoadVideo()
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
 		hasRenderedFirstFrame = false
@@ -479,6 +491,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		pipController = nil
 		renderer?.stop()
 		displayLayer.removeFromSuperlayer()
+		keepingLayer.dropFrame()
 		if tookMediaSession {
 			clearNowPlayingInfo()
 			audioSession.tearDown()
@@ -494,6 +507,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		// Update cached position and Now Playing immediately for smooth Control Center feedback
 		cachedPosition = position
 		syncNowPlaying(isPlaying: !isPaused())
+		keepingLayer.dropFrame()
 		renderer?.seek(to: position, exact: exact)
 	}
 
@@ -502,6 +516,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		let newPosition = max(0, min(cachedPosition + offset, cachedDuration))
 		cachedPosition = newPosition
 		syncNowPlaying(isPlaying: !isPaused())
+		keepingLayer.dropFrame()
 		renderer?.seek(by: offset)
 	}
 
@@ -922,6 +937,7 @@ extension MPVPlayerEngine: MPVLayerRendererDelegate {
 		// A seek landed: the position the PiP time range was built from is stale.
 		DispatchQueue.main.async { [weak self] in
 			guard let self, loadGeneration == self.loadGeneration else { return }
+			self.isOpening = false
 			self.pipController?.updatePlaybackState()
 		}
 	}

@@ -25,6 +25,8 @@ struct ChromeCapabilities: Equatable {
 	var sleepTimer = true
 	var lockControls = true
 	var rotate = true
+	/// Names whoever is in this device's picture.
+	var onScreenPeople = true
 	/// The phone decides what follows the end: the next episode card counts down and starts the next one,
 	/// or the still watching card asks first. A remote target's list moves on by itself, and the remote screen
 	/// decides what its end leads to.
@@ -50,6 +52,7 @@ struct ChromeCapabilities: Equatable {
 			sleepTimer: !isRemote,
 			lockControls: !isRemote,
 			rotate: !isRemote,
+			onScreenPeople: !isRemote,
 			nextEpisodeCountdown: !isRemote,
 			technicalInfoFromJs: isRemote
 		)

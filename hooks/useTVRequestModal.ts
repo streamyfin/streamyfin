@@ -10,6 +10,7 @@ interface ShowRequestModalParams {
   title: string;
   id: number;
   mediaType: MediaType;
+  isAnime: boolean;
   onRequested: () => void;
 }
 
@@ -23,6 +24,7 @@ export const useTVRequestModal = () => {
         title: params.title,
         id: params.id,
         mediaType: params.mediaType,
+        isAnime: params.isAnime,
         onRequested: params.onRequested,
       });
       armPressedOpener();

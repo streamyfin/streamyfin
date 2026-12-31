@@ -13,6 +13,7 @@ import {
   TVBelowTabBar,
   useTVBelowTabBarContentTop,
 } from "@/components/tv/TVBelowTabBar";
+import { Colors } from "@/constants/Colors";
 import {
   TV_SETTINGS_CONTENT_TOP,
   TV_SETTINGS_PANEL_WIDTH,
@@ -60,9 +61,6 @@ export const useTVPanel = (
   }, [focused, show, title, description, reason, locked, about, hint, tip]);
 };
 
-const GREY = "#B9B9C6";
-const DIM_GREY = "#8F8F9C";
-
 const Panel = ({
   content,
   place,
@@ -74,7 +72,7 @@ const Panel = ({
 }) => {
   const typography = useScaledTVTypography();
   const insets = useSafeAreaInsets();
-  const small = { fontSize: typography.callout, color: GREY };
+  const small = { fontSize: typography.callout, color: Colors.foregroundMuted };
   return (
     <View
       testID='tv-settings-panel'
@@ -102,26 +100,22 @@ const Panel = ({
                 <Ionicons
                   name='lock-closed'
                   size={typography.callout}
-                  color='white'
+                  color={Colors.foreground}
                 />
               ) : null}
-              <Text style={[styles.noticeText, small, styles.white]}>
+              <Text style={[styles.noticeText, small, styles.foreground]}>
                 {content.notice.text}
               </Text>
             </View>
           ) : null}
-          {content.about ? (
-            <Text style={[small, { color: DIM_GREY }]}>{content.about}</Text>
-          ) : null}
+          {content.about ? <Text style={small}>{content.about}</Text> : null}
           {content.hint ? (
-            <Text style={[small, styles.white]}>{content.hint}</Text>
+            <Text style={[small, styles.foreground]}>{content.hint}</Text>
           ) : null}
           {content.tip ? <Text style={small}>{content.tip}</Text> : null}
         </>
       ) : null}
-      {place ? (
-        <Text style={[styles.place, small, { color: DIM_GREY }]}>{place}</Text>
-      ) : null}
+      {place ? <Text style={[styles.place, small]}>{place}</Text> : null}
     </View>
   );
 };
@@ -173,18 +167,18 @@ export const TVSettingsSplit = ({
 };
 
 const styles = StyleSheet.create({
-  split: { flex: 1, flexDirection: "row", backgroundColor: "#000000" },
-  field: { backgroundColor: "#000000" },
+  split: { flex: 1, flexDirection: "row", backgroundColor: Colors.black },
+  field: { backgroundColor: Colors.black },
   panel: { width: TV_SETTINGS_PANEL_WIDTH },
   rows: { flex: 1 },
-  title: { fontWeight: "bold" },
-  white: { color: "white" },
+  title: { fontWeight: "bold", color: Colors.foreground },
+  foreground: { color: Colors.foreground },
   notice: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     borderRadius: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+    backgroundColor: Colors.white10,
   },
   noticeText: { flexShrink: 1 },
   place: { marginTop: "auto" },

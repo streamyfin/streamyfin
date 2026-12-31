@@ -482,8 +482,9 @@ describe("video player", () => {
     expect(stored()).toEqual({});
   });
 
-  it("gives Android TV its engine, its native player and the video output", async () => {
+  it("gives MPV its buffer and video output on Android TV", async () => {
     stubReactNative({ OS: "android", isTV: true });
+    store.set(settingsAtom, { ...defaultValues, videoPlayer: 0 });
     await open();
     expect(rows()).toEqual([
       "videoPlayer",
