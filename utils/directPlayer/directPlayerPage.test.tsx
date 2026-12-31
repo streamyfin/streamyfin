@@ -23,7 +23,10 @@ import { useVideoContext as mockUseVideoContext } from "@/components/video-playe
 import DropdownView from "@/components/video-player/controls/dropdown/DropdownView";
 import type { Track } from "@/components/video-player/controls/types";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
-import { PLAYER_AUDIO_INDEX_BASE } from "@/constants/Playback";
+import {
+  PLAYER_AUDIO_INDEX_BASE,
+  REMOTE_SEEK_SETTLE_MS,
+} from "@/constants/Playback";
 import type {
   MpvAudioTrack,
   MpvOnPlaybackStateChangePayload,
@@ -137,6 +140,7 @@ let mockPlayerMounts = 0;
 /** What the page handed the controls: the shared position and its handlers. */
 type ControlsProps = {
   isBuffering: boolean;
+  isPlaying?: boolean;
   showControls: boolean;
   progress: { get: () => number; set: (ms: number) => void };
   isSeeking: { set: (seeking: boolean) => void };
@@ -1217,6 +1221,55 @@ describe("direct player stop report", () => {
       await tick(42);
 
       expect(mockControlsProps?.progress.get()).toBe(42_000);
+    });
+
+    // mpv says where it stopped with no tick in between.
+    test("a play and a pause at once let the position go", async () => {
+      await step(LEFT);
+      await announcePlaying();
+      await announcePaused();
+      await tick(41.67);
+
+      expect(mockControlsProps?.progress.get()).toBe(41_670);
+    });
+
+    describe("then moved from the lock screen", () => {
+      const at = (ms: number) =>
+        jest.spyOn(Date, "now").mockReturnValue(start + ms);
+      let start: number;
+
+      beforeEach(async () => {
+        start = Date.now();
+        at(0);
+        await land(await step(RIGHT));
+        at(REMOTE_SEEK_SETTLE_MS);
+      });
+
+      test("the position is where that seek went", async () => {
+        await tick(1200);
+
+        expect(mockControlsProps?.progress.get()).toBe(1_200_000);
+        await leavePlayer();
+        expect(stopReports()[0].PositionTicks).toBe(12_000_000_000);
+      });
+
+      // ExoPlayer ticks every second, paused or not.
+      test("a tick from the same place moves nothing", async () => {
+        await land(64);
+
+        expect(mockControlsProps?.progress.get()).toBe(64_000);
+      });
+    });
+
+    test("a landing the network held up is still that seek's", async () => {
+      const start = Date.now();
+      const target = await step(RIGHT);
+      jest
+        .spyOn(Date, "now")
+        .mockReturnValue(start + 2 * REMOTE_SEEK_SETTLE_MS);
+      await land(target);
+
+      expect(mockControlsProps?.progress.get()).toBe(64_000);
     });
 
     test("a seek made while it played holds nothing back", async () => {
@@ -2447,6 +2500,65 @@ describe("direct player stop report", () => {
 
         expect(mockPlayer.play).toHaveBeenCalledTimes(1);
         expect(mockPlayer.pause).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("the Pause key while the film still opens", () => {
+      const press = (playing: boolean) =>
+        act(async () => mockControlsProps?.setPlayback?.(playing));
+      const loaderShown = () => screen.queryByTestId("loader") !== null;
+
+      beforeEach(() => {
+        const loader = jest.requireMock<{ Loader: () => React.ReactNode }>(
+          "@/components/Loader",
+        );
+        jest
+          .spyOn(loader, "Loader")
+          .mockImplementation(() => <View testID='loader' />);
+        mockPlayer.play.mockClear();
+        mockPlayer.pause.mockClear();
+      });
+
+      test("pauses it, and shows the picture once the file is open", async () => {
+        await openPlayer();
+        await press(false);
+        await press(false);
+
+        expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+        // mpv's own start, told late.
+        await announceState({
+          isPaused: false,
+          isPlaying: true,
+          isRequested: false,
+        });
+        expect(mockControlsProps?.isPlaying).toBe(false);
+        await announceState({ isReadyToSeek: true, isPaused: true });
+
+        expect(mockControlsProps?.isPlaying).toBe(false);
+        expect(loaderShown()).toBe(false);
+        expect(mockPlayer.play).not.toHaveBeenCalled();
+      });
+
+      // Nothing else would lift the loader: the file is open already.
+      test("shows the picture when pressed between ready and playing", async () => {
+        await openPlayer();
+        await announceState({ isReadyToSeek: true });
+        await press(false);
+        await announcePaused();
+
+        expect(loaderShown()).toBe(false);
+        expect(mockControlsProps?.isPlaying).toBe(false);
+      });
+
+      test("Play pressed next plays it", async () => {
+        await openPlayer();
+        await press(false);
+        await press(true);
+        await announcePlaying();
+        await announceState({ isReadyToSeek: true, isPaused: false });
+
+        expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+        expect(mockControlsProps?.isPlaying).toBe(true);
       });
     });
 

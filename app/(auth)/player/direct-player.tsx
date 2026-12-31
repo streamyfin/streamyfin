@@ -56,7 +56,11 @@ import {
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
 import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  PAUSED_SEEK_TOLERANCE_MS,
+  PROGRESS_REPORT_INTERVAL,
+  REMOTE_SEEK_SETTLE_MS,
+} from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useLeavePlayer } from "@/hooks/useLeavePlayer";
@@ -221,6 +225,7 @@ export default function DirectPlayerPage() {
   const isPlayingRef = useRef(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    if (playing) pausedSeekRef.current = null;
     // A drag of the slider pauses the player too, and plays on by itself.
     if (playing || !isSeeking.get()) pausedRef.current = !playing;
     setIsPlaying(playing);
@@ -264,7 +269,9 @@ export default function DirectPlayerPage() {
   const askedSeekRef = useRef<AskedSeek | null>(null);
   // The last seek asked for while paused. mpv lands on the keyframe before it,
   // and a next step counted from there would drift further with every press.
-  const pausedSeekRef = useRef<AskedSeek | null>(null);
+  const pausedSeekRef = useRef<(AskedSeek & { landedMs?: number }) | null>(
+    null,
+  );
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -317,6 +324,8 @@ export default function DirectPlayerPage() {
   // What the player last said of a stream that opens paused, until its file is
   // open: the page takes that on then. Null for any other stream.
   const openingRef = useRef<{ paused: boolean } | null>(null);
+  // The stream whose file is open.
+  const openStreamRef = useRef<Stream | null>(null);
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -1020,7 +1029,17 @@ export default function DirectPlayerPage() {
 
   /** Not a toggle: Pause on a paused film must not play it. */
   const setPlayback = (playing: boolean) => {
-    if (playing !== isPlayingRef.current) void togglePlay();
+    if (playing !== isPlayingRef.current) {
+      void togglePlay();
+      return;
+    }
+    // Not playing yet, but about to: the film opens paused from here on.
+    if (!playing && !hasPlaybackStarted && !pausedRef.current) {
+      if (openStreamRef.current === stream) setHasPlaybackStarted(true);
+      else openingRef.current = { paused: true };
+      setPlaying(false);
+      void videoRef.current?.pause();
+    }
   };
 
   // Key of the last "stopped" report, to dedupe the double teardown. The
@@ -1294,13 +1313,19 @@ export default function DirectPlayerPage() {
       }
       livePositionStreamRef.current = stream;
 
-      if (isPlayingRef.current) pausedSeekRef.current = null;
-      const pausedSeek = pausedSeekRef.current;
       // MPV reports position in seconds, convert to ms
-      const currentTime =
-        pausedSeek?.playback === stream
-          ? pausedSeek.positionMs
-          : position * 1000;
+      const reportedMs = position * 1000;
+      const pausedSeek = pausedSeekRef.current;
+      // Once that seek has landed, only another one moves a paused film: one
+      // the page did not ask for, from the lock screen or a headset.
+      const hasMovedSince =
+        pausedSeek?.landedMs !== undefined &&
+        Date.now() - pausedSeek.at >= REMOTE_SEEK_SETTLE_MS &&
+        Math.abs(reportedMs - pausedSeek.landedMs) >= PAUSED_SEEK_TOLERANCE_MS;
+      if (pausedSeek?.playback !== stream || hasMovedSince)
+        pausedSeekRef.current = null;
+      else pausedSeek.landedMs = reportedMs;
+      const currentTime = pausedSeekRef.current?.positionMs ?? reportedMs;
 
       if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
@@ -1581,6 +1606,7 @@ export default function DirectPlayerPage() {
         isReadyToSeek,
         isRequested,
       } = e.nativeEvent;
+      if (isReadyToSeek) openStreamRef.current = stream;
       const opening = openingRef.current;
       if (!opening) return onPlaybackStateChanged(e);
 
@@ -1610,7 +1636,7 @@ export default function DirectPlayerPage() {
         nativeEvent: { isPaused: opening.paused, isPlaying: !opening.paused },
       });
     },
-    [item?.Id, onPlaybackStateChanged, setPlaying],
+    [item?.Id, onPlaybackStateChanged, setPlaying, stream],
   );
 
   // Behind a picture in picture window the controls, which see to the end on
