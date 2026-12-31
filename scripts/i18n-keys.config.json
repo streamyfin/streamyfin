@@ -84,6 +84,12 @@
     "audiobooks.sleep.minutes_one",
     "audiobooks.sleep.minutes_other",
     "audiobooks.settings.seconds_one",
-    "audiobooks.settings.seconds_other"
+    "audiobooks.settings.seconds_other",
+    "item_card.download.download_episodes_one",
+    "item_card.download.download_episodes_other",
+    "item_card.download.episodes_one",
+    "item_card.download.episodes_other",
+    "item_card.download.seasons_one",
+    "item_card.download.seasons_other"
   ]
 }

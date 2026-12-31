@@ -5,8 +5,9 @@ import {
   screen,
   userEvent,
 } from "@testing-library/react-native";
+import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import { Alert } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import {
   PLAY_ITEM_WAIT_LIMIT,
@@ -27,6 +28,7 @@ import { remotePlayAtom } from "@/utils/atoms/remotePlayer";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import { choosePlay, isPressForTargetHeld } from "@/utils/cast/playTarget";
 import { resolveMaxStreamingBitrate } from "@/utils/jellyfin/maxStreamingBitrate";
+import en from "../translations/en.json";
 import { PlayButton } from "./PlayButton";
 
 const mockSalon = {
@@ -243,9 +245,7 @@ test("Play here hands a complete item to the player as complete", async () => {
   await render(
     <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
   );
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockPlayMedia).toHaveBeenCalledWith(expect.anything(), {
     item,
     itemIsComplete: true,
@@ -259,9 +259,7 @@ test("playing the downloaded copy does not hand it the server's item as complete
   await render(
     <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
   );
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   const buttons = jest.mocked(Alert.alert).mock.calls[0][2];
   await act(async () => buttons?.[0].onPress?.());
   expect(mockPlayMedia).toHaveBeenCalledWith(
@@ -282,9 +280,7 @@ describe("Play before the complete item arrived", () => {
       }),
   );
   const press = () =>
-    act(async () =>
-      fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-    );
+    act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   const renderWaiting = () =>
     render(
       <PlayButton
@@ -408,7 +404,7 @@ describe("Play button while its press is starting", () => {
           finishPlay = resolve;
         }) as never,
     );
-  const button = () => screen.getByLabelText("accessibility.play_button");
+  const button = () => screen.getByLabelText("common.play");
   const press = () => act(async () => fireEvent.press(button()));
   const wait = (ms: number) =>
     act(async () => {
@@ -444,7 +440,7 @@ describe("Play button while its press is starting", () => {
     await wait(1);
     expect(isBusy()).toBe(true);
     // The label and the play icon stay, with the band over them.
-    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("glyph-play")).toBeTruthy();
     expect(screen.getByTestId("play-button-starting-sweep")).toBeTruthy();
   });
 
@@ -570,7 +566,7 @@ describe("Play button while its press is starting", () => {
     await press();
     await wait(PLAY_STARTING_DELAY);
     expect(isBusy()).toBe(true);
-    expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+    expect(screen.getByTestId("glyph-play")).toBeTruthy();
     expect(JSON.stringify(screen.toJSON())).not.toContain("ActivityIndicator");
     // It lasts through the play that follows the wait.
     pendingPlay();
@@ -651,9 +647,7 @@ describe("Play button while its press is starting", () => {
 // Every build: our remote player opens over the item and the TV loads through the session's engine.
 test("Play with a TV connected opens the remote player", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockPlayer.remotePresented).toHaveLength(1);
   expect(jest.mocked(loadOnReceiver).mock.calls[0][1]).toMatchObject({
     items: [{ id: "item-1" }],
@@ -685,9 +679,7 @@ test("the remote player offers the tracks of the chosen source", async () => {
       }
     />,
   );
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   const config = mockPlayer.remotePresented[0] as {
     tracks?: { audio: unknown[]; subtitles: unknown[] };
   };
@@ -710,7 +702,7 @@ test("a connected receiver shows the cast glyph and no native Cast button", asyn
 test("without a receiver the pill carries the play glyph only", async () => {
   mockTarget = mockNoTarget;
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  expect(screen.getByTestId("glyph-play-circle")).toBeTruthy();
+  expect(screen.getByTestId("glyph-play")).toBeTruthy();
   expect(screen.queryByTestId("play-button-cast")).toBeNull();
 });
 
@@ -723,7 +715,7 @@ test("the time left is one sentence, in the order of the language", async () => 
   );
   translation.mockReturnValue({
     t: (key: string, values?: { time: string }) =>
-      key === "home.sessions.time_left" ? `Reste ${values?.time}` : key,
+      key === "item_card.resume_time_left" ? `Reste ${values?.time}` : key,
   } as never);
   const started = {
     ...(item as object),
@@ -736,12 +728,6 @@ test("the time left is one sentence, in the order of the language", async () => 
   expect(screen.getByText("Reste 1h 5m")).toBeTruthy();
 });
 
-test("a film not started shows its length alone", async () => {
-  mockTarget = mockNoTarget;
-  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  expect(screen.getByText("1m")).toBeTruthy();
-});
-
 test("a connected target names itself on the button", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   expect(screen.getByText("player.play_on")).toBeTruthy();
@@ -752,9 +738,32 @@ test("the target's name stays on one line inside the button", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   const label = screen.getByText("player.play_on");
   expect(label.props.numberOfLines).toBe(1);
-  expect(label.props.style).toEqual(
-    expect.arrayContaining([expect.objectContaining({ flexShrink: 1 })]),
+  expect(StyleSheet.flatten(label.props.style).flexShrink).toBe(1);
+});
+
+// "Resume · 1h 3…" on a phone of 360 dp: the time is what the label is there to say.
+test("the time left is said, and gets smaller before it is cut", async () => {
+  mockTarget = mockNoTarget;
+  const english = i18next.createInstance();
+  await english.init({ lng: "en", resources: { en: { translation: en } } });
+  const useTranslation = jest
+    .spyOn(jest.requireActual("react-i18next"), "useTranslation")
+    .mockReturnValue({ t: english.t, i18n: english } as never);
+  const minutes = (count: number) => count * 60 * JELLYFIN_TICKS_PER_SECOND;
+  await render(
+    <PlayButton
+      item={{
+        ...(item as object),
+        RunTimeTicks: minutes(112),
+        UserData: { Key: "item-1", PlaybackPositionTicks: minutes(20) },
+      }}
+      selectedOptions={selectedOptions}
+    />,
   );
+  useTranslation.mockRestore();
+  const label = screen.getByText("Resume · 1h 32m left");
+  expect(label.props.adjustsFontSizeToFit).toBe(true);
+  expect(label.props.minimumFontScale).toBeLessThan(1);
 });
 
 /** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
@@ -795,7 +804,7 @@ test("Play on the item the receiver plays opens its remote and loads nothing", a
     <PlayButton item={inProgress} selectedOptions={selectedOptions} />,
   );
   await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+    fireEvent.press(screen.getByLabelText("item_card.resume_time_left")),
   );
   expect(loadOnReceiver).not.toHaveBeenCalled();
   expect(Alert.alert).not.toHaveBeenCalled();
@@ -809,9 +818,7 @@ test("Play on the item the receiver plays opens its remote and loads nothing", a
 test("Play from the start on the item the receiver plays loads nothing either", async () => {
   tvPlaysItem();
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).not.toHaveBeenCalled();
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
@@ -825,9 +832,7 @@ test("Play on the item the receiver plays closes the picture in picture window f
     mockPlayer.remoteRefusal = null;
   });
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockPlayer.remotePresented).toHaveLength(1);
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
@@ -836,9 +841,7 @@ test("Play on the item the receiver plays closes the picture in picture window f
 test("an item of the same title as the receiver's loads and opens the remote", async () => {
   mockMediaStatus = receiverPlays("item-2");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
@@ -847,9 +850,7 @@ test("an item of the same title as the receiver's loads and opens the remote", a
 test("an item the receiver finished loads again and opens the remote", async () => {
   mockMediaStatus = receiverPlays("item-1", "idle");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
   expect(mockPlayer.remotePresented).toHaveLength(1);
 });
@@ -859,7 +860,7 @@ test("a long press on the item the receiver plays plays it here", async () => {
   mockMediaStatus = receiverPlays("item-1");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
   const [, choose] = mockShowActionSheet.mock.calls[0];
   await act(async () => choose(0));
@@ -876,7 +877,7 @@ test("a second press while the receiver loads sends nothing more", async () => {
     () => new Promise((resolve) => (answer = resolve)),
   );
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  const button = screen.getByLabelText("accessibility.play_button");
+  const button = screen.getByLabelText("common.play");
   await act(async () => fireEvent.press(button));
   await act(async () => fireEvent.press(button));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
@@ -899,7 +900,7 @@ test("another episode picked while the receiver loads can be sent, once", async 
   const view = await render(
     <PlayButton item={item} selectedOptions={selectedOptions} />,
   );
-  const button = () => screen.getByLabelText("accessibility.play_button");
+  const button = () => screen.getByLabelText("common.play");
   await act(async () => fireEvent.press(button()));
   await view.rerender(
     <PlayButton
@@ -921,9 +922,7 @@ test("another episode picked while the receiver loads can be sent, once", async 
 // One Play action: no "Chromecast / Device" choice any more.
 test("a press plays on the connected target", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
   expect(mockShowActionSheet).not.toHaveBeenCalled();
   expect(mockPlayMedia).not.toHaveBeenCalled();
@@ -935,16 +934,14 @@ test("PlayButton sends the remote quality", async () => {
     bitrate: { key: "1 Mb/s", value: 1_000_000 },
   } as never;
   await render(<PlayButton item={item} selectedOptions={localQuality} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(await castSession()).toMatchObject({ maxBitrate: 4_000_000 });
 });
 
 test("a long press offers to play here", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
   const [options, choose] = mockShowActionSheet.mock.calls[0];
   expect(options.options).toEqual(["player.play_here", "common.cancel"]);
@@ -958,11 +955,9 @@ test("without a target a press plays here and a long press offers nothing", asyn
   mockTarget = mockNoTarget;
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockShowActionSheet).not.toHaveBeenCalled();
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
   expect(loadOnReceiver).not.toHaveBeenCalled();
@@ -973,9 +968,7 @@ test("without a target a press plays here and a long press offers nothing", asyn
 test("without a target a held press plays, as a tap does", async () => {
   mockTarget = mockNoTarget;
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await userEvent
-    .setup()
-    .longPress(screen.getByLabelText("accessibility.play_button"));
+  await userEvent.setup().longPress(screen.getByLabelText("common.play"));
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
 });
 
@@ -992,7 +985,7 @@ test("Play on the film in the picture in picture window goes back to it as it is
     <PlayButton item={inProgress} selectedOptions={selectedOptions} />,
   );
   await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
+    fireEvent.press(screen.getByLabelText("item_card.resume_time_left")),
   );
   expect(mockReturnToPlayer).toHaveBeenCalledWith("item-1");
   expect(Alert.alert).not.toHaveBeenCalled();
@@ -1003,9 +996,7 @@ test("Play on another film than the window's plays it", async () => {
   mockTarget = mockNoTarget;
   mockFilmInWindow = "item-2";
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockPlayMedia).toHaveBeenCalledTimes(1);
 });
 
@@ -1016,9 +1007,7 @@ test("a press that plays on the TV closes the picture in picture window first", 
     expect(loadOnReceiver).not.toHaveBeenCalled();
   });
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockReturnToPlayer).not.toHaveBeenCalled();
   expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
@@ -1042,9 +1031,7 @@ test("a download with a target plays here and says why", async () => {
 test("a downloaded item opened online plays on the target without asking", async () => {
   mockDownloaded = { item };
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
   expect(Alert.alert).not.toHaveBeenCalled();
   expect(mockShowModal).not.toHaveBeenCalled();
@@ -1054,7 +1041,7 @@ test("a play here of a downloaded item still asks which copy to play", async () 
   mockDownloaded = { item };
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
   const [, choose] = mockShowActionSheet.mock.calls[0];
   await act(async () => choose(0));
@@ -1071,9 +1058,7 @@ const connectingTo = (target: object) => ({
   state: "connecting",
 });
 const press = () =>
-  act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  act(async () => fireEvent.press(screen.getByLabelText("common.play")));
 
 test("a press while connecting casts once connected", async () => {
   mockTarget = connectingTo(mockSalon);
@@ -1280,22 +1265,40 @@ test("a server switch while waiting suppresses the failure alert", async () => {
   expect(loadOnReceiver).not.toHaveBeenCalled();
 });
 
+// "Play button" left out which episode, and that it goes on where it was left.
+test("a screen reader hears what Play starts", async () => {
+  const begun = {
+    ...(item as object),
+    UserData: { PlaybackPositionTicks: 10 * JELLYFIN_TICKS_PER_SECOND },
+  } as never;
+  const { rerender } = await render(
+    <PlayButton
+      item={begun}
+      selectedOptions={selectedOptions}
+      label='Resume S1 E2'
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Resume S1 E2" })).toBeTruthy();
+  await rerender(<PlayButton item={begun} selectedOptions={selectedOptions} />);
+  expect(
+    screen.getByRole("button", { name: "item_card.resume_time_left" }),
+  ).toBeTruthy();
+});
+
 // The label stays the button's; its value says where a press plays.
 test("a target names itself to screen readers", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
-  expect(
-    screen.getByLabelText("accessibility.play_button").props.accessibilityValue,
-  ).toEqual({ text: "player.play_on" });
+  expect(screen.getByLabelText("common.play").props.accessibilityValue).toEqual(
+    { text: "player.play_on" },
+  );
 });
 
 test("a screen reader reaches Play here", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
-    fireEvent(
-      screen.getByLabelText("accessibility.play_button"),
-      "accessibilityAction",
-      { nativeEvent: { actionName: "longpress" } },
-    ),
+    fireEvent(screen.getByLabelText("common.play"), "accessibilityAction", {
+      nativeEvent: { actionName: "longpress" },
+    }),
   );
   expect(mockShowActionSheet.mock.calls[0][0].options).toEqual([
     "player.play_here",
@@ -1309,9 +1312,7 @@ test("a screen reader does not reach Play here while the button is off", async (
   await render(
     <PlayButton item={item} selectedOptions={selectedOptions} disabled />,
   );
-  const { onAccessibilityAction } = screen.getByLabelText(
-    "accessibility.play_button",
-  ).props;
+  const { onAccessibilityAction } = screen.getByLabelText("common.play").props;
   await act(async () =>
     onAccessibilityAction({ nativeEvent: { actionName: "longpress" } }),
   );
@@ -1366,7 +1367,7 @@ test("a play here while a press waits plays here only", async () => {
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await press();
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
   const [, choose] = mockShowActionSheet.mock.calls[0];
   await act(async () => choose(0));
@@ -1382,7 +1383,7 @@ test("returning to the film in PiP cancels a press waiting for the receiver", as
   await press();
   expect(isPressForTargetHeld()).toBe(true);
   await act(async () =>
-    fireEvent(screen.getByLabelText("accessibility.play_button"), "longPress"),
+    fireEvent(screen.getByLabelText("common.play"), "longPress"),
   );
   const [, choose] = mockShowActionSheet.mock.calls[0];
   await act(async () => choose(0));
@@ -1413,7 +1414,7 @@ const twoPages = () =>
       <PlayButton item={other} selectedOptions={selectedOptions} />
     </>,
   );
-const playButtons = () => screen.getAllByLabelText("accessibility.play_button");
+const playButtons = () => screen.getAllByLabelText("common.play");
 
 test("a play here on another item's page keeps a press waiting here from casting", async () => {
   mockTarget = connectingTo(mockSalon);
@@ -1451,11 +1452,30 @@ test.each([
       selectedOptions={{ bitrate: { key, value: undefined } } as never}
     />,
   );
-  await act(async () =>
-    fireEvent.press(screen.getByLabelText("accessibility.play_button")),
-  );
+  await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(mockPlayMedia).toHaveBeenCalledWith(
     expect.objectContaining({ itemId: "item-1", bitrateValue: value }),
     { item },
+  );
+});
+
+// Its name follows what it plays, so the bench's Cast flow finds it by this.
+test("keeps one id whatever its name", async () => {
+  const { rerender } = await render(
+    <PlayButton item={item} selectedOptions={selectedOptions} itemIsComplete />,
+  );
+  expect(screen.getByTestId("play-button").props.accessibilityLabel).toBe(
+    "common.play",
+  );
+  await rerender(
+    <PlayButton
+      item={item}
+      selectedOptions={selectedOptions}
+      itemIsComplete
+      label='Resume S1 E2'
+    />,
+  );
+  expect(screen.getByTestId("play-button").props.accessibilityLabel).toBe(
+    "Resume S1 E2",
   );
 });

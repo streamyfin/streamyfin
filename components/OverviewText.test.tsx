@@ -27,4 +27,16 @@ describe("OverviewText", () => {
 
     expect(screen.getByText(text)).toBeTruthy();
   });
+
+  it("held to a number of lines, opens on a press and closes on the next", async () => {
+    await render(<OverviewText text='A long story' lines={3} />);
+    const story = () => screen.getByText("A long story");
+    expect(story().props.numberOfLines).toBe(3);
+
+    await fireEvent.press(story());
+    expect(story().props.numberOfLines).toBeUndefined();
+
+    await fireEvent.press(story());
+    expect(story().props.numberOfLines).toBe(3);
+  });
 });
