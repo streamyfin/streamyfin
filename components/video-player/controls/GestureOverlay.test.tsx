@@ -1,7 +1,19 @@
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { defaultValues, settingsAtom } from "@/utils/atoms/settings";
-import { GestureOverlay } from "./GestureOverlay";
+
+/** How long the system takes to answer a brightness change. */
+const mockAnswerMs = 24;
+jest.mock("expo-brightness", () => ({
+  getBrightnessAsync: async () => 0.5,
+  setBrightnessAsync: () =>
+    new Promise<void>((answer) => setTimeout(answer, mockAnswerMs)),
+}));
+
+// Required here rather than imported: an import runs before the mock's delay
+// exists.
+const { GestureOverlay } =
+  require("./GestureOverlay") as typeof import("./GestureOverlay");
 
 // The hold's start and end run on the next animation frame, and its feedback
 // fades out on a timer: fake timers run both, and none is left behind.
@@ -108,5 +120,47 @@ describe("the player's hold to speed", () => {
     expect(onHoldSpeedEnd).not.toHaveBeenCalled();
     await view.unmount();
     await flush();
+  });
+});
+
+describe("the player's brightness icon", () => {
+  const wait = (ms: number) =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+
+  // Of two quick drags, the first one's icon finished fading as the second
+  // ended. A change answered just before that end was drawn after it, which
+  // cancelled the hide: the icon stayed for good. Only one moment does it, so
+  // every gap over a few frames is tried.
+  test("leaves after two quick drags, whatever the time between them", async () => {
+    const stuck: number[] = [];
+    for (let gap = 0; gap <= 80; gap += 1) {
+      const { view } = await renderOverlay({ showControls: false });
+      const surface = view.getByTestId("player-gesture-surface");
+      let shown = false;
+      const drag = async (moves: number) => {
+        const touch = (pageY: number) => ({
+          nativeEvent: { pageX: 100, pageY },
+        });
+        await fireEvent(surface, "touchStart", touch(600));
+        for (let move = 1; move <= moves; move++) {
+          await fireEvent(surface, "touchMove", touch(600 - move * 12));
+          await wait(8);
+        }
+        shown = view.queryByText(/%$/) !== null;
+        await fireEvent(surface, "touchEnd", touch(600 - moves * 12));
+      };
+
+      await drag(16);
+      expect(shown).toBe(true);
+      await wait(gap);
+      await drag(10);
+      await wait(2000);
+
+      if (view.queryByText(/%$/)) stuck.push(gap);
+      await view.unmount();
+    }
+    expect(stuck).toEqual([]);
   });
 });

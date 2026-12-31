@@ -120,7 +120,10 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
             autoCorrect={false}
             textContentType='username'
             returnKeyType='next'
-            disabled={isDisabled}
+            hasTVPreferredFocus
+            // Not while loading: a field enabled again only as the login fails
+            // never gets the focus it asks for.
+            disabled={disabled}
           />
         </View>
 
@@ -142,7 +145,7 @@ export const TVAddUserForm: React.FC<TVAddUserFormProps> = ({
             autoCapitalize='none'
             textContentType='password'
             returnKeyType='done'
-            disabled={isDisabled}
+            disabled={disabled}
           />
         </View>
 
