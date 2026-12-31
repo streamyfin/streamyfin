@@ -1,7 +1,9 @@
 package expo.modules.mpvplayer
 
 import dev.jdtech.mpv.MPVLib as LibMPV
+import java.util.concurrent.ConcurrentHashMap
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,7 +17,7 @@ import org.robolectric.shadow.api.Shadow
 /** libmpv reduced to its properties: a read gives back the last write. */
 @Implements(LibMPV::class)
 class PropertyLibMpv {
-    val properties = mutableMapOf<String, Any>()
+    val properties = ConcurrentHashMap<String, Any>()
 
     @Implementation
     fun setPropertyDouble(name: String, value: Double) = properties.set(name, value)
@@ -60,6 +62,7 @@ class PropertyLibMpv {
 @Config(sdk = [34], shadows = [PropertyLibMpv::class], instrumentedPackages = ["dev.jdtech.mpv"])
 class ImageSubtitleSizeTest {
     private val renderer = MPVLayerRenderer(RuntimeEnvironment.getApplication())
+    private val controls = MpvControlQueue()
     private lateinit var mpv: PropertyLibMpv
 
     @Before fun startMpv() {
@@ -68,13 +71,19 @@ class ImageSubtitleSizeTest {
         val wrapper = MPVLib::class.java.getDeclaredConstructor(LibMPV::class.java)
             .apply { isAccessible = true }
             .newInstance(lib)
-        MPVLayerRenderer::class.java.getDeclaredField("mpv")
-            .apply { isAccessible = true }
-            .set(renderer, wrapper)
+        set("controls", controls)
+        set("mpv", wrapper)
     }
 
-    private fun assertScale(scale: Double) =
+    private fun set(field: String, value: Any) =
+        MPVLayerRenderer::class.java.getDeclaredField(field)
+            .apply { isAccessible = true }
+            .set(renderer, value)
+
+    private fun assertScale(scale: Double) {
+        assertTrue("mpv is still busy", controls.postAndWait(5_000) {})
         assertEquals(scale, mpv.properties["sub-scale"] as Double, 0.0)
+    }
 
     @Test fun anImageKeepsTheSizeItWasMadeWith() {
         renderer.setSubtitleScale(2.9)

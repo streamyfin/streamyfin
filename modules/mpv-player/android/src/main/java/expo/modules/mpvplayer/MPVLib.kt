@@ -26,6 +26,8 @@ class MPVLib private constructor(private val instance: LibMPV) : MpvTeardownHand
 
     private val guard = MpvHandleGuard()
 
+    internal val subtitleScale = MpvSubtitleScale(this)
+
     // Wrapper-owned subset of dev.jdtech.mpv.MPVLib.EventObserver, so
     // MPVLayerRenderer implements a stable signature. libmpv 1.1 reports
     // END_FILE through eventEndFile(); MpvEventForwarder passes it on here as

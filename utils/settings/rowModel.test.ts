@@ -529,8 +529,18 @@ describe("the player section", () => {
     ["an Android phone that never chose", { player: "classic" }, undefined, 0],
     [
       "an Android TV that never chose",
-      { platform: "androidtv", engine: "mpv" },
+      { platform: "androidtv", engine: "exoplayer" },
       undefined,
+      1,
+    ],
+    [
+      "an Android TV that chose MPV",
+      {
+        platform: "androidtv",
+        engine: "mpv",
+        stored: { videoPlayer: 0 },
+      },
+      0,
       0,
     ],
     [

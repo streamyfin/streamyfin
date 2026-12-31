@@ -52,6 +52,19 @@ export const commonScreenOptions: ICommonScreenOptions = {
   headerShadowVisible: false,
 };
 
+/** Pages whose picture goes up under the header, on Android too. */
+const pictureScreenOptions: ICommonScreenOptions = {
+  ...commonScreenOptions,
+  ...(Platform.OS === "android" && !Platform.isTV
+    ? {
+        headerTransparent: true,
+        headerStyle: { backgroundColor: "transparent" },
+      }
+    : {}),
+};
+
+const pictureRoutes = ["items/page", "series/[id]"];
+
 const routes = [
   "persons/[personId]",
   "studios/[studioId]",
@@ -74,7 +87,14 @@ const routes = [
 ];
 
 export const nestedTabPageScreenOptions: Record<string, ICommonScreenOptions> =
-  Object.fromEntries(routes.map((route) => [route, commonScreenOptions]));
+  Object.fromEntries(
+    routes.map((route) => [
+      route,
+      pictureRoutes.includes(route)
+        ? pictureScreenOptions
+        : commonScreenOptions,
+    ]),
+  );
 
 const watchlistSheetOptions: ICommonScreenOptions = {
   presentation: "modal",

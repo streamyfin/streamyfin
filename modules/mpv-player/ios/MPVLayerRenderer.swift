@@ -238,7 +238,7 @@ final class MPVLayerRenderer {
         get { stateQueue.sync { _isReadyToSeek } }
         set { stateQueue.async(flags: .barrier) { [weak self] in self?._isReadyToSeek = newValue } }
     }
-    private var isSeeking: Bool {
+    private(set) var isSeeking: Bool {
         get { stateQueue.sync { _isSeeking } }
         set { stateQueue.async(flags: .barrier) { [weak self] in self?._isSeeking = newValue } }
     }

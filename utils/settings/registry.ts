@@ -1284,7 +1284,8 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     kind: "enum",
     tsType: "VideoPlayer",
     // Unset on purpose: getActiveVideoPlayer resolves it, so installs that
-    // never chose keep following the platform's default.
+    // never chose keep following the platform's default — ExoPlayer on
+    // Android TV, MPV elsewhere.
     default: undefined,
     control: selectOf<VideoPlayer>()(
       [
@@ -1562,7 +1563,7 @@ export const RETIRED_SETTINGS: readonly RetiredSetting[] = [
     key: "enableH265ForChromecast",
     default: false,
     reason:
-      "0.56 casts through Jellyfin's own receiver; 0.55 still builds its Chromecast profile from it",
+      "0.56 casts through Streamyfin's own receiver; 0.55 still builds its Chromecast profile from it",
   },
   {
     key: "maxAutoPlayEpisodeCount",

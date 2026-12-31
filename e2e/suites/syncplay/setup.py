@@ -20,7 +20,7 @@ IDENTITY = {
     "SYNCPLAY_SEERR_CONTAINER": "streamyfin-syncplay-e2e-seerr",
     "SYNCPLAY_SEERR_PORT": "15055",
     "SYNCPLAY_RADARR_CONTAINER": "streamyfin-syncplay-e2e-radarr",
-    "SYNCPLAY_RADARR_PORT": "17878",
+    "SYNCPLAY_RADARR_PORT": "27878",
     "SYNCPLAY_BACKEND": "docker",
 }
 BACKEND_NAMES = ("docker", "native")
