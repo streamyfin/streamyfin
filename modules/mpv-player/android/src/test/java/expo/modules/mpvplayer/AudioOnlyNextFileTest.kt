@@ -4,6 +4,9 @@ import android.graphics.SurfaceTexture
 import android.os.Looper
 import android.view.Surface
 import dev.jdtech.mpv.MPVLib as LibMPV
+import expo.modules.kotlin.AppContext
+import expo.modules.mpvplayer.nativeplayer.MpvOwnership
+import expo.modules.mpvplayer.nativeplayer.engine.PlayerEngine
 import expo.modules.mpvplayer.nativeplayer.engine.VideoLoadConfig
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -59,14 +62,37 @@ class AudioOnlyNextFileTest {
         return mpv
     }
 
-    private fun MPVLayerRenderer.set(field: String, value: Any) =
-        MPVLayerRenderer::class.java.getDeclaredField(field)
+    /** The renderer's own start(), with only libmpv stubbed: what it replaces is under test. */
+    private fun MPVLayerRenderer.startAgain(): HungLibMpv {
+        var started = false
+        start(PlayerEngine.Owner.EMBEDDED_VIEW) { started = true }
+        waitUntil("The renderer never started") {
+            shadowOf(Looper.getMainLooper()).idle()
+            started
+        }
+        return HungLibMpv.created!!.also {
+            mpvs += it
+            it.properties.putAll(mapOf("aid" to "1", "vid" to "1"))
+        }
+    }
+
+    private fun waitUntil(failure: String, met: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!met()) {
+            assertTrue(failure, System.nanoTime() < deadline)
+            Thread.sleep(5)
+        }
+    }
+
+    private fun Any.set(field: String, value: Any) =
+        javaClass.getDeclaredField(field)
             .apply { isAccessible = true }
             .set(this, value)
 
     @After fun tearDown() {
         mpvs.forEach { it.coreAnswers.countDown() }
         renderers.forEach { it.stop() }
+        waitUntil("A stopped player kept the ownership") { MpvOwnership.owner == MpvOwnership.Owner.NONE }
     }
 
     private fun MPVLayerRenderer.fileLoaded() {
@@ -235,13 +261,81 @@ class AudioOnlyNextFileTest {
         renderer.stop()
         busy.countDown()
 
-        val next = renderer.startMpv()
+        val next = renderer.startAgain()
         val texture = SurfaceTexture(0)
         renderer.attachSurface(Surface(texture))
         renderer.setSubtitlePosition(77)
         next.waitFor("sub-pos=77")
-
         assertFalse("vid=1" in next.received)
+
+        // Its own switches go through its own queue: the stopped one's is closed.
+        renderer.setAudioOnlyWhenHidden(true)
+        renderer.detachSurface()
+        audioOnlyDelayPasses()
+        next.waitFor("vid=no")
+        renderer.attachSurface(Surface(texture))
+        next.waitFor("vid=1")
         texture.release()
+    }
+
+    // Fourth review of #2441: a load held up by a hung mpv goes on once that
+    // one answers, by then with the next player running. It ended the next
+    // player's suspension, and the surface brought no video back.
+    @Test fun aLoadLeftInAHungMpvDoesNotEndTheNextPlayersSuspension() {
+        val renderer = renderer()
+        val hung = mpvs.last()
+        val reached = CountDownLatch(1)
+        val busy = CountDownLatch(1)
+        hung.whileWorkingOn = {
+            if (it.startsWith("stop")) {
+                reached.countDown()
+                busy.await(10, TimeUnit.SECONDS)
+            }
+        }
+        renderer.load(VideoLoadConfig(url = "file:///old.mkv", audioOnlyWhenHidden = true))
+        assertTrue(reached.await(5, TimeUnit.SECONDS))
+        renderer.stop()
+
+        val next = renderer.startAgain()
+        renderer.opens(next, "new.mkv")
+        audioOnlyDelayPasses()
+        next.waitFor("vid=no")
+        busy.countDown()
+        hung.waitFor("destroy")
+
+        val texture = SurfaceTexture(0)
+        renderer.attachSurface(Surface(texture))
+        next.waitFor("vid=1")
+        texture.release()
+    }
+
+    // The JS player hands the same source over again when only the setting
+    // changed. It took that for nothing new and kept the setting it loaded with.
+    @Test fun theSettingChangedForTheFilePlayingAppliesWithoutLoadingItAgain() {
+        val renderer = renderer(audioOnly = false)
+        val mpv = mpvs.last()
+        val film = VideoLoadConfig(url = "file:///film.mkv", audioOnlyWhenHidden = false)
+        renderer.load(film)
+        mpv.waitFor("get playlist/0/id")
+        val view = MpvPlayerView(RuntimeEnvironment.getApplication(), appContext())
+        view.set("renderer", renderer)
+        view.set("loadedConfig", film)
+
+        view.loadVideo(film.copy(audioOnlyWhenHidden = true))
+        renderer.detachSurface()
+        audioOnlyDelayPasses()
+        mpv.waitFor("vid=no")
+
+        view.loadVideo(film)
+        mpv.waitFor("vid=1")
+        assertEquals(1, mpv.received.count { it.startsWith("loadfile") })
+    }
+
+    /** The view only keeps it, for its events and for the activity of picture in picture. */
+    private fun appContext(): AppContext {
+        val unsafe = Class.forName("sun.misc.Unsafe")
+        val instance = unsafe.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        return unsafe.getMethod("allocateInstance", Class::class.java)
+            .invoke(instance, AppContext::class.java) as AppContext
     }
 }

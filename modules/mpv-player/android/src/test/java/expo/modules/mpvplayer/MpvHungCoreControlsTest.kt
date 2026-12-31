@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer
 
+import android.content.Context
 import android.graphics.SurfaceTexture
 import android.os.Looper
 import android.view.Surface
@@ -29,6 +30,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.util.ReflectionHelpers
 
 /** libmpv whose core answers no call until [coreAnswers] opens, as when a decoder hangs. */
 @Implements(LibMPV::class)
@@ -81,6 +83,14 @@ class HungLibMpv {
     @Implementation
     fun destroy() = answer("destroy")
 
+    /** For an mpv that start() makes. It answers from the outset: start() waits for it. */
+    @Implementation
+    fun nativeCreate(lib: LibMPV, context: Context): Long {
+        coreAnswers.countDown()
+        created = this
+        return 1
+    }
+
     @Implementation
     fun command(cmd: Array<String>) {
         if (cmd[0] == "loadfile") {
@@ -106,10 +116,17 @@ class HungLibMpv {
     }
 
     companion object {
-        // Stands in for the class initializer, which loads the native library.
+        /** The mpv the last start() made. */
+        @Volatile var created: HungLibMpv? = null
+
+        // Stands in for the class initializer, which also loads the native library.
         @Implementation
         @JvmStatic
-        fun __staticInitializer__() = Unit
+        fun __staticInitializer__() = ReflectionHelpers.setStaticField(
+            LibMPV::class.java,
+            "Companion",
+            Shadow.newInstanceOf(LibMPV.Companion::class.java),
+        )
     }
 }
 

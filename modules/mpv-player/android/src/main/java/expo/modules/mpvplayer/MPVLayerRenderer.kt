@@ -910,8 +910,11 @@ class MPVLayerRenderer(
 
         // Dropped if a newer load comes before mpv gets to it.
         val target = mpv
+        // With the mpv it belongs to: once a hung one lets open() go on, the
+        // field can already hold the next player's.
+        val track = videoTrack
         if (target != null) {
-            val openIt = { open(target, complete(target, config), generation) }
+            val openIt = { open(target, track, complete(target, config), generation) }
             if (reopen) controls.reopenFile(openIt) else controls.replaceFile(openIt)
         } else {
             loadGenerations.open(generation)
@@ -926,7 +929,7 @@ class MPVLayerRenderer(
     }
 
     /** The mpv side of [load], on the control queue. */
-    private fun open(player: MPVLib, config: VideoLoadConfig, generation: Long) {
+    private fun open(player: MPVLib, track: VideoTrackSuspension, config: VideoLoadConfig, generation: Long) {
         // Held up by a hung mpv until after stop(): what follows is the next film's by now.
         if (mpv !== player) return
         // Read at MPV_EVENT_FILE_LOADED. Set here and not in load(), so that the
@@ -977,7 +980,7 @@ class MPVLayerRenderer(
 
         // A switch made for the previous file would leave its track selection
         // to this one.
-        videoTrack.endForNextFile(player.trackProperties())
+        track.endForNextFile(player.trackProperties())
         // Load the file
         player.command(arrayOf("loadfile", config.url, "replace"))
         // loadfile left this file as the playlist's only entry; its
