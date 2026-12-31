@@ -84,7 +84,10 @@ jest.mock("expo-router", () => ({
   usePreventRemove: () => mockNoop,
   unstable_useIsNavigating: () => false,
   useIsFocused: () => true,
-  useNavigation: () => ({ isFocused: () => true }),
+  useNavigation: () => ({
+    isFocused: () => true,
+    getParent: () => ({ addListener: () => () => {} }),
+  }),
 }));
 jest.mock("@/hooks/useAppRouter", () => ({
   __esModule: true,

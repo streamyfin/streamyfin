@@ -17,18 +17,24 @@
  * is what sign out looks like: there is no key, and the registration forgets the one
  * it sent, so signing in again on the same server, as the same user, with the same
  * token, posts again. Sign out deleted the device.
+ *
+ * A null token is an answer, not a missing one: notifications are refused, and what the
+ * plugin should hold is nothing. Its key only names the session.
  */
 export const pushRegistrationKey = (
   serverUrl: string | null | undefined,
   userId: string | undefined,
-  token: string | undefined,
+  token: string | null | undefined,
   language?: string | undefined,
   posterServerUrl?: string | undefined,
   capabilities?: { channels: number; categories: number },
-): string | null =>
-  serverUrl && userId && token
+): string | null => {
+  if (!serverUrl || !userId) return null;
+  if (token === null) return `${serverUrl}|${userId}`;
+  return token
     ? `${serverUrl}|${userId}|${token}|${language ?? ""}|${posterServerUrl ?? ""}|${capabilities?.channels ?? 0}.${capabilities?.categories ?? 0}`
     : null;
+};
 
 // The last write queued, which the next one waits for.
 let pending: Promise<unknown> = Promise.resolve();
