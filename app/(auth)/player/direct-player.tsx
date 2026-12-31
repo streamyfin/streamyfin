@@ -93,7 +93,12 @@ import {
   parseBitrateParam,
   withDefaultBitrate,
 } from "@/utils/bitrate";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  getJellyfinHeadersForUrl,
+  hasHeaders,
+  hasUrlLogin,
+  isUrlForBaseUrl,
+} from "@/utils/customHeaders";
 import {
   type PausedRouteParams,
   pausedQuery,
@@ -1446,8 +1451,23 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // Only for what the Jellyfin server serves, not a remote stream.
-      if (!isRemoteStream) headers.Authorization = STREAM_AUTHORIZATION;
+      // What the source requires is for whoever fetches it: the server, unless
+      // the player streams the source's own Path (remote and not transcoded).
+      const required =
+        isRemoteStream && !mediaSource?.TranscodingUrl
+          ? stream.requiredHttpHeaders
+          : undefined;
+      // Only for what the Jellyfin server serves, a remote source it transcodes
+      // included, and never next to headers the source requires or to the login
+      // in its address.
+      if (
+        !isRemoteStream ||
+        (!hasHeaders(required) &&
+          !hasUrlLogin(stream.url) &&
+          isUrlForBaseUrl(stream.url, api?.basePath ?? ""))
+      ) {
+        headers.Authorization = STREAM_AUTHORIZATION;
+      }
 
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
@@ -1457,15 +1477,7 @@ export default function DirectPlayerPage() {
         getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
       );
 
-      // What the source requires is for whoever fetches it: the server, unless
-      // the player streams the source's own Path (remote and not transcoded).
-      if (
-        isRemoteStream &&
-        !mediaSource?.TranscodingUrl &&
-        stream?.requiredHttpHeaders
-      ) {
-        Object.assign(headers, stream.requiredHttpHeaders);
-      }
+      Object.assign(headers, required);
 
       // Last, so a custom or required header of the same name is kept as is.
       const withLanguage = withAcceptLanguageForUrl(

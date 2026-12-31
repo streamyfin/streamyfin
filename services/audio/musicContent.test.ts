@@ -16,13 +16,15 @@ import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import type { Audiobook } from "@/utils/audiobooks/books";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
+import { createBookContent } from "./bookContent";
 import { createMusicContent } from "./musicContent";
-import type { OutputEvent } from "./output";
+import type { OutputEvent, OutputStart } from "./output";
 
 jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: jest.fn(() => null),
@@ -363,6 +365,144 @@ describe("music on the audio session", () => {
 
     await content.start(items("a", "b"), { index: 0 });
     expect(session.getSnapshot().kind).toBe("music");
+  });
+
+  describe("music asked for over a book, its buttons not set yet", () => {
+    const book = (
+      id: string,
+      Chapters?: BaseItemDto["Chapters"],
+    ): Audiobook => ({
+      id,
+      title: id,
+      authors: [],
+      narrators: [],
+      imageItemId: null,
+      folderId: null,
+      parts: [{ ...item(id), Chapters }],
+    });
+    /** A book that plays, then music asked for: `buttonsSet` lets its start go on, `detailRead` the other book's. */
+    const overABook = async (asked: "start" | "addToQueue") => {
+      const context = started(setup());
+      const { content, output, session } = context;
+      let detailRead = () => {};
+      const books = createBookContent({
+        session,
+        readBook: async () => null,
+        account: () => "account-a",
+        now: Date.now,
+        isOffline: () => false,
+        withDetail: (listed) =>
+          new Promise((resolve) => {
+            detailRead = () => resolve(book(listed.id, []));
+          }),
+      });
+      detachAll.push(books.attach());
+      await books.resumeBook(book("p1", []));
+      await flush();
+
+      const { setRemoteControls } = output;
+      let buttonsSet = () => {};
+      output.setRemoteControls = (controls) => {
+        output.setRemoteControls = setRemoteControls;
+        void setRemoteControls(controls);
+        return new Promise((resolve) => {
+          buttonsSet = resolve;
+        });
+      };
+      if (asked === "start") void content.start(items("song"), { index: 0 });
+      else content.addToQueue(items("song"));
+      return {
+        ...context,
+        books,
+        buttonsSet: () => {
+          buttonsSet();
+          return flush();
+        },
+        detailRead: () => {
+          detailRead();
+          return flush();
+        },
+        startedIds: () =>
+          (output.argsOf("start") as OutputStart[]).map(
+            (start) => start.current.item.Id,
+          ),
+      };
+    };
+
+    it.each(["start", "addToQueue"] as const)(
+      "another book asked for since then plays (%s)",
+      async (asked) => {
+        const context = await overABook(asked);
+        void context.books.resumeBook(book("p2"));
+        await context.buttonsSet();
+        await context.detailRead();
+
+        expect(context.startedIds()).toEqual(["p1", "p2"]);
+        expect(context.books.getState().book?.id).toBe("p2");
+      },
+    );
+
+    it("the book that plays has its buttons while another one is read", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
+    it("the same book played again gets its buttons back", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p1", []));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
+    it("the music has its buttons when the book fails, another one asked for since", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      context.output.emit({
+        type: "error",
+        key: "k0",
+        slot: "current",
+        message: "gone",
+      });
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1", "song"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "music",
+      });
+    });
+
+    it.each([
+      ["fails", "error"],
+      ["is marked finished", "finished"],
+    ] as const)(
+      "the music still plays when the book %s",
+      async (_name, how) => {
+        const context = await overABook("start");
+        if (how === "error") {
+          context.output.emit({
+            type: "error",
+            key: "k0",
+            slot: "current",
+            message: "gone",
+          });
+        } else await context.books.markFinishedHere(book("p1", []));
+        await flush();
+        expect(context.session.getSnapshot().kind).toBeNull();
+        await context.buttonsSet();
+
+        expect(context.startedIds()).toEqual(["p1", "song"]);
+      },
+    );
   });
 
   it.each([

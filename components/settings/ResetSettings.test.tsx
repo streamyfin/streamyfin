@@ -59,8 +59,8 @@ jest.mock("@/providers/GlobalModalProvider", () => ({
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: true }),
 }));
-jest.mock("@/hooks/useMyNotifications", () => ({
-  useMyNotifications: () => ({ supported: false }),
+jest.mock("@/hooks/useNotificationsOffered", () => ({
+  useNotificationsOffered: () => false,
 }));
 // The results of the search have a spec of their own (SettingsSearch.test.tsx).
 jest.mock("@/components/settings/SettingsSearch", () => ({

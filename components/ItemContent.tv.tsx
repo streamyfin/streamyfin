@@ -947,6 +947,7 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
               >
                 {playable && (
                   <TVButton
+                    testID='tv-play-button'
                     onPress={handlePlay}
                     hasTVPreferredFocus
                     variant='primary'

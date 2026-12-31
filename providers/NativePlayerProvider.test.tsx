@@ -20,6 +20,7 @@ import {
 import { useWebSocket } from "@/hooks/useWebsockets";
 import type { NativePlayerEvents } from "@/modules/mpv-player";
 import type { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { musicContent } from "@/services/audio/musicContent";
 import { networkStatusModule } from "@/test-utils/appProviders";
 import {
   type CastDoubleState,
@@ -29,9 +30,13 @@ import {
 } from "@/test-utils/cast";
 import { router } from "@/test-utils/expoRouter";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
-import type { makeApi } from "@/test-utils/jellyfinApi";
+import { makeApi } from "@/test-utils/jellyfinApi";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
+import {
+  apiAtom as sessionApiAtom,
+  userAtom as sessionUserAtom,
+} from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { remotePanelUpAtom } from "@/utils/atoms/playerPanel";
 import { remoteForeignAtom, remotePlayAtom } from "@/utils/atoms/remotePlayer";
@@ -379,7 +384,7 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
     const playSessionId = `play-session-${mockNegotiation.count}`;
     const url = `https://jellyfin.example.com/Videos/${req.itemId}/stream?PlaySessionId=${playSessionId}`;
     return {
-      config: { stream: { url, autoplay: true } },
+      config: { stream: { url, autoplay: true }, engine: mockEngine },
       seed: {
         item: item ?? {
           Id: req.itemId,
@@ -3479,6 +3484,93 @@ describe("a play from elsewhere beside the remote's panel", () => {
   });
 });
 
+// The type of the item it starts with tells the two apart, read once for both.
+describe("a play from another client, by what it starts with", () => {
+  const { store: appStore } =
+    jest.requireActual<typeof import("@/utils/store")>("@/utils/store");
+  let startMusic: jest.SpiedFunction<typeof musicContent.start>;
+  const receiveA = async (item: BaseItemDto) => {
+    startMusic = jest.spyOn(musicContent, "start").mockResolvedValue(undefined);
+    const server = makeApi();
+    server.mock.onGet().reply((config) => {
+      const isList = !config.url?.includes(`/Items/${item.Id}`);
+      return [200, isList ? { Items: [item] } : item];
+    });
+    appStore.set(sessionApiAtom, server);
+    appStore.set(sessionUserAtom, { Id: "user-1" });
+    await mount();
+    await act(async () => socketMessage("Play", { ItemIds: [item.Id] }));
+    await waitFor(() =>
+      expect(startMusic.mock.calls.length + mockNegotiation.count).toBe(1),
+    );
+  };
+  afterEach(() => {
+    appStore.set(sessionApiAtom, null);
+    appStore.set(sessionUserAtom, null);
+  });
+
+  test.each([true, false])(
+    "a song goes to the music player, native support %s",
+    async (available) => {
+      jest
+        .spyOn(nativePlayerMock, "isNativePlayerModuleAvailable")
+        .mockReturnValue(available);
+      const song: BaseItemDto = { Id: "song-1", Type: "Audio" };
+      await receiveA(song);
+      expect(startMusic).toHaveBeenCalledWith(
+        [song],
+        expect.objectContaining({ index: 0 }),
+      );
+      expect(mockNative.presented).toEqual([]);
+      expect(router.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  // Its stream can take seconds: opened after them, it cut the songs asked for since.
+  test("songs sent while a film is on its way keep it from opening", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    holdNegotiations();
+    await act(async () => void play("item-2"));
+    await act(async () => socketMessage("Play", { ItemIds: ["song-1"] }));
+    await waitFor(() => expect(startMusic).toHaveBeenCalled());
+    await releaseNegotiations();
+    expect(mockNative.presented).toEqual([]);
+  });
+
+  test("songs still being read as the phone joins a SyncPlay group do not start", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const server = makeApi();
+    server.mock.onGet().reply(async () => {
+      await held;
+      return [200, { Id: "song-2", Type: "Audio" }];
+    });
+    appStore.set(sessionApiAtom, server);
+    await act(async () => socketMessage("Play", { ItemIds: ["song-2"] }));
+    mockSyncPlay.enabled = true;
+    try {
+      answer();
+      await settle();
+      expect(server.mock.history.get.length).toBeGreaterThan(0);
+      expect(startMusic).not.toHaveBeenCalled();
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+  });
+
+  test("a film goes to the video player, which does not read it again", async () => {
+    const film: BaseItemDto = { Id: "film-1", Type: "Movie" };
+    await receiveA(film);
+    expect(startMusic).not.toHaveBeenCalled();
+    expect(mockNegotiation.params.at(-1)).toMatchObject({ item: film });
+  });
+});
+
 describe("a remote play the native player declines", () => {
   const remotePlay = (itemId: string) =>
     act(async () => socketMessage("Play", { ItemIds: [itemId] }));
@@ -3854,8 +3946,12 @@ describe("Auto during playback", () => {
     );
   });
 
-  test("asks nothing for a seek the server is slow to answer, until it landed", async () => {
-    const tick = (extra: { trackingOnly?: boolean; didSeek?: boolean }) =>
+  test("asks nothing for a seek the server is slow to answer, until media came", async () => {
+    const tick = (extra: {
+      trackingOnly?: boolean;
+      didSeek?: boolean;
+      cacheSeconds?: number;
+    }) =>
       act(async () =>
         mockNative.emit("onProgress", {
           position: 90,
@@ -3882,11 +3978,140 @@ describe("Auto during playback", () => {
     await settle();
     expect(mockNegotiation.params).toHaveLength(1);
 
-    // A stall counts again after the landing's grace.
+    // Nothing came since it landed: that wait is still the seek's.
     await playerState(true);
     await wait(7_000);
     await settle();
+    expect(mockNegotiation.params).toHaveLength(1);
+
+    // Media came: a stall counts again.
+    await tick({ cacheSeconds: 5 });
+    await playerState(false);
+    await wait(1_000);
+    await playerState(true);
+    await wait(3_000);
+    await settle();
     expect(mockNegotiation.params).toHaveLength(2);
+  });
+
+  // mpv empties its cache for some tracks and says no seek: picking a subtitle
+  // read as a slow link.
+  describe("once another track is picked", () => {
+    const pick = async (kind: "audio" | "subtitle", jellyfinIndex: number) => {
+      await act(async () =>
+        mockNative.emit("onTrackSelectionRequested", {
+          kind,
+          jellyfinIndex,
+          positionSec: 6,
+        }),
+      );
+      await settle();
+    };
+    /** The player loads for longer than a stall may last. */
+    const load = async () => {
+      await playerState(true);
+      await wait(7_000);
+      await settle();
+    };
+    const listSubtitles = () =>
+      jest
+        .spyOn(nativePlayerMock, "nativePlayerGetSubtitleTracks")
+        .mockResolvedValue([
+          { id: 1, lang: "fre" },
+          { id: 2, lang: "eng" },
+        ] as never);
+
+    beforeEach(async () => {
+      mockNegotiation.streams = [
+        { Type: "Audio", Index: 1, Language: "fre" },
+        { Type: "Audio", Index: 2, Language: "eng" },
+        { Type: "Subtitle", Index: 3, Language: "fre" },
+        { Type: "Subtitle", Index: 4, Language: "eng" },
+      ];
+      mockNegotiation.audioIndex = 1;
+      mockNative.audioTracks = [{ lang: "fre" }, { lang: "eng" }];
+      listSubtitles();
+    });
+
+    const start = async (engine: typeof mockEngine = "mpv") => {
+      mockEngine = engine;
+      await mount();
+      await playAt("auto");
+      await playerState(false);
+      await wait(6_000);
+    };
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "asks nothing while the player loads the %s",
+      async (kind, index) => {
+        await start();
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(1);
+      },
+    );
+
+    test.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)(
+      "counts a stall after the same %s is picked again",
+      async (kind, index) => {
+        await start();
+        await pick(kind, index);
+        await wait(6_000);
+
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(2);
+      },
+    );
+
+    test("counts a stall after the subtitles are turned off", async () => {
+      await start();
+      await pick("subtitle", 4);
+      await wait(6_000);
+
+      await pick("subtitle", -1);
+      await load();
+
+      expect(mockNegotiation.params).toHaveLength(2);
+    });
+
+    // ExoPlayer changes track without loading again: its wait is the link's.
+    describe.each([
+      ["audio", 2],
+      ["subtitle", 4],
+    ] as const)("on ExoPlayer, the %s", (kind, index) => {
+      test("counts a stall", async () => {
+        await start("exoplayer");
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(2);
+      });
+
+      // The player keeps the engine it opened with, whatever the setting says.
+      test("counts a stall after the setting changed and the stream was swapped", async () => {
+        await start("exoplayer");
+        mockEngine = "mpv";
+        await stall();
+        await loaded();
+        expect(mockNative.loaded).toHaveLength(1);
+        await playerState(false);
+        await wait(6_000);
+
+        await pick(kind, index);
+        await load();
+
+        expect(mockNegotiation.params).toHaveLength(3);
+      });
+    });
   });
 
   test("asks again after a while when the lower stream could not start", async () => {

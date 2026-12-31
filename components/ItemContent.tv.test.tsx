@@ -288,6 +288,17 @@ test.each([
   },
 );
 
+// The end-to-end flows press Play by its id, whatever the language.
+test("Play carries a fixed id on the element that takes the focus", async () => {
+  await renderPage(movieWithSources);
+  const play = screen.getByTestId("tv-play-button");
+  expect(play.props.focusable).toBe(true);
+  await act(async () => {
+    await fireEvent.press(play);
+  });
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
 // Each version numbers its streams on its own, and flags a forced track as the
 // default one, as many releases do.
 const version = (

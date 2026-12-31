@@ -35,6 +35,12 @@ internal interface QueueHost {
    * What is about to run, before it does, and after each change. Null while the queue must wait.
    */
   fun onStatus(status: QueueStatus): QueuePermission?
+
+  /**
+   * The permission with which what runs may go on after all, asked as
+   * [DownloadQueue.interruptRevoked] would stop it. Null when it may not.
+   */
+  fun mayGoOn(status: QueueStatus): QueuePermission?
 }
 
 internal data class QueueStatus(
@@ -103,7 +109,8 @@ internal class DownloadQueue(
   private class Running(
     val taskId: Int,
     val download: QueuedDownload,
-    val permission: QueuePermission
+    /** Another one once the app is back before a stop is heard of, see [interruptRevoked]. */
+    @Volatile var permission: QueuePermission
   ) {
     lateinit var transfer: Transfer
     var stop: Stop? = null
@@ -148,6 +155,12 @@ internal class DownloadQueue(
   /** Starts what can start. For any moment where that may have changed. */
   fun advance() = synchronized(lock) { settle() }
 
+  /** [advance] for the app that comes to the front, see [QueueRules.onAppOpened]. */
+  fun onAppOpened() = synchronized(lock) {
+    downloads = downloads.map(QueueRules::onAppOpened)
+    settle()
+  }
+
   /**
    * Adds a download, or refreshes the one with the same destination, which keeps its place. One
    * that is running is left alone.
@@ -182,18 +195,12 @@ internal class DownloadQueue(
    * the file is settled, on any thread.
    */
   fun pause(taskId: Int, onPaused: (Long?) -> Unit): Unit = synchronized(lock) {
-    val download = find(taskId)
-    if (download == null) {
-      onPaused(null)
-      return
-    }
-    if (download.state == QueueState.RUNNING) {
-      stopRunning(Stop.PAUSED, onPaused)
-    } else {
-      onPaused(download.keptBytes)
-    }
-    remove(download.destinationPath)
-    settle()
+    pause(find(taskId), onPaused)
+  }
+
+  /** The same for the download that writes to [path], which has no task while it is in line. */
+  fun pauseTo(path: String, onPaused: (Long?) -> Unit): Unit = synchronized(lock) {
+    pause(find(path), onPaused)
   }
 
   /** @return false when the task is not one of the queue. */
@@ -260,10 +267,18 @@ internal class DownloadQueue(
   /**
    * The system takes back the time it gave. What runs stops, to go on from there once [host] lets
    * it. A transfer that was cancelled or paused is already on its way out, for its own reason.
+   *
+   * This comes from a thread of its own, so the app can be back first: the transfer then goes on,
+   * if the system lets it run by now. It does not while a new job is still to start.
+   *
+   * @param lostNetwork whether that is why. The transfer is then stopped in any case: it would stay
+   * on the network that is gone.
    */
-  fun interruptRevoked() = synchronized(lock) {
-    val current = running ?: return@synchronized
-    if (current.stop == null && current.permission.interrupted) stopRunning(Stop.INTERRUPTED)
+  fun interruptRevoked(lostNetwork: Boolean = false): Unit = synchronized(lock) {
+    val current = running ?: return
+    if (current.stop != null || !current.permission.interrupted) return
+    val renewed = if (lostNetwork) null else host.mayGoOn(status())
+    if (renewed == null) stopRunning(Stop.INTERRUPTED) else current.permission = renewed
   }
 
   // Everything below assumes the lock is held.
@@ -271,6 +286,20 @@ internal class DownloadQueue(
   private fun find(path: String) = downloads.find { it.destinationPath == path }
 
   private fun find(taskId: Int) = downloads.find { taskIds[it.destinationPath] == taskId }
+
+  private fun pause(download: QueuedDownload?, onPaused: (Long?) -> Unit) {
+    if (download == null) {
+      onPaused(null)
+      return
+    }
+    if (download.state == QueueState.RUNNING) {
+      stopRunning(Stop.PAUSED, onPaused)
+    } else {
+      onPaused(download.keptBytes)
+    }
+    remove(download.destinationPath)
+    settle()
+  }
 
   private fun replace(download: QueuedDownload) {
     downloads = downloads.map {
@@ -364,7 +393,7 @@ internal class DownloadQueue(
     }
     running = current
     host.execute {
-      val result = if (permission.interrupted) {
+      val result = if (current.permission.interrupted) {
         TransferResult.Stopped(download.keptBytes)
       } else {
         current.transfer.runGuarded()
