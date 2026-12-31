@@ -30,6 +30,10 @@ jest.mock("@/constants/Audio", () => ({
   REMOTE_PLAY_ITEM_TIMEOUT_MS: 60,
   REMOTE_PLAY_QUEUE_TIMEOUT_MS: 60,
 }));
+jest.mock("@/constants/Playback", () => ({
+  ...jest.requireActual("@/constants/Playback"),
+  NATIVE_PLAYER_CLOSE_WAIT_MS: 400,
+}));
 jest.mock("@/utils/jellyfin/audio/getAudioStreamUrl", () => ({
   getAudioStreamUrl: async () => null,
 }));
@@ -289,6 +293,32 @@ describe("PlayNow with songs", () => {
     expect(phone.playing()).toBe("a");
     expect(phone.starts()).toBe(3);
   });
+
+  test.each([
+    ["is not undone", false, 1],
+    ["then a play asks for them again", true, 2],
+  ])(
+    "a pause while the engine is still the film's %s",
+    async (_name, playsAgain, starts) => {
+      const phone = setup();
+      mockLeaveVideo = enterVideoSession();
+      const release = hold(phone.output, "start");
+      const received = phone.receive({ ItemIds: ["a"] });
+      await settle();
+      await phone.session.pause();
+      if (playsAgain) await phone.session.play();
+      phone.output.emit({
+        type: "error",
+        key: phone.session.getSnapshot().entries[0].key,
+        slot: "current",
+        message: AUDIO_ENGINE_BUSY,
+      });
+      release();
+      await received;
+      expect(phone.starts()).toBe(starts);
+      expect(phone.session.getSnapshot().playWhenReady).toBe(playsAgain);
+    },
+  );
 
   test("a book asked for here while the songs start after a film wins", async () => {
     const phone = setup();

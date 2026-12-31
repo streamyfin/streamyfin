@@ -134,16 +134,22 @@ export const createRemotePlay = ({
 
   /**
    * Android gives a film's mpv back a moment after its player closed, and refuses the songs until then: they are asked
-   * again for that long, unless dropped.
+   * again for that long, unless dropped or paused.
    */
   const startOnceFree = async (
     start: () => Promise<void>,
     isDropped: () => boolean,
   ) => {
     let refused = false;
-    const leave = session.subscribeEvents((event) => {
+    let isPaused = false;
+    const leaveEvents = session.subscribeEvents((event) => {
       if (event.type === "error" && event.message === AUDIO_ENGINE_BUSY)
         refused = true;
+    });
+    const leaveState = session.subscribe(() => {
+      const { state, playWhenReady } = session.getSnapshot();
+      // A refusal drops the play asked too, but always as an error.
+      if (state !== "error") isPaused = !playWhenReady;
     });
     try {
       await start();
@@ -158,10 +164,11 @@ export const createRemotePlay = ({
         if (isDropped()) return;
         if (!refused) continue;
         refused = false;
-        await content.play();
+        if (!isPaused) await content.play();
       }
     } finally {
-      leave();
+      leaveEvents();
+      leaveState();
     }
   };
 
