@@ -212,10 +212,13 @@ export const createPlayOnOutput = ({
     emit({ type: "rate", rate: 1 });
     const asked = requested;
     requested = null;
-    if (asked && asked.startSeconds !== startSeconds)
-      await output.seekTo(asked.startSeconds);
-    if (mine !== generation) return;
-    if (asked?.play === false) await controller.press({ type: "pause" });
+    // Both at once: a press made while the device answers comes after them.
+    await Promise.all([
+      asked && asked.startSeconds !== startSeconds
+        ? output.seekTo(asked.startSeconds)
+        : undefined,
+      asked?.play === false ? controller.press({ type: "pause" }) : undefined,
+    ]);
     if (mine !== generation) return;
     const state = controller.state();
     // Its own from before this queue, until the plan below sets the session's.
@@ -424,7 +427,7 @@ export const createPlayOnOutput = ({
       if (!device || !entry) return;
       position = seconds;
       emit({ type: "seeked", key: entry.key, positionSeconds: seconds });
-      if (!stopped && !editOnPlay)
+      if (!stopped)
         await controller.press({ type: "seek", positionSec: seconds });
     },
 

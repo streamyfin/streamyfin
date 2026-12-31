@@ -214,6 +214,21 @@ test("a pause and a seek made while it loads go once it plays", async () => {
   ]);
 });
 
+test("a play pressed as it starts comes after the pause made while it loaded", async () => {
+  const { output, actions, takes, pressed } = setUp();
+  void output.start(start());
+  await output.pause();
+  await output.seekTo(40);
+  pressed.wait = new Promise(() => {});
+  await takes();
+  void output.play();
+  expect(actions).toEqual([
+    { type: "seek", positionSec: 40 },
+    { type: "pause" },
+    { type: "play" },
+  ]);
+});
+
 // The device names the track, not its place: only the start over says that the next copy plays.
 describe("a track twice in a row", () => {
   const again = { ...b, key: "k-again" };
@@ -259,10 +274,13 @@ test("a pause made while it loads does not reach the device chosen since", async
     sent = resolve;
   });
   await takes();
+  const sentBefore = [...actions];
   leaves("playon:other");
   sent();
   await jest.advanceTimersByTimeAsync(0);
-  expect(actions).toEqual([{ type: "seek", positionSec: 50 }]);
+  // Both went to the first device, before the other was chosen.
+  expect(sentBefore).toHaveLength(2);
+  expect(actions).toEqual(sentBefore);
 });
 
 // Only the end of a long queue is there: what the device starts over with is not what comes next.
@@ -435,6 +453,20 @@ describe("editing the queue", () => {
     void output.play();
     expect(actions).toEqual([]);
     expect(idsOf(loads[1])).toEqual(["a", "b", "d", "c"]);
+  });
+
+  test("a seek made after it moves the paused device, and the play goes on there", async () => {
+    const { output, loads, says, actions } = await playingB({
+      upcoming: [c, d],
+    });
+    says("paused", "b", 30);
+    await output.setUpcoming([d, c], [a]);
+    await output.seekTo(50);
+    expect(actions).toEqual([{ type: "seek", positionSec: 50 }]);
+    // Any news of the device, its volume say, tells where it is.
+    says("paused", "b", 50);
+    void output.play();
+    expect(loads[1]).toMatchObject({ startPositionTicks: 50 * TICKS });
   });
 
   test.each(["paused", "stopped"] as const)(
