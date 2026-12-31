@@ -9,6 +9,7 @@ import { useTracksDownload } from "./useTracksDownload";
 
 const mockDownloaded = new Set<string>();
 const mockCached = new Set<string>();
+const mockDownloading = new Set<string>();
 jest.mock("@/providers/AudioStorage", () => {
   const { EventEmitter } = jest.requireActual("eventemitter3");
   return {
@@ -17,6 +18,7 @@ jest.mock("@/providers/AudioStorage", () => {
     getLocalPath: (id: string) =>
       mockDownloaded.has(id) || mockCached.has(id) ? `file:///${id}` : null,
     isCached: (id: string) => mockCached.has(id),
+    isPermanentDownloading: (id: string) => mockDownloading.has(id),
     isPermanentlyDownloaded: (id: string) => mockDownloaded.has(id),
   };
 });
@@ -28,7 +30,7 @@ const tracks: BaseItemDto[] = [{ Id: "a" }, { Id: "b" }];
 const show = async (list: BaseItemDto[] | undefined) =>
   (await renderHook(() => useTracksDownload(list))).result;
 
-/** The storage says so once a file is there. */
+/** The storage says so once a file is there, and forgets the download just after. */
 const arrives = (itemId: string) =>
   act(async () => {
     mockDownloaded.add(itemId);
@@ -37,12 +39,27 @@ const arrives = (itemId: string) =>
       localPath: `/${itemId}`,
       permanent: true,
     });
+    mockDownloading.delete(itemId);
   });
+
+/** The addresses come after the press has rendered, as over the network. */
+const press = async (result: Awaited<ReturnType<typeof show>>) => {
+  const answered = Promise.withResolvers<void>();
+  const answer = jest.mocked(getAudioStreamUrl).getMockImplementation();
+  jest.mocked(getAudioStreamUrl).mockImplementationOnce(async (...asked) => {
+    await answered.promise;
+    return answer?.(...asked) ?? null;
+  });
+  await act(async () => void result.current.download());
+  expect(result.current.isDownloading).toBe(true);
+  await act(async () => answered.resolve());
+};
 
 beforeEach(() => {
   mockDownloaded.clear();
   mockCached.clear();
-  jest.mocked(downloadTrack).mockClear();
+  mockDownloading.clear();
+  jest.mocked(downloadTrack).mockReset();
   jest
     .mocked(getAudioStreamUrl)
     .mockImplementation(async (_api, _user, id) => ({
@@ -91,4 +108,38 @@ test("downloads a song the look-ahead cached, and leaves one already downloaded"
     ["a", "stream:a", expect.objectContaining({ permanent: true })],
   ]);
   expect(result.current.isDownloading).toBe(false);
+});
+
+// A start answers at once: the button offered the download again while the songs came.
+test("stays busy until the songs have arrived, and offers one that failed again", async () => {
+  jest.mocked(downloadTrack).mockImplementation(async (id) => {
+    mockDownloading.add(id);
+  });
+  const result = await show(tracks);
+  await press(result);
+  expect(result.current.isDownloading).toBe(true);
+  await arrives("a");
+  expect(result.current.isDownloading).toBe(true);
+
+  await act(async () => {
+    audioStorageEvents.emit("error", { itemId: "b", error: "lost" });
+    mockDownloading.delete("b");
+  });
+  expect(result.current).toMatchObject({
+    isDownloading: false,
+    isDownloaded: false,
+  });
+
+  await press(result);
+  expect(result.current.isDownloading).toBe(true);
+  await arrives("b");
+  expect(result.current).toMatchObject({
+    isDownloading: false,
+    isDownloaded: true,
+  });
+});
+
+test("one song on its way leaves the rest of the list to download", async () => {
+  mockDownloading.add("a");
+  expect((await show(tracks)).current.isDownloading).toBe(false);
 });

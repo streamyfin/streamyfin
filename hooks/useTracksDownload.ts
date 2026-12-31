@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   audioStorageEvents,
+  isPermanentDownloading,
   isPermanentlyDownloaded,
 } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
@@ -25,9 +26,11 @@ export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
         setStorageVersion((version) => version + 1);
     };
     audioStorageEvents.on("complete", reread);
+    audioStorageEvents.on("error", reread);
     audioStorageEvents.on("removed", reread);
     return () => {
       audioStorageEvents.off("complete", reread);
+      audioStorageEvents.off("error", reread);
       audioStorageEvents.off("removed", reread);
     };
   }, [tracks]);
@@ -39,6 +42,15 @@ export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
       tracks.every((track) => isPermanentlyDownloaded(track.Id)),
     [tracks, storageVersion],
   );
+
+  // Every song still missing is on its way: nothing is left to ask for.
+  const isArriving =
+    !isDownloaded &&
+    !!tracks?.length &&
+    tracks.every(
+      (track) =>
+        isPermanentlyDownloaded(track.Id) || isPermanentDownloading(track.Id),
+    );
 
   const download = useCallback(async () => {
     if (!tracks || !api || !user?.Id || isDownloading) return;
@@ -54,5 +66,9 @@ export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
     setIsDownloading(false);
   }, [tracks, api, user?.Id, isDownloading]);
 
-  return { isDownloaded, isDownloading, download };
+  return {
+    isDownloaded,
+    isDownloading: isDownloading || isArriving,
+    download,
+  };
 };
