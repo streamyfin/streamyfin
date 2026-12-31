@@ -874,6 +874,8 @@ class MPVLayerRenderer(
         // item would otherwise be sent to the next one (possibly a remote
         // stream that must not see the proxy credentials).
         val access = MpvStreamAccess.forVideo(config.url, config.headers)
+        // Before any call to mpv: one that hangs must not leave it open.
+        val replaced = streamAccess.set(access)
         replaceMpvHttpHeaders(access.headers, player::command)
 
         // Set looping
@@ -901,7 +903,6 @@ class MPVLayerRenderer(
         }
 
         // Load the file
-        val replaced = streamAccess.set(access)
         player.command(arrayOf("loadfile", access.address(config.url), "replace"))
         replaced?.let(streamAccess::drop)
         // loadfile left this file as the playlist's only entry; its
