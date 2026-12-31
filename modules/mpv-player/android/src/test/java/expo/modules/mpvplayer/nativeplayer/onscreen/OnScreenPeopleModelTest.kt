@@ -74,6 +74,8 @@ class OnScreenPeopleModelTest {
     private var readTakes = 0L
     /** Portraits the server does not give. */
     private val missing = mutableSetOf<String>()
+    /** Portraits the reader fails on. */
+    private val unreadable = mutableSetOf<String>()
     private val choice = Choice()
     private val reader = Reader(read) { clock += readTakes }
     private var opens = { reader }
@@ -85,6 +87,7 @@ class OnScreenPeopleModelTest {
                 loaded += url
                 when (url) {
                     in missing -> null
+                    in unreadable -> picture(BROKEN)
                     "ann" -> picture(ANN)
                     "tree" -> picture(NOBODY)
                     else -> picture(BO)
@@ -318,6 +321,24 @@ class OnScreenPeopleModelTest {
         model.setControlsShown(true)
         settle()
         assertEquals(emptyList<String>(), loaded)
+    }
+
+    @Test
+    fun aPortraitThatCouldNotBeReadIsNotOneWithoutAFace() {
+        unreadable += "ann"
+        screen = ANN
+        model.setControlsShown(true)
+        model.setPeople(cast, "film", null)
+        play(1)
+        assertEquals(emptyList<String>(), names)
+
+        unreadable.clear()
+        loaded.clear()
+        model.setControlsShown(false)
+        model.setControlsShown(true)
+        settle()
+        assertEquals(listOf("ann"), loaded)
+        assertEquals(listOf("ann"), names)
     }
 
     @Test

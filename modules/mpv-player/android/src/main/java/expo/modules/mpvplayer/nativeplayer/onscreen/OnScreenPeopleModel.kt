@@ -204,7 +204,7 @@ internal class OnScreenPeopleModel(
     private suspend fun see(picture: Bitmap, position: Double) {
         val generation = generation
         val portraits = portraits
-        val found = withContext(reading) { matchFaces(facesIn(picture), portraits) }
+        val found = withContext(reading) { matchFaces(facesIn(picture).orEmpty(), portraits) }
         if (generation != this.generation) return
         tracker.saw(found, position, now = position())
         refresh()
@@ -218,8 +218,8 @@ internal class OnScreenPeopleModel(
     }
 
     /**
-     * As the controls come up, for whoever is missing: a portrait that failed to load is asked for again the next
-     * time, one that shows no face is not.
+     * As the controls come up, for whoever is missing: a portrait that failed to load or to be read is asked for
+     * again the next time, one that shows no face is not.
      */
     private fun loadPortraits() {
         if (!isEnabled || isUnfit || portraitLoad?.isActive == true || people.isEmpty()) return
@@ -231,11 +231,7 @@ internal class OnScreenPeopleModel(
                 val images = group.map { person -> async { person.id to loadPortrait(person.imageUrl, headers) } }
                 for (image in images) {
                     val (id, portrait) = image.await()
-                    if (portrait == null) {
-                        failed = true
-                        continue
-                    }
-                    readPortrait(id, portrait)
+                    if (portrait == null || !readPortrait(id, portrait)) failed = true
                     if (isUnfit) return@launch
                 }
             }
@@ -244,19 +240,27 @@ internal class OnScreenPeopleModel(
         }
     }
 
-    private suspend fun readPortrait(id: String, image: Bitmap) {
-        val (face, time) = withContext(reading) {
+    /** False when it could not be read, which says nothing about a face. */
+    private suspend fun readPortrait(id: String, image: Bitmap): Boolean {
+        val (faces, time) = withContext(reading) {
             val start = clockMs()
-            facesIn(image).firstOrNull() to clockMs() - start
+            facesIn(image) to clockMs() - start
         }
-        if (hasNoModels) return turnOffForGood("its models cannot be loaded")
+        if (hasNoModels) turnOffForGood("its models cannot be loaded")
+        if (faces == null) return false
+        val face = faces.firstOrNull()
         if (face == null) {
             faceless += id
-            return
+            return true
         }
         portraits = portraits + Portrait(id, face)
         // The paused picture may hold them: look at it again.
         lastPicture = null
+        timePortrait(time)
+        return true
+    }
+
+    private fun timePortrait(time: Long) {
         if (!hasReadPortrait) {
             hasReadPortrait = true
             return
@@ -285,22 +289,22 @@ internal class OnScreenPeopleModel(
         looks = null
     }
 
-    /** On [worker]. */
-    private fun facesIn(picture: Bitmap): List<FaceEmbedding> {
-        if (hasNoModels) return emptyList()
+    /** On [worker]. Null when the picture could not be read. */
+    private fun facesIn(picture: Bitmap): List<FaceEmbedding>? {
+        if (hasNoModels) return null
         val reader = reader ?: try {
             openReader().also { reader = it }
         } catch (error: Throwable) {
             // The models or their library cannot be loaded, which another try would not change.
             hasNoModels = true
             Log.w(TAG, "The models cannot be loaded", error)
-            return emptyList()
+            return null
         }
         return try {
             reader.faces(picture, OnScreenConstants.MIN_FACE_HEIGHT)
         } catch (error: Exception) {
             Log.w(TAG, "A picture could not be read", error)
-            emptyList()
+            null
         }
     }
 
