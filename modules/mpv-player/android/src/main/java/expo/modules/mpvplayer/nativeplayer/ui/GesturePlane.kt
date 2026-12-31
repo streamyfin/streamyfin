@@ -67,21 +67,21 @@ fun GesturePlane(
     var dragSuppressed by remember { mutableStateOf(false) }
     var pinchFlipped by remember { mutableStateOf(false) }
 
+    val doubleTapSeeks = viewModel.uiOptions.doubleTapToSeekEnabled && !viewModel.controlsLocked && !viewModel.isLive
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(doubleTapSeeks) {
                 detectTapGestures(
                     onTap = {
                         viewModel.toggleControls()
                     },
-                    onDoubleTap = { offset ->
-                        if (viewModel.uiOptions.doubleTapToSeekEnabled && !viewModel.controlsLocked && !viewModel.isLive) {
-                            val isRightHalf = offset.x >= (size.width / 2)
-                            viewModel.doubleTapSeek(forward = isRightHalf)
-                        } else {
-                            viewModel.toggleControls()
-                        }
+                    // Null unless it seeks: with one, every tap waits to see whether a second follows.
+                    onDoubleTap = if (doubleTapSeeks) {
+                        { offset -> viewModel.doubleTapSeek(forward = offset.x >= size.width / 2) }
+                    } else {
+                        null
                     },
                     onLongPress = {
                         if (!viewModel.controlsLocked && viewModel.uiOptions.holdToSpeedEnabled) {

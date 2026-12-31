@@ -35,6 +35,8 @@ export const useVolumeAndBrightness = ({
   // Bumped when a volume drag starts or ends, so a starting volume read that
   // lands after its drag ended is dropped.
   const volumeDrag = useRef(0);
+  // The same for brightness, whose changes the system answers late too.
+  const brightnessDrag = useRef(0);
   const mounted = useRef(true);
 
   // Picture in picture unmounts the controls mid-gesture, so the drag never
@@ -103,8 +105,12 @@ export const useVolumeAndBrightness = ({
   const startBrightnessDrag = useCallback(async (startY: number) => {
     if (Platform.isTV || !Brightness || !brightnessSupported.current) return;
 
+    const drag = ++brightnessDrag.current;
+    initialBrightness.current = null;
+
     try {
       const brightness = await Brightness.getBrightnessAsync();
+      if (drag !== brightnessDrag.current) return;
       initialBrightness.current = brightness;
       dragStartY.current = startY;
     } catch (error) {
@@ -123,6 +129,8 @@ export const useVolumeAndBrightness = ({
       )
         return;
 
+      const drag = brightnessDrag.current;
+
       try {
         // Convert deltaY to brightness change (negative deltaY = brightness up)
         // More sensitive - easier to control
@@ -134,6 +142,8 @@ export const useVolumeAndBrightness = ({
         );
 
         await Brightness.setBrightnessAsync(newBrightness);
+        // The icon is hidden as the drag ends: told now, it would stay up.
+        if (drag !== brightnessDrag.current) return;
         const brightnessPercent = Math.round(newBrightness * 100);
         onBrightnessChange?.(brightnessPercent);
       } catch (error) {
@@ -145,6 +155,7 @@ export const useVolumeAndBrightness = ({
   );
 
   const endBrightnessDrag = useCallback(() => {
+    brightnessDrag.current += 1;
     initialBrightness.current = null;
     dragStartY.current = null;
   }, []);

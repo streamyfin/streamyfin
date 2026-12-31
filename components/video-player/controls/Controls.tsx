@@ -80,6 +80,8 @@ import { type AspectRatio } from "./VideoScalingModeSelector";
 interface Props {
   item: BaseItemDto;
   isPlaying: boolean;
+  /** The item played to its end and its file is closed. Only iOS says so. */
+  hasEnded?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;
   progress: SharedValue<number>;
@@ -91,7 +93,7 @@ interface Props {
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
   /** Another item was picked: said before the router is asked for it. */
-  onGoToItem?: (itemId: string) => void;
+  onGoToItem?: (itemId: string, isAutoPlay: boolean) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -137,6 +139,7 @@ export const Controls: FC<Props> = ({
   pause,
   togglePlay,
   isPlaying,
+  hasEnded = false,
   isSeeking,
   progress,
   isBuffering,
@@ -506,6 +509,7 @@ export const Controls: FC<Props> = ({
     currentTime,
     remainingTime,
     isOutroActive: showSkipOutroButton,
+    hasEnded,
     playbackSpeed,
     pause,
   });
@@ -532,7 +536,7 @@ export const Controls: FC<Props> = ({
   const playingItem = item;
 
   const goToItemCommon = useCallback(
-    (item: BaseItemDto) => {
+    (item: BaseItemDto, isAutoPlay: boolean) => {
       if (!item || !settings) {
         return;
       }
@@ -593,7 +597,7 @@ export const Controls: FC<Props> = ({
           ? recorded.subtitleStreamIndex
           : defaultSubtitleIndex);
 
-      onGoToItem?.(item.Id ?? "");
+      onGoToItem?.(item.Id ?? "", isAutoPlay);
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -633,7 +637,7 @@ export const Controls: FC<Props> = ({
   const goToItemByUser = useCallback(
     (target: BaseItemDto) => {
       resetStillWatchingSession();
-      goToItemCommon(target);
+      goToItemCommon(target, false);
     },
     [goToItemCommon],
   );
@@ -659,7 +663,7 @@ export const Controls: FC<Props> = ({
 
       if (holdsAutoplay) return;
       recordStillWatchingAutoplay();
-      goToItemCommon(nextItem);
+      goToItemCommon(nextItem, true);
     },
     [nextItem, goToItemCommon, goToItemByUser, holdsAutoplay],
   );
@@ -836,6 +840,7 @@ export const Controls: FC<Props> = ({
             max={max}
             isSeeking={isSeeking}
             isPlaying={isPlaying}
+            hasEnded={hasEnded}
             itemId={item.Id}
             nextIsEpisode={nextItem?.Type === "Episode"}
             skipIntro={onSkipSegment}

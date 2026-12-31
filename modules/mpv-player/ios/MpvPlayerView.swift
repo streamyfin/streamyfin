@@ -370,11 +370,14 @@ extension MpvPlayerView: PlayerEngineDelegate {
 	}
 
 	func engineDidReachEnd(_ engine: TransportEngine) {
-		// On screen, the JS controls derive the end from onProgress. They are not
-		// up behind a picture in picture window, and mpv has let go of the file:
+		// On screen, the JS controls go on to the next episode from here. They are
+		// not up behind a picture in picture window, and mpv has let go of the file:
 		// JS closes that window, unless the video is on its way back to the player.
 		let isReturning = self.engine.isPictureInPictureStopping && self.engine.pictureInPictureStopIsRestore
-		onPlaybackEnd(["isInPictureInPicture": isInPictureInPicture && !isReturning])
+		onPlaybackEnd([
+			"isInPictureInPicture": isInPictureInPicture && !isReturning,
+			"isPictureInPictureStarting": self.engine.isPictureInPictureStarting
+		])
 	}
 }
 

@@ -24,6 +24,7 @@ import SeerrPoster from "../posters/SeerrPoster";
 import { LoadingSkeleton } from "../search/LoadingSkeleton";
 import { SearchItemWrapper } from "../search/SearchItemWrapper";
 import PersonPoster from "./PersonPoster";
+import { SeerrLoadError } from "./SeerrLoadError";
 
 // The sort moved next to the search screen's other sorts; its importers keep
 // finding it here.
@@ -58,6 +59,7 @@ export const SeerrIndexPage: React.FC<Props> = ({
     data: seerrResults,
     isFetching: f2,
     isLoading: l2,
+    refetch: searchAgain,
   } = useReactNavigationQuery({
     queryKey: ["search", "seerr", "results", searchQuery],
     queryFn: async () => {
@@ -115,6 +117,10 @@ export const SeerrIndexPage: React.FC<Props> = ({
     [seerrResults, sortType, order, searchQuery],
   );
 
+  // No answer, and none on its way. Read from the results rather than isError:
+  // a search whose connection went between two tries waits and has not failed.
+  const failed = !!seerrApi && !seerrResults && !f2;
+
   if (!searchQuery.length)
     return (
       <View className='flex flex-col'>
@@ -126,7 +132,17 @@ export const SeerrIndexPage: React.FC<Props> = ({
     <View>
       <LoadingSkeleton isLoading={f1 || f2 || l1 || l2} />
 
-      {!seerrMovieResults?.length &&
+      {failed && (
+        <View className='px-4'>
+          <SeerrLoadError
+            message={t("seerr.search_unavailable")}
+            onRetry={() => void searchAgain()}
+          />
+        </View>
+      )}
+
+      {!failed &&
+        !seerrMovieResults?.length &&
         !seerrTvResults?.length &&
         !seerrPersonResults?.length &&
         !f1 &&

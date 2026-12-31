@@ -28,5 +28,11 @@ export const VideoPlayerView = React.forwardRef<
   const useExo = getActiveVideoPlayerEngine(settings) === VideoPlayer.ExoPlayer;
 
   const Player = useExo ? ExoPlayerView : MpvPlayerView;
-  return <Player ref={ref} {...props} />;
+  return (
+    <Player
+      ref={ref}
+      {...props}
+      testID={useExo ? "player-view-exoplayer" : "player-view-mpv"}
+    />
+  );
 });

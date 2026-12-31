@@ -6,6 +6,7 @@ import type {
 import { Directory, File, Paths } from "expo-file-system";
 import {
   getJellyfinHeadersForUrl,
+  hasHeaders,
   optionsWithOptionalHeaders,
 } from "@/utils/customHeaders";
 import { downloadFile } from "@/utils/customHeaders/downloadFile";
@@ -16,6 +17,36 @@ import { fetchAndParseSegments, type SegmentBuckets } from "@/utils/segments";
 import { generateTrickplayUrl, getTrickplayInfo } from "@/utils/trickplay";
 import type { TrickPlayData } from "./types";
 import { subtitleFileName, trickplayDirName } from "./utils";
+
+/**
+ * Downloads a file whole, or leaves nothing: Android writes straight under the final name, and a
+ * title asked for again takes the file that is there for a whole one.
+ */
+async function downloadWhole(
+  url: string,
+  destination: File,
+  headers: Record<string, string> | undefined,
+  customHeaders: Record<string, string> | undefined,
+): Promise<void> {
+  try {
+    await downloadFile(
+      url,
+      destination,
+      optionsWithOptionalHeaders({}, headers),
+      customHeaders,
+    );
+  } catch (error) {
+    // With custom headers nothing is written there until it is whole: a file there is not ours.
+    if (hasHeaders(customHeaders)) throw error;
+    // Another start of the title, cancelled or not, got the same file first and may still write it:
+    // neither a whole file to use yet, nor a leftover to delete.
+    const isOfAnotherStart = String(error).includes(
+      "Destination already exists",
+    );
+    if (!isOfAnotherStart && destination.exists) destination.delete();
+    throw error;
+  }
+}
 
 /**
  * Downloads trickplay images for an item
@@ -38,45 +69,39 @@ export async function downloadTrickplayImages(
   );
 
   // Create directory if it doesn't exist
-  if (!trickplayDir.exists) {
-    trickplayDir.create({ intermediates: true });
+  try {
+    if (!trickplayDir.exists) trickplayDir.create({ intermediates: true });
+  } catch (error) {
+    console.error("[TRICKPLAY] Failed to create the folder:", error);
+    return undefined;
   }
 
   let totalSize = 0;
-  const downloadPromises: Promise<void>[] = [];
+  const downloadSheet = async (index: number) => {
+    try {
+      const url = generateTrickplayUrl(item, index, api, mediaSourceId);
+      if (!url) return;
 
-  for (let index = 0; index < trickplayInfo.totalImageSheets; index++) {
-    const url = generateTrickplayUrl(item, index, api, mediaSourceId);
-    if (!url) continue;
-
-    const destination = new File(trickplayDir, `${index}.jpg`);
-
-    // Skip if already exists
-    if (destination.exists) {
+      const destination = new File(trickplayDir, `${index}.jpg`);
+      if (!destination.exists) {
+        await downloadWhole(
+          url,
+          destination,
+          undefined,
+          getJellyfinHeadersForUrl(url, api.basePath),
+        );
+      }
       totalSize += destination.size;
-      continue;
+    } catch (error) {
+      console.error(`[TRICKPLAY] Failed to download sheet ${index}:`, error);
     }
+  };
 
-    downloadPromises.push(
-      downloadFile(
-        url,
-        destination,
-        {},
-        getJellyfinHeadersForUrl(url, api.basePath),
-      )
-        .then(() => {
-          totalSize += destination.size;
-        })
-        .catch((error) => {
-          console.error(
-            `[TRICKPLAY] Failed to download sheet ${index}:`,
-            error,
-          );
-        }),
-    );
-  }
-
-  await Promise.all(downloadPromises);
+  await Promise.all(
+    Array.from({ length: trickplayInfo.totalImageSheets }, (_, index) =>
+      downloadSheet(index),
+    ),
+  );
 
   return {
     path: trickplayDir.uri,
@@ -111,28 +136,21 @@ export async function downloadSubtitles(
     });
     if (!url) continue;
 
-    const destination = new File(
-      Paths.document,
-      subtitleFileName(videoFileName, subtitle),
-    );
-
-    // Skip if already exists
-    if (destination.exists) {
-      subtitle.DeliveryUrl = destination.uri;
-      continue;
-    }
-
-    // No Jellyfin credentials on a URL the server does not host.
-    const proxyHeaders = getJellyfinHeadersForUrl(url, api.basePath);
-    const headers = subtitle.IsExternalUrl ? undefined : getAuthHeaders(api);
-
     try {
-      await downloadFile(
-        url,
-        destination,
-        optionsWithOptionalHeaders({}, headers),
-        proxyHeaders,
+      const destination = new File(
+        Paths.document,
+        subtitleFileName(videoFileName, subtitle),
       );
+
+      // Skip if already exists
+      if (!destination.exists) {
+        // No Jellyfin credentials on a URL the server does not host.
+        const proxyHeaders = getJellyfinHeadersForUrl(url, api.basePath);
+        const headers = subtitle.IsExternalUrl
+          ? undefined
+          : getAuthHeaders(api);
+        await downloadWhole(url, destination, headers, proxyHeaders);
+      }
       subtitle.DeliveryUrl = destination.uri;
     } catch (error) {
       console.error(
@@ -219,8 +237,8 @@ export async function fetchSegments(
 }
 
 /**
- * Orchestrates all additional downloads for a completed item
- * Called after main video download completes
+ * Writes the files that go with a video, before the video itself is asked for. One that fails is
+ * left out, and never keeps the video from starting.
  */
 export async function downloadAdditionalAssets(params: {
   item: BaseItemDto;

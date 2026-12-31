@@ -1,0 +1,14 @@
+# Leaves the player with Back, on a TV or a phone: PLAYER_VIEW, its root, goes away, and the film's page is there with
+# its Play button, whose id is PLAY_BUTTON. The button alone would prove nothing: the native player is drawn over the
+# film's page, which stays in the hierarchy under it.
+appId: com.fredrikburmester.streamyfin
+---
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: ${PLAYER_VIEW}
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: ${PLAY_BUTTON}
+    timeout: 15000
