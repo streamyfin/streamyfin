@@ -13,6 +13,7 @@ import {
   Animated,
   Easing,
   FlatList,
+  Platform,
   Pressable,
   useWindowDimensions,
   View,
@@ -28,7 +29,10 @@ import {
   TV_BACKDROP_DEBOUNCE_MS,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  tvTypographyScaleAtom,
+  useScaledTVTypography,
+} from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -40,6 +44,15 @@ import {
 import { scaleSize } from "@/utils/scaleSize";
 import { plainText } from "@/utils/textTools";
 import { runtimeTicksToMinutes } from "@/utils/time";
+import {
+  getTVHeroLayout,
+  TV_HERO_SUMMARY_GAP,
+  TV_HERO_SUMMARY_LINE_HEIGHT,
+  TV_HERO_SUMMARY_LINES,
+  TV_HERO_TEXT_FADE_DISTANCE,
+  TV_HERO_TEXT_GAP,
+  TV_HERO_TITLE_GAP,
+} from "./tvHeroLayout";
 
 interface TVHeroCarouselProps {
   items: BaseItemDto[];
@@ -47,6 +60,8 @@ interface TVHeroCarouselProps {
   onItemLongPress?: (item: BaseItemDto) => void;
   /** Whether the first card asks for the initial focus (Home's first mount). */
   takesInitialFocus?: boolean;
+  /** How far the page is scrolled. */
+  scrollY?: Animated.Value;
 }
 
 interface HeroCardProps {
@@ -175,13 +190,26 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
   const { top: topInset } = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  // Extra top padding for tvOS to clear the menu bar
-  const tvosTopPadding = scaleSize(145);
-  const heroTopPadding = topInset + tvosTopPadding;
-  // The backdrop fills the whole hero, padding included.
-  const heroBoxHeight =
-    windowHeight * sizes.padding.heroHeight + heroTopPadding;
-  return { heroBoxHeight, heroTopPadding, windowWidth };
+  const typography = useScaledTVTypography();
+  const scale = useAtomValue(tvTypographyScaleAtom);
+  // The backdrop fills the whole hero, what is under the tab bar included.
+  const { height, cardsBottom, textLeavesOnScroll } = getTVHeroLayout({
+    scale,
+    os: Platform.OS === "android" ? "android" : "ios",
+    windowHeight,
+    topInset,
+    heroHeight: sizes.padding.heroHeight,
+    typography,
+    poster: sizes.posters.poster,
+    episode: sizes.posters.episode,
+    smallGap: sizes.gaps.small,
+  });
+  return {
+    heroBoxHeight: height,
+    cardsBottom,
+    textLeavesOnScroll,
+    windowWidth,
+  };
 };
 
 export const TVHeroCarouselSkeleton = () => {
@@ -205,13 +233,25 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   onItemFocus,
   onItemLongPress,
   takesInitialFocus = true,
+  scrollY,
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
   const api = useAtomValue(apiAtom);
   const router = useRouter();
-  const { heroBoxHeight, heroTopPadding, windowWidth } =
+  const { heroBoxHeight, cardsBottom, textLeavesOnScroll, windowWidth } =
     useHeroBoxLayout(sizes);
+  const textOpacity = useMemo(
+    () =>
+      textLeavesOnScroll && scrollY
+        ? scrollY.interpolate({
+            inputRange: [0, scaleSize(TV_HERO_TEXT_FADE_DISTANCE)],
+            outputRange: [1, 0],
+            extrapolate: "clamp",
+          })
+        : 1,
+    [textLeavesOnScroll, scrollY],
+  );
 
   // Active item for featured display (debounced)
   const heroItems = useMemo(() => items.slice(0, 8), [items]);
@@ -489,7 +529,6 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
       style={{
         height: heroBoxHeight,
         width: "100%",
-        paddingTop: heroTopPadding,
       }}
     >
       {/* Backdrop layers with crossfade */}
@@ -587,16 +626,18 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
       </View>
 
       {/* Content overlay - text elements with padding */}
-      <View
+      <Animated.View
+        testID='tv-hero-text'
         style={{
           position: "absolute",
           left: sizes.padding.horizontal,
           right: sizes.padding.horizontal,
           bottom:
-            scaleSize(40) +
+            cardsBottom +
             sizes.posters.episode * (9 / 16) +
             sizes.gaps.small * 2 +
-            scaleSize(20),
+            scaleSize(TV_HERO_TEXT_GAP),
+          opacity: textOpacity,
         }}
       >
         {/* Logo or Title */}
@@ -617,7 +658,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
               fontSize: typography.display,
               fontWeight: "bold",
               color: "#FFFFFF",
-              marginBottom: scaleSize(12),
+              marginBottom: scaleSize(TV_HERO_TITLE_GAP),
             }}
             numberOfLines={1}
           >
@@ -631,7 +672,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             style={{
               fontSize: typography.body,
               color: "rgba(255,255,255,0.9)",
-              marginBottom: scaleSize(12),
+              marginBottom: scaleSize(TV_HERO_TITLE_GAP),
             }}
             numberOfLines={1}
           >
@@ -645,11 +686,11 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             style={{
               fontSize: typography.body,
               color: "rgba(255,255,255,0.8)",
-              marginBottom: scaleSize(16),
+              marginBottom: scaleSize(TV_HERO_SUMMARY_GAP),
               maxWidth: windowWidth * 0.5,
-              lineHeight: typography.body * 1.4,
+              lineHeight: typography.body * TV_HERO_SUMMARY_LINE_HEIGHT,
             }}
-            numberOfLines={2}
+            numberOfLines={TV_HERO_SUMMARY_LINES}
           >
             {plainText(activeItem.Overview)}
           </Text>
@@ -740,7 +781,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             </View>
           )}
         </View>
-      </View>
+      </Animated.View>
 
       {/* Thumbnail carousel - edge-to-edge */}
       <View
@@ -748,7 +789,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
           position: "absolute",
           left: 0,
           right: 0,
-          bottom: scaleSize(40),
+          bottom: cardsBottom,
         }}
       >
         <FlatList

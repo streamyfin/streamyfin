@@ -10,8 +10,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react-native";
-import { getDefaultStore } from "jotai";
+import { getDefaultStore, type PrimitiveAtom } from "jotai";
 import { useState } from "react";
+import { Animated, Platform } from "react-native";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
@@ -84,7 +85,11 @@ jest.mock("@/components/tv/TVPosterCard", () => {
 });
 
 jest.mock("@/utils/atoms/settings", () => ({
-  TVTypographyScale: { Default: "default" },
+  TVTypographyScale: {
+    Default: "default",
+    Large: "large",
+    ExtraLarge: "extraLarge",
+  },
   // selectAtom needs a real atom (used internally as a WeakMap key); the
   // scale falls back to Default when the key is missing.
   effectiveSettingsAtom: jest.requireActual("jotai").atom({}),
@@ -1568,4 +1573,79 @@ describe("Home.tv behaviours", () => {
     ).toBeLessThanOrEqual(4);
     expect(screen.queryByText("Custom Section 14")).toBeNull();
   });
+
+  it("takes the hero's text away as the page scrolls down, in Large", async () => {
+    const store = getDefaultStore();
+    const scaleAtom = jest.requireMock("@/utils/atoms/settings")
+      .effectiveSettingsAtom as PrimitiveAtom<{ tvTypographyScale?: string }>;
+    store.set(scaleAtom, { tvTypographyScale: "large" });
+    // Jest has no native side to move the value.
+    const { event } = Animated;
+    const inJs = jest
+      .spyOn(Animated, "event")
+      .mockImplementation((mapping, config) =>
+        event(mapping, { ...config, useNativeDriver: false }),
+      );
+    try {
+      withSettings({ showHeroCarousel: true });
+      stubServer();
+      await render(<Home />, { wrapper: Wrapper });
+      expect(await screen.findByTestId("tv-hero-text")).toHaveStyle({
+        opacity: 1,
+      });
+
+      await fireEvent.scroll(screen.getByTestId("tv-home-list"), {
+        nativeEvent: { contentOffset: { x: 0, y: 200 } },
+      });
+
+      expect(screen.getByTestId("tv-hero-text")).toHaveStyle({ opacity: 0 });
+    } finally {
+      inJs.mockRestore();
+      await act(async () => store.set(scaleAtom, {}));
+    }
+  });
+
+  // Android only scrolls far enough to show the focused poster: with the first
+  // one already on screen, the names under the row stayed out of it.
+  it.each([
+    { size: "large", os: "android", list: "item", hero: "start", row: "end" },
+    { size: "default", os: "android" },
+    { size: "large", os: "ios" },
+  ] as const)(
+    "scrolls to whole rows in Large on Android TV only: $size on $os",
+    async ({ size, os, ...expected }) => {
+      const store = getDefaultStore();
+      const scaleAtom = jest.requireMock("@/utils/atoms/settings")
+        .effectiveSettingsAtom as PrimitiveAtom<{ tvTypographyScale?: string }>;
+      store.set(scaleAtom, { tvTypographyScale: size });
+      const platform = jest.replaceProperty(Platform, "OS", os);
+      try {
+        withSettings({ showHeroCarousel: true });
+        stubServer();
+        await render(<Home />, { wrapper: Wrapper });
+
+        const align = (from: string) => {
+          let node: ReturnType<typeof screen.getByTestId> | null =
+            screen.getByTestId(from);
+          while (node && !node.props.scrollSnapAlign) node = node.parent;
+          return node?.props.scrollSnapAlign;
+        };
+        await screen.findByTestId("tv-hero-text");
+        const list = screen.getByTestId("tv-home-list").props.snapToAlignment;
+        expect({
+          list,
+          hero: align("tv-hero-text"),
+          row: align("tv-home-row-0"),
+        }).toEqual({
+          list: undefined,
+          hero: undefined,
+          row: undefined,
+          ...expected,
+        });
+      } finally {
+        platform.restore();
+        await act(async () => store.set(scaleAtom, {}));
+      }
+    },
+  );
 });
