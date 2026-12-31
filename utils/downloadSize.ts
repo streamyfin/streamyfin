@@ -125,13 +125,20 @@ export function readableDownloadSize(bytes: number): string {
   return bytes.bytesToReadable(bytes / unit >= 100 ? 0 : 1);
 }
 
-/** The same, with the sign of an estimate before one: "≈ 13.2 GB". */
+/**
+ * The same, with the sign of an estimate before one: "≈ 13.2 GB". It never
+ * breaks over two lines: a narrow menu left the sign alone at the end of one.
+ */
 export function downloadSizeLabel(
   t: TFunction,
   { bytes, isEstimate }: SizeOfDownload,
 ): string {
   const size = readableDownloadSize(bytes);
-  return isEstimate ? t("item_card.download.about_size", { size }) : size;
+  const label = isEstimate
+    ? t("item_card.download.about_size", { size })
+    : size;
+  // Done here and not in the catalogue, where a translation could lose it.
+  return label.replaceAll(" ", "\u00a0");
 }
 
 /** Direct downloads report their real length; do not seed an estimated total. */

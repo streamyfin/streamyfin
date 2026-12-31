@@ -273,7 +273,9 @@ const settingOf = (title: string) =>
   screen.getByTestId(`${title} value`).props.accessibilityLabel;
 
 /** The size a season or an episode would come down with, by the quality row. */
-const sizeShown = () => settingOf("item_card.quality").split(" · ")[1];
+// A size is held together by non-breaking spaces, which the specs leave out.
+const sizeShown = () =>
+  settingOf("item_card.quality").split(" · ")[1]?.replaceAll("\u00a0", " ");
 
 const renderSeasonDownload = (items: BaseItemDto[]) =>
   render(
