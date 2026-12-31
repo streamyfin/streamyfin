@@ -1,12 +1,16 @@
+import contextlib
+import io
 import re
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from bench.devices import AdbFailed
 from bench.frames import FrameError
 from suites.playback import run
-from suites.playback.run import FLOWS, Case, Stage, run_case
+from suites.playback.run import FLOWS, Case, Outcome, Stage, run_case
 
 START = datetime(2026, 12, 30, 20, 0, tzinfo=timezone.utc)
 CLASSIC_MPV = "12-30 20:00:01.000  42  43 I MPVLayerRenderer: MPV renderer started (owner=x)\n"
@@ -74,6 +78,8 @@ class World:
 
     def logcat_dump(self):
         self.events.append("logcat dump")
+        if "logcat dump" in self.broken:
+            raise AdbFailed("adb logcat: device offline")
         return self.logcat
 
     # The server.
@@ -81,6 +87,8 @@ class World:
         self.events.append(f"forget {item_id}")
 
     def sessions(self):
+        if "sessions after leaving" in self.broken and "leave-player" in self.events:
+            raise OSError("the server does not answer")
         idle = {"Id": "bench", "Client": "Streamyfin E2E bench", "UserName": "syncplay-host"}
         if self.playing_since is None:
             return [idle]
@@ -218,6 +226,40 @@ class CleanUpTests(unittest.TestCase):
         run_case(case(), world.stage())
         self.assertNotIn("stop app", world.events)
 
+    def test_a_film_the_server_still_has_playing_is_stopped(self):
+        world = World(stays_open=True)
+        [failure] = run_case(case(), world.stage()).failures
+        self.assertIn("still has the film playing", failure)
+        self.assertEqual(world.events[-2:], ["leave-player", "stop app"])
+
+    def test_a_server_that_cannot_say_the_film_stopped_has_it_stopped(self):
+        world = World(broken={"sessions after leaving"})
+        [failure] = run_case(case(), world.stage()).failures
+        self.assertIn("does not answer", failure)
+        self.assertEqual(world.events[-2:], ["leave-player", "stop app"])
+
+    def test_a_journal_that_cannot_be_read_does_not_hide_the_flow_that_failed(self):
+        world = World(failing={"tv-play-item"}, broken={"logcat dump"})
+        failures = run_case(case(), world.stage()).failures
+        self.assertEqual(len(failures), 2)
+        self.assertIn("tv-play-item", failures[0])
+        self.assertIn("adb logcat", failures[1])
+
+    def test_controls_that_cannot_go_back_do_not_hide_the_flow_that_failed(self):
+        world = World(failing={"tv-play-item"})
+        stage = world.stage()
+
+        def no_maestro_to_put_them_back(name, env):
+            if env.get("CONTROLS") == "Disabled":
+                raise FileNotFoundError("maestro")
+            return world.play_flow(name, env)
+
+        stage.play_flow = no_maestro_to_put_them_back
+        failures = run_case(case(controls="native"), stage).failures
+        self.assertEqual(len(failures), 2)
+        self.assertIn("tv-play-item", failures[0])
+        self.assertIn("left on native", failures[1])
+
     def test_a_device_that_fails_is_a_failure_with_its_words(self):
         world = World(broken={"end.png"})
         [failure] = run_case(case(), world.stage()).failures
@@ -241,6 +283,46 @@ class CleanUpTests(unittest.TestCase):
         self.assertEqual(len(failures), 2)
         self.assertIn("force-stop", failures[1])
         self.assertEqual(world.events[-1], "tv-choose-player")
+
+
+class SignOutTests(unittest.TestCase):
+    """The sign-out only revokes a token: when it fails, that is said, and the case keeps its own ending."""
+
+    def main(self, ending):
+        """main() on a server that refuses the sign-out: its exit code, its output and its errors."""
+        client = mock.Mock()
+        client.find_item.return_value = {"Id": "clip-1", "Name": "SyncPlay Clip 1"}
+        client.logout.side_effect = OSError("the server does not answer")
+        env = {"SERVER_URL": "http://localhost", "USERNAME": "user", "PASSWORD": "password"}
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as reports,
+            mock.patch("bench.report.REPORTS_DIR", Path(reports)),
+            mock.patch("bench.jellyfin.JellyfinClient", return_value=client),
+            mock.patch("suites.syncplay.maestro_env.maestro_env", return_value=env),
+            mock.patch.object(run, "run_case", side_effect=[ending]),
+            contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors),
+        ):
+            try:
+                code = run.main(["--device", "emulator-5554", "--kind", "tv"])
+            except RuntimeError as error:
+                code = error
+        client.logout.assert_called_once()
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_the_verdict_and_the_report_are_still_said(self):
+        for outcome, code, verdict in ((Outcome(), 0, "PASSED"), (Outcome(failures=["the film froze"]), 1, "FAILED")):
+            with self.subTest(verdict=verdict):
+                ended, output, errors = self.main(outcome)
+                self.assertEqual(ended, code)
+                self.assertRegex(output, rf"{verdict} playback-tv-classic-mpv, report: .+\.md")
+                self.assertIn("sign-out failed", errors)
+                self.assertEqual("the film froze" in errors, bool(outcome.failures))
+
+    def test_an_error_under_way_is_not_replaced(self):
+        ended, _output, errors = self.main(RuntimeError("a bug in the case"))
+        self.assertEqual(str(ended), "a bug in the case")
+        self.assertIn("sign-out failed", errors)
 
 
 class ArgumentTests(unittest.TestCase):

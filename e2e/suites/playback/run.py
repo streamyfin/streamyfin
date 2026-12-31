@@ -162,25 +162,31 @@ def run_case(case: Case, stage: Stage) -> Outcome:
         may_play = True
         try:
             _play(case, stage, outcome, flow)
-        except FlowFailed:
+        except FlowFailed as error:
+            # Written down first: the journal may be unreadable too, and must not take its place.
+            outcome.failures.append(str(error))
             outcome.data["engines"] = sorted(engines_in(stage.device.logcat_dump()))
-            raise
+            return outcome
         flow("leave-player", PLAYER_VIEW=player_view(case), PLAY_BUTTON=PLAY_BUTTONS[case.kind])
-        may_play = False
-        if not session_closed(stage):
+        # The player gone from the screen is not the film stopped: only the server says that.
+        may_play = not session_closed(stage)
+        if may_play:
             outcome.failures.append(f"The server still has the film playing {SESSION_CLOSE_SECONDS:g} s after the player was left")
     except CASE_ERRORS as error:
         outcome.failures.append(str(error))
     finally:
-        # A flow can fail on the player it opened, and the film would go on playing.
+        # A flow can fail on the player it opened, or the session stay open: the film would go on playing.
         if may_play:
             try:
                 stage.device.stop_app(APP_ID)
             except AdbFailed as error:
                 outcome.failures.append(f"The film may still be playing: {error}")
         # The native controls are off unless asked for, and the next case on this device starts there.
-        if case.kind == "tv" and case.controls == "native" and stage.play_flow("tv-choose-player", player_choice(case.engine, "classic")) != 0:
-            outcome.failures.append("The controls were left on native: tv-choose-player failed")
+        if case.kind == "tv" and case.controls == "native":
+            try:
+                flow("tv-choose-player", **player_choice(case.engine, "classic"))
+            except CASE_ERRORS as error:
+                outcome.failures.append(f"The controls were left on native: {error}")
     return outcome
 
 
@@ -280,7 +286,12 @@ def main(argv: list[str] | None = None) -> int:
             for picture in sorted(Path(folder).glob("*.png")):
                 shutil.move(picture, paths.markdown.with_name(f"{paths.markdown.stem}-{picture.name}"))
     finally:
-        client.logout(session)
+        # A failed sign-out only leaves a token on the throwaway server: it is said,
+        # and changes neither the verdict, nor the exit code, nor an error under way.
+        try:
+            client.logout(session)
+        except Exception as error:  # noqa: BLE001 - whatever it is, it must not take the place of the case's ending
+            print(f"playback: sign-out failed, the token stays on the server ({error})", file=sys.stderr)
     for failure in outcome.failures:
         print(f"playback: {failure}", file=sys.stderr)
     print(f"{'FAILED' if outcome.failures else 'PASSED'} {name}, report: {paths.markdown}")
