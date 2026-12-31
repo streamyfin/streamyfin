@@ -1,9 +1,12 @@
 package expo.modules.mpvplayer
 
+import java.net.Socket
+import java.net.URL
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,6 +63,39 @@ class MpvStreamAccessTest {
             assertNotEquals(SUBTITLE, address)
             assertEquals(SUBTITLE, it.original(address))
             assertEquals("/data/other.srt", it.original("/data/other.srt"))
+        }
+    }
+
+    private fun answers(access: MpvStreamAccess) = runCatching {
+        Socket("127.0.0.1", URL(access.address(STREAM)).port).close()
+    }.isSuccess
+
+    @Test
+    fun aHungMpvLeavesNothingOpen() {
+        val slot = MpvStreamAccessSlot()
+        val (playing, opening, late) = List(3) { MpvStreamAccess.forVideo(STREAM, app + gateway) }
+        slot.set(playing)
+        // loadfile does not return: nobody closes the one it replaces.
+        assertSame(playing, slot.set(opening))
+        assertTrue(answers(playing) && answers(opening))
+
+        slot.close()
+        slot.set(late)
+
+        assertFalse(answers(playing) || answers(opening) || answers(late))
+        assertNull(slot.get())
+    }
+
+    @Test
+    fun theOneThatPlaysIsKept() {
+        MpvStreamAccessSlot().use { slot ->
+            val (first, second) = List(2) { MpvStreamAccess.forVideo(STREAM, app + gateway) }
+            slot.set(first)
+            slot.set(second)?.let(slot::drop)
+
+            assertSame(second, slot.get())
+            assertTrue(answers(second))
+            assertFalse(answers(first))
         }
     }
 

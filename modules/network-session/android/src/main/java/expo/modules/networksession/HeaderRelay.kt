@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.Credentials
 import okhttp3.EventListener
 import okhttp3.Handshake
 import okhttp3.HttpUrl
@@ -187,6 +188,7 @@ class HeaderRelay internal constructor(
   private fun unzipped(response: Response): Response {
     if (response.code != 200 || !response.header("Content-Encoding").equals("gzip", ignoreCase = true)) return response
     return response.newBuilder()
+      .removeHeader("Content-Encoding")
       .removeHeader("Content-Length")
       .removeHeader("Accept-Ranges")
       .body(GzipSource(response.body!!.source()).buffer().asResponseBody())
@@ -201,7 +203,11 @@ class HeaderRelay internal constructor(
     // The user's own name for the client wins, and withHeaders keeps what is already there.
     val isNamed = covered && headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
     asked["user-agent"]?.takeUnless { isNamed }?.let { request.header("User-Agent", it) }
-    return request.build().let { if (covered) it.withHeaders(headers) else it }
+    val sent = request.build().let { if (covered) it.withHeaders(headers) else it }
+    // OkHttp leaves the login of an address unused.
+    if (target.username.isEmpty() || sent.header("Authorization") != null) return sent
+    val login = Credentials.basic(target.username, target.password, Charsets.UTF_8)
+    return sent.newBuilder().header("Authorization", login).build()
   }
 
   /** The player sends nothing more: this read ends when it hangs up, a seek for instance, or at [close]. */
@@ -296,7 +302,8 @@ class HeaderRelay internal constructor(
     private const val KEEP_ALIVE_SECONDS = 10L
     private const val MAX_IDLE_CONNECTIONS = 5
 
-    private val PASSED_ON = listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
+    private val PASSED_ON =
+      listOf("Content-Type", "Content-Length", "Content-Encoding", "Content-Range", "Accept-Ranges")
     private const val PLAYLIST_TYPE = "application/vnd.apple.mpegurl"
     private val PLAYLIST_START = "#EXTM3U".encodeUtf8()
     private val URI_ATTRIBUTE = Regex("URI=\"([^\"]*)\"")

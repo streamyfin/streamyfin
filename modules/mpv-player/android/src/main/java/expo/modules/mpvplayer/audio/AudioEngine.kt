@@ -564,7 +564,7 @@ class AudioEngine internal constructor(
         // What the app set ends with its track: once another one plays, opening the first again shows its own title.
         if (event is AudioEvent.Advanced && nowPlayingOverride?.first != event.toTrackId) nowPlayingOverride = null
         // Nothing is queued any more: a play from here opens the track again.
-        if (event is AudioEvent.Ended) closeStreamAccess()
+        if (event is AudioEvent.Ended || event is AudioEvent.Error) closeStreamAccess()
         emit(event)
         scheduleSync()
     }

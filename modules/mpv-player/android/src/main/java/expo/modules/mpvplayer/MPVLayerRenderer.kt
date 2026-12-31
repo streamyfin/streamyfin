@@ -232,7 +232,7 @@ class MPVLayerRenderer(
     private var currentHeaders: Map<String, String>? = null
     // How mpv reaches the file it was told to open last. Set on the control queue, and like that
     // queue replaced with every mpv instance: one that hung must not close the next one's.
-    @Volatile private var streamAccess = AtomicReference<MpvStreamAccess?>()
+    @Volatile private var streamAccess = MpvStreamAccessSlot()
     // With the load they belong to, so that no other file takes them.
     private val pendingExternalSubtitles = AtomicReference<Pair<Long, List<String>>?>()
     // Persistent record of the external subtitle URLs attached to the
@@ -274,7 +274,7 @@ class MPVLayerRenderer(
         if (isRunning || pendingOwnershipToken != null) return
         startupPause.started()
         controls = MpvControlQueue()
-        streamAccess = AtomicReference()
+        streamAccess = MpvStreamAccessSlot()
         val mpvOwner = when (owner) {
             PlayerEngine.Owner.EMBEDDED_VIEW -> MpvOwnership.Owner.EMBEDDED_VIEW
             PlayerEngine.Owner.NATIVE_SESSION -> MpvOwnership.Owner.NATIVE_SESSION
@@ -548,7 +548,7 @@ class MPVLayerRenderer(
         // sink stays, as the hung mpv may still hold it.
         val handOver = Runnable {
             Log.w(TAG, "mpv does not answer its teardown: the next player starts without waiting for it")
-            streamAccess.getAndSet(null)?.close()
+            streamAccess.close()
             // Should it answer later, its events are not the next file's.
             m.removeObserver(this)
             activeToken?.let(MpvOwnership::release)
@@ -557,7 +557,7 @@ class MPVLayerRenderer(
         controls.close {
             val startedAt = System.nanoTime()
             // Here, after a load that was still under way.
-            streamAccess.getAndSet(null)?.close()
+            streamAccess.close()
             tearDownMpv(
                 handle = m,
                 observer = this,
@@ -901,9 +901,9 @@ class MPVLayerRenderer(
         }
 
         // Load the file
-        val replaced = streamAccess.getAndSet(access)
+        val replaced = streamAccess.set(access)
         player.command(arrayOf("loadfile", access.address(config.url), "replace"))
-        replaced?.close()
+        replaced?.let(streamAccess::drop)
         // loadfile left this file as the playlist's only entry; its
         // MPV_EVENT_START_FILE is matched by that entry's id.
         val entryId = player.getPropertyInt("playlist/0/id")?.toLong()

@@ -69,3 +69,42 @@ internal class MpvStreamAccess private constructor(
         }
     }
 }
+
+/**
+ * The stream accesses of one mpv instance: the one it opened last, and any it may still read from.
+ * Closed with that instance, all of them: a hung mpv never says it is through with one.
+ */
+internal class MpvStreamAccessSlot : Closeable {
+    private val opened = mutableSetOf<MpvStreamAccess>()
+    private var current: MpvStreamAccess? = null
+    private var isClosed = false
+
+    @Synchronized
+    fun get(): MpvStreamAccess? = current
+
+    /** Makes [access] the current one and returns the one it replaces, to [drop] once mpv left it. */
+    @Synchronized
+    fun set(access: MpvStreamAccess): MpvStreamAccess? {
+        // A hung mpv may answer after its instance was given up.
+        if (isClosed) {
+            access.close()
+            return null
+        }
+        opened += access
+        return current.also { current = access }
+    }
+
+    @Synchronized
+    fun drop(access: MpvStreamAccess) {
+        opened -= access
+        access.close()
+    }
+
+    @Synchronized
+    override fun close() {
+        isClosed = true
+        opened.forEach { it.close() }
+        opened.clear()
+        current = null
+    }
+}

@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.SocketFactory
 import okhttp3.Call
+import okhttp3.Credentials
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -271,6 +272,20 @@ class HeaderRelayTest {
     assertTrue(text(relay.address(onServer("/main.m3u8"))).endsWith("/0.ts"))
   }
 
+  /** A part of zipped bytes cannot be read alone: the player is told what it gets. */
+  @Test
+  fun aCompressedPartSaysSo() {
+    server.enqueue(
+      MockResponse().setResponseCode(206).setHeader("Content-Encoding", "gzip")
+        .setHeader("Content-Range", "bytes 5-8/9").setBody("part")
+    )
+
+    ask(relay.address(onServer(STREAM)), "Range" to "bytes=5-").use {
+      assertEquals("gzip", it.header("Content-Encoding"))
+      assertEquals("part", it.body!!.string())
+    }
+  }
+
   /** The player may ask for a playlist by its first byte; its length is no longer the one the server said. */
   @Test
   fun aPlaylistAskedForByRangeIsWhole() {
@@ -285,6 +300,55 @@ class HeaderRelayTest {
       assertEquals("${body.length}", it.header("Content-Length"))
       assertTrue(body.endsWith("/0.ts"))
     }
+  }
+
+  private fun MockWebServer.nextLogin() = next().getHeader("Authorization")
+
+  /** As a player with its own client does. */
+  @Test
+  fun aLoginInTheAddressIsUsed() {
+    server.enqueue(redirectTo("/there"))
+    server.enqueue(MockResponse())
+
+    text(relay.address(onServer(STREAM).replace("://", "://user:p%C3%A9@")))
+
+    val login = Credentials.basic("user", "p\u00e9", Charsets.UTF_8)
+    assertEquals(login, server.nextLogin())
+    assertEquals(login, server.nextLogin())
+  }
+
+  @Test
+  fun aLoginInTheAddressStaysWithItsServer() {
+    server.enqueue(redirectTo(onOther("/there")))
+    server.enqueue(playlist(onOther("/0.ts")))
+    repeat(2) { other.enqueue(MockResponse()) }
+
+    text(relay.address(onServer(STREAM).replace("://", "://user:pass@")))
+    text(text(relay.address(onServer("/main.m3u8").replace("://", "://user:pass@"))).lines()[1])
+
+    repeat(2) { assertNull(other.nextLogin()) }
+  }
+
+  @Test
+  fun anotherServersOwnLoginGoesThereOnly() {
+    other.enqueue(redirectTo(onServer("/back")))
+    server.enqueue(MockResponse())
+
+    text(relay.address(onOther("/sub.srt").replace("://", "://sub:pass@")))
+
+    assertEquals(Credentials.basic("sub", "pass"), other.nextLogin())
+    assertNull(server.nextLogin())
+  }
+
+  @Test
+  fun aHeaderOfThatNameComesBeforeTheLogin() {
+    server.enqueue(MockResponse())
+    relay.close()
+    relay = relayWith(mapOf("Authorization" to "chosen"))
+
+    text(relay.address(onServer(STREAM).replace("://", "://user:pass@")))
+
+    assertEquals(listOf("chosen"), server.next().headers.values("Authorization"))
   }
 
   @Test
