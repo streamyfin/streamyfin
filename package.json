@@ -89,6 +89,7 @@
     "expo-symbols": "~58.0.4",
     "expo-task-manager": "~58.0.13",
     "expo-web-browser": "~58.0.7",
+    "fflate": "0.8.2",
     "i18next": "27.2.17",
     "jotai": "3.1.1",
     "lodash": "4.18.1",
@@ -194,6 +195,7 @@
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
     "@gorhom/bottom-sheet@5.2.14": "patches/@gorhom%2Fbottom-sheet@5.2.14.patch",
-    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch"
+    "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
+    "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch"
   }
 }

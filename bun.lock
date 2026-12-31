@@ -53,6 +53,7 @@
         "expo-symbols": "~58.0.4",
         "expo-task-manager": "~58.0.13",
         "expo-web-browser": "~58.0.7",
+        "fflate": "0.8.2",
         "i18next": "27.2.17",
         "jotai": "3.1.1",
         "lodash": "4.18.1",
@@ -115,6 +116,7 @@
   "patchedDependencies": {
     "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
+    "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch",
     "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
     "@gorhom/bottom-sheet@5.2.14": "patches/@gorhom%2Fbottom-sheet@5.2.14.patch",
@@ -1290,6 +1292,8 @@
     "fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
 
     "fetch-nodeshim": ["fetch-nodeshim@0.4.10", "", {}, "sha512-m6I8ALe4L4XpdETy7MJZWs6L1IVMbjs99bwbpIKphxX+0CTns4IKDWJY0LWfr4YsFjfg+z1TjzTMU8lKl8rG0w=="],
+
+    "fflate": ["fflate@0.8.2", "", {}, "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A=="],
 
     "file-type": ["file-type@16.5.4", "", { "dependencies": { "readable-web-to-node-stream": "^3.0.0", "strtok3": "^6.2.4", "token-types": "^4.1.1" } }, "sha512-/yFHK0aGjFEgDJjEKP0pWCplsPFPhwyfwevf/pVxiN0tmE4L9LmwWxWukdJSHdoCli4VgQLehjJtwQBnqmsKcw=="],
 

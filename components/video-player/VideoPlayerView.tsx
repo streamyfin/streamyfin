@@ -9,9 +9,9 @@ import {
 } from "@/utils/atoms/settings";
 
 /**
- * Unified video player view for the JS route. MPV is the default on every
- * platform; users can opt into ExoPlayer on Android TV via
- * settings.videoPlayer. Both children conform to the same
+ * Unified video player view for the JS route. ExoPlayer is the default on
+ * Android TV and MPV everywhere else; settings.videoPlayer switches Android
+ * TV between the two. Both children conform to the same
  * `MpvPlayerViewRef` interface, so the ref is forwarded transparently
  * regardless of which player is rendered.
  *
