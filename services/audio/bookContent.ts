@@ -637,6 +637,8 @@ export const createBookContent = ({
     const owner = account();
     loadingBookId = listed.id;
     isLatestPlay = session.claimPlay();
+    // A song asked for just before may have set its own: the book playing goes on until this one is read.
+    if (isBook()) session.setRemoteControls(remoteControls()).catch(() => {});
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
         ? await detailed(listed)
@@ -655,8 +657,6 @@ export const createBookContent = ({
     // Marked finished meanwhile: it does not load, it stays finished.
     if (!playing && getLocalProgress(account(), book.id)?.finished) return;
     if (state.book?.id === book.id && isBook()) {
-      // A song asked for just before may have set its own.
-      session.setRemoteControls(remoteControls()).catch(() => {});
       if (options.position !== undefined) await seekTo(options.position, true);
       else if (options.fromStart) await seekTo(0, true);
       if (playing && !isPlaying()) await play();

@@ -442,6 +442,17 @@ describe("music on the audio session", () => {
       },
     );
 
+    it("the book that plays has its buttons while another one is read", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
     it("the same book played again gets its buttons back", async () => {
       const context = await overABook("start");
       void context.books.resumeBook(book("p1", []));
@@ -450,6 +461,23 @@ describe("music on the audio session", () => {
       expect(context.startedIds()).toEqual(["p1"]);
       expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
         kind: "book",
+      });
+    });
+
+    it("the music has its buttons when the book fails, another one asked for since", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      context.output.emit({
+        type: "error",
+        key: "k0",
+        slot: "current",
+        message: "gone",
+      });
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1", "song"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "music",
       });
     });
 

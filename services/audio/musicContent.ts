@@ -197,6 +197,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     // A book asked for meanwhile is the later press, still being read or not: music here would let it go.
     // One its queue started by itself is not, nor is the end of the one that played.
     if (book !== null && !isLatestPlay()) return;
+    const resetsControls = bookCame || !isLatestPlay();
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
     const starting = session.playEntries("music", items, {
@@ -208,8 +209,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       reveal: true,
     });
     for (const add of behind) add();
-    // That book set its controls over these.
-    if (bookCame) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
+    // That book, or one asked for meanwhile, set its controls over these.
+    if (resetsControls) await session.setRemoteControls(MUSIC_REMOTE_CONTROLS);
     await starting;
     triggerLookahead();
   };
