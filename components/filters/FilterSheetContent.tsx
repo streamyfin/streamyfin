@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
-import { Colors } from "@/constants/Colors";
+import { Colors, SheetColors } from "@/constants/Colors";
 import {
   FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS,
   SHEET_HANDLE_HEIGHT,
@@ -102,7 +102,7 @@ const HeaderAction = ({
             ? { fontSize: 15, fontWeight: "600", color: Colors.white }
             : {
                 fontSize: 16,
-                color: disabled ? Colors.foregroundDisabled : Colors.foreground,
+                color: disabled ? SheetColors.idle : SheetColors.text,
               }
         }
       >
@@ -129,7 +129,7 @@ const MatchControl = ({
         marginBottom: 12,
         padding: 3,
         borderRadius: 10,
-        backgroundColor: Colors.surfaceRaised,
+        backgroundColor: SheetColors.field,
       }}
     >
       {[false, true].map((all) => {
@@ -145,7 +145,9 @@ const MatchControl = ({
               alignItems: "center",
               padding: 6,
               borderRadius: 8,
-              backgroundColor: selected ? Colors.surfaceHigh : "transparent",
+              backgroundColor: selected
+                ? SheetColors.fieldSelected
+                : "transparent",
             }}
           >
             <Text
@@ -156,7 +158,7 @@ const MatchControl = ({
               style={{
                 fontSize: 14,
                 fontWeight: "600",
-                color: selected ? Colors.foreground : Colors.foregroundMuted,
+                color: selected ? SheetColors.text : SheetColors.secondaryText,
               }}
             >
               {all
@@ -182,7 +184,7 @@ const SearchField = ({
     <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
       <BottomSheetTextInput
         placeholder={t("search.search")}
-        placeholderTextColor={Colors.foregroundMuted}
+        placeholderTextColor={SheetColors.secondaryText}
         value={value}
         onChangeText={onChangeText}
         allowFontScaling={false}
@@ -196,13 +198,13 @@ const SearchField = ({
           borderRadius: 12,
           paddingVertical: 0,
           paddingHorizontal: 38,
-          backgroundColor: Colors.surfaceRaised,
-          color: Colors.foreground,
+          backgroundColor: SheetColors.field,
+          color: SheetColors.text,
           fontSize: 16,
         }}
       />
       <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
-        <Ionicons name='search' size={18} color={Colors.foregroundMuted} />
+        <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
       </View>
       {value !== "" && (
         <TouchableOpacity
@@ -215,7 +217,7 @@ const SearchField = ({
           <Ionicons
             name='close-circle'
             size={18}
-            color={Colors.foregroundMuted}
+            color={SheetColors.secondaryText}
           />
         </TouchableOpacity>
       )}
@@ -374,7 +376,7 @@ export const FilterSheetContent = <T,>({
       // padding is in here, or the header moves up by it once the list scrolls.
       <View
         style={{
-          backgroundColor: Colors.surface,
+          backgroundColor: SheetColors.background,
           paddingTop: padding.paddingTop,
         }}
       >
@@ -413,7 +415,7 @@ export const FilterSheetContent = <T,>({
                 {t("library.filters.selected_count", { count: values.length })}
               </Text>
             ) : (
-              <Text style={{ fontSize: 13, color: Colors.foregroundMuted }}>
+              <Text style={{ fontSize: 13, color: SheetColors.secondaryText }}>
                 {t("search.x_items", { count: data.length })}
               </Text>
             )}
@@ -463,7 +465,7 @@ export const FilterSheetContent = <T,>({
           style={{
             paddingVertical: 16,
             textAlign: "center",
-            color: Colors.foregroundMuted,
+            color: SheetColors.secondaryText,
           }}
         >
           {t("search.no_results")}
@@ -483,7 +485,7 @@ export const FilterSheetContent = <T,>({
             // The list is one flat run of rows, so the ends of a group round
             // themselves, and the second group keeps the distance.
             style={{
-              backgroundColor: Colors.surfaceRaised,
+              backgroundColor: SheetColors.group,
               paddingLeft: ROW_INSET,
               marginTop: startsGroup && index > 0 ? GROUP_GAP : 0,
               borderTopLeftRadius: startsGroup ? GROUP_RADIUS : 0,
@@ -502,7 +504,7 @@ export const FilterSheetContent = <T,>({
                 paddingVertical: 10,
                 paddingRight: ROW_INSET,
                 borderBottomWidth: endsGroup ? 0 : 1,
-                borderBottomColor: Colors.outline,
+                borderBottomColor: SheetColors.separator,
               }}
             >
               <Text
@@ -510,7 +512,7 @@ export const FilterSheetContent = <T,>({
                   flexShrink: 1,
                   fontSize: 16,
                   fontWeight: selected ? "600" : "400",
-                  color: Colors.foreground,
+                  color: SheetColors.text,
                 }}
               >
                 {renderItemLabel(item)}
@@ -543,7 +545,7 @@ export const FilterSheetContent = <T,>({
                 <Ionicons
                   name={selected ? "checkmark-circle" : "ellipse-outline"}
                   size={MARK_SIZE}
-                  color={selected ? Colors.primary : Colors.foregroundDisabled}
+                  color={selected ? Colors.primary : SheetColors.idle}
                 />
               )}
             </View>

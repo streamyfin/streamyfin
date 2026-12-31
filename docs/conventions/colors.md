@@ -119,7 +119,11 @@ Swap a screen to a token in a PR with before and after images, since most values
 | `tint` | `white` |
 | `icon`, `tabIconDefault` | `foregroundMuted` |
 | `live` | `danger` |
-| `SheetColors` | the `surface`, `outline` and `foreground` tokens |
+
+## Sheets
+
+A sheet takes its colors from `SheetColors`, which names them by their place in the sheet
+(`background`, `group`, `field`, `secondaryText`). Each one is a palette token.
 
 ## Contrast
 

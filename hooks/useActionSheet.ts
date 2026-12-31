@@ -4,7 +4,7 @@ import {
 } from "@expo/react-native-action-sheet";
 import { useCallback, useEffect } from "react";
 import { type EdgeInsets } from "react-native-safe-area-context";
-import { Colors } from "@/constants/Colors";
+import { Colors, SheetColors } from "@/constants/Colors";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { sideInsetPadding } from "@/utils/sideInsetPadding";
 
@@ -39,18 +39,18 @@ export const useActionSheet = (): ActionSheetProps => {
         {
           ...options,
           containerStyle: {
-            backgroundColor: Colors.surface,
+            backgroundColor: SheetColors.background,
             paddingBottom: currentInsets.bottom,
             ...sideInsetPadding(currentInsets),
             ...options.containerStyle,
           },
-          textStyle: { color: Colors.foreground, ...options.textStyle },
+          textStyle: { color: SheetColors.text, ...options.textStyle },
           titleTextStyle: {
-            color: Colors.foregroundMuted,
+            color: SheetColors.secondaryText,
             ...options.titleTextStyle,
           },
           messageTextStyle: {
-            color: Colors.foregroundMuted,
+            color: SheetColors.secondaryText,
             ...options.messageTextStyle,
           },
           destructiveColor: options.destructiveColor ?? Colors.danger,

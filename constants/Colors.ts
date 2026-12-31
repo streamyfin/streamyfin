@@ -189,13 +189,14 @@ export const SeerrIssueColors = {
 
 /** A sheet: its background, a group of rows, their lines, a field, its text. */
 export const SheetColors = {
-  background: "#171717",
-  group: "#212121",
-  separator: "#303030",
-  field: "#262626",
-  text: "#dcdde0",
-  secondaryText: "#9ba1a6",
-  idle: "#5a5a5a",
+  background: Colors.surface,
+  group: Colors.surfaceRaised,
+  separator: Colors.outline,
+  field: Colors.surfaceRaised,
+  fieldSelected: Colors.surfaceHigh,
+  text: Colors.foreground,
+  secondaryText: Colors.foregroundMuted,
+  idle: Colors.foregroundDisabled,
 } as const;
 
 /** The background of a page drawn under a parallax header (ParallaxPage). */
