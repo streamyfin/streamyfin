@@ -1,6 +1,7 @@
 import { LOCAL_START_POLL_MS } from "@/constants/Audio";
 
 interface LocalStart {
+  /** On performance.now(), which a change of the phone's clock does not move. */
   pressedAt: number;
   isWanted: () => boolean;
 }
@@ -12,7 +13,7 @@ const reading = new Set<LocalStart>();
  * long as `isWanted` says nothing took its place.
  */
 export const followLocalStart = (isWanted: () => boolean) => {
-  const start = { pressedAt: Date.now(), isWanted };
+  const start = { pressedAt: performance.now(), isWanted };
   reading.add(start);
   return () => void reading.delete(start);
 };
@@ -25,7 +26,7 @@ export const waitForLocalStarts = async (
     // Asked again each time: a stop or a newer play drops it without a word.
     const start = [...reading].find(({ isWanted }) => isWanted());
     if (!start) return true;
-    if (Date.now() - start.pressedAt >= timeoutMs) return false;
+    if (performance.now() - start.pressedAt >= timeoutMs) return false;
     await new Promise((resolve) => setTimeout(resolve, LOCAL_START_POLL_MS));
   }
 };

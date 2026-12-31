@@ -213,6 +213,24 @@ describe("songs added while a play pressed here before them reads its songs", ()
     expect(phone.playing()).toBe("c");
   });
 
+  test("the phone's clock set back meanwhile does not hold them longer", async () => {
+    const phone = await setup(["a"]);
+    const finish = await phone.press("Play all");
+    const wallNow = Date.now;
+    const clock = jest
+      .spyOn(Date, "now")
+      .mockImplementation(() => wallNow() - 3_600_000);
+    try {
+      const added = phone.receive("PlayLast", "x");
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(phone.queue()).toEqual(["a", "x"]);
+      await added;
+    } finally {
+      clock.mockRestore();
+    }
+    await finish(LIST);
+  });
+
   test("an answer that never comes holds several of them no longer than one", async () => {
     const phone = await setup(["a"]);
     const finish = await phone.press("Play all");
