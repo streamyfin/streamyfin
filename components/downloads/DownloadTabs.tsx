@@ -11,6 +11,9 @@ import { seasonLabel } from "@/utils/seasonLabel";
 
 type Kind = DownloadChoice["kind"];
 
+/** Past it the tabs would each shrink to a size of their own to fit. */
+const MAX_FONT_SCALE = 1.2;
+
 interface Props {
   choices: DownloadChoice[];
   selected: Kind;
@@ -68,6 +71,7 @@ export const DownloadTabs: React.FC<Props> = ({
                   // Three words share the width: a long one gets smaller first.
                   adjustsFontSizeToFit
                   minimumFontScale={0.6}
+                  maxFontSizeMultiplier={MAX_FONT_SCALE}
                   style={[
                     styles.label,
                     isSelected && styles.selectedLabel,

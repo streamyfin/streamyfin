@@ -3,6 +3,7 @@ import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
   type BottomSheetFooterProps,
+  type BottomSheetHandleProps,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
@@ -88,6 +89,7 @@ import { DownloadDecisionSummary } from "./downloads/DownloadDecisionSummary";
 import { DownloadLanguagePickers } from "./downloads/DownloadLanguages";
 import {
   DownloadSeasonFooter,
+  DownloadSeasonHeader,
   DownloadSeasonList,
   type SeasonDraftAtom,
 } from "./downloads/DownloadSeasonList";
@@ -516,6 +518,17 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     [draftAtom],
   );
 
+  const renderSeasonHeader = useCallback(
+    (props: BottomSheetHandleProps) => (
+      <DownloadSeasonHeader
+        {...props}
+        indicatorStyle={styles.handle}
+        onBack={closeSeasons}
+      />
+    ),
+    [closeSeasons],
+  );
+
   // Android's back goes a step back in the sheet, then closes it: the page
   // under it would go instead.
   useEffect(() => {
@@ -893,9 +906,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         enableDynamicSizing
         maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
         footerComponent={listsSeasons ? renderSeasonFooter : undefined}
-        handleIndicatorStyle={{
-          backgroundColor: Colors.white,
-        }}
+        handleComponent={listsSeasons ? renderSeasonHeader : undefined}
+        handleIndicatorStyle={styles.handle}
         backgroundStyle={{
           backgroundColor: Colors.surface,
         }}
@@ -916,7 +928,6 @@ export const DownloadItems: React.FC<DownloadProps> = ({
             isDownloaded={isDownloaded}
             detailOf={seasonDetail}
             hasLeft={({ items }) => items.some(isLeft)}
-            onBack={closeSeasons}
           />
         ) : (
           // It stops short of the screen's height, which a phone held sideways
@@ -1060,6 +1071,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                 <Button
                   onPress={acceptDownloadOptions}
                   color='purple'
+                  textClassName='text-center'
                   disabled={itemsToDownload.length === 0 || isTooLarge}
                 >
                   {downloadLabel()}
@@ -1134,6 +1146,7 @@ export const DownloadPageItem: React.FC<{
 );
 
 const styles = StyleSheet.create({
+  handle: { backgroundColor: Colors.white },
   // Not NativeWind's gap, which is made of margins and takes those of a child.
   sheet: { gap: 14 },
   title: { fontSize: 24, fontWeight: "bold" },
