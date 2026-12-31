@@ -31,6 +31,7 @@ import {
   useQuickConnect,
 } from "@/hooks/useQuickConnect";
 import { clearSeerrStorageData, SeerrApi, useSeerr } from "@/hooks/useSeerr";
+import { cancelForServer } from "@/providers/Downloads/door/account";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { releaseLaunchScreen } from "@/utils/atoms/launch";
 import {
@@ -1159,6 +1160,8 @@ export const JellyfinProvider: React.FC<{ children: ReactNode }> = ({
       // Read now: they go with the server, and a gateway in front of it
       // refuses the end without them.
       const headers = proxyHeadersNow(serverUrl);
+      // Before the server goes: the list has its local address.
+      cancelForServer(serverUrl);
       const removed = removeServerFromList(serverUrl);
       for (const credential of credentials) {
         endRemovedSessionAfter(removed, serverUrl, credential, headers);

@@ -19,6 +19,7 @@ import {
 } from "../database";
 import { cancelItem, cancelStopped, requestDownload } from "../door/door";
 import { bytesOnDevice } from "../door/handOver";
+import { giveToNative } from "../door/nativeQueue";
 import { currentDoorContext } from "../door/openings";
 import { isOnItsWay, listJobs } from "../door/processes";
 import {
@@ -85,6 +86,19 @@ export function useDownloadOperations({
         throw new Error("startBackgroundDownload ~ Missing required params");
       }
 
+      // A season goes on title by title: `url` has the token of the account that asked for it.
+      const context = currentDoorContext();
+      if (context.api?.accessToken !== api.accessToken) {
+        throw new Error("The account that asked for the download has left");
+      }
+
+      const reportFailure = (error: unknown) => {
+        toast.error(t("home.downloads.toasts.failed_to_start_download"), {
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+        return error;
+      };
+
       const result = await requestDownload(
         {
           url,
@@ -98,7 +112,7 @@ export function useDownloadOperations({
           // The card, and its cancel button, do not wait for native.
           onSaved: () => setProcesses(listJobs),
         },
-        currentDoorContext(),
+        context,
       );
       setProcesses(listJobs);
 
@@ -113,14 +127,21 @@ export function useDownloadOperations({
         case "cancelled":
           // cancelDownload has told the user.
           return;
-        case "failed": {
-          const { error } = result;
-          toast.error(t("home.downloads.toasts.failed_to_start_download"), {
-            description:
-              error instanceof Error ? error.message : "Unknown error",
-          });
-          throw error;
+        case "left": {
+          // Its account can be back already, and settled its downloads before this one was saved.
+          // Does nothing for another one, which has nothing to be told either.
+          const given = await giveToNative(
+            recordId(item.Id, mediaSource.Id ?? item.Id),
+            currentDoorContext(),
+          );
+          setProcesses(listJobs);
+          // No card shows it to another account, only the count of the titles that wait.
+          onDataChange?.();
+          if (given.outcome === "failed") throw reportFailure(given.error);
+          return;
         }
+        case "failed":
+          throw reportFailure(result.error);
       }
 
       // Native can report a failure before it answers: the reason is on screen then, under the
@@ -134,7 +155,15 @@ export function useDownloadOperations({
         { id: getDownloadToastId(item.Id) },
       );
     },
-    [api, authHeader, setProcesses, saveImage, saveSeriesPrimaryImage, t],
+    [
+      api,
+      authHeader,
+      setProcesses,
+      saveImage,
+      saveSeriesPrimaryImage,
+      t,
+      onDataChange,
+    ],
   );
 
   const cancelDownload = useCallback(

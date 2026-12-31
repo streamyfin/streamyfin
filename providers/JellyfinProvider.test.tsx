@@ -13,6 +13,7 @@ import { Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { SIGN_OUT_SESSION_END_TIMEOUT_MS } from "@/constants/Jellyfin";
 import { PUSH_DEVICE_PATH } from "@/constants/Notifications";
+import { given, request } from "@/test-utils/downloadDoor";
 import { router } from "@/test-utils/expoRouter";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
@@ -33,6 +34,11 @@ import {
   updateServerLocalConfig,
 } from "@/utils/secureCredentials";
 import { store } from "@/utils/store";
+import {
+  listRecords,
+  putRequest,
+  resetStoreCache,
+} from "./Downloads/store/store";
 import {
   JellyfinProvider,
   redirectForAuth,
@@ -63,6 +69,13 @@ jest.mock("@/hooks/useSeerr", () => {
   };
   return { SeerrApi: class {}, useSeerr: () => seerr };
 });
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 // The TV home screen tiles live in native modules.
 jest.mock("@/utils/tvDiscovery/sync", () => ({
   clearTVDiscoverySafely: () => {},
@@ -205,6 +218,7 @@ const saveAccount = (
 
 beforeEach(() => {
   clearMmkv();
+  resetStoreCache();
   clearSecureStore();
   store.set(apiAtom, null);
   store.set(userAtom, null);
@@ -1109,6 +1123,31 @@ describe("JellyfinProvider saved account removal", () => {
         (end.headers as Record<string, unknown>)?.["CF-Access-Client-Secret"],
       ).toBe("gateway-secret");
     }
+  });
+
+  // Its local address is only known from the list, and a title can have been asked for there.
+  it("gives up the unfinished downloads of a server the user removes, and only those", async () => {
+    await saveAccount();
+    updateServerLocalConfig(SERVER, {
+      localUrl: LOCAL_SERVER,
+      homeWifiSSIDs: [],
+      enabled: true,
+    });
+    given("queued");
+    given("queued", { itemId: "at-home" });
+    putRequest(request("at-home", { serverUrl: LOCAL_SERVER }));
+    given("queued", { itemId: "elsewhere" });
+    putRequest(request("elsewhere", { serverUrl: OTHER_SERVER }));
+    given("done", { itemId: "finished" });
+    const provider = await renderProvider();
+
+    await act(() => provider.removeSavedServer(SERVER));
+
+    expect(getPreviousServers()).toEqual([]);
+    expect(listRecords().map(({ itemId }) => itemId)).toEqual([
+      "elsewhere",
+      "finished",
+    ]);
   });
 
   it.each([
