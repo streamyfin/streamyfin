@@ -11,6 +11,11 @@ jest.mock("@/providers/JellyfinProvider", () =>
   jest.requireActual("@/test-utils/realSessionAtoms"),
 );
 
+jest.mock("react-i18next", () => {
+  const t = (key: string, options?: { count?: number }) =>
+    options?.count === undefined ? key : `${key} ${options.count}`;
+  return { useTranslation: () => ({ t }) };
+});
 jest.mock("@/components/WatchedIndicator", () => ({
   WatchedIndicator: () => null,
 }));
@@ -319,5 +324,5 @@ test("a playlist counts its tracks in the user's language", async () => {
     />,
   );
 
-  expect(screen.getByText("music.track_count")).toBeTruthy();
+  expect(screen.getByText("music.track_count 3")).toBeTruthy();
 });
