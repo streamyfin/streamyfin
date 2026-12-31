@@ -587,6 +587,7 @@ const TVPosterCardContentComponent: React.FC<
       ]}
     >
       <Pressable
+        testID={`tv-poster-${item.Id}`}
         ref={refSetter}
         onPress={handlePress}
         onLongPress={onLongPress ? handleLongPress : undefined}

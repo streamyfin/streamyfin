@@ -1,0 +1,56 @@
+# Android TV: opens the film ITEM_ID from its library, LIBRARY, and plays it. Not from Home, whose rows change with what
+# was played and with chance ("Suggested movies"); a library's grid keeps its order. PLAYER_VIEW is the root of the
+# player expected, OTHER_CONTROLS a pattern for the players of the other controls, which must not be there.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tv-nav-.*
+      focused: true
+    timeout: 60000
+- runFlow:
+    file: ../../tv/flows/focus-right.yml
+    env:
+      TARGET: tv-nav-libraries
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible: .*${LIBRARY}.*
+    timeout: 30000
+# The libraries have no id of their own: the one that holds the focus is known by its name.
+- repeat:
+    times: 10
+    while:
+      notVisible:
+        text: .*${LIBRARY}.*
+        focused: true
+    commands:
+      - pressKey: Remote Dpad Down
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: tv-poster-${ITEM_ID}
+    timeout: 30000
+# From the toolbar over the grid, whose focused button is on its right, to the first row and back along it.
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: tv-poster-.*
+- runFlow:
+    file: ../../tv/flows/focus-left.yml
+    env:
+      TARGET: tv-poster-${ITEM_ID}
+- pressKey: Remote Dpad Center
+# The page opens on Play.
+- extendedWaitUntil:
+    visible:
+      id: tv-play-button
+      focused: true
+    timeout: 30000
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: ${PLAYER_VIEW}
+    timeout: 30000
+- assertNotVisible:
+    id: ${OTHER_CONTROLS}

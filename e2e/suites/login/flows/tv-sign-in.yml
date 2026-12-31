@@ -1,0 +1,54 @@
+# Signs in on Android TV with the remote alone: add a server, its address, then a name and a password.
+# Needs SERVER_URL, USERNAME and PASSWORD for a server the device reaches (in CI, the throwaway one of
+# e2e/suites/syncplay/setup.py through adb reverse). The focus lands on a field's frame or on the field in it, which
+# has the same id ending in -input: hence the patterns. Center opens the field from either.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: tv-login-add-server
+      focused: true
+    timeout: 60000
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: tv-login-server-url.*
+      focused: true
+    timeout: 15000
+- pressKey: Remote Dpad Center
+- inputText: ${SERVER_URL}
+- pressKey: Enter
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: tv-login-connect
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: tv-login-username
+    timeout: 30000
+- runFlow:
+    file: ../../tv/flows/focus-up.yml
+    env:
+      TARGET: tv-login-username.*
+- pressKey: Remote Dpad Center
+- inputText: ${USERNAME}
+- pressKey: Enter
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: tv-login-password.*
+- pressKey: Remote Dpad Center
+- inputText: ${PASSWORD}
+- pressKey: Enter
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: tv-login-submit
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: tv-nav-home
+    timeout: 60000

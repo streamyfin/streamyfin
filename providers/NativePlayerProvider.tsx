@@ -60,6 +60,7 @@ import {
   isNativePlayerPresented,
   isNativePlayerSyncPlayAvailable,
   loadNativePlayerStream,
+  type NativePlayerConfig,
   type NativePlayerDismissReason,
   type NativePlayerEpisodeListItem,
   type NativePlayerNextEpisode,
@@ -94,6 +95,7 @@ import { useInactivity } from "@/providers/InactivityProvider";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
+import { receiveRemotePlay } from "@/services/audio/remotePlay";
 import {
   type AdaptiveAction,
   AdaptiveAuto,
@@ -125,7 +127,6 @@ import {
 import { buildOutputPickerStrings } from "@/utils/cast/outputPickerStrings";
 import {
   choosePlay,
-  chooseRemotePlay,
   currentPlayChoice,
   isLatestPlayChoice,
 } from "@/utils/cast/playTarget";
@@ -262,6 +263,12 @@ const putMpvOnAudio = async (
   }
 };
 
+/** Tells Auto the track changed. ExoPlayer loads nothing again for it, mpv may. */
+const noteTrackChange = (session: NativeSession) => {
+  if (session.engine === "exoplayer") return;
+  session.adaptive?.trackChanged(Date.now());
+};
+
 /**
  * One presented native-player session. Mirrors the ref discipline of
  * direct-player.tsx: everything the event handlers read must live here, not
@@ -270,6 +277,8 @@ const putMpvOnAudio = async (
 interface NativeSession extends NativePlayerSessionSeed {
   isReady: boolean;
   isBuffering: boolean;
+  /** The engine the player opened with: a swap keeps it, a changed setting too. */
+  engine: NativePlayerConfig["engine"];
   /** Auto adapting the stream it asked for; none for a quality the user picked. */
   adaptive?: AdaptiveAuto;
   /** Looks at a stall while it lasts: the player sends nothing meanwhile. */
@@ -286,6 +295,16 @@ interface NativeSession extends NativePlayerSessionSeed {
   positionMs: number;
   isPlaying: boolean;
   hasPlaybackStarted: boolean;
+  /**
+   * Paused or playing once open, as asked: what isPlaying cannot tell while
+   * awaitingLoad.
+   */
+  opensPaused: boolean;
+  /**
+   * What another device's Play or Pause asked for, until the player answers:
+   * isPlaying still tells the state before it.
+   */
+  askedPaused?: boolean;
   /** A Start waiting in the report queue, cleared as soon as it goes out. */
   pendingStart?: { cancelled: boolean };
   /** Dedupe key of the last "stopped" report (sessionId || itemId). */
@@ -380,6 +399,11 @@ interface NativeSession extends NativePlayerSessionSeed {
    */
   carriesAudio: boolean;
 }
+
+/** Whether the film is paused, or will be once its stream has loaded. */
+const isPaused = (session: NativeSession) =>
+  session.askedPaused ??
+  (session.awaitingLoad ? session.opensPaused : !session.isPlaying);
 
 interface NativePlayerContextValue {
   /**
@@ -550,13 +574,14 @@ const PlayCommandRouteFallback: React.FC<{
 
   useEffect(
     () =>
-      subscribe("Play", (data: unknown, message) => {
+      subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const req = chooseRemotePlay(data);
-        if (!req) return;
+        const video = await receiveRemotePlay(data, { subscribe });
+        if (!video) return;
         // Someone chose this play, from another client: a new session.
         resetStillWatchingSession();
-        openPlayerPage(req);
+        openPlayerPage(video.req);
+        video.opened();
       }),
     [subscribe],
   );
@@ -1487,6 +1512,8 @@ const NativePlayerProviderInner: React.FC<{
         adaptive?: AdaptiveAuto;
         /** Asked by Auto, not by the user: not worth holding a SyncPlay group. */
         byAuto?: boolean;
+        /** The same film on another stream: one the viewer paused stays paused. */
+        keepsPause?: boolean;
         /** The audio track was picked for this swap, not carried over. */
         audioOverride?: boolean;
         /** Chosen by the viewer: it opens the player, out of its window too. */
@@ -1600,6 +1627,7 @@ const NativePlayerProviderInner: React.FC<{
         ...built.seed,
         isReady: false,
         isBuffering: true,
+        engine: built.config.engine,
         syncPlaylistItemId: built.config.syncPlay?.currentPlaylistItemId,
         currentAudioIndex: built.seed.audioIndex,
         currentSubtitleIndex: built.seed.subtitleIndex,
@@ -1607,6 +1635,7 @@ const NativePlayerProviderInner: React.FC<{
         positionMs: built.seed.startTicks / JELLYFIN_TICKS_PER_MS,
         isPlaying: false,
         hasPlaybackStarted: false,
+        opensPaused: built.config.stream.autoplay === false,
         reportedStopKey: null,
         liveStreamReleased: false,
         awaitingLoad: true,
@@ -1786,11 +1815,17 @@ const NativePlayerProviderInner: React.FC<{
             Platform.OS === "android"
               ? previous.pendingPresentation
               : undefined;
-          // Auto only asks for a stream while one plays: a pause since then is
-          // the viewer's, and the new stream would play over it.
-          if (options.byAuto && !previous.isPlaying) {
+          // Read last: a pause or a play given while this stream was asked for
+          // is the viewer's latest word, and the new stream would undo it.
+          if (options.keepsPause && isPaused(previous)) {
             built.config.stream.autoplay = false;
+            session.opensPaused = true;
+            // No "playing" comes to say the film had started, and the seeks
+            // made before it plays again would go unreported. Not read from
+            // the previous stream: one paused before onLoad never said so.
+            if (!syncRef.current.enabled) session.hasPlaybackStarted = true;
           }
+          session.engine = previous.engine;
           showSession();
           const load = loadNativePlayerStream(built.config);
           if (session.pendingPresentation) {
@@ -2075,6 +2110,7 @@ const NativePlayerProviderInner: React.FC<{
           adaptive: session.adaptive,
         }),
         byAuto: overrides.cap !== undefined,
+        keepsPause: true,
         audioOverride: overrides.audioIndex !== undefined,
         remotePlay: overrides.remotePlay,
       });
@@ -2317,10 +2353,12 @@ const NativePlayerProviderInner: React.FC<{
         });
         return;
       }
+      const changed = jellyfinIndex !== session.currentAudioIndex;
       session.currentAudioIndex = jellyfinIndex;
       await nativePlayerSetAudioTrack(target.mpvId);
       // Another play may have taken the player during that hop.
       if (sessionRef.current !== session) return;
+      if (changed) noteTrackChange(session);
       pushTrackMenus(session);
     },
     [replaceStream, pushTrackMenus],
@@ -2384,6 +2422,12 @@ const NativePlayerProviderInner: React.FC<{
         session.localSubtitle?.active
       ) {
         return;
+      }
+      if (
+        result.kind === "select" &&
+        (activeLocal || jellyfinIndex !== previousIndex)
+      ) {
+        noteTrackChange(session);
       }
       if (result.kind === "notFound" || result.kind === "burnedIn") {
         // A sidecar the config could not deliver has no track yet. One that
@@ -2928,7 +2972,22 @@ const NativePlayerProviderInner: React.FC<{
           );
           return;
         }
+        // The state it opens in counts the orders given while it waited.
+        session.askedPaused = undefined;
         holdInactivity(session.isPlaying);
+        // Asked to play, it opened paused: the pause came while the stream
+        // waited to open. The start said it plays, and no change of state
+        // follows to correct the server. A group reports its own.
+        if (
+          payload.isPlaying === false &&
+          !session.hasPlaybackStarted &&
+          !syncRef.current.enabled
+        ) {
+          session.hasPlaybackStarted = true;
+          void reportNativeProgress(session, buildProgressInfo(session)).catch(
+            () => {},
+          );
+        }
         if (session.localSubtitle?.active) {
           // The swap's loadfile dropped the sub-added sidecar — re-attach it
           // (selection re-applies on onTracksReady) and restore its menu
@@ -2960,21 +3019,14 @@ const NativePlayerProviderInner: React.FC<{
         if (info) void reportNativeProgress(session, info).catch(() => {});
         const { adaptive } = session;
         if (adaptive) {
-          const now = Date.now();
+          const { position, duration, cacheSeconds } = payload;
+          const tick = { now: Date.now(), position, duration, cacheSeconds };
           if (payload.trackingOnly) {
-            adaptive.seeked(now);
+            adaptive.seeked(tick.now);
           } else if (payload.didSeek) {
-            adaptive.landed(now);
+            adaptive.landed(tick);
           } else {
-            adapt(
-              session,
-              adaptive.tick({
-                now,
-                position: payload.position,
-                duration: payload.duration,
-                cacheSeconds: payload.cacheSeconds,
-              }),
-            );
+            adapt(session, adaptive.tick(tick));
           }
         }
       }),
@@ -3015,6 +3067,11 @@ const NativePlayerProviderInner: React.FC<{
         const nowPlaying = payload.isPlaying ?? !payload.isPaused;
         const changed = session.isPlaying !== nowPlaying;
         session.isPlaying = nowPlaying;
+        // Android repeats the play state with every loading event: the old one
+        // said again is no answer to an order.
+        if (changed || nowPlaying !== session.askedPaused) {
+          session.askedPaused = undefined;
+        }
         holdInactivity(nowPlaying);
         if (nowPlaying) session.hasPlaybackStarted = true;
         // Pause/resume transitions report immediately (mirror of the
@@ -3502,11 +3559,19 @@ const NativePlayerProviderInner: React.FC<{
   // the JS route when the native player declines.
   useEffect(
     () =>
-      subscribe("Play", (data: unknown, message) => {
+      subscribe("Play", async (data: unknown, message) => {
         if (message.receivedInBackground || !canPlayRemotely()) return;
-        const req = chooseRemotePlay(data);
-        if (!req) return;
+        const video = await receiveRemotePlay(data, {
+          subscribe,
+          isInGroup: () => syncRef.current.enabled,
+          onSongs: () => {
+            playRequestTokenRef.current += 1;
+          },
+        });
+        if (!video) return;
+        const { req, item } = video;
         if (syncRef.current.enabled && !req.offline) {
+          video.opened();
           void syncRef.current
             .playItems([req.itemId], 0, req.playbackPositionTicks || 0)
             .catch(() => {});
@@ -3534,7 +3599,8 @@ const NativePlayerProviderInner: React.FC<{
           // The WS Play path must pick the same player the play button would.
           const useNative = isNativeChromeActive(settingsRef.current);
           const presented =
-            useNative && (await presentFromRequest(req, { remotePlay: true }));
+            useNative &&
+            (await presentFromRequest(req, { item, remotePlay: true }));
           if (!presented) {
             // A player still on its session declined it: refused now, or
             // closing that player a moment later would open the item.
@@ -3553,7 +3619,7 @@ const NativePlayerProviderInner: React.FC<{
             if (!canPlayRemotely()) return;
             openPlayerPage(req);
           }
-        })();
+        })().finally(video.opened);
       }),
     [subscribe, presentFromRequest, store],
   );
@@ -3639,12 +3705,15 @@ const NativePlayerProviderInner: React.FC<{
 
       switch (command) {
         case "PlayPause":
-          void (session.isPlaying ? nativePlayerPause() : nativePlayerPlay());
+          session.askedPaused = !isPaused(session);
+          void (session.askedPaused ? nativePlayerPause() : nativePlayerPlay());
           break;
         case "Pause":
+          session.askedPaused = true;
           void nativePlayerPause();
           break;
         case "Unpause":
+          session.askedPaused = false;
           void nativePlayerPlay();
           break;
         case "Stop":

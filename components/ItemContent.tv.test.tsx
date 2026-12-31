@@ -273,6 +273,17 @@ test.each([
   },
 );
 
+// The end-to-end flows press Play by its id, whatever the language.
+test("Play carries a fixed id on the element that takes the focus", async () => {
+  await renderPage(movieWithSources);
+  const play = screen.getByTestId("tv-play-button");
+  expect(play.props.focusable).toBe(true);
+  await act(async () => {
+    await fireEvent.press(play);
+  });
+  expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+});
+
 // A language may put the time last: the whole sentence is the translator's, the time only a variable in it.
 test("the time left is one sentence, in the order of the language", async () => {
   const translation = jest.spyOn(

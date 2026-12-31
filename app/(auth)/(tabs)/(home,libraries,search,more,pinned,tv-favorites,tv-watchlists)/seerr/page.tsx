@@ -31,7 +31,7 @@ import { AwaitTitleButton } from "@/components/seerr/AwaitTitleButton";
 import Cast from "@/components/seerr/Cast";
 import DetailFacts from "@/components/seerr/DetailFacts";
 import RequestModal from "@/components/seerr/RequestModal";
-import { SeerrDetailsError } from "@/components/seerr/SeerrDetailsError";
+import { SeerrLoadError } from "@/components/seerr/SeerrLoadError";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
@@ -411,7 +411,10 @@ const MobilePage: React.FC = () => {
                   className='mt-4'
                 />
               ) : detailsUnavailable ? (
-                <SeerrDetailsError onRetry={refetch} />
+                <SeerrLoadError
+                  message={t("seerr.details_unavailable")}
+                  onRetry={refetch}
+                />
               ) : (
                 (jellyfinMediaId || offersRequest) && (
                   // As on Seerr's page: play, then request, then the issue

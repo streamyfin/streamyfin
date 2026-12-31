@@ -86,6 +86,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var onHDRModeDetected: ((Boolean, Double) -> Unit)? = null
     var onHapticRequested: (() -> Unit)? = null
     var onPlaybackStateSync: (() -> Unit)? = null
+    /** Each play (true) or pause for this player, on main: the buttons, the media session, another device, the group. */
+    var onLocalTransport: ((Boolean) -> Unit)? = null
     var onMetadataSync: (() -> Unit)? = null
     /** Each position report, for the media session to catch a seek or stall. */
     var onPositionSync: (() -> Unit)? = null
@@ -814,6 +816,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun playLocal() {
+        onLocalTransport?.invoke(true)
         engine?.play()
     }
 
@@ -823,6 +826,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun pauseLocal() {
+        onLocalTransport?.invoke(false)
         engine?.pause()
     }
 

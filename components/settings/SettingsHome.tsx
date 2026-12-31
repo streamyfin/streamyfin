@@ -5,7 +5,7 @@ import { Platform, ScrollView } from "react-native";
 import { SETTINGS_GROUP_GAP } from "@/constants/Settings";
 import { useAndroidKeyboardHeight } from "@/hooks/useAndroidKeyboardHeight";
 import { useDismissKeyboardOnLeave } from "@/hooks/useDismissKeyboardOnLeave";
-import { useMyNotifications } from "@/hooks/useMyNotifications";
+import { useNotificationsOffered } from "@/hooks/useNotificationsOffered";
 import {
   useAdjustedListBottomInset,
   useSafeAreaInsets,
@@ -57,9 +57,8 @@ export const SettingsHome = () => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const bottomInset = useAdjustedListBottomInset();
-  const { supported, mine } = useMyNotifications();
   // Only once the server's plugin answered: an older one has no such screen.
-  const hidden = supported && mine !== undefined ? NONE : NO_NOTIFICATIONS;
+  const hidden = useNotificationsOffered() ? NONE : NO_NOTIFICATIONS;
   const shown = new Set(
     pagesFor(platformFamilyOf(Platform))
       .map((page) => page.id)

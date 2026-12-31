@@ -41,6 +41,8 @@ class SessionView:
     # client reported, and the server turns a Transcode without a job into DirectPlay.
     is_transcoding: bool = False
     user_id: str | None = None
+    # The client's own last report: the server moves the position by itself, never this.
+    last_playback_check_in: datetime | None = None
 
     @property
     def is_playing_something(self) -> bool:
@@ -94,6 +96,7 @@ def snapshot(sessions: list[dict], device: str | list[str] | None = None) -> lis
                 group_id=session.get("SyncPlayGroupId"),
                 is_transcoding=bool(session.get("TranscodingInfo")),
                 user_id=session.get("UserId"),
+                last_playback_check_in=parse_timestamp(session.get("LastPlaybackCheckIn")),
             )
         )
     return views
@@ -206,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
             "label": args.label,
             "capturedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "server": args.server,
-            "sessions": [{**asdict(v), "last_activity": v.last_activity.isoformat() if v.last_activity else None} for v in under_test],
+            "sessions": [{key: value.isoformat() if isinstance(value, datetime) else value for key, value in asdict(v).items()} for v in under_test],
             "otherSessions": len(views) - len(under_test),
             "skewSeconds": skew_seconds(under_test),
             "failures": failures,
