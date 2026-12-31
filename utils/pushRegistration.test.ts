@@ -23,6 +23,26 @@ describe("pushRegistrationKey", () => {
   });
 });
 
+describe("a refusal in the key", () => {
+  // Null is an answer, notifications are refused; undefined is no answer yet.
+  test("has a key of its own, whatever the language", () => {
+    const refused = pushRegistrationKey("https://jf", "u", null, "en");
+
+    expect(refused).not.toBeNull();
+    expect(refused).not.toBe(pushRegistrationKey("https://jf", "u", "t", "en"));
+    expect(refused).toBe(pushRegistrationKey("https://jf", "u", null, "fr"));
+  });
+
+  test("still needs a session, and changes with it", () => {
+    const refused = pushRegistrationKey("https://jf", "u", null);
+
+    expect(pushRegistrationKey(null, "u", null)).toBeNull();
+    expect(pushRegistrationKey("https://jf", undefined, null)).toBeNull();
+    expect(pushRegistrationKey("https://other", "u", null)).not.toBe(refused);
+    expect(pushRegistrationKey("https://jf", "v", null)).not.toBe(refused);
+  });
+});
+
 describe("the language in the key", () => {
   test("changing the app's language changes the key", () => {
     const english = pushRegistrationKey("https://jf", "u", "t", "en");
