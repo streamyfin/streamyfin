@@ -34,4 +34,13 @@ class CardArrangementTest {
     fun nobodyTakesNoRoom() {
         assertEquals(CardArrangement(5, 200), arrange(emptyList(), 350))
     }
+
+    @Test
+    fun aRowThatDoesNotFitIsLeftOut() {
+        assertEquals(3 to 8, CardArrangement.rowsIn(room = 142, rows = 3, height = 42, gap = 8))
+        assertEquals("closer together before one goes", 3 to 4, CardArrangement.rowsIn(room = 134, rows = 3, height = 42, gap = 8))
+        assertEquals(2 to 4, CardArrangement.rowsIn(room = 133, rows = 3, height = 42, gap = 8))
+        assertEquals(0 to 4, CardArrangement.rowsIn(room = 41, rows = 1, height = 42, gap = 8))
+        assertEquals(0 to 4, CardArrangement.rowsIn(room = -20, rows = 2, height = 42, gap = 8))
+    }
 }

@@ -84,6 +84,7 @@ internal class OnScreenPeopleModel(
     /** The last seconds under hidden controls, not looked at yet. */
     private var recent: List<Pair<Bitmap, Double>> = emptyList()
     private var lastPicture: Bitmap? = null
+    private var lastPosition = 0.0
     /** What a look was started for: one that lands after a new item, or after the names went off, is dropped. */
     private var generation = 0
 
@@ -173,8 +174,9 @@ internal class OnScreenPeopleModel(
         val copy = picture() ?: return
         // A seek or another film began while it was copied: it is not from where the film is now.
         if (generation != this.generation || !isSettled()) return
-        // Once per picture: a paused film shows the same one.
-        if (lastPicture?.sameAs(copy) != true) {
+        // Once per picture while paused. A still that plays on is seen again, or its names would run out.
+        if (position != lastPosition || lastPicture?.sameAs(copy) != true) {
+            lastPosition = position
             if (!isShown) {
                 // Under hidden controls no face is looked for: the last seconds are only kept.
                 lastPicture = copy

@@ -185,6 +185,15 @@ class OnScreenPeopleModelTest {
     }
 
     @Test
+    fun aStillThatPlaysOnKeepsItsNames() {
+        screen = ANN
+        model.setControlsShown(true)
+        model.setPeople(cast, "film", null)
+        play(8)
+        assertEquals(listOf("ann"), names)
+    }
+
+    @Test
     fun aPauseIsLookedAtAtOnce() {
         model.setControlsShown(true)
         model.setPeople(cast, "film", null)

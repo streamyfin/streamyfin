@@ -62,9 +62,17 @@ fun OnScreenPeoplePanel(people: List<OnScreenPersonRecord>, headers: Map<String,
     }
 }
 
-/** Phones and tablets: cards side by side under the title, where they cover the fewest faces. */
+/**
+ * Phones and tablets: cards side by side under the title, where they cover the fewest faces. [keepsFree] is the
+ * height at the bottom of the screen that is not theirs: a row that reaches into it is left out.
+ */
 @Composable
-fun OnScreenPeopleStrip(people: List<OnScreenPersonRecord>, headers: Map<String, String>?, modifier: Modifier = Modifier) {
+fun OnScreenPeopleStrip(
+    people: List<OnScreenPersonRecord>,
+    headers: Map<String, String>?,
+    keepsFree: Dp,
+    modifier: Modifier = Modifier,
+) {
     Layout(
         modifier = modifier,
         content = {
@@ -83,14 +91,19 @@ fun OnScreenPeopleStrip(people: List<OnScreenPersonRecord>, headers: Map<String,
         val gap = CARD_GAP.roundToPx()
         val widths = cards.map { it.maxIntrinsicWidth(Constraints.Infinity) }
         val chrome = (CARD_PORTRAIT * 1.25f + CARD_PADDING * 2 + CARD_END).roundToPx()
+        // Narrow, two go side by side on a phone 360 dp wide.
         val arrangement = CardArrangement.of(
-            widths, constraints.maxWidth, gap, wide = chrome + 140.dp.roundToPx(), narrow = chrome + 98.dp.roundToPx(),
+            widths, constraints.maxWidth, gap, wide = chrome + 140.dp.roundToPx(), narrow = chrome + 95.dp.roundToPx(),
         )
         val placed = cards.mapIndexed { index, card ->
             card.measure(Constraints(maxWidth = min(widths[index], arrangement.maxCard)))
         }
-        val rows = placed.chunked(arrangement.inRow)
-        val height = rows.sumOf { row -> row.maxOf { it.height } } + gap * max(0, rows.size - 1)
+        val (rowCount, rowGap) = CardArrangement.rowsIn(
+            constraints.maxHeight - keepsFree.roundToPx(), placed.chunked(arrangement.inRow).size,
+            height = placed.maxOfOrNull { it.height } ?: 0, gap,
+        )
+        val rows = placed.chunked(arrangement.inRow).take(rowCount)
+        val height = rows.sumOf { row -> row.maxOf { it.height } } + rowGap * max(0, rows.size - 1)
         layout(constraints.maxWidth, height) {
             var y = 0
             for (row in rows) {
@@ -99,7 +112,7 @@ fun OnScreenPeopleStrip(people: List<OnScreenPersonRecord>, headers: Map<String,
                     card.placeRelative(x, y)
                     x += card.width + gap
                 }
-                y += row.maxOf { it.height } + gap
+                y += row.maxOf { it.height } + rowGap
             }
         }
     }
@@ -127,6 +140,13 @@ internal data class CardArrangement(val inRow: Int, val maxCard: Int) {
                 }
                 // The narrowest window of a split screen.
             } ?: CardArrangement(1, min(wide, available))
+        }
+
+        /** How many of [rows] go in [room], and the gap between them: they move closer before one is left out. */
+        fun rowsIn(room: Int, rows: Int, height: Int, gap: Int): Pair<Int, Int> {
+            if (rows * height + (rows - 1) * gap <= room) return rows to gap
+            val tight = gap / 2
+            return ((room + tight) / (height + tight)).coerceIn(0, rows) to tight
         }
     }
 }

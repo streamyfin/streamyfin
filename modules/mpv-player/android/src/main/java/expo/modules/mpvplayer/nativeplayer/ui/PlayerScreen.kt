@@ -39,6 +39,8 @@ fun PlayerScreen(
         val isUpright = maxHeight > maxWidth
         // Upright, the sliders stand closer to the edges: the transport between them needs the width.
         val sliderInset = if (isCompact) 12.dp else 20.dp
+        val transport = if (isCompact && viewModel.hasEpisodeTransport) CompactEpisodeTransport else TransportStyle()
+        val screenHeight = maxHeight
 
         // Layer 1: Gesture plane (full screen touch and gesture handling)
         GesturePlane(viewModel = viewModel)
@@ -99,6 +101,8 @@ fun PlayerScreen(
                             OnScreenPeopleStrip(
                                 people = it.listed,
                                 headers = viewModel.imageHeaders,
+                                // The transport stands in the middle of the screen.
+                                keepsFree = (screenHeight + transport.play) / 2,
                                 // On its side the sliders come up beside a second row.
                                 modifier = Modifier.padding(horizontal = if (isUpright) 20.dp else sliderInset + 42.dp),
                             )
@@ -109,7 +113,7 @@ fun PlayerScreen(
                 val hasSliders = viewModel.uiOptions.showVolumeSlider || viewModel.uiOptions.showBrightnessSlider
                 CenterControls(
                     viewModel = viewModel,
-                    style = if (isCompact && viewModel.hasEpisodeTransport) CompactEpisodeTransport else TransportStyle(),
+                    style = transport,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .windowInsetsPadding(
