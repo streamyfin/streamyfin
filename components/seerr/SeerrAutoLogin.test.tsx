@@ -94,6 +94,17 @@ describe("signing in to Seerr at launch", () => {
     expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
   });
 
+  // The session kept from the last launch turned out to have expired (#3022).
+  test("signs in again once the session restored at launch has ended", async () => {
+    store.set(mockSeerrUserAtom, { id: 7 });
+    await renderAutoLogin();
+    expect(mockSignInWithQuickConnect).not.toHaveBeenCalled();
+
+    await act(async () => store.set(mockSeerrUserAtom, undefined));
+
+    expect(mockSignInWithQuickConnect).toHaveBeenCalledTimes(1);
+  });
+
   test("stays signed out when the user turned the automatic sign-in off", async () => {
     store.set(settingsAtom, { autoLoginSeerr: false });
 

@@ -1,4 +1,5 @@
 import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
+import { DURABLE_STORAGE_OUTDATED_KEY } from "@/constants/DurableStorage";
 import { LOGS_STORAGE_KEY } from "@/constants/Logs";
 import {
   LEGACY_SEERR_COOKIES_STORAGE_KEY,
@@ -260,10 +261,11 @@ export const LATEST_SCHEMA_VERSION = MIGRATIONS.reduce(
 /**
  * A first launch after install: nothing has ever been written to the store.
  * Only trustworthy because `@/utils/bootstrap` runs this before any other app
- * module evaluates, so no key can have been written yet.
+ * module evaluates, so no key can have been written yet, but the list that
+ * utils/durableStorage.ts writes on tvOS as the store is created.
  */
 const isFreshInstall = (store: MigrationStorage) =>
-  store.getAllKeys().length === 0;
+  store.getAllKeys().every((key) => key === DURABLE_STORAGE_OUTDATED_KEY);
 
 /**
  * Apply any pending storage migrations. Called once from `@/utils/bootstrap`,

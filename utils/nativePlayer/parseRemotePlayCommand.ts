@@ -19,8 +19,9 @@ const optionalNumber = (value: unknown): number | undefined => {
  * this side: a remote Play of a show arrives as the list of its episodes.
  *
  * `StartIndex` says which of the listed items to start with. The rest of the
- * list and `PlayCommand` (PlayNext, PlayLast) describe a queue, and neither
- * player has one, so only the starting item is read.
+ * list and `PlayCommand` (PlayNext, PlayLast) describe a queue. The video
+ * players have none, so only the starting item is read here; a queue of songs
+ * is services/audio/remotePlay.ts's.
  */
 export const parseRemotePlayCommand = (
   command: unknown,

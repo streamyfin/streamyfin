@@ -16,6 +16,7 @@ import {
   customHeadersVersionAtom,
   getJellyfinHeaders,
 } from "@/utils/customHeaders";
+import { refetchUnanswered } from "@/utils/query/refetchUnanswered";
 import { jellyfinProbe } from "@/utils/serverUrl/probes/jellyfin";
 
 interface NetworkStatusContextType {
@@ -57,12 +58,16 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
   const [customHeadersVersion] = useAtom(customHeadersVersionAtom);
   const queryClient = useQueryClient();
   const wasServerConnected = useRef<boolean | null>(null);
+  // Only the last check counts: one still waiting on an address the app left,
+  // or from before the network went, fails or answers late.
+  const lastCheck = useRef(0);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies(customHeadersVersion): a new customHeadersVersion tests the server again
   const validateConnection = useCallback(async () => {
+    const check = ++lastCheck.current;
     if (!api?.basePath) return false;
     const reachable = await checkApiReachable(api.basePath);
-    setServerConnected(reachable);
+    if (check === lastCheck.current) setServerConnected(reachable);
     return reachable;
     // customHeadersVersion: re-probe with the headers the user just saved.
   }, [api?.basePath, customHeadersVersion]);
@@ -74,22 +79,32 @@ export function NetworkStatusProvider({ children }: { children: ReactNode }) {
   }, [validateConnection]);
 
   useEffect(() => {
+    // NetInfo's first state comes through a promise, which still calls a
+    // listener removed since: that one would check the address the app left.
+    let removed = false;
     const unsubscribe = NetInfo.addEventListener(async (state) => {
+      if (removed) return;
       setIsConnected(!!state.isConnected);
       if (state.isConnected) {
         await validateConnection();
       } else {
+        lastCheck.current++;
         setServerConnected(false);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      removed = true;
+      unsubscribe();
+    };
   }, [validateConnection]);
 
-  // Refetch active queries when server becomes reachable
+  // Refetch active queries when server becomes reachable. What was under way
+  // starts over first, and the refetch joins it.
   useEffect(() => {
     if (serverConnected && wasServerConnected.current === false) {
-      queryClient.refetchQueries({ type: "active" });
+      refetchUnanswered(queryClient);
+      queryClient.refetchQueries({ type: "active" }, { cancelRefetch: false });
     }
     wasServerConnected.current = serverConnected;
   }, [serverConnected, queryClient]);

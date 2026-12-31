@@ -10,7 +10,6 @@ export {
   fetchSegments,
 } from "./additionalDownloads";
 export {
-  addDownloadedItem,
   clearAllDownloadedItems,
   getAllDownloadedItems,
   getDownloadedItemById,
@@ -21,7 +20,6 @@ export {
 export {
   calculateTotalDownloadedSize,
   deleteAllAssociatedFiles,
-  deletePendingDownloadFiles,
   deleteUnclaimedVideo,
   deleteVideoFile,
   getDownloadedItemSize,
@@ -35,15 +33,11 @@ export {
   getNotificationContent,
   sendDownloadNotification,
 } from "./notifications";
-// Pending download records (persisted while a download is in flight)
+// What a version before the store left in flight
 export {
-  finalizePendingDownload,
   getPendingDownload,
   getPendingDownloads,
   type PendingDownload,
-  removePendingDownload,
-  savePendingDownload,
-  updatePendingDownload,
 } from "./pendingDownloads";
 // Types (re-export from existing types.ts)
 export type {
