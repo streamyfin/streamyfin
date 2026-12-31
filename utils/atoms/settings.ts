@@ -1160,6 +1160,20 @@ const migratePluginSettings = (
       delete migrated.remotePlaybackQuality;
     }
   }
+  // The plugin sends its own "default" for the display size to every server,
+  // so unlocked it does not tell an admin's choice from nobody's: applied, it
+  // shrank the text a new TV starts with (#2984). An admin who wants that size
+  // locks it.
+  const displaySize = migrated.tvTypographyScale as
+    | Lockable<unknown>
+    | undefined;
+  if (
+    displaySize &&
+    !displaySize.locked &&
+    displaySize.value === TVTypographyScale.Default
+  ) {
+    delete migrated.tvTypographyScale;
+  }
   const legacy = migrated.showTVHeroCarousel;
   if (migrated.showHeroCarousel === undefined && legacy !== undefined) {
     migrated.showHeroCarousel = legacy;
