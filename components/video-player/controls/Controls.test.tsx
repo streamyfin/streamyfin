@@ -318,6 +318,36 @@ describe("TV arrows with a sheet over the player", () => {
   );
 });
 
+test("TV hands the remote's Pause and Play keys to the page", async () => {
+  const setPlayback = jest.fn();
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={true}
+      showControls={false}
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      setPlayback={setPlayback}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(60_000) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+
+  for (const eventType of ["pause", "play"]) {
+    await act(async () =>
+      mockRemote({ eventType, eventKeyAction: 1 } as TVRemoteKeyEvent),
+    );
+  }
+
+  expect(setPlayback.mock.calls).toEqual([[false], [true]]);
+});
+
 test.each([
   ["phone", Controls],
   ["TV", TVControls],

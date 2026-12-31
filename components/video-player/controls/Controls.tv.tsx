@@ -105,6 +105,7 @@ interface Props {
   isBuffering?: boolean;
   showControls: boolean;
   togglePlay: () => void;
+  setPlayback?: (playing: boolean) => void;
   setShowControls: (shown: boolean) => void;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
@@ -240,6 +241,7 @@ export const Controls: FC<Props> = ({
   play: _play,
   pause: _pause,
   togglePlay,
+  setPlayback,
   isPlaying,
   isSeeking,
   progress,
@@ -1177,6 +1179,7 @@ export const Controls: FC<Props> = ({
     disableSeeking: !isPlayerFocused,
     toggleControls,
     togglePlay,
+    setPlayback,
     isProgressBarFocused,
     onSeekLeft: handleProgressSeekLeft,
     onSeekRight: handleProgressSeekRight,

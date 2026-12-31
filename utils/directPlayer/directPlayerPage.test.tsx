@@ -141,6 +141,7 @@ type ControlsProps = {
   progress: { get: () => number; set: (ms: number) => void };
   isSeeking: { set: (seeking: boolean) => void };
   seek: (ms: number) => void;
+  setPlayback?: (playing: boolean) => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
@@ -2418,6 +2419,35 @@ describe("direct player stop report", () => {
 
       expect(liveStreamReleases()).toEqual(["live-1", "live-1"]);
       expect(mockPlayerMounts).toBe(mounts);
+    });
+
+    describe("a remote with separate Play and Pause keys", () => {
+      const press = (playing: boolean) =>
+        act(async () => mockControlsProps?.setPlayback?.(playing));
+
+      beforeEach(async () => {
+        await openPlayer();
+        await announcePlaying();
+        mockPlayer.play.mockClear();
+        mockPlayer.pause.mockClear();
+      });
+
+      test("Pause pressed twice pauses, and never plays", async () => {
+        await press(false);
+        await press(false);
+
+        expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+        expect(mockPlayer.play).not.toHaveBeenCalled();
+      });
+
+      test("Play pressed twice on a paused film plays, and never pauses", async () => {
+        await announcePaused();
+        await press(true);
+        await press(true);
+
+        expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+        expect(mockPlayer.pause).not.toHaveBeenCalled();
+      });
     });
 
     test("restarts from where playback is once MPV has reported a position", async () => {

@@ -1018,6 +1018,11 @@ export default function DirectPlayerPage() {
     }
   };
 
+  /** Not a toggle: Pause on a paused film must not play it. */
+  const setPlayback = (playing: boolean) => {
+    if (playing !== isPlayingRef.current) void togglePlay();
+  };
+
   // Key of the last "stopped" report, to dedupe the double teardown. The
   // PlaySessionId when there is one, the item id otherwise (see stopKey below).
   const reportedStopRef = useRef<{ key: string; retry: boolean } | null>(null);
@@ -2576,6 +2581,7 @@ export default function DirectPlayerPage() {
                     mediaSource={trackMediaSource}
                     item={item}
                     togglePlay={togglePlay}
+                    setPlayback={setPlayback}
                     isPlaying={isPlaying}
                     isSeeking={isSeeking}
                     progress={progress}
