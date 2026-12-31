@@ -17,13 +17,14 @@ const mockVolume = {
   }),
 };
 jest.mock("@/modules/system-volume", () => mockVolume);
-jest.mock("expo-brightness", () => ({
+const mockBrightness = {
   getBrightnessAsync: jest.fn(async () => 0.5),
   setBrightnessAsync: jest.fn(async () => {}),
-}));
+};
+jest.mock("expo-brightness", () => mockBrightness);
 
-// Required here rather than imported: an import runs before `mockVolume`
-// exists.
+// Required here rather than imported: an import runs before the mocks
+// exist.
 const { useVolumeAndBrightness } =
   require("./useVolumeAndBrightness") as typeof import("./useVolumeAndBrightness");
 
@@ -87,10 +88,10 @@ describe("useVolumeAndBrightness volume drag", () => {
     const { result } = await renderHook(() => useVolumeAndBrightness());
 
     let started: Promise<void> = Promise.resolve();
-    act(() => {
+    await act(async () => {
       started = result.current.startVolumeDrag(100);
     });
-    act(() => result.current.endVolumeDrag());
+    await act(() => result.current.endVolumeDrag());
     await act(async () => {
       resolveRead(0.3);
       await started;
@@ -98,5 +99,72 @@ describe("useVolumeAndBrightness volume drag", () => {
     await act(() => result.current.updateVolumeDrag(-50));
 
     expect(mockVolume.setSystemVolume).not.toHaveBeenCalled();
+  });
+});
+
+describe("useVolumeAndBrightness brightness drag", () => {
+  /** An answer of the system held until `answer()`. */
+  const held = <T>(value: T) => {
+    let answer = () => {};
+    const promise = new Promise<T>((resolve) => {
+      answer = () => resolve(value);
+    });
+    return { promise, answer };
+  };
+
+  test("tells the level while the finger is down", async () => {
+    const onBrightnessChange = jest.fn();
+    const { result } = await renderHook(() =>
+      useVolumeAndBrightness({ onBrightnessChange }),
+    );
+
+    await act(() => result.current.startBrightnessDrag(100));
+    await act(() => result.current.updateBrightnessDrag(-50));
+
+    expect(onBrightnessChange).toHaveBeenLastCalledWith(70);
+  });
+
+  // The gesture hides its icon as it ends. A level told after that brought the
+  // icon back, with nothing left to hide it (#1468).
+  test("tells nothing when the system answers after the drag ended", async () => {
+    const { promise, answer } = held<void>(undefined);
+    mockBrightness.setBrightnessAsync.mockReturnValueOnce(promise);
+    const onBrightnessChange = jest.fn();
+    const { result } = await renderHook(() =>
+      useVolumeAndBrightness({ onBrightnessChange }),
+    );
+    await act(() => result.current.startBrightnessDrag(100));
+
+    let updated: Promise<void> = Promise.resolve();
+    await act(async () => {
+      updated = result.current.updateBrightnessDrag(-50);
+    });
+    await act(() => result.current.endBrightnessDrag());
+    await act(async () => {
+      answer();
+      await updated;
+    });
+
+    expect(mockBrightness.setBrightnessAsync).toHaveBeenLastCalledWith(0.7);
+    expect(onBrightnessChange).not.toHaveBeenCalled();
+  });
+
+  test("does not pick a drag back up when the read lands after it ended", async () => {
+    const { promise, answer } = held(0.5);
+    mockBrightness.getBrightnessAsync.mockReturnValueOnce(promise);
+    const { result } = await renderHook(() => useVolumeAndBrightness());
+
+    let started: Promise<void> = Promise.resolve();
+    await act(async () => {
+      started = result.current.startBrightnessDrag(100);
+    });
+    await act(() => result.current.endBrightnessDrag());
+    await act(async () => {
+      answer();
+      await started;
+    });
+    await act(() => result.current.updateBrightnessDrag(-50));
+
+    expect(mockBrightness.setBrightnessAsync).not.toHaveBeenCalled();
   });
 });

@@ -97,6 +97,51 @@ describe("buildDownloadRequest", () => {
     });
   });
 
+  test("takes the languages picked in a batch, and the default without them", () => {
+    const withTracks = (number: number, languages: string[]): BaseItemDto => ({
+      Id: `episode-${number}`,
+      Type: "Episode",
+      MediaSources: [
+        {
+          Id: `source-${number}`,
+          DefaultAudioStreamIndex: 1,
+          DefaultSubtitleStreamIndex: -1,
+          MediaStreams: languages.flatMap((Language, i) => [
+            { Type: "Audio" as const, Index: i + 1, Language },
+            { Type: "Subtitle" as const, Index: i + 11, Language },
+          ]),
+        },
+      ],
+    });
+    const request = (item: BaseItemDto) =>
+      buildDownloadRequest({
+        api,
+        userId: "user-1",
+        item,
+        batch: true,
+        selected: undefined,
+        languages: {
+          audio: { language: "ger" },
+          subtitle: { language: "swe" },
+        },
+        defaultBitrate: MAX,
+        settings: null,
+      });
+
+    expect(request(withTracks(1, ["eng", "ger", "swe"]))).toMatchObject({
+      audioStreamIndex: 2,
+      subtitleStreamIndex: 13,
+    });
+    expect(request(withTracks(2, ["eng", "swe", "deu"]))).toMatchObject({
+      audioStreamIndex: 3,
+      subtitleStreamIndex: 12,
+    });
+    expect(request(withTracks(3, ["eng"]))).toMatchObject({
+      audioStreamIndex: 1,
+      subtitleStreamIndex: -1,
+    });
+  });
+
   test("sends -1 for no audio or subtitle choice", () => {
     const request = buildDownloadRequest({
       api,

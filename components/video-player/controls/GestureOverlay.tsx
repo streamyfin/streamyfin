@@ -60,6 +60,9 @@ export const GestureOverlay = ({
   const hideScheduledRef = useRef(false);
   const hideTimeoutRef = useRef<number | null>(null);
   const lastUpdateTime = useRef(0);
+  // Bumped as a drag or a hold ends: its feedback still waiting to be drawn is
+  // dropped, or it would cancel the hide and stay up.
+  const dragsEnded = useRef(0);
 
   const showFeedback = useCallback(
     (
@@ -69,7 +72,9 @@ export const GestureOverlay = ({
       isDuringDrag = false,
       placement: "center" | "top" = "center",
     ) => {
+      const drag = dragsEnded.current;
       requestAnimationFrame(() => {
+        if (isDuringDrag && drag !== dragsEnded.current) return;
         setFeedback({ visible: true, icon, text, side, placement });
 
         if (!isDuringDrag) {
@@ -108,6 +113,7 @@ export const GestureOverlay = ({
   );
 
   const hideDragFeedback = useCallback(() => {
+    dragsEnded.current += 1;
     isDraggingRef.current = false;
     hideScheduledRef.current = true;
     hideTimeoutRef.current = setTimeout(() => {
@@ -139,10 +145,7 @@ export const GestureOverlay = ({
       if (now - lastUpdateTime.current < 50) return; // 50ms throttle
       lastUpdateTime.current = now;
 
-      // Defer feedback update to avoid useInsertionEffect warning
-      requestAnimationFrame(() => {
-        showFeedback("volume-high", `${volume}%`, "right", true);
-      });
+      showFeedback("volume-high", `${volume}%`, "right", true);
     },
     onBrightnessChange: (brightness: number) => {
       // Throttle feedback updates during dragging to reduce callback frequency
@@ -150,10 +153,7 @@ export const GestureOverlay = ({
       if (now - lastUpdateTime.current < 50) return; // 50ms throttle
       lastUpdateTime.current = now;
 
-      // Defer feedback update to avoid useInsertionEffect warning
-      requestAnimationFrame(() => {
-        showFeedback("sunny", `${brightness}%`, "left", true);
-      });
+      showFeedback("sunny", `${brightness}%`, "left", true);
     },
   });
 

@@ -5,6 +5,9 @@ import {
   tvUserSwitchEntryAtom,
   tvUserSwitchModalAtom,
 } from "@/utils/atoms/tvUserSwitchModal";
+import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
+import { store } from "@/utils/store";
+import { whileRemovingAccount } from "@/utils/tvAccountRemoval";
 
 interface Props {
   onBack: () => void;
@@ -24,6 +27,32 @@ export const TVUserSwitchEntry: React.FC<Props> = ({ onBack, over }) => {
   if (!sheet || !entry) return null;
   const { account, submission, onDone } = entry;
 
+  // The step is already closing: the cards drop the account once it is gone.
+  const forgetAccount = async () => {
+    try {
+      await whileRemovingAccount(sheet.serverUrl, account.userId, () =>
+        sheet.onAccountRemove(account),
+      );
+    } catch {
+      // Still saved, so its card stays.
+      return;
+    }
+    // The sheet can have been closed and opened again meanwhile: the card goes
+    // from the new one too, unless it is for another server. The server can
+    // have moved to its root address in between.
+    const server = stripLegacyRoutePrefix(sheet.serverUrl);
+    store.set(tvUserSwitchModalAtom, (open) =>
+      open && stripLegacyRoutePrefix(open.serverUrl) === server
+        ? {
+            ...open,
+            accounts: open.accounts.filter(
+              ({ userId }) => userId !== account.userId,
+            ),
+          }
+        : open,
+    );
+  };
+
   if (account.securityType === "pin") {
     return (
       <TVPINEntryModal
@@ -36,6 +65,7 @@ export const TVUserSwitchEntry: React.FC<Props> = ({ onBack, over }) => {
         onSuccess={() => {
           if (submission.dismiss()) onDone(account);
         }}
+        onForgotPIN={forgetAccount}
       />
     );
   }

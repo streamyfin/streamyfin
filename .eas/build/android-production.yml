@@ -7,7 +7,8 @@
 # `bun` commands. Everything else uses EAS's built-in functions so we still
 # get remote versioning, credentials, and artifact upload.
 #
-# Referenced from eas.json: build.production.android.config = android-production.yml
+# Referenced from eas.json by the phone profile (production) and the Android TV
+# one (production_tv), whose EXPO_TV=1 makes prebuild generate the TV variant.
 build:
   name: Android production (bun)
   steps:

@@ -10,6 +10,8 @@ export type TVUserSwitchModalState = {
   currentUserId: string;
   onAccountSelect: (account: SavedServerAccount) => void;
   onPasswordSubmit: (username: string, password: string) => Promise<void>;
+  /** Forgets the saved account, as "Forgot PIN?" says it does. */
+  onAccountRemove: (account: SavedServerAccount) => Promise<void>;
 } | null;
 
 export const tvUserSwitchModalAtom = atom<TVUserSwitchModalState>(null);

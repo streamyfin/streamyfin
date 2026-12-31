@@ -353,7 +353,7 @@ function MobileNotificationEffects({ language }: { language: string }) {
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
   const expoPushToken = useNotificationRegistration();
-  usePushRegistration(expoPushToken?.data, language);
+  usePushRegistration(expoPushToken, language);
   return null;
 }
 
@@ -499,6 +499,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-series-season-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='tv-login-option-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",

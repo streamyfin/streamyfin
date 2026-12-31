@@ -131,6 +131,12 @@ interface TVSearchPageProps {
   seerrPersons?: PersonResult[];
   seerrLoading?: boolean;
   seerrNoResults?: boolean;
+  /** Seerr gave no answer, which is not the same as finding nothing. */
+  seerrFailed?: boolean;
+  seerrRetrying?: boolean;
+  /** The results shown are those of a retry. */
+  seerrRetried?: boolean;
+  onSeerrRetry?: () => void;
   onSeerrMoviePress?: (item: MovieResult) => void;
   onSeerrTvPress?: (item: TvResult) => void;
   onSeerrPersonPress?: (item: PersonResult) => void;
@@ -166,6 +172,10 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
   seerrPersons = [],
   seerrLoading = false,
   seerrNoResults = false,
+  seerrFailed = false,
+  seerrRetrying = false,
+  seerrRetried = false,
+  onSeerrRetry = noop,
   onSeerrMoviePress = noop,
   onSeerrTvPress = noop,
   onSeerrPersonPress = noop,
@@ -324,8 +334,10 @@ export const TVSearchPage: React.FC<TVSearchPageProps> = ({
             tvResults={seerrTv}
             personResults={seerrPersons}
             loading={seerrLoading}
-            noResults={seerrNoResults}
-            searchQuery={debouncedSearch}
+            failed={seerrFailed}
+            retrying={seerrRetrying}
+            retried={seerrRetried}
+            onRetry={onSeerrRetry}
             onMoviePress={onSeerrMoviePress}
             onTvPress={onSeerrTvPress}
             onPersonPress={onSeerrPersonPress}

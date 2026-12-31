@@ -37,5 +37,7 @@ Physical playback acceptance is still required on iPhone, Apple TV and Android:
    remain visible and that a new video's aspect ratio is used.
 
 Burned-in subtitles are video pixels and cannot be repositioned independently.
-Bitmap subtitle tracks also need separate visual verification; the text-layout
-checks do not establish their behavior.
+Bitmap subtitle tracks (PGS, VobSub, DVB) take neither the size nor the position
+of the style: they are drawn as they were made, and a text track picked after one
+gets the style back. Check them on a device, in portrait with a video larger than
+the screen, where text is enlarged the most.

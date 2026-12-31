@@ -265,6 +265,8 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
         {episodes?.length && !isOffline ? (
           <View className='flex flex-row items-center' style={{ gap: 8 }}>
             <DownloadItems
+              // What was picked in the sheet was picked for one season.
+              key={selectedSeasonId}
               title={t("item_card.download.download_season")}
               className='ml-2'
               items={episodes || []}
