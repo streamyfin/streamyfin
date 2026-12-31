@@ -84,7 +84,7 @@ export const AwaitTitleButton: React.FC<{
         />
       }
     >
-      <Text className='text-sm'>{label}</Text>
+      <Text className='text-sm text-white'>{label}</Text>
     </Button>
   );
 };

@@ -11,6 +11,7 @@ import type {
 import { useAtomValue } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   DOWNLOAD_NOTIFICATION_CHANNEL,
   EXPO_PROJECT_ID,
@@ -216,7 +217,7 @@ export const useNotificationRegistration = (): string | null | undefined => {
             name: "Downloads",
             importance: notifications.AndroidImportance.DEFAULT,
             vibrationPattern: [0, 250, 250, 250],
-            lightColor: "#FF231F7C",
+            lightColor: Colors.primary,
           },
         );
       }

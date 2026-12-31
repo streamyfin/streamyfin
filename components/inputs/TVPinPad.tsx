@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -76,7 +77,7 @@ const PinPadButton: React.FC<{
           styles.numberButton,
           {
             transform: [{ scale }],
-            backgroundColor: focused ? "#fff" : "rgba(255,255,255,0.1)",
+            backgroundColor: focused ? Colors.white : Colors.white10,
             opacity: disabled ? 0.4 : 1,
           },
         ]}
@@ -85,13 +86,16 @@ const PinPadButton: React.FC<{
           <Ionicons
             name='backspace-outline'
             size={28}
-            color={focused ? "#000" : "#fff"}
+            color={focused ? Colors.black : Colors.foreground}
           />
         ) : (
           <Text
             style={[
               styles.numberText,
-              { fontSize: typography.body, color: focused ? "#000" : "#fff" },
+              {
+                fontSize: typography.body,
+                color: focused ? Colors.black : Colors.foreground,
+              },
             ]}
           >
             {value}

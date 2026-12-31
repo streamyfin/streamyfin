@@ -44,7 +44,7 @@ export const useActionSheet = (): ActionSheetProps => {
             ...sideInsetPadding(currentInsets),
             ...options.containerStyle,
           },
-          textStyle: { color: Colors.text, ...options.textStyle },
+          textStyle: { color: SheetColors.text, ...options.textStyle },
           titleTextStyle: {
             color: SheetColors.secondaryText,
             ...options.titleTextStyle,
@@ -53,8 +53,7 @@ export const useActionSheet = (): ActionSheetProps => {
             color: SheetColors.secondaryText,
             ...options.messageTextStyle,
           },
-          // Colors.live is the app's red, used here for destructive rows.
-          destructiveColor: options.destructiveColor ?? Colors.live,
+          destructiveColor: options.destructiveColor ?? Colors.danger,
         },
         callback,
       ),

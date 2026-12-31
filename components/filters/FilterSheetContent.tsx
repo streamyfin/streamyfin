@@ -99,7 +99,7 @@ const HeaderAction = ({
         minimumFontScale={0.75}
         style={
           filled
-            ? { fontSize: 15, fontWeight: "600" }
+            ? { fontSize: 15, fontWeight: "600", color: Colors.white }
             : {
                 fontSize: 16,
                 color: disabled ? SheetColors.idle : SheetColors.text,
@@ -158,7 +158,7 @@ const MatchControl = ({
               style={{
                 fontSize: 14,
                 fontWeight: "600",
-                color: selected ? "white" : SheetColors.secondaryText,
+                color: selected ? SheetColors.text : SheetColors.secondaryText,
               }}
             >
               {all
@@ -199,7 +199,7 @@ const SearchField = ({
           paddingVertical: 0,
           paddingHorizontal: 38,
           backgroundColor: SheetColors.field,
-          color: "white",
+          color: SheetColors.text,
           fontSize: 16,
         }}
       />
@@ -409,7 +409,7 @@ export const FilterSheetContent = <T,>({
                 style={{
                   fontSize: 13,
                   fontWeight: "500",
-                  color: Colors.primaryLightRGB,
+                  color: Colors.accent,
                 }}
               >
                 {t("library.filters.selected_count", { count: values.length })}
@@ -512,7 +512,7 @@ export const FilterSheetContent = <T,>({
                   flexShrink: 1,
                   fontSize: 16,
                   fontWeight: selected ? "600" : "400",
-                  color: selected ? "white" : SheetColors.text,
+                  color: SheetColors.text,
                 }}
               >
                 {renderItemLabel(item)}
@@ -529,10 +529,17 @@ export const FilterSheetContent = <T,>({
                     backgroundColor: Colors.primary,
                   }}
                 >
-                  <Text style={{ fontSize: 13, fontWeight: "600" }}>
+                  <Text
+                    className='text-white'
+                    style={{ fontSize: 13, fontWeight: "600" }}
+                  >
                     {selectedBadge.label}
                   </Text>
-                  <Ionicons name={selectedBadge.icon} size={13} color='white' />
+                  <Ionicons
+                    name={selectedBadge.icon}
+                    size={13}
+                    color={Colors.white}
+                  />
                 </View>
               ) : (
                 <Ionicons

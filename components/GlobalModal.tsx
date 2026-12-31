@@ -5,6 +5,7 @@ import {
 import { type PropsWithChildren, useCallback, useMemo } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { Colors } from "@/constants/Colors";
 import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import { usePanelReserve } from "@/hooks/usePanelReserve";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -31,10 +32,10 @@ const DEFAULT_OPTIONS = {
   enablePanDownToClose: true,
   enableContentPanningGesture: true,
   backgroundStyle: {
-    backgroundColor: "#171717",
+    backgroundColor: Colors.surface,
   },
   handleIndicatorStyle: {
-    backgroundColor: "white",
+    backgroundColor: Colors.white,
   },
 };
 

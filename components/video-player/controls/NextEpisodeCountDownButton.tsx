@@ -196,7 +196,10 @@ const NextEpisodeCountDownButton: React.FC<NextEpisodeCountDownButtonProps> = ({
     >
       <Animated.View style={animatedStyle} />
       <View className='px-3 py-2'>
-        <Text numberOfLines={1} className='text-center text-sm font-bold'>
+        <Text
+          numberOfLines={1}
+          className='text-center text-sm font-bold text-white'
+        >
           {t(nextIsEpisode ? "player.next_episode" : "player.up_next")}
         </Text>
       </View>

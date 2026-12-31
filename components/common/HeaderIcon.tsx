@@ -17,7 +17,7 @@
 
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { SymbolView } from "expo-symbols";
-import { Platform, View } from "react-native";
+import { type OpaqueColorValue, Platform, View } from "react-native";
 import { Colors } from "@/constants/Colors";
 import { HEADER_ICON_SIZE } from "./HeaderButton";
 
@@ -88,10 +88,10 @@ const PLAYED_CHECK_SCALE = 0.65;
  * `check_circle` tinted purple is a thin dark ring that disappears on a dark
  * picture. This is the filled one iOS has: a disc in the tint, a white check.
  */
-const PlayedDisc: React.FC<{ size: number; color: string }> = ({
-  size,
-  color,
-}) => {
+const PlayedDisc: React.FC<{
+  size: number;
+  color: string | OpaqueColorValue;
+}> = ({ size, color }) => {
   const disc = Math.round(size * PLAYED_DISC_SCALE);
   return (
     <View
@@ -118,15 +118,15 @@ const PlayedDisc: React.FC<{ size: number; color: string }> = ({
 
 interface Props {
   name: HeaderIconName;
-  /** Defaults to white; pass a colour to signal a toggle's "on" state. */
-  tintColor?: string;
+  /** Defaults to `foreground`; pass a colour to signal a toggle's "on" state. */
+  tintColor?: string | OpaqueColorValue;
   /** Only override for icons rendered outside a header. */
   size?: number;
 }
 
 export const HeaderIcon: React.FC<Props> = ({
   name,
-  tintColor = "white",
+  tintColor = Colors.foreground,
   size = HEADER_ICON_SIZE,
 }) => {
   if (name === "played" && Platform.OS === "android") {

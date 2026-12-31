@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useAllSessions, type useSessionsProps } from "@/hooks/useSessions";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { Text } from "./common/Text";
@@ -65,7 +66,7 @@ export const PlayInRemoteSessionModal: React.FC<Props> = ({
               {t("home.sessions.select_session")}
             </Text>
             <TouchableOpacity onPress={() => onClose()}>
-              <Ionicons name='close' size={24} color='white' />
+              <Ionicons name='close' size={24} color={Colors.foreground} />
             </TouchableOpacity>
           </View>
 
@@ -104,7 +105,11 @@ export const PlayInRemoteSessionModal: React.FC<Props> = ({
                         </Text>
                       )}
                     </View>
-                    <Ionicons name='play-sharp' size={20} color='#888' />
+                    <Ionicons
+                      name='play-sharp'
+                      size={20}
+                      color={Colors.foregroundMuted}
+                    />
                   </TouchableOpacity>
                 )}
                 contentContainerStyle={styles.listContent}
@@ -122,12 +127,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
+    backgroundColor: Colors.black60,
   },
   modalView: {
     width: "90%",
     maxHeight: "80%",
-    backgroundColor: "#1c1c1c",
+    backgroundColor: Colors.surface,
     borderRadius: 20,
     overflow: "hidden",
     display: "flex",
@@ -140,7 +145,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#333",
+    borderBottomColor: Colors.outline,
   },
   modalContent: {
     flex: 1,
@@ -156,7 +161,7 @@ const styles = StyleSheet.create({
   noSessionsText: {
     padding: 40,
     textAlign: "center",
-    color: "#888",
+    color: Colors.foregroundMuted,
   },
   listContent: {
     paddingVertical: 8,
@@ -168,7 +173,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#333",
+    borderBottomColor: Colors.outline,
   },
   sessionInfo: {
     flex: 1,

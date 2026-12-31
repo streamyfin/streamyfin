@@ -444,7 +444,9 @@ const MobilePage: React.FC = () => {
                           borderStyle: "solid",
                         }}
                       >
-                        <Text className='text-sm'>{t("common.play")}</Text>
+                        <Text className='text-sm text-white'>
+                          {t("common.play")}
+                        </Text>
                       </Button>
                     )}
                     {offersRequest && (
@@ -455,7 +457,7 @@ const MobilePage: React.FC = () => {
                         iconLeft={<SeerrRequestIcon />}
                       >
                         {/* Play's size, beside it. */}
-                        <Text className='text-sm'>
+                        <Text className='text-sm text-white'>
                           {requestMore
                             ? t("seerr.request_more")
                             : t("seerr.request_button")}
@@ -550,7 +552,9 @@ const MobilePage: React.FC = () => {
                         borderStyle: "solid",
                       }}
                     >
-                      <Text className='text-sm'>{t("seerr.decline")}</Text>
+                      <Text className='text-sm text-white'>
+                        {t("seerr.decline")}
+                      </Text>
                     </Button>
                   </View>
                 </View>

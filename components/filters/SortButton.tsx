@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Colors } from "@/constants/Colors";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import {
   type SortByOption,
@@ -41,6 +42,7 @@ export const SortButton: React.FC<Props> = ({
   const name =
     options.find(({ key }) => key === sort.sortBy)?.value ?? sort.sortBy;
   const arrow = sortArrow(sort, isPlaylist);
+  const active = !isDefaultSort(sort, defaultSortBy, isPlaylist);
   const direction = t(
     sort.sortOrder === SortOrderOption.Descending
       ? "library.filters.desc"
@@ -54,9 +56,15 @@ export const SortButton: React.FC<Props> = ({
         .filter(Boolean)
         .join(", ")}
       icon={
-        arrow && <Ionicons name={`arrow-${arrow}`} size={14} color='white' />
+        arrow && (
+          <Ionicons
+            name={`arrow-${arrow}`}
+            size={14}
+            color={active ? Colors.white : Colors.foreground}
+          />
+        )
       }
-      active={!isDefaultSort(sort, defaultSortBy, isPlaylist)}
+      active={active}
       onPress={() =>
         showModal(
           <SortSheet
