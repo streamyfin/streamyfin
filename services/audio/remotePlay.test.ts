@@ -530,6 +530,44 @@ describe("songs added to the queue", () => {
     expect(isLatestPlayChoice(before)).toBe(true);
   });
 
+  test.each([
+    ["an empty queue", []],
+    ["a queue left there", ["a", "b"]],
+  ])(
+    "a Play all pressed here while they are read wins, over %s",
+    async (_name, left) => {
+      const phone = setup();
+      phone.session.append(left.map((Id) => ({ Id, Type: "Audio" })));
+      phone.server.holding = true;
+      const added = phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+      await settle();
+      // Its own songs are still being read.
+      const isLatestPlay = phone.session.claimPlay();
+      phone.server.release();
+      expect(await added).toBeNull();
+      expect(isLatestPlay()).toBe(true);
+      expect(phone.queue()).toEqual([...left, "x"]);
+      expect(phone.starts()).toBe(0);
+    },
+  );
+
+  test("songs added right after others that already ended start too", async () => {
+    const phone = setup();
+    const { start } = phone.output;
+    phone.output.start = async (request) => {
+      phone.output.start = start;
+      await start(request);
+      const { key } = request.current;
+      phone.output.emit({ type: "ended", key, positionSeconds: 200 });
+    };
+    await Promise.all([
+      phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" }),
+      phone.receive({ ItemIds: ["y"], PlayCommand: "PlayLast" }),
+    ]);
+    expect(phone.queue()).toEqual(["x", "y"]);
+    expect(phone.playing()).toBe("y");
+  });
+
   test("songs added after two lists sent together go behind the last one", async () => {
     const phone = setup();
     phone.server.holding = true;

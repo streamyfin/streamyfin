@@ -127,6 +127,8 @@ export const createRemotePlay = ({
   let latestPlayNow = 0;
   /** The last choice an add made: a later one is a play pressed here. */
   let addChoice = 0;
+  /** The same for the last claim an add made. */
+  let isLatestAddClaim = () => false;
   // Songs added right after a list go behind it, not in place of it.
   let lastCommand: Promise<unknown> = Promise.resolve();
 
@@ -178,6 +180,7 @@ export const createRemotePlay = ({
     const choice = isAdd ? currentPlayChoice() : choosePlay();
     // A song or a book tapped here claims the session, not the choice.
     let isLatestClaim = isAdd ? () => true : session.claimPlay();
+    const isUnclaimed = session.watchClaims();
     const entriesBefore = session.getSnapshot().entries;
     if (!isAdd) latestPlayNow += 1;
     const playNow = latestPlayNow;
@@ -234,7 +237,8 @@ export const createRemotePlay = ({
       if (isAdd) {
         const { kind, live, state, entries } = session.getSnapshot();
         const isIdle = !live || state === "ended" || state === "error";
-        const waits = isVideoSessionOpen() || isOvertaken();
+        const isClaimed = !isUnclaimed() && !isLatestAddClaim();
+        const waits = isVideoSessionOpen() || isOvertaken() || isClaimed;
         // Added to a book, songs replace it and start: not over what plays instead, nor over a book started since.
         if (kind === "book" && (waits || entries !== entriesBefore))
           return null;
@@ -257,6 +261,7 @@ export const createRemotePlay = ({
         }
         addChoice = choosePlay();
         isLatestClaim = session.claimPlay();
+        isLatestAddClaim = isLatestClaim;
       } else onSongs?.();
 
       const start = () =>

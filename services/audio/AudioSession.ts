@@ -167,6 +167,8 @@ export interface AudioSession {
    * another account supersede it; music claims at its own press.
    */
   claimPlay(): () => boolean;
+  /** The same for a play that gives way to a claim made since, and makes none itself. */
+  watchClaims(): () => boolean;
   play(): Promise<void>;
   pause(): Promise<void>;
   toggle(): Promise<void>;
@@ -1157,10 +1159,13 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
 
   // ------------------------------------------------------------ the session
 
-  const claimPlay = () => {
-    playClaims += 1;
+  const watchClaims = () => {
     const claim = playClaims;
     return () => claim === playClaims;
+  };
+  const claimPlay = () => {
+    playClaims += 1;
+    return watchClaims();
   };
 
   const session: AudioSession = {
@@ -1264,6 +1269,7 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
     },
 
     claimPlay,
+    watchClaims,
 
     async play() {
       if (!currentEntry(queue)) return;
