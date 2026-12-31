@@ -48,6 +48,11 @@ export const DOWNLOAD_TRICKPLAY_DIR_SUFFIX = "_trickplay";
 // (PartialFile.kt). The native side owns the value; this mirrors it.
 export const DOWNLOAD_PART_FILE_SUFFIX = ".part";
 
+// Longest a small file (subtitle, trickplay sheet, cover) is waited for when it goes through the
+// app's own client, which has no limit by itself: a film's download waits for these files. On
+// Android it counts the whole request, so it leaves a slow line time for a sheet of a few hundred KB.
+export const FILE_DOWNLOAD_TIMEOUT_MS = 60_000;
+
 // A failed download's toast says why and what to do in two or three lines, more than the four
 // seconds the Toaster gives a toast leave time to read.
 export const DOWNLOAD_FAILURE_TOAST_DURATION_MS = 8000;

@@ -9,10 +9,11 @@ import type {
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
 import type React from "react";
-import { useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { View } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { Colors } from "@/constants/Colors";
 import { formatBitrate } from "@/utils/bitrate";
 import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
 import { Badge } from "./Badge";
@@ -20,78 +21,70 @@ import { Text } from "./common/Text";
 
 interface Props {
   source?: MediaSourceInfo;
+  ref: React.Ref<BottomSheetModal>;
 }
 
-export const ItemTechnicalDetails: React.FC<Props> = ({ source }) => {
-  const bottomSheetModalRef = useRef<BottomSheetModal>(null);
+/** The file's size, codecs and tracks, in a sheet the page opens through `ref`. */
+export const ItemTechnicalDetailsSheet: React.FC<Props> = ({ source, ref }) => {
   const { t } = useTranslation();
 
   return (
-    <View className='px-4 mt-2 mb-4'>
-      <Text className='text-lg font-bold mb-4'>{t("item_card.video")}</Text>
-      <TouchableOpacity onPress={() => bottomSheetModalRef.current?.present()}>
-        <View className='flex flex-row space-x-2'>
-          <VideoStreamInfo source={source} />
-        </View>
-        <Text className='text-purple-400'>{t("item_card.more_details")}</Text>
-      </TouchableOpacity>
-      <BottomSheetModal
-        ref={bottomSheetModalRef}
-        snapPoints={["80%"]}
-        handleIndicatorStyle={{
-          backgroundColor: "white",
-        }}
-        backgroundStyle={{
-          backgroundColor: "#171717",
-        }}
-        backdropComponent={(props: BottomSheetBackdropProps) => (
-          <BottomSheetBackdrop
-            {...props}
-            disappearsOnIndex={-1}
-            appearsOnIndex={0}
-          />
-        )}
-      >
-        <BottomSheetScrollView>
-          <View className='flex flex-col space-y-2 p-4 mb-4'>
-            <View>
-              <Text className='text-lg font-bold mb-4'>
-                {t("item_card.video")}
-              </Text>
-              <View className='flex flex-row space-x-2'>
-                <VideoStreamInfo source={source} />
-              </View>
-            </View>
-
-            <View>
-              <Text className='text-lg font-bold mb-2'>
-                {t("item_card.audio")}
-              </Text>
-              <AudioStreamInfo
-                audioStreams={
-                  source?.MediaStreams?.filter(
-                    (stream) => stream.Type === "Audio",
-                  ) || []
-                }
-              />
-            </View>
-
-            <View>
-              <Text className='text-lg font-bold mb-2'>
-                {t("item_card.subtitles.label")}
-              </Text>
-              <SubtitleStreamInfo
-                subtitleStreams={
-                  source?.MediaStreams?.filter(
-                    (stream) => stream.Type === "Subtitle",
-                  ) || []
-                }
-              />
+    <BottomSheetModal
+      ref={ref}
+      snapPoints={["80%"]}
+      handleIndicatorStyle={{
+        backgroundColor: Colors.white,
+      }}
+      backgroundStyle={{
+        backgroundColor: Colors.surface,
+      }}
+      backdropComponent={(props: BottomSheetBackdropProps) => (
+        <BottomSheetBackdrop
+          {...props}
+          disappearsOnIndex={-1}
+          appearsOnIndex={0}
+        />
+      )}
+    >
+      <BottomSheetScrollView>
+        <View className='flex flex-col space-y-2 p-4 mb-4'>
+          <View>
+            <Text className='text-lg font-bold mb-4'>
+              {t("item_card.video")}
+            </Text>
+            <View className='flex flex-row space-x-2'>
+              <VideoStreamInfo source={source} />
             </View>
           </View>
-        </BottomSheetScrollView>
-      </BottomSheetModal>
-    </View>
+
+          <View>
+            <Text className='text-lg font-bold mb-2'>
+              {t("item_card.audio")}
+            </Text>
+            <AudioStreamInfo
+              audioStreams={
+                source?.MediaStreams?.filter(
+                  (stream) => stream.Type === "Audio",
+                ) || []
+              }
+            />
+          </View>
+
+          <View>
+            <Text className='text-lg font-bold mb-2'>
+              {t("item_card.subtitles.label")}
+            </Text>
+            <SubtitleStreamInfo
+              subtitleStreams={
+                source?.MediaStreams?.filter(
+                  (stream) => stream.Type === "Subtitle",
+                ) || []
+              }
+            />
+          </View>
+        </View>
+      </BottomSheetScrollView>
+    </BottomSheetModal>
   );
 };
 
@@ -104,14 +97,18 @@ const SubtitleStreamInfo = ({
     <View className='flex flex-col'>
       {subtitleStreams.map((stream, _index) => (
         <View key={stream.Index} className='flex flex-col'>
-          <Text className='text-xs mb-3 text-neutral-400'>
+          <Text className='text-xs mb-3 text-foreground-muted'>
             {stream.DisplayTitle}
           </Text>
           <View className='flex flex-row flex-wrap gap-2'>
             <Badge
               variant='gray'
               iconLeft={
-                <Ionicons name='language-outline' size={16} color='white' />
+                <Ionicons
+                  name='language-outline'
+                  size={16}
+                  color={Colors.foreground}
+                />
               }
               text={stream.Language}
             />
@@ -119,7 +116,11 @@ const SubtitleStreamInfo = ({
               variant='gray'
               text={stream.Codec}
               iconLeft={
-                <Ionicons name='layers-outline' size={16} color='white' />
+                <Ionicons
+                  name='layers-outline'
+                  size={16}
+                  color={Colors.foreground}
+                />
               }
             />
           </View>
@@ -134,14 +135,18 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
     <View className='flex flex-col'>
       {audioStreams.map((audioStreams, index) => (
         <View key={index} className='flex flex-col'>
-          <Text className='mb-3 text-neutral-400 text-xs'>
+          <Text className='mb-3 text-foreground-muted text-xs'>
             {audioStreams.DisplayTitle}
           </Text>
           <View className='flex-row flex-wrap gap-2'>
             <Badge
               variant='gray'
               iconLeft={
-                <Ionicons name='language-outline' size={16} color='white' />
+                <Ionicons
+                  name='language-outline'
+                  size={16}
+                  color={Colors.foreground}
+                />
               }
               text={audioStreams.Language}
             />
@@ -151,20 +156,30 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
                 <Ionicons
                   name='musical-notes-outline'
                   size={16}
-                  color='white'
+                  color={Colors.foreground}
                 />
               }
               text={audioStreams.Codec}
             />
             <Badge
               variant='gray'
-              iconLeft={<Ionicons name='mic-outline' size={16} color='white' />}
+              iconLeft={
+                <Ionicons
+                  name='mic-outline'
+                  size={16}
+                  color={Colors.foreground}
+                />
+              }
               text={audioStreams.ChannelLayout}
             />
             <Badge
               variant='gray'
               iconLeft={
-                <Ionicons name='speedometer-outline' size={16} color='white' />
+                <Ionicons
+                  name='speedometer-outline'
+                  size={16}
+                  color={Colors.foreground}
+                />
               }
               text={formatBitrate(audioStreams.BitRate)}
             />
@@ -196,19 +211,27 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
     <View className='flex-row flex-wrap gap-2'>
       <Badge
         variant='gray'
-        iconLeft={<Ionicons name='film-outline' size={16} color='white' />}
+        iconLeft={
+          <Ionicons name='film-outline' size={16} color={Colors.foreground} />
+        }
         text={formatFileSize(source.Size)}
       />
       <Badge
         variant='gray'
-        iconLeft={<Ionicons name='film-outline' size={16} color='white' />}
+        iconLeft={
+          <Ionicons name='film-outline' size={16} color={Colors.foreground} />
+        }
         text={`${videoStream.Width}x${videoStream.Height}`}
       />
       {isDolbyVision && (
         <Badge
           variant='gray'
           iconLeft={
-            <Ionicons name='sparkles-outline' size={16} color='white' />
+            <Ionicons
+              name='sparkles-outline'
+              size={16}
+              color={Colors.foreground}
+            />
           }
           text={"DV"}
         />
@@ -216,27 +239,41 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
       <Badge
         variant='gray'
         iconLeft={
-          <Ionicons name='color-palette-outline' size={16} color='white' />
+          <Ionicons
+            name='color-palette-outline'
+            size={16}
+            color={Colors.foreground}
+          />
         }
         text={videoStream.VideoRange}
       />
       <Badge
         variant='gray'
         iconLeft={
-          <Ionicons name='code-working-outline' size={16} color='white' />
+          <Ionicons
+            name='code-working-outline'
+            size={16}
+            color={Colors.foreground}
+          />
         }
         text={videoStream.Codec}
       />
       <Badge
         variant='gray'
         iconLeft={
-          <Ionicons name='speedometer-outline' size={16} color='white' />
+          <Ionicons
+            name='speedometer-outline'
+            size={16}
+            color={Colors.foreground}
+          />
         }
         text={formatBitrate(videoStream.BitRate)}
       />
       <Badge
         variant='gray'
-        iconLeft={<Ionicons name='play-outline' size={16} color='white' />}
+        iconLeft={
+          <Ionicons name='play-outline' size={16} color={Colors.foreground} />
+        }
         text={frameRate != null ? `${frameRate.toFixed(0)} fps` : ""}
       />
     </View>

@@ -60,72 +60,81 @@ describe("TVLibraryToolbar", () => {
   const preferredFocusOf = (label: string) =>
     screen.getByText(label).parent?.props.hasTVPreferredFocus;
 
-  // Movies disables Play all/Shuffle while its grid loads; tvOS can then fall
-  // back to the native tab bar. Sort is always enabled and owns preferred
-  // focus instead, before and after the grid arrives (docs/conventions/tv.md).
-  test("on tvOS a queueable page prefers the always-enabled Sort action", async () => {
-    stubReactNative({ OS: "ios", isTV: true });
-    const queueable: TVLibraryToolbarAction[] = [
-      {
-        key: "play",
-        icon: "play",
-        label: "Play all",
-        onPress: () => {},
-        disabled: true,
-      },
-      {
-        key: "shuffle",
-        icon: "shuffle",
-        label: "Shuffle",
-        onPress: () => {},
-        disabled: true,
-      },
-      { key: "sort", icon: "swap-vertical", label: "Sort", onPress: () => {} },
-      {
-        key: "filters",
-        icon: "funnel-outline",
-        label: "Filters",
-        onPress: () => {},
-      },
-    ];
-    const view = await render(
-      <TVLibraryToolbar title='Movies' actions={queueable} />,
-    );
+  // Movies and playlists disable Play all/Shuffle while their grid loads; the
+  // focus can then fall back to the tab bar. Sort is always enabled and owns
+  // preferred focus instead, before and after the grid arrives
+  // (docs/conventions/tv.md).
+  test.each(["ios", "android"] as const)(
+    "on %s TV a queueable page prefers the always-enabled Sort action",
+    async (OS) => {
+      stubReactNative({ OS, isTV: true });
+      const queueable: TVLibraryToolbarAction[] = [
+        {
+          key: "play",
+          icon: "play",
+          label: "Play all",
+          onPress: () => {},
+          disabled: true,
+        },
+        {
+          key: "shuffle",
+          icon: "shuffle",
+          label: "Shuffle",
+          onPress: () => {},
+          disabled: true,
+        },
+        {
+          key: "sort",
+          icon: "swap-vertical",
+          label: "Sort",
+          onPress: () => {},
+        },
+        {
+          key: "filters",
+          icon: "funnel-outline",
+          label: "Filters",
+          onPress: () => {},
+        },
+      ];
+      const view = await render(
+        <TVLibraryToolbar title='Movies' actions={queueable} />,
+      );
 
-    expect(preferredFocusOf("Sort")).toBe(true);
-    expect(preferredFocusOf("Play all")).toBe(false);
-    expect(preferredFocusOf("Shuffle")).toBe(false);
+      expect(preferredFocusOf("Sort")).toBe(true);
+      expect(preferredFocusOf("Play all")).toBe(false);
+      expect(preferredFocusOf("Shuffle")).toBe(false);
 
-    await view.rerender(
-      <TVLibraryToolbar
-        title='Movies'
-        actions={queueable.map((action) => ({ ...action, disabled: false }))}
-      />,
-    );
-    expect(preferredFocusOf("Sort")).toBe(true);
+      await view.rerender(
+        <TVLibraryToolbar
+          title='Movies'
+          actions={queueable.map((action) => ({ ...action, disabled: false }))}
+        />,
+      );
+      expect(preferredFocusOf("Sort")).toBe(true);
 
-    // A disabled Sort must not be picked either: the next enabled action is.
-    await view.rerender(
-      <TVLibraryToolbar
-        title='Movies'
-        actions={queueable.map((action) => ({
-          ...action,
-          disabled: action.key !== "filters",
-        }))}
-      />,
-    );
-    expect(preferredFocusOf("Filters")).toBe(true);
-  });
+      // A disabled Sort must not be picked either: the next enabled action is.
+      await view.rerender(
+        <TVLibraryToolbar
+          title='Movies'
+          actions={queueable.map((action) => ({
+            ...action,
+            disabled: action.key !== "filters",
+          }))}
+        />,
+      );
+      expect(preferredFocusOf("Filters")).toBe(true);
+    },
+  );
 
-  test("on Android TV the first action keeps preferred focus", async () => {
+  test("on Android TV the first action keeps preferred focus without Play all", async () => {
     stubReactNative({ OS: "android", isTV: true });
     const androidActions: TVLibraryToolbarAction[] = [
-      { key: "play", icon: "play", label: "Play all", onPress: () => {} },
+      { key: "letters", icon: "text", label: "Letters", onPress: () => {} },
       { key: "sort", icon: "swap-vertical", label: "Sort", onPress: () => {} },
     ];
     await render(<TVLibraryToolbar title='Shows' actions={androidActions} />);
 
-    expect(preferredFocusOf("Play all")).toBe(true);
+    expect(preferredFocusOf("Letters")).toBe(true);
     expect(preferredFocusOf("Sort")).toBe(false);
   });
 

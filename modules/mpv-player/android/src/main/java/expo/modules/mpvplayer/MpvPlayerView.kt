@@ -211,6 +211,10 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
                 seekBy(seconds)
             }
 
+            override fun onPictureInPictureExpected(isExpected: Boolean) {
+                onPictureInPictureChange(mapOf("isActive" to false, "isExpected" to isExpected))
+            }
+
             override fun onPictureInPictureModeChanged(isInPiP: Boolean) {
                 isInPictureInPicture = isInPiP
                 // Closed, the window leaves its activity stopped behind it,
@@ -593,8 +597,8 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     // MARK: - Subtitle Controls
 
-    fun getSubtitleTracks(): List<Map<String, Any>> {
-        return renderer?.getSubtitleTracks() ?: emptyList()
+    fun getSubtitleTracks(deliver: (List<Map<String, Any>>) -> Unit) {
+        renderer?.readOffMain("getSubtitleTracks", { getSubtitleTracks() }, deliver) ?: deliver(emptyList())
     }
 
     fun setSubtitleTrack(trackId: Int) {
@@ -605,8 +609,8 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
         renderer?.disableSubtitles()
     }
 
-    fun getCurrentSubtitleTrack(): Int {
-        return renderer?.getCurrentSubtitleTrack() ?: 0
+    fun getCurrentSubtitleTrack(deliver: (Int) -> Unit) {
+        renderer?.readOffMain("getCurrentSubtitleTrack", { getCurrentSubtitleTrack() }, deliver) ?: deliver(0)
     }
 
     fun addSubtitleFile(url: String, select: Boolean = true) {
@@ -661,16 +665,16 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     // MARK: - Audio Track Controls
 
-    fun getAudioTracks(): List<Map<String, Any>> {
-        return renderer?.getAudioTracks() ?: emptyList()
+    fun getAudioTracks(deliver: (List<Map<String, Any>>) -> Unit) {
+        renderer?.readOffMain("getAudioTracks", { getAudioTracks() }, deliver) ?: deliver(emptyList())
     }
 
     fun setAudioTrack(trackId: Int) {
         renderer?.setAudioTrack(trackId)
     }
 
-    fun getCurrentAudioTrack(): Int {
-        return renderer?.getCurrentAudioTrack() ?: 0
+    fun getCurrentAudioTrack(deliver: (Int) -> Unit) {
+        renderer?.readOffMain("getCurrentAudioTrack", { getCurrentAudioTrack() }, deliver) ?: deliver(0)
     }
 
     // MARK: - Video Scaling
@@ -688,8 +692,8 @@ class MpvPlayerView(context: Context, appContext: AppContext) : ExpoView(context
 
     // MARK: - Technical Info
 
-    fun getTechnicalInfo(): Map<String, Any> {
-        return renderer?.getTechnicalInfo() ?: emptyMap()
+    fun getTechnicalInfo(deliver: (Map<String, Any>) -> Unit) {
+        renderer?.readOffMain("getTechnicalInfo", { getTechnicalInfo() }, deliver) ?: deliver(emptyMap())
     }
 
     // MARK: - MPVLayerRenderer.Delegate

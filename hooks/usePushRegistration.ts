@@ -57,11 +57,15 @@ export const usePushRegistration = (
     // and its poster is fetched from this address. Moving between the two posts
     // nothing new. Without an api there is no session to register with.
     const serverUrl = api ? getServerUrlFromStorage() : null;
-    // The system fetches the poster with none of the app's headers, so a server
-    // behind a gateway that asks for some answers it with a 403. Such a server
-    // is sent no address, and its notifications come without a poster.
+    // The address goes through Expo, then Apple or Google, in the poster's link, so
+    // it is sent only where a poster shows. iOS shows none: that takes a
+    // notification service extension, which the app does not have. The system
+    // fetches the poster with none of the app's headers, so a server behind a
+    // gateway that asks for some answers it with a 403.
     const posterServerUrl =
-      serverUrl && !hasHeaders(getJellyfinHeaders(serverUrl))
+      Platform.OS !== "ios" &&
+      serverUrl &&
+      !hasHeaders(getJellyfinHeaders(serverUrl))
         ? serverUrl
         : undefined;
 

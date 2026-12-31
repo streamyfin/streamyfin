@@ -316,7 +316,7 @@ export const SeerrSettings = () => {
                 className='mt-4'
                 title={t("home.settings.plugins.seerr.auto_login_title")}
                 description={
-                  <Text className='text-xs text-neutral-500'>
+                  <Text className='text-xs text-foreground-muted'>
                     {t("home.settings.plugins.seerr.auto_login_description")}
                   </Text>
                 }
@@ -342,7 +342,7 @@ export const SeerrSettings = () => {
             </View>
           </>
         ) : (
-          <View className='flex flex-col rounded-xl overflow-hidden p-4 bg-neutral-900'>
+          <View className='flex flex-col rounded-xl overflow-hidden p-4 bg-surface'>
             <View style={{ opacity: urlLocked ? 0.5 : 1 }}>
               <View className='mb-2'>
                 <ServerUrlField
@@ -368,7 +368,7 @@ export const SeerrSettings = () => {
                   askBeforeTrial={askBeforeTrial}
                 />
                 {urlLocked && (
-                  <Text className='text-xs text-red-600 mt-1'>
+                  <Text className='text-xs text-danger-light mt-1'>
                     {t("home.settings.disabled_by_admin")}
                   </Text>
                 )}
@@ -382,7 +382,7 @@ export const SeerrSettings = () => {
             />
             <View>
               {keyFromAdmin ? (
-                <Text className='text-xs opacity-50 mb-2'>
+                <Text className='text-xs text-foreground-muted mb-2'>
                   {t("home.settings.plugins.seerr.api_key_from_admin", {
                     username: user?.Name,
                   })}
@@ -391,11 +391,11 @@ export const SeerrSettings = () => {
                 <>
                   {askPassword ? (
                     <>
-                      <Text className='font-bold mb-2'>
+                      <Text className='font-bold text-foreground mb-2'>
                         {t("home.settings.plugins.seerr.password")}
                       </Text>
                       <Input
-                        className='border border-neutral-800'
+                        className='border border-outline'
                         focusable={true}
                         placeholder={t(
                           "home.settings.plugins.seerr.password_placeholder",
@@ -412,20 +412,20 @@ export const SeerrSettings = () => {
                       />
                     </>
                   ) : (
-                    <Text className='text-xs opacity-50 mb-2'>
+                    <Text className='text-xs text-foreground-muted mb-2'>
                       {t("home.settings.plugins.seerr.credentials_not_needed")}
                     </Text>
                   )}
                   {askPassword && !apiKeyLocked && (
                     <>
-                      <Text className='font-bold mb-2 mt-4'>
+                      <Text className='font-bold text-foreground mb-2 mt-4'>
                         {t("home.settings.plugins.seerr.api_key")}
                       </Text>
-                      <Text className='text-xs opacity-50 mb-2'>
+                      <Text className='text-xs text-foreground-muted mb-2'>
                         {t("home.settings.plugins.seerr.api_key_hint")}
                       </Text>
                       <Input
-                        className='border border-neutral-800'
+                        className='border border-outline'
                         placeholder={t(
                           "home.settings.plugins.seerr.api_key_placeholder",
                         )}

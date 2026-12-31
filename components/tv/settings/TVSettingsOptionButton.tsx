@@ -9,6 +9,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
 import { scaleSize } from "@/utils/scaleSize";
@@ -72,9 +73,7 @@ export const TVSettingsOptionButton = React.forwardRef<
           style={[
             animatedStyle,
             {
-              backgroundColor: focused
-                ? "rgba(255, 255, 255, 0.15)"
-                : "rgba(255, 255, 255, 0.05)",
+              backgroundColor: focused ? Colors.white20 : Colors.white05,
               borderRadius: scaleSize(12),
               paddingVertical: scaleSize(16),
               paddingHorizontal: scaleSize(24),
@@ -87,14 +86,16 @@ export const TVSettingsOptionButton = React.forwardRef<
           ]}
         >
           <View>
-            <Text style={{ fontSize: typography.body, color: "#FFFFFF" }}>
+            <Text
+              style={{ fontSize: typography.body, color: Colors.foreground }}
+            >
               {label}
             </Text>
             {disabledByAdmin && (
               <Text
                 style={{
                   fontSize: typography.callout,
-                  color: "#EF4444",
+                  color: Colors.dangerLight,
                   marginTop: scaleSize(2),
                 }}
               >
@@ -106,7 +107,7 @@ export const TVSettingsOptionButton = React.forwardRef<
             <Text
               style={{
                 fontSize: typography.callout,
-                color: "#9CA3AF",
+                color: Colors.foregroundMuted,
                 marginRight: scaleSize(12),
               }}
             >
@@ -115,7 +116,7 @@ export const TVSettingsOptionButton = React.forwardRef<
             <Ionicons
               name='chevron-forward'
               size={scaleSize(20)}
-              color='#6B7280'
+              color={Colors.foregroundDisabled}
             />
           </View>
         </Animated.View>

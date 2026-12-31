@@ -105,6 +105,101 @@ describe("getStreamUrl", () => {
     });
   });
 
+  // The server labels an MP4's text track with a file in its own format, and
+  // answers 400 to it.
+  describe("a transcode's MOV_TEXT subtitles", () => {
+    const transcoded = {
+      Id: "media-1",
+      TranscodingUrl: "/videos/item-1/master.m3u8?ApiKey=SECRET_TOKEN",
+      MediaStreams: [
+        { Type: "Video", Index: 0, Codec: "hevc" },
+        ...["mov_text", "subrip", "ass"].map((Codec, i) => ({
+          Type: "Subtitle",
+          Index: i + 1,
+          Codec,
+          DeliveryMethod: "External",
+          DeliveryUrl: `/Videos/item-1/media-1/Subtitles/${i + 1}/0/Stream.${Codec}?ApiKey=SECRET_TOKEN`,
+        })),
+      ],
+    };
+    const negotiate = {
+      play: (api: ReturnType<typeof makeApi>) =>
+        getStreamUrl({
+          api,
+          item: { Id: "item-1", Type: "Movie" },
+          userId: "user-1",
+          startTimeTicks: 0,
+          deviceProfile: {
+            SubtitleProfiles: getSubtitleProfiles({ target: "mpv" }),
+          },
+          player: "mpv",
+        }),
+      download: (api: ReturnType<typeof makeApi>) =>
+        getDownloadStreamUrl({
+          api,
+          item: { Id: "item-1", Type: "Movie" },
+          userId: "user-1",
+        }),
+    };
+
+    test.each(["play", "download"] as const)(
+      "are asked for as SubRip to %s, the others as they are",
+      async (use) => {
+        const api = makeApi();
+        api.mock
+          .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+          .reply(200, { MediaSources: [transcoded] });
+
+        const result = await negotiate[use](api);
+
+        const file = (index: number, format: string) =>
+          `/Videos/item-1/media-1/Subtitles/${index}/0/Stream.${format}?ApiKey=SECRET_TOKEN`;
+        expect(
+          result!.mediaSource!.MediaStreams!.map((s) => s.DeliveryUrl),
+        ).toEqual([
+          undefined,
+          file(1, "srt"),
+          file(2, "subrip"),
+          file(3, "ass"),
+        ]);
+      },
+    );
+
+    // Only this server is known to write SubRip for the track.
+    test.each(["play", "download"] as const)(
+      "keep the address another server gave them to %s",
+      async (use) => {
+        const DeliveryUrl = "https://subs.example.com/1/Stream.mov_text";
+        const api = makeApi();
+        api.mock
+          .onPost("https://jellyfin.example.com/Items/item-1/PlaybackInfo")
+          .reply(200, {
+            MediaSources: [
+              {
+                ...transcoded,
+                MediaStreams: [
+                  {
+                    Type: "Subtitle",
+                    Index: 1,
+                    Codec: "mov_text",
+                    DeliveryMethod: "External",
+                    IsExternalUrl: true,
+                    DeliveryUrl,
+                  },
+                ],
+              },
+            ],
+          });
+
+        const result = await negotiate[use](api);
+
+        expect(result!.mediaSource!.MediaStreams![0].DeliveryUrl).toBe(
+          DeliveryUrl,
+        );
+      },
+    );
+  });
+
   // A release build's console goes to logcat, where a user copying their logs
   // into an issue would hand out the session's token with the stream URL.
   test("logs the stream URL without its ApiKey", async () => {
@@ -255,6 +350,36 @@ describe("getStreamUrl", () => {
     expect(new URL(result!.url!).searchParams.get("liveStreamId")).toBe(
       "live-1",
     );
+  });
+
+  // Track 0 is normally the video. A server that takes the request at its word
+  // builds a stream with no sound, so an unknown track is left for it to choose.
+  test.each([
+    ["a movie", { Id: "item-1", Type: "Movie" as const }],
+    ["a channel", { Id: "item-1", Type: "TvChannel" as const }],
+    [
+      "a live TV program",
+      { Id: "program-1", Type: "Program" as const, ChannelId: "item-1" },
+    ],
+  ])("asks for no audio track of %s when none is known", async (_, item) => {
+    const api = makeApi({
+      PlaySessionId: "session-1",
+      MediaSources: [{ Id: "media-1", Container: "mkv" }],
+    });
+
+    const result = await getStreamUrl({
+      api,
+      item,
+      userId: "user-1",
+      startTimeTicks: 0,
+      deviceProfile: {},
+      player: "mpv",
+    });
+
+    const request = api.mock.history.post[0]!;
+    expect(JSON.parse(request.data)).not.toHaveProperty("AudioStreamIndex");
+    expect(request.url).not.toMatch(/audioStreamIndex/i);
+    expect(new URL(result!.url!).searchParams.get("audioStreamIndex")).toBe("");
   });
 
   // REACT-NATIVE-54 / REACT-NATIVE-5H: Jellyfin answers PlaybackInfo with a
@@ -547,6 +672,20 @@ describe("getDownloadStreamUrl", () => {
     });
     return new URL(result!.url!);
   };
+
+  test("asks for no audio track when none is known", async () => {
+    const api = makeApi({ MediaSources: [{ Id: "media-1" }] });
+
+    await getDownloadStreamUrl({
+      api,
+      item: { Id: "item-1", Type: "Movie" },
+      userId: "user-1",
+    });
+
+    expect(JSON.parse(api.mock.history.post[0].data)).not.toHaveProperty(
+      "AudioStreamIndex",
+    );
+  });
 
   test("returns null when the server offers no media source", async () => {
     const api = makeApi();

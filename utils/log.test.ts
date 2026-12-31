@@ -32,6 +32,7 @@ jest.mock("@sentry/react-native", () => ({
 
 import axios, { AxiosError, type AxiosResponse } from "axios";
 import { clearMmkv } from "@/test-utils/mmkv";
+import { normalizeCustomHeaders } from "./customHeaders/normalize";
 import { isErrorReported, markExpectedError } from "./errors";
 import {
   logAndCaptureError,
@@ -592,4 +593,20 @@ describe("normalizeNativeDetail", () => {
     );
     expect(normalizeNativeDetail("HTTP error: 500")).toBe("HTTP error: 500");
   });
+});
+
+// A native payload is cut to a length before it is reported. Cut first, a
+// custom header's value could keep its beginning and no longer be recognised.
+test("a header value where the payload is cut is not reported in part", () => {
+  normalizeCustomHeaders([
+    { key: "X-Gateway", value: "invented-secret-value", enabled: true },
+  ]);
+
+  logAndCaptureError("Cut payload", {
+    detail: `${"x".repeat(480)}invented-secret-value`,
+  });
+
+  const { exception } = mockCaptured[mockCaptured.length - 1];
+  expect((exception as Error).message).toContain("xxx");
+  expect((exception as Error).message).not.toContain("inv");
 });

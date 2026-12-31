@@ -6,6 +6,8 @@ import { padTabLabel, tabLabelPad, tabLabelUnits } from "./tabLabelPad";
 const FRENCH = ["Accueil", "Bibliothèque", "More"];
 const POLISH = ["Strona główna", "Biblioteka", "More"];
 const ENGLISH = ["Home", "Library", "More"];
+// With a library pinned to the bar.
+const FRENCH_PINNED = ["Accueil", "Bibliothèque", "Films", "More"];
 
 const CASES: [string, number, string[], number][] = [
   ["an iPad Pro 11 in French", 800, FRENCH, 23],
@@ -15,6 +17,9 @@ const CASES: [string, number, string[], number][] = [
   ["an iPad mini in French", 723, FRENCH, 19],
   ["an iPad mini in Polish", 723, POLISH, 18],
   ["an iPad 13 in French", 956, FRENCH, 33],
+  ["an iPad Pro 11 in French, a library pinned", 800, FRENCH_PINNED, 14],
+  ["an iPad mini in French, a library pinned", 723, FRENCH_PINNED, 10],
+  ["an iPad 13 in French, a library pinned", 956, FRENCH_PINNED, 20],
   ["a label of 14 signs", 800, ["Home", "A".repeat(14), "More"], 0],
   ["a label of 7 wide signs", 800, ["Home", "ア".repeat(7), "More"], 0],
   ["a bar the short capsule barely fits", 300, FRENCH, 0],
@@ -31,7 +36,9 @@ test.each(CASES.filter(([, , , pad]) => pad > 0))(
   (_label, barWidth, labels) => {
     const pad = tabLabelPad({ barWidth, labels });
     const widest = Math.max(...labels.map((label) => label.length));
-    const capsule = labels.length * (widest * 5.4 + 2 * pad * 2.85) + 96;
+    // Each case adds 40 to its label and overlaps the next by 16, 4 at each end.
+    const cases = labels.length * (widest * 5.4 + 2 * pad * 2.85 + 40);
+    const capsule = cases - (labels.length - 1) * 16 + 8;
     expect(capsule).toBeLessThanOrEqual(barWidth - 90);
   },
 );

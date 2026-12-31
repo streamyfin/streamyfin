@@ -108,6 +108,7 @@ function TitlePage() {
             title: "Movie",
             id: 1,
             mediaType: MediaType.MOVIE,
+            isAnime: false,
             onRequested: () => {},
           })
         }

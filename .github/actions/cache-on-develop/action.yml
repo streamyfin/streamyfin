@@ -4,7 +4,9 @@ description: >-
   repository, and no other branch can restore what a pull request or a merge
   queue entry saves: their copies only push out the ones develop shares with
   all of them. For a workflow that also runs on develop; one that never does
-  sets `cache-mode: read`, which takes no expression.
+  sets `cache-mode: read`, which takes no expression. Call it from a workflow,
+  never from another composite action: two levels deep, the step that saves gets
+  empty inputs, so nothing is saved and the job stays green.
 
 inputs:
   path:

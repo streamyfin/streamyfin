@@ -1,19 +1,21 @@
 import { useTranslation } from "react-i18next";
 import type { RowLook } from "@/components/settings/rows/look";
 import { settingRowProps, type TVRowPlacement } from "./settingRowProps";
-import { TVRow } from "./TVRow";
+import { TVRow, type TVRowProps } from "./TVRow";
 
 /** An on/off setting, its state in a word. A press turns it over. */
 export const TVSwitchRow = ({
   look,
   value,
   onChange,
+  focusRef,
   ...placement
-}: TVRowPlacement & {
-  readonly look: RowLook;
-  readonly value: boolean;
-  readonly onChange: (next: boolean) => void;
-}) => {
+}: TVRowPlacement &
+  Pick<TVRowProps, "focusRef"> & {
+    readonly look: RowLook;
+    readonly value: boolean;
+    readonly onChange: (next: boolean) => void;
+  }) => {
   const { t } = useTranslation();
   return (
     <TVRow
@@ -29,6 +31,7 @@ export const TVSwitchRow = ({
           ? t("home.settings.buffer.cache_yes")
           : t("home.settings.buffer.cache_no")
       }
+      focusRef={focusRef}
       accessibilityRole='switch'
       accessibilityState={{ checked: value }}
       onPress={() => {

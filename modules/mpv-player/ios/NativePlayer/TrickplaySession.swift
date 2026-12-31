@@ -1,8 +1,11 @@
 import Foundation
+#if canImport(NetworkSession)
+import NetworkSession
+#endif
 
-/// The URLSession configuration of the trickplay sheets.
+/// How the trickplay sheets are fetched.
 enum TrickplaySession {
-	static func configuration(headers: [String: String]?) -> URLSessionConfiguration {
+	static func configuration() -> URLSessionConfiguration {
 		let configuration = URLSessionConfiguration.default
 		// TrickplayProvider keeps the decoded sheets in memory: nothing to
 		// store on disk.
@@ -12,9 +15,13 @@ enum TrickplaySession {
 		// thumbnails) for the 60s default timeout — the next scrub retries.
 		configuration.timeoutIntervalForRequest = 10
 		configuration.timeoutIntervalForResource = 20
-		if let headers, !headers.isEmpty {
-			configuration.httpAdditionalHeaders = headers
-		}
 		return configuration
+	}
+
+	/// The headers go on the request: a session's own are added again at each redirect, wherever it leads.
+	static func data(_ url: URL, headers: [String: String]?, in session: URLSession) async throws -> Data {
+		var request = URLRequest(url: url)
+		headers?.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+		return try await session.data(for: request, delegate: RedirectHeaderGuard.shared).0
 	}
 }

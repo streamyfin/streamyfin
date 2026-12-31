@@ -429,6 +429,10 @@ public class NativePlayerModule: Module {
 			self.session?.engine.disableSubtitles()
 		}.runOnQueue(.main)
 
+		AsyncFunction("setSubtitleAssOverride") { (mode: String) in
+			self.session?.setSubtitleAssOverride(mode)
+		}.runOnQueue(.main)
+
 		AsyncFunction("getAudioTracks") { (promise: Promise) in
 			guard let engine = self.session?.engine else { return promise.resolve([[String: Any]]()) }
 			engine.getAudioTracks { promise.resolve($0) }

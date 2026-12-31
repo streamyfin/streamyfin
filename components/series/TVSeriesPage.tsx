@@ -85,7 +85,7 @@ interface TVSeriesPageProps {
 export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   item,
   allEpisodes = [],
-  isLoading: _isLoading,
+  isLoading = false,
   initialSeasonIndex,
 }) => {
   const typography = useScaledTVTypography();
@@ -277,6 +277,14 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
     () => getSeriesPlaybackTarget(allEpisodes),
     [allEpisodes],
   );
+
+  // Play keeps its place while the episodes first load, and leaves when there is
+  // none to play. A failed request is tried again on a timer: Play then comes
+  // back with the episodes only, and without taking the focus from the user.
+  const [playHasLeft, setPlayHasLeft] = useState(false);
+  const isFirstLoad = isLoading && allEpisodes.length === 0 && !playHasLeft;
+  const hasPlay = !!nextUnwatchedEpisode || isFirstLoad;
+  if (!hasPlay && !playHasLeft) setPlayHasLeft(true);
 
   // Get season name for button
   const selectedSeasonName = useMemo(
@@ -499,31 +507,33 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                 marginTop: scaleSize(32),
               }}
             >
-              <TVButton
-                onPress={handlePlayNextEpisode}
-                hasTVPreferredFocus
-                disabled={isSeasonModalVisible}
-                variant='primary'
-                refSetter={setPlayButtonRef}
-              >
-                <Ionicons
-                  name='play'
-                  size={scaleSize(28)}
-                  color='#000000'
-                  style={{ marginRight: scaleSize(10) }}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: typography.callout,
-                    fontWeight: "bold",
-                    color: "#000000",
-                    maxWidth: ACTION_LABEL_MAX_WIDTH,
-                  }}
+              {hasPlay && (
+                <TVButton
+                  onPress={handlePlayNextEpisode}
+                  hasTVPreferredFocus={!playHasLeft}
+                  disabled={isSeasonModalVisible}
+                  variant='primary'
+                  refSetter={setPlayButtonRef}
                 >
-                  {playButtonText}
-                </Text>
-              </TVButton>
+                  <Ionicons
+                    name='play'
+                    size={scaleSize(28)}
+                    color='#000000'
+                    style={{ marginRight: scaleSize(10) }}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: typography.callout,
+                      fontWeight: "bold",
+                      color: "#000000",
+                      maxWidth: ACTION_LABEL_MAX_WIDTH,
+                    }}
+                  >
+                    {playButtonText}
+                  </Text>
+                </TVButton>
+              )}
 
               {seasons.length > 1 && (
                 <TVButton
@@ -601,7 +611,13 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                 </TVButton>
               )}
 
-              <TVFavoriteButton item={item} disabled={isSeasonModalVisible} />
+              <TVFavoriteButton
+                item={item}
+                disabled={isSeasonModalVisible}
+                // Without Play, it takes the focus Play would have had.
+                hasTVPreferredFocus={!hasPlay}
+                refSetter={hasPlay ? undefined : setPlayButtonRef}
+              />
             </View>
           </View>
 
