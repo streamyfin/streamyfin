@@ -13,7 +13,7 @@ sampler=$!
   adb -s $S shell 'getprop ro.build.fingerprint; getprop ro.hardware.egl; dumpsys SurfaceFlinger | grep GLES; grep MemTotal /proc/meminfo; nproc; df -h /data; pidof com.google.android.tvlauncher'
 } > "$out/guest-facts.txt" 2>&1
 
-[ -n "${PROBE:-}" ] || adb -s $S install -r android/app/build/outputs/apk/release/app-release.apk || exit 1
+adb -s $S install -r "${APK:-android/app/build/outputs/apk/release/app-release.apk}" || exit 1
 if [ "$launcher" = off ]; then
   { echo "before: $(adb -s $S shell pidof com.google.android.tvlauncher)"
     adb -s $S shell pm disable-user --user 0 com.google.android.tvlauncher
@@ -34,16 +34,11 @@ for _ in 1 2 3 4 5 6; do
 done
 adb -s $S push e2e/measure/guest.sh /data/local/tmp/hb.sh
 adb -s $S shell 'setsid sh /data/local/tmp/hb.sh </dev/null >/dev/null 2>&1 &'
-[ -n "${PROBE:-}" ] || adb -s $S shell 'mkdir -p /data/local/tmp/lc; setsid logcat -b all -v threadtime -f /data/local/tmp/lc/0.txt -r 16384 -n 20 </dev/null >/dev/null 2>&1 &'
+adb -s $S shell 'mkdir -p /data/local/tmp/lc; setsid logcat -b all -v threadtime -f /data/local/tmp/lc/0.txt -r 16384 -n 20 </dev/null >/dev/null 2>&1 &'
 
-if [ -n "${PROBE:-}" ]; then
-  python3 -u e2e/measure/link.py "$out"
-  code=$?
-else
-  python3 e2e/bench/maestro.py --device $S --flow e2e/suites/tv/flows/tv-smoke-launch.yml --timeout 300
-  python3 -u e2e/measure/measure.py "$out"
-  code=$?
-fi
+python3 e2e/bench/maestro.py --device $S --flow e2e/suites/tv/flows/tv-smoke-launch.yml --timeout 300
+python3 -u e2e/measure/measure.py "$out"
+code=$?
 
 timeout 60 adb -s $S shell 'df -h /data; ls -la /data/local/tmp /data/local/tmp/lc; ps -A -o PID,PPID,ETIME,NAME | grep -E "adbd|logcat|tvlauncher|system_server"' > "$out/guest-end.txt" 2>&1
 timeout 30 adb -s $S pull /data/local/tmp/hb.txt "$out/hb.txt"

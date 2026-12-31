@@ -4,38 +4,39 @@ name: 🎯 E2E tier 1 (Android)
 on:
   workflow_dispatch:
     inputs:
-      probe:
-        description: Prove the instruments only, without the app
+      slots:
+        description: One job per slot, those on an AMD runner stop at once
+        type: string
+        default: '["P1","P2","P3","P4"]'
+      check:
+        description: Prove that each arm does what it says, on any runner, with the APK of an earlier run
         type: boolean
         default: false
 
 permissions:
   contents: read
+  actions: read
 
 cache-mode: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   measure:
-    name: 📏 ${{ matrix.config }} (launcher ${{ matrix.launcher }}, ${{ matrix.gpu }})
+    name: 📏 ${{ matrix.config }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 35
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { config: P1, launcher: "off", gpu: swiftshader_indirect }
-          - { config: P2, launcher: "off", gpu: swiftshader_indirect }
-          - { config: P3, launcher: "off", gpu: swiftshader_indirect }
-          - { config: P4, launcher: "off", gpu: swiftshader_indirect }
+        config: ${{ fromJSON(inputs.slots) }}
     steps:
       - name: ⏱️ Note the start
         run: |
           # AMD runners never lost adb: 0 cuts in five jobs. The probe only means something on an Intel one.
-          if grep -q GenuineIntel /proc/cpuinfo; then echo "PLAY=1" >> "$GITHUB_ENV"; else echo "::notice::AMD, nothing to play"; fi
+          if ${{ inputs.check }} || grep -q GenuineIntel /proc/cpuinfo; then echo "PLAY=1" >> "$GITHUB_ENV"; else echo "::notice::AMD, nothing to play"; fi
           echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
           lscpu | grep -E 'Model name|^CPU\(s\)|Hypervisor|Flags' | cut -c1-160
           free -m; df -h /
@@ -48,7 +49,7 @@ jobs:
           persist-credentials: false
 
       - name: 🗑️ Free Disk Space
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         uses: BRAINSia/free-disk-space@7048ffbf50819342ac964ef3998a51c2564a8a75 # v2.1.3
         with:
           tool-cache: false
@@ -61,7 +62,7 @@ jobs:
           swap-storage: false
 
       - name: 🍞 Setup Bun
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
@@ -75,7 +76,7 @@ jobs:
           java-version: "17"
 
       - name: 💾 Cache Bun dependencies
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -84,7 +85,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: 💾 Cache Gradle global
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -95,15 +96,15 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-gradle-
 
       - name: 📦 Install dependencies
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         run: bun install --frozen-lockfile
 
       - name: 🛠️ Generate project files
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         run: bun run prebuild:tv
 
       - name: 🚀 Build the APK
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         env:
           EXPO_TV: "1"
           NODE_ENV: production
@@ -114,11 +115,11 @@ jobs:
         run: bun run build:android:local
 
       - name: 📏 Count the APK's native libraries per architecture
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY && !inputs.check }}
         run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep -o ' lib/[^/]*' | sort | uniq -c
 
       - name: 🎬 Start the throwaway Jellyfin
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY }}
         # The flows sign in, and the playback cases need a film: the SyncPlay suite's
         # throwaway server, on the runner's loopback, which the emulator reaches through adb reverse. Its
         # accounts and password are the ones setup.py creates for local use, not secrets.
@@ -127,7 +128,7 @@ jobs:
           python3 e2e/suites/syncplay/setup.py
 
       - name: 🧰 Install Maestro
-        if: ${{ env.PLAY && !inputs.probe }}
+        if: ${{ env.PLAY }}
         env:
           # The version proven on the bench; bump it on purpose, with a real run.
           MAESTRO_VERSION: "2.8.0"
@@ -153,21 +154,30 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -help-gpu | tee measure-out/help-gpu.txt
           { lscpu | grep -E 'Model name|^CPU'; free -m; ps -eo rss,pcpu,etime,comm,args --sort=-rss | cut -c1-200 | head -15; } | tee measure-out/runner-before.txt
           # swiftshader_indirect is the old spelling the runner action still passes.
-          grep -qE "^ *$(echo '${{ matrix.gpu }}' | sed 's/_indirect//') +->" measure-out/help-gpu.txt
+          grep -qE "^ *$(echo 'swiftshader_indirect' | sed 's/_indirect//') +->" measure-out/help-gpu.txt
 
-      - name: 📤 Keep the APK for a later measure
-        if: ${{ env.PLAY && !inputs.probe && matrix.config == 'A' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tv-apk-x86_64
-          path: android/app/build/outputs/apk/release/app-release.apk
-          retention-days: 3
+      - name: 📥 Take the APK of an earlier run
+        if: ${{ env.PLAY && inputs.check }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 52901936290 -R "$GITHUB_REPOSITORY" -n tv-apk-x86_64 -D earlier
+          echo "APK=earlier/app-release.apk" >> "$GITHUB_ENV"
+
+      - name: 📥 Take the scripts of the measure as they are now
+        if: ${{ env.PLAY }}
+        # The build takes twenty minutes: what the check run finds meanwhile can still be put right.
+        run: |
+          git fetch --depth 1 origin "$GITHUB_REF_NAME"
+          git checkout FETCH_HEAD -- e2e/measure
+          echo "scripts of $(git rev-parse FETCH_HEAD)"
 
       - name: 📏 Measure
         if: ${{ env.PLAY }}
-        timeout-minutes: 27
+        timeout-minutes: 54
         env:
-          PROBE: ${{ inputs.probe && '1' || '' }}
+          CHECK: ${{ inputs.check && '1' || '' }}
+          SLOT: ${{ matrix.config }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
@@ -176,8 +186,8 @@ jobs:
           profile: tv_1080p
           emulator-boot-timeout: 900
           disable-animations: true
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim
-          script: e2e/measure/run.sh ${{ matrix.launcher }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: e2e/measure/run.sh off
 
       - name: 🗜️ Gather
         if: ${{ !cancelled() && env.PLAY }}
