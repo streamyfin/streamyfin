@@ -10,7 +10,7 @@ import {
   useResetSettings,
 } from "@/hooks/useResetSettings";
 import type { PageId } from "@/utils/settings/types";
-import { eraseSentences } from "./resetQuestion";
+import { eraseSentences, leftSentences } from "./resetQuestion";
 import { ActionRow } from "./rows/ActionRow";
 import { RowText } from "./rows/RowFrame";
 import { useResetAll } from "./useResetAll";
@@ -39,8 +39,8 @@ export const ResetPageLink = ({
   });
 
   const resetPage = async () => {
-    if (await reset(page, latest.current)) {
-      toast.error(t("home.settings.reset.profile_left"));
+    for (const sentence of leftSentences(await reset(page, latest.current))) {
+      toast.error(t(sentence));
     }
   };
   const ask = (erased: ReturnType<typeof erasedBy>) => {
@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontSize: 15,
-    color: Colors.primaryLightRGB,
+    color: Colors.accent,
     textAlign: "center",
   },
   faded: { opacity: 0.5 },

@@ -14,6 +14,7 @@ import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { SeerrStatusBadgeColors } from "@/constants/Colors";
 import {
+  SEERR_BLOCKED_OPACITY,
   SEERR_TV_ROW_CARD_GAP,
   SEERR_TV_ROW_PADDING,
   SEERR_TV_ROW_TITLE_GAP,
@@ -90,10 +91,12 @@ export const TVSeerrSeasons: React.FC<{
   details: TvDetails;
   /** Whether the page offers a request at all: a season's own follows it. */
   offersRequest: boolean;
+  /** The page takes no request while its details reload. */
+  reloading: boolean;
   onRequestSeason: (seasonNumber: number) => void;
   /** The first season's card, for the focus coming back up from the cast. */
   firstCardRef?: (ref: ViewInstance | null) => void;
-}> = ({ details, offersRequest, onRequestSeason, firstCardRef }) => {
+}> = ({ details, offersRequest, reloading, onRequestSeason, firstCardRef }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
   const publicSettings = useSeerrPublicSettings();
@@ -251,6 +254,9 @@ export const TVSeerrSeasons: React.FC<{
               <TVButton
                 variant='secondary'
                 onPress={() => onRequestSeason(current)}
+                style={
+                  reloading ? { opacity: SEERR_BLOCKED_OPACITY } : undefined
+                }
               >
                 <View style={{ marginRight: 8 }}>
                   <SeerrRequestIcon size={22} color='#FFFFFF' />

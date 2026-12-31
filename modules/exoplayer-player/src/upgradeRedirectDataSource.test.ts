@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 // Both ExoPlayer paths, the JS route's ExoPlayerView and the native chrome's
-// ExoPlayerEngine, carry the same HTTP source, log redaction and DTS decoder
-// selection, one copy per Gradle module, and so do their JVM tests. Each pair
-// may differ by its package line only.
+// ExoPlayerEngine, carry the same log redaction and DTS decoder selection, one
+// copy per Gradle module, and so do their JVM tests. Each pair may differ by
+// its package line only.
 const modules = join(__dirname, "../..");
 const read = (path: string) => readFileSync(join(modules, path), "utf8");
 const withoutPackage = (path: string) =>
@@ -13,18 +13,6 @@ const withoutPackage = (path: string) =>
 const exo = "exoplayer-player/android/src";
 const mpv = "mpv-player/android/src";
 const twins = [
-  [
-    `${exo}/main/java/expo/modules/exoplayerplayer/UpgradeRedirectDataSource.kt`,
-    `${mpv}/main/java/expo/modules/mpvplayer/nativeplayer/engine/UpgradeRedirectDataSource.kt`,
-  ],
-  [
-    `${exo}/test/java/expo/modules/exoplayerplayer/StreamHeaderScopeTest.kt`,
-    `${mpv}/test/java/expo/modules/mpvplayer/nativeplayer/engine/StreamHeaderScopeTest.kt`,
-  ],
-  [
-    `${exo}/test/java/expo/modules/exoplayerplayer/UpgradeRedirectDataSourceTest.kt`,
-    `${mpv}/test/java/expo/modules/mpvplayer/nativeplayer/engine/UpgradeRedirectDataSourceTest.kt`,
-  ],
   [
     `${exo}/main/java/expo/modules/exoplayerplayer/LogRedaction.kt`,
     `${mpv}/main/java/expo/modules/mpvplayer/LogRedaction.kt`,
@@ -47,13 +35,16 @@ const players = [
   `${mpv}/main/java/expo/modules/mpvplayer/nativeplayer/engine/ExoPlayerEngine.kt`,
 ];
 
-describe("the ExoPlayer HTTP source", () => {
-  it.each(twins)("%s is the same as its twin", (first, second) => {
-    expect(withoutPackage(first)).toBe(withoutPackage(second));
-  });
+it.each(twins)("%s is the same as its twin", (first, second) => {
+  expect(withoutPackage(first)).toBe(withoutPackage(second));
+});
 
+describe("the ExoPlayer HTTP source", () => {
   it.each(players)("%s loads the stream through it", (path) => {
     const source = read(path);
+    expect(source).toContain(
+      "import expo.modules.networksession.UpgradeRedirectDataSource\n",
+    );
     expect(source).toContain(
       "UpgradeRedirectDataSource.Factory(config.headers ?: emptyMap(), config.url)",
     );

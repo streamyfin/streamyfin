@@ -1,0 +1,36 @@
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 5da1196..eb93551 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -204,6 +204,31 @@ - (void)navigationBarDidLayoutSubviews:(UINavigationBar *)navigationBar
+ #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(26_0)
+ #endif // !TARGET_OS_TV
+ 
++#if TARGET_OS_TV
++#pragma mark - UIGestureRecognizerDelegate
++
++// UIKit pops this controller on Menu with a recognizer it is the delegate of. Focus reaches a presented screen only
++// once its transition ends, so until then a Menu press still comes here, and it would pop the screen underneath.
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceivePress:(UIPress *)press
++{
++  // Also set when an ancestor presents, e.g. the root stack over a stack nested in a tab.
++  if (press.type != UIPressTypeMenu || !self.presentedViewController.isBeingPresented) {
++    return YES;
++  }
++  // The tab bar is asked next and would swallow the press. It sits this one out, so that the press reaches the root
++  // view, whose handler lets JavaScript close the presented screen.
++  for (UIGestureRecognizer *recognizer in self.tabBarController.view.gestureRecognizers) {
++    if (recognizer.enabled && [recognizer.allowedPressTypes containsObject:@(UIPressTypeMenu)]) {
++      recognizer.enabled = NO;
++      dispatch_async(dispatch_get_main_queue(), ^{
++        recognizer.enabled = YES;
++      });
++    }
++  }
++  return NO;
++}
++#endif // TARGET_OS_TV
++
+ - (void)willMoveToParentViewController:(UIViewController *)parent
+ {
+   [super willMoveToParentViewController:parent];

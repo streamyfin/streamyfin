@@ -92,6 +92,8 @@ interface Props {
   setShowControls: (shown: boolean) => void;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
+  /** Another item was picked: said before the router is asked for it. */
+  onGoToItem?: (itemId: string) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -131,6 +133,7 @@ const HOLD_SPEED_DIM_CONFIG = {
 export const Controls: FC<Props> = ({
   item,
   seek,
+  onGoToItem,
   startPictureInPicture,
   play,
   pause,
@@ -665,6 +668,7 @@ export const Controls: FC<Props> = ({
           ...previousIndexes,
         });
 
+      onGoToItem?.(item.Id ?? "");
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -695,6 +699,7 @@ export const Controls: FC<Props> = ({
       router,
       offline,
       serverVersion,
+      onGoToItem,
     ],
   );
 

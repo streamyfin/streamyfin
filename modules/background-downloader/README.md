@@ -233,7 +233,8 @@ interface ActiveDownload {
   goes on without the app. After a reboot, before Android 14, it waits until the app is opened
 - A download enqueued with `managedDownload(...)` starts again by itself after a cut, a server out of
   reach, a lost network or a full disk (`QueueRules.kt`). Without options, the first failure is final.
-  After a full disk, a title whose size nothing tells waits for the app to enqueue it again
+  After a full disk, a title whose size nothing tells waits for the app: it gets one try each time the
+  app comes to the front
 - The bytes go to `<destination>.part`, and `<destination>.part.validator` says which file of the
   server they are from. An original resumes from the byte it stopped at once the server has proved
   that the file is still the same (`ResumeValidation.kt`). A conversion starts over

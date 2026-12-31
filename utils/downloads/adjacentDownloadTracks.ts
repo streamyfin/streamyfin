@@ -16,7 +16,8 @@ import { recordedTracks } from "./recordedTracks";
  * `leaving` plays what its own download recorded, so the viewer changed nothing
  * there, and `download` goes back to what was picked. A track the viewer did
  * change to carries over as ever, past such an episode too: the series memory
- * has it, from after the download.
+ * has it, from after the download. Changed in the episode being left, it is what
+ * is on now, and that carries over whatever was downloaded since.
  */
 export const adjacentDownloadTracks = (
   download: DownloadedItem | undefined,

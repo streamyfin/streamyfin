@@ -83,6 +83,18 @@ describe("after an episode that lacks the languages picked", () => {
     });
   });
 
+  // What is on goes on: a download made meanwhile does not switch it.
+  test("carries them over from the episode being left, a later download or not", () => {
+    jest.useFakeTimers({ now: Date.UTC(2026, 11, 28) });
+    rememberSeriesTrack("series-1", { audioLang: "eng", subtitleLang: "off" });
+    expect(
+      adjacentDownloadTracks(picked, carriedOver, {
+        ...leaving,
+        download: download(),
+      }),
+    ).toEqual({ audioIndex: 1, subtitleIndex: SUBTITLES_OFF });
+  });
+
   // CodeRabbit on #2958: English picked in one episode, carried through one
   // that has nothing else, came out German in the third.
   test.each([

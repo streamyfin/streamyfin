@@ -67,6 +67,7 @@ import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { searchPeople, searchStudios } from "@/utils/jellyfin/search";
 import { logAndCaptureError } from "@/utils/log";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { isSeerrQuery } from "@/utils/seerr/queries";
 import { searchSeerr } from "@/utils/seerr/search";
 import { loadDiscoverSliders } from "@/utils/seerr/sliders";
@@ -106,7 +107,7 @@ export default function SearchPage() {
 
   const { q } = params as { q: string };
 
-  const [searchType, setSearchType] = useState<SearchType>("Library");
+  const [pickedType, setSearchType] = useState<SearchType>("Library");
 
   // Pulling down asks again for what the screen shows: Discover's rows and
   // the results of either search.
@@ -137,6 +138,9 @@ export default function SearchPage() {
 
   const { settings } = useSettings();
   const { seerrApi, seerrUser } = useSeerr();
+  // Seerr can sign out while Discover is open, and its tabs go with it.
+  // Covered by components/search/SearchPage.test.tsx.
+  const searchType = seerrApi ? pickedType : "Library";
   const [seerrOrderBy, setSeerrOrderBy] = useState<SeerrSearchSort>(
     SeerrSearchSort[SeerrSearchSort.DEFAULT] as unknown as SeerrSearchSort,
   );
@@ -146,9 +150,7 @@ export default function SearchPage() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>("Relevance");
   const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>("asc");
 
-  const searchEngine = useMemo(() => {
-    return settings?.searchEngine || "Jellyfin";
-  }, [settings]);
+  const searchEngine = searchEngineInUse(settings);
 
   useEffect(() => {
     if (q && q.length > 0) {
@@ -252,7 +254,7 @@ export default function SearchPage() {
 
         const response1 = await axios.get(url, {
           signal,
-          headers: getIntegrationHeaders("marlin"),
+          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
         });
 
         const ids = response1.data.ids;

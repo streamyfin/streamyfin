@@ -17,6 +17,7 @@ import { UNANSWERED_READ_RETRY_MS } from "@/constants/Query";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
+import { settingsOnDisk } from "@/test-utils/storedSettings";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
 import type { Settings } from "@/utils/atoms/settings";
@@ -38,7 +39,6 @@ import {
 import { SETTINGS_REGISTRY } from "@/utils/settings/registry";
 import type { SettingKey } from "@/utils/settings/types";
 import { store as appStore } from "@/utils/store";
-import { SETTINGS_KEY } from "@/utils/storedSettings";
 import { getVersionInfo } from "@/utils/version";
 
 /**
@@ -58,6 +58,10 @@ jest.mock(
   "@/hooks/useTVEventHandler",
   () => jest.requireActual("@/test-utils/tvRemote").tvEventHandlerModule,
 );
+const mockRequestTVFocus = jest.fn();
+jest.mock("@/utils/requestTVFocus", () => ({
+  requestTVFocus: (view: unknown) => mockRequestTVFocus(view),
+}));
 jest.mock(
   "@/providers/InactivityProvider",
   () => jest.requireActual("@/test-utils/stubModules").inactivityModule,
@@ -123,7 +127,12 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 const SETTING_KEYS = Object.keys(SETTINGS_REGISTRY) as SettingKey[];
 
 stubReactNative({ OS: "ios", isTV: true });
-const { defaultValues, pluginSettingsAtom, settingsAtom } =
+const {
+  defaultValues,
+  pluginSettingsAccountAtom,
+  pluginSettingsAtom,
+  settingsAtom,
+} =
   require("@/utils/atoms/settings") as typeof import("@/utils/atoms/settings");
 const { TVSettingsPage } =
   require("./TVSettingsPage") as typeof import("./TVSettingsPage");
@@ -144,6 +153,8 @@ beforeEach(() => {
   stubReactNative({ OS: "ios", isTV: true });
   store.set(settingsAtom, { ...defaultValues });
   store.set(pluginSettingsAtom, undefined);
+  // What a test locks was given to the account signed in.
+  store.set(pluginSettingsAccountAtom, ":user-1");
 });
 let consoleError: jest.SpyInstance | undefined;
 /** For a test that expects an error to be logged. */
@@ -157,8 +168,7 @@ afterEach(() => {
   store.set(pluginSettingsAtom, undefined);
 });
 
-const stored = (): Partial<Settings> =>
-  JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}");
+const stored = () => settingsOnDisk({ Id: "user-1" });
 /** The rows of the layout: the reset under them is TVSettingsReset.test.tsx's. */
 const rows = () =>
   screen
@@ -472,8 +482,9 @@ describe("video player", () => {
     expect(stored()).toEqual({});
   });
 
-  it("gives Android TV its engine, its native player and the video output", async () => {
+  it("gives MPV its buffer and video output on Android TV", async () => {
     stubReactNative({ OS: "android", isTV: true });
+    store.set(settingsAtom, { ...defaultValues, videoPlayer: 0 });
     await open();
     expect(rows()).toEqual([
       "videoPlayer",
@@ -709,6 +720,36 @@ describe("network", () => {
     expect(mockSaveHeaders.mock.lastCall?.[1]).toEqual([]);
   });
 
+  // The row that had the focus goes. Left alone, the focus landed on a dimmed
+  // row far up the page.
+  it("keeps the focus in the headers when one goes", async () => {
+    mockServerHeaders = ["X-One", "X-Two", "X-Three"].map((key) => ({
+      key,
+      value: "1",
+      enabled: true,
+    }));
+    await open();
+    const focused = async (pressed: string) => {
+      mockRequestTVFocus.mockClear();
+      await fireEvent.press(screen.getByTestId(`setting-jellyfin-${pressed}`));
+      await waitFor(() => expect(mockRequestTVFocus).toHaveBeenCalledTimes(1));
+      const { testID } = mockRequestTVFocus.mock.calls[0][0].props;
+      return within(screen.getByTestId(testID));
+    };
+
+    // The next header, in the same row: one that moved up as the rows above it
+    // went ended off the screen. Then the one before when the last goes.
+    const row = screen.getByTestId("setting-row-jellyfin-header-1");
+    (await focused("header-1-remove")).getByText("X-Three");
+    expect(screen.getByTestId("setting-row-jellyfin-header-1")).toBe(row);
+    (await focused("header-1-remove")).getByText("X-One");
+    const addPreset = en.custom_headers.add_preset;
+    (await focused("header-0-remove")).getByText(addPreset);
+
+    await fireEvent.press(screen.getByTestId("setting-jellyfin-add-header"));
+    (await focused("clear-headers")).getByText(addPreset);
+  });
+
   it("adds the headers of a preset", async () => {
     await open();
     await fireEvent.press(screen.getByTestId("setting-jellyfin-add-preset"));
@@ -795,14 +836,16 @@ describe("integrations", () => {
     expect(await panel().findByText(`→ ${STATS}`)).toBeOnTheScreen();
   });
 
-  it("gives the searches back to Jellyfin with the address of the engine emptied", async () => {
+  // The pick is the device's: another account can have its own address.
+  it("reads as Jellyfin with the address of the engine emptied, and keeps the pick", async () => {
     storeSettings({ marlinServerUrl: STATS, searchEngine: "Marlin" });
     await open();
     await type("marlinServerUrl", "");
     expect(stored()).toMatchObject({
       marlinServerUrl: "",
-      searchEngine: "Jellyfin",
+      searchEngine: "Marlin",
     });
+    expect(inRow("searchEngine").getByText("Jellyfin")).toBeOnTheScreen();
   });
 
   it("turns Streamystats off at once", async () => {

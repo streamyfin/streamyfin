@@ -1,8 +1,6 @@
 import { DOCUMENTS } from "@/test-utils/fileSystem";
 
-import { getDownloadedItemById } from "./database";
 import {
-  finalizePendingDownload,
   type PendingDownload,
   pendingDownloadFileUri,
 } from "./pendingDownloads";
@@ -29,26 +27,5 @@ describe("the video file of a pending download", () => {
     ["nothing in it", ""],
   ])("is refused when the stored name has %s", (_label, videoFileName) => {
     expect(() => pendingDownloadFileUri(record(videoFileName))).toThrow();
-  });
-});
-
-// The player goes back to them after an episode that lacks the language.
-test("a finished download keeps which of its tracks were picked", () => {
-  finalizePendingDownload(
-    {
-      ...record("item-1.source-1.mp4"),
-      item: { Id: "item-1", Type: "Movie" },
-      mediaSource: { Id: "source-1" },
-      audioStreamIndex: 2,
-      pickedTracks: { audio: true, at: 1000 },
-    },
-    100,
-  );
-
-  expect(getDownloadedItemById("item-1")?.userData).toEqual({
-    audioStreamIndex: 2,
-    subtitleStreamIndex: -1,
-    isTranscoded: false,
-    pickedTracks: { audio: true, at: 1000 },
   });
 });

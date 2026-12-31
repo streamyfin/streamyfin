@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Colors } from "@/constants/Colors";
 
 const SIZE = 18;
 
@@ -25,7 +26,7 @@ export const RowChevron = ({
     <Ionicons
       name={name}
       size={SIZE}
-      color='#5A5960'
+      color={Colors.foregroundDisabled}
       style={{ marginRight: -blank }}
     />
   );

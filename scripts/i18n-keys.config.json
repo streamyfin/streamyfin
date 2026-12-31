@@ -91,6 +91,12 @@
     "item_card.download.missing_subtitles_none_one",
     "item_card.download.missing_subtitles_none_other",
     "item_card.download.missing_subtitles_default_one",
-    "item_card.download.missing_subtitles_default_other"
+    "item_card.download.missing_subtitles_default_other",
+    "item_card.download.download_episodes_one",
+    "item_card.download.download_episodes_other",
+    "item_card.download.episodes_one",
+    "item_card.download.episodes_other",
+    "item_card.download.seasons_one",
+    "item_card.download.seasons_other"
   ]
 }

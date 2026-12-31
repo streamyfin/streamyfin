@@ -2,6 +2,7 @@ import { LOGS_STORAGE_KEY } from "@/constants/Logs";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { readFromLog, redactStoredLog, storeLogEntry } from "./logStorage";
 import { storage } from "./mmkv";
+import { rememberHeaderValue } from "./redactHeaderValues";
 
 // The storage half of the app log, on the real module with an in-memory MMKV.
 
@@ -54,6 +55,52 @@ describe("storeLogEntry", () => {
     expect(readFromLog()[0].data).toBe(
       "download of /Items/1/Download?api_key=[redacted] failed",
     );
+  });
+
+  // The user configures these to get past a gateway, so the value is a secret.
+  test("keeps the value of a custom header out of the message and the data", () => {
+    rememberHeaderValue("invented-sécret");
+    const error =
+      "Error: fetch failed: java.lang.IllegalArgumentException: Unexpected char 0xe9 at 10 in X-Gateway value: invented-sécret";
+
+    storeLogEntry("WARN", `Server check: failed — ${error}`, {
+      error,
+      nested: ["sent invented-sécret"],
+    });
+
+    expect(storage.getString(LOGS_STORAGE_KEY)).not.toContain("sécret");
+    expect(readFromLog()[0].message).toContain(
+      "in X-Gateway value: [redacted]",
+    );
+  });
+
+  // "Got plugin settings" is logged at every launch, and an admin can give a
+  // home section the headers its endpoint asks for.
+  test("keeps the headers of a plugin's home section out of the data, whatever their length", () => {
+    storeLogEntry("INFO", "Got plugin settings", {
+      home: {
+        locked: true,
+        value: {
+          sections: [
+            {
+              title: "Picks",
+              custom: {
+                endpoint: "/Picks",
+                headers: { "X-Picks-Token": "invented-picks", "X-Pin": "1234" },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    expect(readFromLog()[0].data.home.value.sections[0]).toEqual({
+      title: "Picks",
+      custom: {
+        endpoint: "/Picks",
+        headers: { "X-Picks-Token": "[redacted]", "X-Pin": "[redacted]" },
+      },
+    });
   });
 
   test("takes a caught error passed as the message without throwing", () => {
@@ -128,6 +175,23 @@ describe("redactStoredLog", () => {
         data: { url: "/Videos/1/stream?api_key=[redacted]" },
       },
     ]);
+  });
+
+  test("takes the headers out of plugin settings an earlier build logged", () => {
+    const headers = { "X-Picks-Token": "invented-picks" };
+    const stored = JSON.stringify([
+      {
+        timestamp: "2026-09-27T15:04:07.000Z",
+        level: "INFO",
+        message: "Got plugin settings",
+        data: { home: { value: { sections: [{ custom: { headers } }] } } },
+      },
+    ]);
+
+    const redacted = redactStoredLog(stored);
+
+    expect(redacted).toContain("X-Picks-Token");
+    expect(redacted).not.toContain("invented-picks");
   });
 
   test("gives up on a blob that is not a readable log", () => {

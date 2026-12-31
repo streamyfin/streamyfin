@@ -9,6 +9,15 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 // Maps itemId -> isFavorite
 const favoritesAtom = atom<Record<string, boolean>>({});
 
+// The pages that keep an item under a key of their own. One left with the old
+// value put the heart back as it was the next time it opened.
+const DETAIL_QUERIES = [
+  "item",
+  "music-album",
+  "music-artist",
+  "music-playlist",
+];
+
 /**
  * `shares: false` for an item kept from a while ago, a queue's: its own value
  * only stands in until the shared one is known, and never replaces it.
@@ -71,29 +80,31 @@ export const useFavorite = (
     userRef.current = user;
   }, [user]);
 
-  const itemQueryKeyPrefix = useMemo(
-    () => ["item", item.Id] as const,
+  const itemQueryKeys = useMemo(
+    () => DETAIL_QUERIES.map((name) => [name, item.Id]),
     [item.Id],
   );
 
   const updateItemInQueries = useCallback(
     (nextIsFavorite: boolean) => {
-      queryClient.setQueriesData<BaseItemDto | null | undefined>(
-        { queryKey: itemQueryKeyPrefix },
-        (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            UserData: {
-              Key: "",
-              ...old.UserData,
-              IsFavorite: nextIsFavorite,
-            },
-          };
-        },
-      );
+      for (const queryKey of itemQueryKeys) {
+        queryClient.setQueriesData<BaseItemDto | null | undefined>(
+          { queryKey },
+          (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              UserData: {
+                Key: "",
+                ...old.UserData,
+                IsFavorite: nextIsFavorite,
+              },
+            };
+          },
+        );
+      }
     },
-    [itemQueryKeyPrefix, queryClient],
+    [itemQueryKeys, queryClient],
   );
 
   const favoriteMutation = useMutation({
@@ -114,12 +125,16 @@ export const useFavorite = (
       return response.data;
     },
     onMutate: async (nextIsFavorite: boolean) => {
-      await queryClient.cancelQueries({ queryKey: itemQueryKeyPrefix });
+      await Promise.all(
+        itemQueryKeys.map((queryKey) =>
+          queryClient.cancelQueries({ queryKey }),
+        ),
+      );
 
       const previousIsFavorite = isFavorite;
-      const previousQueries = queryClient.getQueriesData<BaseItemDto | null>({
-        queryKey: itemQueryKeyPrefix,
-      });
+      const previousQueries = itemQueryKeys.flatMap((queryKey) =>
+        queryClient.getQueriesData<BaseItemDto | null>({ queryKey }),
+      );
 
       setIsFavorite(nextIsFavorite);
       updateItemInQueries(nextIsFavorite);
@@ -135,7 +150,8 @@ export const useFavorite = (
       setIsFavorite(context?.previousIsFavorite);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: itemQueryKeyPrefix });
+      for (const queryKey of itemQueryKeys)
+        queryClient.invalidateQueries({ queryKey });
       queryClient.invalidateQueries({ queryKey: ["home", "favorites"] });
     },
   });

@@ -33,8 +33,15 @@ the first library row each time, Settings on its first enabled row, Favorites on
 first favorite series, and Home on its first card. That last one is why Home takes the
 initial focus once per session (`useHomeInitialFocus`), not on every mount.
 
+A view that mounts again may not ask at all. Native views are recycled with the prop
+still on: `prepareForRecycle` leaves `_props` alone on tvOS, and `recycleView` leaves
+`hasTVPreferredFocus` alone on Android. A new view drawn in such a one sees no change,
+so nothing is requested. The player's skip and next episode cards came back without the
+focus on Apple TV that way: ask with `requestTVFocus` for a view that can come back.
+
 ## Symptom pattern
 
 The focus jumps into a screen the moment it mounts, out of the tab bar or another
-zone, without the user moving into it. The rule it led to is in
+zone, without the user moving into it. Or a view gets the focus the first time it is
+shown and not the next. The rule it led to is in
 `docs/conventions/tv.md`.

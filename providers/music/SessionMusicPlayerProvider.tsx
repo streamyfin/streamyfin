@@ -11,6 +11,7 @@ import {
   type MusicPlayerContextType,
   type TrackMediaInfo,
 } from "@/providers/music/MusicPlayerContext";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
@@ -21,10 +22,10 @@ import {
 import { musicContent } from "@/services/audio/musicContent";
 import type { SessionEntry } from "@/services/audio/output";
 import { watchAudioOutput } from "@/services/audio/outputSwitch";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
 import { playerOpensByItselfAtom } from "@/utils/atoms/playerPanel";
-import { accountKeyFor } from "@/utils/audiobooks/storage";
 import { logAndCaptureError } from "@/utils/log";
 import { closeRemotePanel } from "@/utils/player/closeAudioScreen";
 
@@ -130,6 +131,17 @@ export const SessionMusicPlayerProvider: React.FC<{
     };
   }, [subscribe]);
 
+  // A film left in its picture in picture window (iOS) would sound over the song or the book that starts here,
+  // from a page, a headset or the lock screen.
+  const { closePictureInPicture } = useNativePlayer();
+  const soundsHere = snapshot.output === "phone" && isPlayingOf(snapshot);
+  useEffect(() => {
+    if (!soundsHere) return;
+    closePictureInPicture().catch((error) =>
+      logAndCaptureError("The film's window failed to close", error),
+    );
+  }, [soundsHere, closePictureInPicture]);
+
   const isMusic = snapshot.kind === "music";
   const queueEdit = snapshot.features.queueEdit;
   const entries = isMusic ? snapshot.entries : NO_ENTRIES;
@@ -202,7 +214,7 @@ export const SessionMusicPlayerProvider: React.FC<{
         logAndCaptureError("Fetching tracks for playback failed", error);
       }
     },
-    [api, user?.Id, playQueue],
+    [api, user?.Id, playQueue, store],
   );
 
   const reorderQueue = useCallback((next: BaseItemDto[]) => {
@@ -305,7 +317,8 @@ export const SessionMusicPlayerProvider: React.FC<{
       queue,
       originalQueue,
       playing,
-      entries,
+      isMusic,
+      queueEdit,
       snapshot,
       loading,
       position,

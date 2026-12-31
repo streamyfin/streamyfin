@@ -51,8 +51,9 @@ interface PickerProps {
   /** The episodes that will be downloaded: the counts are of these. */
   items: BaseItemDto[];
   /**
-   * Every episode the sheet is for, to name the languages by: "Unwatched only"
-   * can leave a picked one without an episode.
+   * Every episode the sheet can offer, to name the languages by: "Unwatched
+   * only", or a season picked after the whole series, can leave a picked one
+   * without an episode.
    */
   allItems: BaseItemDto[];
   settings: Settings | null;

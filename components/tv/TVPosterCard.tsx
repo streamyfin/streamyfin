@@ -24,6 +24,7 @@ import { resolveItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { isLiveBroadcast } from "@/utils/jellyfin/media/isLiveBroadcast";
 import { scaleSize } from "@/utils/scaleSize";
 import { runtimeTicksToMinutes } from "@/utils/time";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVPosterCardProps {
   item: BaseItemDto;
@@ -175,6 +176,7 @@ const TVPosterCardContentComponent: React.FC<
   const scale = useRef(new Animated.Value(1)).current;
 
   const width = resolvedWidth;
+  const borderRadius = scaleSize(24);
 
   const aspectRatio = orientation === "horizontal" ? 16 / 9 : 10 / 15;
 
@@ -476,10 +478,8 @@ const TVPosterCardContentComponent: React.FC<
           style={{
             width,
             aspectRatio,
-            borderRadius: scaleSize(24),
+            borderRadius,
             backgroundColor: "#1a1a1a",
-            borderWidth: scaleSize(2),
-            borderColor: focused ? "#FFFFFF" : "transparent",
           }}
         >
           {overlay}
@@ -496,11 +496,9 @@ const TVPosterCardContentComponent: React.FC<
           position: "relative",
           width,
           aspectRatio,
-          borderRadius: scaleSize(24),
+          borderRadius,
           overflow: "hidden",
           backgroundColor: "#1a1a1a",
-          borderWidth: scaleSize(2),
-          borderColor: focused ? "#FFFFFF" : "transparent",
         }}
       >
         <TVPosterArtwork
@@ -608,6 +606,7 @@ const TVPosterCardContentComponent: React.FC<
           }}
         >
           {renderPosterImage()}
+          {focused && <TVFocusBorder borderRadius={borderRadius} />}
         </Animated.View>
       </Pressable>
 
