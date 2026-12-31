@@ -193,6 +193,33 @@ const isGlued = (left: ts.Expression, right: ts.Expression) =>
     ),
   );
 
+const COMPARISONS = new Set([
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+]);
+
+/** The parts of a node that can end up in the className: not what picks them. */
+const valuesOf = (node: ts.Node): ts.Node[] => {
+  if (ts.isConditionalExpression(node)) return [node.whenTrue, node.whenFalse];
+  if (ts.isElementAccessExpression(node)) return [node.expression];
+  if (ts.isBinaryExpression(node)) {
+    const { kind } = node.operatorToken;
+    if (COMPARISONS.has(kind)) return [];
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken) return [node.right];
+  }
+  const children: ts.Node[] = [];
+  ts.forEachChild(node, (child) => {
+    children.push(child);
+  });
+  return children;
+};
+
 /** The names a className glues together from pieces: no rule is made for them. */
 const gluedIn = (path: string, source?: string) => {
   const file = parse(path, source);
@@ -218,7 +245,7 @@ const gluedIn = (path: string, source?: string) => {
       pieces.forEach(visit);
       return;
     }
-    ts.forEachChild(node, visit);
+    valuesOf(node).forEach(visit);
   };
   const find = (node: ts.Node) => {
     if (
@@ -299,6 +326,26 @@ describe("className", () => {
     "sizes[index + 1]",
   ])("lets + join whole names in %s", (className) => {
     expect(gluedInApp(className)).toEqual([]);
+  });
+
+  // Text that picks a class is not one.
+  it.each([
+    'key === "item-" + id ? "p-4" : "p-2"',
+    'key === "item-" + id && "p-4"',
+    `key === \`item-\${id}\` ? "p-4" : "p-2"`,
+    'has("item-" + id) ? "p-4" : "p-2"',
+    'sizes["item-" + id]',
+  ])("leaves the condition or the key alone in %s", (className) => {
+    expect(gluedInApp(className)).toEqual([]);
+  });
+
+  it.each([
+    'on ? "bg-" + color : "p-2"',
+    'on && "bg-" + color',
+    'own ?? "bg-" + color',
+    'join("p-4", "bg-" + color)',
+  ])("still reads the classes in %s", (className) => {
+    expect(gluedInApp(className)).toEqual(['app/probe.tsx: "bg-" + color']);
   });
 
   it("reads the className of a spread object too", () => {
