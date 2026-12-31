@@ -39,6 +39,7 @@ import {
 } from "../store/store";
 import type { DownloadRequest } from "../store/types";
 import { cancelForServer } from "./account";
+import { applyNetwork } from "./nativeEvents";
 import { watchOpenings } from "./openings";
 import {
   deleteTransfer,
@@ -268,6 +269,26 @@ describe("signing out", () => {
     for (const id of [ID, "second.src", "third.src"]) {
       expect(kept(id) ?? 0).toBe(0);
     }
+  });
+
+  // A conversion has one new try: the cut would use it up, and the next one be a failure.
+  test("on iOS, still gives back the try of a cut when the network turns out to have gone", async () => {
+    stubReactNative({ OS: "ios" });
+    given("waiting", {
+      waitReason: "server",
+      source: conversion,
+      attempts: 1,
+      resume: { keptBytes: 0, cutAt: Date.now() },
+    });
+    inNative([listed("film", { taskId: -1, state: "waiting" })]);
+    watch();
+    await settle();
+
+    signOut();
+    await settle();
+    applyNetwork("none");
+
+    expect(getRecord(ID)).toMatchObject({ state: "queued", attempts: 0 });
   });
 
   test("leaves a paused title paused, a failed one failed and a finished one as it is", async () => {

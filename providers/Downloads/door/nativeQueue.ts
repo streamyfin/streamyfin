@@ -352,7 +352,7 @@ export async function leaveNative(id: string): Promise<void> {
   const isIos = Platform.OS === "ios";
   if (isIos) forgetKeptBytes(record);
   const context = recordContext(record, "unmetered");
-  const { keptBytes } = engineResume(record);
+  const { keptBytes, cutAt } = engineResume(record);
   // Paused first, for one native failed to pause. Both leave a failed one as it is.
   const next = isInQueue(before)
     ? nextRecord(
@@ -361,8 +361,12 @@ export async function leaveNative(id: string): Promise<void> {
         context,
       )
     : record;
-  if (isIos || next !== record) {
-    putRecord(isIos ? { ...next, resume: undefined } : next);
+  if (isIos) {
+    // The network can still turn out to have gone with the cut, which gives its try back.
+    const resume = cutAt === undefined ? undefined : { cutAt };
+    putRecord({ ...next, resume });
+  } else if (next !== record) {
+    putRecord(next);
   }
 }
 
