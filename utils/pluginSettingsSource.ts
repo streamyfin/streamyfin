@@ -95,6 +95,25 @@ const notThePluginsAnswer = (
 };
 
 /**
+ * Makes sure Jellyfin itself said a plugin route is missing: a proxy answers 404
+ * for everything while the server behind it is restarted or updated.
+ *
+ * @throws when the server cannot be asked, or when what answers is not Jellyfin.
+ */
+export const confirmMissingRoute = async (
+  api: Pick<PluginSettingsReader, "pluginGet">,
+): Promise<void> => {
+  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH, REQUEST);
+  if (!isJellyfinServerInfo(info.data)) {
+    throw notThePluginsAnswer(
+      "The server's public info is not Jellyfin's",
+      SERVER_INFO_PATH,
+      info,
+    );
+  }
+};
+
+/**
  * The parts of the plugin's stored configuration. A configuration without its
  * settings block holds only these; anything else is somebody else's answer.
  */
@@ -238,15 +257,7 @@ export const readPluginSettings = async (
   }
 
   // Neither route is a server without the plugin, if it was the server that
-  // said so: a proxy answers 404 for everything while the server is restarted
-  // or updated. Then this fails too, and what is stored stands.
-  const info = await api.pluginGet<unknown>(SERVER_INFO_PATH, REQUEST);
-  if (!isJellyfinServerInfo(info.data)) {
-    throw notThePluginsAnswer(
-      "The server's public info is not Jellyfin's",
-      SERVER_INFO_PATH,
-      info,
-    );
-  }
+  // said so. Otherwise this fails too, and what is stored stands.
+  await confirmMissingRoute(api);
   return undefined;
 };
