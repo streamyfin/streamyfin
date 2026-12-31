@@ -1,0 +1,39 @@
+# Phone: opens the film ITEM_NAME from its library, LIBRARY, and plays it. Not from Home, whose rows change with what
+# was played and with chance ("Suggested movies"); a library's grid keeps its order. PLAYER_VIEW is the root of the
+# player expected, OTHER_CONTROLS a pattern for the players of the other controls, which must not be there.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp
+- extendedWaitUntil:
+    visible: Library
+    timeout: 60000
+- tapOn: Library
+- extendedWaitUntil:
+    visible: ${LIBRARY}
+    timeout: 30000
+- tapOn: ${LIBRARY}
+- extendedWaitUntil:
+    visible: ${ITEM_NAME}
+    timeout: 30000
+- tapOn: ${ITEM_NAME}
+- extendedWaitUntil:
+    visible:
+      id: play-button
+    timeout: 30000
+- tapOn:
+    id: play-button
+- extendedWaitUntil:
+    visible:
+      id: ${PLAYER_VIEW}
+    timeout: 30000
+- assertNotVisible:
+    id: ${OTHER_CONTROLS}
+# On a phone the controls stay until the film is touched, and they dim it: hidden, as a viewer does, before the bench
+# judges the picture. Touched above the film, since the middle of the screen is Pause.
+- tapOn:
+    id: player-gesture-overlay
+    point: 50%,25%
+- extendedWaitUntil:
+    visible:
+      id: player-gesture-surface
+    timeout: 15000

@@ -54,6 +54,11 @@ enum TransferEnd: Equatable {
       self = .interrupted
     case NSURLErrorDomain where Self.nonsense.contains(error.code):
       self = .failed(.cut)
+    // iOS lost its own transfer service as it was handed the task, and the server never heard of it.
+    // It only says "unknown", with no cause under it. Counted, so that it cannot go on for ever.
+    case NSURLErrorDomain
+    where error.code == NSURLErrorUnknown && error.userInfo[NSUnderlyingErrorKey] == nil:
+      self = .failed(.cut)
     case NSURLErrorDomain where Self.networkFailures.contains(error.code),
       NSPOSIXErrorDomain where Self.socketFailures.contains(Int32(truncatingIfNeeded: error.code)):
       self = .failed(answered ? .cut : .unreachable)

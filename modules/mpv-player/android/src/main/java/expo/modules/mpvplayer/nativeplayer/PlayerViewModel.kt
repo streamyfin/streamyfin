@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -84,6 +85,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
     var onHDRModeDetected: ((Boolean, Double) -> Unit)? = null
     var onHapticRequested: (() -> Unit)? = null
     var onPlaybackStateSync: (() -> Unit)? = null
+    /** Each play (true) or pause for this player, on main: the buttons, the media session, another device, the group. */
+    var onLocalTransport: ((Boolean) -> Unit)? = null
     var onMetadataSync: (() -> Unit)? = null
     /** Each position report, for the media session to catch a seek or stall. */
     var onPositionSync: (() -> Unit)? = null
@@ -240,6 +243,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     /** The position the bar shows: under a finger, the finger's. */
     val barPosition: Double
         get() = if (isScrubbing) scrubPosition else displayPosition
+    /** The position the media session publishes: under a finger, the playback's, not the finger's. */
+    val sessionPosition: Double
+        get() = if (isScrubbing) authoritativePosition else displayPosition
     var cacheSeconds by mutableDoubleStateOf(0.0)
     /** The audio screen's session sets it too, to the speed JS publishes: it has no speed menu here. */
     var speed by mutableDoubleStateOf(1.0)
@@ -296,6 +302,10 @@ class PlayerViewModel : PlayerEngine.Delegate {
         ))
     }
     var isHoldSpeedActive by mutableStateOf(false)
+
+    /** The rate the engine plays at: the hold rate while hold-to-speed is held. */
+    val playbackRate: Double
+        get() = if (isHoldSpeedActive) uiOptions.holdToSpeedRate else speed
     var isPipActive by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
     var isZoomedToFill by mutableStateOf(false)
@@ -417,17 +427,22 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val active = state?.takeIf { it.groupId.isNotEmpty() }
         syncScheduler.updateIdentity(active?.groupId, active?.currentPlaylistItemId, active?.connected == true)
         val previous = syncPlay
+        // Before the publish below: a hold still running would be published at the hold rate.
+        if (active != null) forceNormalSpeed()
         syncPlay = active
         // The media session offers Previous and Next from the group's queue:
         // republish when that changes, even while paused.
         if ((previous == null) != (active == null) ||
             previous?.hasPrevious != active?.hasPrevious ||
             previous?.hasNext != active?.hasNext
-        ) onPlaybackStateSync?.invoke()
+        ) {
+            // A join forces 1x: published from the engine's clock, as every rate change is.
+            anchorOnEngineClock()
+            onPlaybackStateSync?.invoke()
+        }
         if (active == null) {
             showSyncPlayQueue = false
         } else {
-            forceNormalSpeed()
             cancelCountdown()
             countdownRemaining = null
             showStillWatching = false
@@ -525,8 +540,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
             if (isPlaying && hasAuthoritativePosition && !isScrubbing && !isBuffering) {
                 if (lastTickNanos != 0L) {
                     val deltaSec = (frameTimeNanos - lastTickNanos) / 1_000_000_000.0
-                    val currentSpeed = if (isHoldSpeedActive) (uiOptions.holdToSpeedRate) else speed
-                    val newPos = displayPosition + (deltaSec * currentSpeed)
+                    val newPos = displayPosition + (deltaSec * playbackRate)
                     if (streamDuration > 0 && newPos <= streamDuration) {
                         displayPosition = newPos
                         checkSegmentsAndCountdown(newPos)
@@ -801,6 +815,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun playLocal() {
+        onLocalTransport?.invoke(true)
         engine?.play()
     }
 
@@ -810,6 +825,7 @@ class PlayerViewModel : PlayerEngine.Delegate {
     }
 
     fun pauseLocal() {
+        onLocalTransport?.invoke(false)
         engine?.pause()
     }
 
@@ -940,9 +956,13 @@ class PlayerViewModel : PlayerEngine.Delegate {
         if (!capabilities.speed) return
         // Not told to JS: the speed the viewer saved stays theirs.
         if (!canChangeSpeed) { forceNormalSpeed(); return }
+        // A speed picked during a hold-to-speed replaces the hold.
+        isHoldSpeedActive = false
+        speedBeforeHold = null
         speed = newSpeed
         engine?.setSpeed(newSpeed)
         emit?.invoke("onSpeedChange", mapOf("speed" to newSpeed))
+        anchorOnEngineClock()
         onPlaybackStateSync?.invoke()
         scheduleAutoHide()
     }
@@ -953,6 +973,8 @@ class PlayerViewModel : PlayerEngine.Delegate {
         speedBeforeHold = speed
         isHoldSpeedActive = true
         engine?.setSpeed(uiOptions.holdToSpeedRate)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
     }
 
     fun stopHoldSpeed() {
@@ -961,6 +983,23 @@ class PlayerViewModel : PlayerEngine.Delegate {
         val original = speedBeforeHold ?: 1.0
         speedBeforeHold = null
         engine?.setSpeed(original)
+        anchorOnEngineClock()
+        onPlaybackStateSync?.invoke()
+    }
+
+    /**
+     * Moves the position onto the engine's latest clock before a rate change is
+     * published: position ticks arrive once a second, and session followers
+     * extrapolate from the published position at the published rate.
+     */
+    private fun anchorOnEngineClock() {
+        // Only mpv's cached clock follows every frame and every seek target;
+        // ExoPlayerEngine's is a 1 s poll that a seek does not update, and
+        // anchoring on it would move the position back, before a recent seek.
+        if (!isMpvEngine || !hasAuthoritativePosition || isScrubbing) return
+        val clock = engine?.currentPosition?.takeIf { it.isFinite() && it >= 0 } ?: return
+        authoritativePosition = clock
+        displayPosition = clock
     }
 
     // MARK: - Scrubbing (Phone Touch)
@@ -1138,8 +1177,11 @@ class PlayerViewModel : PlayerEngine.Delegate {
         rendering?.setZoomedToFill(isZoomedToFill)
     }
 
-    /** What the technical info overlay shows: empty for an engine without a screen. */
-    fun technicalInfo(): Map<String, Any> = technicalInfoOf(engine)
+    /**
+     * What the technical info overlay shows: empty for an engine without a screen. Read off the caller's thread: the
+     * overlay asks every second from the main one, and a slow mpv takes seconds to answer.
+     */
+    suspend fun technicalInfo(): Map<String, Any> = withContext(Dispatchers.IO) { technicalInfoOf(engine) }
 
     /** The panel's line on the quality, finished in JS: what Auto asked the server for this stream. */
     var autoQuality by mutableStateOf<String?>(null)
@@ -1668,6 +1710,9 @@ class PlayerViewModel : PlayerEngine.Delegate {
     override fun onSeekCompleted(requestId: Long, position: Double, duration: Double, cacheSeconds: Double) {
         if (!pendingSeekReport.acceptCompletion(requestId, position)) return
         reportPosition(position, duration, cacheSeconds, requestId)
+        // seekLocal published the requested target; the decoder landed here
+        // (mpv seeks to a keyframe), often within the drift republish's threshold.
+        if (!isTearingDown) onPlaybackStateSync?.invoke()
     }
 
     private fun reportPosition(position: Double, duration: Double, cacheSeconds: Double, requestId: Long?) {

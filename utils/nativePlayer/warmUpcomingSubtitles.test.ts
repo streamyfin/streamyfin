@@ -95,6 +95,8 @@ test("negotiates the item and prefetches its subtitles into the cache", async ()
   // The version the swap would pick, so both negotiations land on the same
   // source and the warm warms the right subtitles.
   expect(negotiated?.mediaSourceId).toBe("ms-1");
+  // The swap names no audio track it does not know, so neither does the warm.
+  expect(negotiated?.audioStreamIndex).toBeUndefined();
   // The download lands on an attempt-unique .part staging name and is moved
   // into place.
   expect(fakeFiles.downloads()).toHaveLength(1);

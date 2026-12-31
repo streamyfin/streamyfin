@@ -155,7 +155,8 @@ describe("the filter bar", () => {
       genres: ["Action"],
       officialRatings: ["PG-13"],
       years: ["1999"],
-      tags: ["4K"],
+      tags: ["4K", "HDR"],
+      matchAll: ["tags"],
     });
 
     expect(getLibraryTabFilters("items", built)).toEqual({
@@ -164,7 +165,8 @@ describe("the filter bar", () => {
       filters: ["IsUnplayed"],
       genres: ["Action"],
       officialRatings: ["PG-13"],
-      tags: ["4K"],
+      tags: ["4K", "HDR"],
+      matchAll: ["tags"],
       years: [1999],
     });
   });

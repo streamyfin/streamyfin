@@ -310,6 +310,18 @@ describe("GlobalModal, opened again", () => {
     expect(modal.isVisible).toBe(true);
   });
 
+  // An action in Android's menu: the menu closes, and the action opens SyncPlay
+  // in the same press.
+  it("opens what is asked for in the same press that closed it", async () => {
+    modal.hideModal();
+    tapChip("syncplay");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("syncplay")).toBeTruthy();
+    expect(screen.queryByText("filters")).toBeNull();
+    expect(modal.isVisible).toBe(true);
+  });
+
   it("shows the last sheet asked for while it was closing", async () => {
     modal.hideModal();
     await wait(CLOSE_MS / 2);

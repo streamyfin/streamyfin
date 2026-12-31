@@ -9,7 +9,7 @@ import { store } from "@/utils/store";
 
 type UseTVUserSwitchModalOptions = Pick<
   NonNullable<TVUserSwitchModalState>,
-  "onAccountSelect" | "onPasswordSubmit"
+  "onAccountSelect" | "onPasswordSubmit" | "onAccountRemove"
 >;
 
 export function useTVUserSwitchModal() {
@@ -21,8 +21,8 @@ export function useTVUserSwitchModal() {
       currentUserId: string,
       options: UseTVUserSwitchModalOptions,
     ) => {
-      // Need at least 2 accounts (current + at least one other)
-      if (server.accounts.length < 2) {
+      // The account in use is not always saved: one other account is enough.
+      if (server.accounts.every(({ userId }) => userId === currentUserId)) {
         return;
       }
 

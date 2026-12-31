@@ -125,6 +125,15 @@ internal class ServiceKeeper(
   }
 
   /**
+   * For what [onAppLeft] or [onStopped] has to stop, which happens a moment later.
+   *
+   * @return permission to go on when the app is in front, maybe back since, and the system lets it
+   * work, or null.
+   */
+  @Synchronized
+  fun mayGoOn(status: QueueStatus): QueuePermission? = if (isAppOpen) onQueue(status) else null
+
+  /**
    * To call before the queue hears of it. The system takes its time to start a stopped job again,
    * up to minutes after a few losses. With the app open, a new one starts at once.
    */

@@ -124,7 +124,7 @@ SYNCPLAY_PORT=18117 \
 SYNCPLAY_SEERR_CONTAINER=streamyfin-maestro-local-seerr \
 SYNCPLAY_SEERR_PORT=15117 \
 SYNCPLAY_RADARR_CONTAINER=streamyfin-maestro-local-radarr \
-SYNCPLAY_RADARR_PORT=17117 \
+SYNCPLAY_RADARR_PORT=27117 \
 bun run e2e:setup
 bun run e2e:seed
 ```
@@ -197,7 +197,7 @@ logged.
 ### Radarr service
 
 `compose.yml` also starts `lscr.io/linuxserver/radarr` 7.0.3.10918 as
-`streamyfin-syncplay-e2e-radarr` on `127.0.0.1:17878` (config in `.state/radarr/`); the
+`streamyfin-syncplay-e2e-radarr` on `127.0.0.1:27878` (config in `.state/radarr/`); the
 native backend runs the same release there. The container runs as the setup user's UID and GID (`PUID`/`PGID`), because the image re-owns `/config` and setup must read `config.xml` back. Bump the image and `RADARR_VERSION` in
 `native.py` together: `test_radarr.py` fails when they differ. `setup.py` writes
 Radarr's `config.xml` with a random API key before the first start, then

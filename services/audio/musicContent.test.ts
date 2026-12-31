@@ -14,15 +14,17 @@ import {
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { settingsAtom } from "@/utils/atoms/settings";
+import { pluginSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
 import type { PlaybackReport } from "@/utils/audio/reportQueue";
+import type { Audiobook } from "@/utils/audiobooks/books";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { storage } from "@/utils/mmkv";
 import { store } from "@/utils/store";
 import { enterVideoSession } from "@/utils/videoSession";
 import { createAudioSession, isPlayingOf } from "./AudioSession";
+import { createBookContent } from "./bookContent";
 import { createMusicContent } from "./musicContent";
-import type { OutputEvent } from "./output";
+import type { OutputEvent, OutputStart } from "./output";
 
 jest.mock("@/providers/AudioStorage", () => ({
   getLocalPath: jest.fn(() => null),
@@ -103,6 +105,8 @@ beforeEach(() => {
   store.set(apiAtom, api);
   store.set(userAtom, { Id: "user-a" });
   store.set(settingsAtom, {});
+  store.set(pluginSettingsAtom, undefined);
+  jest.mocked(setMaxCacheSizeMB).mockClear();
   jest.mocked(getLocalPath).mockReturnValue(null);
   jest.mocked(downloadTrack).mockClear();
   jest.mocked(getAudioStreamUrl).mockReset();
@@ -363,6 +367,144 @@ describe("music on the audio session", () => {
     expect(session.getSnapshot().kind).toBe("music");
   });
 
+  describe("music asked for over a book, its buttons not set yet", () => {
+    const book = (
+      id: string,
+      Chapters?: BaseItemDto["Chapters"],
+    ): Audiobook => ({
+      id,
+      title: id,
+      authors: [],
+      narrators: [],
+      imageItemId: null,
+      folderId: null,
+      parts: [{ ...item(id), Chapters }],
+    });
+    /** A book that plays, then music asked for: `buttonsSet` lets its start go on, `detailRead` the other book's. */
+    const overABook = async (asked: "start" | "addToQueue") => {
+      const context = started(setup());
+      const { content, output, session } = context;
+      let detailRead = () => {};
+      const books = createBookContent({
+        session,
+        readBook: async () => null,
+        account: () => "account-a",
+        now: Date.now,
+        isOffline: () => false,
+        withDetail: (listed) =>
+          new Promise((resolve) => {
+            detailRead = () => resolve(book(listed.id, []));
+          }),
+      });
+      detachAll.push(books.attach());
+      await books.resumeBook(book("p1", []));
+      await flush();
+
+      const { setRemoteControls } = output;
+      let buttonsSet = () => {};
+      output.setRemoteControls = (controls) => {
+        output.setRemoteControls = setRemoteControls;
+        void setRemoteControls(controls);
+        return new Promise((resolve) => {
+          buttonsSet = resolve;
+        });
+      };
+      if (asked === "start") void content.start(items("song"), { index: 0 });
+      else content.addToQueue(items("song"));
+      return {
+        ...context,
+        books,
+        buttonsSet: () => {
+          buttonsSet();
+          return flush();
+        },
+        detailRead: () => {
+          detailRead();
+          return flush();
+        },
+        startedIds: () =>
+          (output.argsOf("start") as OutputStart[]).map(
+            (start) => start.current.item.Id,
+          ),
+      };
+    };
+
+    it.each(["start", "addToQueue"] as const)(
+      "another book asked for since then plays (%s)",
+      async (asked) => {
+        const context = await overABook(asked);
+        void context.books.resumeBook(book("p2"));
+        await context.buttonsSet();
+        await context.detailRead();
+
+        expect(context.startedIds()).toEqual(["p1", "p2"]);
+        expect(context.books.getState().book?.id).toBe("p2");
+      },
+    );
+
+    it("the book that plays has its buttons while another one is read", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
+    it("the same book played again gets its buttons back", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p1", []));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
+    it("the music has its buttons when the book fails, another one asked for since", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p2"));
+      context.output.emit({
+        type: "error",
+        key: "k0",
+        slot: "current",
+        message: "gone",
+      });
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1", "song"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "music",
+      });
+    });
+
+    it.each([
+      ["fails", "error"],
+      ["is marked finished", "finished"],
+    ] as const)(
+      "the music still plays when the book %s",
+      async (_name, how) => {
+        const context = await overABook("start");
+        if (how === "error") {
+          context.output.emit({
+            type: "error",
+            key: "k0",
+            slot: "current",
+            message: "gone",
+          });
+        } else await context.books.markFinishedHere(book("p1", []));
+        await flush();
+        expect(context.session.getSnapshot().kind).toBeNull();
+        await context.buttonsSet();
+
+        expect(context.startedIds()).toEqual(["p1", "song"]);
+      },
+    );
+  });
+
   it.each([
     ["another account signs in", { Id: "user-b" }],
     ["the account signs out", null],
@@ -467,6 +609,30 @@ describe("music on the audio session", () => {
       store.set(settingsAtom, { musicNormalizationMode: "off" });
       await flush();
       expect(output.argsOf("setVolume").at(-1)).toBe(1);
+    });
+
+    it("follows the admin's lock while it plays, then the phone's mode once unlocked", async () => {
+      const { content, output, reset } = started(setup());
+      store.set(settingsAtom, { musicNormalizationMode: "off" });
+      await content.start([loud], { index: 0 });
+      await flush();
+      reset();
+      store.set(pluginSettingsAtom, {
+        musicNormalizationMode: { value: "track", locked: true },
+      });
+      await flush();
+      const [volume] = output.argsOf("setVolume") as number[];
+      expect(volume).toBeLessThan(1);
+
+      // The phone's own mode does not play over the lock.
+      store.set(settingsAtom, { musicNormalizationMode: "album" });
+      store.set(settingsAtom, { musicNormalizationMode: "off" });
+      await flush();
+      expect(output.argsOf("setVolume")).toEqual([volume]);
+
+      store.set(pluginSettingsAtom, undefined);
+      await flush();
+      expect(output.argsOf("setVolume")).toEqual([volume, 1]);
     });
 
     it("a track the server has no gain for plays at full volume", async () => {
@@ -635,12 +801,113 @@ describe("music on the audio session", () => {
       await flush();
       expect(rearmNext.mock.calls).toEqual([["b"]]);
 
-      // The copy is not what plays: the next track armed is already the right one.
       store.set(settingsAtom, { preferLocalAudio: false });
+      rearmNext.mockClear();
+      // The copy is not what plays: the next track armed is already the right one.
       await content.start(items("c", "d"), { index: 0 });
       await flush();
       expect(downloadTrack).toHaveBeenCalledTimes(2);
-      expect(rearmNext).toHaveBeenCalledTimes(1);
+      expect(rearmNext).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        "off, over a phone that has it on",
+        { audioLookaheadEnabled: true },
+        { audioLookaheadEnabled: { value: false, locked: true } },
+        [],
+        ["b"],
+      ],
+      [
+        "on, over a phone that has it off",
+        { audioLookaheadEnabled: false },
+        { audioLookaheadEnabled: { value: true, locked: true } },
+        ["b"],
+        [],
+      ],
+      [
+        "to a number of tracks",
+        { audioLookaheadCount: 1 },
+        { audioLookaheadCount: { value: 3, locked: true } },
+        ["b", "c", "d"],
+        ["b"],
+      ],
+    ])(
+      "follows the admin's lock %s, then the phone once unlocked",
+      async (_name, chosen, locks, whileLocked, onceUnlocked) => {
+        jest
+          .mocked(getAudioStreamUrl)
+          .mockImplementation(async (_api, _user, itemId) => direct(itemId));
+        const cachedIds = () =>
+          jest.mocked(downloadTrack).mock.calls.map(([id]) => id);
+        const { content } = started(setup());
+        store.set(settingsAtom, chosen);
+        store.set(pluginSettingsAtom, locks);
+        await content.start(items("a", "b", "c", "d"), { index: 0 });
+        await flush();
+        expect(cachedIds()).toEqual(whileLocked);
+
+        jest.mocked(downloadTrack).mockClear();
+        store.set(pluginSettingsAtom, undefined);
+        await flush();
+        expect(cachedIds()).toEqual(onceUnlocked);
+      },
+    );
+
+    it.each([
+      [
+        "turned off",
+        { audioLookaheadEnabled: false },
+        { audioLookaheadEnabled: { value: true, locked: true } },
+        { audioLookaheadEnabled: { value: false, locked: true } },
+        [],
+      ],
+      [
+        "cut to fewer tracks",
+        { audioLookaheadCount: 3 },
+        undefined,
+        { audioLookaheadCount: { value: 1, locked: true } },
+        ["b"],
+      ],
+    ])(
+      "a look-ahead %s by a lock while an address is asked keeps to it",
+      async (_name, chosen, locksBefore, locksAfter, cached) => {
+        const answers: (() => void)[] = [];
+        jest.mocked(getAudioStreamUrl).mockImplementation(
+          (_api, _user, itemId) =>
+            new Promise((resolve) => {
+              answers.push(() => resolve(direct(itemId)));
+            }),
+        );
+        const { content } = started(setup());
+        store.set(settingsAtom, chosen);
+        store.set(pluginSettingsAtom, locksBefore);
+        await content.start(items("a", "b", "c", "d"), { index: 0 });
+        await flush();
+        expect(answers).toHaveLength(1);
+
+        store.set(pluginSettingsAtom, locksAfter);
+        for (let asked = 0; asked < answers.length; asked++) {
+          answers[asked]();
+          await flush();
+        }
+        expect(jest.mocked(downloadTrack).mock.calls.map(([id]) => id)).toEqual(
+          cached,
+        );
+      },
+    );
+
+    it("a look-ahead setting changed with nothing played since launch caches nothing", async () => {
+      const before = started(setup());
+      await before.session.playEntries("music", items("a", "b"), { index: 0 });
+      await flush();
+      before.detach();
+
+      const { session } = started(setup());
+      expect(session.getSnapshot().entries).toHaveLength(2);
+      store.set(settingsAtom, { audioLookaheadCount: 3 });
+      await flush();
+      expect(getAudioStreamUrl).not.toHaveBeenCalled();
     });
 
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
@@ -663,6 +930,34 @@ describe("music on the audio session", () => {
       expect(downloadTrack).not.toHaveBeenCalled();
       expect(getAudioStreamUrl).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+      ["the music is stopped", "stop"],
+      ["a book takes over", "book"],
+    ] as const)(
+      "stops caching when %s while an address is asked",
+      async (_label, how) => {
+        const answers: (() => void)[] = [];
+        jest.mocked(getAudioStreamUrl).mockImplementation(
+          (_api, _user, itemId) =>
+            new Promise((resolve) => {
+              answers.push(() => resolve(direct(itemId)));
+            }),
+        );
+        const { content, session } = started(setup());
+        store.set(settingsAtom, { audioLookaheadCount: 3 });
+        await content.start(items("a", "b", "c", "d"), { index: 0 });
+        await flush();
+        expect(answers).toHaveLength(1);
+
+        if (how === "stop") await content.stop();
+        else await session.playEntries("book", items("p1"), { index: 0 });
+        for (const answer of answers) answer();
+        await flush();
+        expect(downloadTrack).not.toHaveBeenCalled();
+        expect(getAudioStreamUrl).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it("leaves a transcoded stream, a stored track, and everything when it is off", async () => {
       jest.mocked(getAudioStreamUrl).mockImplementation(async (_a, _u, id) => ({
@@ -743,6 +1038,41 @@ describe("music on the audio session", () => {
     store.set(settingsAtom, { audioMaxCacheSizeMB: 200 });
     expect(setMaxCacheSizeMB).toHaveBeenLastCalledWith(200);
   });
+
+  it("applies the cache size the admin locks, then the phone's once unlocked", async () => {
+    store.set(settingsAtom, { audioMaxCacheSizeMB: 300 });
+    started(setup());
+    store.set(pluginSettingsAtom, {
+      audioMaxCacheSizeMB: { value: 1000, locked: true },
+    });
+    store.set(settingsAtom, { audioMaxCacheSizeMB: 200 });
+    store.set(pluginSettingsAtom, undefined);
+    expect(jest.mocked(setMaxCacheSizeMB).mock.calls).toEqual([
+      [300],
+      [1000],
+      [200],
+    ]);
+  });
+
+  // The default, applied before the phone's own size is read, would empty a larger cache.
+  it.each([
+    ["the phone's size", undefined, 2000],
+    [
+      "the locked size",
+      { audioMaxCacheSizeMB: { value: 1000, locked: true } },
+      1000,
+    ],
+  ])(
+    "leaves the cache size alone until the settings load, then applies %s",
+    (_name, locks, size) => {
+      store.set(settingsAtom, null);
+      started(setup());
+      store.set(pluginSettingsAtom, locks);
+      expect(setMaxCacheSizeMB).not.toHaveBeenCalled();
+      store.set(settingsAtom, { audioMaxCacheSizeMB: 2000 });
+      expect(jest.mocked(setMaxCacheSizeMB).mock.calls).toEqual([[size]]);
+    },
+  );
 
   describe("the sleep timer", () => {
     it.each([

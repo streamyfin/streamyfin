@@ -26,6 +26,7 @@ export const TVInput: React.FC<TVInputProps> = ({
   hasTVPreferredFocus,
   disabled = false,
   style,
+  testID,
   ...props
 }) => {
   const typography = useScaledTVTypography();
@@ -56,8 +57,10 @@ export const TVInput: React.FC<TVInputProps> = ({
   const displayPlaceholder = placeholder || label;
 
   return (
+    // Two testIDs: the remote's focus lands on the Pressable or on the field.
     <Pressable
       ref={fieldRef}
+      testID={testID}
       onPress={() => inputRef.current?.focus()}
       onFocus={handleFocus}
       onBlur={handleBlur}
@@ -78,6 +81,7 @@ export const TVInput: React.FC<TVInputProps> = ({
       >
         <TextInput
           ref={inputRef}
+          testID={testID ? `${testID}-input` : undefined}
           placeholder={displayPlaceholder}
           placeholderTextColor='rgba(255,255,255,0.35)'
           allowFontScaling={false}

@@ -94,7 +94,7 @@ jobs:
               bun-version: "1.5.0"
 
           - name: 🏗️ Setup EAS
-            uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # main
+            uses: expo/expo-github-action@fff17c9d151baaa36bea7a3c408ba2345fd38b7e # main
             with:
               eas-version: latest
               token: ${{ secrets.EXPO_TOKEN }}

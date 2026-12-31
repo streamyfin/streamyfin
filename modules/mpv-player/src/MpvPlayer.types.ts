@@ -29,6 +29,17 @@ export type OnTracksReadyEventPayload = Record<string, never>;
 
 export type OnPictureInPictureChangePayload = {
   isActive: boolean;
+  /**
+   * Android: the app was left while playing, and a window may follow. The
+   * controls hide so the window never shows them, and show again when none
+   * opened.
+   */
+  isExpected?: boolean;
+};
+
+export type OnPlaybackEndEventPayload = {
+  /** The video is in its window, and not on its way back to the player. */
+  isInPictureInPicture: boolean;
 };
 
 export type NowPlayingMetadata = {
@@ -90,6 +101,7 @@ export type VideoSource = {
 };
 
 export type MpvPlayerViewProps = {
+  testID?: string;
   source?: VideoSource;
   style?: StyleProp<ViewStyle>;
   /** Metadata for iOS Control Center and Lock Screen now playing info */
@@ -133,6 +145,8 @@ export type MpvPlayerViewProps = {
   onPictureInPictureChange?: (event: {
     nativeEvent: OnPictureInPictureChangePayload;
   }) => void;
+  /** iOS: the file was played to its end, and mpv has closed it. */
+  onPlaybackEnd?: (event: { nativeEvent: OnPlaybackEndEventPayload }) => void;
 };
 
 export interface SubtitleStyleConfig {
@@ -190,7 +204,7 @@ export interface MpvPlayerViewRef {
   setSubtitleBorderStyle: (
     style: "outline-and-shadow" | "background-box",
   ) => Promise<void>;
-  setSubtitleAssOverride: (mode: "no" | "force") => Promise<void>;
+  setSubtitleAssOverride: (mode: "no" | "force" | "strip") => Promise<void>;
   // Audio controls
   getAudioTracks: () => Promise<AudioTrack[]>;
   setAudioTrack: (trackId: number) => Promise<void>;
