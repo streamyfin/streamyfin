@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
+from http.client import HTTPException
 from pathlib import Path
 from typing import Callable
 
@@ -92,7 +93,10 @@ class Server:
         self.session = session
 
     def sessions(self) -> list[dict]:
-        return self.client.sessions(self.session.token)
+        answer = self.client.sessions(self.session.token)
+        if not isinstance(answer, list):
+            raise ValueError(f"The server gave no list of sessions: {str(answer)[:200]}")
+        return answer
 
     def forget_progress(self, item_id: str) -> None:
         """Back to never played: a film with a position asks on a TV whether to resume."""
@@ -104,8 +108,9 @@ class FlowFailed(Exception):
 
 
 # What can go wrong around a case, on the device, in ffmpeg or on the server: a failure of the case, whose report and
-# pictures are then kept. OSError is a server that does not answer.
-CASE_ERRORS = (FlowFailed, AdbFailed, frames.FrameError, JellyfinHttpError, OSError)
+# pictures are then kept. OSError is a server that does not answer, HTTPException an answer cut short, ValueError one
+# that cannot be read.
+CASE_ERRORS = (FlowFailed, AdbFailed, frames.FrameError, JellyfinHttpError, OSError, HTTPException, ValueError)
 
 
 def player_choice(engine: str, controls: str) -> dict[str, str]:

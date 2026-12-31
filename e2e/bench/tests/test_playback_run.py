@@ -4,13 +4,15 @@ import re
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest import mock
 
 from bench.devices import AdbFailed
 from bench.frames import FrameError
+from bench.jellyfin import AuthSession, JellyfinClient
 from suites.playback import run
-from suites.playback.run import FLOWS, Case, Outcome, Stage, run_case
+from suites.playback.run import FLOWS, Case, Outcome, Server, Stage, run_case
 
 START = datetime(2026, 12, 30, 20, 0, tzinfo=timezone.utc)
 CLASSIC_MPV = "12-30 20:00:01.000  42  43 I MPVLayerRenderer: MPV renderer started (owner=x)\n"
@@ -237,6 +239,25 @@ class CleanUpTests(unittest.TestCase):
         [failure] = run_case(case(), world.stage()).failures
         self.assertIn("does not answer", failure)
         self.assertEqual(world.events[-2:], ["leave-player", "stop app"])
+
+    def test_an_answer_the_bench_cannot_read_is_a_failure(self):
+        server = Server(JellyfinClient("http://localhost"), AuthSession("token", "user-1"))
+        for name, body, expected in (
+            ("cut short", IncompleteRead(b"[{"), "IncompleteRead"),
+            ("not JSON", b"<html>", "Expecting value"),
+            ("not text", b'[{"Id": "\xe9"}]', "can't decode"),
+            ("not a list", b'{"error": "busy"}', "no list of sessions"),
+            ("a date that is none", b'[{"LastActivityDate": "yesterday"}]', "yesterday"),
+        ):
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.read.side_effect = [body]
+            world = World()
+            stage = world.stage()
+            stage.server = mock.Mock(sessions=server.sessions)
+            with self.subTest(name), mock.patch("bench.jellyfin.urlopen", return_value=answer):
+                [failure] = run_case(case(), stage).failures
+                self.assertIn(expected, failure)
+                self.assertIsNone(world.playing_since)
 
     def test_a_journal_that_cannot_be_read_does_not_hide_the_flow_that_failed(self):
         world = World(failing={"tv-play-item"}, broken={"logcat dump"})
