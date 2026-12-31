@@ -43,9 +43,10 @@ export const DURABLE_STORAGE_NUMBER_KEYS: readonly string[] = [
 export const DURABLE_STORAGE_BACKUP_PREFIX = "mmkv_durable_";
 
 /**
- * UserDefaults key listing the durable keys whose Keychain copy is not up to
- * date, by name only. UserDefaults outlives a purge and goes with the app,
- * while the Keychain outlives both: a missing list tells a reinstall from a
- * purge.
+ * Key, in the store and in UserDefaults, listing the durable keys whose
+ * Keychain copy is not up to date, by name only. The store is written at once
+ * but lost in a purge; UserDefaults is written a moment later, outlives a purge
+ * and goes with the app, while the Keychain outlives both: both lists missing
+ * tells a reinstall from a purge.
  */
 export const DURABLE_STORAGE_OUTDATED_KEY = "durable_storage_outdated";

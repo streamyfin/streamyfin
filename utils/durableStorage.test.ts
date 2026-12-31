@@ -1,8 +1,10 @@
 import * as SecureStore from "expo-secure-store";
+import { Settings } from "react-native";
 import { createMMKV } from "react-native-mmkv";
 import { MAX_BITRATE_KEY } from "@/constants/Bitrate";
+import { DURABLE_STORAGE_OUTDATED_KEY } from "@/constants/DurableStorage";
 import { INACTIVITY_LAST_ACTIVITY_STORAGE_KEY } from "@/constants/Inactivity";
-import { clearMmkv } from "@/test-utils/mmkv";
+import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
 import { clearNativeSettings } from "@/test-utils/nativeSettings";
 import { clearSecureStore, secureStoreValues } from "@/test-utils/secureStore";
 import { SETTINGS_BY_ACCOUNT_KEY } from "@/utils/accountSettings";
@@ -117,6 +119,61 @@ describe("keepDurableKeysAcrossPurges", () => {
       expect([...secureStoreValues.values()]).not.toContain("abc123");
     },
   );
+
+  describe("when the copy of a signed out session could not be cleared", () => {
+    const signedInThenRefused = () => {
+      const storage = launch();
+      storage.set("token", "abc123");
+      const allowKeychain = refuseKeychain();
+      return { storage, allowKeychain };
+    };
+
+    // Settings.set reaches UserDefaults later, on another thread.
+    const killBeforeUserDefaults = () => {
+      const { storage, allowKeychain } = signedInThenRefused();
+      const lost = jest.spyOn(Settings, "set").mockImplementation(() => {});
+      storage.remove("token");
+      lost.mockRestore();
+      return allowKeychain;
+    };
+
+    it("stays signed out if the app is killed before UserDefaults has the note", () => {
+      const allowKeychain = killBeforeUserDefaults();
+      allowKeychain();
+
+      expect(launch().contains("token")).toBe(false);
+      expect([...secureStoreValues.values()]).not.toContain("abc123");
+    });
+
+    it("stays signed out through a purge after a relaunch the Keychain refused too", () => {
+      const allowKeychain = killBeforeUserDefaults();
+      launch();
+      allowKeychain();
+
+      purgeCaches();
+
+      expect(launch().contains("token")).toBe(false);
+    });
+
+    it("stays signed out when the disk has no room for the note", () => {
+      const { storage, allowKeychain } = signedInThenRefused();
+      const disk = fillDisk();
+      storage.remove("token");
+      allowKeychain();
+      disk.freeSpace();
+
+      expect(launch().contains("token")).toBe(false);
+    });
+
+    it("stays signed out when the note in the store is damaged", () => {
+      const { storage, allowKeychain } = signedInThenRefused();
+      storage.remove("token");
+      storage.set(DURABLE_STORAGE_OUTDATED_KEY, "{");
+      allowKeychain();
+
+      expect(launch().contains("token")).toBe(false);
+    });
+  });
 
   it("does not bring back a value older than the last one written", () => {
     const first = launch();

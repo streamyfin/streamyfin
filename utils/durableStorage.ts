@@ -53,6 +53,15 @@ const read = (storage: Storage, key: string) =>
     ? storage.getNumber(key)?.toString()
     : storage.getString(key);
 
+// Undefined when the store has no list, or a damaged one.
+const readStoredList = (storage: Storage): unknown => {
+  try {
+    return JSON.parse(storage.getString(DURABLE_STORAGE_OUTDATED_KEY) ?? "");
+  } catch {
+    return undefined;
+  }
+};
+
 const restore = (storage: Storage, key: string, saved: string) => {
   storage.set(
     key,
@@ -73,22 +82,34 @@ const restore = (storage: Storage, key: string, saved: string) => {
  * anything reads the store.
  *
  * A copy that could not be brought up to date is never put back: its key is
- * listed in UserDefaults until it is. The Keychain also outlives the app, so
- * with no list yet, on the first launch of an install, every copy is an
+ * listed, in the store and in UserDefaults, until it is. The store has the
+ * list at once, should the app be killed; UserDefaults gets it a moment later,
+ * and keeps it through a purge. The Keychain also outlives the app, so with
+ * neither list yet, on the first launch of an install, every copy is an
  * earlier install's and is outdated.
  */
 export const keepDurableKeysAcrossPurges = (storage: Storage) => {
-  const listed = Settings.get(DURABLE_STORAGE_OUTDATED_KEY);
+  const set = storage.set.bind(storage);
+  const remove = storage.remove.bind(storage);
+
+  const lists = [
+    readStoredList(storage),
+    Settings.get(DURABLE_STORAGE_OUTDATED_KEY),
+  ].filter(Array.isArray);
+  // Either list can have missed the last change: a key in one is outdated.
   const outdated = new Set<string>(
-    Array.isArray(listed) ? listed : DURABLE_STORAGE_KEYS,
+    lists.length > 0 ? lists.flat() : DURABLE_STORAGE_KEYS,
   );
 
   const mirror = (key: string, value: string) => {
     const copied = quietly(() => SecureStore.setItem(backupKey(key), value));
-    if (copied !== outdated.has(key)) return;
+    // A refusal is noted again even if listed: one list may lack it.
+    if (copied && !outdated.has(key)) return;
     if (copied) outdated.delete(key);
     else outdated.add(key);
-    Settings.set({ [DURABLE_STORAGE_OUTDATED_KEY]: [...outdated] });
+    const list = [...outdated];
+    quietly(() => set(DURABLE_STORAGE_OUTDATED_KEY, JSON.stringify(list)));
+    Settings.set({ [DURABLE_STORAGE_OUTDATED_KEY]: list });
   };
 
   for (const key of DURABLE_STORAGE_KEYS) {
@@ -107,9 +128,6 @@ export const keepDurableKeysAcrossPurges = (storage: Storage) => {
       }
     });
   }
-
-  const set = storage.set.bind(storage);
-  const remove = storage.remove.bind(storage);
 
   override(storage, "set", (key, value) => {
     set(key, value);

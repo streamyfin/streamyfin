@@ -24,10 +24,12 @@ tell a purge from a reinstall. A list in UserDefaults does
 (`DURABLE_STORAGE_OUTDATED_KEY`, through React Native's `Settings`): it
 survives a purge and goes with the app. It names the keys whose copy is not up
 to date, because the Keychain refused the write; such a copy is never restored,
-and the next launch or write brings it up to date. No list yet means a first
-launch: every copy is an earlier install's, so all of them are out of date.
-Only names go there, never a value: `settings` holds API keys, and
-UserDefaults is not encrypted.
+and the next launch or write brings it up to date. `Settings.set` reaches
+UserDefaults asynchronously, so an app killed right after loses it: the list is
+written to MMKV as well, first and synchronously, and a key in either list is
+out of date. No list in either means a first launch: every copy is an earlier
+install's, so all of them are out of date. Only names go there, never a value:
+`settings` holds API keys, and UserDefaults is not encrypted.
 
 A removed key's copy is blanked, not deleted, so that copies stay in the order
 of the writes; a blank copy reads as none. It is blanked before the value
