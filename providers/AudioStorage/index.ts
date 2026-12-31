@@ -390,6 +390,7 @@ async function handleDownloadComplete(
     console.error(`[AudioStorage] Error handling download complete:`, error);
     activeDownloads.delete(event.taskId);
     endDownload(itemId);
+    audioStorageEvents.emit("error", { itemId, error: String(error) });
   }
 }
 

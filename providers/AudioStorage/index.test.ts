@@ -1,3 +1,4 @@
+import { File } from "expo-file-system";
 import { AUDIO_STORAGE_INDEX_KEY } from "@/constants/Music";
 import { fakeFiles } from "@/test-utils/fileSystem";
 
@@ -226,6 +227,25 @@ describe("waiting for a copy", () => {
     await flush();
     expect(wait.done).toBe(true);
   });
+});
+
+// Reported on #2959 by CodeRabbit: the album's download button stayed busy.
+it("says a download is over when its file cannot be read", async () => {
+  mockStartDownload.mockResolvedValueOnce(56);
+  const path = await destinationOf("unread-file", "mp3");
+  const heard: Array<[string, boolean]> = [];
+  const onError = ({ itemId }: { itemId: string }) =>
+    heard.push([itemId, isPermanentDownloading(itemId)]);
+  audioStorageEvents.on("error", onError);
+  const info = jest.spyOn(File.prototype, "info").mockImplementation(() => {
+    throw new Error("not read");
+  });
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  mockCompleteListener?.({ taskId: 56, filePath: path });
+  info.mockRestore();
+  logged.mockRestore();
+  audioStorageEvents.off("error", onError);
+  expect(heard).toEqual([["unread-file", false]]);
 });
 
 // Reported on #2532 (D17): a book downloaded while the look-ahead cache was
