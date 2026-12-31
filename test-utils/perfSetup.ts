@@ -52,6 +52,10 @@ jest.mock(
   "react-native-mmkv",
   () => jest.requireActual("@/test-utils/mmkv").mmkvModule,
 );
+// Native too: Apple TV keeps its durable storage there.
+jest.mock("react-native/Libraries/Settings/Settings", () =>
+  jest.requireActual("@/test-utils/nativeSettings"),
+);
 // Native too, and any card reaches it through its long-press sheet.
 jest.mock(
   "@/modules/background-downloader/src/BackgroundDownloaderModule",
