@@ -2,6 +2,9 @@
 
 Tier 1 flows for the login screen.
 
+`flows/tv-sign-in.yml` and `flows/phone-sign-in.yml` sign in by server address, name and password, on
+Android TV with the remote alone and on a phone. The playback suite starts with them.
+
 `flows/browser-quick-connect-android.yml` drives the login through the server's web page on
 Android: the button under the login button starts Quick Connect and opens the server's Quick
 Connect page in a Custom Tab, the flow signs in there with the account's password, authorizes
