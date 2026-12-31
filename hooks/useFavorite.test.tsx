@@ -46,3 +46,37 @@ test("a track liked from the queue is still liked once back on it", async () => 
 
   expect(result.current.isFavorite).toBe(true);
 });
+
+// Opened again from the cache, the album put its old value back in the heart.
+test("an album liked on its page is liked in what that page keeps", async () => {
+  const api = makeApi();
+  api.mock.onAny().reply(200, {});
+  const store = createStore();
+  store.set(apiAtom, api);
+  store.set(userAtom, { Id: "user-1" });
+  const client = new QueryClient({
+    defaultOptions: {
+      mutations: { gcTime: Number.POSITIVE_INFINITY },
+      queries: { gcTime: Number.POSITIVE_INFINITY },
+    },
+  });
+  const key = ["music-album", "album-1", "user-1"];
+  client.setQueryData(key, track("album-1"));
+  const { result } = await renderHook(() => useFavorite(track("album-1")), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <Provider store={store}>
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      </Provider>
+    ),
+  });
+  await act(async () => result.current.toggleFavorite());
+
+  await waitFor(() =>
+    expect(client.getQueryData<BaseItemDto>(key)?.UserData?.IsFavorite).toBe(
+      true,
+    ),
+  );
+  await waitFor(() =>
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true),
+  );
+});

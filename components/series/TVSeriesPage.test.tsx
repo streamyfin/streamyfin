@@ -93,9 +93,12 @@ jest.mock("@/components/TVSimilarItems", () => ({
 jest.mock("@/components/tv/TVCastCrewText", () => ({
   TVCastCrewText: () => null,
 }));
-jest.mock("@/components/tv/TVFavoriteButton", () => ({
-  TVFavoriteButton: () => null,
-}));
+jest.mock("@/components/tv/TVFavoriteButton", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    TVFavoriteButton: (props: object) => <View testID='favorite' {...props} />,
+  };
+});
 jest.mock("@/components/common/ItemImage", () => ({ ItemImage: () => null }));
 // SeasonPicker is imported for its seasonIndexAtom only; its syncplay button
 // reaches the native player module.
@@ -300,4 +303,88 @@ describe("TVSeriesPage play button", () => {
       expect(await screen.findByText(`home.continue${suffix}`)).toBeTruthy();
     },
   );
+
+  // It had the first focus, and a press did nothing.
+  test("is gone when no episode has a file, and leaves its focus", async () => {
+    await renderPage(createStore(), [
+      { ...EPISODES[0], LocationType: "Virtual" },
+    ]);
+    expect(screen.queryByText("common.play")).toBeNull();
+    expect(screen.getByTestId("favorite").props).toMatchObject({
+      hasTVPreferredFocus: true,
+      refSetter: expect.any(Function),
+    });
+  });
+
+  describe("while the episodes are not there", () => {
+    const store = createStore();
+    const page = (isLoading: boolean, allEpisodes?: BaseItemDto[]) => (
+      <QueryWrapper>
+        <JotaiProvider store={store}>
+          <TVSeriesPage
+            item={SERIES}
+            allEpisodes={allEpisodes}
+            isLoading={isLoading}
+          />
+        </JotaiProvider>
+      </QueryWrapper>
+    );
+    const play = () => screen.queryByRole("button", { name: /common\.play/ });
+    const favorite = () => screen.getByTestId("favorite").props;
+
+    test("keeps its place and its focus while they load", async () => {
+      const { rerender } = await render(page(true));
+      expect(play()?.props.hasTVPreferredFocus).toBe(true);
+      expect(favorite().hasTVPreferredFocus).toBe(false);
+
+      await rerender(page(false, EPISODES));
+      expect(play()?.props.hasTVPreferredFocus).toBe(true);
+      expect(favorite().hasTVPreferredFocus).toBe(false);
+    });
+
+    // An empty series, or a request that failed: the page gets no list.
+    test.each([
+      ["there are none", []],
+      ["they could not be loaded", undefined],
+    ])("is gone when %s, and leaves its focus", async (_name, episodes) => {
+      const { rerender } = await render(page(true));
+      await rerender(page(false, episodes));
+      expect(play()).toBeNull();
+      expect(favorite()).toMatchObject({
+        hasTVPreferredFocus: true,
+        refSetter: expect.any(Function),
+      });
+    });
+
+    // A button that mounts asking for the focus takes it from wherever the
+    // user is by then, and a failed request is tried again on a timer.
+    test("comes back with the episodes, without taking the focus", async () => {
+      const { rerender } = await render(page(true));
+      await rerender(page(false));
+      await rerender(page(true));
+      expect(play()).toBeNull();
+
+      await rerender(page(false, EPISODES));
+      expect(play()?.props.hasTVPreferredFocus).toBe(false);
+      expect(favorite().hasTVPreferredFocus).toBe(false);
+      expect(favorite().refSetter).toBeUndefined();
+    });
+  });
+
+  test("is for the next episode, not for an unwatched special", async () => {
+    const episode = (season: number): BaseItemDto => ({
+      Id: `s${season}e1`,
+      Type: "Episode",
+      ParentIndexNumber: season,
+      IndexNumber: 1,
+    });
+    await render(
+      <QueryWrapper>
+        <JotaiProvider store={createStore()}>
+          <TVSeriesPage item={SERIES} allEpisodes={[episode(0), episode(1)]} />
+        </JotaiProvider>
+      </QueryWrapper>,
+    );
+    expect(await screen.findByText("common.play S1:E1")).toBeTruthy();
+  });
 });

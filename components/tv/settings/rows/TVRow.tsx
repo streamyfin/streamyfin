@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   type AccessibilityProps,
   Animated,
+  type OpaqueColorValue,
   Platform,
   Pressable,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
+import { Colors } from "@/constants/Colors";
 import { TV_SETTINGS_FOCUS_SCALE } from "@/constants/Settings";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useTVModalOpener } from "@/hooks/useTVModalOpener";
@@ -25,7 +27,7 @@ export const TVRowPlaceContext = createContext<string | null>(null);
 
 /** What a row's right side is drawn with: dark on the white of the focus. */
 export interface TVRowInk {
-  readonly color: string;
+  readonly color: string | OpaqueColorValue;
   readonly fontSize: number;
 }
 
@@ -120,7 +122,7 @@ export const TVRow = ({
   const paddingHorizontal = scaleSize(24);
   const dotSize = scaleSize(DOT_SIZE);
   const ink: TVRowInk = {
-    color: lit ? "#3B3B44" : "#A9A9B6",
+    color: lit ? Colors.black80 : Colors.foregroundMuted,
     fontSize: typography.callout,
   };
   return (
@@ -160,9 +162,9 @@ export const TVRow = ({
               gap: scaleSize(24),
               backgroundColor: lit
                 ? dimmed
-                  ? "rgba(255, 255, 255, 0.55)"
-                  : "#FFFFFF"
-                : "rgba(255, 255, 255, 0.06)",
+                  ? Colors.white50
+                  : Colors.white
+                : Colors.white05,
               opacity: dimmed && !lit ? 0.45 : 1,
             },
           ]}
@@ -177,7 +179,7 @@ export const TVRow = ({
                   width: dotSize,
                   height: dotSize,
                   borderRadius: dotSize / 2,
-                  backgroundColor: lit ? "#0B0B0D" : "#FFFFFF",
+                  backgroundColor: lit ? Colors.black : Colors.white,
                 },
               ]}
             />
@@ -189,7 +191,7 @@ export const TVRow = ({
                 styles.title,
                 {
                   fontSize: typography.callout,
-                  color: lit ? "#0B0B0D" : "#FFFFFF",
+                  color: lit ? Colors.black : Colors.foreground,
                 },
               ]}
             >
