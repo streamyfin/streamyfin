@@ -2419,6 +2419,13 @@ export default function DirectPlayerPage() {
     preloadLocalSubtitles();
   }, [isVideoLoaded, itemId]);
 
+  // The loader takes the player down: the next one opens its file again, at the
+  // same address or not.
+  useEffect(() => {
+    if (itemStatus.isLoading || streamStatus.isLoading)
+      openStreamRef.current = null;
+  }, [itemStatus.isLoading, streamStatus.isLoading]);
+
   const hasError = itemStatus.isError || streamStatus.isError;
   if (
     hasError ||

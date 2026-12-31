@@ -2625,6 +2625,36 @@ describe("direct player stop report", () => {
         expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
       });
 
+      // A remote file keeps its address, but the player is taken down while the
+      // server answers: the new one opens it again.
+      test.each(openings)(
+        "does nothing with %s while a new player opens the same address",
+        async (_player, opening) => {
+          await announceState({ isReadyToSeek: true });
+          await announcePlaying();
+          const url = mockPlayerProps?.source?.url;
+          const mounts = mockPlayerMounts;
+          mockStreamHold.held = true;
+          let refreshing: Promise<unknown> | undefined;
+          await act(async () => {
+            refreshing = mockControlsProps?.onRefreshSubtitleTracks?.();
+          });
+          await act(async () => {
+            mockStreamHold.release?.();
+            await refreshing;
+          });
+          expect(mockPlayerMounts).toBe(mounts + 1);
+          expect(mockPlayerProps?.source?.url).toBe(url);
+          await announceState(opening);
+          await pressOk();
+          expect(mockPlayer.pause).not.toHaveBeenCalled();
+
+          await announceState({ isReadyToSeek: true });
+          await pressOk();
+          expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+        },
+      );
+
       test.each(openings)(
         "lifts the Pause key's pause with %s once the file is open",
         async (_player, opening) => {
