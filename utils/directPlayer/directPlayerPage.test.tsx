@@ -1410,6 +1410,39 @@ describe("direct player stop report", () => {
     });
   });
 
+  // A server passes on a Seek with negative ticks as it got it.
+  describe("seeking before the start of a paused film", () => {
+    const pauseAt = async (item: object) => {
+      api.mock
+        .onGet(/\/Items\/item-1/)
+        .reply(200, { Id: "item-1", UserData: {}, ...item });
+      await openPlayer();
+      await announcePlaying();
+      await tick(30);
+      await announcePaused();
+    };
+
+    test("keeps the start, on screen and in the report", async () => {
+      await pauseAt({ Type: "Episode", RunTimeTicks: RUNTIME_TICKS });
+      await act(async () => mockSocketCommands.seekPlayback?.(-50_000_000));
+      await tick(0);
+
+      expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(0);
+      expect(mockControlsProps?.progress.get()).toBe(0);
+      await leavePlayer();
+      expect(stopReports()[0].PositionTicks).toBe(0);
+    });
+
+    // The remote command is refused there, the controls are not.
+    test("keeps the start on live television", async () => {
+      await pauseAt({ Type: "Program", RunTimeTicks: RUNTIME_TICKS });
+      await act(async () => mockControlsProps?.seek(-5_000));
+      await tick(0);
+
+      expect(mockControlsProps?.progress.get()).toBe(0);
+    });
+  });
+
   // A stream refetch takes the MPV view off screen and puts a new one back,
   // which loads from the route's position and ticks at 0 again. A downloaded
   // file and a remote path keep the same URL across that refetch.

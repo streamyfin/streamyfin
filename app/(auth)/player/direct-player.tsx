@@ -1730,7 +1730,9 @@ export default function DirectPlayerPage() {
   }, []);
 
   const seek = useCallback(
-    (position: number) => {
+    (askedPosition: number) => {
+      // A remote can ask for less than the start: the player stops there.
+      const position = Math.max(0, askedPosition);
       // A seek made before MPV has reported a position is where the session
       // is now. Without this a seek to 0:00 is lost: the tick it produces is
       // indistinguishable from the one MPV sends before it has a position,
