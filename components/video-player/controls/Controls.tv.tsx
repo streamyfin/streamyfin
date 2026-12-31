@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   TVFocusGuideView,
@@ -314,8 +315,12 @@ export const Controls: FC<Props> = ({
   type LastModalType = "audio" | "subtitle" | "quality" | "techInfo" | null;
   const [lastOpenedModal, setLastOpenedModal] = useState<LastModalType>(null);
 
-  // Track if play button should have focus (when showing controls via up/down D-pad)
-  const [focusPlayButton, setFocusPlayButton] = useState(false);
+  // Whether the play button should have focus: when up/down shows the controls,
+  // and as the player opens on Android, which gives a key to the focused view
+  // only. With none, a Pause pressed while the film loads was lost.
+  const [focusPlayButton, setFocusPlayButton] = useState(
+    Platform.OS === "android",
+  );
 
   // State for progress bar focus and focus guide refs
   const [isProgressBarFocused, setIsProgressBarFocused] = useState(false);
