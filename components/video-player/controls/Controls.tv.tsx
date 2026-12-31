@@ -1406,8 +1406,9 @@ export const Controls: FC<Props> = ({
 
   // The card counts eight seconds of its own. One that came later than that, a
   // key having called the prompt off, would leave the episode on its last frame.
-  // mpv still sends a position after the viewer left and it paused: back in the
-  // app, the next episode waits for Play.
+  // mpv still sends a position after the viewer left and it paused. Apple TV sees
+  // the end while away: back in the app, the next episode waits for Play. Android
+  // TV sees it only once back, and the next episode starts by itself.
   const endedAwayRef = useRef(false);
   useEffect(() => {
     if (isAppAway) endedAwayRef.current = isAtEnd;
