@@ -35,6 +35,6 @@ describe("the quality choices", () => {
 
     expect(picked(AUTO)).toEqual(["Auto"]);
     expect(picked(MAX)).toEqual(["Max"]);
-    expect(picked({ key: "8 Mb/s" })).toEqual(["8 Mb/s"]);
+    expect(picked({ key: "8 Mbps" })).toEqual(["8 Mbps"]);
   });
 });

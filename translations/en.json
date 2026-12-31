@@ -177,7 +177,7 @@
         "megabytes": "{{value}} MB",
         "gigabytes": "{{value}} GB",
         "percent": "{{value}}%",
-        "megabits": "{{value}} Mb/s",
+        "megabits": "{{value}} Mbps",
         "speed": "{{value}}x"
       },
       "log_out_button": "Log out",

@@ -1455,7 +1455,7 @@ describe("tracks and quality from the remote player", () => {
     );
     expect(
       store.get(settingsAtom)?.remotePlaybackQuality?.byTarget[livingRoom.id],
-    ).toBe("4 Mb/s");
+    ).toBe("4 Mbps");
     expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
   });
 
@@ -1477,12 +1477,12 @@ describe("tracks and quality from the remote player", () => {
       await render(<RemotePlayerController />);
       await pickQuality(4_000_000);
       mockCast.reloadAnswer = { outcome, error: "playback_info_failed" };
-      await pickQuality(2_000_000);
+      await pickQuality(3_000_000);
 
       expect(checked(lastMenus().quality ?? [])).toEqual([4_000_000]);
       expect(
         store.get(settingsAtom)?.remotePlaybackQuality?.byTarget[livingRoom.id],
-      ).toBe("4 Mb/s");
+      ).toBe("4 Mbps");
       expect(mockPlayer.remoteFailures.at(-1)).toEqual({
         message,
         canPlayHere: true,
@@ -1505,7 +1505,7 @@ describe("tracks and quality from the remote player", () => {
     async (outcome) => {
       const finish = reloadLater();
       await render(<RemotePlayerController />);
-      await pickQuality(2_000_000);
+      await pickQuality(3_000_000);
       expect(mockPlayer.trackMenuUpdates).toEqual([]);
       await pickQuality(4_000_000);
       await finish(outcome);
@@ -1519,7 +1519,7 @@ describe("tracks and quality from the remote player", () => {
     const queued = reloadLater();
     await render(<RemotePlayerController />);
     await pickQuality(4_000_000);
-    await pickQuality(2_000_000);
+    await pickQuality(3_000_000);
     await first("loaded");
     await queued("failed");
     expect(checked(lastMenus()?.quality ?? [])).toEqual([4_000_000]);

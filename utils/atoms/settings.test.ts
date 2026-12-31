@@ -866,7 +866,7 @@ describe("loading the settings", () => {
 
     const expected = {
       byKind: {},
-      byTarget: { "device-a": "4 Mb/s" },
+      byTarget: { "device-a": "4 Mbps" },
       known: [{ id: "device-a", name: "Living room", kind: "cast" }],
     };
     expect(store.get(settingsAtom)?.remotePlaybackQuality).toEqual(expected);
@@ -955,9 +955,26 @@ describe("the default quality", () => {
     } as unknown as PluginLockableSettings);
 
     expect(effectiveQuality()).toEqual(
-      expect.objectContaining({ key: "8 Mb/s", value: 8_000_000 }),
+      expect.objectContaining({ key: "8 Mbps", value: 8_000_000 }),
     );
   });
+
+  // The plugin still offers the caps of the list before jellyfin-web's.
+  test.each([
+    [2_000_000, "1.5 Mbps", 1_500_000],
+    [250_000, "420 kbps", 420_000],
+    ["4 Mb/s", "4 Mbps", 4_000_000],
+    [40_000_000, "40 Mbps", 40_000_000],
+  ])(
+    "is the closest one offered when the plugin locks %s",
+    (sent, key, value) => {
+      store.set(pluginSettingsAtom, {
+        defaultBitrate: { locked: true, value: sent },
+      } as unknown as PluginLockableSettings);
+
+      expect(effectiveQuality()).toEqual({ key, value });
+    },
+  );
 
   test("is Max when the plugin locks Max over the user's Auto", () => {
     store.set(settingsAtom, {
@@ -1086,7 +1103,7 @@ describe("a remote quality the admin locked", () => {
     const quality = store.get(effectiveSettingsAtom).remotePlaybackQuality;
 
     expect(quality).toEqual({
-      byKind: { cast: "4 Mb/s" },
+      byKind: { cast: "4 Mbps" },
       byTarget: {},
       known: [],
     });
@@ -1104,7 +1121,7 @@ describe("a remote quality the admin locked", () => {
     [
       "some subfields",
       { byKind: { cast: "4 Mb/s" }, byTarget: null, known: null },
-      { byKind: { cast: "4 Mb/s" }, byTarget: {}, known: [] },
+      { byKind: { cast: "4 Mbps" }, byTarget: {}, known: [] },
     ],
     [
       "all subfields",
@@ -1125,7 +1142,7 @@ describe("a remote quality the admin locked", () => {
         byTarget: { "device-a": "4 Mb/s", "device-b": 4_000_000 },
         known: [],
       },
-      { byKind: {}, byTarget: { "device-a": "4 Mb/s" }, known: [] },
+      { byKind: {}, byTarget: { "device-a": "4 Mbps" }, known: [] },
     ],
     // The settings page reads every entry's id and shows its name: one null, or
     // a name React cannot render, hid the whole section.
@@ -1209,7 +1226,7 @@ describe("a remote quality that is not an object at all", () => {
   ])("unlocked %s leaves the user's own receivers alone", async (_l, junk) => {
     const userQuality = {
       byKind: {},
-      byTarget: { "device-a": "8 Mb/s" },
+      byTarget: { "device-a": "8 Mbps" },
       known: [{ id: "device-a", name: "Living room", kind: "cast" as const }],
     };
     const migrated = await fetchPluginSettings({

@@ -1,5 +1,6 @@
 import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import {
+  ADAPTIVE_BLIND_CAPS,
   ADAPTIVE_END_MARGIN_SECONDS,
   ADAPTIVE_FULL_CACHE_SHARE,
   ADAPTIVE_GRACE_MS,
@@ -20,7 +21,6 @@ import {
   ADAPTIVE_THROUGHPUT_MIN_SPAN_MS,
   ADAPTIVE_THROUGHPUT_WINDOW_MS,
 } from "@/constants/Bitrate";
-import { BITRATES } from "@/constants/Playback";
 import type { PlayMethod } from "@/utils/jellyfin/playMethod";
 
 /**
@@ -77,13 +77,9 @@ export type AdaptiveAction =
 type Sample = { at: number; position: number; cache: number };
 type Stall = { from: number; to?: number };
 
-const CAPS = BITRATES.map((bitrate) => bitrate.value)
-  .filter((value): value is number => value !== undefined)
-  .sort((a, b) => b - a);
-
 /** The highest cap at or under `bitrate`, the lowest cap at least. */
 const capUnder = (bitrate: number) =>
-  CAPS.find((cap) => cap <= bitrate) ?? ADAPTIVE_MIN_BITRATE;
+  ADAPTIVE_BLIND_CAPS.find((cap) => cap <= bitrate) ?? ADAPTIVE_MIN_BITRATE;
 
 /**
  * Auto during a playback: asks for a lower stream when the one playing stalls

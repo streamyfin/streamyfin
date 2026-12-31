@@ -359,12 +359,20 @@ describe("the quality page", () => {
     expect(choicesIn("defaultBitrate")).toEqual([
       en.item_card.quality_auto,
       "Max",
-      "8 Mb/s",
-      "4 Mb/s",
-      "2 Mb/s",
-      "1 Mb/s",
-      "500 Kb/s",
-      "250 Kb/s",
+      "120 Mbps",
+      "80 Mbps",
+      "60 Mbps",
+      "40 Mbps",
+      "20 Mbps",
+      "15 Mbps",
+      "10 Mbps",
+      "8 Mbps",
+      "6 Mbps",
+      "4 Mbps",
+      "3 Mbps",
+      "1.5 Mbps",
+      "720 kbps",
+      "420 kbps",
     ]);
   });
 
@@ -452,7 +460,7 @@ describe("the quality page", () => {
     ],
     [
       "autoBitrateInNetworkMin",
-      ["None", "40 Mb/s", "80 Mb/s", "140 Mb/s", "200 Mb/s"],
+      ["None", "40 Mbps", "80 Mbps", "140 Mbps", "200 Mbps"],
       "None",
       0,
     ],
@@ -495,7 +503,7 @@ describe("the quality page", () => {
     mockLast.bitrate = 46_500_000;
     await renderPage("quality");
 
-    await waitFor(() => expect(screen.getByText("46.5 Mb/s")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("46.5 Mbps")).toBeTruthy());
   });
 
   // The measure the page shows is the server's, with the options set.
@@ -509,7 +517,7 @@ describe("the quality page", () => {
 
     await fireEvent.press(screen.getByTestId("setting-measure-now"));
 
-    await waitFor(() => expect(screen.getByText("36.4 Mb/s")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("36.4 Mbps")).toBeTruthy());
     expect(mockDetectBitrate).toHaveBeenCalledWith(expect.anything(), true, {
       ratio: 0.7,
       ttlMs: 60 * 60_000,

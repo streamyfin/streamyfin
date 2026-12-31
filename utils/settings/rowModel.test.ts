@@ -686,7 +686,7 @@ describe("the reference a row resets to", () => {
         plugin: {
           remotePlaybackQuality: offered({
             ...NO_REMOTE_QUALITY,
-            byKind: { cast: "4 Mb/s" },
+            byKind: { cast: "4 Mbps" },
           }),
         },
       },
@@ -725,8 +725,8 @@ describe("the reference a row resets to", () => {
 });
 
 describe("the remote playback quality", () => {
-  const ADMIN = { ...NO_REMOTE_QUALITY, byKind: { cast: "1 Mb/s" } };
-  const MINE = { ...NO_REMOTE_QUALITY, byKind: { cast: "8 Mb/s" } };
+  const ADMIN = { ...NO_REMOTE_QUALITY, byKind: { cast: "1.5 Mbps" } };
+  const MINE = { ...NO_REMOTE_QUALITY, byKind: { cast: "8 Mbps" } };
 
   it("greys its row under a lock the plugin serves, without declaring it", () => {
     const row = rowOf("remotePlaybackQuality", {

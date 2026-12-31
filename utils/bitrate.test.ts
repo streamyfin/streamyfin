@@ -10,25 +10,35 @@ import {
   MAX_BITRATE,
   PLAYBACK_BITRATES,
   parseBitrateParam,
+  playerBitrates,
   playerQualityOptions,
   routeBitrateParam,
   toBitrateParam,
   toBitrateRequest,
   toDownloadBitrate,
   toNativeQualityIndex,
+  toOfferedBitrate,
   withDefaultBitrate,
 } from "./bitrate";
 
-const EIGHT_MBPS = { key: "8 Mb/s", value: 8_000_000 };
+const EIGHT_MBPS = { key: "8 Mbps", value: 8_000_000 };
 
 const CAPS = [
   "Max",
-  "8 Mb/s",
-  "4 Mb/s",
-  "2 Mb/s",
-  "1 Mb/s",
-  "500 Kb/s",
-  "250 Kb/s",
+  "120 Mbps",
+  "80 Mbps",
+  "60 Mbps",
+  "40 Mbps",
+  "20 Mbps",
+  "15 Mbps",
+  "10 Mbps",
+  "8 Mbps",
+  "6 Mbps",
+  "4 Mbps",
+  "3 Mbps",
+  "1.5 Mbps",
+  "720 kbps",
+  "420 kbps",
 ];
 
 describe("the qualities", () => {
@@ -43,6 +53,94 @@ describe("the qualities", () => {
       "Auto",
       ...CAPS,
     ]);
+  });
+});
+
+// Settings stored before jellyfin-web's list, and the companion plugin, which
+// still sends the caps of the one before it.
+describe("a quality of an earlier list", () => {
+  test.each([
+    ["8 Mb/s", 8_000_000, "8 Mbps"],
+    ["4 Mb/s", 4_000_000, "4 Mbps"],
+    ["2 Mb/s", 2_000_000, "1.5 Mbps"],
+    ["1 Mb/s", 1_000_000, "720 kbps"],
+    ["500 Kb/s", 500_000, "420 kbps"],
+    // None is below it.
+    ["250 Kb/s", 250_000, "420 kbps"],
+  ])(
+    "%s is the closest one below, by its name or its bitrate",
+    (key, value, offered) => {
+      expect(toOfferedBitrate(key)?.key).toBe(offered);
+      expect(toOfferedBitrate(value)?.key).toBe(offered);
+    },
+  );
+
+  test("one still offered stays itself", () => {
+    for (const bitrate of PLAYBACK_BITRATES) {
+      expect(toOfferedBitrate(bitrate.key)).toBe(bitrate);
+      if (bitrate.value) expect(toOfferedBitrate(bitrate.value)).toBe(bitrate);
+    }
+  });
+
+  test("a bitrate over the highest cap takes it, but the plugin's Max is none", () => {
+    expect(toOfferedBitrate(200_000_000)?.key).toBe("120 Mbps");
+    expect(toOfferedBitrate(2_147_483_647)?.key).toBe("Max");
+  });
+
+  test.each([undefined, null, "", "fast", Number.NaN, {}])(
+    "%p is none",
+    (value) => {
+      expect(toOfferedBitrate(value)).toBeUndefined();
+    },
+  );
+});
+
+describe("the qualities a player offers for its file", () => {
+  const file = (BitRate?: number, Codec = "h264") => ({
+    MediaStreams: [
+      { Type: "Audio" as const, BitRate: 640_000 },
+      { Type: "Video" as const, BitRate, Codec },
+    ],
+  });
+  const caps = (...args: Parameters<typeof playerBitrates>) =>
+    playerBitrates(...args).map(({ key }) => key);
+
+  test("start at the first cap over the video's bitrate", () => {
+    expect(caps(file(9_000_000), "auto")).toEqual([
+      "Auto",
+      "Max",
+      "10 Mbps",
+      "8 Mbps",
+      "6 Mbps",
+      "4 Mbps",
+      "3 Mbps",
+      "1.5 Mbps",
+      "720 kbps",
+      "420 kbps",
+    ]);
+  });
+
+  // As jellyfin-web counts them: transcoded to H.264 they need more.
+  test("start higher for a file in a more efficient codec, up to 20 Mbps", () => {
+    expect(caps(file(9_000_000, "hevc"), "auto")[2]).toBe("15 Mbps");
+    expect(caps(file(25_000_000, "hevc"), "auto")[2]).toBe("40 Mbps");
+  });
+
+  test("keep the one playing, however high", () => {
+    expect(caps(file(2_000_000), 60_000_000).slice(0, 4)).toEqual([
+      "Auto",
+      "Max",
+      "60 Mbps",
+      "3 Mbps",
+    ]);
+  });
+
+  test.each([
+    ["a file over every cap", file(130_000_000)],
+    ["a bitrate the server does not give", file()],
+    ["no file yet", undefined],
+  ])("are all of them for %s", (_name, mediaSource) => {
+    expect(playerBitrates(mediaSource, "auto")).toEqual(PLAYBACK_BITRATES);
   });
 });
 
@@ -108,7 +206,7 @@ describe("a playback that names no quality", () => {
     const options = playerQualityOptions(
       ((key: string) => key) as never,
       undefined,
-      { key: "4 Mb/s", value: 4_000_000 },
+      { key: "4 Mbps", value: 4_000_000 },
       { Type: "TvChannel" },
     );
 
@@ -137,16 +235,6 @@ describe("a download", () => {
       value: 8_000_000,
     });
     expect(toDownloadBitrate(MAX_BITRATE)).toEqual(MAX_BITRATE);
-  });
-
-  // The settings still offer the shorter list.
-  test.each([
-    ["2 Mb/s", 2_000_000, "1.5 Mbps"],
-    ["1 Mb/s", 1_000_000, "720 kbps"],
-    ["500 Kb/s", 500_000, "420 kbps"],
-    ["250 Kb/s", 250_000, "420 kbps"],
-  ])("goes from %s to one the sheet offers", (key, value, offered) => {
-    expect(toDownloadBitrate({ key, value }).key).toBe(offered);
   });
 
   test.each([
@@ -199,7 +287,7 @@ describe("bitrateLabel", () => {
 
   test("names the other qualities by their key", () => {
     expect(bitrateLabel(t, MAX_BITRATE)).toBe("Max");
-    expect(bitrateLabel(t, EIGHT_MBPS)).toBe("8 Mb/s");
+    expect(bitrateLabel(t, EIGHT_MBPS)).toBe("8 Mbps");
   });
 });
 

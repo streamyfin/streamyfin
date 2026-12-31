@@ -398,8 +398,15 @@ export const Controls: FC<Props> = ({
   // bitrateValue route param, so selection matching is a plain string compare.
   // A route that names none plays at the default quality, marked as such.
   const bitrateOptions: TVOptionItem<string>[] = useMemo(
-    () => playerQualityOptions(t, bitrateValue, settings.defaultBitrate, item),
-    [bitrateValue, settings.defaultBitrate, t, item],
+    () =>
+      playerQualityOptions(
+        t,
+        bitrateValue,
+        settings.defaultBitrate,
+        item,
+        mediaSource,
+      ),
+    [bitrateValue, settings.defaultBitrate, t, item, mediaSource],
   );
 
   const handleBitrateChange = useCallback(

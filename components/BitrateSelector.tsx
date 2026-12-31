@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
-import { BITRATES, type Bitrate, VIDEO_BITRATES } from "@/constants/Playback";
+import { BITRATES, type Bitrate } from "@/constants/Playback";
 import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
 import { SheetMenuRow } from "./downloads/SheetRows";
 
@@ -49,9 +49,9 @@ export const BitrateSelector: React.FC<Props> = ({
       : t("item_card.download.original_quality");
     return [name, sizeOf(bitrate)].filter(Boolean).join(" · ");
   };
-  const shown = VIDEO_BITRATES.find(({ key }) => key === selected?.key);
+  const shown = BITRATES.find(({ key }) => key === selected?.key);
   // The one picked stays, also where it is not worth it: it can be the default.
-  const offered = VIDEO_BITRATES.filter(
+  const offered = BITRATES.filter(
     (bitrate) => bitrate === shown || isOffered(bitrate),
   );
 

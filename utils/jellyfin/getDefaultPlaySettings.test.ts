@@ -764,7 +764,7 @@ describe("the quality", () => {
   });
 
   test("is the one the settings hold", () => {
-    const eight = { key: "8 Mb/s", value: 8_000_000 };
+    const eight = { key: "8 Mbps", value: 8_000_000 };
 
     expect(
       getDefaultPlaySettings(movie, { defaultBitrate: eight } as Settings)
