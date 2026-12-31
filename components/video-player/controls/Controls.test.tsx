@@ -416,7 +416,7 @@ describe("Controls, moving to the next episode", () => {
   test("tells the page which one before the router", async () => {
     await advanceFrom({});
 
-    expect(mockGoToItem.mock.calls).toEqual([["ep2"]]);
+    expect(mockGoToItem.mock.calls).toEqual([["ep2", true]]);
     expect(mockGoToItem.mock.invocationCallOrder[0]).toBeLessThan(
       mockSetParams.mock.invocationCallOrder[0],
     );
