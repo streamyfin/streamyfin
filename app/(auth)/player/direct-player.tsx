@@ -55,7 +55,10 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
+import {
+  JELLYFIN_TICKS_PER_SECOND,
+  STREAM_AUTHORIZATION,
+} from "@/constants/Jellyfin";
 import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -90,7 +93,12 @@ import {
   parseBitrateParam,
   withDefaultBitrate,
 } from "@/utils/bitrate";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  getJellyfinHeadersForUrl,
+  hasHeaders,
+  hasUrlLogin,
+  isUrlForBaseUrl,
+} from "@/utils/customHeaders";
 import {
   type PausedRouteParams,
   pausedQuery,
@@ -173,7 +181,7 @@ import {
   applySubtitleStyle,
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
-import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
+import { msToTicks, ticksToMs } from "@/utils/time";
 import { useVideoSession } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
@@ -1426,7 +1434,9 @@ export default function DirectPlayerPage() {
       isTranscoding,
     );
 
-    const startPos = ticksToSeconds(stream.startTicks);
+    // Not rounded to the second: the controls count from the exact position. A
+    // player that starts behind it takes a card at its limit off the screen.
+    const startPos = stream.startTicks / JELLYFIN_TICKS_PER_SECOND;
 
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {
@@ -1459,8 +1469,23 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // Only for what the Jellyfin server serves, not a remote stream.
-      if (!isRemoteStream) headers.Authorization = STREAM_AUTHORIZATION;
+      // What the source requires is for whoever fetches it: the server, unless
+      // the player streams the source's own Path (remote and not transcoded).
+      const required =
+        isRemoteStream && !mediaSource?.TranscodingUrl
+          ? stream.requiredHttpHeaders
+          : undefined;
+      // Only for what the Jellyfin server serves, a remote source it transcodes
+      // included, and never next to headers the source requires or to the login
+      // in its address.
+      if (
+        !isRemoteStream ||
+        (!hasHeaders(required) &&
+          !hasUrlLogin(stream.url) &&
+          isUrlForBaseUrl(stream.url, api?.basePath ?? ""))
+      ) {
+        headers.Authorization = STREAM_AUTHORIZATION;
+      }
 
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
@@ -1470,15 +1495,7 @@ export default function DirectPlayerPage() {
         getJellyfinHeadersForUrl(requestUrl, api?.basePath) ?? {},
       );
 
-      // What the source requires is for whoever fetches it: the server, unless
-      // the player streams the source's own Path (remote and not transcoded).
-      if (
-        isRemoteStream &&
-        !mediaSource?.TranscodingUrl &&
-        stream?.requiredHttpHeaders
-      ) {
-        Object.assign(headers, stream.requiredHttpHeaders);
-      }
+      Object.assign(headers, required);
 
       // Last, so a custom or required header of the same name is kept as is.
       const withLanguage = withAcceptLanguageForUrl(

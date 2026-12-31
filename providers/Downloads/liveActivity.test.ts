@@ -1,18 +1,26 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import axios from "axios";
+import MockAdapter from "axios-mock-adapter";
 import type { TFunction } from "i18next";
 import { PixelRatio } from "react-native";
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { stubReactNative } from "@/test-utils/reactNative";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
-jest.mock("@/modules", () => ({
-  BackgroundDownloader: {
+jest.mock("@/modules/background-downloader", () => ({
+  __esModule: true,
+  default: {
     // The native side hands back a plain path, not a file:// URI.
     getLiveActivityDirectory: () => "/app-group/LiveActivity",
   },
 }));
+
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
 
 // liveActivity.ts reads Platform when it loads, so it is required after the stub above.
 const { buildDownloadActivityMetadata } =
@@ -25,6 +33,7 @@ const stage = (item: BaseItemDto) =>
   buildDownloadActivityMetadata({ item, api, t });
 
 beforeEach(() => {
+  setJellyfinHeaders();
   fakeFiles.clear();
 });
 
@@ -81,6 +90,46 @@ describe("the poster staged for the download Live Activity", () => {
       },
     ]);
     expect(metadata?.posterFileName).toBe(`${id}.jpg`);
+  });
+
+  // The native download would take the user's custom headers wherever a redirect leads.
+  describe("with the user's custom headers", () => {
+    const CUSTOM = { "X-Gateway-Token": "invented" };
+    const movie: BaseItemDto = {
+      Id: "movie-1",
+      Type: "Movie",
+      ImageTags: { Primary: "tag-1" },
+    };
+    let server: MockAdapter;
+
+    beforeEach(() => {
+      setJellyfinHeaders(CUSTOM);
+      server = new MockAdapter(axios);
+    });
+    afterEach(() => server.restore());
+
+    test("is asked for with them, by the client that keeps them to their server", async () => {
+      server.onGet().reply(200, new Uint8Array([1, 2, 3]).buffer);
+
+      const metadata = await stage(movie);
+
+      expect(fakeFiles.downloads()).toEqual([]);
+      expect(server.history.get).toHaveLength(1);
+      expect(server.history.get[0].headers).toMatchObject(CUSTOM);
+      expect(metadata?.posterFileName).toBe("movie-1.jpg");
+      expect(fakeFiles.remaining()).toContain(
+        "file:///app-group/LiveActivity/movie-1.jpg",
+      );
+    });
+
+    test("leaves no file when it is cut halfway", async () => {
+      server.onGet().networkError();
+
+      const metadata = await stage(movie);
+
+      expect(metadata?.posterFileName).toBeUndefined();
+      expect(fakeFiles.remaining()).toEqual(["file:///app-group/LiveActivity"]);
+    });
   });
 
   // The item id is the server's to choose, for every item type, and the write overwrites what

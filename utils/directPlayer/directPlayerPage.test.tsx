@@ -1359,6 +1359,22 @@ describe("direct player stop report", () => {
     expect(mockPlayer.seekTo).not.toHaveBeenCalled();
   });
 
+  // The controls and the server are told 290.5. A player started at 290 took the
+  // position back out of the last ten seconds as it loaded: the next episode
+  // card went, and OK paused.
+  test("starts the player at the same fraction of a second as the controls", async () => {
+    const startTicks = 290.5 * JELLYFIN_TICKS_PER_SECOND;
+    mockParams.playbackPosition = String(startTicks);
+    try {
+      await openPlayer();
+
+      expect(mockPlayerProps?.source?.startPosition).toBe(290.5);
+      expect(JSON.parse(startReports()[0].data).PositionTicks).toBe(startTicks);
+    } finally {
+      mockParams.playbackPosition = String(RESUME_TICKS);
+    }
+  });
+
   // mpv ticks at the start position once it knows the duration, and says it
   // plays, while it still decodes to that position: seconds of black screen.
   test("keeps the loader until the player is done loading", async () => {
@@ -3634,6 +3650,29 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
   });
 
+  // MpvStreamAccess.kt tells the server's streams from a channel's own by it.
+  test("sends the Authorization on a remote source the server transcodes", async () => {
+    mockStreamHold.remote = true;
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
+  // A header of that name takes the place of the login.
+  test("keeps the Authorization off a remote source whose address holds a login", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "https://user:pass@jellyfin.example.com/iptv/1.ts";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+    });
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -4750,6 +4789,7 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
+    mockStreamHold.url = undefined;
     jest.restoreAllMocks();
   });
 

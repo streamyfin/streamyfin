@@ -100,7 +100,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
   /** The app is in front. The keeper hears of it here, so in the same order as of [leave]. */
   fun resume() {
     keeper.onAppOpened()
-    threads.execute { queue.advance() }
+    threads.execute { queue.onAppOpened() }
   }
 
   /** The app is no longer in front. */
@@ -121,7 +121,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
   fun onJobStopped(job: ServiceKeeper.Service, cause: StopCause): Boolean {
     val isNeeded = keeper.onStopped(job, cause)
     // Not here: the main thread would wait for a queue that is being written to disk.
-    threads.execute { queue.interruptRevoked() }
+    threads.execute { queue.interruptRevoked(lostNetwork = cause == StopCause.LOST_NETWORK) }
     return isNeeded
   }
 
@@ -144,6 +144,8 @@ internal class DownloadRuntime private constructor(private val context: Context)
   override fun nextTaskId() = taskIds.incrementAndGet()
 
   override fun onStatus(status: QueueStatus) = keeper.onQueue(status)
+
+  override fun mayGoOn(status: QueueStatus) = keeper.mayGoOn(status)
 
   private fun newTransfer(request: TransferRequest, onProgress: (Long, Long) -> Unit): Transfer =
     FileTransfer(client, request, onProgress)

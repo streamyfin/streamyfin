@@ -8,10 +8,12 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import type { OrientationLock as OrientationLockType } from "expo-screen-orientation";
 import type { TFunction } from "i18next";
 import { Platform } from "react-native";
+import { ON_SCREEN_PORTRAIT_HEIGHT_PX } from "@/constants/Images";
 import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
-import type { Bitrate } from "@/constants/Playback";
+import { type Bitrate, MAX_ON_SCREEN_PEOPLE } from "@/constants/Playback";
 import type {
   NativePlayerConfig,
+  NativePlayerPerson,
   NativePlayerStrings,
   NativePlayerTrackMenuItem,
   NativePlayerTrackMenus,
@@ -41,6 +43,8 @@ import {
   getJellyfinHeaders,
   getJellyfinHeadersForUrl,
   hasHeaders,
+  hasUrlLogin,
+  isUrlForBaseUrl,
 } from "@/utils/customHeaders";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
 import { episodeCode } from "@/utils/episodeLabel";
@@ -158,6 +162,7 @@ export const buildNativePlayerStrings = (
   subtitles: t("player.menu.subtitles"),
   chapters: t("chapters.title"),
   technicalInfo: t("player.menu.show_technical_info"),
+  onScreenPeople: t("player.whos_on_screen"),
   playbackError: t("player.error"),
   close: t("common.close"),
   fullScreen: t("player.full_screen"),
@@ -300,6 +305,35 @@ export const buildTrickplayDescriptor = (
     // to undefined offline.
     headers: getJellyfinHeadersForUrl(sheetUrls[0], options.api?.basePath),
   };
+};
+
+/** The cast the player can recognize: those with a portrait on the server. */
+export const buildOnScreenPeople = (
+  item: BaseItemDto,
+  api: Api,
+): NativePlayerPerson[] => {
+  const seen = new Set<string>();
+  const people: NativePlayerPerson[] = [];
+  for (const person of item.People ?? []) {
+    if (person.Type !== "Actor" && person.Type !== "GuestStar") continue;
+    const { Id: id, Name: name } = person;
+    // An actor with two characters is listed twice.
+    if (!id || !name || seen.has(id)) continue;
+    const imageUrl = getItemImageUrl(api, person, "primary", {
+      height: ON_SCREEN_PORTRAIT_HEIGHT_PX,
+      pixels: true,
+    });
+    if (!imageUrl) continue;
+    seen.add(id);
+    people.push({
+      id,
+      name,
+      role: person.Role || undefined,
+      imageUrl,
+    });
+    if (people.length === MAX_ON_SCREEN_PEOPLE) break;
+  }
+  return people;
 };
 
 /**
@@ -692,14 +726,30 @@ export async function buildNativePlayerConfig(params: {
     videoStream?.Rotation,
   );
 
-  // 4. Headers, online only, with no Authorization for a remote stream
+  // 4. Headers, online only
   let headers: Record<string, string> | undefined;
   if (!offline) {
     const built: Record<string, string> = {};
     const requestUrl = streamRequestUrl(stream.url, api?.basePath);
     const isRemoteStream =
       mediaSource.IsRemote && mediaSource.Protocol === "Http";
-    if (!isRemoteStream) built.Authorization = STREAM_AUTHORIZATION;
+    // What the source requires is for whoever fetches it: the server, unless
+    // the player streams the source's own Path (remote and not transcoded).
+    const required =
+      isRemoteStream && !mediaSource.TranscodingUrl
+        ? stream.requiredHttpHeaders
+        : undefined;
+    // Only for what the Jellyfin server serves, a remote source it transcodes
+    // included, and never next to headers the source requires or to the login
+    // in its address.
+    if (
+      !isRemoteStream ||
+      (!hasHeaders(required) &&
+        !hasUrlLogin(stream.url) &&
+        isUrlForBaseUrl(stream.url, api?.basePath ?? ""))
+    ) {
+      built.Authorization = STREAM_AUTHORIZATION;
+    }
     // Custom proxy auth headers, but only when the stream really comes from
     // the Jellyfin server: MPV applies headers to every request it makes, so
     // sending them with a remote/external stream would leak them.
@@ -707,15 +757,7 @@ export async function buildNativePlayerConfig(params: {
       built,
       getJellyfinHeadersForUrl(requestUrl, api?.basePath) ?? {},
     );
-    // What the source requires is for whoever fetches it: the server, unless
-    // the player streams the source's own Path (remote and not transcoded).
-    if (
-      isRemoteStream &&
-      !mediaSource.TranscodingUrl &&
-      stream.requiredHttpHeaders
-    ) {
-      Object.assign(built, stream.requiredHttpHeaders);
-    }
+    Object.assign(built, required);
     // Last, so a custom or required header of the same name is kept as is.
     const withLanguage = withAcceptLanguageForUrl(
       built,
@@ -787,6 +829,11 @@ export async function buildNativePlayerConfig(params: {
           const headers = getJellyfinHeaders(api?.basePath);
           return hasHeaders(headers) ? headers : undefined;
         })(),
+    // The faces are found and compared by the Apple player only.
+    people:
+      api && !offline && Platform.OS === "ios"
+        ? buildOnScreenPeople(item, api)
+        : undefined,
     chapters:
       item.Chapters?.map((c) => ({
         name: c.Name ?? undefined,

@@ -82,3 +82,21 @@ export const endsSeerrSession = (
   status === 403 &&
   (method ?? "get").toLowerCase() === "get" &&
   !/\/request\/\d+$/.test(path ?? "");
+
+/**
+ * Whether Seerr answered that the request came without its session cookie: it
+ * has expired, and the system no longer sends it. Seerr names its own cookie
+ * there, unlike a proxy in front of it or a refused password, which answer 401
+ * as well.
+ */
+export const lacksSeerrSession = (
+  status: number | undefined,
+  body: unknown,
+): boolean => {
+  const message = (body as { message?: unknown } | null | undefined)?.message;
+  return (
+    status === 401 &&
+    typeof message === "string" &&
+    message.includes("connect.sid")
+  );
+};

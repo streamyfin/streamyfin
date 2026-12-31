@@ -224,3 +224,6 @@ export const PLAY_STARTING_SWEEP_DURATION = 1400;
  * moves on while playback is paused.
  */
 export const FINISH_TIME_REFRESH_MS = 1_000;
+
+/** The most cast members the native player compares a face on screen with. */
+export const MAX_ON_SCREEN_PEOPLE = 40;

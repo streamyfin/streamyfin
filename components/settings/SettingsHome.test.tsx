@@ -27,9 +27,9 @@ jest.mock(
   () => jest.requireActual("@/test-utils/stubModules").appRouterModule,
 );
 // The Notifications page is the server plugin's: the home asks it first.
-let mockNotifications = { supported: true, mine: {} as object | undefined };
-jest.mock("@/hooks/useMyNotifications", () => ({
-  useMyNotifications: () => mockNotifications,
+let mockNotificationsOffered = true;
+jest.mock("@/hooks/useNotificationsOffered", () => ({
+  useNotificationsOffered: () => mockNotificationsOffered,
 }));
 jest.mock("@/providers/SyncPlayProvider", () => ({
   useSyncPlay: () => ({ available: false }),
@@ -150,7 +150,7 @@ const CONSOLE_METHODS = Object.keys(console).filter(
 let consoleSpies: jest.SpyInstance[] = [];
 beforeEach(() => {
   stubReactNative({ OS: "ios" });
-  mockNotifications = { supported: true, mine: {} };
+  mockNotificationsOffered = true;
   jest.mocked(setStringAsync).mockImplementation(async () => true);
   consoleSpies = CONSOLE_METHODS.map((name) =>
     jest.spyOn(console, name as never),
@@ -185,11 +185,8 @@ describe("the settings home", () => {
   });
 
   // An older plugin has no such screen; the row waits for its answer.
-  it.each([
-    ["a plugin without notifications", { supported: false, mine: {} }],
-    ["a plugin that has not answered", { supported: true, mine: undefined }],
-  ])("leaves Notifications out with %s", async (_case, notifications) => {
-    mockNotifications = notifications;
+  it("leaves Notifications out until the plugin offers them", async () => {
+    mockNotificationsOffered = false;
     await render(<SettingsHome />);
 
     expect(shownPages()).not.toContain("notifications");
