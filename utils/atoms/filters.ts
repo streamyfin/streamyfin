@@ -2,6 +2,7 @@ import { ItemFilter } from "@jellyfin/sdk/lib/generated-client/models";
 import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import { useMemo } from "react";
+import type { MatchList } from "@/utils/library/libraryItemsQuery";
 import { storage } from "../mmkv";
 import { useSettings } from "./settings";
 
@@ -119,6 +120,8 @@ export const genreFilterAtom = atom<string[]>([]);
 export const officialRatingFilterAtom = atom<string[]>([]);
 export const tagsFilterAtom = atom<string[]>([]);
 export const yearFilterAtom = atom<string[]>([]);
+// Which of genres and tags an item must match with every pick, not just one.
+export const matchAllAtom = atom<MatchList[]>([]);
 // Language tags as Filters2 reports them, not display names (Jellyfin 12+).
 export const audioLanguageFilterAtom = atom<string[]>([]);
 export const subtitleLanguageFilterAtom = atom<string[]>([]);
@@ -130,33 +133,42 @@ export const filterByAtom = atom<FilterByOption[]>([]);
 
 // The filter atoms above are shared by every library and collection screen, and
 // the stack keeps several of those mounted at once. This names the screen
-// whose selection they hold right now: a screen writes its id here, then its
-// filters through useScreenFilter, which takes them from that screen only, and
-// reads them back through useLibraryFilters, which hands them out to it only.
+// whose selection they hold right now: a screen writes its name here
+// (useFilterScreenId), then its filters through useScreenFilter, which takes
+// them from that screen only, and reads them back through useLibraryFilters,
+// which hands them out to it only.
 export const filterOwnerAtom = atom<string | null>(null);
 
+// The maps below are keyed by useSavedFiltersId.
 export interface SortPreference {
-  [libraryId: string]: SortByOption;
+  [savedId: string]: SortByOption;
 }
 
 export interface SortOrderPreference {
-  [libraryId: string]: SortOrderOption;
+  [savedId: string]: SortOrderOption;
 }
 
+/** Null once cleared: JSON would drop an undefined entry. */
 export interface FilterPreference {
-  [libraryId: string]: FilterByOption;
+  [savedId: string]: FilterByOption | null;
 }
 
 // Genres, official ratings, years, tags and the two language filters are multi-select, so each
 // library remembers a list.
 export interface MultiFilterPreference {
-  [libraryId: string]: string[];
+  [savedId: string]: string[];
+}
+
+// Kept while there is nothing to match, so the choice outlives the picks.
+export interface MatchAllPreference {
+  [savedId: string]: MatchList[];
 }
 
 const defaultSortPreference: SortPreference = {};
 const defaultSortOrderPreference: SortOrderPreference = {};
 const defaultFilterPreference: FilterPreference = {};
 const defaultMultiFilterPreference: MultiFilterPreference = {};
+const defaultMatchAllPreference: MatchAllPreference = {};
 
 // Every preference map below persists the same way: one JSON blob per key.
 const mmkvStorage = <T>() => ({
@@ -190,14 +202,17 @@ const filterPreferenceStorage = () => {
   return {
     ...base,
     getItem: (key: string, initialValue: FilterPreference) => {
-      const stored: Record<string, string> = base.getItem(key, initialValue);
+      const stored: Record<string, string | null> = base.getItem(
+        key,
+        initialValue,
+      );
       const migrated: FilterPreference = {};
-      for (const [libraryId, filter] of Object.entries(stored ?? {})) {
-        migrated[libraryId] = (
+      for (const [savedId, filter] of Object.entries(stored ?? {})) {
+        migrated[savedId] = (
           filter === LEGACY_IS_FAVORITE_OR_LIKES
             ? FilterByOption.IsFavoriteOrLikes
             : filter
-        ) as FilterByOption;
+        ) as FilterByOption | null;
       }
       return migrated;
     },
@@ -241,6 +256,12 @@ export const tagPreferenceAtom = atomWithStorage<MultiFilterPreference>(
   mmkvStorage<MultiFilterPreference>(),
 );
 
+export const matchAllPreferenceAtom = atomWithStorage<MatchAllPreference>(
+  "matchAllPreference",
+  defaultMatchAllPreference,
+  mmkvStorage<MatchAllPreference>(),
+);
+
 export const audioLanguagePreferenceAtom =
   atomWithStorage<MultiFilterPreference>(
     "audioLanguagePreference",
@@ -255,28 +276,49 @@ export const subtitleLanguagePreferenceAtom =
     mmkvStorage<MultiFilterPreference>(),
   );
 
-export const getSortByPreference = (
-  libraryId: string,
-  preferences: SortPreference,
-) => {
-  return preferences?.[libraryId] || null;
+/** The library alone: what a choice was saved under before each tab had its own. */
+const sharedId = (savedId: string) =>
+  savedId.slice(savedId.lastIndexOf("/") + 1);
+
+/** What the tab saved, a cleared choice included, else the older shared one. */
+const savedUnder = <T>(
+  savedId: string,
+  preferences: Record<string, T>,
+): T | undefined => {
+  const own = preferences?.[savedId];
+  return own === undefined ? preferences?.[sharedId(savedId)] : own;
 };
+
+/**
+ * Drops what the tab saved, and the older shared choice with it: that one would
+ * come back there, and in a tab the library is pinned to much later.
+ */
+export const forgetSaved = <T extends Record<string, unknown>>(
+  savedId: string,
+  preferences: T,
+): T => {
+  const left = { ...preferences };
+  delete left[savedId];
+  delete left[sharedId(savedId)];
+  return left;
+};
+
+export const getSortByPreference = (
+  savedId: string,
+  preferences: SortPreference,
+) => savedUnder(savedId, preferences) || null;
 
 export const getSortOrderPreference = (
-  libraryId: string,
+  savedId: string,
   preferences: SortOrderPreference,
-) => {
-  return preferences?.[libraryId] || null;
-};
+) => savedUnder(savedId, preferences) || null;
 
 export const getFilterByPreference = (
-  libraryId: string,
+  savedId: string,
   preferences: FilterPreference,
-) => {
-  return preferences?.[libraryId] || null;
-};
+) => savedUnder(savedId, preferences) || null;
 
-export const getMultiFilterPreference = (
-  libraryId: string,
-  preferences: MultiFilterPreference,
-) => preferences?.[libraryId] ?? [];
+export const getMultiFilterPreference = <T extends string>(
+  savedId: string,
+  preferences: { [savedId: string]: T[] },
+): T[] => savedUnder(savedId, preferences) ?? [];

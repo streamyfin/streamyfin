@@ -19,6 +19,7 @@ import { queryResultItems } from "@/utils/jellyfin/queryResult";
 interface Props {
   item?: BaseItemDto | null;
   loading?: boolean;
+  title?: string;
   style?: ViewStyle;
   containerStyle?: ViewStyle;
 }
@@ -26,6 +27,7 @@ interface Props {
 export const SeasonEpisodesCarousel: React.FC<Props> = ({
   item,
   loading,
+  title,
   style,
   containerStyle,
 }) => {
@@ -87,6 +89,7 @@ export const SeasonEpisodesCarousel: React.FC<Props> = ({
     <View style={[containerStyle, style]}>
       <CardRow
         kind='wide'
+        title={title}
         items={episodes ?? []}
         slots={slots}
         useEpisodePoster

@@ -15,6 +15,7 @@ import {
 } from "@/utils/secureCredentials";
 import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
 import { fetchProbe } from "@/utils/serverUrl/probes/fetchProbe";
+import { redirectedAddress } from "@/utils/serverUrl/redirectedAddress";
 
 /** Thrown when the server answered but is older than Streamyfin supports. */
 export class ServerTooOldError extends Error {
@@ -35,6 +36,23 @@ export class HttpNotTriedError extends Error {
     this.name = "HttpNotTriedError";
   }
 }
+
+/**
+ * Thrown when no Jellyfin server answered and a redirect had led to another
+ * one, which the custom headers do not follow to.
+ */
+export class RedirectedElsewhereError extends Error {
+  /** What to enter to reach the server the redirect led to. */
+  readonly address: string;
+
+  constructor(address: string) {
+    super("Redirected to another server");
+    this.name = "RedirectedElsewhereError";
+    this.address = address;
+  }
+}
+
+const INFO_PATH = "/System/Info/Public";
 
 export interface CheckedServer {
   /** The URL that answered, including the protocol that worked. */
@@ -154,6 +172,8 @@ function describeProbeFailure(error: string, host: string): string {
  *
  * @throws ServerTooOldError when the server is reachable but unsupported.
  * @throws HttpNotTriedError when https answered wrong and http was left out.
+ * @throws RedirectedElsewhereError in place of either failure, when a redirect
+ * had led to another server.
  */
 export async function checkJellyfinServer(
   input: string,
@@ -198,6 +218,10 @@ export async function checkJellyfinServer(
   // that never ends).
   let httpsRefused = false;
   let withHeaders = false;
+  // Where the first redirect to another server led. The root is a guess, so
+  // where it leads only counts when the address as typed leads nowhere.
+  let redirectedTo: string | undefined;
+  let rootRedirectedTo: string | undefined;
   for (const { url, typedUrl } of candidates) {
     const isRoot = url !== typedUrl;
     const shownUrl = addressForLog(url);
@@ -224,13 +248,17 @@ export async function checkJellyfinServer(
           "Server check: https answered, http not tried with custom headers",
           typed,
         );
-        if (httpsRefused) throw new HttpNotTriedError();
+        if (httpsRefused && !redirectedTo && !rootRedirectedTo)
+          throw new HttpNotTriedError();
         break;
       }
-      const infoUrl = `${url}/System/Info/Public`;
+      const infoUrl = `${url}${INFO_PATH}`;
       const response = await fetchProbe(infoUrl, abort.signal, headers);
       answered = url.startsWith("https://");
       httpsAnswered ||= answered;
+      const elsewhere = redirectedAddress(infoUrl, response.url, INFO_PATH);
+      if (isRoot) rootRedirectedTo ??= elsewhere;
+      else redirectedTo ??= elsewhere;
       if (!response.ok) {
         failing = response.status >= 500;
         // WARN, not ERROR: probe failures are routine (http probe against an
@@ -312,5 +340,7 @@ export async function checkJellyfinServer(
   // Environmental (wrong address, server down), not an app defect — local
   // log only.
   writeToLog("WARN", "Server check: no protocol worked", typed);
+  const elsewhere = redirectedTo ?? rootRedirectedTo;
+  if (elsewhere) throw new RedirectedElsewhereError(elsewhere);
   return undefined;
 }

@@ -81,6 +81,15 @@ export type NativePlayerChapter = {
   startSec: number;
 };
 
+/** A cast member the player can recognize by the portrait. iOS and Apple TV. */
+export type NativePlayerPerson = {
+  id: string;
+  name: string;
+  /** The character. */
+  role?: string;
+  imageUrl: string;
+};
+
 export type NativePlayerSegmentType =
   "Intro" | "Outro" | "Recap" | "Commercial" | "Preview";
 
@@ -207,7 +216,7 @@ export type NativePlayerSubtitleStyle = {
   font?: string;
   background?: string;
   backgroundPadding?: number;
-  assOverride?: "no" | "force";
+  assOverride?: "no" | "force" | "strip";
 };
 
 /**
@@ -237,6 +246,7 @@ export type NativePlayerStrings = Partial<
     | "subtitles"
     | "chapters"
     | "technicalInfo"
+    | "onScreenPeople"
     | "playbackError"
     | "close"
     /** The iPad panel's button for a screen reader. */
@@ -407,6 +417,8 @@ export type NativePlayerConfig = {
   trickplay?: NativePlayerTrickplay;
   nextEpisode?: NativePlayerNextEpisode;
   episodeList?: NativePlayerEpisodeListItem[];
+  /** The cast with a portrait, for who is on screen; absent turns it off. */
+  people?: NativePlayerPerson[];
   tracks?: NativePlayerTrackMenus;
   subtitleStyle?: NativePlayerSubtitleStyle;
   ui?: NativePlayerUIOptions;

@@ -4,7 +4,16 @@ import {
   REMOTE_TINT_NEUTRAL,
   REMOTE_TINT_TOP_TONE,
 } from "@/constants/RemotePlayer";
-import { contrastRatio, lchOf, remoteTint } from "./remoteTint";
+import {
+  TINTED_BUTTON_MAX_CHROMA,
+  TINTED_BUTTON_TONE,
+} from "@/constants/TintedPage";
+import {
+  contrastRatio,
+  lchOf,
+  remoteTint,
+  tintedButtonColor,
+} from "./remoteTint";
 
 // A tone is reached up to what rounding to 8-bit channels moves it; a hue, up to what it moves at the low chroma a
 // tone of 10 leaves some hues.
@@ -129,5 +138,24 @@ describe("contrastRatio", () => {
     expect(contrastRatio("#FFFFFF", "#000000")).toBeCloseTo(21, 5);
     expect(contrastRatio("#000000", "#FFFFFF")).toBeCloseTo(21, 5);
     expect(contrastRatio("#777777", "#777777")).toBeCloseTo(1, 5);
+  });
+});
+
+describe("tintedButtonColor", () => {
+  test.each([0, 60, 120, 180, 240, 300])(
+    "hue %d: a light tint that black text reads on",
+    (hue) => {
+      const color = tintedButtonColor(saturated(hue));
+      const lch = lchOf(color);
+      expect(Math.abs((lch?.l ?? 0) - TINTED_BUTTON_TONE)).toBeLessThan(
+        TONE_TOLERANCE,
+      );
+      expect(lch?.c).toBeLessThan(TINTED_BUTTON_MAX_CHROMA + 1);
+      expect(contrastRatio(color, "#000000")).toBeGreaterThan(READABLE);
+    },
+  );
+
+  test("is a near white without a color to take", () => {
+    expect(lchOf(tintedButtonColor(null))?.c).toBeLessThan(1);
   });
 });

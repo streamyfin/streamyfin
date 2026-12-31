@@ -149,6 +149,30 @@ const withSidecarsForUnreadTracks = (
 };
 
 /**
+ * Asks for MOV_TEXT sidecars as SubRip. The server labels an MP4's text track with a file in its
+ * own format, but it cannot write that one and answers 400; SubRip is what it extracts the track
+ * to. The profile cannot say so: without the MOV_TEXT entry the server converts to the first text
+ * format mpv's profile lists, VTT, which its writer breaks (see `TEXT_EXTERNAL_FORMATS`).
+ * A subtitle another server holds keeps its address.
+ */
+const withMovTextAsSubRip = (
+  mediaSource: MediaSourceInfo,
+): MediaSourceInfo => ({
+  ...mediaSource,
+  MediaStreams: mediaSource.MediaStreams?.map((stream) =>
+    stream.DeliveryUrl && !stream.IsExternalUrl
+      ? {
+          ...stream,
+          DeliveryUrl: stream.DeliveryUrl.replace(
+            /\/Stream\.mov_text(?=\?|$)/,
+            "/Stream.srt",
+          ),
+        }
+      : stream,
+  ),
+});
+
+/**
  * The source as its original file holds it, for the answers that play that file under labels that
  * do not fit it. When the server planned a transcode it cannot offer (an account that may not
  * transcode), the answer has neither direct play nor a TranscodingUrl: the app plays or downloads
@@ -235,7 +259,7 @@ export const getStreamUrl = async ({
   playSessionId,
   deviceProfile,
   player,
-  audioStreamIndex = 0,
+  audioStreamIndex,
   subtitleStreamIndex = undefined,
   mediaSourceId,
   deviceId,
@@ -396,7 +420,7 @@ export const getStreamUrl = async ({
   mediaSource = asOriginalFile(mediaSource, player, forceOriginal);
 
   mediaSource = withSidecarsForUnreadTracks(
-    mediaSource,
+    withMovTextAsSubRip(mediaSource),
     deviceProfile,
     item.Id,
     api.accessToken,
@@ -448,7 +472,7 @@ export const requestDownloadPlaybackInfo = async (
     item,
     userId,
     maxStreamingBitrate,
-    audioStreamIndex = 0,
+    audioStreamIndex,
     subtitleStreamIndex = undefined,
     mediaSourceId,
     audioMode = "auto",
@@ -493,7 +517,10 @@ export const requestDownloadPlaybackInfo = async (
     return null;
   }
 
-  return { sessionId: res.data.PlaySessionId || null, mediaSource };
+  return {
+    sessionId: res.data.PlaySessionId || null,
+    mediaSource: withMovTextAsSubRip(mediaSource),
+  };
 };
 
 export const getDownloadStreamUrl = async (

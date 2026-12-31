@@ -29,12 +29,6 @@ export const FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS = 250;
 /** A poster's width over its height, as TMDB's artwork is cut. */
 export const POSTER_ASPECT_RATIO = 10 / 15;
 
-/** The round media options button next to an item's play button, in points. */
-export const MEDIA_OPTIONS_BUTTON_SIZE = 48;
-
-/** How opaque the poster's color is under that button's symbol. */
-export const MEDIA_OPTIONS_BUTTON_FILL_OPACITY = 0.7;
-
 /**
  * The row at the top of the Search screen on iOS: the Library and Discover
  * buttons, and the sort button, each in a SwiftUI host this high.
@@ -50,6 +44,13 @@ export const SEARCH_SORT_BUTTON_WIDTH = 50;
  * when Jellyfin 12 changes its id.
  */
 export const HIDDEN_LIBRARY_ORIGINS_STORAGE_KEY = "hiddenLibraryOrigins";
+
+/**
+ * The largest font scale a toast follows. It cannot scroll: on an iPhone SE its
+ * longest messages fit at AX2 (2.14) and run off the screen from AX3 (2.64).
+ * iOS goes up to 3.57 (AX5), Android to 2.
+ */
+export const TOAST_MAX_FONT_SCALE = 2.2;
 
 /**
  * Duration of the transition animation for poster cards, in milliseconds.

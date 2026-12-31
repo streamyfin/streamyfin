@@ -16,7 +16,7 @@ const tvBadgeBase: ViewStyle = {
   right: scaleSize(8),
   height: scaleSize(28),
   borderRadius: scaleSize(14),
-  backgroundColor: "rgba(255,255,255,0.92)",
+  backgroundColor: Colors.white,
   alignItems: "center",
   justifyContent: "center",
 };
@@ -60,7 +60,7 @@ export const UnplayedCountBadge: React.FC<{ item: BaseItemDto }> = React.memo(
             style={{
               fontSize: scaleSize(15),
               fontWeight: "700",
-              color: "black",
+              color: Colors.black,
             }}
           >
             {label}
@@ -71,7 +71,7 @@ export const UnplayedCountBadge: React.FC<{ item: BaseItemDto }> = React.memo(
 
     return (
       <View style={[mobileBadgeBase, { minWidth: 20, paddingHorizontal: 5 }]}>
-        <Text style={{ fontSize: 12, fontWeight: "700", color: "white" }}>
+        <Text style={{ fontSize: 12, fontWeight: "700", color: Colors.white }}>
           {label}
         </Text>
       </View>
@@ -89,7 +89,11 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
     if (isPlayed && (isMovieOrEpisode || isAggregate)) {
       return (
         <View style={[tvBadgeBase, { width: scaleSize(28) }]}>
-          <Ionicons name='checkmark' size={scaleSize(18)} color='black' />
+          <Ionicons
+            name='checkmark'
+            size={scaleSize(18)}
+            color={Colors.black}
+          />
         </View>
       );
     }
@@ -102,13 +106,13 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
     <>
       {/* Strict === false: items without UserData (unknown state) get no ribbon */}
       {isMovieOrEpisode && item.UserData?.Played === false && (
-        <View className='bg-purple-600 w-8 h-8 absolute -top-4 -right-4 rotate-45' />
+        <View className='bg-primary w-8 h-8 absolute -top-4 -right-4 rotate-45' />
       )}
 
       {/* Fully watched Series/BoxSet → small purple checkmark */}
       {isAggregate && isPlayed && (
         <View style={[mobileBadgeBase, { width: 20 }]}>
-          <Ionicons name='checkmark' size={13} color='white' />
+          <Ionicons name='checkmark' size={13} color={Colors.white} />
         </View>
       )}
 

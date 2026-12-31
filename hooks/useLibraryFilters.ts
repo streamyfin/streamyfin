@@ -3,7 +3,9 @@ import {
   type SetStateAction,
   useCallback,
   useEffect,
+  useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -12,6 +14,7 @@ import {
   filterByAtom,
   filterOwnerAtom,
   genreFilterAtom,
+  matchAllAtom,
   officialRatingFilterAtom,
   type SortByOption,
   type SortOrderOption,
@@ -21,18 +24,33 @@ import {
   tagsFilterAtom,
   yearFilterAtom,
 } from "@/utils/atoms/filters";
+import {
+  type MatchList,
+  matchAllLists,
+} from "@/utils/library/libraryItemsQuery";
 
 export interface LibraryFilters {
   genres: string[];
   officialRatings: string[];
   years: string[];
   tags: string[];
+  /** Which of genres and tags must match with every pick. */
+  matchAll: MatchList[];
+  /** The same as the viewer set it, so also of a list with fewer than two picks. */
+  matchAllChosen: MatchList[];
   audioLanguages: string[];
   subtitleLanguages: string[];
   sortBy: SortByOption[];
   sortOrder: SortOrderOption[];
   filterBy: FilterByOption[];
 }
+
+/**
+ * The name a screen puts in filterOwnerAtom. The id of its library or
+ * collection is not enough: two tabs can keep the same one mounted, and each
+ * has its own selection.
+ */
+export const useFilterScreenId = (id: string): string => `${id}:${useId()}`;
 
 /**
  * One of the shared filter atoms, as useAtom gives it to the screen `screenId`.
@@ -73,8 +91,8 @@ export const useScreenFilter = <T>(
  *
  * The screen puts its name there itself, in the focus effect that writes its
  * selection. It comes off again here when the screen unmounts: a later visit
- * to the same library is a new screen with the same id, and has to wait for
- * its own focus effect like any other.
+ * to the same library is a new screen, and has to wait for its own focus
+ * effect like any other.
  */
 export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   const owner = useAtomValue(filterOwnerAtom);
@@ -83,6 +101,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   const officialRatings = useAtomValue(officialRatingFilterAtom);
   const years = useAtomValue(yearFilterAtom);
   const tags = useAtomValue(tagsFilterAtom);
+  const matchAll = useAtomValue(matchAllAtom);
   const audioLanguages = useAtomValue(audioLanguageFilterAtom);
   const subtitleLanguages = useAtomValue(subtitleLanguageFilterAtom);
   const sortBy = useAtomValue(sortByAtom);
@@ -95,6 +114,8 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
+      matchAll: matchAllLists(matchAll, { genres, tags }),
+      matchAllChosen: matchAll,
       audioLanguages,
       subtitleLanguages,
       sortBy,
@@ -106,6 +127,7 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
       officialRatings,
       years,
       tags,
+      matchAll,
       audioLanguages,
       subtitleLanguages,
       sortBy,
@@ -137,4 +159,27 @@ export const useLibraryFilters = (screenId: string): LibraryFilters | null => {
   }
 
   return own?.screenId === screenId ? own.filters : null;
+};
+
+/**
+ * The filters a screen puts back into the shared atoms when it gains focus: the
+ * ones useLibraryFilters gave it last. In a ref, since the focus effect that
+ * reads them writes them too, and must not depend on them.
+ *
+ * `keepPick` adds a pick. A phone's filter list can close once another screen
+ * holds the atoms, which then do not take it (useScreenFilter): it is kept here
+ * for the way back.
+ */
+export const useKeptFilters = (filters: LibraryFilters | null) => {
+  const keptFiltersRef = useRef(filters);
+  useEffect(() => {
+    keptFiltersRef.current = filters;
+  }, [filters]);
+
+  const keepPick = useCallback((picked: Partial<LibraryFilters>) => {
+    const kept = keptFiltersRef.current;
+    if (kept) keptFiltersRef.current = { ...kept, ...picked };
+  }, []);
+
+  return { keptFiltersRef, keepPick };
 };

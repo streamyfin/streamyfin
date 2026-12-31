@@ -1,7 +1,8 @@
-import { Keyboard, Platform, TextInput, View } from "react-native";
+import { Animated, Keyboard, Platform, TextInput, View } from "react-native";
 import { useScaledTVSizes } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { TvSearchView } from "@/modules/tv-search";
+import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
 // Height of the native search bar itself. The tvOS grid keyboard presents as
 // its own overlay when the field is focused, so we only reserve the bar height
@@ -27,6 +28,8 @@ export const TVSearchField = ({
 }) => {
   const typography = useScaledTVTypography();
   const sizes = useScaledTVSizes();
+  const { focused, handleFocus, handleBlur, animatedStyle } =
+    useTVFocusAnimation({ scaleAmount: 1.02 });
   return Platform.OS === "ios" ? (
     <View style={{ marginBottom: 24, height: SEARCH_AREA_HEIGHT }}>
       {/* No horizontal margin here: the native tvOS search bar centers
@@ -38,11 +41,11 @@ export const TVSearchField = ({
       />
     </View>
   ) : (
-    <View
-      style={{
-        marginHorizontal: sizes.padding.horizontal,
-        marginBottom: 24,
-      }}
+    <Animated.View
+      style={[
+        animatedStyle,
+        { marginHorizontal: sizes.padding.horizontal, marginBottom: 24 },
+      ]}
     >
       <TextInput
         testID='tv-search-field'
@@ -51,13 +54,17 @@ export const TVSearchField = ({
           width: "100%",
           backgroundColor: "#262626",
           borderRadius: 12,
-          paddingHorizontal: 20,
+          borderWidth: 2,
+          borderColor: focused ? "#FFFFFF" : "transparent",
+          paddingHorizontal: 18,
           fontSize: typography.body,
           color: "#fff",
         }}
         placeholder={placeholder}
         placeholderTextColor='rgba(255,255,255,0.4)'
         onChangeText={onChangeText}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
         defaultValue=''
         autoFocus={opensKeyboard}
         {...(opensKeyboard && {
@@ -65,6 +72,6 @@ export const TVSearchField = ({
           onSubmitEditing: Keyboard.dismiss,
         })}
       />
-    </View>
+    </Animated.View>
   );
 };

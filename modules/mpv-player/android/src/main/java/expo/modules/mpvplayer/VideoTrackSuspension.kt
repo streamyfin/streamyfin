@@ -48,7 +48,7 @@ internal class VideoTrackSuspension(
     val isSuspended: Boolean get() = suspended.get() != null
 
     /**
-     * The resume recovery's health check, from the main thread: [broken]
+     * The resume recovery's health check: [broken]
      * reads vid and the VO. A track off on purpose is not broken, and neither
      * is a look that a switch wrote vid during. A suspension marks itself and
      * then writes vid=no, so one landing between the suspension check and the

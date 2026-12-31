@@ -112,7 +112,6 @@ export function buildOfflineSeriesFromEpisodes(
     Name: firstEpisode.SeriesName,
     Type: "Series",
     ProductionYear: firstEpisode.ProductionYear,
-    Overview: firstEpisode.SeriesName,
   } as BaseItemDto;
 }
 

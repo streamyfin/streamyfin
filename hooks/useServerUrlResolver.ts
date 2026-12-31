@@ -11,7 +11,7 @@ export type ServerUrlResolverState =
   | { status: "idle" }
   | { status: "resolving" }
   | { status: "ok"; resolvedUrl: string; meta?: Record<string, unknown> }
-  | { status: "error"; reason: ResolveFailureReason };
+  | { status: "error"; reason: ResolveFailureReason; redirectedTo?: string };
 
 /**
  * Stateful wrapper around `resolveServerUrl` for screens.
@@ -56,7 +56,11 @@ export function useServerUrlResolver(
       setState(
         result.ok
           ? { status: "ok", resolvedUrl: result.url, meta: result.meta }
-          : { status: "error", reason: result.reason },
+          : {
+              status: "error",
+              reason: result.reason,
+              redirectedTo: result.redirectedTo,
+            },
       );
       return result;
     },

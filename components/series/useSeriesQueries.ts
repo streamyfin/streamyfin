@@ -33,7 +33,7 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     downloadsKeyPart(isOffline, refreshKey),
   ];
   const seriesPolling = useTVContentPolling(seriesKey, isOffline);
-  const { data: item } = useQuery({
+  const { data: item, isLoading: isItemLoading } = useQuery({
     queryKey: seriesKey,
     queryFn: async () => {
       if (isOffline) {
@@ -90,5 +90,5 @@ export function useSeriesQueries(seriesId: string, isOffline: boolean) {
     enabled: isOffline || (!!api && !!user?.Id),
   });
 
-  return { item, allEpisodes, isLoading };
+  return { item, isItemLoading, allEpisodes, isLoading };
 }
