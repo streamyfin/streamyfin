@@ -1082,7 +1082,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
       },
       {
         value: "default",
-        labelKey: "home.settings.appearance.display_size_default",
+        labelKey: "home.settings.appearance.display_size_medium",
       },
       {
         value: "large",
