@@ -81,6 +81,12 @@ export const RECEIVER_LOAD_TIMEOUT_MS = 30_000;
 export const RECEIVER_EARLIER_PLAY_WAIT_MS = 10_000;
 
 /**
+ * How long after an add to the TV's queue went again the first one may still come, once the TV changed track. Both
+ * read the same to the phone: past this wait, the same tracks at the end of the queue are another phone's add.
+ */
+export const RECEIVER_LATE_ADD_WAIT_MS = 10_000;
+
+/**
  * How long a receiver that finished an item, or reloads its stream, may stay
  * idle before it counts as stopped. It runs GET /Items and PlaybackInfo before
  * the next item buffers; until then the queue goes on, and a Play, Next or

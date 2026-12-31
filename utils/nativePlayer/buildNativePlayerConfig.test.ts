@@ -192,6 +192,46 @@ describe("the native player's stream headers", () => {
     ).not.toHaveProperty("User-Agent");
   });
 
+  // MpvStreamAccess.kt tells the server's streams from a channel's own by it.
+  test("carry the Authorization on a remote source the server transcodes", async () => {
+    setJellyfinHeaders({ "X-Proxy": "secret" }, SERVER);
+
+    expect(
+      await streamHeaders({
+        url: `${SERVER}/videos/1/master.m3u8`,
+        remote: true,
+        transcodingUrl: "/videos/1/master.m3u8",
+      }),
+    ).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+      "X-Proxy": "secret",
+    });
+  });
+
+  // A header of that name takes the place of the login.
+  test("leave the Authorization out of a remote source whose address holds a login", async () => {
+    expect(
+      await streamHeaders({
+        url: `${SERVER.replace("://", "://user:pass@")}/iptv/1.ts`,
+        remote: true,
+      }),
+    ).toEqual({ "Accept-Language": "sv" });
+  });
+
+  test("leave the Authorization out of a remote source that requires headers", async () => {
+    expect(
+      await streamHeaders({
+        url: `${SERVER}/iptv/1.m3u8`,
+        requiredHttpHeaders: { Referer: "https://channel.example/" },
+        remote: true,
+      }),
+    ).toEqual({
+      "Accept-Language": "sv",
+      Referer: "https://channel.example/",
+    });
+  });
+
   test("say nothing about the language to a remote stream", async () => {
     // The player sends its headers to whoever hosts the stream.
     expect(

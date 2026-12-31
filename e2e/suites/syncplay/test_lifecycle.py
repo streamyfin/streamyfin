@@ -80,6 +80,18 @@ class ComposeImagesTest(unittest.TestCase):
             self.assertRegex(image, r"@sha256:[0-9a-f]{64}$")
 
 
+class DefaultPortsTest(unittest.TestCase):
+    # The Android workflow builds the APK on the machine that then runs these servers. The
+    # Kotlin daemon outlives that build and listens on a random port from 17001 to 18000.
+    # Linux hands out ports from 32768 up.
+    def test_no_default_port_is_in_a_range_other_processes_draw_from(self):
+        for key in ("SYNCPLAY_PORT", "SYNCPLAY_SEERR_PORT", "SYNCPLAY_RADARR_PORT"):
+            port = int(setup.IDENTITY[key])
+            with self.subTest(key):
+                self.assertNotIn(port, range(17001, 18001))
+                self.assertLess(port, 32768)
+
+
 class IdentityTest(unittest.TestCase):
     def test_saved_identity_replaces_retyped_variables(self):
         with TemporaryDirectory() as directory:

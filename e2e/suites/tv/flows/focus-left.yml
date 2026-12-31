@@ -1,0 +1,15 @@
+# Moves the remote's focus left until TARGET has it: a flow says where it wants to be, never how many presses
+# away that is. Fails when the bound is reached without it.
+appId: com.fredrikburmester.streamyfin
+---
+- repeat:
+    times: 30
+    while:
+      notVisible:
+        id: ${TARGET}
+        focused: true
+    commands:
+      - pressKey: Remote Dpad Left
+- assertVisible:
+    id: ${TARGET}
+    focused: true

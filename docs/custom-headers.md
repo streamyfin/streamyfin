@@ -128,10 +128,11 @@ them.
 - **Disabled, blank, malformed and duplicated rows never reach a request.**
   `normalizeCustomHeaders` is the single gate.
 - **Some requests drop them when a redirect leads to another server.** On
-  Android: API calls, `fetch`, images, downloads and both ExoPlayer paths; the
-  session WebSocket does not follow such a redirect, and ExoPlayer follows none
-  from https to http. On iOS and tvOS: API calls, `fetch`, images, trickplay,
-  the lock screen artwork and the home carousel.
+  Android: API calls, `fetch`, images, downloads, both ExoPlayer paths and what
+  MPV plays through `HeaderRelay`; the session WebSocket does not follow such a
+  redirect, and ExoPlayer follows none from https to http. On iOS and tvOS: API
+  calls, `fetch`, images, trickplay, the lock screen artwork and the home
+  carousel.
   - Another server is another host or port than the address first asked, or http
     when that address is https. Each scheme's default port counts as none.
     `http://host` to `https://host` is the same server, `http://host:8096` to
@@ -170,6 +171,10 @@ them.
 ## Known limitations
 
 - **The rule on redirects covers the requests it names, and only those.**
+- **On Android, MPV plays the server's streams through the app when custom
+  headers are set.** `MpvStreamAccess` gives it an address on the device, and
+  `HeaderRelay` (`modules/network-session`) makes the requests with the app's
+  own client. Without custom headers MPV opens the URLs themselves.
 - **MPV applies headers globally, not per URL.** They are only sent when the
   main stream is served by the Jellyfin server. If an item's stream is a remote
   URL while its external subtitles are on Jellyfin, those subtitles load

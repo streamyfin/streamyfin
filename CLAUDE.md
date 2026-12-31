@@ -94,6 +94,7 @@ Playback and native player:
 - `exo-chrome-rebuilds-player-per-load` | the chrome's ExoPlayerEngine releases and rebuilds the player on every accepted load; preparing a new source on the instance that just hit STATE_ENDED stalled the next-episode swap for minutes; ExoPlayerView.kt deliberately keeps one instance (onTracksReady is once-per-view)
 - `mpv-tvos-player-exit-freeze` | mpv_terminate_destroy deadlocks main thread; use DispatchQueue.global()
 - `mpv-avfoundation-composite-osd-ordering` | MUST follow vo=avfoundation, before hwdec options
+- `mpv-gpu-shows-decoder-padding` | since mpv 0.42, `vo=gpu` with `hwdec=mediacodec` shows the decoder buffer's padding in green when mpv picks its "dumb mode"; Android TV sets `gpu-dumb-mode=no`, but not for 4K above 30 fps, where it drops frames
 - `simulator-draws-image-subtitles-at-layer-size` | the Simulator and tvOS overlay subtitles at the display layer's size with no video margins, so PGS bitmaps are scaled as if the video filled it (oversized in portrait, gone after rotating); devices composite into the video frame. Judge PGS geometry on a device
 - `thread-safe-state-for-stop-flags` | Stop flags need synchronous setter (stateQueue.sync not async)
 - `engine-agnostic-native-chrome` | The native chrome holds a ChromeEngine (transport and queue faces, both platforms) and reaches rendering through a cast; the engine rides config.engine, an unknown one is refused at presentPlayer; resolvers split engine vs renderer; the phone chrome's controls follow ChromeCapabilities; a remote engine is driven by the remote player (presentRemotePlayer), which every Cast entry opens since the SDK's expanded controls went
@@ -160,6 +161,7 @@ TV platform:
 - `tvos-sheet-close-takes-changed-page` | on tvOS a page that loses its last focused button while a sheet over it closes gives the focus to the tab bar; hold what it shows with useTVHeldUnderSheet
 - `tvos-tab-reselect-pops-the-page` | on tvOS, focus moving up to the selected tab reselects it, which pops the tab to its root; every TV tab sets `disablePopToTop`
 - `android-tv-splash-predraw-freezes-launcher` | Android 14+ TV creates no OS starting window, so expo-splash-screen's pre-draw gate freezes the launcher for 4s+ while Hermes boots; TV builds strip it in `plugins/withAndroidTVLaunchBackground.ts` and hand off from `windowBackground` to `TVLaunchCover`
+- `tvos-mmkv-lives-in-purgeable-caches` | react-native-mmkv writes to Library/Caches on tvOS, which the system empties between launches; keys the app cannot rebuild go in `DURABLE_STORAGE_KEYS`, which `utils/durableStorage.ts` mirrors to the Keychain
 
 Build and tooling:
 - `eas-archive-drops-gitignored-tracked-files` | EAS uploads skip anything matching .gitignore even if tracked; re-include required assets, keep asset require() at module scope

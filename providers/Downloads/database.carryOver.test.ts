@@ -6,12 +6,12 @@ import {
   DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
 } from "@/constants/Downloads";
+import { addDownloadedItem } from "@/test-utils/downloadedItems";
 import { DOCUMENTS, fakeFiles } from "@/test-utils/fileSystem";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { storage } from "@/utils/mmkv";
 import {
-  addDownloadedItem,
   clearAllDownloadedItems,
   getAllDownloadedItems,
   getDownloadedItemById,

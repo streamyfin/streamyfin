@@ -4,6 +4,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   RECEIVER_EARLIER_PLAY_WAIT_MS,
+  RECEIVER_LATE_ADD_WAIT_MS,
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
@@ -2178,6 +2179,22 @@ describe("the queue on a TV that edits it", () => {
       },
     );
 
+    test("an add that reaches the TV after it was sent again and the track changed is there once", async () => {
+      const { session, shown, idsOf, lose, report, settle, finish, deliver } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      const [late] = lose();
+      await report(149);
+      await settle();
+      await finish();
+      expect(session.getSnapshot().index).toBe(1);
+      await deliver(late);
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n"]);
+      expect(shown()).toEqual(["a", "b", "c", "n"]);
+    });
+
     test("a track added goes at the end when the TV went on meanwhile", async () => {
       const { tv, session, shown, idsOf, lose, settle, finish } =
         await start(0);
@@ -2615,7 +2632,27 @@ describe("the queue on a TV that edits it", () => {
       expect(shown()).toEqual(["a", "b", "c", "n"]);
     });
 
+    test("the same track added by another phone long after the TV changed track stays", async () => {
+      jest.useFakeTimers();
+      const { tv, session, idsOf, lose, report, settle, finish } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(149);
+      await settle();
+      jest.advanceTimersByTime(2_000);
+      await finish();
+      jest.advanceTimersByTime(120_000);
+      tv.entries.push({ id: "n" });
+      tv.version += 1;
+      await publish(tv.version, tv.index, idsOf());
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n", "n"]);
+    });
+
     test("the same track added by another phone later stays", async () => {
+      jest.useFakeTimers();
       const { tv, session, idsOf, lose, report, settle, finish } =
         await start(0);
       session.append([track("n")]);
@@ -2623,6 +2660,7 @@ describe("the queue on a TV that edits it", () => {
       lose();
       await report(40);
       await settle();
+      jest.advanceTimersByTime(RECEIVER_LATE_ADD_WAIT_MS);
       await finish();
       tv.entries.push({ id: "n" });
       tv.version += 1;
@@ -4763,6 +4801,82 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       await back(undefined, ["b", "ps-2", "playing", 1]);
       expect(timers()).toHaveLength(1);
       expect(shown(session)).toBe("off");
+    });
+
+    test("the end of a track already over does not stop the next one", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }]);
+      expect(shown(session)).toBe("off");
+    });
+
+    // As on the phone, where Next keeps "end of track" for the track it goes to.
+    test("the end of the track goes again on the track a Next goes to", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    // Sent as a new queue, not as a Next.
+    test("the end of the track goes again on a track tapped further on", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await session.jumpToIndex(2);
+      await back(undefined, ["c", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    test("the end of the track goes again after a Next with repeat one", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      session.setRepeat("one");
+      await flush();
+      await session.setSleepTimer("endOfTrack");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      // Kept in storage, for every session after this one.
+      session.setRepeat("off");
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    // Nothing goes to the TV for that Next: it is on its way there already.
+    test("the end of the track goes again on the track a Next goes to while the TV goes on to it", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    test("that Next keeps it for its own track only", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.next();
+      await receiverStatus("b", "ps-2", "playing", 1);
+      await receiverStatus("b", "ps-2", "idle", 0, "finished");
+      await back(undefined, ["c", "ps-3", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }]);
+      expect(shown(session)).toBe("off");
+    });
+
+    test("the end of the track goes again on a track tapped while the TV went on", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.jumpToIndex(2);
+      await receiverStatus("b", "ps-2", "playing", 0);
+      await flush();
+      await back(undefined, ["c", "ps-3", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
     });
 
     test("one that ended with the TV does not stop what is played next", async () => {

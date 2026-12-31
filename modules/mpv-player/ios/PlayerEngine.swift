@@ -17,7 +17,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 	/// None during a seek, nor while the next film opens: the one kept is from where playback was, and the
 	/// position is already where it goes.
 	var latestFrame: CVPixelBuffer? { isOpening || renderer?.isSeeking == true ? nil : keepingLayer.latestFrame }
-	/// From a load until its first picture. Main thread.
+	/// From just before a load until its first picture. Main thread.
 	private var isOpening = false
 
 	private var renderer: MPVLayerRenderer?
@@ -313,6 +313,11 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 
 	// MARK: - Loading
 
+	func willLoadVideo() {
+		isOpening = true
+		keepingLayer.dropFrame()
+	}
+
 	/// - Parameter force: reload even when the URL matches the current one.
 	///   The presented native player re-negotiates streams in place (burned-in
 	///   subtitles, bitrate changes) where the URL can legitimately repeat.
@@ -331,8 +336,7 @@ final class MPVPlayerEngine: NSObject, PlayerEngine {
 		pipController?.setLive(config.isLive)
 		closingPictureInPicture.forgetStart()
 		loadGeneration &+= 1
-		isOpening = true
-		keepingLayer.dropFrame()
+		willLoadVideo()
 		let currentLoadGeneration = loadGeneration
 		#if os(iOS)
 		hasRenderedFirstFrame = false

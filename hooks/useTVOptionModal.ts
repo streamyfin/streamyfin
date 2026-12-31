@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import useRouter from "@/hooks/useAppRouter";
+import { userAtom } from "@/utils/atoms/api";
 import {
   type TVOptionItem,
   tvOptionModalAtom,
@@ -33,7 +34,11 @@ export const useTVOptionModal = () => {
         deferApplyUntilDismissed: params.deferApplyUntilDismissed,
       });
       armPressedOpener();
-      router.push("/(auth)/tv-option-modal");
+      router.push(
+        store.get(userAtom)?.Id
+          ? "/(auth)/tv-option-modal"
+          : "/tv-login-option-modal",
+      );
     },
     [router],
   );

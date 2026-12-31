@@ -33,11 +33,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Colors } from "@/constants/Colors";
 import { LOGO_HEIGHT } from "@/constants/Images";
-import {
-  PICTURE_OVERLAP,
-  PICTURE_SHADE,
-  PICTURE_SHADE_REACH,
-} from "@/constants/TintedPage";
+import { PICTURE_OVERLAP } from "@/constants/TintedPage";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
 
@@ -69,10 +65,7 @@ interface Props extends ViewProps {
   episodePoster?: ReactElement;
   headerHeight?: number;
   onEndReached?: (() => void) | null | undefined;
-  /**
-   * Whether Android draws the picture under its header too, as iOS always does.
-   * The top of the picture is then shaded, so the header reads on a white one.
-   */
+  /** Whether Android draws the picture under its header too, as iOS always does. */
   headerOverPicture?: boolean;
   /** Colors the page fades to under its picture, on its way to black. */
   tint?: { top: string; bottom: string } | null;
@@ -83,14 +76,6 @@ const TINT_HEIGHT = 620;
 const TINT_FADE_TOP = -170;
 const TINT_FADE_BOTTOM = 40;
 const TINT_FADE_MS = 250;
-
-const [firstShade, secondShade, ...otherShades] = PICTURE_SHADE.opacities.map(
-  (opacity) => withAlpha(Colors.black, opacity),
-);
-const SHADE_COLORS = [firstShade, secondShade, ...otherShades] as const;
-
-/** The share of a scroll the picture stays behind by. */
-const PICTURE_LAG = 0.75;
 
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
@@ -164,7 +149,7 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           translateY: interpolate(
             scrollOffset.value + topInset,
             [-headerHeight, 0, headerHeight],
-            [-headerHeight / 2, 0, headerHeight * PICTURE_LAG],
+            [-headerHeight / 2, 0, headerHeight * 0.75],
           ),
         },
         {
@@ -177,17 +162,6 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
       ],
     };
   });
-
-  // The header does not move, so neither does its shade: it goes back down by
-  // what the picture goes up, or the icons lose it as the page scrolls.
-  const shadeAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateY:
-          Math.max(0, scrollOffset.value + topInset) * (1 - PICTURE_LAG),
-      },
-    ],
-  }));
 
   function isCloseToBottom({
     layoutMeasurement,
@@ -239,28 +213,6 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
           ]}
         >
           {headerImage}
-          {headerOverPicture && !Platform.isTV && (
-            <Animated.View
-              testID='parallax-shade'
-              pointerEvents='none'
-              style={[
-                {
-                  position: "absolute",
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: headerInset + PICTURE_SHADE_REACH,
-                },
-                shadeAnimatedStyle,
-              ]}
-            >
-              <LinearGradient
-                colors={SHADE_COLORS}
-                locations={PICTURE_SHADE.locations}
-                style={{ flex: 1 }}
-              />
-            </Animated.View>
-          )}
         </Animated.View>
 
         <View
