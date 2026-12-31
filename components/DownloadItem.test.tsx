@@ -2157,6 +2157,10 @@ describe("DownloadItems, picking seasons", () => {
       expect(
         screen.getByText("item_card.download.not_enough_space"),
       ).toBeTruthy();
+      // The server says each comes down as it is.
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
       await fireEvent.press(button());
       await act(async () => {
         await jest.runOnlyPendingTimersAsync();
@@ -2177,6 +2181,28 @@ describe("DownloadItems, picking seasons", () => {
       ).toBeTruthy();
       await confirmDownload();
       expect(sent()).toHaveLength(6);
+    });
+
+    // Six of the seven are known to come down as they are: 12 GB.
+    test("turns down what is known not to fit, whatever the rest weighs", async () => {
+      const unknown = of(4, 1);
+      jest.mocked(getDownloadDecision).mockImplementation(async ({ item }) => {
+        if (item?.Id === unknown.Id) throw new Error("offline");
+        return { kind: "direct" };
+      });
+      await open([...SHOW, unknown]);
+      await tab("series");
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+      await fireEvent.press(button());
+      await act(async () => {
+        await jest.runOnlyPendingTimersAsync();
+      });
+      expect(sent()).toEqual([]);
+      expect(
+        screen.getByText("item_card.download.not_enough_space"),
+      ).toBeTruthy();
     });
 
     // It is the most a conversion weighs: refusing on it would be a guess.

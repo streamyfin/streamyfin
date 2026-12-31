@@ -600,13 +600,20 @@ export const DownloadItems: React.FC<DownloadProps> = ({
 
   const free = sheetOpen ? freeSpace() : undefined;
   const totalSize = sheetOpen ? weigh(itemsToDownload) : undefined;
+  // What comes down for certain: the files the server sends as they are.
+  const certainSize = itemsToDownload.reduce((bytes, item) => {
+    const size = isTranscoded.get(item.Id) === false && weigh([item]);
+    return size && !size.isEstimate ? bytes + size.bytes : bytes;
+  }, 0);
+  // Download is refused on that alone. An estimate is the most a file can
+  // weigh, and often well over what it does, and a file the server has not
+  // answered for may be converted to something smaller: those only warn.
+  const isTooLarge = free !== undefined && certainSize > free;
+  const sizeNeeded =
+    totalSize ??
+    (isTooLarge ? { bytes: certainSize, isEstimate: false } : undefined);
   const isShortOfSpace =
-    totalSize !== undefined && free !== undefined && totalSize.bytes > free;
-  // An estimate is the most a file can weigh, and often well over what it does:
-  // that one is told, not refused. Neither is one the server could not be asked
-  // about, which it may convert to something smaller.
-  const isTooLarge =
-    isShortOfSpace && !totalSize.isEstimate && decisions.failed === 0;
+    sizeNeeded !== undefined && free !== undefined && sizeNeeded.bytes > free;
 
   const downloadLabel = () => {
     if (isBatch) {
@@ -1070,7 +1077,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                   >
                     {isShortOfSpace
                       ? t("item_card.download.not_enough_space", {
-                          needed: sizeLabel(totalSize),
+                          needed: sizeLabel(sizeNeeded),
                           free: readableDownloadSize(free),
                         })
                       : t("item_card.download.free_space", {
