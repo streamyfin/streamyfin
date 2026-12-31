@@ -67,6 +67,7 @@ import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { searchPeople, searchStudios } from "@/utils/jellyfin/search";
 import { logAndCaptureError } from "@/utils/log";
+import { searchEngineInUse } from "@/utils/searchEngine";
 import { isSeerrQuery } from "@/utils/seerr/queries";
 import { searchSeerr } from "@/utils/seerr/search";
 import { loadDiscoverSliders } from "@/utils/seerr/sliders";
@@ -106,7 +107,7 @@ export default function SearchPage() {
 
   const { q } = params as { q: string };
 
-  const [searchType, setSearchType] = useState<SearchType>("Library");
+  const [pickedType, setSearchType] = useState<SearchType>("Library");
 
   // Pulling down asks again for what the screen shows: Discover's rows and
   // the results of either search.
@@ -137,6 +138,9 @@ export default function SearchPage() {
 
   const { settings } = useSettings();
   const { seerrApi, seerrUser } = useSeerr();
+  // Seerr can sign out while Discover is open, and its tabs go with it.
+  // Covered by components/search/SearchPage.test.tsx.
+  const searchType = seerrApi ? pickedType : "Library";
   const [seerrOrderBy, setSeerrOrderBy] = useState<SeerrSearchSort>(
     SeerrSearchSort[SeerrSearchSort.DEFAULT] as unknown as SeerrSearchSort,
   );
@@ -146,9 +150,7 @@ export default function SearchPage() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>("Relevance");
   const [librarySortOrder, setLibrarySortOrder] = useState<SortOrder>("asc");
 
-  const searchEngine = useMemo(() => {
-    return settings?.searchEngine || "Jellyfin";
-  }, [settings]);
+  const searchEngine = searchEngineInUse(settings);
 
   useEffect(() => {
     if (q && q.length > 0) {
@@ -252,7 +254,7 @@ export default function SearchPage() {
 
         const response1 = await axios.get(url, {
           signal,
-          headers: getIntegrationHeaders("marlin"),
+          headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
         });
 
         const ids = response1.data.ids;
@@ -586,17 +588,46 @@ export default function SearchPage() {
   );
 
   // Seerr search for TV
-  const { data: seerrTVResults, isFetching: seerrTVLoading } = useQuery({
+  const seerrTVSearching =
+    Platform.isTV &&
+    !!seerrApi &&
+    searchType === "Discover" &&
+    debouncedSearch.length > 0;
+  const {
+    data: seerrTVResults,
+    isFetching: seerrTVFetching,
+    refetch: searchSeerrAgain,
+  } = useQuery({
     queryKey: ["search", "seerr", "tv", debouncedSearch],
     queryFn: async () => {
       return await searchSeerr(seerrApi, debouncedSearch);
     },
-    enabled:
-      Platform.isTV &&
-      !!seerrApi &&
-      searchType === "Discover" &&
-      debouncedSearch.length > 0,
+    enabled: seerrTVSearching,
   });
+  // The results Retry was pressed for, until the page shows others: only those
+  // may take the focus, if it is still on the button.
+  const seerrTVShown = [
+    searchType,
+    debouncedSearch,
+    seerrOrderBy,
+    seerrSortOrder,
+  ].join("|");
+  const [seerrTVRetried, setSeerrTVRetried] = useState<string | null>(null);
+  if (seerrTVRetried !== null && seerrTVRetried !== seerrTVShown) {
+    setSeerrTVRetried(null);
+  }
+  const retrySeerrTVSearch = useCallback(() => {
+    setSeerrTVRetried(seerrTVShown);
+    void searchSeerrAgain();
+  }, [searchSeerrAgain, seerrTVShown]);
+  // No answer, and none on its way, as on the phone (SeerrIndexPage). It stays
+  // up while a retry runs: the focus is on its button, and losing it would send
+  // the remote back to the tab bar.
+  // Covered by components/search/TVSeerrSearch.test.tsx.
+  const seerrTVFailed =
+    seerrTVSearching &&
+    !seerrTVResults &&
+    (!seerrTVFetching || seerrTVRetried !== null);
 
   // Seerr's results for TV, sorted as the phone sorts them.
   const seerrMovieResults = useMemo(
@@ -807,8 +838,12 @@ export default function SearchPage() {
         seerrMovies={seerrMovieResults}
         seerrTv={seerrTvResults}
         seerrPersons={seerrPersonResults}
-        seerrLoading={seerrTVLoading}
-        seerrNoResults={seerrTVNoResults}
+        seerrLoading={seerrTVFetching && !seerrTVFailed}
+        seerrNoResults={seerrTVNoResults && !seerrTVFailed}
+        seerrFailed={seerrTVFailed}
+        seerrRetrying={seerrTVFailed && seerrTVFetching}
+        seerrRetried={seerrTVRetried !== null}
+        onSeerrRetry={retrySeerrTVSearch}
         onSeerrMoviePress={handleSeerrMoviePress}
         onSeerrTvPress={handleSeerrTvPress}
         onSeerrPersonPress={handleSeerrPersonPress}

@@ -1,12 +1,17 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import { useCallback, useMemo } from "react";
 import { Platform } from "react-native";
 import { STUDIO_PAGE_SIZE, STUDIO_TV_PAGE_SIZE } from "@/constants/Search";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getStudioItems, nextStartIndex } from "@/utils/jellyfin/search";
+import { retryFailed } from "@/utils/query/retryFailed";
 
 const STUDIO_STALE_TIME_MS = 60 * 1000;
 
@@ -19,6 +24,7 @@ export const useStudioItems = (studioId: string) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const enabled = !!api && !!user?.Id && !!studioId;
+  const queryClient = useQueryClient();
 
   const { data: studio } = useQuery({
     // Both are asked as the user, so both are cached as theirs.
@@ -64,5 +70,15 @@ export const useStudioItems = (studioId: string) => {
     if (hasNextPage && !isFetchingNextPage) fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  return { studio, items, isLoading, loadMore };
+  // Set when the first page could not be loaded.
+  const retryLoad =
+    !data && !isLoading
+      ? () =>
+          retryFailed(queryClient, [
+            ["studio", studioId],
+            ["studio-items", studioId],
+          ])
+      : undefined;
+
+  return { studio, items, isLoading, loadMore, retryLoad };
 };

@@ -10,6 +10,7 @@ import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
+import { TVFocusBorder } from "./TVFocusBorder";
 
 export interface TVActorCardProps {
   person: Pick<BaseItemPerson, "Id" | "Name" | "Role" | "PrimaryImageTag">;
@@ -25,6 +26,7 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
 
     const api = useAtomValue(apiAtom);
     const photoSize = scaleSize(140);
+    const borderRadius = photoSize / 2;
     const imageUrl = getItemImageUrl(api, person, "primary", {
       width: photoSize,
       height: photoSize,
@@ -51,39 +53,39 @@ export const TVActorCard = React.forwardRef<ViewInstance, TVActorCardProps>(
             },
           ]}
         >
-          <View
-            style={{
-              width: photoSize,
-              height: photoSize,
-              borderRadius: scaleSize(70),
-              overflow: "hidden",
-              backgroundColor: "rgba(255,255,255,0.1)",
-              marginBottom: scaleSize(14),
-              borderWidth: scaleSize(2),
-              borderColor: focused ? "#FFFFFF" : "transparent",
-            }}
-          >
-            {imageUrl ? (
-              <Image
-                source={{ uri: imageUrl }}
-                style={{ width: "100%", height: "100%" }}
-                contentFit='cover'
-              />
-            ) : (
-              <View
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <Ionicons
-                  name='person'
-                  size={scaleSize(56)}
-                  color='rgba(255,255,255,0.4)'
+          <View style={{ marginBottom: scaleSize(14) }}>
+            <View
+              style={{
+                width: photoSize,
+                height: photoSize,
+                borderRadius,
+                overflow: "hidden",
+                backgroundColor: "rgba(255,255,255,0.1)",
+              }}
+            >
+              {imageUrl ? (
+                <Image
+                  source={{ uri: imageUrl }}
+                  style={{ width: "100%", height: "100%" }}
+                  contentFit='cover'
                 />
-              </View>
-            )}
+              ) : (
+                <View
+                  style={{
+                    flex: 1,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <Ionicons
+                    name='person'
+                    size={scaleSize(56)}
+                    color='rgba(255,255,255,0.4)'
+                  />
+                </View>
+              )}
+            </View>
+            {focused && <TVFocusBorder borderRadius={borderRadius} />}
           </View>
 
           <Text

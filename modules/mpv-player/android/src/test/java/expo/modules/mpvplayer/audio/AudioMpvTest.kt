@@ -1,8 +1,12 @@
 package expo.modules.mpvplayer.audio
 
+import expo.modules.mpvplayer.MpvStreamAccess
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +50,21 @@ class AudioMpvTest {
         // The file ended, or was cut, with none behind it: mpv is idle.
         assertEquals(false, starts("""[{"id":1,"filename":"a"}]"""))
         assertEquals(true, AudioMpv.startsAppended(null))
+    }
+
+    @Test
+    fun `mpv goes on to the next track by itself only when nothing about it differs`() {
+        val headers = mapOf("X-Gateway-Token" to "invented")
+        val next = AudioTrack(id = "2", url = "https://server.test/Audio/2/stream", headers = headers, title = "Two")
+        val playing = listOf(JSONObject("""{"id":1,"current":true}"""))
+        MpvStreamAccess.forAudio("https://server.test/Audio/1/stream", headers).use { access ->
+            assertSame(access, AudioMpv.accessForNext(next, access, headers, true, playing))
+            assertNull(AudioMpv.accessForNext(next, access, headers, false, playing))
+            assertNull(AudioMpv.accessForNext(next, access, emptyMap(), true, playing))
+            assertNull(AudioMpv.accessForNext(next.copy(url = "https://elsewhere.test/2"), access, headers, true, playing))
+            assertNull(AudioMpv.accessForNext(next, access, headers, true, listOf(JSONObject("""{"id":1}"""))))
+            assertNull(AudioMpv.accessForNext(next, null, headers, true, playing))
+        }
     }
 
     // Each list is what mpv was told, "" being its own way.

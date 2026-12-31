@@ -1,6 +1,8 @@
+import type * as RealFileSystem from "expo-file-system";
+
 const existing = new Set<string>();
 const deleted: string[] = [];
-const undeletable = new Set<string>();
+const locked = new Set<string>();
 const sizes = new Map<string, number>();
 const contents = new Map<string, Uint8Array>();
 const downloaded: { url: string; destination: string }[] = [];
@@ -38,7 +40,7 @@ class FakeEntry {
   }
 
   delete() {
-    if (undeletable.has(this.location)) throw new Error("EPERM");
+    if (locked.has(this.location)) throw new Error("EPERM");
     existing.delete(this.location);
     sizes.delete(this.location);
     contents.delete(this.location);
@@ -93,6 +95,28 @@ class FakeFile extends FakeEntry {
     downloaded.push({ url, destination: destination.uri });
     existing.add(destination.uri);
     return destination;
+  }
+
+  /**
+   * Puts the file on the fake disk with this content, over any it had. It lands after the call
+   * returns, as the native write does, so a caller that does not wait finds no file.
+   */
+  async write(content: ArrayBuffer | string) {
+    await Promise.resolve();
+    if (locked.has(this.location)) throw new Error("EPERM");
+    existing.add(this.location);
+    contents.set(
+      this.location,
+      typeof content === "string"
+        ? new TextEncoder().encode(content)
+        : new Uint8Array(content),
+    );
+  }
+
+  /** The file's content as it is at the call, decoded. */
+  async text() {
+    if (!this.exists) throw new Error("The file does not exist");
+    return new TextDecoder().decode(contents.get(this.location));
   }
 
   /** Re-keys the entry, like the real move: the old path stops existing. */
@@ -163,6 +187,12 @@ class FakeDirectory extends FakeEntry {
   }
 }
 
+/** What the fakes offer and the real classes do not: any name here fails the type check. */
+type Invented =
+  | Exclude<keyof FakeFile, keyof RealFileSystem.File>
+  | Exclude<keyof FakeDirectory, keyof RealFileSystem.Directory>;
+({}) satisfies Record<Invented, never>;
+
 /** Where `Paths.document` points in a spec. */
 export const DOCUMENTS = "file:///documents";
 /** Where `Paths.cache` points in a spec. */
@@ -180,8 +210,8 @@ export const DISK_AVAILABLE = 10_000_000_000;
  *
  * Only what the app's delete, download and completeness-probe paths call is implemented: the
  * `File` and `Directory` constructors, `uri`, `exists`, `size`, `delete()`,
- * `File.downloadFileAsync()`, `File.move()`, `File.info()`, `File.open()` with its handle's
- * `offset`, `size`, `readBytesSync()` and `close()`, and `create()` and `list()` on a directory.
+ * `File.downloadFileAsync()`, `File.write()`, `File.text()`, `File.move()`, `File.info()`, `File.open()` with its
+ * handle's `offset`, `size`, `readBytesSync()` and `close()`, and `create()` and `list()` on a directory.
  */
 export const fileSystemModule = {
   File: FakeFile,
@@ -229,14 +259,14 @@ export const fakeFiles = {
   setHandleSizeUnreadable: (value: boolean) => {
     unreadableHandleSizes = value;
   },
-  /** Makes deleting `path` throw, as a locked or protected file would. */
-  lock: (path: string) => void undeletable.add(withoutTrailingSlash(path)),
+  /** Makes deleting or writing `path` throw, as a locked or protected file would. */
+  lock: (path: string) => void locked.add(withoutTrailingSlash(path)),
   /** Empties the fake disk. Call it from `beforeEach` so tests stay isolated. */
   clear: () => {
     existing.clear();
     deleted.length = 0;
     downloaded.length = 0;
-    undeletable.clear();
+    locked.clear();
     sizes.clear();
     contents.clear();
     openHandles = 0;

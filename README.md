@@ -1,6 +1,12 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/brand/exports/github/banner@2x.png" alt="Streamyfin: your Jellyfin library, beautifully at home on every screen" width="100%">
+  <a href="https://www.buymeacoffee.com/fredrikbur3"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" height="41"></a>
 </p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/streamyfin/.github/refs/heads/main/streamyfin-github-banner.png" alt="Streamyfin" width="100%">
+</p>
+
+<h3 align="center">A free and open source Jellyfin client</h3>
 
 <p align="center">
   Movies and shows on iPhone, iPad, Android, Apple TV and Android TV, plus music and audiobooks on phones.<br>
@@ -20,6 +26,7 @@
   <img alt="Android 8.0 or later" src="https://img.shields.io/badge/Android-8.0+-3DDC84?style=flat-square&logo=android&logoColor=white">
   <img alt="Android TV" src="https://img.shields.io/badge/Android_TV-supported-3DDC84?style=flat-square&logo=androidtv&logoColor=white">
   <img alt="Jellyfin 10.10 or later" src="https://img.shields.io/badge/Jellyfin-10.10+-00A4DC?style=flat-square&logo=jellyfin&logoColor=white">
+  <a href="https://streamyfin.github.io/streamyfin-documentation/"><img alt="Documentation" src="https://img.shields.io/badge/Documentation-read-8B5CF6?style=flat-square&logo=readthedocs&logoColor=white"></a>
   <a href="https://discord.gg/BuGG9ZNhaE"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?style=flat-square&logo=discord&logoColor=white"></a>
   <a href="https://www.reddit.com/r/streamyfin/"><img alt="Reddit" src="https://img.shields.io/badge/Reddit-r%2Fstreamyfin-FF4500?style=flat-square&logo=reddit&logoColor=white"></a>
 </p>
@@ -50,7 +57,7 @@
   <tr>
     <td width="50%" valign="top">
       <h3>🎬 Plays almost anything</h3>
-      Streamyfin plays your files with <a href="https://mpv.io/">mpv</a>. Your server has to convert far fewer of them. On Android TV you can switch to ExoPlayer in the settings.
+      Streamyfin plays your files with <a href="https://mpv.io/">mpv</a>. Your server has to convert far fewer of them. On Android TV it uses ExoPlayer by default; you can switch to mpv in the settings.
     </td>
     <td width="50%" valign="top">
       <h3>📥 Downloads for offline</h3>
@@ -166,20 +173,18 @@ Bug fixes, features and good bug reports are all welcome. For a large change, op
 
 <table>
   <tr>
-    <td align="center"><a href="https://github.com/Alexk2309"><img src="https://github.com/Alexk2309.png?size=128" width="64" alt=""><br><sub><b>Alexk2309</b></sub></a></td>
-    <td align="center"><a href="https://github.com/herrrta"><img src="https://github.com/herrrta.png?size=128" width="64" alt=""><br><sub><b>herrrta</b></sub></a></td>
-    <td align="center"><a href="https://github.com/lostb1t"><img src="https://github.com/lostb1t.png?size=128" width="64" alt=""><br><sub><b>lostb1t</b></sub></a></td>
+    <td align="center"><a href="https://github.com/fredrikburmester"><img src="https://github.com/fredrikburmester.png?size=128" width="64" alt=""><br><sub><b>fredrikburmester</b></sub></a></td>
+    <td align="center"><a href="https://github.com/whoopsi-daisy"><img src="https://github.com/whoopsi-daisy.png?size=128" width="64" alt=""><br><sub><b>whoopsi-daisy</b></sub></a></td>
     <td align="center"><a href="https://github.com/Simon-Eklundh"><img src="https://github.com/Simon-Eklundh.png?size=128" width="64" alt=""><br><sub><b>Simon-Eklundh</b></sub></a></td>
-    <td align="center"><a href="https://github.com/topiga"><img src="https://github.com/topiga.png?size=128" width="64" alt=""><br><sub><b>topiga</b></sub></a></td>
-    <td align="center"><a href="https://github.com/lancechant"><img src="https://github.com/lancechant.png?size=128" width="64" alt=""><br><sub><b>lancechant</b></sub></a></td>
+    <td align="center"><a href="https://github.com/retardgerman"><img src="https://github.com/retardgerman.png?size=128" width="64" alt=""><br><sub><b>retardgerman</b></sub></a></td>
+    <td align="center"><a href="https://github.com/lostb1t"><img src="https://github.com/lostb1t.png?size=128" width="64" alt=""><br><sub><b>lostb1t</b></sub></a></td>
   </tr>
   <tr>
-    <td align="center"><a href="https://github.com/simoncaron"><img src="https://github.com/simoncaron.png?size=128" width="64" alt=""><br><sub><b>simoncaron</b></sub></a></td>
-    <td align="center"><a href="https://github.com/jakequade"><img src="https://github.com/jakequade.png?size=128" width="64" alt=""><br><sub><b>jakequade</b></sub></a></td>
-    <td align="center"><a href="https://github.com/Ryan0204"><img src="https://github.com/Ryan0204.png?size=128" width="64" alt=""><br><sub><b>Ryan0204</b></sub></a></td>
-    <td align="center"><a href="https://github.com/retardgerman"><img src="https://github.com/retardgerman.png?size=128" width="64" alt=""><br><sub><b>retardgerman</b></sub></a></td>
-    <td align="center"><a href="https://github.com/whoopsi-daisy"><img src="https://github.com/whoopsi-daisy.png?size=128" width="64" alt=""><br><sub><b>whoopsi-daisy</b></sub></a></td>
+    <td align="center"><a href="https://github.com/Alexk2309"><img src="https://github.com/Alexk2309.png?size=128" width="64" alt=""><br><sub><b>Alexk2309</b></sub></a></td>
+    <td align="center"><a href="https://github.com/herrrta"><img src="https://github.com/herrrta.png?size=128" width="64" alt=""><br><sub><b>herrrta</b></sub></a></td>
     <td align="center"><a href="https://github.com/Gauvino"><img src="https://github.com/Gauvino.png?size=128" width="64" alt=""><br><sub><b>Gauvino</b></sub></a></td>
+    <td align="center"><a href="https://github.com/lancechant"><img src="https://github.com/lancechant.png?size=128" width="64" alt=""><br><sub><b>lancechant</b></sub></a></td>
+    <td align="center"><a href="https://github.com/topiga"><img src="https://github.com/topiga.png?size=128" width="64" alt=""><br><sub><b>topiga</b></sub></a></td>
   </tr>
 </table>
 
@@ -198,8 +203,6 @@ Streamyfin is developed by [Fredrik Burmester](https://github.com/fredrikburmest
 
 [Hexabyte](https://hexabyte.se/en/vps/?currency=eur) and [SweHosting](https://swehosting.se/en/#tj%C3%A4nster) provide the VPS hosting.
 
-<a href="https://www.buymeacoffee.com/fredrikbur3"><img src="https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png" alt="Buy Me A Coffee" height="41"></a>
-
 ## ⭐ Star history
 
 [![Star History Chart](https://star-history.dera.page/svg?repos=streamyfin/streamyfin&type=Date)](https://star-history.dera.page/#streamyfin/streamyfin&Date)
@@ -207,5 +210,7 @@ Streamyfin is developed by [Fredrik Burmester](https://github.com/fredrikburmest
 ## 📄 License
 
 Streamyfin is licensed under the [Mozilla Public License 2.0](./LICENSE.txt). You can use, change and share it. If you share a changed version, publish your changes to the MPL-licensed files under the same license. A larger work may combine those files with code under other licenses.
+
+The license does not cover the Streamyfin name and logo. See the [brand guide](https://github.com/streamyfin/.github/tree/main/brand#license-of-the-name-and-logo).
 
 <p align="center"><sub>Streamyfin is for streaming media you own and control, and it contains no media of its own. Piracy is not supported: questions about it, and links to tools or sites for it, are not allowed in any Streamyfin channel.</sub></p>

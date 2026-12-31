@@ -14,9 +14,11 @@ import {
 export const useArtworkColor = (
   imageUrl: string | null,
   headers?: Record<string, string>,
+  /** What names the image in the cache, for one given as its data. */
+  cacheName: string | null = imageUrl,
 ): string | null | undefined =>
   useQuery({
-    queryKey: ["playerTint", imageUrl],
+    queryKey: ["playerTint", cacheName],
     // An image that does not load is not an error to report: the row shows it.
     queryFn: () =>
       extractImageColor(imageUrl as string, headers, { vivid: true }).catch(

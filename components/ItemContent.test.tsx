@@ -1,5 +1,5 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { ItemContent } from "@/components/ItemContent";
 import { navigation } from "@/test-utils/expoRouter";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
@@ -92,9 +92,6 @@ jest.mock("@/modules/mpv-player", () => ({
 jest.mock("@/components/cast/OutputButton", () => ({
   OutputButton: () => null,
 }));
-jest.mock("@/hooks/useOrientation", () => ({
-  useOrientation: () => ({ isLandscape: false, orientation: 1 }),
-}));
 jest.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
   NotificationFeedbackType: {
@@ -130,6 +127,20 @@ type PlayButtonProps = {
   disabled?: boolean;
 };
 let mockPlayButtonProps: PlayButtonProps | null = null;
+let mockOptionsProps: { onShowDetails?: () => void } | null = null;
+jest.mock("@/components/MediaSourceButton", () => ({
+  MediaSourceButton: (props: { onShowDetails?: () => void }) => {
+    mockOptionsProps = props;
+    return null;
+  },
+}));
+let mockHasDownload = false;
+jest.mock("@/components/DownloadItem", () => ({
+  DownloadPageItem: () => {
+    mockHasDownload = true;
+    return null;
+  },
+}));
 jest.mock("@/components/PlayButton", () => ({
   PlayButton: (props: PlayButtonProps) => {
     mockPlayButtonProps = props;
@@ -139,6 +150,7 @@ jest.mock("@/components/PlayButton", () => ({
 // What the page's own item query answers when something asks for it.
 let mockFullItem: BaseItemDto | null = null;
 jest.mock("@/hooks/useItemQuery", () => ({
+  ...jest.requireActual("@/hooks/useItemQuery"),
   useItemQueryOptions: () => ({
     queryKey: ["item", "movie-1", "all"],
     queryFn: async () => mockFullItem,
@@ -181,6 +193,8 @@ const renderPage = async (
 
 beforeEach(() => {
   mockPlayButtonProps = null;
+  mockOptionsProps = null;
+  mockHasDownload = false;
   mockVersionItem = null;
   mockFullItem = movieWithSources;
 });
@@ -288,4 +302,59 @@ test("keeps Play off while a picked episode is only the row's copy", async () =>
 
   await rerender(<ItemContent item={movie} isItemProvisional={false} />);
   expect(mockPlayButtonProps?.disabled).toBe(false);
+});
+
+test("a movie has a download, a program on Live TV has none", async () => {
+  await renderPage(movieWithSources);
+  expect(mockHasDownload).toBe(true);
+
+  mockHasDownload = false;
+  const program: BaseItemDto = { ...movie, Id: "program-1", Type: "Program" };
+  const { Wrapper } = createPerfWrapper();
+  await render(<ItemContent item={program} itemWithSources={program} />, {
+    wrapper: Wrapper,
+  });
+  expect(mockHasDownload).toBe(false);
+});
+
+test("an episode's page names the season its row of episodes is from", async () => {
+  const episode: BaseItemDto = {
+    ...movie,
+    Id: "episode-1",
+    Type: "Episode",
+    SeriesId: "series-1",
+    SeasonId: "season-2",
+    SeasonName: "The Second Season",
+  };
+  const { Wrapper } = createPerfWrapper();
+  await render(<ItemContent item={episode} itemWithSources={episode} />, {
+    wrapper: Wrapper,
+  });
+  expect(screen.getByText("The Second Season")).toBeTruthy();
+});
+
+// The menu opened a sheet that was not on the page.
+test("details are offered only for a file whose streams are known", async () => {
+  await renderPage(movieWithSources);
+  expect(mockOptionsProps?.onShowDetails).toBeUndefined();
+
+  await renderPage({
+    ...movieWithSources,
+    MediaSources: [{ Id: "movie-1", MediaStreams: [{ Type: "Video" }] }],
+  });
+  expect(mockOptionsProps?.onShowDetails).toBeInstanceOf(Function);
+});
+
+// Without the full item the button has nothing to open, and once that request
+// has failed nothing is on its way: it would spin for as long as the page is up.
+test("drops the media options button once the full item has failed to load", async () => {
+  const { Wrapper } = createPerfWrapper();
+  const { rerender } = await render(<ItemContent item={movie} />, {
+    wrapper: Wrapper,
+  });
+  expect(mockOptionsProps).not.toBeNull();
+
+  mockOptionsProps = null;
+  await rerender(<ItemContent item={movie} itemWithSourcesFailed />);
+  expect(mockOptionsProps).toBeNull();
 });

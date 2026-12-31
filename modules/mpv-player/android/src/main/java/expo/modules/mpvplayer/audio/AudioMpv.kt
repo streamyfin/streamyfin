@@ -1,5 +1,6 @@
 package expo.modules.mpvplayer.audio
 
+import expo.modules.mpvplayer.MpvStreamAccess
 import org.json.JSONObject
 import kotlin.math.cbrt
 
@@ -19,6 +20,19 @@ internal object AudioMpv {
      * entry, and an append starts nothing. A list that cannot be read is taken as playing.
      */
     fun startsAppended(playlist: List<JSONObject>?): Boolean = playlist?.any { it.optBoolean("current") } ?: true
+
+    /**
+     * How mpv reaches [next] by itself, behind the file it plays through [access] with [headers]. Null when it cannot:
+     * other headers, a server [access] does not serve, another way to seek ([seeksAsSet]), or a list that ran out.
+     */
+    fun accessForNext(
+        next: AudioTrack,
+        access: MpvStreamAccess?,
+        headers: Map<String, String>,
+        seeksAsSet: Boolean,
+        playlist: List<JSONObject>?,
+    ): MpvStreamAccess? =
+        access?.takeIf { seeksAsSet && next.headers == headers && it.serves(next.url) && startsAppended(playlist) }
 }
 
 /**

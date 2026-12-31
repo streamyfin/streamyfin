@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +59,9 @@ fun TvPlayerScreen(
             viewModel.showStillWatching ||
             viewModel.showExitConfirmation
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // The end-to-end bench reads this name on screen: the native controls are up, over that engine.
+    val marker = if (viewModel.isMpvEngine) "native-player-mpv" else "native-player-exoplayer"
+    Box(modifier = modifier.fillMaxSize().semantics { testTagsAsResourceId = true }.testTag(marker)) {
         // --- 1. Scrims & Chrome Layer ---
         AnimatedVisibility(
             visible = showChrome && !isModalOpen,

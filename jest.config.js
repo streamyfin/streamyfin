@@ -16,6 +16,8 @@ module.exports = {
     "^expo-router$": "<rootDir>/test-utils/expoRouterModule.ts",
     "^@expo/vector-icons$": "<rootDir>/test-utils/vectorIconsModule.ts",
     "^react-native-mmkv$": "<rootDir>/test-utils/mmkvModule.ts",
+    // What react-native's index loads for `Settings`.
+    "/Libraries/Settings/Settings$": "<rootDir>/test-utils/nativeSettings.ts",
     "^react-i18next$": "<rootDir>/test-utils/i18nextModule.ts",
     "^@gorhom/bottom-sheet$": "<rootDir>/test-utils/bottomSheetModule.ts",
     "^@react-native-community/netinfo$":
@@ -24,7 +26,7 @@ module.exports = {
       "<rootDir>/test-utils/safeAreaModule.ts",
   },
   transformIgnorePatterns: [
-    "node_modules/(?!(.bun|(jest-)?react-native|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/.*|@jellyfin/sdk|@shopify/flash-list|native-base|react-native-svg|standard-navigation|jotai))",
+    "node_modules/(?!(.bun|(jest-)?react-native|@gorhom/bottom-sheet|@react-native(-community)?|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/.*|@jellyfin/sdk|@shopify/flash-list|native-base|react-native-svg|standard-navigation|jotai))",
   ],
   collectCoverageFrom: [
     "utils/**/*.{ts,tsx}",

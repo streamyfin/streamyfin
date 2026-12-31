@@ -14,13 +14,15 @@ import {
 import { toast } from "sonner-native";
 import { DEFAULT_AUDIOBOOK_PLAYBACK_RATE } from "@/constants/Audiobooks";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { bookContent, setBooksOffline } from "@/services/audio/bookContent";
+import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { useSettings } from "@/utils/atoms/settings";
 import type { Audiobook } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
-import { accountKeyFor, getBookmarks } from "@/utils/audiobooks/storage";
+import { getBookmarks } from "@/utils/audiobooks/storage";
 import { sendPendingBookSaves } from "@/utils/audiobooks/sync";
 import { logAndCaptureError } from "@/utils/log";
 import {
@@ -57,6 +59,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   updateSettingsRef.current = updateSettings;
   const queryClient = useQueryClient();
   const { isConnected, serverConnected } = useNetworkStatus();
+  const { subscribe } = useWebSocketContext();
   const isOffline = !isConnected || serverConnected === false;
   const snapshot = useSyncExternalStore(subscribeSnapshot, getSnapshot);
   // Read for its updates: the place in the book follows the session's.
@@ -66,6 +69,10 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   useEffect(() => setBooksOffline(isOffline), [isOffline]);
   // Never detached: the book plays on, and keeps its rules, once the screens are gone.
   useEffect(() => bookContent.keepAttached(), []);
+  useEffect(
+    () => subscribe("Playstate", bookContent.handleServerCommand),
+    [subscribe],
+  );
 
   const isBook = snapshot.kind === "book";
   const current = isBook ? snapshot.entries[snapshot.index] : undefined;
@@ -94,6 +101,13 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   const invalidateBooks = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ["audiobooks"] });
   }, [queryClient]);
+
+  // Kept for the account: a sleep timer changes the player each second, and the
+  // open list would read the storage again each time.
+  const readBookmarks = useCallback(
+    (bookId: string) => getBookmarks(accountKeyFor(user), bookId),
+    [user],
+  );
 
   /** Tells the server, part by part: dated in part order, the part dated last is where other devices resume. */
   const markOnServer = useCallback(
@@ -148,6 +162,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       playedKey.current = null;
   }, [currentKey, snapshot.state]);
   // A book that cannot load says so, as the old player did.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(isOffline): said once per error, not again when the network changes
   useEffect(() => {
     if (!book.error) return;
     toast.error(
@@ -220,8 +235,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       },
       addBookmark: bookContent.addBookmarkHere,
       removeBookmark: bookContent.removeBookmark,
-      getBookmarks: (bookId: string) =>
-        getBookmarks(accountKeyFor(user), bookId),
+      getBookmarks: readBookmarks,
     }),
     [
       book,
@@ -232,7 +246,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
       settings?.audiobookSkipBackSeconds,
       settings?.audiobookSkipForwardSeconds,
       markOnServer,
-      user,
+      readBookmarks,
     ],
   );
 

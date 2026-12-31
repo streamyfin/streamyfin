@@ -1,4 +1,4 @@
-import { streamystatsAnswersSearch } from "./searchEngine";
+import { searchEngineInUse, streamystatsAnswersSearch } from "./searchEngine";
 
 describe("whether Streamystats answers the searches", () => {
   test("is what the search engine is set to", () => {
@@ -22,5 +22,29 @@ describe("whether Streamystats answers the searches", () => {
   test("is no before the settings are read", () => {
     expect(streamystatsAnswersSearch(null)).toBe(false);
     expect(streamystatsAnswersSearch(undefined)).toBe(false);
+  });
+});
+
+// The engine is the device's, its address the account's: an account without
+// one got no result at all.
+describe("the engine that answers", () => {
+  const STATS = { streamyStatsServerUrl: "https://stats.example" };
+  const MARLIN = { marlinServerUrl: "https://marlin.example" };
+
+  test.each([
+    ["Streamystats", STATS, "Streamystats"],
+    ["Streamystats", MARLIN, "Jellyfin"],
+    ["Marlin", MARLIN, "Marlin"],
+    ["Marlin", { ...STATS, marlinServerUrl: "" }, "Jellyfin"],
+    ["Jellyfin", { ...STATS, ...MARLIN }, "Jellyfin"],
+    [undefined, STATS, "Jellyfin"],
+  ] as const)("picked %s with %j: %s", (searchEngine, addresses, answers) => {
+    expect(searchEngineInUse({ ...addresses, searchEngine } as never)).toBe(
+      answers,
+    );
+  });
+
+  test("is Jellyfin before the settings are read", () => {
+    expect(searchEngineInUse(null)).toBe("Jellyfin");
   });
 });

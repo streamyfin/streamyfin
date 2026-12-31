@@ -3,9 +3,12 @@ import {
   canRequest,
   canRequestForOthers,
   canRequestMore,
+  picksFor,
+  requestDefaults,
   requestOffer,
   requestTagIds,
   requestTagsLabel,
+  stillOffered,
 } from "./requests";
 import {
   type MediaInfo,
@@ -304,6 +307,69 @@ const tags: ServarrTag[] = [
   { id: 3, label: "kids" },
 ];
 
+describe("requestDefaults", () => {
+  const profiles = [
+    { id: 1, name: "HD" },
+    { id: 2, name: "Remux anime" },
+  ];
+  const rootFolders = [
+    { id: 1, path: "/series", freeSpace: 0, totalSpace: 0 },
+    { id: 2, path: "/anime", freeSpace: 0, totalSpace: 0 },
+  ];
+  const server = {
+    id: 0,
+    name: "Sonarr",
+    is4k: false,
+    isDefault: true,
+    activeProfileId: 1,
+    activeDirectory: "/series",
+    activeTags: [1, 3],
+    activeAnimeProfileId: 2,
+    activeAnimeDirectory: "/anime",
+    activeAnimeTags: [2],
+  };
+  const service = { server, profiles, rootFolders, tags };
+
+  test("starts an anime from the settings kept for them, and only an anime", () => {
+    expect(requestDefaults(service, true)).toEqual({
+      profile: profiles[1],
+      folder: rootFolders[1],
+      tags: [tags[1]],
+    });
+    expect(requestDefaults(service, false)).toEqual({
+      profile: profiles[0],
+      folder: rootFolders[0],
+      tags: [tags[0], tags[2]],
+    });
+  });
+
+  // As Seerr's own form: the tags alone are taken as they are.
+  test("falls back to the series' profile and folder, not to their tags", () => {
+    const bare = {
+      ...server,
+      activeAnimeProfileId: undefined,
+      activeAnimeDirectory: "",
+      activeAnimeTags: [],
+    };
+    expect(requestDefaults({ ...service, server: bare }, true)).toEqual({
+      profile: profiles[0],
+      folder: rootFolders[0],
+      tags: [],
+    });
+  });
+
+  test("gives none for an entry the server no longer has, nor before it answers", () => {
+    const none = { profile: undefined, folder: undefined, tags: [] };
+    expect(
+      requestDefaults(
+        { ...service, profiles: [], rootFolders: [], tags: [] },
+        true,
+      ),
+    ).toEqual(none);
+    expect(requestDefaults(undefined, true)).toEqual(none);
+  });
+});
+
 describe("requestTagIds", () => {
   test("carries the server's default tags until one is toggled", () => {
     expect(requestTagIds(undefined, [tags[0], tags[2]])).toEqual([1, 3]);
@@ -325,5 +391,54 @@ describe("requestTagsLabel", () => {
   // The field was left blank, which read as not loaded rather than no tag.
   test("gives nothing to show for no tag, so the sheet can say so", () => {
     expect(requestTagsLabel(tags, [])).toBeUndefined();
+  });
+});
+
+describe("picksFor", () => {
+  const picks = { serverId: 0, profileId: 3, tags: [1], userId: 2 };
+
+  test("keeps the picks made on the same server", () => {
+    expect(picksFor(picks, 0)).toBe(picks);
+  });
+
+  test("keeps only the user on another server", () => {
+    expect(picksFor(picks, 5)).toEqual({ serverId: 5, userId: 2 });
+  });
+});
+
+describe("stillOffered", () => {
+  const service = {
+    profiles: [{ id: 1, name: "HD" }],
+    rootFolders: [{ id: 1, path: "/films", totalSpace: 0 }],
+    tags,
+  };
+
+  test("keeps what the server still has", () => {
+    const picks = {
+      serverId: 0,
+      profileId: 1,
+      rootFolder: "/films",
+      tags: [2],
+      userId: 2,
+    };
+    expect(stillOffered(picks, service, [{ id: 2 }])).toEqual(picks);
+  });
+
+  // The request spreads these over the defaults, which a key left undefined
+  // would hide.
+  test("leaves out the keys of what is gone, and only the tags that are", () => {
+    const left = stillOffered(
+      {
+        serverId: 0,
+        profileId: 9,
+        rootFolder: "/old",
+        tags: [2, 9],
+        userId: 9,
+      },
+      service,
+      [{ id: 2 }],
+    );
+    expect(Object.keys(left)).toEqual(["serverId", "tags"]);
+    expect(left.tags).toEqual([2]);
   });
 });

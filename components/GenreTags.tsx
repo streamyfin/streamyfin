@@ -9,6 +9,7 @@ import {
   View,
   type ViewProps,
 } from "react-native";
+import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { GlassSurface } from "./common/GlassSurface";
 import { Text } from "./common/Text";
@@ -60,10 +61,12 @@ export const Tag: React.FC<
           style={{
             paddingHorizontal: 16,
             paddingVertical: 10,
-            backgroundColor: "rgba(0,0,0,0.3)",
+            backgroundColor: Colors.black30,
           }}
         >
-          <Text style={{ fontSize: typography.callout, color: "#E5E7EB" }}>
+          <Text
+            style={{ fontSize: typography.callout, color: Colors.foreground }}
+          >
             {text}
           </Text>
         </View>
@@ -72,7 +75,7 @@ export const Tag: React.FC<
   }
 
   return (
-    <View className='bg-neutral-800 rounded-full px-2 py-1' {...props}>
+    <View className='bg-surface-raised rounded-full px-2 py-1' {...props}>
       <Text className={textClass} style={textStyle}>
         {text}
       </Text>
@@ -97,7 +100,7 @@ export const Tags: React.FC<
 
   return (
     <View
-      className={`flex flex-row flex-wrap ${props.className}`}
+      className='flex flex-row flex-wrap'
       style={{ gap: Platform.isTV ? 12 : 4 }}
       {...props}
     >

@@ -181,4 +181,28 @@ describe("SearchPage", () => {
     await fireEvent.press(screen.getByText("Library tab"));
     expect(screen.getByText("skeleton")).toBeTruthy();
   });
+
+  // Its session over (#3022), Discover has no tab to leave it by, and nothing
+  // to show.
+  test("goes back to the library while Seerr is signed out", async () => {
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    api.mock.reset();
+    api.mock.onAny().reply(() => new Promise(() => {}));
+    mockSeerrApi = {};
+    await render(<SearchPage />, { wrapper: createPerfWrapper().Wrapper });
+    await fireEvent.press(screen.getByText("Discover tab"));
+
+    mockSeerrApi = undefined;
+    await act(async () =>
+      mockSearchBar.onChangeText?.({ nativeEvent: { text: "star" } }),
+    );
+    await waitFor(() => screen.getByText("skeleton"));
+
+    // Signed in again, it is back on the tab the user had picked.
+    mockSeerrApi = {};
+    await act(async () =>
+      mockSearchBar.onChangeText?.({ nativeEvent: { text: "stars" } }),
+    );
+    await waitFor(() => expect(screen.queryByText("skeleton")).toBeNull());
+  });
 });

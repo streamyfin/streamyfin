@@ -7,6 +7,7 @@ import type { PropsWithChildren } from "react";
 import { toast } from "sonner-native";
 import { PLAY_QUEUE_MAX_ITEMS } from "@/constants/Playback";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import { makeItemsServer } from "@/test-utils/itemsServer";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import type { LibraryItemsFilter } from "@/utils/library/libraryItemsQuery";
@@ -83,7 +84,7 @@ const setup = (items: BaseItemDto[] | null) => {
       <JotaiProvider store={store}>{children}</JotaiProvider>
     </QueryClientProvider>
   );
-  return { api, store, wrapper };
+  return { api, client, store, wrapper };
 };
 
 const start = async (
@@ -260,5 +261,38 @@ describe("library Play All and Shuffle", () => {
     api.mock.onGet(/\/Items/).reply(200, { Items: [movie("a")] });
     await act(() => result.current.shuffle());
     expect(mockPlayMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test("queues only what has every genre picked, and no more than the cap", async () => {
+    const server = makeItemsServer(
+      Array.from({ length: PLAY_QUEUE_MAX_ITEMS + 2 }, (_, index) =>
+        movie(`m${index}`, {
+          Genres: index === 1 ? ["Drama"] : ["Drama", "Crime"],
+          MediaSources: [{ Id: `source-${index}` }],
+        }),
+      ),
+    );
+    const { store, wrapper } = setup([]);
+    store.set(apiAtom, server.api);
+    const { result } = await renderHook(
+      () =>
+        useLibraryPlayQueue({
+          ...horrorMovies,
+          genres: ["Drama", "Crime"],
+          matchAll: ["genres"],
+        }),
+      { wrapper },
+    );
+
+    await act(() => result.current.playAll());
+
+    const queue = store.get(shuffleQueueAtom)?.items ?? [];
+    expect(queue.map((item) => item.Id).slice(0, 3)).toEqual([
+      "m0",
+      "m2",
+      "m3",
+    ]);
+    expect(queue).toHaveLength(PLAY_QUEUE_MAX_ITEMS);
+    expect(queue[0].MediaSources).toEqual([{ Id: "source-0" }]);
   });
 });

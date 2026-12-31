@@ -19,6 +19,7 @@ import {
   type CheckedServer,
   checkJellyfinServer,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "@/utils/jellyfin/checkServer";
 import { writeErrorLog } from "@/utils/log";
@@ -28,7 +29,12 @@ import {
   getPreviousServers,
   type SavedServer,
   type SavedServerAccount,
+  savedServerAddress,
 } from "@/utils/secureCredentials";
+import {
+  isRemovingAccount,
+  whileRemovingAccount,
+} from "@/utils/tvAccountRemoval";
 import { TVAddServerForm } from "./TVAddServerForm";
 import { TVAddUserForm } from "./TVAddUserForm";
 import { TVPasswordEntryModal } from "./TVPasswordEntryModal";
@@ -61,6 +67,7 @@ export const TVLogin: React.FC = () => {
     loginWithSavedCredential,
     loginWithPassword,
     saveCurrentAccount,
+    removeSavedCredential,
     removeSavedServer,
   } = useJellyfin();
 
@@ -277,6 +284,13 @@ export const TVLogin: React.FC = () => {
           );
           return;
         }
+        if (error instanceof RedirectedElsewhereError) {
+          Alert.alert(
+            t("login.connection_failed"),
+            t("login.address_redirects_elsewhere", { address: error.address }),
+          );
+          return;
+        }
         if (__DEV__) console.error("[TVLogin] Error in handleConnect:", error);
       } finally {
         if (isCurrent()) setLoadingServerCheck(false);
@@ -314,9 +328,17 @@ export const TVLogin: React.FC = () => {
     }
   };
 
+  const openAddUser = (address: string) => {
+    // Set the server in JellyfinProvider and go to add-user. Under the address
+    // it left, it would be saved again, with no accounts.
+    setServer({ address: savedServerAddress(address) });
+    setCurrentScreen("add-user");
+  };
+
   // Handle user selection
   const handleUserSelect = async (account: SavedServerAccount) => {
     if (!currentServer) return;
+    if (isRemovingAccount(currentServer.address, account.userId)) return;
 
     switch (account.securityType) {
       case "none":
@@ -427,10 +449,34 @@ export const TVLogin: React.FC = () => {
     setSelectedAccount(null);
   };
 
-  // Handle forgot PIN
+  // Handle forgot PIN: the saved account goes, the password sign-in opens
   const handleForgotPIN = async () => {
     setSelectedAccount(null);
     setPinModalVisible(false);
+    if (!currentServer || !selectedAccount) return;
+    const { address } = currentServer;
+    openAddUser(address);
+    try {
+      await whileRemovingAccount(address, selectedAccount.userId, () =>
+        removeSavedCredential(address, selectedAccount.userId),
+      );
+    } catch {
+      // Still saved, so it stays among the users. The password still works.
+      return;
+    }
+    refreshServers();
+    // The users shown on the way back come from this copy. A server that moved
+    // to its root meanwhile is no longer saved under this address.
+    setCurrentServer((server) =>
+      server?.address === address
+        ? (getPreviousServers().find((s) => s.address === address) ?? {
+            ...server,
+            accounts: server.accounts.filter(
+              ({ userId }) => userId !== selectedAccount.userId,
+            ),
+          })
+        : server,
+    );
   };
 
   // Handle login with credentials (from add user form)
@@ -649,11 +695,7 @@ export const TVLogin: React.FC = () => {
           <TVUserSelectionScreen
             server={currentServer}
             onUserSelect={handleUserSelect}
-            onAddUser={() => {
-              // Set the server in JellyfinProvider and go to add-user
-              setServer({ address: currentServer.address });
-              setCurrentScreen("add-user");
-            }}
+            onAddUser={() => openAddUser(currentServer.address)}
             onChangeServer={handleChangeServer}
             disabled={isAnyModalOpen || loading}
           />

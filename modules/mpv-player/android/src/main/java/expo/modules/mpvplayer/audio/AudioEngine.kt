@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import expo.modules.mpvplayer.MPVLayerRenderer
 import expo.modules.mpvplayer.MPVLib
+import expo.modules.mpvplayer.MpvStreamAccess
 import expo.modules.mpvplayer.MpvTrustAnchors
 import expo.modules.mpvplayer.applyMpvTlsOptions
 import expo.modules.mpvplayer.nativeplayer.MpvOwnership
@@ -110,6 +111,8 @@ class AudioEngine internal constructor(
     private var nextEntryId: Long? = null
     private var currentHeaders: Map<String, String> = emptyMap()
     private val fastSeek = AudioFastSeek { mpv?.setPropertyString(AudioFastSeek.OPTION, it) }
+    // How mpv reaches the track it opened last, and the one queued behind it.
+    private var streamAccess: MpvStreamAccess? = null
 
     // What the core asked for last. The first load starts mpv after the core sent both, so they are set then.
     private var requestedSpeed = 1.0
@@ -278,11 +281,12 @@ class AudioEngine internal constructor(
         nextEntryId?.let { id -> indexOfEntry(id)?.let { lib.command(arrayOf("playlist-remove", it.toString())) } }
         nextEntryId = null
         if (track == null) return
-        if (!seeksAsSet || track.headers != currentHeaders || !AudioMpv.startsAppended(playlist())) {
+        val access = AudioMpv.accessForNext(track, streamAccess, currentHeaders, seeksAsSet, playlist())
+        if (access == null) {
             deferredNext = track
             return
         }
-        lib.command(loadfileCommand(track.url, "append", null, mpvVersion))
+        lib.command(loadfileCommand(access.address(track.url), "append", null, mpvVersion))
         val count = lib.getPropertyInt("playlist-count") ?: return
         val id = lib.getPropertyInt("playlist/${count - 1}/id")?.toLong() ?: return
         entryTracks[id] = track.id
@@ -321,6 +325,7 @@ class AudioEngine internal constructor(
         } else {
             mpv?.command(arrayOf("stop"))
         }
+        closeStreamAccess()
         entryTracks.clear()
         nextEntryId = null
         deferredNext = null
@@ -363,14 +368,24 @@ class AudioEngine internal constructor(
     }
 
     private fun openInMpv(lib: MPVLib, track: AudioTrack, startSeconds: Double, paused: Boolean?) {
-        updateHttpHeaders(lib, track.headers)
+        val access = MpvStreamAccess.forAudio(track.url, track.headers)
+        val replaced = streamAccess
+        streamAccess = access
+        currentHeaders = track.headers
+        updateHttpHeaders(lib, access.headers.orEmpty())
         paused?.let { lib.setPropertyBoolean("pause", it) }
         fastSeek.load(track.fastSeek)
         // The start is an option of this file: as a global property it would also apply to the next one.
         val options = if (startSeconds > 0) "start=$startSeconds" else null
-        lib.command(loadfileCommand(track.url, "replace", options, mpvVersion))
+        lib.command(loadfileCommand(access.address(track.url), "replace", options, mpvVersion))
+        replaced?.close()
         val id = lib.getPropertyInt("playlist/0/id")?.toLong()
         if (id != null) entryTracks[id] = track.id else Log.w(TAG, "No playlist entry id after loadfile")
+    }
+
+    private fun closeStreamAccess() {
+        streamAccess?.close()
+        streamAccess = null
     }
 
     private fun claimMpv(): Boolean {
@@ -444,7 +459,6 @@ class AudioEngine internal constructor(
 
     /** Same encoding as the video player: a comma separated string list, cleared first. */
     private fun updateHttpHeaders(lib: MPVLib, headers: Map<String, String>) {
-        currentHeaders = headers
         lib.setPropertyString("http-header-fields", "")
         if (headers.isEmpty()) return
         lib.setPropertyString("http-header-fields", headers.entries.joinToString(",") { "${it.key}: ${it.value}" })
@@ -558,6 +572,8 @@ class AudioEngine internal constructor(
     private fun onCoreEvent(event: AudioEvent) {
         // What the app set ends with its track: once another one plays, opening the first again shows its own title.
         if (event is AudioEvent.Advanced && nowPlayingOverride?.first != event.toTrackId) nowPlayingOverride = null
+        // Nothing is queued any more: a play from here opens the track again.
+        if (event is AudioEvent.Ended || event is AudioEvent.Error) closeStreamAccess()
         emit(event)
         scheduleSync()
     }

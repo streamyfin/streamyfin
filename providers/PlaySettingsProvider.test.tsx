@@ -76,6 +76,10 @@ describe("PlaySettingsProvider", () => {
 
     expect(result).toEqual(streamUrl);
     expect(mockGetStreamUrl).toHaveBeenCalledTimes(1);
+    // The item names no default audio track: the server chooses it.
+    expect(mockGetStreamUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ audioStreamIndex: undefined }),
+    );
     expect(screen.getByText(`item:Movie 1 url:${streamUrl.url}`)).toBeTruthy();
     expect(playSettings.playSessionId).toBe(streamUrl.sessionId);
     expect(playSettings.mediaSource).toEqual(streamUrl.mediaSource);

@@ -254,6 +254,10 @@ jest.mock(
   `stubReactNative()` or `requireOnPlatform()` instead.
 - `stubModules` also exports `expoWithoutNativeModule`, `onlineModule` and
   `emptyTVTypographyModule`.
+- `reportingSheetModule`: `@gorhom/bottom-sheet` with a modal that reports its moves, for a
+  spec about how a sheet closes. The library's own mock, wired by default, never says that a
+  sheet left. `sheetGone()` ends a close the app asked for, `sheetClosed()` is a swipe down,
+  and `reportingSheet` holds the props it was given.
 - `draxModule`: for `react-native-drax`, since a real drag needs gestures and layout Jest
   does not have. Rows render from drax's own copy, which a drop the parent accepts leaves
   in the old order (`shownItems()` reads the order drax shows), each sortable item keeps
@@ -261,6 +265,9 @@ jest.mock(
   reports the reorder a frame later. `dropRowOutside(index)` drops a row off the list,
   `sortableResets()` counts the resets of its rows, and `moveDraxRoot()` with
   `draxRootOffset()` stand for the provider's place on screen.
+- `nativeDownloaderModule()`: for the native half of `modules/background-downloader`, under the
+  module's real JS. `nativeDownloads` sets what native answers, emits its events and gives the
+  calls it received, in order (`providers/Downloads/door/door.test.ts`).
 - `castDoubleModule()`: for the native Cast module behind
   `@/modules/mpv-player/src/cast/CastModule`, driven by a `createCastDoubleState()` state:
   availability, devices, session, media status, channels and what was sent on them.
@@ -328,6 +335,8 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+On Android TV a flow moves the remote's focus from `testID` to `testID` and never taps, so the
+`testID` goes on the element that takes the focus (`e2e/suites/playback/README.md`).
 
 ### TV modal focus checklist
 

@@ -1,5 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
-import { BottomSheetFlatList } from "@gorhom/bottom-sheet";
+import {
+  BottomSheetFlatList,
+  type BottomSheetFlatListMethods,
+  BottomSheetTextInput,
+} from "@gorhom/bottom-sheet";
 import isEqual from "lodash/isEqual";
 import {
   type ComponentProps,
@@ -9,11 +13,15 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { TextInput, TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSheetContentPadding } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import { Colors, SheetColors } from "@/constants/Colors";
-import { FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS } from "@/constants/Values";
+import {
+  FILTER_SINGLE_CHOICE_CLOSE_DELAY_MS,
+  SHEET_HANDLE_HEIGHT,
+  SHEET_MAX_HEIGHT_RATIO,
+} from "@/constants/Values";
 import { selectedFirst } from "@/utils/selectedFirst";
 
 interface Props<T> {
@@ -24,9 +32,15 @@ interface Props<T> {
    * the same list, still closing by then, applies its choice in between.
    */
   initialValues: T[] | (() => T[]);
-  set: (value: T[]) => void;
+  /** `matchAll` comes along where the list offers it. */
+  set: (value: T[], matchAll?: boolean) => void;
   renderItemLabel: (item: T) => string;
   multiple?: boolean;
+  /**
+   * Whether an entry of the grid must match every value picked, not just one.
+   * Undefined for a list that has no such choice. A function as above.
+   */
+  matchAll?: boolean | (() => boolean | undefined);
   onClose: () => void;
   /** A single choice that means something when it is pressed again. */
   onPressSelected?: (item: T) => void;
@@ -98,6 +112,66 @@ const HeaderAction = ({
   </View>
 );
 
+/** The two ways several picks can be combined, as one switch. */
+const MatchControl = ({
+  matchAll,
+  onChange,
+}: {
+  matchAll: boolean;
+  onChange: (matchAll: boolean) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <View
+      accessibilityRole='radiogroup'
+      style={{
+        flexDirection: "row",
+        marginBottom: 12,
+        padding: 3,
+        borderRadius: 10,
+        backgroundColor: SheetColors.field,
+      }}
+    >
+      {[false, true].map((all) => {
+        const selected = all === matchAll;
+        return (
+          <TouchableOpacity
+            key={String(all)}
+            accessibilityRole='radio'
+            accessibilityState={{ checked: selected }}
+            onPress={() => onChange(all)}
+            style={{
+              flex: 1,
+              alignItems: "center",
+              padding: 6,
+              borderRadius: 8,
+              backgroundColor: selected
+                ? SheetColors.fieldSelected
+                : "transparent",
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              // A translation can be twice as long, and the two share a row.
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+              style={{
+                fontSize: 14,
+                fontWeight: "600",
+                color: selected ? "white" : SheetColors.secondaryText,
+              }}
+            >
+              {all
+                ? t("library.filters.match_all")
+                : t("library.filters.match_any")}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+};
+
 const SearchField = ({
   value,
   onChangeText,
@@ -108,20 +182,22 @@ const SearchField = ({
   const { t } = useTranslation();
   return (
     <View style={{ justifyContent: "center", marginBottom: GROUP_GAP }}>
-      <TextInput
+      <BottomSheetTextInput
         placeholder={t("search.search")}
         placeholderTextColor={SheetColors.secondaryText}
         value={value}
         onChangeText={onChangeText}
         allowFontScaling={false}
-        clearButtonMode='while-editing'
+        // iOS puts its correction in as the keyboard goes away, and the search
+        // is then for another word.
+        autoCorrect={false}
+        spellCheck={false}
         returnKeyType='done'
         style={{
           height: 44,
           borderRadius: 12,
           paddingVertical: 0,
-          paddingLeft: 38,
-          paddingRight: 12,
+          paddingHorizontal: 38,
           backgroundColor: SheetColors.field,
           color: "white",
           fontSize: 16,
@@ -130,6 +206,21 @@ const SearchField = ({
       <View pointerEvents='none' style={{ position: "absolute", left: 12 }}>
         <Ionicons name='search' size={18} color={SheetColors.secondaryText} />
       </View>
+      {value !== "" && (
+        <TouchableOpacity
+          accessibilityRole='button'
+          accessibilityLabel={t("home.settings.search.clear")}
+          hitSlop={12}
+          onPress={() => onChangeText("")}
+          style={{ position: "absolute", right: 12 }}
+        >
+          <Ionicons
+            name='close-circle'
+            size={18}
+            color={SheetColors.secondaryText}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   );
 };
@@ -186,6 +277,7 @@ export const FilterSheetContent = <T,>({
   set,
   renderItemLabel,
   multiple = false,
+  matchAll: initialMatchAll,
   onClose,
   onPressSelected,
   selectedBadge,
@@ -194,7 +286,8 @@ export const FilterSheetContent = <T,>({
   const padding = useSheetContentPadding();
 
   const [values, setValues] = useState<T[]>(initialValues);
-  const [openedWith] = useState(values);
+  const [matchAll, setMatchAll] = useState(initialMatchAll);
+  const [openedWith] = useState({ values, matchAll });
   const [search, setSearch] = useState("");
   const isSelected = useMemo(() => entryIn(values), [values]);
   // The first render's order and groups, kept while the list is open: what was
@@ -205,15 +298,19 @@ export const FilterSheetContent = <T,>({
   // Every way out (Done, a swipe, the backdrop, Android's back) ends with the
   // modal dropping its content, so the unmount is the one place that applies.
   // Null until something is picked, and again once applied.
-  const pending = useRef<T[] | null>(null);
+  const pending = useRef<{ values: T[]; matchAll?: boolean } | null>(null);
   useEffect(
     () => () => {
       const next = pending.current;
       pending.current = null;
       if (!next) return;
       const unchanged =
-        next.length === openedWith.length && next.every(entryIn(openedWith));
-      if (!unchanged) set(next);
+        next.matchAll === openedWith.matchAll &&
+        next.values.length === openedWith.values.length &&
+        next.values.every(entryIn(openedWith.values));
+      if (unchanged) return;
+      if (next.matchAll === undefined) set(next.values);
+      else set(next.values, next.matchAll);
     },
     [],
   );
@@ -227,12 +324,31 @@ export const FilterSheetContent = <T,>({
       renderItemLabel(item).toLowerCase().includes(query),
     );
   }, [entries, search, showSearch, renderItemLabel]);
+
+  // The sheet is as high as its content, so a search would move it with every
+  // letter. The content keeps the height it had, up to what the sheet shows at
+  // its ceiling: with any more a few rows could be scrolled under the header.
+  const { height: windowHeight } = useWindowDimensions();
+  const fullHeight = useRef(0);
+  const heldHeight = search
+    ? Math.min(
+        fullHeight.current,
+        windowHeight * SHEET_MAX_HEIGHT_RATIO - SHEET_HANDLE_HEIGHT,
+      )
+    : 0;
+  // A list scrolled down before the search would stay past what is found.
+  const list = useRef<BottomSheetFlatListMethods>(null);
+  useEffect(() => {
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [search]);
+
   // What a search finds is one group.
   const topGroupSize = search ? 0 : selectedAtOpening;
 
-  const change = (next: T[]) => {
-    pending.current = next;
+  const change = (next: T[], nextMatchAll = matchAll) => {
+    pending.current = { values: next, matchAll: nextMatchAll };
     setValues(next);
+    setMatchAll(nextMatchAll);
   };
 
   const select = (item: T) => {
@@ -312,20 +428,49 @@ export const FilterSheetContent = <T,>({
             />
           )}
         </View>
+        {/* Above the switch: a small phone on its side has room for one row over
+            the keyboard, and it is the one being typed into. */}
         {showSearch && <SearchField value={search} onChangeText={setSearch} />}
+        {matchAll !== undefined && (
+          <MatchControl
+            matchAll={matchAll}
+            onChange={(all) => change(values, all)}
+          />
+        )}
       </View>
     ),
-    [title, data.length, showSearch, search, multiple, values.length, t],
+    [title, data.length, showSearch, search, multiple, values, matchAll, t],
   );
 
   return (
     <BottomSheetFlatList
+      ref={list}
       data={filteredData}
       keyExtractor={(item, index) => `${renderItemLabel(item)}-${index}`}
+      // A tap on a row keeps the keyboard, a tap beside one or a drag does not.
       keyboardShouldPersistTaps='handled'
+      keyboardDismissMode='on-drag'
       initialNumToRender={20}
-      contentContainerStyle={{ ...padding, paddingTop: 0 }}
+      contentContainerStyle={{
+        ...padding,
+        paddingTop: 0,
+        minHeight: heldHeight,
+      }}
+      onContentSizeChange={(_width, height) => {
+        if (!search) fullHeight.current = height;
+      }}
       ListHeaderComponent={header}
+      ListEmptyComponent={
+        <Text
+          style={{
+            paddingVertical: 16,
+            textAlign: "center",
+            color: SheetColors.secondaryText,
+          }}
+        >
+          {t("search.no_results")}
+        </Text>
+      }
       stickyHeaderIndices={multiple ? [0] : undefined}
       renderItem={({ item, index }) => {
         const selected = isSelected(item);

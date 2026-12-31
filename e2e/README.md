@@ -10,7 +10,7 @@ server log, the session the server records, the receiver on the TV.
 | --- | --- |
 | `bench/` | Shared tooling: configuration, Jellyfin client, sessions observer, device inventory, Cast sender, Maestro runner, reports |
 | `fixtures/` | Shared test data: receiver protocol vectors (replayed by Jest and the Python sender, later by JUnit and XCTest), media cases for the playback matrix |
-| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`, `login`), each with its own README |
+| `suites/<name>/` | One folder per feature under test (`syncplay`, `cast`, `login`, `playback`; `tv` holds the flows the others share on a TV), each with its own README |
 | `reports/` | Local run output, ignored by git |
 
 ## Tiers
@@ -28,8 +28,8 @@ server log, the session the server records, the receiver on the TV.
   Expo dev client waiting for Metro. Then run `bun run e2e:smoke`, or
   `python3 e2e/bench/maestro.py --flow <flow> --device <id>`. Without `--device`, a flow runs on
   the one emulator or simulator running and never on a phone: the smoke flow clears the app's
-  data. In CI on pull requests that touch cast code, the bench (`e2e/**`) or a screen the
-  flows find by test id, and on demand (`.github/workflows/e2e-tier1-android.yml`): the smoke
+  data. In CI every night on `develop`, on pull requests into `develop` labeled `e2e`, and on demand
+  (`.github/workflows/e2e-tier1-android.yml`): the smoke
   flow, then the output sheet on the fake receivers, signed in to a throwaway server
   (`e2e/suites/cast/README.md`), then the login through the server's web page
   (`e2e/suites/login/README.md`). For local browsing flows, seed the optional throwaway catalog
@@ -49,6 +49,14 @@ server log, the session the server records, the receiver on the TV.
   Streamyfin receiver directly, so the receiver and the server can be tested without the
   app, and the sessions observer reads what the server recorded.
 
+## Playback
+
+`python3 e2e/suites/playback/run.py` plays a film on an Android TV or a phone, on the engine and under the controls
+asked for, and proves that it played (`e2e/suites/playback/README.md`). The trap to know: Jellyfin
+moves the position of a playing session by itself, once a second, so a position that advances proves
+nothing. The bench also wants the player's own reports, a picture that moves and the engine's line in
+logcat.
+
 ## Maestro flows
 
 Flows under `e2e/suites/*/flows/` must select UI elements by `id:` (mapped to a `testID` prop in
@@ -56,6 +64,10 @@ Flows under `e2e/suites/*/flows/` must select UI elements by `id:` (mapped to a 
 instead of using percentage-based or coordinate `point:` taps: coordinate taps break silently
 across screen sizes, safe areas, and layout changes. Reserve `point:` taps only for native OS or
 third-party SDK surfaces whose views cannot receive a `testID`.
+
+On Android TV a flow uses the remote alone: no `tapOn`, no `point:`. It moves the focus with the flows
+of `e2e/suites/tv/flows`, which press a direction until the element named has the focus, then presses
+`Remote Dpad Center`. Set the `testID` on the element that takes the focus.
 
 Do not rename or remove a `testID` used by a flow without updating that flow in the same change.
 

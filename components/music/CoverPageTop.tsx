@@ -10,17 +10,21 @@ import {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CoverGradient } from "@/components/music/CoverGradient";
+import {
+  PLAY_ROW,
+  TINTED_ROUND_BUTTON_COLOR,
+  TINTED_ROUND_BUTTON_SIZE,
+} from "@/constants/TintedPage";
+import { tintedButtonColor } from "@/utils/remotePlayer/remoteTint";
 
 const ARTWORK_RADIUS = 10;
-const BUTTON_SIZE = 48;
-/** A style, not a class: NativeWind makes `gap-*` of margins, and undoes `mt-*`. */
-const BUTTON_ROW = { gap: 14 };
+const BUTTON_SIZE = TINTED_ROUND_BUTTON_SIZE;
 /** The artist is one short line: make it easier to hit. */
 const ARTIST_HIT_SLOP = { top: 4, bottom: 10, left: 20, right: 20 };
 const ROUND_BUTTON = {
   width: BUTTON_SIZE,
   height: BUTTON_SIZE,
-  backgroundColor: "rgba(255, 255, 255, 0.15)",
+  backgroundColor: TINTED_ROUND_BUTTON_COLOR,
 };
 
 interface Props {
@@ -137,8 +141,8 @@ export const CoverPageTop = ({
       {/* Play in the middle, the lesser actions beside it */}
       <View
         testID='cover-buttons'
-        className='flex-row mt-4 items-center'
-        style={BUTTON_ROW}
+        className='flex-row items-center'
+        style={PLAY_ROW}
       >
         {onPlay ? (
           <TouchableOpacity
@@ -163,8 +167,11 @@ export const CoverPageTop = ({
           accessibilityState={{ busy: isMainBusy }}
           onPress={onPlay ?? onShuffle}
           disabled={isMainBusy}
-          style={{ height: BUTTON_SIZE }}
-          className='flex-row items-center bg-white px-9 rounded-full'
+          style={{
+            height: BUTTON_SIZE,
+            backgroundColor: tintedButtonColor(color),
+          }}
+          className='flex-row items-center px-9 rounded-full'
         >
           {isMainBusy ? (
             <ActivityIndicator size={20} color='black' />

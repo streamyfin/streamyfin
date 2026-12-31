@@ -88,7 +88,7 @@ jest.mock("@/services/audio/bookContent", () => {
   const actual = jest.requireActual("@/services/audio/bookContent");
   const { store } = jest.requireActual("@/utils/store");
   const { userAtom } = jest.requireActual("@/utils/atoms/api");
-  const { accountKeyFor } = jest.requireActual("@/utils/audiobooks/storage");
+  const { accountKeyFor } = jest.requireActual("@/utils/accountKey");
   const { mockSession } = jest.requireMock("@/services/audio/AudioSession");
   let offline = false;
   let content: ReturnType<typeof actual.createBookContent>;
@@ -127,6 +127,15 @@ let speedMenu: AudioPlayerMenuLine[] = [];
 /** What the audio screen says of the sleep timer: the time left, or the line checked in its menu. */
 let shownTimer: string | undefined;
 
+const mockSubscribers = new Map<string, (data: unknown) => void>();
+jest.mock("@/providers/WebSocketProvider", () => ({
+  useWebSocketContext: () => ({
+    subscribe: (type: string, listener: (data: unknown) => void) => {
+      mockSubscribers.set(type, listener);
+      return () => mockSubscribers.delete(type);
+    },
+  }),
+}));
 const mockNetwork = { isConnected: true, serverConnected: true };
 jest.mock("@/providers/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockNetwork,
@@ -555,6 +564,20 @@ describe("the sleep timer on screen", () => {
     expect(shownTimer).toBe("4:55");
   });
 
+  test("its seconds do not read the bookmarks again, another account does", async () => {
+    const hook = await playingWith(FIVE_MINUTES);
+    const { getBookmarks } = hook.result.current;
+
+    await later(30, 130);
+    expect(shownTimer).toBe("4:30");
+    expect(hook.result.current.getBookmarks).toBe(getBookmarks);
+
+    await act(async () => {
+      store.set(userAtom, { Id: "user-b", ServerId: "server" });
+    });
+    expect(hook.result.current.getBookmarks).not.toBe(getBookmarks);
+  });
+
   test("after a video, goes on from what was left", async () => {
     const hook = await playingWith(FIVE_MINUTES);
     clock += 86_000;
@@ -818,4 +841,21 @@ describe("the sleep timer entry", () => {
     await flush();
     expect(hook.result.current.sleepTimer).toEqual(shown);
   });
+});
+
+test("a Pause sent from another device pauses the book, a Stop closes it", async () => {
+  const hook = await mount();
+  await run(hook, (player) => player.playBook(book, { position: 1500 }));
+  await playingAt("k1", 500);
+  expect(hook.result.current.isPlaying).toBe(true);
+
+  await run(hook, () =>
+    mockSubscribers.get("Playstate")?.({ Command: "Pause" }),
+  );
+  expect(hook.result.current.isPlaying).toBe(false);
+
+  await run(hook, () =>
+    mockSubscribers.get("Playstate")?.({ Command: "Stop" }),
+  );
+  expect(hook.result.current.book).toBeNull();
 });

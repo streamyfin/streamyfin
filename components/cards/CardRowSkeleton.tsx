@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { Colors } from "@/constants/Colors";
 import {
   CARD_LAYOUTS,
   type CardKind,
@@ -31,7 +32,7 @@ export const CardRowSkeleton: React.FC<{
             width: rowCardWidth(kind, aspectRatio),
             height: rowCardHeight(kind, aspectRatio),
             borderRadius: layout.cornerRadius,
-            backgroundColor: "#171717",
+            backgroundColor: Colors.surface,
           }}
         />
       ))}

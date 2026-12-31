@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import {
   type CustomHeader,
   customHeadersVersionAtom,
@@ -18,6 +19,7 @@ import {
 } from "@/utils/customHeaders";
 import { storage } from "@/utils/mmkv";
 import { CustomHeaderList } from "./CustomHeaderList";
+import { HeldBackHeaders } from "./HeldBackHeaders";
 
 interface CustomHeaderSelectorProps {
   integrationKey: IntegrationKey;
@@ -37,6 +39,8 @@ export function CustomHeaderSelector({
   const { t } = useTranslation();
   const serverUrl = storage.getString("serverUrl");
 
+  const { address } = useHeldBackHeaders(integrationKey);
+
   const [config, setConfig] = useState<HeaderConfig>(() =>
     getIntegrationHeaderConfig(integrationKey),
   );
@@ -44,9 +48,9 @@ export function CustomHeaderSelector({
   const persist = useCallback(
     (next: HeaderConfig) => {
       setConfig(next);
-      updateIntegrationHeaderConfig(integrationKey, next);
+      updateIntegrationHeaderConfig(integrationKey, next, address);
     },
-    [integrationKey],
+    [integrationKey, address],
   );
 
   const setSource = useCallback(
@@ -69,6 +73,7 @@ export function CustomHeaderSelector({
   // Subscribed to the version so the preview isn't stale after the Jellyfin
   // headers are edited on another screen while this one stays mounted.
   const customHeadersVersion = useAtomValue(customHeadersVersionAtom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(customHeadersVersion): a new customHeadersVersion reads the saved headers again
   const jellyfinHeaderNames = useMemo(
     () => Object.keys(getJellyfinHeaders(serverUrl)),
     [serverUrl, customHeadersVersion],
@@ -77,12 +82,14 @@ export function CustomHeaderSelector({
   return (
     <View className='mt-4'>
       {title ? (
-        <Text className='text-sm font-semibold text-neutral-300 mb-2'>
+        <Text className='text-sm font-semibold text-foreground-soft mb-2'>
           {title}
         </Text>
       ) : null}
       {description ? (
-        <Text className='text-xs text-neutral-500 mb-3'>{description}</Text>
+        <Text className='text-xs text-foreground-muted mb-3'>
+          {description}
+        </Text>
       ) : null}
 
       {/* As a style: a release build drops the gap-2 class, and the three
@@ -110,12 +117,12 @@ export function CustomHeaderSelector({
       </View>
 
       {config.source === "jellyfin" ? (
-        <View className='bg-neutral-900 rounded-xl p-3'>
-          <Text className='text-xs text-neutral-500 mb-2'>
+        <View className='bg-surface rounded-xl p-3'>
+          <Text className='text-xs text-foreground-muted mb-2'>
             {t("custom_headers.using_jellyfin_headers")}
           </Text>
           {jellyfinHeaderNames.length === 0 ? (
-            <Text className='text-xs text-neutral-400 italic'>
+            <Text className='text-xs text-foreground-muted italic'>
               {t("custom_headers.no_jellyfin_headers")}
             </Text>
           ) : (
@@ -126,7 +133,7 @@ export function CustomHeaderSelector({
                   size={14}
                   color={Colors.primary}
                 />
-                <Text className='text-xs text-neutral-300'>{name}</Text>
+                <Text className='text-xs text-foreground-soft'>{name}</Text>
               </View>
             ))
           )}
@@ -142,12 +149,14 @@ export function CustomHeaderSelector({
       ) : null}
 
       {config.source === "none" ? (
-        <View className='bg-neutral-900 rounded-xl p-3'>
-          <Text className='text-xs text-neutral-500'>
+        <View className='bg-surface rounded-xl p-3'>
+          <Text className='text-xs text-foreground-muted'>
             {t("custom_headers.integration_none")}
           </Text>
         </View>
       ) : null}
+
+      <HeldBackHeaders integrationKey={integrationKey} />
     </View>
   );
 }
@@ -173,16 +182,22 @@ function SourceButton({
       disabled={disabled}
       className={`flex-1 rounded-lg py-2 px-1 items-center justify-center ${
         selected
-          ? "bg-purple-600"
+          ? "bg-primary"
           : disabled
-            ? "bg-neutral-800 opacity-50"
-            : "bg-neutral-800"
+            ? "bg-surface-raised opacity-50"
+            : "bg-surface-raised"
       }`}
     >
       <Ionicons
         name={icon}
         size={16}
-        color={selected ? "white" : disabled ? "#666" : "#999"}
+        color={
+          selected
+            ? Colors.white
+            : disabled
+              ? Colors.foregroundDisabled
+              : Colors.foregroundMuted
+        }
       />
       <Text
         // As a style: a release build drops text-[10px], which made the
@@ -192,8 +207,8 @@ function SourceButton({
           selected
             ? "text-white"
             : disabled
-              ? "text-neutral-500"
-              : "text-neutral-400"
+              ? "text-foreground-disabled"
+              : "text-foreground-muted"
         }`}
       >
         {label}

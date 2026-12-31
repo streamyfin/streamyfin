@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { Text } from "@/components/common/Text";
 import { ItemContent } from "@/components/ItemContent";
+import { ItemPageSkeleton } from "@/components/ItemPageSkeleton";
 import { seasonEpisodesKey, useItemQuery } from "@/hooks/useItemQuery";
 import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 
@@ -59,9 +60,13 @@ const Page: React.FC = () => {
   );
 
   // Lazily preload item with full media sources in background — never cache
-  const { data: itemWithSources } = useItemQuery(id, isOffline, undefined, [], {
-    gcTime: 0,
-  });
+  const { data: itemWithSources, isError: isSourcesError } = useItemQuery(
+    id,
+    isOffline,
+    undefined,
+    [],
+    { gcTime: 0 },
+  );
 
   const opacity = useSharedValue(1);
   const animatedStyle = useAnimatedStyle(() => {
@@ -79,7 +84,8 @@ const Page: React.FC = () => {
     }
   }, [item, opacity]);
 
-  if (isError)
+  // A failed refresh keeps the item it had: only an empty page shows the error.
+  if (isError && !item)
     return (
       <View className='flex-1 items-center justify-center'>
         <Text>{t("item_card.could_not_load_item")}</Text>
@@ -93,6 +99,7 @@ const Page: React.FC = () => {
         <ItemContent
           item={item}
           itemWithSources={itemWithSources}
+          itemWithSourcesFailed={isSourcesError && !itemWithSources}
           isLoading={isLoading}
           isItemProvisional={isPlaceholderData}
         />
@@ -107,26 +114,7 @@ const Page: React.FC = () => {
             {Platform.isTV && ItemContentSkeletonTV ? (
               <ItemContentSkeletonTV />
             ) : (
-              <View style={{ paddingHorizontal: 16, width: "100%" }}>
-                <View
-                  style={{
-                    height: 450,
-                  }}
-                  className='bg-transparent rounded-lg mb-4 w-full'
-                />
-                <View className='h-6 bg-neutral-900 rounded mb-4 w-14' />
-                <View className='h-10 bg-neutral-900 rounded-lg mb-2 w-1/2' />
-                <View className='h-3 bg-neutral-900 rounded mb-3 w-8' />
-                <View className='flex flex-row space-x-1 mb-8'>
-                  <View className='h-6 bg-neutral-900 rounded mb-3 w-14' />
-                  <View className='h-6 bg-neutral-900 rounded mb-3 w-14' />
-                  <View className='h-6 bg-neutral-900 rounded mb-3 w-14' />
-                </View>
-                <View className='h-3 bg-neutral-900 rounded w-2/3 mb-1' />
-                <View className='h-10 bg-neutral-900 rounded-lg w-full mb-2' />
-                <View className='h-12 bg-neutral-900 rounded-lg w-full mb-2' />
-                <View className='h-24 bg-neutral-900 rounded-lg mb-1 w-full' />
-              </View>
+              <ItemPageSkeleton />
             )}
           </Animated.View>
         )}
