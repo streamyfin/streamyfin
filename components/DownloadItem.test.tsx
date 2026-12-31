@@ -1545,6 +1545,53 @@ describe("DownloadItems, picking languages for a season", () => {
       ).toBe("Danish");
     });
 
+    // CodeRabbit on #2958: the one episode left came down in its default.
+    test("keeps the language for a season with one episode left", async () => {
+      const versions: BaseItemDto = {
+        ...SEASON[0],
+        MediaSources: [
+          ...(SEASON[0].MediaSources ?? []),
+          {
+            Id: "other-version",
+            Name: "Other",
+            DefaultAudioStreamIndex: 5,
+            MediaStreams: [
+              { Type: "Audio", Index: 5, Language: "eng" },
+              { Type: "Audio", Index: 6, Language: "ger" },
+            ],
+          },
+        ],
+      };
+      const season = [versions, SEASON[1], SEASON[2]];
+      mockSettings = {} as Settings;
+      mockDownloadedItems = [{ item: SEASON[1] }, { item: SEASON[2] }];
+      await render(
+        <DownloadItems
+          items={[...season, LATER]}
+          choices={[
+            { kind: "season", items: season },
+            { kind: "series", items: [...season, LATER] },
+          ]}
+          MissingDownloadIconComponent={() => <></>}
+          DownloadedIconComponent={() => <></>}
+        />,
+      );
+      await openSheet();
+      await pick("series");
+      // Danish comes before German.
+      await fireEvent.press(
+        screen.getAllByText("item_card.download.language_in_some")[1],
+      );
+      await pick("season");
+      await confirmDownload("item_card.download.download_episodes");
+      expect(pickedAudio()).toEqual([2]);
+
+      await openSheet();
+      await fireEvent.press(screen.getByText("Other"));
+      await confirmDownload("item_card.download.download_episodes");
+      expect(pickedAudio()).toEqual([2, 6]);
+    });
+
     // Play moved on to the next episode, as for the quality.
     test("starts from the defaults again for the next episode", async () => {
       const { rerender } = await render(sheet(SEASON[0]));

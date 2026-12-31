@@ -249,7 +249,14 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     defaultBitrate: defaultPlaybackBitrate,
     defaultMediaSource,
     defaultSubtitleIndex,
-  } = useDefaultPlaySettings(optionsItem, settings);
+    isAudioPicked,
+    isSubtitlePicked,
+  } = useDefaultPlaySettings(
+    optionsItem,
+    settings,
+    // Picked for several, and still wanted when the choice comes down to one.
+    itemsNotDownloaded.length === 1 ? languages : undefined,
+  );
   // The sheet offers no Auto: a download is made at Max instead.
   const defaultBitrate = toDownloadBitrate(defaultPlaybackBitrate);
 
@@ -261,12 +268,22 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       subtitleIndex: defaultSubtitleIndex ?? -1,
       audioIndex: defaultAudioIndex,
     }));
-    setPicks({});
+    // A track in a picked language is a pick, which follows a version change.
+    const pickOf = (index: number | undefined) =>
+      defaultMediaSource && index !== undefined
+        ? { source: defaultMediaSource, index }
+        : undefined;
+    setPicks({
+      audio: isAudioPicked ? pickOf(defaultAudioIndex) : undefined,
+      subtitle: isSubtitlePicked ? pickOf(defaultSubtitleIndex) : undefined,
+    });
   }, [
     defaultAudioIndex,
     defaultBitrate,
     defaultSubtitleIndex,
     defaultMediaSource,
+    isAudioPicked,
+    isSubtitlePicked,
   ]);
 
   const itemsToDownload = useMemo(() => {
