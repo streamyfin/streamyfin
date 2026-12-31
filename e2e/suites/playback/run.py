@@ -15,8 +15,8 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
 from dataclasses import asdict, dataclass, field
-from http.client import HTTPException
 from pathlib import Path
 from typing import Callable
 
@@ -25,9 +25,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from bench import frames, maestro
-from bench.devices import AdbFailed, AndroidDevice
+from bench.devices import AndroidDevice
 from bench.engines import engine_failures, engines_in
-from bench.jellyfin import CLIENT_NAME, JellyfinHttpError
+from bench.jellyfin import CLIENT_NAME
 from bench.playback import Sample, judge_window
 from bench.report import Report
 from bench.sessions import SessionView, snapshot
@@ -93,7 +93,8 @@ class Server:
         self.session = session
 
     def sessions(self) -> list[dict]:
-        answer = self.client.sessions(self.session.token)
+        # Not client.sessions(), which reads an empty answer as no session: here that would be a film that stopped.
+        answer = self.client.get("/Sessions", token=self.session.token)
         if not isinstance(answer, list):
             raise ValueError(f"The server gave no list of sessions: {str(answer)[:200]}")
         return answer
@@ -107,10 +108,10 @@ class FlowFailed(Exception):
     pass
 
 
-# What can go wrong around a case, on the device, in ffmpeg or on the server: a failure of the case, whose report and
-# pictures are then kept. OSError is a server that does not answer, HTTPException an answer cut short, ValueError one
-# that cannot be read.
-CASE_ERRORS = (FlowFailed, AdbFailed, frames.FrameError, JellyfinHttpError, OSError, HTTPException, ValueError)
+def told(error: Exception) -> str:
+    """An error as a failure of the case. Its trace goes to stderr, where a mistake in the bench still shows."""
+    traceback.print_exception(error)
+    return f"{type(error).__name__}: {error}"
 
 
 def player_choice(engine: str, controls: str) -> dict[str, str]:
@@ -169,7 +170,7 @@ def run_case(case: Case, stage: Stage) -> Outcome:
             _play(case, stage, outcome, flow)
         except FlowFailed as error:
             # Written down first: the journal may be unreadable too, and must not take its place.
-            outcome.failures.append(str(error))
+            outcome.failures.append(told(error))
             outcome.data["engines"] = sorted(engines_in(stage.device.logcat_dump()))
             return outcome
         flow("leave-player", PLAYER_VIEW=player_view(case), PLAY_BUTTON=PLAY_BUTTONS[case.kind])
@@ -177,21 +178,23 @@ def run_case(case: Case, stage: Stage) -> Outcome:
         may_play = not session_closed(stage)
         if may_play:
             outcome.failures.append(f"The server still has the film playing {SESSION_CLOSE_SECONDS:g} s after the player was left")
-    except CASE_ERRORS as error:
-        outcome.failures.append(str(error))
+    # Whatever it is, on the device, in ffmpeg, on the server or in the bench: an error that left here would take the
+    # report and the pictures with it. Ctrl+C is no Exception, and does leave.
+    except Exception as error:  # noqa: BLE001
+        outcome.failures.append(told(error))
     finally:
         # A flow can fail on the player it opened, or the session stay open: the film would go on playing.
         if may_play:
             try:
                 stage.device.stop_app(APP_ID)
-            except AdbFailed as error:
-                outcome.failures.append(f"The film may still be playing: {error}")
+            except Exception as error:  # noqa: BLE001 - as above
+                outcome.failures.append(f"The film may still be playing: {told(error)}")
         # The native controls are off unless asked for, and the next case on this device starts there.
         if case.kind == "tv" and case.controls == "native":
             try:
                 flow("tv-choose-player", **player_choice(case.engine, "classic"))
-            except CASE_ERRORS as error:
-                outcome.failures.append(f"The controls were left on native: {error}")
+            except Exception as error:  # noqa: BLE001 - as above
+                outcome.failures.append(f"The controls were left on native: {told(error)}")
     return outcome
 
 

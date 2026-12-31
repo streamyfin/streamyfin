@@ -19,6 +19,24 @@ CLASSIC_MPV = "12-30 20:00:01.000  42  43 I MPVLayerRenderer: MPV renderer start
 EXOPLAYER = "12-30 20:00:01.000  42  43 I ExoPlayerEngine: ExoPlayer engine started (owner=x)\n"
 
 
+def setUpModule():
+    # run_case prints the trace of each error the tests make.
+    stderr = contextlib.redirect_stderr(io.StringIO())
+    stderr.__enter__()
+    unittest.addModuleCleanup(stderr.__exit__, None, None, None)
+
+
+def answering(bodies):
+    """urlopen for the real client: the body `bodies` has for the end of a request's path, an error raised if it is one."""
+    def urlopen(request, timeout):
+        body = next((body for end, body in bodies.items() if request.full_url.split("?")[0].endswith(end)), b"")
+        answer = mock.MagicMock()
+        answer.__enter__.return_value.read.side_effect = [body]
+        return answer
+
+    return mock.patch("bench.jellyfin.urlopen", urlopen)
+
+
 class World:
     """The device, the server and Maestro in one, on one clock: an app that plays from the flow that
     presses Play to the one that leaves the player, and reports every ten seconds."""
@@ -247,17 +265,57 @@ class CleanUpTests(unittest.TestCase):
             ("not JSON", b"<html>", "Expecting value"),
             ("not text", b'[{"Id": "\xe9"}]', "can't decode"),
             ("not a list", b'{"error": "busy"}', "no list of sessions"),
+            ("not a session", b"[null]", "AttributeError: "),
+            ("not a state", b'[{"PlayState": [1]}]', "AttributeError: "),
             ("a date that is none", b'[{"LastActivityDate": "yesterday"}]', "yesterday"),
         ):
-            answer = mock.MagicMock()
-            answer.__enter__.return_value.read.side_effect = [body]
             world = World()
             stage = world.stage()
             stage.server = mock.Mock(sessions=server.sessions)
-            with self.subTest(name), mock.patch("bench.jellyfin.urlopen", return_value=answer):
+            with self.subTest(name), answering({"/Sessions": body}):
                 [failure] = run_case(case(), stage).failures
                 self.assertIn(expected, failure)
                 self.assertIsNone(world.playing_since)
+
+    def leave_on(self, body):
+        """A case whose server answers `body` once the player was left, the film still playing."""
+        world = World(stays_open=True)
+        stage = world.stage()
+        server = Server(JellyfinClient("http://localhost"), AuthSession("token", "user-1"))
+        stage.server = mock.Mock(sessions=lambda: server.sessions() if "leave-player" in world.events else world.sessions())
+        with answering({"/Sessions": body}):
+            return run_case(case(), stage).failures, world.events
+
+    def test_an_answer_that_names_no_session_does_not_close_one(self):
+        for body in (b"", b"{}", b"null", b"false", b"0"):
+            with self.subTest(body=body):
+                failures, events = self.leave_on(body)
+                self.assertEqual(len(failures), 1)
+                self.assertIn("no list of sessions", failures[0])
+                self.assertEqual(events[-1], "stop app")
+
+    def test_an_error_keeps_its_trace_on_stderr(self):
+        # A mistake in the bench is a failed case too: the trace is what tells it from a player that failed.
+        stage = World().stage()
+        stage.pblack = lambda _image: {}["a mistake"]
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            [failure] = run_case(case(), stage).failures
+        self.assertEqual(failure, "KeyError: 'a mistake'")
+        self.assertRegex(errors.getvalue(), r"(?s)Traceback.+in _play.+KeyError: 'a mistake'")
+
+    def test_an_interrupted_case_stops_the_film_and_stays_interrupted(self):
+        world = World()
+        stage = world.stage()
+        stage.pblack = mock.Mock(side_effect=KeyboardInterrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            run_case(case(), stage)
+        self.assertEqual(world.events[-1], "stop app")
+
+    def test_an_empty_list_is_a_closed_session(self):
+        failures, events = self.leave_on(b"[]")
+        self.assertEqual(failures, [])
+        self.assertNotIn("stop app", events)
 
     def test_a_journal_that_cannot_be_read_does_not_hide_the_flow_that_failed(self):
         world = World(failing={"tv-play-item"}, broken={"logcat dump"})
@@ -344,6 +402,37 @@ class SignOutTests(unittest.TestCase):
         ended, _output, errors = self.main(RuntimeError("a bug in the case"))
         self.assertEqual(str(ended), "a bug in the case")
         self.assertIn("sign-out failed", errors)
+
+
+class ReportTests(unittest.TestCase):
+    def test_an_answer_that_cannot_be_read_keeps_the_report_and_the_pictures(self):
+        """main() on the real client: only the device, Maestro and the network are doubles."""
+        device = mock.Mock()
+        device.screencap.side_effect = lambda target: target.write_bytes(b"png") and target
+        env = {"SERVER_URL": "http://localhost", "USERNAME": "user", "PASSWORD": "password"}
+        bodies = {
+            "/Users/AuthenticateByName": b'{"AccessToken": "token", "User": {"Id": "user-1"}}',
+            "/Items": b'{"Items": [{"Id": "clip-1", "Name": "SyncPlay Clip 1"}]}',
+            "/Sessions": b"[null]",
+        }
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as reports,
+            answering(bodies),
+            mock.patch("bench.report.REPORTS_DIR", Path(reports)),
+            mock.patch("suites.syncplay.maestro_env.maestro_env", return_value=env),
+            mock.patch.object(run, "AndroidDevice", return_value=device),
+            mock.patch.object(run, "maestro_player", return_value=lambda _name, _env: 0),
+            mock.patch.object(run, "SETTLE_SECONDS", 0),
+            contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors),
+        ):
+            code = run.main(["--device", "emulator-5554", "--kind", "tv"])
+            [report] = Path(reports).rglob("*.md")
+            self.assertIn("AttributeError: ", report.read_text())
+            self.assertEqual([picture.read_bytes() for picture in Path(reports).rglob("*-start.png")], [b"png"])
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED", output.getvalue())
+        device.stop_app.assert_called_once_with(run.APP_ID)
 
 
 class ArgumentTests(unittest.TestCase):
