@@ -3477,7 +3477,7 @@ const NativePlayerProviderInner: React.FC<{
         if (message.receivedInBackground || !canPlayRemotely()) return;
         const video = await receiveRemotePlay(data, {
           subscribe,
-          inGroup: syncRef.current.enabled,
+          isInGroup: () => syncRef.current.enabled,
           onSongs: () => {
             playRequestTokenRef.current += 1;
           },

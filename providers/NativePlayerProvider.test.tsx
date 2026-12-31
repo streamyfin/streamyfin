@@ -3047,6 +3047,31 @@ describe("a play from another client, by what it starts with", () => {
     expect(mockNative.presented).toEqual([]);
   });
 
+  test("songs still being read as the phone joins a SyncPlay group do not start", async () => {
+    await receiveA({ Id: "song-1", Type: "Audio" });
+    startMusic.mockClear();
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const server = makeApi();
+    server.mock.onGet().reply(async () => {
+      await held;
+      return [200, { Id: "song-2", Type: "Audio" }];
+    });
+    appStore.set(sessionApiAtom, server);
+    await act(async () => socketMessage("Play", { ItemIds: ["song-2"] }));
+    mockSyncPlay.enabled = true;
+    try {
+      answer();
+      await settle();
+      expect(server.mock.history.get.length).toBeGreaterThan(0);
+      expect(startMusic).not.toHaveBeenCalled();
+    } finally {
+      mockSyncPlay.enabled = false;
+    }
+  });
+
   test("a film goes to the video player, which does not read it again", async () => {
     const film: BaseItemDto = { Id: "film-1", Type: "Movie" };
     await receiveA(film);

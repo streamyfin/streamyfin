@@ -175,7 +175,8 @@ export interface AudioSession {
   previous(): Promise<void>;
   jumpToIndex(
     index: number,
-    options?: { startSeconds?: number },
+    /** `play` starts it whatever the queue did; by default a paused queue stays paused. */
+    options?: { startSeconds?: number; play?: boolean },
   ): Promise<void>;
   insertNext(items: BaseItemDto[]): void;
   append(items: BaseItemDto[]): void;
@@ -1358,7 +1359,10 @@ export const createAudioSession = (deps: AudioSessionDeps): AudioSession => {
       queue = jumpQueueToIndex(queue, index);
       failedKeys.delete(queue.entries[index].key);
       persistQueue();
-      await startCurrent(options.startSeconds ?? 0, playWhenReady || !started);
+      await startCurrent(
+        options.startSeconds ?? 0,
+        options.play ?? (playWhenReady || !started),
+      );
     },
 
     insertNext(items) {

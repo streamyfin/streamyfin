@@ -177,12 +177,20 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
 
   const start = async (
     items: BaseItemDto[],
-    options: { index: number; startSeconds?: number; shuffled?: boolean },
+    options: {
+      index: number;
+      startSeconds?: number;
+      shuffled?: boolean;
+      /** For a play that claimed the session before it came here: true once something since then drops it. */
+      isDropped?: () => boolean;
+    },
   ) => {
     startGeneration += 1;
     const generation = startGeneration;
     const owner = accountKeyFor(store.get(userAtom));
-    const isLatestPlay = session.claimPlay();
+    const { isDropped } = options;
+    // A claim of its own would drop a book asked for since that play.
+    const isLatestPlay = isDropped ? () => !isDropped() : session.claimPlay();
     const bookBefore = bookEntries();
     const behind: (() => void)[] = [];
     queuedBehindStart = behind;
@@ -198,6 +206,7 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     if (bookCame && !isLatestPlay()) return;
     // Another account since: these tracks are not its own to play.
     if (owner !== accountKeyFor(store.get(userAtom))) return;
+    if (isDropped?.()) return;
     const starting = session.playEntries("music", items, {
       index: options.index,
       startSeconds: options.startSeconds,

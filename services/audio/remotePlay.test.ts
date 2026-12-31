@@ -109,7 +109,8 @@ const setup = (types: Record<string, string> = SONGS) => {
     output,
     session,
     content,
-    receive: (command: unknown) => receive(command, { subscribe, onSongs }),
+    receive: (command: unknown, isInGroup?: () => boolean) =>
+      receive(command, { subscribe, onSongs, isInGroup }),
     /** A message on the socket, and how many still listen to its type. */
     say: (type: string, data: unknown) => {
       for (const handler of [...(handlers.get(type) ?? [])]) handler(data);
@@ -126,6 +127,25 @@ const setup = (types: Record<string, string> = SONGS) => {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+/** Keeps one call of the output waiting, once it is recorded, until the release returned. */
+const hold = (
+  output: ReturnType<typeof fakeAudioOutput>,
+  name: "start" | "setRemoteControls",
+) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const call = output[name] as (request: unknown) => Promise<void>;
+  Object.assign(output, {
+    [name]: async (request: unknown) => {
+      await call(request);
+      await held;
+    },
+  });
+  return release;
+};
 
 beforeEach(() => {
   clearMmkv();
@@ -270,6 +290,26 @@ describe("PlayNow with songs", () => {
     expect(phone.starts()).toBe(3);
   });
 
+  test("a book asked for here while the songs start after a film wins", async () => {
+    const phone = setup();
+    mockLeaveVideo = enterVideoSession();
+    const release = hold(phone.output, "start");
+    const received = phone.receive({ ItemIds: ["a"] });
+    await settle();
+    const isLatestBook = phone.session.claimPlay();
+    phone.output.emit({
+      type: "error",
+      key: phone.session.getSnapshot().entries[0].key,
+      slot: "current",
+      message: AUDIO_ENGINE_BUSY,
+    });
+    release();
+    await received;
+    expect(isLatestBook()).toBe(true);
+    // Not asked again over the book on its way.
+    expect(phone.starts()).toBe(1);
+  });
+
   test("a later play wins over a list still being read", async () => {
     const phone = setup();
     phone.server.holding = true;
@@ -384,6 +424,67 @@ describe("songs added to the queue", () => {
     expect(phone.queue()).toEqual(["a", "x"]);
     expect(phone.playing()).toBe("x");
     expect(isPlayingOf(phone.session.getSnapshot())).toBe(true);
+  });
+
+  test("a paused song that just failed counts as nothing playing", async () => {
+    const phone = setup();
+    await phone.receive({ ItemIds: ["a"] });
+    phone.output.emit({
+      type: "state",
+      key: phone.session.getSnapshot().entries[0].key,
+      state: "paused",
+      playWhenReady: false,
+      positionSeconds: 10,
+      durationSeconds: 200,
+      cause: "app",
+    } as Parameters<typeof phone.output.emit>[0]);
+    phone.output.emit({
+      type: "state",
+      key: phone.session.getSnapshot().entries[0].key,
+      state: "error",
+      playWhenReady: false,
+      positionSeconds: 10,
+      durationSeconds: 200,
+      cause: "app",
+    } as Parameters<typeof phone.output.emit>[0]);
+    await phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+    expect(phone.playing()).toBe("x");
+    expect(phone.session.getSnapshot().playWhenReady).toBe(true);
+  });
+
+  describe("after a queue at its end, while they start", () => {
+    const startingX = async () => {
+      const phone = setup();
+      await phone.receive({ ItemIds: ["a"] });
+      const [{ key }] = phone.session.getSnapshot().entries;
+      phone.output.emit({ type: "ended", key, positionSeconds: 200 });
+      const release = hold(phone.output, "start");
+      const added = phone.receive({ ItemIds: ["x"], PlayCommand: "PlayLast" });
+      await settle();
+      expect(phone.playing()).toBe("x");
+      return { phone, release, added };
+    };
+
+    test("a pause holds", async () => {
+      const { phone, release, added } = await startingX();
+      await phone.session.pause();
+      release();
+      await added;
+      expect(phone.session.getSnapshot().playWhenReady).toBe(false);
+    });
+
+    test("another song started and paused here stays paused", async () => {
+      const { phone, release, added } = await startingX();
+      const tapped = phone.content.start([{ Id: "y", Type: "Audio" }], {
+        index: 0,
+      });
+      await settle();
+      await phone.session.pause();
+      release();
+      await Promise.all([added, tapped]);
+      expect(phone.playing()).toBe("y");
+      expect(phone.session.getSnapshot().playWhenReady).toBe(false);
+    });
   });
 
   test.each([
@@ -506,6 +607,22 @@ describe("songs added with a book on the session", () => {
     expect(isLatestPlayChoice(before)).toBe(false);
   });
 
+  test.each(["PlayLast", "PlayNext"])(
+    "a book started here meanwhile keeps its place (%s)",
+    async (PlayCommand) => {
+      const phone = setup();
+      phone.server.holding = true;
+      const added = phone.receive({ ItemIds: ["x"], PlayCommand });
+      await settle();
+      await phone.session.playEntries("book", [{ Id: "book" }], { index: 0 });
+      phone.server.release();
+      expect(await added).toBeNull();
+      expect(phone.queue()).toEqual(["book"]);
+      expect(phone.session.getSnapshot().kind).toBe("book");
+      expect(phone.starts()).toBe(1);
+    },
+  );
+
   test("they do not start under a film", async () => {
     const phone = await withBook();
     mockLeaveVideo = enterVideoSession();
@@ -524,13 +641,13 @@ describe("where nothing is read first", () => {
   test.each([
     ["the TV, which has no music player", true, false],
     ["a SyncPlay group", false, true],
-  ])("%s takes the first item as before", async (_name, tv, inGroup) => {
+  ])("%s takes the first item as before", async (_name, tv, grouped) => {
     const { server } = setup();
     Object.defineProperty(Platform, "isTV", { value: tv, writable: true });
     const before = choosePlay();
     const video = await receiveRemotePlay(
       { ItemIds: ["a", "b"], PlayCommand: "PlayLast" },
-      { subscribe: () => () => {}, inGroup },
+      { subscribe: () => () => {}, isInGroup: () => grouped },
     );
     expect(video).toMatchObject({ req: { itemId: "a", offline: false } });
     expect(isLatestPlayChoice(before)).toBe(false);
@@ -559,6 +676,44 @@ describe("a command still being read", () => {
       expect(await received).toBeNull();
       expect(phone.starts()).toBe(0);
       expect(phone.listening()).toBe(0);
+    },
+  );
+
+  test.each([
+    ["on their own", false],
+    ["after a film", true],
+  ])("a Stop drops songs about to start %s", async (_name, afterFilm) => {
+    const phone = setup();
+    if (afterFilm) mockLeaveVideo = enterVideoSession();
+    const release = hold(phone.output, "setRemoteControls");
+    const received = phone.receive({ ItemIds: ["a", "b"] });
+    await settle();
+    phone.say("Playstate", { Command: "Stop" });
+    release();
+    await received;
+    expect(phone.starts()).toBe(0);
+    expect(phone.playing()).toBeNull();
+  });
+
+  test.each(["PlayNow", "PlayLast"])(
+    "joining a SyncPlay group drops the songs of a %s, its player stays",
+    async (PlayCommand) => {
+      const phone = setup();
+      let isInGroup = false;
+      phone.server.holding = true;
+      const received = phone.receive(
+        { ItemIds: ["a", "b"], PlayCommand },
+        () => isInGroup,
+      );
+      await settle();
+      isInGroup = true;
+      if (PlayCommand === "PlayNow") mockLeaveVideo = enterVideoSession();
+      const hadPlayer = mockLeaveVideo;
+      phone.server.release();
+      expect(await received).toBeNull();
+      expect(phone.starts()).toBe(0);
+      expect(phone.queue()).toEqual([]);
+      expect(mockLeaveVideo).toBe(hadPlayer);
     },
   );
 
