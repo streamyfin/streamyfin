@@ -185,6 +185,7 @@ const mockStreamHold: {
   liveStreamId?: string;
   requiredHttpHeaders?: Record<string, string>;
   remote?: boolean;
+  url?: string;
 } = { held: false };
 /** The max streaming bitrate of each stream the page asked the server for. */
 const mockAskedBitrates: (number | undefined)[] = [];
@@ -388,7 +389,9 @@ jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
         ...(mockStreamHold.remote ? { IsRemote: true, Protocol: "Http" } : {}),
       },
       sessionId: `session-${item.Id}`,
-      url: `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
+      url:
+        mockStreamHold.url ??
+        `https://jellyfin.example.com/Videos/${item.Id}/stream.mkv`,
       requiredHttpHeaders: mockStreamHold.requiredHttpHeaders,
     };
   },
@@ -650,6 +653,7 @@ describe("direct player stop report", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
+    mockStreamHold.url = undefined;
     mockStreamHold.held = false;
     mockStreamHold.release = undefined;
     mockRouter.setParams.mockClear();
@@ -3588,6 +3592,29 @@ describe("direct player stop report", () => {
     expect(mockPlayerProps?.source?.headers).not.toHaveProperty("User-Agent");
   });
 
+  // MpvStreamAccess.kt tells the server's streams from a channel's own by it.
+  test("sends the Authorization on a remote source the server transcodes", async () => {
+    mockStreamHold.remote = true;
+    mockTranscodingUrl = "/videos/item-1/master.m3u8";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+      Authorization: 'MediaBrowser Token=""',
+    });
+  });
+
+  // A header of that name takes the place of the login.
+  test("keeps the Authorization off a remote source whose address holds a login", async () => {
+    mockStreamHold.remote = true;
+    mockStreamHold.url = "https://user:pass@jellyfin.example.com/iptv/1.ts";
+    await openPlayer();
+
+    expect(mockPlayerProps?.source?.headers).toEqual({
+      "Accept-Language": "sv",
+    });
+  });
+
   test("reports 0 for an item that starts at the beginning", async () => {
     mockParams.playbackPosition = "0";
     try {
@@ -4704,6 +4731,7 @@ describe("a player left while its stream is negotiated", () => {
     mockStreamHold.liveStreamId = undefined;
     mockStreamHold.requiredHttpHeaders = undefined;
     mockStreamHold.remote = undefined;
+    mockStreamHold.url = undefined;
     jest.restoreAllMocks();
   });
 

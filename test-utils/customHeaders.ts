@@ -11,6 +11,7 @@ import {
 import { INTEGRATION_ADDRESS_KEYS } from "@/utils/customHeaders/origins";
 import { HEADER_PRESETS, presetRows } from "@/utils/customHeaders/presets";
 import {
+  hasUrlLogin,
   isUrlForBaseUrl,
   normalizeHttpBaseUrl,
 } from "@/utils/customHeaders/urlMatching";
@@ -63,6 +64,7 @@ export const customHeadersModule = () => ({
   sourceWithOptionalHeaders,
   HEADER_PRESETS,
   presetRows,
+  hasUrlLogin,
   isUrlForBaseUrl,
   normalizeHttpBaseUrl,
 
