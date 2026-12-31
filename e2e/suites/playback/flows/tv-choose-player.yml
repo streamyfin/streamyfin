@@ -1,0 +1,62 @@
+# Android TV: picks the playback engine and the player's controls in Settings, whatever they were on.
+# ENGINE_CHOICE is MPV or ExoPlayer, as the row reads in every language. CONTROLS is Disabled for the app's own
+# controls and Enabled for the native player's, the state of the "Native player" row in English.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: tv-nav-.*
+      focused: true
+    timeout: 60000
+- runFlow:
+    file: ../../tv/flows/focus-right.yml
+    env:
+      TARGET: tv-nav-tv-settings
+- pressKey: Remote Dpad Center
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: setting-page-video-player
+- pressKey: Remote Dpad Center
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: setting-videoPlayer
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      id: choice-${ENGINE_CHOICE}
+    timeout: 15000
+# The page opens on the choice in use, which may be under the one asked for.
+- pressKey: Remote Dpad Up
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: choice-${ENGINE_CHOICE}
+- pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      text: ${ENGINE_CHOICE}
+      childOf:
+        id: setting-videoPlayer
+    timeout: 15000
+- runFlow:
+    file: ../../tv/flows/focus-down.yml
+    env:
+      TARGET: setting-nativeVideoPlayerAndroidTV
+# A press turns the row over, so it is pressed only when it reads the other state.
+- runFlow:
+    when:
+      notVisible:
+        text: ${CONTROLS}
+        childOf:
+          id: setting-nativeVideoPlayerAndroidTV
+    commands:
+      - pressKey: Remote Dpad Center
+- extendedWaitUntil:
+    visible:
+      text: ${CONTROLS}
+      childOf:
+        id: setting-nativeVideoPlayerAndroidTV
+    timeout: 15000

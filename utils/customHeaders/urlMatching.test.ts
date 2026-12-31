@@ -1,4 +1,8 @@
-import { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
+import {
+  hasUrlLogin,
+  isUrlForBaseUrl,
+  normalizeHttpBaseUrl,
+} from "./urlMatching";
 
 describe("normalizeHttpBaseUrl", () => {
   test("adds https to a bare host and strips the trailing slash", () => {
@@ -70,5 +74,17 @@ describe("isUrlForBaseUrl", () => {
     expect(
       isUrlForBaseUrl("https://jellyfin.example.com:443/Items", base),
     ).toBe(true);
+  });
+});
+
+describe("hasUrlLogin", () => {
+  test.each([
+    ["https://user:pass@jellyfin.example.com/iptv/1.ts", true],
+    ["HTTP://token@jellyfin.example.com", true],
+    ["https://jellyfin.example.com/iptv/1.ts", false],
+    ["https://jellyfin.example.com/iptv/me@example.com.ts", false],
+    ["https://jellyfin.example.com?user=me@example.com", false],
+  ])("reads %s", (url, expected) => {
+    expect(hasUrlLogin(url)).toBe(expected);
   });
 });

@@ -90,6 +90,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     // pre-draw gate freezes the launcher while Hermes boots. Paint a branded
     // windowBackground immediately and hand off to TVLaunchCover in JS.
     config.plugins?.push("./plugins/withAndroidTVLaunchBackground.ts");
+
+    // Google Play hides the app from TVs that lack hardware it seems to need.
+    config.plugins?.push("./plugins/withAndroidTVHardwareFeatures.ts");
   }
 
   // Sentry source-map/dSYM upload needs SENTRY_AUTH_TOKEN; without it the

@@ -14,6 +14,7 @@ import {
 import { toast } from "sonner-native";
 import { DEFAULT_AUDIOBOOK_PLAYBACK_RATE } from "@/constants/Audiobooks";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
+import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import { audioSession, isPlayingOf } from "@/services/audio/AudioSession";
 import { bookContent, setBooksOffline } from "@/services/audio/bookContent";
 import { accountKeyFor } from "@/utils/accountKey";
@@ -58,6 +59,7 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   updateSettingsRef.current = updateSettings;
   const queryClient = useQueryClient();
   const { isConnected, serverConnected } = useNetworkStatus();
+  const { subscribe } = useWebSocketContext();
   const isOffline = !isConnected || serverConnected === false;
   const snapshot = useSyncExternalStore(subscribeSnapshot, getSnapshot);
   // Read for its updates: the place in the book follows the session's.
@@ -67,6 +69,10 @@ export const SessionAudiobookPlayerProvider: React.FC<{
   useEffect(() => setBooksOffline(isOffline), [isOffline]);
   // Never detached: the book plays on, and keeps its rules, once the screens are gone.
   useEffect(() => bookContent.keepAttached(), []);
+  useEffect(
+    () => subscribe("Playstate", bookContent.handleServerCommand),
+    [subscribe],
+  );
 
   const isBook = snapshot.kind === "book";
   const current = isBook ? snapshot.entries[snapshot.index] : undefined;
