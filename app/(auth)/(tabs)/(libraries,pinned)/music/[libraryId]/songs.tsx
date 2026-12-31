@@ -5,6 +5,7 @@ import { useAtom } from "jotai";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { RefreshControl, View } from "react-native";
+import { LoadError } from "@/components/common/LoadError";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
 import {
@@ -13,7 +14,6 @@ import {
 } from "@/components/music/MusicLetterList";
 import { useMusicLibraryId } from "@/components/music/MusicLibraryContext";
 import { MusicListFooter } from "@/components/music/MusicListFooter";
-import { MusicLoadError } from "@/components/music/MusicLoadError";
 import { MusicPlayAllHeader } from "@/components/music/MusicPlayAllHeader";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
 import { TrackOptionsSheets } from "@/components/music/TrackOptionsSheets";
@@ -119,6 +119,7 @@ export default function SongsScreen() {
     data,
     isLoading,
     isError,
+    isRefetching,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -170,7 +171,12 @@ export default function SongsScreen() {
       fetchNextPage();
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
-  if (isLoading) {
+  // A first page that never arrived is not an empty library, nor is an empty
+  // list that could not be loaded again.
+  const failed = !data || (isError && songs.length === 0 && !letter);
+
+  // Over an empty list, Retry is a refetch: `isLoading` stays false.
+  if (isLoading || (failed && isRefetching)) {
     return (
       <View className='flex-1 justify-center items-center bg-black'>
         <Loader />
@@ -178,9 +184,8 @@ export default function SongsScreen() {
     );
   }
 
-  // A first page that failed is not an empty library.
-  if (isError && songs.length === 0 && !letter) {
-    return <MusicLoadError onRetry={refetch} />;
+  if (failed) {
+    return <LoadError onRetry={refetch} />;
   }
 
   if (songs.length === 0 && !letter) {

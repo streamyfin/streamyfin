@@ -5,6 +5,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import i18next from "i18next";
 import { Platform } from "react-native";
+import { MAX_ON_SCREEN_PEOPLE } from "@/constants/Playback";
 import type { NativePlayerStrings } from "@/modules/mpv-player";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { CACHE, fakeFiles } from "@/test-utils/fileSystem";
@@ -15,6 +16,7 @@ import {
   buildMetadata,
   buildNativePlayerConfig,
   buildNativePlayerStrings,
+  buildOnScreenPeople,
 } from "./buildNativePlayerConfig";
 
 jest.mock("@/utils/customHeaders", () =>
@@ -42,9 +44,6 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 }));
 jest.mock("@/utils/profiles/native", () => ({
   generateDeviceProfile: () => ({}),
-}));
-jest.mock("@/utils/subtitles/subtitleStyle", () => ({
-  buildSubtitleStyle: () => ({}),
 }));
 
 const mockDetectBitrate = jest.fn(async (..._args: unknown[]) => 12_000_000);
@@ -722,13 +721,13 @@ describe("external sidecar subtitles", () => {
     SERVER,
   )}`;
 
-  const buildWithSidecar = async () => {
+  const buildWithSidecar = async (stream = sidecar(), subtitleIndex = -1) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
       url: `${SERVER}/Videos/item-1/stream?static=true`,
       sessionId: "session-1",
       mediaSource: {
         Id: "source-1",
-        MediaStreams: [{ Type: "Video", Index: 0 }, sidecar()],
+        MediaStreams: [{ Type: "Video", Index: 0 }, stream],
       },
     } as Awaited<ReturnType<typeof getStreamUrl>>);
 
@@ -739,7 +738,7 @@ describe("external sidecar subtitles", () => {
         playbackSpeedPerShow: {},
         playbackSpeedPerMedia: {},
       } as Settings,
-      req: { itemId: "item-1", offline: false },
+      req: { itemId: "item-1", offline: false, subtitleIndex },
       getDownloadedItemById: () => undefined,
       strings: {} as NativePlayerStrings,
       originalLabel: "Original",
@@ -759,6 +758,17 @@ describe("external sidecar subtitles", () => {
 
   afterEach(() => {
     getActivePlayerType.mockReturnValue("mpv");
+  });
+
+  test("starts an MP4's own subtitle without the size each line carries", async () => {
+    getActivePlayerType.mockReturnValue("mpv");
+    const modeFor = async (Codec: string, picked = 5) =>
+      (await buildWithSidecar({ ...sidecar(), Codec }, picked))?.config
+        .subtitleStyle?.assOverride;
+
+    expect(await modeFor("mov_text")).toBe("strip");
+    expect(await modeFor("mov_text", -1)).toBe("no");
+    expect(await modeFor("subrip")).toBe("no");
   });
 
   test("negotiates for the engine it plays with", async () => {
@@ -1031,4 +1041,118 @@ describe("the line under the player's title", () => {
       ).toBe(expected);
     },
   );
+});
+
+describe("buildOnScreenPeople", () => {
+  const people = (list: BaseItemDto["People"]) =>
+    buildOnScreenPeople({ ...item, People: list }, api);
+
+  it("sends the actors who have a portrait, each once", () => {
+    expect(
+      people([
+        {
+          Id: "a",
+          Name: "Ann",
+          Role: "Eve",
+          Type: "Actor",
+          PrimaryImageTag: "t",
+        },
+        {
+          Id: "a",
+          Name: "Ann",
+          Role: "Eva",
+          Type: "Actor",
+          PrimaryImageTag: "t",
+        },
+        { Id: "b", Name: "Bo", Type: "GuestStar", PrimaryImageTag: "u" },
+        { Id: "c", Name: "Cy", Type: "Director", PrimaryImageTag: "v" },
+        { Id: "d", Name: "Di", Type: "Actor" },
+      ]),
+    ).toEqual([
+      {
+        id: "a",
+        name: "Ann",
+        role: "Eve",
+        imageUrl: expect.stringContaining("/Items/a/Images/Primary?"),
+      },
+      {
+        id: "b",
+        name: "Bo",
+        role: undefined,
+        imageUrl: expect.stringContaining("tag=u"),
+      },
+    ]);
+  });
+
+  it("sends nobody for an item without a cast", () => {
+    expect(people(undefined)).toEqual([]);
+  });
+
+  it("stops at the most the player compares a face with", () => {
+    const crowd = Array.from({ length: MAX_ON_SCREEN_PEOPLE + 5 }, (_, i) => ({
+      Id: `p${i}`,
+      Name: `Person ${i}`,
+      Type: "Actor" as const,
+      PrimaryImageTag: "t",
+    }));
+    const sent = people(crowd);
+
+    expect(sent).toHaveLength(MAX_ON_SCREEN_PEOPLE);
+    expect(sent[0].id).toBe("p0");
+  });
+});
+
+// Only the Apple player finds faces, and a download has no portraits to compare them with.
+describe("the cast in the native player's config", () => {
+  const cast: BaseItemDto["People"] = [
+    { Id: "a", Name: "Ann", Type: "Actor", PrimaryImageTag: "t" },
+  ];
+  const sentPeople = async (options: { offline?: boolean } = {}) => {
+    jest.mocked(getStreamUrl).mockResolvedValue({
+      url: `${SERVER}/Videos/1/stream.mkv`,
+      sessionId: "session-1",
+      mediaSource: { Id: "source-1", MediaStreams: [] },
+    } as Awaited<ReturnType<typeof getStreamUrl>>);
+    const withCast = { ...item, People: cast };
+    const built = await buildNativePlayerConfig({
+      api,
+      userId: "user-1",
+      settings: {
+        playbackSpeedPerShow: {},
+        playbackSpeedPerMedia: {},
+      } as Settings,
+      req: { itemId: "item-1", offline: options.offline ?? false },
+      getDownloadedItemById: () =>
+        ({
+          item: withCast,
+          videoFilePath: "file:///downloads/movie.mkv",
+          mediaSource: { Id: "source-1", MediaStreams: [] },
+          userData: {},
+        }) as never,
+      strings: {} as NativePlayerStrings,
+      originalLabel: "Original",
+      burnedInLabel: (subtitle: string) => subtitle,
+      trackTags: { forced: "Forced", default: "Default", external: "External" },
+      qualityLabel: (bitrate: { key: string }) => bitrate.key,
+      item: withCast,
+    });
+    expect(built).toBeTruthy();
+    return built?.config.people;
+  };
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("goes along on iOS, online", async () => {
+    expect((await sentPeople())?.map((person) => person.id)).toEqual(["a"]);
+  });
+
+  it("stays behind offline", async () => {
+    expect(await sentPeople({ offline: true })).toBeUndefined();
+  });
+
+  it("stays behind on Android", async () => {
+    jest.replaceProperty(Platform, "OS", "android");
+
+    expect(await sentPeople()).toBeUndefined();
+  });
 });

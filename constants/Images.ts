@@ -50,3 +50,9 @@ export const BACKDROP_IMAGE_QUALITY = 80;
  * for 90 on all of them.
  */
 export const IMAGE_QUALITY = 90;
+
+/**
+ * Height of the cast portraits the native player compares faces with, in
+ * physical pixels: enough for the face in one to fill the model's 112 px square.
+ */
+export const ON_SCREEN_PORTRAIT_HEIGHT_PX = 600;

@@ -1,29 +1,24 @@
 import type { MediaStream } from "@jellyfin/sdk/lib/generated-client";
 import { render, screen } from "@testing-library/react-native";
-import { ItemTechnicalDetails } from "./ItemTechnicalDetails";
+import { ItemTechnicalDetailsSheet } from "./ItemTechnicalDetails";
 
-// The sheet stays closed here: only the badge row on the item page is under
-// test, and a closed sheet shows nothing.
-jest.mock("@gorhom/bottom-sheet", () => ({
-  BottomSheetModal: () => null,
-  BottomSheetBackdrop: () => null,
-  BottomSheetScrollView: () => null,
-}));
-jest.mock("@/constants/TVTypography", () => ({
-  useScaledTVTypography: () => ({ callout: 18 }),
-}));
-jest.mock("./common/GlassSurface", () => ({
-  GlassSurface: ({ children }: { children: React.ReactNode }) => children,
+// The sheet stands open, as its content is what is under test.
+jest.mock("@gorhom/bottom-sheet", () =>
+  jest.requireActual("@/test-utils/bottomSheetModule"),
+);
+jest.mock("@/components/common/BottomSheetModal", () => ({
+  BottomSheetModal: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 const renderDetails = (videoStream: MediaStream) =>
   render(
-    <ItemTechnicalDetails
+    <ItemTechnicalDetailsSheet
+      ref={null}
       source={{ MediaStreams: [{ Type: "Video", ...videoStream }] }}
     />,
   );
 
-describe("ItemTechnicalDetails frame rate badge", () => {
+describe("ItemTechnicalDetailsSheet frame rate badge", () => {
   // The badge read AverageFrameRate, which the server reports as 1000 for
   // some files while ReferenceFrameRate carries the real rate.
   test("shows the reference frame rate, not an unrealistic average", async () => {
