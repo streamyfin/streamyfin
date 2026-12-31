@@ -64,6 +64,70 @@ describe("StreamRanker", () => {
   });
 });
 
+describe("SubtitleStreamRanker", () => {
+  const sub = (Index: number, over: Partial<MediaStream>): MediaStream => ({
+    Type: "Subtitle",
+    Index,
+    Language: "eng",
+    Codec: "subrip",
+    DisplayTitle: `Track ${Index}`,
+    ...over,
+  });
+  const pick = (picked: MediaStream, ...streams: MediaStream[]) =>
+    rank(
+      new StreamRanker(new SubtitleStreamRanker()),
+      picked.Index as number,
+      { MediaStreams: [video, picked] },
+      [video, ...streams],
+    ).index;
+
+  // Codec and position together weighed as much as the mode, so the forced
+  // track, listed first, replaced the full one.
+  test.each([["eng"], [undefined]])(
+    "keeps full subtitles over a forced track of the same codec and place (%s)",
+    (Language) => {
+      expect(
+        pick(
+          sub(3, { Language }),
+          sub(7, { Language, IsForced: true }),
+          sub(8, { Language, Codec: "ass" }),
+        ),
+      ).toBe(8);
+    },
+  );
+
+  test("keeps the mode over the codec, the place and the title", () => {
+    const DisplayTitle = "English";
+    expect(
+      pick(
+        sub(3, { DisplayTitle }),
+        sub(7, { DisplayTitle, IsHearingImpaired: true }),
+        sub(8, { Codec: "ass" }),
+      ),
+    ).toBe(8);
+  });
+
+  test("takes the other mode when the language has no other track", () => {
+    expect(
+      pick(
+        sub(3, {}),
+        sub(7, { Language: "fre" }),
+        sub(8, { IsForced: true, Codec: "ass" }),
+      ),
+    ).toBe(8);
+  });
+
+  test("does not let the mode bring in a language the pick did not have", () => {
+    expect(
+      pick(
+        sub(3, { Language: undefined }),
+        sub(7, { Language: undefined, IsHearingImpaired: true }),
+        sub(8, { Language: "fre", Codec: "ass" }),
+      ),
+    ).toBe(7);
+  });
+});
+
 describe("AudioStreamRanker", () => {
   const encode: MediaSourceInfo = {
     MediaStreams: [
