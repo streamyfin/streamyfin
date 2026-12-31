@@ -12,14 +12,19 @@ export const TV_HOME_ROW_TITLE_GAP = 20;
 const HERO_TOP_PADDING = 145;
 /** Where the tab bar ends, from the top of the screen on Apple TV, from the top inset on Android TV. */
 const TAB_BAR_BOTTOM = { ios: 114, android: 100 } as const;
-/** Between the tab bar and the title. Apple TV's bar already leaves some. */
-const TAB_BAR_GAP = { ios: 0, android: 12 } as const;
+/**
+ * Between the tab bar and the title, about the same to the eye on both: the
+ * system font adds some blank above the capitals on Apple TV, and at Extra
+ * large Android TV's bar ends 7 below TAB_BAR_BOTTOM.
+ */
+const TAB_BAR_GAP = { ios: 20, android: 32 } as const;
 
 /** Under the hero's cards. The larger sizes have no room to spare. */
 const CARDS_BOTTOM = 40;
-const CARDS_BOTTOM_LARGE = 20;
-/** Between the hero's text and its cards. */
-export const TV_HERO_TEXT_GAP = 20;
+const CARDS_BOTTOM_LARGE = 10;
+/** Between the hero's text and its cards, on top of the room a focused card takes. */
+const TEXT_GAP = 20;
+const TEXT_GAP_LARGE = 10;
 /** Under each line of the hero's text. */
 export const TV_HERO_TITLE_GAP = 12;
 export const TV_HERO_SUMMARY_GAP = 16;
@@ -54,10 +59,10 @@ interface TVHeroLayoutInput {
 }
 
 /**
- * The TV Home hero. Small and Default give it a share of the screen. In the
+ * The TV Home hero. It never takes less than its own text needs to start
+ * clear of the tabs. Small and Default give it a share of the screen. In the
  * larger sizes that share pushed the first row off the screen, so there it
- * takes what the first posters leave, and never less than its own text needs
- * to start below the tabs: in Extra large both do not fit.
+ * takes what the first posters leave: in Extra large both do not fit.
  */
 export const getTVHeroLayout = ({
   scale,
@@ -70,31 +75,12 @@ export const getTVHeroLayout = ({
   episode,
   smallGap,
 }: TVHeroLayoutInput) => {
-  const share =
-    windowHeight * heroHeight + topInset + scaleSize(HERO_TOP_PADDING);
-  if (!isLargeTVHome(scale)) {
-    return {
-      height: share,
-      cardsBottom: scaleSize(CARDS_BOTTOM),
-      textLeavesOnScroll: false,
-    };
-  }
-
+  const large = isLargeTVHome(scale);
   const lineHeight = LINE_HEIGHT[os];
-  // Two gaps: an empty row above the first one leaves its own.
-  const firstRow =
-    scaleSize(TV_HOME_SECTION_GAP) * 2 +
-    typography.heading * lineHeight +
-    scaleSize(TV_HOME_ROW_TITLE_GAP) +
-    smallGap +
-    poster * 1.5;
+  const cardsBottom = scaleSize(large ? CARDS_BOTTOM_LARGE : CARDS_BOTTOM);
+  const textGap = scaleSize(large ? TEXT_GAP_LARGE : TEXT_GAP);
 
-  const cardsBottom = scaleSize(CARDS_BOTTOM_LARGE);
-  const cards =
-    cardsBottom +
-    (episode * 9) / 16 +
-    smallGap * 2 +
-    scaleSize(TV_HERO_TEXT_GAP);
+  const cards = cardsBottom + (episode * 9) / 16 + smallGap * 2 + textGap;
   // An episode with a full summary: title, episode, summary, facts.
   const text =
     typography.display * (lineHeight - BLANK_ABOVE_CAPITALS[os]) +
@@ -107,13 +93,23 @@ export const getTVHeroLayout = ({
   const tabBarBottom =
     scaleSize(TAB_BAR_BOTTOM[os] + TAB_BAR_GAP[os]) +
     (os === "android" ? topInset : 0);
+  const needed = Math.ceil(tabBarBottom + text + cards);
+
+  const share =
+    windowHeight * heroHeight + topInset + scaleSize(HERO_TOP_PADDING);
+  // Two gaps: an empty row above the first one leaves its own.
+  const firstRow =
+    scaleSize(TV_HOME_SECTION_GAP) * 2 +
+    typography.heading * lineHeight +
+    scaleSize(TV_HOME_ROW_TITLE_GAP) +
+    smallGap +
+    poster * 1.5;
+  const wanted = large ? Math.min(share, windowHeight - firstRow) : share;
 
   return {
-    height: Math.min(
-      share,
-      Math.max(windowHeight - firstRow, Math.ceil(tabBarBottom + text + cards)),
-    ),
+    height: Math.max(needed, wanted),
     cardsBottom,
-    textLeavesOnScroll: true,
+    textGap,
+    textLeavesOnScroll: large,
   };
 };

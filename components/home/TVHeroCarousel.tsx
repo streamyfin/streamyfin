@@ -50,7 +50,6 @@ import {
   TV_HERO_SUMMARY_LINE_HEIGHT,
   TV_HERO_SUMMARY_LINES,
   TV_HERO_TEXT_FADE_DISTANCE,
-  TV_HERO_TEXT_GAP,
   TV_HERO_TITLE_GAP,
 } from "./tvHeroLayout";
 
@@ -193,7 +192,7 @@ const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
   const typography = useScaledTVTypography();
   const scale = useAtomValue(tvTypographyScaleAtom);
   // The backdrop fills the whole hero, what is under the tab bar included.
-  const { height, cardsBottom, textLeavesOnScroll } = getTVHeroLayout({
+  const { height, cardsBottom, textGap, textLeavesOnScroll } = getTVHeroLayout({
     scale,
     os: Platform.OS === "android" ? "android" : "ios",
     windowHeight,
@@ -207,6 +206,7 @@ const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
   return {
     heroBoxHeight: height,
     cardsBottom,
+    textGap,
     textLeavesOnScroll,
     windowWidth,
   };
@@ -239,8 +239,13 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
   const sizes = useScaledTVSizes();
   const api = useAtomValue(apiAtom);
   const router = useRouter();
-  const { heroBoxHeight, cardsBottom, textLeavesOnScroll, windowWidth } =
-    useHeroBoxLayout(sizes);
+  const {
+    heroBoxHeight,
+    cardsBottom,
+    textGap,
+    textLeavesOnScroll,
+    windowWidth,
+  } = useHeroBoxLayout(sizes);
   const textOpacity = useMemo(
     () =>
       textLeavesOnScroll && scrollY
@@ -636,7 +641,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             cardsBottom +
             sizes.posters.episode * (9 / 16) +
             sizes.gaps.small * 2 +
-            scaleSize(TV_HERO_TEXT_GAP),
+            textGap,
           opacity: textOpacity,
         }}
       >

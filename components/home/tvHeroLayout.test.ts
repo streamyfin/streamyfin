@@ -4,8 +4,19 @@ import { getTVHeroLayout } from "./tvHeroLayout";
 
 const SCREEN_HEIGHT = 1080;
 const TOP_INSET = { ios: 157, android: 0 } as const;
-// Where the tab bar ends, read on screenshots of both.
-const TAB_BAR_BOTTOM = { ios: 114, android: 100 } as const;
+// Where the tab bar ends, read on screenshots of both. On Android TV it grows
+// with the display size.
+const TAB_BAR_BOTTOM = {
+  [TVTypographyScale.Small]: { ios: 114, android: 92 },
+  [TVTypographyScale.Default]: { ios: 114, android: 94 },
+  [TVTypographyScale.Large]: { ios: 114, android: 100 },
+  [TVTypographyScale.ExtraLarge]: { ios: 114, android: 107 },
+} as const;
+// The least space that reads as one between the tabs and the title.
+const CLEAR_GAP = 20;
+const EVERY_SIZE = Object.values(TVTypographyScale).flatMap((scale) =>
+  (["ios", "android"] as const).map((os) => [scale, os] as const),
+);
 // Read on a Google TV Streamer: a line is 78 points high for a size of 59, and
 // 20 of them are blank above the capitals.
 const LINE = { ios: 1.2, android: 1.34 } as const;
@@ -63,7 +74,8 @@ const textTop = (scale: TVTypographyScale, os: "ios" | "android") => {
   const subtitle = text.body * LINE[os] + 12;
   const summary = text.body * 1.4 * 2 + 16;
   const facts = text.callout * LINE[os] + 6;
-  const cards = layout.cardsBottom + (episode * 9) / 16 + smallGap * 2 + 20;
+  const cards =
+    layout.cardsBottom + (episode * 9) / 16 + smallGap * 2 + layout.textGap;
   return layout.height - cards - title - subtitle - summary - facts;
 };
 
@@ -82,9 +94,7 @@ afterEach(() => jest.restoreAllMocks());
 describe("the height of the TV Home hero", () => {
   test.each([
     [TVTypographyScale.Small, "ios", 0.318 * 1080 + 302],
-    [TVTypographyScale.Small, "android", 0.318 * 1080 + 145],
     [TVTypographyScale.Default, "ios", 0.378 * 1080 + 302],
-    [TVTypographyScale.Default, "android", 0.378 * 1080 + 145],
   ] as const)("stays what it was in %s on %s", (scale, os, height) => {
     const layout = layoutOf(scale, os);
 
@@ -93,25 +103,32 @@ describe("the height of the TV Home hero", () => {
     expect(layout.textLeavesOnScroll).toBe(false);
   });
 
+  test.each(EVERY_SIZE)(
+    "leaves a clear space between the tabs and the title in %s on %s",
+    (scale, os) => {
+      expect(
+        textTop(scale, os) - TAB_BAR_BOTTOM[scale][os],
+      ).toBeGreaterThanOrEqual(CLEAR_GAP);
+    },
+  );
+
   test.each(["ios", "android"] as const)(
-    "shows the first posters whole in Large on %s, with the text below the tabs",
+    "shows the first posters whole up to Large on %s",
     (os) => {
-      expect(postersBottom(TVTypographyScale.Large, os)).toBeLessThanOrEqual(
-        SCREEN_HEIGHT,
-      );
-      expect(textTop(TVTypographyScale.Large, os)).toBeGreaterThanOrEqual(
-        TAB_BAR_BOTTOM[os],
-      );
+      for (const scale of [
+        TVTypographyScale.Small,
+        TVTypographyScale.Default,
+        TVTypographyScale.Large,
+      ]) {
+        expect(postersBottom(scale, os)).toBeLessThanOrEqual(SCREEN_HEIGHT);
+      }
     },
   );
 
   // Both do not fit: the text comes first, and a little of the posters is cut.
   test.each(["ios", "android"] as const)(
-    "keeps the text below the tabs in Extra large on %s",
+    "cuts little of the first posters in Extra large on %s",
     (os) => {
-      expect(textTop(TVTypographyScale.ExtraLarge, os)).toBeGreaterThanOrEqual(
-        TAB_BAR_BOTTOM[os],
-      );
       expect(postersBottom(TVTypographyScale.ExtraLarge, os)).toBeLessThan(
         SCREEN_HEIGHT + 100,
       );
