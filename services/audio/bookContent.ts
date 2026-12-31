@@ -521,8 +521,12 @@ export const createBookContent = ({
     // Another device may have listened since this one paused: its point wins,
     // stepped back by its age, or this one would send the server back.
     if (!isPlaying() && pausedFor >= AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS) {
+      const filmBefore = isVideoSessionOpen();
       const ahead = await serverPointAhead(book);
       if (asked !== intent || state.book?.id !== book.id) return;
+      // A film opened here meanwhile: no book under it. On a TV, the book plays on its own.
+      const filmCame = !filmBefore && isVideoSessionOpen();
+      if (filmCame && session.getSnapshot().output === "phone") return;
       if (ahead) {
         const { point } = ahead;
         // A book finished elsewhere starts over.
@@ -638,6 +642,8 @@ export const createBookContent = ({
     // Marked finished meanwhile: it does not load, it stays finished.
     if (!playing && getLocalProgress(account(), book.id)?.finished) return;
     if (state.book?.id === book.id && isBook()) {
+      // A song asked for just before may have set its own.
+      session.setRemoteControls(remoteControls()).catch(() => {});
       if (options.position !== undefined) await seekTo(options.position, true);
       else if (options.fromStart) await seekTo(0, true);
       if (playing && !isPlaying()) await play();

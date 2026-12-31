@@ -1078,6 +1078,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const holdLateCopies = (queue: ReceiverQueue) => {
     const copies = resentItems;
     if (!copies) return;
+    // The first add may still come just after a track change. Later, the same
+    // tracks at the end of the queue are another phone's add.
+    if (
+      movedAt >= resentAt &&
+      Date.now() - resentAt >= RECEIVER_LATE_ADD_WAIT_MS
+    ) {
+      resentItems = null;
+      return;
+    }
     const from = receiverQueue.length;
     if (
       queue.ids.length !== from + copies.length ||
@@ -1503,19 +1512,17 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (firstReport) replacedItems.clear();
     if (newLoad) {
       movedAt = Date.now();
-      // The first add may still come just after a track change. Later, the same
-      // tracks at the end of the queue are another phone's add.
-      if (firstReport || movedAt - resentAt >= RECEIVER_LATE_ADD_WAIT_MS) {
-        resentItems = null;
-      }
+      if (firstReport) resentItems = null;
       // Its chapter, its track, or what it was to stop, is over.
       if (
         unheardSleep &&
         (stopped ||
           (moved &&
             (unheardSleep.request.mode === "position" ||
-              // A Next or Previous of ours keeps it, for the track it goes to.
+              // What was asked here (a Next, a track tapped) keeps it, for the track it goes to.
               (unheardSleep.request.mode === "endOfItem" &&
+                !firstReport &&
+                !pendingStart &&
                 skipTarget === null))))
       ) {
         unheardSleep.settled = true;

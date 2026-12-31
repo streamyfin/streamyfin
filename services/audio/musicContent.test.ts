@@ -442,6 +442,17 @@ describe("music on the audio session", () => {
       },
     );
 
+    it("the same book played again gets its buttons back", async () => {
+      const context = await overABook("start");
+      void context.books.resumeBook(book("p1", []));
+      await context.buttonsSet();
+
+      expect(context.startedIds()).toEqual(["p1"]);
+      expect(context.output.argsOf("setRemoteControls").at(-1)).toMatchObject({
+        kind: "book",
+      });
+    });
+
     it.each([
       ["fails", "error"],
       ["is marked finished", "finished"],

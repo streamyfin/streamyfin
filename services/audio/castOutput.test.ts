@@ -2632,6 +2632,25 @@ describe("the queue on a TV that edits it", () => {
       expect(shown()).toEqual(["a", "b", "c", "n"]);
     });
 
+    test("the same track added by another phone long after the TV changed track stays", async () => {
+      jest.useFakeTimers();
+      const { tv, session, idsOf, lose, report, settle, finish } =
+        await start(0);
+      session.append([track("n")]);
+      await flush();
+      lose();
+      await report(149);
+      await settle();
+      jest.advanceTimersByTime(2_000);
+      await finish();
+      jest.advanceTimersByTime(120_000);
+      tv.entries.push({ id: "n" });
+      tv.version += 1;
+      await publish(tv.version, tv.index, idsOf());
+      await settle();
+      expect(idsOf()).toEqual(["a", "b", "c", "n", "n"]);
+    });
+
     test("the same track added by another phone later stays", async () => {
       jest.useFakeTimers();
       const { tv, session, idsOf, lose, report, settle, finish } =
@@ -4798,6 +4817,41 @@ describe("a command the SDK sent and the TV never got, asked again", () => {
       await session.setSleepTimer("endOfTrack");
       await session.next();
       await back(undefined, ["b", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    // Sent as a new queue, not as a Next.
+    test("the end of the track goes again on a track tapped further on", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await session.jumpToIndex(2);
+      await back(undefined, ["c", "ps-2", "playing", 1]);
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    test("the end of the track goes again after a Next with repeat one", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      session.setRepeat("one");
+      await flush();
+      await session.setSleepTimer("endOfTrack");
+      await session.next();
+      await back(undefined, ["b", "ps-2", "playing", 1]);
+      // Kept in storage, for every session after this one.
+      session.setRepeat("off");
+      expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
+      expect(shown(session)).toBe("endOfTrack");
+    });
+
+    test("the end of the track goes again on a track tapped while the TV went on", async () => {
+      const session = await musicOnTv({ sleepTimer: {} });
+      await session.setSleepTimer("endOfTrack");
+      await receiverStatus("a", "ps-1", "idle", 0, "finished");
+      await session.jumpToIndex(2);
+      await receiverStatus("b", "ps-2", "playing", 0);
+      await flush();
+      await back(undefined, ["c", "ps-3", "playing", 1]);
       expect(timers()).toEqual([{ mode: "endOfItem" }, { mode: "endOfItem" }]);
       expect(shown(session)).toBe("endOfTrack");
     });

@@ -949,6 +949,42 @@ describe("resuming where another device listened", () => {
     expect(context.output.callNames()).toEqual(["play"]);
   });
 
+  it.each([
+    ["keeps a book on the phone paused", false],
+    ["does not hold a book on the TV", true],
+  ])("a film opened while Play asks the server %s", async (_name, onTv) => {
+    let answer: (book: Audiobook | null) => void = () => {};
+    const context = started(setup());
+    context.readBook.mockImplementation(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const tv = fakeAudioOutput({ id: "cast", reportsItself: true });
+    if (onTv) await context.session.setOutput(tv);
+    const output = onTv ? tv : context.output;
+    await context.content.resumeBook(bookWith(), { position: 100 });
+    await flush();
+    await context.content.pause();
+    await flush();
+    context.advance(2 * 60 * 60_000);
+    output.calls.length = 0;
+
+    const playing = context.content.play();
+    await flush();
+    const leave = enterVideoSession();
+    try {
+      answer(null);
+      await playing;
+      await flush();
+      expect(isPlayingOf(context.session.getSnapshot())).toBe(onTv);
+      const played = output
+        .callNames()
+        .some((name) => name === "play" || name === "start");
+      expect(played).toBe(onTv);
+    } finally {
+      leave();
+    }
+  });
+
   it("a Pause while Play asks the server keeps the book paused", async () => {
     let answer: (book: Audiobook | null) => void = () => {};
     const context = started(setup());
