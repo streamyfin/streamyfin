@@ -12,6 +12,7 @@ import { Text } from "@/components/common/Text";
 import SeerrMediaIcon from "@/components/seerr/SeerrMediaIcon";
 import SeerrStatusIcon from "@/components/seerr/SeerrStatusIcon";
 import { SEERR_BACKDROP_SIZE } from "@/constants/Seerr";
+import { POSTER_ASPECT_RATIO } from "@/constants/Values";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrCanRequest } from "@/hooks/useSeerrCanRequest";
 import type {
@@ -55,8 +56,8 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
   const releaseYear = useMemo(() => getYear(item), [item, getYear]);
   const mediaType = useMemo(() => getMediaType(item), [item, getMediaType]);
 
-  const size = horizontal ? "h-28 aspect-[15/10]" : "w-28 aspect-[10/15]";
-  const ratio = useMemo(() => (horizontal ? "15/10" : "10/15"), [horizontal]);
+  const size = horizontal ? "h-28" : "w-28";
+  const ratio = horizontal ? 1 / POSTER_ASPECT_RATIO : POSTER_ASPECT_RATIO;
 
   const [canRequest] = useSeerrCanRequest(item);
 
@@ -71,7 +72,9 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
     >
       <View className='flex flex-col mr-2'>
         <View
+          testID='seerr-poster-box'
           className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size}`}
+          style={{ aspectRatio: ratio }}
         >
           <Animated.View style={imageAnimatedStyle}>
             <Image

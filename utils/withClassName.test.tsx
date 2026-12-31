@@ -52,6 +52,16 @@ describe("withClassName", () => {
     },
   );
 
+  // #2253: NativeWind 2 kept such a class empty for the whole session.
+  it("applies a class that was shown before its rule came", async () => {
+    await render(<Witness className='aspect-[10/15]' />);
+    expect(StyleSheet.flatten(received.style)?.aspectRatio).toBeUndefined();
+
+    registerCSS(".aspect-\\[10\\/15\\] { aspect-ratio: 10/15; }");
+    await render(<Witness className='aspect-[10/15]' />);
+    expect(StyleSheet.flatten(received.style)?.aspectRatio).toBe("10/15");
+  });
+
   it("lets the caller's inline style win over its classes", async () => {
     await render(<Witness className='p-4' style={{ padding: 2 }} />);
 

@@ -6,6 +6,7 @@ import { ActivityIndicator, type TouchableOpacityProps } from "react-native";
 import { TouchableOpacity, View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import { POSTER_ASPECT_RATIO } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useDownload } from "@/providers/DownloadProvider";
@@ -151,7 +152,11 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
       <View className='px-3 py-1.5 flex flex-col w-full'>
         <View className='flex flex-row items-center w-full'>
           {base64Image && (
-            <View className='w-14 aspect-[10/15] rounded-lg overflow-hidden mr-4'>
+            <View
+              testID='download-card-poster'
+              className='w-14 rounded-lg overflow-hidden mr-4'
+              style={{ aspectRatio: POSTER_ASPECT_RATIO }}
+            >
               <Image
                 source={{
                   uri: `data:image/jpeg;base64,${base64Image}`,
