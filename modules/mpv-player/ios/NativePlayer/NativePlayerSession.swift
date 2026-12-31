@@ -195,6 +195,8 @@ final class NativePlayerSession: PresentedPlayer {
 	/// handle — no destroy/restart dance is needed on this path.
 	func load(config: PlayerPresentConfigRecord) {
 		viewModel.prepareForReload()
+		// Before apply(), which brings the controls up over the last picture of the film before.
+		rendering?.willLoadVideo()
 		viewModel.apply(config: config)
 		#if os(iOS) && !targetEnvironment(macCatalyst)
 		// A stream that brings the Cast button needs its sheet: a player presented with a downloaded file had none.

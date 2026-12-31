@@ -35,6 +35,22 @@ func matchFaces(_ faces: [FaceEmbedding], to people: [(id: String, face: FaceEmb
 	return found
 }
 
+/// The cast's faces, as their portraits come in, and whose is still to be asked for.
+struct CastPortraits {
+	private(set) var faces: [(id: String, face: FaceEmbedding)] = []
+	/// Their portrait came and shows no face, which asking again would not change.
+	private var faceless = Set<String>()
+
+	mutating func add(_ face: FaceEmbedding?, of id: String) {
+		if let face { faces.append((id, face)) } else { faceless.insert(id) }
+	}
+
+	/// Not asked for yet, or the server did not answer.
+	func missing(of ids: [String]) -> [String] {
+		ids.filter { id in !faceless.contains(id) && !faces.contains { $0.id == id } }
+	}
+}
+
 /// Who was seen when, by the film's clock, so the list neither flickers at every cut nor survives a seek.
 struct OnScreenTracker {
 	private var seen: [(id: String, at: Double)] = []

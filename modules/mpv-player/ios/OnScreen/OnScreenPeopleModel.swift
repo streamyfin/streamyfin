@@ -20,11 +20,11 @@ final class OnScreenPeopleModel: ObservableObject {
 	private var itemId: String?
 	private var people: [OnScreenPersonRecord] = []
 	private var headers: [String: String]?
-	private var portraits: [(id: String, face: FaceEmbedding)] = []
+	private var portraits = CastPortraits()
 	private var tracker = OnScreenTracker()
 	private var timer: Timer?
 	private var portraitLoad: Task<Void, Never>?
-	/// The load went through the whole cast.
+	/// A load went through the whole cast, and there is someone to recognize or nobody left to ask for.
 	private var hasPortraits = false
 	private var isActive = false
 	private var isBusy = false {
@@ -74,7 +74,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		guard !isSameCast else { return }
 		cast += 1
 		cancelPortraitLoad()
-		portraits = []
+		portraits = CastPortraits()
 		timer?.invalidate()
 		timer = nil
 		guard !people.isEmpty else { return }
@@ -149,7 +149,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		if !isActive {
 			lastFrame = frame
 			keep(frame, at: position)
-		} else if !portraits.isEmpty {
+		} else if !portraits.faces.isEmpty {
 			lastFrame = frame
 			isBusy = true
 			look(at: position, done: { $0.isBusy = false }) { $0.faces(in: frame) }
@@ -177,7 +177,7 @@ final class OnScreenPeopleModel: ObservableObject {
 		at position: Double, done: @escaping (OnScreenPeopleModel) -> Void = { _ in },
 		_ faces: @escaping (FrameReader) -> [FaceEmbedding]
 	) {
-		let portraits = portraits
+		let portraits = portraits.faces
 		let generation = generation
 		queue.async { [reader, weak self] in
 			let found = matchFaces(faces(reader), to: portraits)
@@ -197,11 +197,12 @@ final class OnScreenPeopleModel: ObservableObject {
 		if now.map(\.id) != listed.map(\.id) { listed = Array(now) }
 	}
 
-	/// Once per title, and again for what is missing when the names were turned off meanwhile. A portrait that
-	/// fails to load, or shows no face, leaves its person unnamed.
+	/// Once per title, and again for what is missing: when the names were turned off meanwhile, and the next time
+	/// the controls come up after a portrait failed to load. One that shows no face leaves its person unnamed.
 	private func loadPortraits() {
 		guard isEnabled, portraitLoad == nil, !people.isEmpty else { return }
-		let missing = people.filter { person in !portraits.contains { $0.id == person.id } }
+		let missingIds = portraits.missing(of: people.map(\.id))
+		let missing = people.filter { missingIds.contains($0.id) }
 		let headers = headers, cast = cast
 		portraitLoad = Task { [weak self, queue, reader] in
 			await withTaskGroup(of: (id: String, image: CGImage)?.self) { group in
@@ -219,18 +220,19 @@ final class OnScreenPeopleModel: ObservableObject {
 					let face = await withCheckedContinuation { done in
 						queue.async { done.resume(returning: reader.portrait(image)) }
 					}
-					guard let face else { continue }
 					await MainActor.run { [weak self] in
 						guard let self, self.cast == cast, !Task.isCancelled else { return }
-						self.portraits.append((id, face))
+						self.portraits.add(face, of: id)
 						// The paused picture may hold them: look at it again.
-						self.lastFrame = nil
+						if face != nil { self.lastFrame = nil }
 					}
 				}
 			}
 			await MainActor.run { [weak self] in
 				guard let self, self.cast == cast, !Task.isCancelled else { return }
-				self.hasPortraits = true
+				let isComplete = self.portraits.missing(of: self.people.map(\.id)).isEmpty
+				self.hasPortraits = isComplete || !self.portraits.faces.isEmpty
+				if !isComplete { self.portraitLoad = nil }
 				self.lookAtRecent()
 			}
 		}
