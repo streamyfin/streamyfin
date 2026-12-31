@@ -33,7 +33,7 @@ enum ChromeCapabilitiesTests {
 				pictureInPicture: false, zoom: false, brightness: false,
 				decoderSettings: false, technicalInfo: true, speed: true,
 				autoHide: false, pausesWhileScrubbing: false, sleepTimer: false,
-				lockControls: false, rotate: false, nextEpisodeCountdown: false, technicalInfoFromJs: true
+				lockControls: false, rotate: false, onScreenPeople: false, nextEpisodeCountdown: false, technicalInfoFromJs: true
 			),
 			"a remote engine offers nothing that drives this device"
 		)
@@ -57,14 +57,14 @@ enum ChromeCapabilitiesTests {
 		// A sleeping phone cannot stop the TV, nothing on the phone turns, and the TV goes on by itself.
 		cases += 1
 		precondition(
-			!remote.sleepTimer && !remote.lockControls && !remote.rotate && !remote.nextEpisodeCountdown,
+			!remote.sleepTimer && !remote.lockControls && !remote.rotate && !remote.onScreenPeople && !remote.nextEpisodeCountdown,
 			"a remote chrome has no sleep timer, lock, rotate nor countdown"
 		)
 		let local = ChromeCapabilities.of(isRemote: false, pictureInPictureSupported: true, canChangeSpeed: true)
 		cases += 1
 		precondition(
 			local.autoHide && local.pausesWhileScrubbing && local.sleepTimer
-				&& local.lockControls && local.rotate && local.nextEpisodeCountdown,
+				&& local.lockControls && local.rotate && local.onScreenPeople && local.nextEpisodeCountdown,
 			"a local chrome keeps them all"
 		)
 		cases += 1

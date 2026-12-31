@@ -193,7 +193,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
 	// MARK: - UI state
 
-	@Published var controlsVisible = true
+	@Published var controlsVisible = true {
+		didSet { updateOnScreenPeople() }
+	}
 	/// VLC-style lock mode: chrome hidden and taps ignored except for a
 	/// transient unlock pill. Survives episode changes on purpose — it's a
 	/// hands-off viewing mode.
@@ -205,7 +207,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	/// Vertical brightness drag while the chrome is hidden shows just the
 	/// brightness slider as feedback.
 	@Published var brightnessSliderRevealed = false
-	@Published var isScrubbing = false
+	@Published var isScrubbing = false {
+		didSet { updateOnScreenPeople() }
+	}
+	/// Who is on screen, looked for while the controls are up.
+	let onScreenPeople = OnScreenPeopleModel()
+	/// The menu offers it: this device can tell faces apart, and this title has a cast to recognize.
+	@Published private(set) var canNameOnScreenPeople = false
+	@Published private(set) var namesOnScreenPeople = true
 	@Published var scrubPosition: Double = 0
 	@Published var showTechnicalInfo = false
 	@Published var showEpisodeList = false
@@ -642,6 +651,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		currentItemId = newItemId
 		metadata = config.metadata
 		imageHeaders = config.imageHeaders
+		onScreenPeople.frame = { [weak self] in self?.rendering?.latestFrame }
+		onScreenPeople.position = { [weak self] in self?.position ?? 0 }
+		onScreenPeople.setPeople(config.people, of: newItemId, headers: config.imageHeaders)
+		canNameOnScreenPeople = OnScreenPeopleModel.isSupported && !config.people.isEmpty
+		namesOnScreenPeople = onScreenPeople.isEnabled
 		chapters = config.chapters.sorted { $0.startSec < $1.startSec }
 		segments = config.segments
 		nextEpisode = config.nextEpisode
@@ -779,6 +793,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
 		guard !controlsLocked else { return }
 		controlsVisible = true
 		scheduleAutoHide()
+	}
+
+	func toggleOnScreenPeople() {
+		onScreenPeople.setEnabled(!onScreenPeople.isEnabled)
+		namesOnScreenPeople = onScreenPeople.isEnabled
+		scheduleAutoHide()
+	}
+
+	private func updateOnScreenPeople() {
+		onScreenPeople.setControlsShown(controlsVisible && !isScrubbing && !isTearingDown)
 	}
 
 	/// Every control interaction calls this to keep the overlay up.
@@ -1711,6 +1735,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
 	// MARK: - Teardown
 
 	func willTeardown() {
+		onScreenPeople.stop()
 		unfollowCast?()
 		unfollowCast = nil
 		onOutputSheetRequested = nil
@@ -2022,6 +2047,7 @@ extension PlayerViewModel: PlayerEngineDelegate {
 		if isPaused {
 			// Paused: keep the controls up.
 			showControls()
+			onScreenPeople.lookNow()
 			autoHideTask?.cancel()
 		} else {
 			scheduleAutoHide()
