@@ -35,97 +35,76 @@ const reasonsOf = (t: TFunction, decision: ItemDecision) =>
         .join(", ")
     : "";
 
+/** Why a file over the picked quality is transcoded, which is what was asked for. */
+const QUALITY_REASONS = new Set([
+  "ContainerBitrateExceedsLimit",
+  "VideoBitrateNotSupported",
+]);
+
 /**
- * What the download sheet's choices will get from the server: the original
- * file or a transcode, and why. One item reads as a sentence; several as a
- * count, which opens into the items that will not come down as they are.
+ * What the choices of the download sheet get from the server besides what they
+ * ask for: a transcode where the original was picked, or one with another
+ * reason than the quality, such as subtitles burned in. Nothing while all of it
+ * comes down as chosen, nor before that is known. One item reads as a sentence;
+ * several as a count, which opens into the items it is about.
  */
 export function DownloadDecisionSummary({
   decisions,
+  isCapped,
   style,
 }: {
   decisions: DownloadDecisions;
-  // The sheet's space-y column spaces its children through this.
+  /** A quality below the original is picked. */
+  isCapped: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
-  if (decisions.total === 0) return null;
+  // The count moves as the answers come in: it is given once, at the end.
+  if (decisions.checked < decisions.total) return null;
+  const notDirect = decisions.items.filter(
+    ({ status, decision }) =>
+      status === "failed" ||
+      (decision?.kind === "transcode" &&
+        !(
+          isCapped &&
+          decision.reasons.length > 0 &&
+          decision.reasons.every((reason) => QUALITY_REASONS.has(reason))
+        )),
+  );
+  if (notDirect.length === 0) return null;
 
   if (decisions.total === 1) {
-    const only = decisions.items[0];
-    if (only.status === "failed") {
-      return (
-        <View style={style}>
-          <Text className='text-sm text-neutral-400'>
-            {t("item_card.download.decision_failed")}
-          </Text>
-        </View>
-      );
-    }
-    if (only.decision?.kind === "direct") {
-      return (
-        <View style={style}>
-          <Text className='text-sm text-green-400'>
-            {t("item_card.download.decision_direct")}
-          </Text>
-        </View>
-      );
-    }
-    if (only.decision?.kind === "transcode") {
-      return (
-        <View style={style}>
-          <Text className='text-sm text-yellow-400'>
-            {only.decision.reasons.length > 0
+    const [only] = notDirect;
+    const hasReasons =
+      only.decision?.kind === "transcode" && only.decision.reasons.length > 0;
+    return (
+      <View style={style}>
+        <Text
+          className={`text-sm ${only.status === "failed" ? "text-foreground-muted" : "text-warning-light"}`}
+        >
+          {only.status === "failed"
+            ? t("item_card.download.decision_failed")
+            : hasReasons
               ? t("item_card.download.decision_transcode", {
                   reasons: reasonsOf(t, only),
                 })
               : t("item_card.download.decision_transcode_no_reason")}
-          </Text>
-        </View>
-      );
-    }
-    return (
-      <View style={style}>
-        <Text className='text-sm text-neutral-400'>
-          {t("item_card.download.decision_checking")}
         </Text>
       </View>
     );
   }
 
-  if (decisions.checked < decisions.total) {
-    return (
-      <View style={style}>
-        <Text className='text-sm text-neutral-400'>
-          {t("item_card.download.decisions_progress", {
-            checked: decisions.checked,
-            total: decisions.total,
-          })}
-        </Text>
-      </View>
-    );
-  }
-
-  const notDirect = decisions.items.filter(
-    (item) => item.status === "failed" || item.decision?.kind === "transcode",
-  );
-  const expandable = notDirect.length > 0;
-  // Neutral when every check failed: green would read as all original files.
+  // Neutral when every check failed: nothing is known to be transcoded then.
   const countColor =
-    decisions.transcode > 0
-      ? "text-yellow-400"
-      : decisions.direct > 0
-        ? "text-green-400"
-        : "text-neutral-400";
+    decisions.transcode > 0 ? "text-warning-light" : "text-foreground-muted";
 
   return (
     <View style={style}>
       <TouchableOpacity
-        accessibilityRole={expandable ? "button" : undefined}
-        accessibilityState={expandable ? { expanded } : undefined}
-        disabled={!expandable}
+        accessibilityRole='button'
+        accessibilityState={{ expanded }}
         onPress={() => setExpanded((open) => !open)}
       >
         <View className='flex flex-row items-center'>
@@ -135,14 +114,12 @@ export function DownloadDecisionSummary({
               transcode: decisions.transcode,
             })}
           </Text>
-          {expandable && (
-            <Text className='text-sm text-neutral-400 ml-2'>
-              {expanded ? "▾" : "›"}
-            </Text>
-          )}
+          <Text className='text-sm text-foreground-muted ml-2'>
+            {expanded ? "▾" : "›"}
+          </Text>
         </View>
         {decisions.failed > 0 && (
-          <Text className='text-sm text-neutral-400'>
+          <Text className='text-sm text-foreground-muted'>
             {t("item_card.download.decisions_failed", {
               failed: decisions.failed,
             })}
@@ -158,7 +135,7 @@ export function DownloadDecisionSummary({
           {notDirect.map((item) => (
             <Text
               key={item.item.Id ?? itemLabel(item.item)}
-              className='text-xs text-neutral-300 mt-1'
+              className='text-xs text-foreground-muted mt-1'
             >
               {`${itemLabel(item.item)}  ${
                 item.status === "failed"

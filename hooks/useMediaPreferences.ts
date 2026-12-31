@@ -18,6 +18,7 @@ import {
   PROFILE_READ_WAIT_MS,
   SERVER_INFO_STALE_TIME_MS,
 } from "@/constants/Jellyfin";
+import { CULTURES_STALE_MS } from "@/constants/Query";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import {
@@ -210,7 +211,7 @@ export function useMediaPreferences(): MediaPreferences {
       return res.data;
     },
     enabled: !!api,
-    staleTime: 43200000, // 12 hours
+    staleTime: CULTURES_STALE_MS,
   });
 
   // Keyed on the queries having answered, not on the payload being non-empty:

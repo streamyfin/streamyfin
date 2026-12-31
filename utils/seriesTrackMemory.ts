@@ -17,6 +17,9 @@ export interface SeriesTrackMemory {
   /** Whether that subtitle was a forced track: a forced and a full track often
    * share a language. */
   subtitleForced?: boolean;
+  /** When each was picked. Missing from what older versions stored. */
+  audioPickedAt?: number;
+  subtitlePickedAt?: number;
   updatedAt: number;
 }
 
@@ -117,10 +120,20 @@ let saveFailureLogged = false;
  */
 export function rememberSeriesTrack(
   seriesId: string,
-  patch: Partial<Omit<SeriesTrackMemory, "updatedAt">>,
+  patch: Pick<
+    Partial<SeriesTrackMemory>,
+    "audioLang" | "subtitleLang" | "subtitleForced"
+  >,
 ): void {
   const all = readAll();
-  all[seriesId] = { ...all[seriesId], ...patch, updatedAt: Date.now() };
+  const now = Date.now();
+  all[seriesId] = {
+    ...all[seriesId],
+    ...patch,
+    ...(patch.audioLang && { audioPickedAt: now }),
+    ...(patch.subtitleLang && { subtitlePickedAt: now }),
+    updatedAt: now,
+  };
   const ids = Object.keys(all);
   if (ids.length > MAX_SERIES) {
     const oldest = ids

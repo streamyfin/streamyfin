@@ -9,6 +9,7 @@ import { toast } from "sonner-native";
 import type { Bitrate } from "@/components/BitrateSelector";
 import useImageStorage from "@/hooks/useImageStorage";
 import useDownloadHelper from "@/utils/download";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import {
   clearAllDownloadedItems,
   ensureCarriedOver,
@@ -79,6 +80,7 @@ export function useDownloadOperations({
       maxBitrate: Bitrate,
       audioStreamIndex?: number,
       subtitleStreamIndex?: number,
+      pickedTracks?: PickedTracks,
     ) => {
       if (!api || !item.Id || !authHeader) {
         console.warn("startBackgroundDownload ~ Missing required params");
@@ -93,6 +95,7 @@ export function useDownloadOperations({
           maxBitrate,
           audioStreamIndex,
           subtitleStreamIndex,
+          pickedTracks,
           saveImage,
           saveSeriesImage: saveSeriesPrimaryImage,
           // The card, and its cancel button, do not wait for native.

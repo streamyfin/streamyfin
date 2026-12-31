@@ -3,6 +3,7 @@ import { BITRATES } from "@/constants/Playback";
 import {
   AUTO_BITRATE,
   bitrateLabel,
+  bitrateOf,
   forcesOriginalFile,
   fromNativeQualityIndex,
   liveTvBitrateRequest,
@@ -131,8 +132,33 @@ describe("a download", () => {
   });
 
   test("keeps any other quality", () => {
-    expect(toDownloadBitrate(EIGHT_MBPS)).toBe(EIGHT_MBPS);
-    expect(toDownloadBitrate(MAX_BITRATE)).toBe(MAX_BITRATE);
+    expect(toDownloadBitrate(EIGHT_MBPS)).toEqual({
+      key: "8 Mbps",
+      value: 8_000_000,
+    });
+    expect(toDownloadBitrate(MAX_BITRATE)).toEqual(MAX_BITRATE);
+  });
+
+  // The settings still offer the shorter list.
+  test.each([
+    ["2 Mb/s", 2_000_000, "1.5 Mbps"],
+    ["1 Mb/s", 1_000_000, "720 kbps"],
+    ["500 Kb/s", 500_000, "420 kbps"],
+    ["250 Kb/s", 250_000, "420 kbps"],
+  ])("goes from %s to one the sheet offers", (key, value, offered) => {
+    expect(toDownloadBitrate({ key, value }).key).toBe(offered);
+  });
+
+  test.each([
+    [undefined, "Max"],
+    [10_000_000, "10 Mbps"],
+    [720_000, "720 kbps"],
+    // Made before the list changed.
+    [2_000_000, "2 Mb/s"],
+    [250_000, "250 Kb/s"],
+    [123, "123"],
+  ])("at %s is named %s", (value, key) => {
+    expect(bitrateOf(value)).toEqual({ key, value });
   });
 });
 
