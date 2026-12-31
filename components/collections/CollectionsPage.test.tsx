@@ -54,10 +54,14 @@ import { scaleSize } from "@/utils/scaleSize";
 let mockLanguage = SPEC_LANGUAGE;
 jest.mock("react-i18next", () => {
   const actual = jest.requireActual("react-i18next");
+  // One `t` for every render, as react-i18next keeps it. It says the count.
+  const t = (key: string, options?: { count?: number }) =>
+    options?.count === undefined ? key : `${options.count} ${key}`;
   return {
     ...actual,
     useTranslation: () => ({
       ...actual.useTranslation(),
+      t,
       i18n: { language: mockLanguage },
     }),
   };
@@ -730,7 +734,7 @@ test.each(["__all__", "__match_all__", "matchAll"])(
 
     expect(store.get(genreFilterAtom)).toEqual([name]);
     expect(store.get(matchAllAtom)).toEqual([]);
-    expect(screen.getByText("library.filters.selected_count")).toBeTruthy();
+    expect(screen.getByText("1 library.filters.selected_count")).toBeTruthy();
 
     await fireEvent.press(screen.getByText("library.filters.genres"));
     await pressCard("library.filters.all");
