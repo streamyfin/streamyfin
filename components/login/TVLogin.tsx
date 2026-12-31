@@ -463,10 +463,16 @@ export const TVLogin: React.FC = () => {
       return;
     }
     refreshServers();
-    // The users shown on the way back come from this copy.
+    // The users shown on the way back come from this copy. A server that moved
+    // to its root meanwhile is no longer saved under this address.
     setCurrentServer((server) =>
       server?.address === address
-        ? (getPreviousServers().find((s) => s.address === address) ?? server)
+        ? (getPreviousServers().find((s) => s.address === address) ?? {
+            ...server,
+            accounts: server.accounts.filter(
+              ({ userId }) => userId !== selectedAccount.userId,
+            ),
+          })
         : server,
     );
   };

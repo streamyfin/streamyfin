@@ -335,6 +335,31 @@ test("on Apple TV only the card after a forgotten one takes the focus back", asy
   expect(selectable()).toEqual(["Ada", "Cyd"]);
 });
 
+// Two removals on a slow keychain: the first one to end moves the cards up
+// under the second.
+test("on Apple TV the focus goes to the card after a forgotten one, an earlier one gone too", async () => {
+  saved = [
+    ["user-1", "Ada", "none"],
+    ["user-2", "Bea", "pin"],
+    ["user-3", "Cyd", "pin"],
+    ["user-4", "Dan", "none"],
+    ["user-5", "Eve", "none"],
+  ];
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  onAccountRemove
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise);
+  await openSheetOn("ios");
+  await forgetPIN("Bea", "common.continue");
+  await forgetPIN("Cyd", "common.continue");
+
+  await act(async () => first.resolve());
+  expect(preferredCards()).toEqual(["Cyd"]);
+  await act(async () => second.resolve());
+  expect(preferredCards()).toEqual(["Dan"]);
+});
+
 // The account in use is not always saved: one saved account is enough then, as
 // it is for the row that opens the sheet.
 describe.each(["ios", "android"] as const)("opening the sheet on %s", (OS) => {
@@ -554,14 +579,22 @@ describe.each(["ios", "android"] as const)("Forgot PIN? on %s", (OS) => {
   // The keychain can answer once the sheet was closed and opened again. The
   // same server reached at another address has the same user ids.
   test.each([
-    ["the same server", "http://jellyfin.test", ["Ada", "Cyd"]],
-    ["another address", "http://other.test", ["Ada", "Bea", "Cyd"]],
+    ["the same server", "", "http://jellyfin.test", ["Ada", "Cyd"]],
+    ["the root it moved to", "/emby", "http://jellyfin.test", ["Ada", "Cyd"]],
+    ["another address", "", "http://other.test", ["Ada", "Bea", "Cyd"]],
   ])(
     "a removal that ends late, over a sheet for %s",
-    async (_sheet, reopened, left) => {
+    async (_sheet, prefix, reopened, left) => {
       const removal = Promise.withResolvers<void>();
       onAccountRemove.mockReturnValueOnce(removal.promise);
       await openSheetOn(OS);
+      await act(async () => {
+        store.set(
+          tvUserSwitchModalAtom,
+          (sheet) =>
+            sheet && { ...sheet, serverUrl: `${sheet.serverUrl}${prefix}` },
+        );
+      });
       await forgetPIN("Bea", "common.continue");
       await act(async () => {
         store.set(

@@ -5,6 +5,7 @@ import {
   tvUserSwitchEntryAtom,
   tvUserSwitchModalAtom,
 } from "@/utils/atoms/tvUserSwitchModal";
+import { stripLegacyRoutePrefix } from "@/utils/serverUrl/legacyRoutePrefix";
 import { store } from "@/utils/store";
 import { whileRemovingAccount } from "@/utils/tvAccountRemoval";
 
@@ -37,9 +38,11 @@ export const TVUserSwitchEntry: React.FC<Props> = ({ onBack, over }) => {
       return;
     }
     // The sheet can have been closed and opened again meanwhile: the card goes
-    // from the new one too, unless it is for another server.
+    // from the new one too, unless it is for another server. The server can
+    // have moved to its root address in between.
+    const server = stripLegacyRoutePrefix(sheet.serverUrl);
     store.set(tvUserSwitchModalAtom, (open) =>
-      open?.serverUrl === sheet.serverUrl
+      open && stripLegacyRoutePrefix(open.serverUrl) === server
         ? {
             ...open,
             accounts: open.accounts.filter(

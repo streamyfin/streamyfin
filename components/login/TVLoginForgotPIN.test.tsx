@@ -7,6 +7,8 @@ import {
   deleteAccountCredential,
   getAccountCredential,
   getPreviousServers,
+  removeSavedAccount,
+  renameSavedServer,
   type SavedServer,
   saveAccountCredential,
 } from "@/utils/secureCredentials";
@@ -111,6 +113,26 @@ test("the account is gone from the users too, going back", async () => {
     pressTVBack();
   });
 
+  expect(screen.getByText("Ada")).toBeTruthy();
+  expect(screen.queryByText("Bea")).toBeNull();
+});
+
+// The server moves to its root on its own, and the page keeps the address it
+// was opened with.
+test("the account is gone from the users of a server that moved meanwhile", async () => {
+  await renameSavedServer(SERVER, `${SERVER}/emby`);
+  jest
+    .spyOn(mockJellyfin, "removeSavedCredential")
+    .mockImplementationOnce(async (serverUrl, userId) => {
+      await renameSavedServer(serverUrl, SERVER);
+      await removeSavedAccount(serverUrl, userId);
+    });
+  await forgetPIN("common.continue");
+  await act(async () => {
+    pressTVBack();
+  });
+
+  expect(savedNames()).toEqual(["Ada"]);
   expect(screen.getByText("Ada")).toBeTruthy();
   expect(screen.queryByText("Bea")).toBeNull();
 });

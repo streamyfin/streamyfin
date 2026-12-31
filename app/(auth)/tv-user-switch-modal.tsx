@@ -40,12 +40,20 @@ export default function TVUserSwitchModalPage() {
 
   const [isReady, setIsReady] = useState(false);
   const entry = useAtomValue(tvUserSwitchEntryAtom);
-  // The card the focus comes back to once its step is gone, on Apple TV.
-  const [focusIndex, setFocusIndex] = useState(0);
+  // The card the focus comes back to once its step is gone, on Apple TV, then
+  // those after it: "Forgot PIN?" can take it away, and others before it.
+  const [focusOrder, setFocusOrder] = useState<string[]>([]);
   const focusCardRef = useRef<ViewInstance>(null);
   const accounts = modalState?.accounts;
-  // "Forgot PIN?" can take the last card away.
-  const focusedCard = Math.min(focusIndex, (accounts?.length ?? 1) - 1);
+  const focusedId = focusOrder.find((id) =>
+    accounts?.some(({ userId }) => userId === id),
+  );
+  // None of them left: the last card. None opened yet: the first.
+  const focusedCard = focusedId
+    ? (accounts ?? []).findIndex(({ userId }) => userId === focusedId)
+    : focusOrder.length > 0
+      ? (accounts?.length ?? 1) - 1
+      : 0;
   // Apple TV drops a focus request made inside a modal route, and gives the
   // focus of a card that went to the first one left. Until the right card has
   // it, no other can take it.
@@ -145,9 +153,8 @@ export default function TVUserSwitchModalPage() {
   useTVBackPress(handleBack, [entry, close]);
 
   const handleSelect = (account: SavedServerAccount, index: number) => {
-    if (modalState && isRemovingAccount(modalState.serverUrl, account.userId)) {
-      return;
-    }
+    if (!modalState) return;
+    if (isRemovingAccount(modalState.serverUrl, account.userId)) return;
     if (account.securityType === "none") {
       close(account);
       return;
@@ -161,7 +168,9 @@ export default function TVUserSwitchModalPage() {
     // Menu closes the top route whole on Apple TV, without asking JavaScript,
     // so the step takes a route of its own over this one.
     if (Platform.OS === "ios") {
-      setFocusIndex(index);
+      setFocusOrder(
+        modalState.accounts.slice(index).map(({ userId }) => userId),
+      );
       router.push("/(auth)/tv-user-switch-entry-modal");
     }
   };
