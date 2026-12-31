@@ -1,0 +1,94 @@
+import { renderHook, waitFor } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { QueryWrapper } from "@/test-utils/queryWrapper";
+import { stubReactNative } from "@/test-utils/reactNative";
+import { apiAtom } from "@/utils/atoms/api";
+import { downloadBytes } from "@/utils/downloadBytes";
+import { type LuminanceMap, pngLuminanceMap } from "@/utils/pngLuminances";
+import { isLightBehindClock, useIsClockOnLight } from "./useIsClockOnLight";
+
+jest.mock("@/hooks/useSafeAreaInsets", () => ({
+  useSafeAreaInsets: () => ({ top: 50, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock("@/utils/downloadBytes", () => ({ downloadBytes: jest.fn() }));
+jest.mock("@/utils/pngLuminances", () => ({ pngLuminanceMap: jest.fn() }));
+
+const [LIGHT, DARK] = [0.9, 0.05];
+const BOX = { width: 400, height: 400 };
+/** A picture as wide as it is drawn on both sides of the box: 80 by 40, 10 points a pixel. */
+const picture = (
+  luminanceAt: (x: number, y: number) => number,
+): LuminanceMap => ({
+  width: 80,
+  luminances: Array.from({ length: 80 * 40 }, (_, at) =>
+    luminanceAt((at % 80) * 10 - 200, Math.floor(at / 80) * 10),
+  ),
+});
+const read = (map: LuminanceMap) => isLightBehindClock(map, BOX, 50);
+
+describe("isLightBehindClock", () => {
+  test("looks at the ends of the status bar only", () => {
+    expect(read(picture(() => LIGHT))).toBe(true);
+    expect(read(picture(() => DARK))).toBe(false);
+    // Light under the bar, and in the middle where nothing is written.
+    expect(read(picture((_, y) => (y >= 50 ? LIGHT : DARK)))).toBe(false);
+    expect(read(picture((x) => (x > 80 && x < 320 ? LIGHT : DARK)))).toBe(
+      false,
+    );
+  });
+
+  test("leaves out the sides the page cuts off", () => {
+    expect(read(picture((x) => (x < 0 || x >= 400 ? LIGHT : DARK)))).toBe(
+      false,
+    );
+  });
+
+  test("a picture that is light at one end only keeps the white clock", () => {
+    expect(read(picture((x) => (x < 60 ? LIGHT : DARK)))).toBe(false);
+  });
+});
+
+describe("useIsClockOnLight", () => {
+  const item = {
+    Id: "movie",
+    Type: "Movie" as const,
+    BackdropImageTags: ["tag"],
+  };
+  const use = (enabled = true) =>
+    renderHook(() => useIsClockOnLight(item, "backdrop", BOX, enabled), {
+      wrapper: QueryWrapper,
+    });
+
+  beforeEach(() => {
+    jest.mocked(downloadBytes).mockReset().mockResolvedValue(new Uint8Array());
+    jest.mocked(pngLuminanceMap).mockReturnValue(picture(() => LIGHT));
+    getDefaultStore().set(apiAtom, makeApi());
+  });
+
+  test("Android asks for a small PNG and says a white picture is light", async () => {
+    stubReactNative({ OS: "android" });
+    const { result } = await use();
+    expect(result.current).toBe(false);
+    await waitFor(() => expect(result.current).toBe(true));
+    const [url] = jest.mocked(downloadBytes).mock.calls[0];
+    expect(url).toContain("fillWidth=100");
+    expect(url).toContain("format=Png");
+  });
+
+  test("a picture that can't be read keeps the white clock", async () => {
+    stubReactNative({ OS: "android" });
+    jest.mocked(downloadBytes).mockRejectedValue(new Error("offline"));
+    const { result } = await use();
+    await waitFor(() => expect(downloadBytes).toHaveBeenCalled());
+    expect(result.current).toBe(false);
+  });
+
+  test("asks nothing on iOS, nor for a saved picture", async () => {
+    stubReactNative({ OS: "ios" });
+    await use();
+    stubReactNative({ OS: "android" });
+    await use(false);
+    expect(downloadBytes).not.toHaveBeenCalled();
+  });
+});

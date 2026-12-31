@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import type { TFunction } from "i18next";
 import type { ComponentProps } from "react";
 import { Platform } from "react-native";
+import { HeaderBackButton } from "@/components/common/HeaderBacking";
 import { Colors } from "@/constants/Colors";
 
 type ICommonScreenOptions = ComponentProps<typeof Stack.Screen>["options"];
@@ -59,6 +60,10 @@ const pictureScreenOptions: ICommonScreenOptions = {
     ? {
         headerTransparent: true,
         headerStyle: { backgroundColor: "transparent" },
+        // The exception to the rule above: the page puts a pill behind its
+        // buttons, and the Toolbar's arrow neither takes one nor lines up.
+        headerLeft: ({ canGoBack }) =>
+          canGoBack ? <HeaderBackButton /> : null,
       }
     : {}),
 };

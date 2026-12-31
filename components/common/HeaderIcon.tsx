@@ -59,6 +59,8 @@ const HEADER_ICONS = {
   play: { ios: "play.fill", android: "play_arrow" },
   shuffle: { ios: "shuffle", android: "shuffle" },
   back: { ios: "chevron.backward", android: "chevron_backward" },
+  // The arrow Android draws in a header by itself.
+  backArrow: { ios: "chevron.backward", android: "arrow_back" },
 } as const;
 
 export type HeaderIconName = keyof typeof HEADER_ICONS;

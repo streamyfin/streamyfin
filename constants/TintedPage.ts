@@ -55,3 +55,27 @@ export const LOGO_SAMPLE_WIDTH = 100;
 
 /** How long the title waits to know whether the logo reads, before it shows it anyway. */
 export const LOGO_WAIT_MS = 1000;
+
+/**
+ * Behind the header's buttons on Android, where the picture goes up under
+ * them: white icons on a white picture were not to be seen. iOS has its glass.
+ * Blurred this dark, a white picture leaves them 3 to 1. In layout points.
+ */
+export const HEADER_BACKING = {
+  height: 40,
+  padding: 4,
+  blurIntensity: 60,
+  shade: "rgba(0, 0, 0, 0.08)",
+} as const;
+
+/** How long that backing takes to go as the header turns black, and to come back. */
+export const HEADER_BACKING_FADE_MS = 150;
+
+/** Physical pixels of the picture that what is behind the clock is read from. */
+export const CLOCK_SAMPLE_WIDTH = 100;
+
+/** The width at each end of the status bar that has something in it, in layout points. */
+export const CLOCK_WIDTH = 72;
+
+/** The luminance above which white is less than 3 to 1, and black is better. */
+export const CLOCK_LIGHT_LUMINANCE = 0.3;

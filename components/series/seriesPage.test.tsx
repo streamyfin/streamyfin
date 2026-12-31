@@ -21,6 +21,10 @@ jest.mock(
   () =>
     jest.requireActual("@/test-utils/jellyfinProvider").jellyfinProviderModule,
 );
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
 jest.mock("@/components/series/useSeriesQueries", () => ({
   useSeriesQueries: () => ({
     item: mockItem.current,

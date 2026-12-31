@@ -21,6 +21,10 @@ import { storage } from "@/utils/mmkv";
 import { SETTINGS_KEY } from "@/utils/storedSettings";
 
 // The header of the library list, drawn as the navigator draws it.
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
 jest.mock("expo-router", () => {
   const Stack = ({ children }: { children: React.ReactNode }) => children;
   Stack.Screen = ({

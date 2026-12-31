@@ -31,13 +31,18 @@ const predicted = (
   return 0;
 };
 
+export interface LuminanceMap {
+  /** Pixels in a row. */
+  width: number;
+  /** WCAG luminance, 0 to 1, row by row. Null where the image is see-through. */
+  luminances: (number | null)[];
+}
+
 /**
- * WCAG luminance, 0 to 1, of every solid pixel of a PNG. The color library
- * names an image's main colors and no more, which can't tell a gold logo with
- * a dark outline from one that is all dark. Null for a PNG the server did not
- * write itself (a palette, 16 bits, interlaced) and for anything else.
+ * How light every pixel of a PNG is, and where. Null for a PNG the server did
+ * not write itself (a palette, 16 bits, interlaced) and for anything else.
  */
-export const pngLuminances = (file: Uint8Array): number[] | null => {
+export const pngLuminanceMap = (file: Uint8Array): LuminanceMap | null => {
   if (SIGNATURE.some((byte, at) => file[at] !== byte)) return null;
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const parts: Uint8Array[] = [];
@@ -74,7 +79,7 @@ export const pngLuminances = (file: Uint8Array): number[] | null => {
   const rows = unzlibSync(packed);
   if (rows.length < (stride + 1) * height) return null;
 
-  const luminances: number[] = [];
+  const luminances: (number | null)[] = [];
   let above = new Uint8Array(stride);
   for (let y = 0; y < height; y++) {
     const start = y * (stride + 1);
@@ -92,12 +97,25 @@ export const pngLuminances = (file: Uint8Array): number[] | null => {
         );
     }
     for (let x = 0; x < stride; x += channels) {
-      if (channels === 4 && row[x + 3] < SOLID_ALPHA) continue;
       luminances.push(
-        relativeLuminance([row[x] / 255, row[x + 1] / 255, row[x + 2] / 255]),
+        channels === 4 && row[x + 3] < SOLID_ALPHA
+          ? null
+          : relativeLuminance([
+              row[x] / 255,
+              row[x + 1] / 255,
+              row[x + 2] / 255,
+            ]),
       );
     }
     above = row;
   }
-  return luminances;
+  return { width, luminances };
 };
+
+/**
+ * WCAG luminance of every solid pixel of a PNG. The color library names an
+ * image's main colors and no more, which can't tell a gold logo with a dark
+ * outline from one that is all dark.
+ */
+export const pngLuminances = (file: Uint8Array): number[] | null =>
+  pngLuminanceMap(file)?.luminances.filter((value) => value !== null) ?? null;

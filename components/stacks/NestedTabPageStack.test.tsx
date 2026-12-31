@@ -17,6 +17,10 @@ type ScreenProps = {
 
 const mockScreens: ScreenProps[] = [];
 
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
 jest.mock("expo-router", () => {
   const Stack = ({ children }: { children?: ReactNode }) => children;
   Stack.Screen = (props: ScreenProps) => {

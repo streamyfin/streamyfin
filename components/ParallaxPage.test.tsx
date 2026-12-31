@@ -3,9 +3,10 @@ import {
   HeaderHeightContext,
   NavigationContext,
 } from "expo-router/react-navigation";
-import { StyleSheet, Text, View } from "react-native";
+import { StatusBar, StyleSheet, Text, View } from "react-native";
 import { Colors } from "@/constants/Colors";
 import { stubReactNative } from "@/test-utils/reactNative";
+import type { HeaderBackingState } from "./common/HeaderBacking";
 import { ParallaxScrollView } from "./ParallaxPage";
 
 jest.mock(
@@ -13,14 +14,25 @@ jest.mock(
   () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
 );
 
+jest.mock("@/hooks/useAppRouter", () => ({
+  __esModule: true,
+  default: () => ({ back: () => {} }),
+}));
+
 const HEADER = 116;
 const PICTURE = 350;
 const mockSetOptions = jest.fn();
 
+const navigation = {
+  setOptions: mockSetOptions,
+  isFocused: () => true,
+  addListener: () => () => {},
+};
+
 const page = (
   props: Partial<React.ComponentProps<typeof ParallaxScrollView>> = {},
 ) => (
-  <NavigationContext.Provider value={{ setOptions: mockSetOptions } as never}>
+  <NavigationContext.Provider value={navigation as never}>
     <HeaderHeightContext.Provider value={HEADER}>
       <ParallaxScrollView
         testID='page'
@@ -34,8 +46,11 @@ const page = (
   </NavigationContext.Provider>
 );
 const show = (props?: Parameters<typeof page>[0]) => render(page(props));
-const scrollTo = (y: number) =>
-  fireEvent.scroll(screen.getByTestId("page").children[0] as never, {
+const scrollTo = (
+  y: number,
+  scrollView = screen.getByTestId("page").children[0],
+) =>
+  fireEvent.scroll(scrollView as never, {
     nativeEvent: {
       contentOffset: { x: 0, y },
       contentSize: { width: 400, height: 2000 },
@@ -102,6 +117,41 @@ describe("ParallaxScrollView", () => {
     expect(mockSetOptions).toHaveBeenLastCalledWith(header(Colors.black));
     await rerender(page({ headerOverPicture: true }));
     expect(mockSetOptions).toHaveBeenLastCalledWith(header("transparent"));
+  });
+
+  // On the black header it would show the page that passes behind.
+  test("Android's pill behind the buttons goes as the header turns black", async () => {
+    stubReactNative({ OS: "android" });
+    const headerBacking = {
+      target: { current: null },
+      opacity: { value: 1 },
+    } as unknown as HeaderBackingState;
+    await show({ headerOverPicture: true, headerBacking });
+    expect(headerBacking.opacity.value).toBe(1);
+    const { headerLeft } = mockSetOptions.mock.calls
+      .map(([options]) => options)
+      .find((options) => options.headerLeft);
+    expect(headerLeft({ canGoBack: true })).toBeTruthy();
+    expect(headerLeft({ canGoBack: false })).toBeNull();
+    // The page is inside what the pill blurs.
+    const [target] = screen.getByTestId("page").children;
+    await scrollTo(
+      PICTURE,
+      (target as unknown as { children: [never] }).children[0],
+    );
+    expect(headerBacking.opacity.value).toBe(0);
+  });
+
+  test("Android's clock is dark over a light picture, not on the black header", async () => {
+    stubReactNative({ OS: "android" });
+    const setBarStyle = jest
+      .spyOn(StatusBar, "setBarStyle")
+      .mockImplementation(() => {});
+    await show({ headerOverPicture: true, isClockOnLight: true });
+    expect(setBarStyle).toHaveBeenLastCalledWith("dark-content");
+    await scrollTo(PICTURE);
+    expect(setBarStyle).toHaveBeenLastCalledWith("light-content");
+    setBarStyle.mockRestore();
   });
 
   test("the black fade makes way for the picture's color", async () => {

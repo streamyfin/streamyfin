@@ -1,5 +1,5 @@
 import { zlibSync } from "fflate";
-import { pngLuminances } from "./pngLuminances";
+import { pngLuminanceMap, pngLuminances } from "./pngLuminances";
 import { luminanceOf } from "./remotePlayer/remoteTint";
 
 const chunk = (type: string, data: Uint8Array | number[]) => {
@@ -40,6 +40,14 @@ describe("pngLuminances", () => {
   test("leaves out what is see-through", () => {
     const file = png(2, [[0, 200, 0, 0, 255, 255, 255, 255, 20]]);
     expect(pngLuminances(file)).toEqual([RED]);
+  });
+
+  test("keeps the place of what is see-through in the map", () => {
+    const file = png(2, [[0, 200, 0, 0, 255, 255, 255, 255, 20]]);
+    expect(pngLuminanceMap(file)).toEqual({
+      width: 2,
+      luminances: [RED, null],
+    });
   });
 
   // Two red pixels a row, written the five ways a row can be.
