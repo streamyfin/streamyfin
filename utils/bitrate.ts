@@ -152,13 +152,13 @@ export const routeBitrateParam = (
   ).toString();
 
 /**
- * The qualities a player offers for the file it plays: Auto, Max, the caps up
- * to the video's bitrate and the first one over it, as jellyfin-web does. All of
- * them when the bitrate is not known. The one playing always stays.
+ * The qualities a player or an item page offers for a file: Auto, Max, the caps
+ * up to the video's bitrate and the first one over it, as jellyfin-web does. All of
+ * them when the bitrate is not known. The one in use always stays.
  */
-export const playerBitrates = (
+export const bitratesForFile = (
   mediaSource: Pick<MediaSourceInfo, "MediaStreams"> | null | undefined,
-  playing: BitrateRequest,
+  inUse: BitrateRequest,
 ): Bitrate[] => {
   const video = mediaSource?.MediaStreams?.find(({ Type }) => Type === "Video");
   const bitrate = video?.BitRate;
@@ -173,7 +173,7 @@ export const playerBitrates = (
       choice.value === undefined ||
       choice.value <= needed ||
       choice === firstOver ||
-      choice.value === playing,
+      choice.value === inUse,
   );
 };
 
@@ -190,7 +190,7 @@ export const playerQualityOptions = (
   mediaSource?: Pick<MediaSourceInfo, "MediaStreams"> | null,
 ) => {
   const playing = routeBitrateParam(routeParam, defaultBitrate, item);
-  return playerBitrates(
+  return bitratesForFile(
     mediaSource,
     parseBitrateParam(playing) ?? AUTO_BITRATE_VALUE,
   ).map((bitrate) => ({

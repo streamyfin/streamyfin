@@ -492,8 +492,13 @@ export const ItemContentTV: React.FC<ItemContentTVProps> = React.memo(
 
     // Quality/bitrate options for selector
     const qualityOptions: TVOptionItem<Bitrate>[] = useMemo(
-      () => bitrateOptions(t, selectedOptions?.bitrate),
-      [t, selectedOptions?.bitrate],
+      () =>
+        bitrateOptions(
+          t,
+          selectedOptions?.bitrate,
+          selectedOptions?.mediaSource,
+        ),
+      [t, selectedOptions?.bitrate, selectedOptions?.mediaSource],
     );
 
     // Handlers for option changes. A pick here is as deliberate as one made

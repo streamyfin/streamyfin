@@ -10,7 +10,7 @@ import i18n from "i18next";
 import { getDefaultStore, useAtomValue } from "jotai";
 import { createContext } from "react";
 import { initReactI18next } from "react-i18next";
-import { Keyboard, StyleSheet } from "react-native";
+import { FlatList, Keyboard, StyleSheet } from "react-native";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
@@ -434,6 +434,28 @@ describe("the page of choices", () => {
     expect(checked()).toEqual(["Always"]);
     expect(preferred()).toEqual(["choice-Always"]);
     expect(panel().getByText("Subtitle mode")).toBeOnTheScreen();
+  });
+
+  // The row takes the focus as it mounts, and a list longer than the screen
+  // stayed at its top, the focus out of sight.
+  it("opens with the value in use in sight", async () => {
+    const scrollToIndex = jest
+      .spyOn(FlatList.prototype, "scrollToIndex")
+      .mockImplementation(() => undefined);
+    keep({ subtitleMode: "Always" as Settings["subtitleMode"] });
+    await showForFocus();
+    await press("subtitleMode");
+    const drawn = () =>
+      fireEvent(choice("Always"), "contentSizeChange", 800, 3000);
+
+    await drawn();
+    expect(scrollToIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ index: 2 }),
+    );
+    // Once: what grows later does not take the list from the viewer.
+    await drawn();
+    expect(scrollToIndex).toHaveBeenCalledTimes(1);
+    scrollToIndex.mockRestore();
   });
 
   it("sets a single choice, and goes back to the row it came from", async () => {

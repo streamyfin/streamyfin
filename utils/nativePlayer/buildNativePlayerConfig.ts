@@ -32,9 +32,9 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  bitratesForFile,
   forcesOriginalFile,
   liveTvBitrateRequest,
-  playerBitrates,
   toBitrateRequest,
   toNativeQualityIndex,
   withDefaultBitrate,
@@ -474,7 +474,7 @@ export const buildTrackMenus = (options: {
   // always re-negotiates the stream, so every entry is requiresReload.
   const qualityItems: NativePlayerTrackMenuItem[] = options.offline
     ? []
-    : playerBitrates(options.mediaSource, options.bitrateValue).map(
+    : bitratesForFile(options.mediaSource, options.bitrateValue).map(
         (bitrate) => {
           const index = toNativeQualityIndex(toBitrateRequest(bitrate));
           return {

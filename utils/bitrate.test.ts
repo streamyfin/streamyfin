@@ -4,13 +4,13 @@ import {
   AUTO_BITRATE,
   bitrateLabel,
   bitrateOf,
+  bitratesForFile,
   forcesOriginalFile,
   fromNativeQualityIndex,
   liveTvBitrateRequest,
   MAX_BITRATE,
   PLAYBACK_BITRATES,
   parseBitrateParam,
-  playerBitrates,
   playerQualityOptions,
   routeBitrateParam,
   toBitrateParam,
@@ -95,15 +95,15 @@ describe("a quality of an earlier list", () => {
   );
 });
 
-describe("the qualities a player offers for its file", () => {
+describe("the qualities offered for a file", () => {
   const file = (BitRate?: number, Codec = "h264") => ({
     MediaStreams: [
       { Type: "Audio" as const, BitRate: 640_000 },
       { Type: "Video" as const, BitRate, Codec },
     ],
   });
-  const caps = (...args: Parameters<typeof playerBitrates>) =>
-    playerBitrates(...args).map(({ key }) => key);
+  const caps = (...args: Parameters<typeof bitratesForFile>) =>
+    bitratesForFile(...args).map(({ key }) => key);
 
   test("start at the first cap over the video's bitrate", () => {
     expect(caps(file(9_000_000), "auto")).toEqual([
@@ -126,7 +126,7 @@ describe("the qualities a player offers for its file", () => {
     expect(caps(file(25_000_000, "hevc"), "auto")[2]).toBe("40 Mbps");
   });
 
-  test("keep the one playing, however high", () => {
+  test("keep the one in use, however high", () => {
     expect(caps(file(2_000_000), 60_000_000).slice(0, 4)).toEqual([
       "Auto",
       "Max",
@@ -140,7 +140,7 @@ describe("the qualities a player offers for its file", () => {
     ["a bitrate the server does not give", file()],
     ["no file yet", undefined],
   ])("are all of them for %s", (_name, mediaSource) => {
-    expect(playerBitrates(mediaSource, "auto")).toEqual(PLAYBACK_BITRATES);
+    expect(bitratesForFile(mediaSource, "auto")).toEqual(PLAYBACK_BITRATES);
   });
 });
 
