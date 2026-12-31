@@ -1042,6 +1042,17 @@ export default function DirectPlayerPage() {
     }
   };
 
+  /**
+   * On Android the play button has the focus as the film opens, so a second OK
+   * on the film lands on it: nothing to pause or play until the file is open.
+   * By address: the same one handed again is not loaded again.
+   */
+  const pressPlayButton = () => {
+    if (Platform.OS === "android" && openStreamRef.current?.url !== stream?.url)
+      return;
+    void togglePlay();
+  };
+
   // Key of the last "stopped" report, to dedupe the double teardown. The
   // PlaySessionId when there is one, the item id otherwise (see stopKey below).
   const reportedStopRef = useRef<{ key: string; retry: boolean } | null>(null);
@@ -2608,6 +2619,7 @@ export default function DirectPlayerPage() {
                     item={item}
                     togglePlay={togglePlay}
                     setPlayback={setPlayback}
+                    onPlayButtonPress={pressPlayButton}
                     isPlaying={isPlaying}
                     isSeeking={isSeeking}
                     progress={progress}

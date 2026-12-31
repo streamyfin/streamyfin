@@ -145,7 +145,9 @@ type ControlsProps = {
   progress: { get: () => number; set: (ms: number) => void };
   isSeeking: { set: (seeking: boolean) => void };
   seek: (ms: number) => void;
+  togglePlay: () => void;
   setPlayback?: (playing: boolean) => void;
+  onPlayButtonPress?: () => void;
   onBitrateChange?: (bitrate: number | undefined) => void;
   onAudioIndexChange?: (index: number) => void;
   onRefreshSubtitleTracks?: () => Promise<unknown>;
@@ -2560,6 +2562,85 @@ describe("direct player stop report", () => {
         expect(mockPlayer.play).toHaveBeenCalledTimes(1);
         expect(mockControlsProps?.isPlaying).toBe(true);
       });
+    });
+
+    // The play button has the focus as the film opens: a second OK on the film
+    // lands on it.
+    describe("OK on Android TV's play button while the film still opens", () => {
+      const pressOk = () =>
+        act(async () =>
+          (
+            mockControlsProps?.onPlayButtonPress ??
+            mockControlsProps?.togglePlay
+          )?.(),
+        );
+
+      beforeEach(async () => {
+        stubReactNative({ OS: "android", isTV: true });
+        await openPlayer();
+        mockPlayer.play.mockClear();
+        mockPlayer.pause.mockClear();
+      });
+      afterEach(() => stubReactNative());
+
+      // mpv says it plays before its file is open, ExoPlayer once it shows it.
+      const openings: [string, MpvOnPlaybackStateChangePayload][] = [
+        ["mpv", { isPaused: false, isPlaying: true, isRequested: true }],
+        ["ExoPlayer", { isPaused: false }],
+      ];
+
+      test.each(openings)("does nothing with %s", async (_player, opening) => {
+        await announceState(opening);
+        await pressOk();
+        await pressOk();
+
+        expect(mockPlayer.pause).not.toHaveBeenCalled();
+        expect(mockPlayer.play).not.toHaveBeenCalled();
+      });
+
+      test.each(openings)(
+        "pauses with %s once the file is open",
+        async (_player, opening) => {
+          await announceState(opening);
+          await announceState({ isReadyToSeek: true });
+          await announcePlaying();
+          await pressOk();
+
+          expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      // The player keeps the file it has open, and says nothing more of it.
+      test("still pauses after the same address is handed again", async () => {
+        await announceState({ isReadyToSeek: true });
+        await announcePlaying();
+        const source = mockPlayerProps?.source;
+        await act(async () => {
+          await mockControlsProps?.onRefreshSubtitleTracks?.();
+        });
+        expect(mockPlayerProps?.source).not.toBe(source);
+        expect(mockPlayerProps?.source?.url).toBe(source?.url);
+        await pressOk();
+
+        expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+      });
+
+      test.each(openings)(
+        "lifts the Pause key's pause with %s once the file is open",
+        async (_player, opening) => {
+          await announceState(opening);
+          await act(async () => mockControlsProps?.setPlayback?.(false));
+          await pressOk();
+          expect(mockPlayer.play).not.toHaveBeenCalled();
+
+          await announceState({ isReadyToSeek: true });
+          await pressOk();
+
+          expect(mockPlayer.pause).toHaveBeenCalledTimes(1);
+          expect(mockPlayer.play).toHaveBeenCalledTimes(1);
+          expect(mockControlsProps?.isPlaying).toBe(true);
+        },
+      );
     });
 
     test("restarts from where playback is once MPV has reported a position", async () => {

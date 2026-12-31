@@ -107,6 +107,8 @@ interface Props {
   showControls: boolean;
   togglePlay: () => void;
   setPlayback?: (playing: boolean) => void;
+  /** OK on the play button. Left out, it toggles. */
+  onPlayButtonPress?: () => void;
   setShowControls: (shown: boolean) => void;
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
@@ -243,6 +245,7 @@ export const Controls: FC<Props> = ({
   pause: _pause,
   togglePlay,
   setPlayback,
+  onPlayButtonPress = togglePlay,
   isPlaying,
   isSeeking,
   progress,
@@ -1214,9 +1217,9 @@ export const Controls: FC<Props> = ({
   controlsInteractionRef.current = handleControlsInteraction;
 
   const handlePlayPauseButton = useCallback(() => {
-    togglePlay();
+    onPlayButtonPress();
     controlsInteractionRef.current();
-  }, [togglePlay]);
+  }, [onPlayButtonPress]);
 
   const handleToggleMuteButton = useCallback(() => {
     onToggleMute?.();

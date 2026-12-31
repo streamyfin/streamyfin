@@ -380,6 +380,34 @@ test("Android TV focuses the play button as the player opens", async () => {
   expect(within(focused[0]).getByText("play")).toBeTruthy();
 });
 
+test("TV hands OK on the play button to the page", async () => {
+  const onPlayButtonPress = jest.fn();
+  const togglePlay = jest.fn();
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={false}
+      showControls={true}
+      setShowControls={() => {}}
+      togglePlay={togglePlay}
+      onPlayButtonPress={onPlayButtonPress}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(0) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+
+  await fireEvent.press(screen.getByText("play"));
+
+  expect(onPlayButtonPress).toHaveBeenCalledTimes(1);
+  expect(togglePlay).not.toHaveBeenCalled();
+});
+
 test.each([
   ["phone", Controls],
   ["TV", TVControls],
