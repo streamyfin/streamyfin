@@ -1074,7 +1074,7 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
   tvTypographyScale: {
     kind: "enum",
     tsType: "TVTypographyScale",
-    default: "large",
+    default: "default",
     control: selectOf<Plain<TVTypographyScale>>()([
       {
         value: "small",
