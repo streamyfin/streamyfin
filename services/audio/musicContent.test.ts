@@ -7,8 +7,13 @@ import {
 } from "@/constants/Audio";
 import { AUDIOBOOK_SLEEP_FADE_MS } from "@/constants/Audiobooks";
 import {
+  audioStorageEvents,
   downloadTrack,
   getLocalPath,
+  getStoredSize,
+  isDownloading,
+  isPermanentDownloading,
+  isPermanentlyDownloaded,
   setMaxCacheSizeMB,
 } from "@/providers/AudioStorage";
 import { fakeAudioOutput } from "@/test-utils/fakeAudioOutput";
@@ -27,8 +32,12 @@ import { createMusicContent } from "./musicContent";
 import type { OutputEvent, OutputStart } from "./output";
 
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
   getLocalPath: jest.fn(() => null),
+  getStoredSize: jest.fn(() => undefined),
   isDownloading: jest.fn(() => false),
+  isPermanentDownloading: jest.fn(() => false),
+  isPermanentlyDownloaded: jest.fn(() => false),
   downloadTrack: jest.fn(() => Promise.resolve()),
   setMaxCacheSizeMB: jest.fn(),
 }));
@@ -108,6 +117,10 @@ beforeEach(() => {
   store.set(pluginSettingsAtom, undefined);
   jest.mocked(setMaxCacheSizeMB).mockClear();
   jest.mocked(getLocalPath).mockReturnValue(null);
+  jest.mocked(getStoredSize).mockReturnValue(undefined);
+  jest.mocked(isDownloading).mockReturnValue(false);
+  jest.mocked(isPermanentDownloading).mockReturnValue(false);
+  jest.mocked(isPermanentlyDownloaded).mockReturnValue(false);
   jest.mocked(downloadTrack).mockClear();
   jest.mocked(getAudioStreamUrl).mockReset();
 });
@@ -654,12 +667,23 @@ describe("music on the audio session", () => {
   });
 
   describe("the look-ahead cache", () => {
-    const direct = (itemId: string) => ({
+    const MB = 1024 * 1024;
+    const direct = (itemId: string, size: number | null = 30 * MB) => ({
       url: `https://a.example/Audio/${itemId}`,
       sessionId: null,
-      mediaSource: { Container: "flac" },
+      mediaSource: { Container: "flac", Size: size },
       isTranscoding: false,
     });
+    /** The server's answer for each song: its size, in megabytes. */
+    const serve = (sizesMB: Record<string, number | null>) =>
+      jest
+        .mocked(getAudioStreamUrl)
+        .mockImplementation(async (_api, _user, itemId) => {
+          const size = sizesMB[itemId];
+          return direct(itemId, size && size * MB);
+        });
+    const cachedIds = () =>
+      jest.mocked(downloadTrack).mock.calls.map(([id]) => id);
 
     it("caches the next track at the start and at each advance", async () => {
       jest
@@ -910,6 +934,25 @@ describe("music on the audio session", () => {
       expect(getAudioStreamUrl).not.toHaveBeenCalled();
     });
 
+    // A download replaces the cached copy: the engine held the path of a file that is gone,
+    // and skipped the song.
+    it("arms the next track again once its copy is removed, unless songs are streamed", async () => {
+      const { content, session, detach } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      const rearmNext = jest.spyOn(session, "rearmNext");
+      audioStorageEvents.emit("removed", { itemId: "b" });
+      expect(rearmNext.mock.calls).toEqual([["b"]]);
+
+      store.set(settingsAtom, { preferLocalAudio: false });
+      audioStorageEvents.emit("removed", { itemId: "b" });
+      store.set(settingsAtom, {});
+      detach();
+      audioStorageEvents.emit("removed", { itemId: "b" });
+      // Each change of the setting arms it again too, whichever it is: no other call for b.
+      expect(rearmNext.mock.calls).toEqual([["b"], [], []]);
+    });
+
     it("stops caching when the queue goes to a TV while an address is asked", async () => {
       const answers: (() => void)[] = [];
       jest.mocked(getAudioStreamUrl).mockImplementation(
@@ -979,6 +1022,162 @@ describe("music on the audio session", () => {
       content.triggerLookahead();
       await flush();
       expect(downloadTrack).not.toHaveBeenCalled();
+    });
+
+    // One song past the cache's size pushed every other one out, then itself.
+    it.each([
+      ["takes a song of half the cache", {}, { b: 250, c: 1 }, ["b"]],
+      ["leaves one past it, and tries the next", {}, { b: 251, c: 30 }, ["c"]],
+      ["follows the size set", { audioMaxCacheSizeMB: 100 }, { b: 51 }, []],
+      ["leaves a song of unknown size", {}, { b: null, c: 30 }, ["c"]],
+      ["leaves a song said to be empty", {}, { b: 0, c: 30 }, ["c"]],
+      [
+        "takes several only while they fit together",
+        {},
+        { b: 100, c: 100, d: 100, e: 50, f: 1 },
+        ["b", "c", "e"],
+      ],
+    ] as [string, object, Record<string, number | null>, string[]][])(
+      "%s",
+      async (_name, chosen, sizesMB, cached) => {
+        serve(sizesMB);
+        const { content } = started(setup());
+        store.set(settingsAtom, {
+          audioLookaheadCount: Object.keys(sizesMB).length,
+          ...chosen,
+        });
+        await content.start(items("a", ...Object.keys(sizesMB)), { index: 0 });
+        await flush();
+        expect(cachedIds()).toEqual(cached);
+      },
+    );
+
+    it("follows the cache size the admin locks, not the phone's", async () => {
+      serve({ b: 51, c: 50 });
+      const { content } = started(setup());
+      store.set(settingsAtom, {
+        audioLookaheadCount: 2,
+        audioMaxCacheSizeMB: 2000,
+      });
+      store.set(pluginSettingsAtom, {
+        audioMaxCacheSizeMB: { value: 100, locked: true },
+      });
+      await content.start(items("a", "b", "c"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual(["c"]);
+    });
+
+    it("counts the songs ahead that are already cached, or on their way", async () => {
+      serve({ b: 100, c: 100, d: 100, e: 100 });
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 1 });
+      await content.start(items("a", "b", "c", "d", "e"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual(["b"]);
+
+      // b is still being fetched, c was cached before the app started.
+      jest.mocked(isDownloading).mockImplementation((id) => id === "b");
+      jest
+        .mocked(getLocalPath)
+        .mockImplementation((id) => (id === "c" ? "file:///c" : null));
+      jest
+        .mocked(getStoredSize)
+        .mockImplementation((id) => (id === "c" ? 100 * MB : undefined));
+      store.set(settingsAtom, { audioLookaheadCount: 4 });
+      content.triggerLookahead();
+      await flush();
+      expect(cachedIds()).toEqual(["b"]);
+    });
+
+    // The files still on their way fill the cache too, whichever queue asked for them.
+    it("counts the songs a queue before it is still fetching, until they are there", async () => {
+      serve({ b: 200, d: 100 });
+      const { content } = started(setup());
+      await content.start(items("a", "b"), { index: 0 });
+      await flush();
+      jest.mocked(isDownloading).mockImplementation((id) => id === "b");
+      await content.start(items("c", "d"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual(["b"]);
+
+      jest.mocked(isDownloading).mockReturnValue(false);
+      content.triggerLookahead();
+      await flush();
+      expect(cachedIds()).toEqual(["b", "d"]);
+    });
+
+    it("counts one already cached further on before it takes a nearer one", async () => {
+      serve({ b: 240 });
+      jest
+        .mocked(getLocalPath)
+        .mockImplementation((id) => (id === "c" ? "file:///c" : null));
+      jest
+        .mocked(getStoredSize)
+        .mockImplementation((id) => (id === "c" ? 240 * MB : undefined));
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 2 });
+      await content.start(items("a", "b", "c"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual([]);
+    });
+
+    it("stops fetching for the place left while an address was asked", async () => {
+      const answers: (() => void)[] = [];
+      jest.mocked(getAudioStreamUrl).mockImplementation(
+        (_api, _user, itemId) =>
+          new Promise((resolve) => {
+            answers.push(() => resolve(direct(itemId)));
+          }),
+      );
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 2 });
+      await content.start(items("a", "b", "c", "d", "e", "f"), { index: 0 });
+      await flush();
+      await content.jumpToIndex(3);
+      content.triggerLookahead();
+      while (answers.length > 0) {
+        answers.shift()?.();
+        await flush();
+      }
+      expect(cachedIds()).toEqual(["e", "f"]);
+    });
+
+    it("takes no place for a song the user downloads while its address is asked", async () => {
+      serve({ b: 200, c: 100 });
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 2 });
+      const starting = content.start(items("a", "b", "c"), { index: 0 });
+      jest.mocked(getAudioStreamUrl).mockImplementationOnce(async () => {
+        jest
+          .mocked(isPermanentlyDownloaded)
+          .mockImplementation((id) => id === "b");
+        return direct("b", 200 * MB);
+      });
+      await starting;
+      await flush();
+      expect(cachedIds()).toEqual(["c"]);
+    });
+
+    it("does not count the songs the user downloaded: they are not in the cache", async () => {
+      serve({ d: 200 });
+      jest.mocked(isDownloading).mockImplementation((id) => id === "b");
+      jest
+        .mocked(isPermanentDownloading)
+        .mockImplementation((id) => id === "b");
+      jest
+        .mocked(getLocalPath)
+        .mockImplementation((id) => (id === "c" ? "file:///c" : null));
+      jest
+        .mocked(isPermanentlyDownloaded)
+        .mockImplementation((id) => id === "c");
+      jest
+        .mocked(getStoredSize)
+        .mockImplementation((id) => (id === "c" ? 200 * MB : undefined));
+      const { content } = started(setup());
+      store.set(settingsAtom, { audioLookaheadCount: 3 });
+      await content.start(items("a", "b", "c", "d"), { index: 0 });
+      await flush();
+      expect(cachedIds()).toEqual(["d"]);
     });
   });
 

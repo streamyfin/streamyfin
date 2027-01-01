@@ -45,6 +45,10 @@ export interface DownloadErrorEvent {
   error: string;
 }
 
+export interface TrackRemovedEvent {
+  itemId: string;
+}
+
 export interface DownloadProgressEvent {
   itemId: string;
   progress: number; // 0-1

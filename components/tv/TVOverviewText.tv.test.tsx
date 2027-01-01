@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
-import { DeviceEventEmitter } from "react-native";
+import { DeviceEventEmitter, StyleSheet } from "react-native";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { tvOverviewModalAtom } from "@/utils/atoms/tvOverviewModal";
 import { store } from "@/utils/store";
@@ -26,6 +26,7 @@ jest.mock(
   () => jest.requireActual("@/test-utils/expoRouter").reactNavigationModule,
 );
 jest.mock("@/constants/TVTypography", () => ({
+  TV_LINE_HEIGHT: 1.3,
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
 const mockResetInactivityTimer = jest.fn();
@@ -174,4 +175,17 @@ test("a description that is only markup shows no overview", async () => {
   );
 
   expect(screen.toJSON()).toBeNull();
+});
+
+// In Large and Extra Large the line was as tall as the font size alone: less
+// than the font needs, so the accents of the first line were cut off.
+test("a line of the overview has the height the font needs", async () => {
+  await render(<OverviewText text='Élodie revient' />);
+
+  for (const line of screen.getAllByText("Élodie revient", {
+    includeHiddenElements: true,
+  })) {
+    const { fontSize, lineHeight } = StyleSheet.flatten(line.props.style);
+    expect(lineHeight / fontSize).toBeGreaterThanOrEqual(1.2);
+  }
 });

@@ -16,7 +16,6 @@ struct SpeedMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("speed", "Speed"))
 	}
 }
@@ -64,7 +63,6 @@ struct AudioMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("audio", "Audio"))
 	}
 
@@ -151,7 +149,6 @@ struct SubtitleMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("subtitles", "Subtitles"))
 	}
 }
@@ -309,7 +306,6 @@ struct MoreMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 	}
 
 	private var sleepTimerMenu: some View {

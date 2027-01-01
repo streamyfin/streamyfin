@@ -20,6 +20,7 @@ import {
 } from "@/components/PlatformDropdown";
 import { PLAYBACK_SPEEDS } from "@/components/PlaybackSpeedSelector";
 import useRouter from "@/hooks/useAppRouter";
+import { useGlobalModal } from "@/providers/GlobalModalProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { playerQualityOptions } from "@/utils/bitrate";
@@ -28,6 +29,7 @@ import { resolveRouteTrackIndexes } from "@/utils/directPlayer/routeTrackIndexes
 import { subtitleDelayQuery } from "@/utils/directPlayer/subtitleDelayParam";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { listedSubtitleIndex } from "@/utils/jellyfin/subtitleUtils";
+import { useControlsHold } from "../contexts/ControlsHoldContext";
 import { usePlayerContext } from "../contexts/PlayerContext";
 import { useVideoContext } from "../contexts/VideoContext";
 import { PlaybackSpeedScope } from "../utils/playback-speed-settings";
@@ -36,15 +38,8 @@ const SUBTITLE_SYNC_OFFSETS = [-5, -2, -1, -0.5, -0.25, 0, 0.25, 0.5, 1, 2, 5];
 const SUBTITLE_SCALE_MIN = 0.1;
 const SUBTITLE_SCALE_MAX = 3;
 const SUBTITLE_SCALE_STEPS = 29;
-const SUBTITLE_SCALE_TIMEOUT_MS = 5000;
 
-const SubtitleScaleControl = ({
-  onClose,
-  onInteraction,
-}: {
-  onClose?: () => void;
-  onInteraction?: () => void;
-}) => {
+const SubtitleScaleControl = ({ onClose }: { onClose?: () => void }) => {
   const { t } = useTranslation();
   const { settings, updateSettings, pluginSettings } = useSettings();
   const progress = useSharedValue(settings.subtitleSize);
@@ -61,9 +56,8 @@ const SubtitleScaleControl = ({
       const subtitleSize = Math.round(value * 10) / 10;
       progress.value = subtitleSize;
       updateSettings({ subtitleSize });
-      onInteraction?.();
     },
-    [onInteraction, progress, updateSettings],
+    [progress, updateSettings],
   );
 
   return (
@@ -130,7 +124,6 @@ const SubtitleScaleControl = ({
               thumbWidth={24}
               renderBubble={() => null}
               renderMark={() => null}
-              onSlidingStart={onInteraction}
               onValueChange={updateSubtitleScale}
               containerStyle={{ borderRadius: 100 }}
               theme={{
@@ -169,17 +162,6 @@ export const AndroidSubtitleScaleOverlay = ({
   onClose: () => void;
   onBackgroundPress: () => void;
 }) => {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const resetTimeout = useCallback(() => {
-    clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(onClose, SUBTITLE_SCALE_TIMEOUT_MS);
-  }, [onClose]);
-
-  useEffect(() => {
-    if (visible) resetTimeout();
-    return () => clearTimeout(timeoutRef.current);
-  }, [resetTimeout, visible]);
-
   return (
     <Modal
       transparent
@@ -195,10 +177,7 @@ export const AndroidSubtitleScaleOverlay = ({
           onPress={onBackgroundPress}
         />
         <View style={styles.subtitleScaleOverlay}>
-          <SubtitleScaleControl
-            onClose={onClose}
-            onInteraction={resetTimeout}
-          />
+          <SubtitleScaleControl onClose={onClose} />
         </View>
       </GestureHandlerRootView>
     </Modal>
@@ -234,6 +213,11 @@ const DropdownView = ({
   const { item, mediaSource, downloadedItem } = usePlayerContext();
   const { settings, pluginSettings } = useSettings();
   const subtitleScaleModalRef = useRef<BottomSheetModal>(null);
+  const holdForMenu = useControlsHold();
+  const holdForSubtitleScale = useControlsHold();
+  // Android's menu is the app's one sheet.
+  const { isVisible: isSheetVisible } = useGlobalModal();
+  useEffect(() => holdForMenu(isSheetVisible), [holdForMenu, isSheetVisible]);
   const router = useRouter();
   const isOffline = useOfflineMode();
   const { t } = useTranslation();
@@ -311,9 +295,10 @@ const DropdownView = ({
     if (Platform.OS === "android") {
       onOpenSubtitleScale?.();
     } else {
+      holdForSubtitleScale(true);
       subtitleScaleModalRef.current?.present();
     }
-  }, [onOpenSubtitleScale]);
+  }, [onOpenSubtitleScale, holdForSubtitleScale]);
 
   const renderSubtitleScaleBackdrop = useCallback(
     (props: BottomSheetBackdropProps) => (
@@ -491,6 +476,7 @@ const DropdownView = ({
           enableDynamicSizing
           enablePanDownToClose
           stackBehavior='push'
+          onDismiss={() => holdForSubtitleScale(false)}
           backdropComponent={renderSubtitleScaleBackdrop}
           backgroundStyle={{ backgroundColor: "#171717" }}
           handleIndicatorStyle={{ backgroundColor: "white" }}

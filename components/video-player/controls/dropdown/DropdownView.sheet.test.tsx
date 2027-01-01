@@ -12,6 +12,7 @@ import {
   sheetClosed,
   sheetGone,
 } from "@/test-utils/reportingSheet";
+import { ControlsHoldProvider } from "../contexts/ControlsHoldContext";
 import DropdownView from "./DropdownView";
 
 jest.mock(
@@ -120,4 +121,27 @@ test("a menu that does not ask for it outlives the page that opened it", async (
 
   expect(reportingSheet.closing).toBe(false);
   expect(screen.getByText(PAGE_MENU)).toBeTruthy();
+});
+
+// On iPhone the size panel is a sheet of the player's own, not the app's.
+test("the subtitle size sheet holds the controls until it is closed", async () => {
+  await screen.unmount();
+  stubReactNative({ OS: "ios", isTV: false });
+  const release = jest.fn();
+  const hold = jest.fn(() => release);
+  await render(
+    <GlobalModalProvider>
+      <ControlsHoldProvider value={hold}>
+        <DropdownView />
+      </ControlsHoldProvider>
+    </GlobalModalProvider>,
+  );
+  expect(hold).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByText("player.menu.subtitle_scale: 1.0×"));
+  expect(hold).toHaveBeenCalledTimes(1);
+  expect(release).not.toHaveBeenCalled();
+
+  await sheetClosed();
+  expect(release).toHaveBeenCalledTimes(1);
 });
