@@ -34,4 +34,16 @@ class RemoteNavigationTest {
         assertEquals(EpisodeNeighbours(hasPrevious = false, hasNext = false), EpisodeNeighbours.of(ids, null))
         assertEquals(EpisodeNeighbours(hasPrevious = false, hasNext = false), EpisodeNeighbours.of(emptyList(), "e1"))
     }
+
+    @Test
+    fun aDeviceThatTakesNoSeekCannotRestart() {
+        assertEquals(PreviousAction.PREVIOUS_ITEM, previousAction(30.0, hasPrevious = false, canSeek = false))
+    }
+
+    @Test
+    fun aDeviceThatSkipsKeepsBothForAListThePhoneDoesNotKnow() {
+        assertEquals(EpisodeNeighbours(true, true), EpisodeNeighbours.ofQueue(count = 0, playingIndex = -1, skips = true))
+        assertEquals(EpisodeNeighbours(false, false), EpisodeNeighbours.ofQueue(count = 0, playingIndex = -1, skips = false))
+        assertEquals(EpisodeNeighbours(false, true), EpisodeNeighbours.ofQueue(count = 2, playingIndex = 0, skips = true))
+    }
 }

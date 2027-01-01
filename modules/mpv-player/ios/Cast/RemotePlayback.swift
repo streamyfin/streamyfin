@@ -1,7 +1,7 @@
 import Foundation
 
 /// Holds the remote engine for as long as the connection to the TV lasts, not as long as a screen: one is
-/// born when a session is connected and JS gave a server, lives through a suspension of the session (iOS
+/// born when a session is connected and, for Cast, JS gave a server, lives through a suspension of the session (iOS
 /// suspends it each time the app leaves the foreground) and through closed screens, and goes with the
 /// session or the server, sending nothing to the TV.
 ///
@@ -30,6 +30,11 @@ final class RemotePlayback: PlayerEngineDelegate {
   private(set) var engine: RemoteEngine?
 
   private var engineFactory: (ReceiverServer) -> RemoteEngine?
+  // A Play On engine takes no server: JS holds it and does the talking.
+  private var playOnFactory: () -> RemoteEngine? = { nil }
+  // The session is a Play On one, and the engine held was made for one.
+  private var sessionIsPlayOn = false
+  private var engineIsPlayOn = false
   private let log: (String) -> Void
   private var server: ReceiverServer?
   private var sessionHolds = false
@@ -71,12 +76,19 @@ final class RemotePlayback: PlayerEngineDelegate {
     reconcile()
   }
 
-  /// The account's server; none, and no engine is made. Another one while an engine lives goes to it, whose next
+  func usePlayOnFactory(_ factory: @escaping () -> RemoteEngine?) {
+    playOnFactory = factory
+    reconcile()
+  }
+
+  /// The account's server; none, and no Cast engine is made. Another one while an engine lives goes to it, whose next
   /// commands carry it: an open screen keeps its engine through an address switched on another network or a TV
   /// renamed.
   func setServer(_ server: ReceiverServer?) {
     guard server != self.server else { return }
     self.server = server
+    // A Play On engine does without it.
+    if engineIsPlayOn, engine != nil { return }
     if let server, let engine {
       engine.useServer(server)
       return
@@ -124,7 +136,8 @@ final class RemotePlayback: PlayerEngineDelegate {
   }
 
   /// What the target hub says of the session: connected, or suspended while the SDK tries to resume it.
-  func targetChanged(connected: Bool, suspended: Bool) {
+  func targetChanged(connected: Bool, suspended: Bool, playOn: Bool = false) {
+    sessionIsPlayOn = playOn
     sessionHolds = connected
     self.suspended = connected && suspended
     reconcile()
@@ -178,13 +191,17 @@ final class RemotePlayback: PlayerEngineDelegate {
     }
   }
 
-  // A session that is connected and a server make an engine; a suspended session keeps the one it had but
-  // makes none, as the engine binds only to a connected session.
+  private var canServe: Bool { sessionIsPlayOn || server != nil }
+
+  // A session that is connected, and for Cast a server, make an engine; a suspended session keeps the one it had but
+  // makes none, as the engine binds only to a connected session. The target's kind picks the factory.
   private func reconcile() {
-    if !sessionHolds || server == nil {
-      drop()
-    } else if engine == nil, !suspended, let server, let made = engineFactory(server) {
+    if !sessionHolds || !canServe || (engine != nil && engineIsPlayOn != sessionIsPlayOn) { drop() }
+    if sessionHolds, canServe, engine == nil, !suspended,
+      let made = sessionIsPlayOn ? playOnFactory() : server.flatMap({ engineFactory($0) })
+    {
       engine = made
+      engineIsPlayOn = sessionIsPlayOn
       made.delegate = self
       made.onStateChanged = { [weak self] in self?.publish() }
       log("engine made for the session")
@@ -218,13 +235,14 @@ final class RemotePlayback: PlayerEngineDelegate {
     engine?.getCurrentAudioTrack { audio = $0 }
     engine?.getCurrentSubtitleTrack { subtitle = $0 }
     let next = RemotePlaybackSnapshot(
-      connected: sessionHolds && server != nil, phase: engine?.phase ?? RemotePhase.none,
+      connected: sessionHolds && canServe, phase: engine?.phase ?? RemotePhase.none,
       reconnecting: suspended || engine?.reconnecting == true, itemId: engine?.currentItemId, positionSec: 0,
       durationSec: 0, audioIndex: audio, subtitleIndex: subtitle, queueItemIds: engine?.queueItemIds ?? [],
       playingIndex: engine?.playingIndex ?? -1, foreign: engine?.foreign == true, title: engine?.mediaTitle,
       imageUrl: engine?.mediaImageUrl,
       playMethod: engine?.playMethod, stopRequested: engine?.stopRequested == true,
-      afterFailedLoad: engine?.afterFailedLoad == true
+      afterFailedLoad: engine?.afterFailedLoad == true, capabilities: engine?.capabilities,
+      goesOnHere: engine?.goesOnHere == true
     )
     if next.itemId == nil { readyToSeek = false }
     lock.lock()

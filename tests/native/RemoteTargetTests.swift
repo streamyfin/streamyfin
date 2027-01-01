@@ -682,6 +682,19 @@ enum RemoteTargetTests {
     let chromecast = TargetDevice(id: "device-a", name: "Living room", model: "Chromecast")
     let streamer = TargetDevice(id: "device-b", name: "Bedroom", model: "Google TV Streamer")
 
+    // Asked back while the combined port ended its session, the SDK's list missing it: the start waits for it.
+    do {
+      let sdk = Sdk()
+      let events = PortEventsRecording()
+      let port = sdk.port()
+      port.start(events: events)
+      port.connectAfterEnd(chromecast)
+      let whileMissing = sdk.started
+      sdk.receivers = [chromecast]
+      sdk.deviceWatches.last??()
+      check("aReceiverAskedAfterAnEndStartsOnceItShows", whileMissing.isEmpty && sdk.started == [chromecast])
+    }
+
     // The virtual clock runs each timer at its own deadline, earliest first and in order at a tie: one advance does
     // what its steps would.
     do {

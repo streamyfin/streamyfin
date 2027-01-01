@@ -51,6 +51,12 @@ struct RemoteScreenModel: Equatable {
 	/// The segment skip band may show: not over Play here, the one way out the failure offers.
 	var showsSkip: Bool
 	var closes: RemoteClose?
+	/// The seek buttons of the transport.
+	var showsSeek = true
+	var showsAudio = true
+	var showsSubtitles = true
+	/// What the remote control panel holds; nothing for a Cast receiver.
+	var controls = RemoteControls()
 
 	/// Whether a failure shown while the TV was at `from` goes as it moves to `to`: the TV loads again or plays
 	/// again. A TV already loading when the failure came (a timed out load) keeps it until it plays.
@@ -97,7 +103,10 @@ struct RemoteScreenModel: Equatable {
 		let reconnecting = snapshot.reconnecting
 		// Something is loaded on the TV, so a seek or a track change has something to act on.
 		let itemLoaded = [.loading, .playing, .paused].contains(snapshot.phase)
-		let seekEnabled = !reconnecting && itemLoaded
+		// A Play On device says what it takes; a Cast receiver takes it all.
+		let can = snapshot.capabilities
+		let canSeek = can?.seek != false
+		let seekEnabled = !reconnecting && itemLoaded && canSeek
 		// What a load of ours that failed left on the TV ends or stops nothing of it: the failure JS says stays.
 		let ended = snapshot.phase == .ended && sawPlayback && !snapshot.afterFailedLoad
 		// The reduced player knows nothing after what plays, nor how to play it on the phone.
@@ -119,18 +128,43 @@ struct RemoteScreenModel: Equatable {
 			controlsDimmed: reconnecting,
 			transportEnabled: !reconnecting,
 			seekEnabled: seekEnabled,
-			barDimmed: !seekEnabled,
+			// A device that takes no seek still shows where it is.
+			barDimmed: reconnecting || !itemLoaded,
 			trackMenusEnabled: !reconnecting && itemLoaded && !reduced,
 			showsEpisodes: !reduced,
 			showsTrackMenus: !reduced,
-			showsMoreMenu: !reduced,
-			showsPreviousNext: !reduced,
+			// Its chapters seek, and a Play On device has no quality of ours.
+			showsMoreMenu: !reduced && canSeek,
+			showsPreviousNext: !reduced && can?.skip != false,
 			playShowsSpinner: !reconnecting && (snapshot.phase == .loading || snapshot.phase == .between),
 			nextUpVisible: snapshot.connected && ended && next,
 			failure: failure,
 			canPlayHere: playHere,
-			showsSkip: !playHere,
-			closes: closes
+			showsSkip: !playHere && canSeek,
+			closes: closes,
+			showsSeek: canSeek,
+			showsAudio: can?.audioTracks != false,
+			showsSubtitles: can?.subtitleTracks != false,
+			controls: RemoteControls(can)
+		)
+	}
+}
+
+/// What a device can be told beside what it plays: the navigation pad, a text typed on it, a message shown on it.
+struct RemoteControls: Equatable {
+	var navigate = false
+	var text = false
+	var message = false
+
+	var any: Bool { navigate || text || message }
+}
+
+extension RemoteControls {
+	/// What a Play On device takes; a Cast receiver, without capabilities, takes none of them.
+	init(_ capabilities: PlayOnCapabilities?) {
+		self.init(
+			navigate: capabilities?.navigate == true, text: capabilities?.text == true,
+			message: capabilities?.message == true
 		)
 	}
 }

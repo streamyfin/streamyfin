@@ -244,6 +244,28 @@ enum RemotePhase: String {
 	case none, loading, playing, paused, between, stopped, ended
 }
 
+/// What a Play On device can be asked, from its supported commands (PlayOnCapabilities in Cast.types.ts).
+struct PlayOnCapabilities: Equatable {
+	var seek = false
+	var skip = false
+	var audioTracks = false
+	var subtitleTracks = false
+	var volume = false
+	var mute = false
+	var navigate = false
+	var text = false
+	var message = false
+	var repeatMode = false
+
+	/// The JS record.
+	var body: [String: Bool] {
+		[
+			"seek": seek, "skip": skip, "audioTracks": audioTracks, "subtitleTracks": subtitleTracks, "volume": volume,
+			"mute": mute, "navigate": navigate, "text": text, "message": message, "repeat": repeatMode,
+		]
+	}
+}
+
 /// A chrome engine that plays on a TV: the state the remote screen and the JS read besides the position.
 protocol RemoteEngine: TransportEngine, QueueEngine {
 	var phase: RemotePhase { get }
@@ -265,6 +287,10 @@ protocol RemoteEngine: TransportEngine, QueueEngine {
 	var mediaImageUrl: String? { get }
 	/// How the TV plays what it holds, in the receiver's word ("DirectPlay", "DirectStream", "Transcode"); nil unknown.
 	var playMethod: String? { get }
+	/// What a Play On device can be asked; nil for a Cast receiver, which takes what the engine has.
+	var capabilities: PlayOnCapabilities? { get }
+	/// What a Play On device plays can go on on this phone; a receiver's media status says it for Cast.
+	var goesOnHere: Bool { get }
 	/// Called on the main thread when anything but the position changed: phase, item, list, index, a track,
 	/// `reconnecting`, the media's title or image.
 	var onStateChanged: (() -> Void)? { get set }
@@ -309,6 +335,8 @@ func readTechnicalInfo(from engine: ChromeEngine?, completion: @escaping ([Strin
 extension RemoteEngine {
 	/// An engine with no receiver of its own to refuse a load (the fake TV) never shows what one left.
 	var afterFailedLoad: Bool { false }
+	var capabilities: PlayOnCapabilities? { nil }
+	var goesOnHere: Bool { false }
 }
 
 extension RemoteEngine {

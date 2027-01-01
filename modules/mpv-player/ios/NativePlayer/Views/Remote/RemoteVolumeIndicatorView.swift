@@ -1,19 +1,18 @@
 #if os(iOS)
 import SwiftUI
 
-/// The TV's level for a moment after it changes (VolumeIndicatorModel): the Cast glyph, then a bar, dimmed and
+/// The TV's level for a moment after it changes (VolumeIndicatorModel): the target's glyph, then a bar, dimmed and
 /// followed by a muted icon when the TV is muted. Hidden from VoiceOver, like the Android twin
 /// (RemoteVolumeIndicator.kt). Its fade follows the model's show and hide.
 struct RemoteVolumeIndicatorView: View {
 	let indicator: VolumeIndicator?
+	let playOn: Bool
 
 	var body: some View {
 		ZStack {
 			if let indicator {
 				HStack(spacing: 10) {
-					CastGlyph(connected: true)
-						.fill(Color.white)
-						.frame(width: 20, height: 20)
+					TargetGlyph(playOn: playOn, connected: true, color: .white, size: 20)
 					GeometryReader { bar in
 						ZStack(alignment: .leading) {
 							Capsule().fill(Color.white.opacity(0.3))

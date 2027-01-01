@@ -39,18 +39,18 @@ import { PLAY_ROW, TINTED_ROUND_BUTTON_COLOR } from "@/constants/TintedPage";
 import { useCompleteItemHandoff } from "@/hooks/useCompleteItemHandoff";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
+import { useOpensDownload } from "@/hooks/useOpensDownload";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { usePictureTint } from "@/hooks/usePictureTint";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useTintedHeaderHeight } from "@/hooks/useTintedHeaderHeight";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import { useDownload } from "@/providers/DownloadProvider";
-import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { apiAtom } from "@/providers/JellyfinProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSettings } from "@/utils/atoms/settings";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import {
-  canPlayInRemoteSession,
   hasNoSource,
   isPlayableItem,
 } from "@/utils/jellyfin/media/isPlayableItem";
@@ -103,7 +103,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   // A Live TV program has the Cast button alone.
   const headerHasButtons = useHeaderHasButtons(item?.Type !== "Program");
   const insets = useSafeAreaInsets();
-  const [user] = useAtom(userAtom);
 
   // A movie's wide picture, or its poster when it has none; an episode's still.
   const headerImageKind =
@@ -131,13 +130,12 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
   >(undefined);
 
   // On Jellyfin 12 each version keeps its own resume point and played state.
-  // A downloaded item keeps the page as it was: Play can open the download,
-  // whose position is the item's, not the selected version's.
-  const isDownloaded = !!item?.Id && !!getDownloadedItemById(item.Id);
+  // A downloaded item keeps the page as it was where Play can open the download.
+  const opensDownload = useOpensDownload(item?.Id, isOffline);
   const { versionItem, isPending: isVersionPending } = useVersionItemState(
     item,
     itemWithSources?.MediaSources,
-    isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
+    opensDownload ? undefined : selectedOptions?.mediaSource?.Id,
   );
   const { handoffItem: playButtonItem, loadCompleteItem } =
     useCompleteItemHandoff(item, itemWithSources, versionItem, isOffline);
@@ -195,15 +193,6 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
                   // A group plays from the server: a downloaded copy has
                   // nothing to start one with.
                   canSyncPlay={!isOffline}
-                  // Sends the item's id to another session as a Play command.
-                  // The server expands a container into its items on the way,
-                  // so only an unplayable leaf (a Book, a Photo) has nothing
-                  // to offer the other session.
-                  canPlayRemotely={
-                    canPlayInRemoteSession(item) &&
-                    !!user?.Policy?.IsAdministrator &&
-                    !settings.hideRemoteSessionButton
-                  }
                   canAddToWatchlist={
                     !!settings.streamyStatsServerUrl &&
                     !settings.hideWatchlistsTab
@@ -219,12 +208,10 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     versionItem,
     isVersionPending,
     navigation,
-    user,
     itemWithSources,
     isItemProvisional,
     isOffline,
     headerHasButtons,
-    settings.hideRemoteSessionButton,
     settings.streamyStatsServerUrl,
     settings.hideWatchlistsTab,
   ]);

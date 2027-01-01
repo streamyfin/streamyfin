@@ -82,6 +82,7 @@ State and data:
 - `mark-as-played-flow` | PlayedStatus -> useMarkAsPlayed -> playbackManager with optimistic updates
 - `shared-value-js-write-lands-later` | a shared value set from JS is applied later on the UI thread, the next JS read still gets the old one; keep JS-only state in a ref
 - `jellyfin-unknown-parent-answers-400` | GET /Items with a parentId the server no longer has is a 400 "Error processing request.", not a 404; a renamed library has a new id, and the cache restores the old one for a day. Not reported nor retried, one WARN line in the local log
+- `session-commands-answer-204-for-nothing` | the server answers 204 to a command for another client whatever that client does, and moves its position on for one that hangs; only `NowPlayingItem` says a play started, only a `LastPlaybackCheckIn` that stands still says it hangs. `SessionsStart` frames stop on 12.4 while nothing plays and list an ordinary user's own sessions only, and 10.10 ignores the subscription of an ordinary user without an error
 - `unobserved-query-reports-its-first-failure` | a query whose key changed under it has no observer left, so React Query cancels its retries and its first failure goes to Sentry; one failing request and an instant event in the breadcrumbs is that
 - `hermes-collator-takes-only-listed-locales` | Hermes takes a collator's language only from the platform's list (Android: exact or the device's language; iOS: cut short), which names Chinese only with its script; `collationLocales` asks for the tag with its script first. Sort shown text with `textCollator`, not `localeCompare`
 - `polling-query-rewrites-persisted-cache` | a persisted query with `refetchInterval` re-serializes the whole persisted cache every tick, even when its data never changes (`withoutRedundantSaves` only skips the ticks of queries that are not persisted); enable it only while a consumer is focused, with `gcTime: 0`
@@ -240,14 +241,14 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 | `utils/` | Utilities, including the Jotai atoms in `utils/atoms/` |
 | `constants/` | Shared and tunable values, see the constants convention |
 | `modules/` | Local native modules |
-| `services/` | Long lived services: the audio session in `services/audio/` |
+| `services/` | Long lived services: the audio session in `services/audio/`, the control of other Jellyfin clients in `services/playOn/` |
 | `packages/` | Local shims resolved by Metro |
 | `targets/` | Extra native targets (top shelf, download activity) |
 | `plugins/` | Expo config plugins |
 | `patches/` | Patch package overrides |
 | `augmentations/` | Type augmentations |
-| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, FlashList, the Cast module, the native player module |
-| `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the remote player's requests, the external display policy, the picture in picture availability, the track rows' second line, the display layer recovery, the picture in picture clock, the headers after a redirect), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
+| `test-utils/` | Shared test doubles: Jellyfin API, MMKV, the file system, custom headers, React Native, Reanimated, @expo/ui, drax, FlashList, the Cast module, a Play On device, the native player module |
+| `tests/native/` | Standalone native checks (subtitle geometry, app container paths, the hero's Dynamic Type cap, the Cast mapping, the engine protocols, the receiver protocol, the receiver channel hub, the Cast engine, the native engine kind, the chrome capabilities, the remote target, the output sheet, the audio session's queues, the remote player's fake engine, its layout, its arrangement, its gestures, its navigation, its screen model and its volume indicator, the remote playback holder, the remote player's requests, the external display policy, the picture in picture availability, the track rows' second line, the display layer recovery, the picture in picture clock, the ports and the engine of Play On, the headers after a redirect), each run by its script in `scripts/ios/`, and subtitle playback fixtures |
 | `translations/` | i18n catalogues, `en.json` is the only source |
 | `scripts/` | Repo tooling run through bun |
 | `biome-plugins/` | Custom Biome (Grit) lint rules, wired up in `biome.json` |
@@ -314,6 +315,16 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
   import { useRouter } from "expo-router";
   ```
 
+**Playing on another device**
+- One target at a time: a Cast receiver, or another Jellyfin client (Play On, `kind: "playon"`),
+  chosen in the same output sheet and shown by the same native remote and mini player.
+  `remoteTarget()` and `currentRemoteSession()` answer for both, and `remotePlayback()` says
+  what it plays. `currentCastSession()` and `onCastSessionEvent()` know Cast alone.
+- `services/playOn/` is the one place that follows such a client and sends it commands, through the
+  server's sessions API. Native only shows what it publishes and hands each press back
+  (`onPlayOnAction`). Which controls a client gets is decided in `playOnCapabilities`
+  (`services/playOn/session.ts`), mostly from its `SupportedCommands`.
+
 **Offline mode**
 - Wrap pages that serve downloaded content in `OfflineModeProvider` from
   `@/providers/OfflineModeProvider`.
@@ -323,8 +334,9 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 **Audio**
 - Music and audiobooks share one session outside React, `services/audio/AudioSession.ts`:
   it owns the queue, the reports to the server and the session restored at launch.
-- It plays on an output, the phone's mpv engine (`services/audio/phoneOutput.ts`) or a
-  Cast receiver (`services/audio/castOutput.ts`); `services/audio/outputSwitch.ts` moves it.
+- It plays on an output, the phone's mpv engine (`services/audio/phoneOutput.ts`), a Cast
+  receiver (`services/audio/castOutput.ts`) or another Jellyfin client
+  (`services/audio/playOnOutput.ts`); `services/audio/outputSwitch.ts` moves it.
 - `services/audio/musicContent.ts` and `services/audio/bookContent.ts` keep each kind's
   rules; `providers/music/` and `providers/audiobooks/` only map the session to the screens.
 - There is one player screen, the native remote: a film on the TV, music and audiobooks all
@@ -373,7 +385,7 @@ PersistQueryClientProvider
 `JotaiProvider` and `ActionSheetProvider` wrap the tree higher up, at the root layout;
 `ActionSheetProvider` is not mounted on TV.
 
-**Native modules** in `modules/`: `mpv-player` (the native player and the Cast support, iOS and Android),
+**Native modules** in `modules/`: `mpv-player` (the native player, the Cast support and the native half of Play On, iOS and Android),
 `exoplayer-player`, `background-downloader`, `hero-carousel`, `network-session` (which
 addresses may receive a request's headers, both platforms, and the URLSession configuration of
 JavaScript's requests, iOS and tvOS), `notification-settings-link`

@@ -2,7 +2,7 @@ import type { Api } from "@jellyfin/sdk";
 import type { TFunction } from "i18next";
 import type { createStore } from "jotai";
 import {
-  currentCastSession,
+  currentRemoteSession,
   type RemotePlaybackState,
   type RemoteTarget,
   reloadOnReceiver,
@@ -66,10 +66,11 @@ const qualityOn = (
       )
     : undefined;
 
-/** The remote screen's rows for `play`, `quality` marked. */
+/** The remote screen's rows for `play` on `remote`, `quality` marked. */
 const showMenus = async (
   deps: RemoteTrackDeps,
   play: ReceiverPlay,
+  remote: RemoteTarget | null,
   quality: BitrateRequest | undefined,
 ): Promise<void> => {
   const mediaSource = mediaSourceOf(play);
@@ -80,6 +81,7 @@ const showMenus = async (
       audioIndex: play.audioIndex,
       subtitleIndex: play.subtitleIndex,
       bitrateValue: quality,
+      targetKind: remote?.kind,
       t: deps.t,
     }),
   );
@@ -140,6 +142,7 @@ export const followRemoteTracks = async (
   await showMenus(
     deps,
     play,
+    remote,
     qualityOn(play, remote, deps.store.get(effectiveSettingsAtom)),
   );
 };
@@ -168,7 +171,7 @@ export const changeRemoteQuality = async (
   const settings = deps.store.get(effectiveSettingsAtom);
   const play = deps.store.get(remotePlayAtom)?.play;
   const quality = play ? liveTvBitrateRequest(play.item, requested) : requested;
-  const session = currentCastSession();
+  const session = currentRemoteSession();
   const maxBitrate = await receiverBitrateFor(
     deps.api,
     quality,
@@ -178,14 +181,14 @@ export const changeRemoteQuality = async (
   // Auto measures for seconds: a later pick, a closed screen, another item or another TV by then sends nothing.
   const leftItem = () =>
     deps.store.get(remotePlayAtom)?.play.item.Id !== play?.item.Id ||
-    currentCastSession()?.id !== session?.id;
+    currentRemoteSession()?.id !== session?.id;
   if (change !== qualityChanges || leftItem()) return;
   const reloaded = await reloadOnReceiver({ ...deps.server, maxBitrate });
   if (leftItem() || reloaded.outcome === "superseded") return;
   if (reloaded.outcome !== "loaded") {
     if (change !== qualityChanges) return;
     writeErrorLog("The TV did not apply the selected quality", reloaded);
-    const message = notStartedMessage(deps, reloaded);
+    const message = notStartedMessage(deps, reloaded, remote);
     if (message) await showRemotePlayerFailure({ message, canPlayHere: true });
     return;
   }
@@ -203,7 +206,7 @@ export const changeRemoteQuality = async (
   );
   deps.updateSettings({ remotePlaybackQuality });
   const shown = deps.store.get(remotePlayAtom)?.play;
-  if (shown) await showMenus(deps, shown, quality);
+  if (shown) await showMenus(deps, shown, remote, quality);
 };
 
 /**

@@ -373,7 +373,30 @@ enum RemoteScreenModelTests {
 		check(RemoteClose.remoteStopped.reason == "remoteStopped", "theReasonsAreTheJsOnes: remoteStopped")
 	}
 
+	// A Play On device draws only what its capabilities have; a Cast receiver, without them, keeps every control.
+	static func aPlayOnDeviceDrawsOnlyWhatItTakes() {
+		let what = "aPlayOnDeviceDrawsOnlyWhatItTakes"
+		let cast = model(tv(.playing))
+		check(
+			cast.showsSeek && cast.showsAudio && cast.showsSubtitles && cast.showsPreviousNext && !cast.controls.any,
+			"\(what): cast"
+		)
+		var snapshot = tv(.playing)
+		snapshot.capabilities = PlayOnCapabilities()
+		let bare = model(snapshot)
+		check(bare.transportEnabled && !bare.seekEnabled && !bare.showsSeek && !bare.showsSkip, "\(what): no seek")
+		check(!bare.barDimmed, "\(what): the bar still shows where it is")
+		check(!bare.showsPreviousNext && !bare.showsAudio && !bare.showsSubtitles && !bare.showsMoreMenu, "\(what): buttons")
+		check(!bare.controls.any, "\(what): no panel")
+		snapshot.capabilities = PlayOnCapabilities(seek: true, skip: true, navigate: true, message: true)
+		let some = model(snapshot)
+		check(some.seekEnabled && some.showsSeek && some.showsPreviousNext, "\(what): seek and skip")
+		check(some.controls == RemoteControls(navigate: true, message: true) && some.controls.any, "\(what): panel")
+		check(RemoteControls(snapshot.capabilities) == some.controls && !RemoteControls(nil).any, "\(what): from the device")
+	}
+
 	static func main() {
+		aPlayOnDeviceDrawsOnlyWhatItTakes()
 		aPlayingTvLeavesEveryControlOn()
 		aLoadingTvSpinsInThePlayButton()
 		aReconnectingTvDimsTheControlsAndSaysSo()

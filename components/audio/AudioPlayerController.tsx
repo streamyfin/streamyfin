@@ -23,7 +23,10 @@ import type {
   AudioPlayerAction,
   AudioPlayerPress,
 } from "@/modules/mpv-player/src/AudioPlayerPresentation.types";
-import { useRemoteTarget } from "@/modules/mpv-player/src/cast";
+import {
+  useRemotePlayback,
+  useRemoteTarget,
+} from "@/modules/mpv-player/src/cast";
 import { audioStorageEvents, deleteTrack } from "@/providers/AudioStorage";
 import {
   type AudiobookProgressState,
@@ -182,7 +185,9 @@ export function AudioPlayerController() {
   const open = useAtomValue(audioPlayerOpenAtom);
   const { settings } = useSettings();
   const { t } = useTranslation();
-  const { target, reconnecting } = useRemoteTarget();
+  const { target, reconnecting: sessionReconnecting } = useRemoteTarget();
+  // A Play On device has no session to lose: it is out of reach, or hangs, in what it is known to play.
+  const reconnecting = useRemotePlayback().reconnecting || sessionReconnecting;
   // Not `useMusicPlayer`: it changes with the position, each second.
   const snapshot = useSyncExternalStore(subscribeSession, getSession);
   // Its place is not in it: that one changes each second too, and is read from `bookContent`.

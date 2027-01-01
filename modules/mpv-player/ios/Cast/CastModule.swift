@@ -54,28 +54,41 @@ public class CastModule: Module {
     return read()
   }
 
+  // JS holds the Play On list itself: its device records are the Cast receivers'.
+  private static func castRecords(_ devices: [TargetDevice]) -> [[String: Any?]] {
+    devices.filter { $0.kind == RemoteTarget.kindCast }.map { $0.toDictionary() }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("StreamyfinCast")
 
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping", "onPlayOnAction"
     )
 
     OnCreate { [weak self] in
       // The output sheet outlives a JS reload like the hub; it reaches JS through the module in place.
       let presenter = OutputPickerPresenter.shared
+      // What a Play On device plays is what JS published of it; a receiver's is its media status.
+      let playOn: () -> RemotePlaybackSnapshot? = {
+        RemoteTargetHub.shared.snapshot.target?.kind == RemoteTarget.kindPlayOn ? RemotePlayback.shared.snapshot : nil
+      }
+      presenter.receiverCanMute = { RemotePlayback.shared.snapshot.capabilities?.mute ?? true }
       presenter.receiverTitle = {
+        if let device = playOn() { return device.isPlayingSomething ? device.title : nil }
         guard let status = self?.heardMediaStatus() else { return nil }
         return CastMapping.playingTitle(
           status.playerState.rawValue, title: status.mediaInformation?.metadata?.string(forKey: kGCKMetadataKeyTitle)
         )
       }
       presenter.receiverPlaying = {
-        CastMapping.isPlaying(self?.heardMediaStatus()?.playerState.rawValue ?? 0)
+        if let device = playOn() { return device.isPlayingSomething }
+        return CastMapping.isPlaying(self?.heardMediaStatus()?.playerState.rawValue ?? 0)
       }
       presenter.receiverGoesOnHere = {
+        if let device = playOn() { return device.goesOnHere }
         guard let media = self?.heardMediaStatus()?.mediaInformation else { return false }
         let data = ReceiverProtocol.parseCustomData(media.customData as? [String: Any])
         return CastMapping.goesOnHere(
@@ -108,6 +121,16 @@ public class CastModule: Module {
       DispatchQueue.main.async { self.ensureListening() }
     }
 
+    // Only once JS listens: an action sent before that is lost.
+    OnStartObserving("onPlayOnAction") {
+      DispatchQueue.main.async {
+        self.ensureListening()
+        PlayOnTargetPort.shared.onAction = { [weak self] deviceId, action in
+          self?.sendEvent("onPlayOnAction", ["deviceId": deviceId, "action": action.body])
+        }
+      }
+    }
+
     // False when the build names no receiver for the channel in force: the context was never created.
     Function("isAvailable") { GCKCastContext.isSharedInstanceInitialized() }
 
@@ -132,7 +155,32 @@ public class CastModule: Module {
 
     AsyncFunction("showPlayServicesErrorDialog") { (_: String) in }
 
-    Function("getDevices") { self.remoteTargets.devices.map { $0.toDictionary() } }
+    Function("getDevices") { Self.castRecords(self.remoteTargets.devices) }
+
+    // The Jellyfin devices JS found, listed by the output sheet beside the Cast receivers.
+    AsyncFunction("setPlayOnDevices") { (devices: [PlayOnDeviceRecord]) in
+      self.ensureListening()
+      PlayOnTargetPort.shared.setDevices(devices.map(\.device))
+    }.runOnQueue(.main)
+
+    AsyncFunction("publishPlayOnPlayback") { (record: PlayOnPlaybackStateRecord) in
+      self.ensureListening()
+      guard self.remoteTargets.snapshot.target?.id == record.deviceId else { return }
+      let playback = record.playback
+      // The engine first: the sheet reads what the device can do as the level redraws it.
+      (RemotePlayback.shared.engine as? PlayOnEngine)?.publish(playback)
+      if let level = playback.volume {
+        PlayOnTargetPort.shared.reportVolume(deviceId: record.deviceId, level: level, muted: playback.muted)
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("answerPlayOnLoad") { (requestId: String, result: PlayOnLoadResultRecord) in
+      (RemotePlayback.shared.engine as? PlayOnEngine)?.answer(requestId: requestId, result: result.result)
+    }.runOnQueue(.main)
+
+    AsyncFunction("endPlayOnSession") { (deviceId: String, error: String?) in
+      PlayOnTargetPort.shared.end(deviceId: deviceId, error: error)
+    }.runOnQueue(.main)
 
     AsyncFunction("startDiscovery") {
       self.ensureListening()
@@ -343,25 +391,18 @@ public class CastModule: Module {
   private func ensureListening() {
     CastContextBootstrap.initializeIfNeeded()
     // Reached from OnStartObserving without isAvailable(): a build without a receiver has no context.
-    guard GCKCastContext.isSharedInstanceInitialized(), listener == nil else { return }
+    let castReady = GCKCastContext.isSharedInstanceInitialized()
+    var newListener: CastListener?
+    if castReady && listener == nil {
+      // Before the module's own listener and before a present session is announced: whatever JS
+      // sends on hearing of a session finds the hub attached to it.
+      GoogleCastChannelBinding.install()
+      newListener = CastListener(module: self)
+      listener = newListener
+    }
+    listenToTargets()
+    guard let listener = newListener else { return }
     let context = GCKCastContext.sharedInstance()
-    // Before the module's own listener and before a present session is announced: whatever JS
-    // sends on hearing of a session finds the hub attached to it.
-    GoogleCastChannelBinding.install()
-    let listener = CastListener(module: self)
-    self.listener = listener
-    // Relayed before the port is installed: a session the port finds running reaches JS as connected.
-    let relay = TargetRelay(module: self)
-    targetRelay = relay
-    _ = remoteTargets.addListener(relay)
-    removePlaybackRelay = RemotePlayback.shared.addListener { [weak self] snapshot in
-      self?.sendEvent("onRemotePlaybackChanged", snapshot.toDictionary())
-    }
-    // A failure of the TV with no remote screen up, with the state it came in: JS says it.
-    removeFailureRelay = RemotePlayback.shared.addErrorListener { [weak self] error in
-      self?.sendEvent("onRemotePlaybackFailed", ["error": error, "state": RemotePlayback.shared.snapshot.toDictionary()])
-    }
-    RemoteTargets.installDefault()
     context.sessionManager.add(listener)
     NotificationCenter.default.addObserver(
       listener, selector: #selector(CastListener.castStateDidChange), name: .gckCastStateDidChange, object: nil
@@ -374,6 +415,25 @@ public class CastModule: Module {
       // resume, or the hooks would never see it.
       emitSession("resumed", session, error: nil)
     }
+  }
+
+  // The hub and the holder, which Play On needs with or without Cast.
+  private func listenToTargets() {
+    guard targetRelay == nil else { return }
+    // Relayed before the port is installed: a session the port finds running reaches JS as connected.
+    let relay = TargetRelay(module: self)
+    targetRelay = relay
+    _ = remoteTargets.addListener(relay)
+    removePlaybackRelay = RemotePlayback.shared.addListener { [weak self] snapshot in
+      self?.sendEvent("onRemotePlaybackChanged", snapshot.toDictionary())
+      // The sheet reads a Play On device's title and state from the holder.
+      OutputPickerPresenter.shared.refresh()
+    }
+    // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+    removeFailureRelay = RemotePlayback.shared.addErrorListener { [weak self] error in
+      self?.sendEvent("onRemotePlaybackFailed", ["error": error, "state": RemotePlayback.shared.snapshot.toDictionary()])
+    }
+    RemoteTargets.installDefault()
   }
 
   private func currentSession() -> GCKCastSession? {
@@ -395,7 +455,7 @@ public class CastModule: Module {
   }
 
   fileprivate func emitDevices(_ devices: [TargetDevice]) {
-    sendEvent("onDevicesChanged", ["devices": devices.map { $0.toDictionary() }])
+    sendEvent("onDevicesChanged", ["devices": Self.castRecords(devices)])
   }
 
   fileprivate func emitReceiverStopping(_ device: TargetDevice) {
@@ -608,7 +668,7 @@ public class CastModule: Module {
     Events(
       "onCastStateChanged", "onDevicesChanged", "onSessionEvent", "onMediaStatusChanged", "onReceiverMessage",
       "onRemoteTargetChanged", "onRemotePlaybackChanged", "onRemotePlaybackFailed", "onOutputPickerAction",
-      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping"
+      "onOutputPickerDismissed", "onRemotePlayerRequested", "onReceiverStopping", "onPlayOnAction"
     )
 
     Function("isAvailable") { false }
@@ -640,6 +700,11 @@ public class CastModule: Module {
     // No sheet on a TV or a Mac: the JS side keeps its button hidden there.
     AsyncFunction("presentOutputPicker") { (_: [String: Any]) -> Bool in false }
     AsyncFunction("dismissOutputPicker") {}
+    // No remote control on a TV or a Mac either.
+    AsyncFunction("setPlayOnDevices") { (_: [[String: Any]]) in }
+    AsyncFunction("publishPlayOnPlayback") { (_: [String: Any]) in }
+    AsyncFunction("answerPlayOnLoad") { (_: String, _: [String: Any]) in }
+    AsyncFunction("endPlayOnSession") { (_: String, _: String?) in }
   }
 }
 #endif

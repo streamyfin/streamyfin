@@ -151,7 +151,6 @@ const page: React.FC = () => {
                     item={item}
                     canSyncPlay={false}
                     onShuffle={onShuffle}
-                    canPlayRemotely={false}
                     canAddToWatchlist={false}
                   />
                 </HeaderButtonGroup>
@@ -173,7 +172,6 @@ const page: React.FC = () => {
               canSyncPlay={!!allEpisodes?.length}
               syncPlayItems={allEpisodes}
               onShuffle={onShuffle}
-              canPlayRemotely={false}
               canAddToWatchlist={false}
             />
           </HeaderButtonGroup>

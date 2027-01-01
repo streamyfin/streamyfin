@@ -23,6 +23,8 @@ import {
   NO_REMOTE_PLAYBACK,
   NO_REMOTE_TARGET,
   type OutputPickerOptions,
+  type PlayOnDevice,
+  type PlayOnPlaybackRecord,
   type PlayServicesStateValue,
   type ReceiverPlayRequest,
   type ReceiverServerRecord,
@@ -123,6 +125,14 @@ export interface CastDoubleState {
   pendingRemotePlayerRequest: boolean;
   /** How long ago native says the kept request was made, in ms, when JS takes it. */
   pendingRemotePlayerRequestAgeMs: number;
+  /** Lists handed to `setPlayOnDevices`, in order. */
+  playOnDeviceLists: PlayOnDevice[][];
+  /** Records handed to `publishPlayOnPlayback`, in order. */
+  playOnRecords: PlayOnPlaybackRecord[];
+  /** What `answerPlayOnLoad` was told, in order. */
+  playOnLoadAnswers: { requestId: string; result: RemoteLoadResult }[];
+  /** Sessions `endPlayOnSession` ended, in order. */
+  playOnEnds: { deviceId: string; error: string | null }[];
   /** Listeners registered through `addListener`, by event. */
   listeners: { [K in keyof CastNativeEvents]: CastNativeEvents[K][] };
 }
@@ -180,6 +190,10 @@ export const createCastDoubleState = (): CastDoubleState => ({
   outputPickerAnswer: true,
   pendingRemotePlayerRequest: false,
   pendingRemotePlayerRequestAgeMs: 0,
+  playOnDeviceLists: [],
+  playOnRecords: [],
+  playOnLoadAnswers: [],
+  playOnEnds: [],
   listeners: {
     onCastStateChanged: [],
     onDevicesChanged: [],
@@ -192,6 +206,7 @@ export const createCastDoubleState = (): CastDoubleState => ({
     onOutputPickerAction: [],
     onRemotePlayerRequested: [],
     onReceiverStopping: [],
+    onPlayOnAction: [],
   },
 });
 
@@ -215,6 +230,16 @@ export const castDoubleTarget = (
   failedTarget: null,
 });
 
+/** A Play On device connected, as the module publishes it. */
+export const playOnDoubleTarget = (
+  id = "playon:tablet",
+  name = "Kitchen Tablet",
+): RemoteTargetState => ({
+  ...NO_REMOTE_TARGET,
+  state: "connected",
+  target: { kind: "playon", id, name, capabilities: { volume: true } },
+});
+
 /** A status as the native module answers it: with the SDK's estimate, which is the reported position at rest. */
 const withEstimate = (status: CastMediaStatus | null): CastMediaStatus | null =>
   status && {
@@ -230,6 +255,33 @@ export const emitRemoteTarget = (
 ): void => {
   state.remoteTarget = target;
   emitCastEvent(state, "onRemoteTargetChanged", target);
+};
+
+/** The changes native says as a target is reached from none, or in place of `from`, which ends first. */
+export const targetChanges = (
+  to: RemoteTargetState,
+  from?: RemoteTargetState,
+): RemoteTargetState[] => [
+  ...(from ? [{ ...from, state: "ending" as const }] : []),
+  { ...to, state: "connecting" },
+  to,
+];
+
+/**
+ * Says changes of the target as native does. It changes its state on its own thread and each event comes to JS in a
+ * task of its own, so `remoteTarget()` is at the last change already while the first is being heard. `settle` runs the
+ * work that waits between two tasks.
+ */
+export const sayTargetChanges = async (
+  state: () => CastDoubleState,
+  changes: RemoteTargetState[],
+  settle: () => Promise<unknown>,
+): Promise<void> => {
+  state().remoteTarget = changes[changes.length - 1];
+  for (const change of changes) {
+    emitCastEvent(state(), "onRemoteTargetChanged", change);
+    await settle();
+  }
 };
 
 /**
@@ -408,6 +460,20 @@ export const castDoubleModule = (state: () => CastDoubleState) => ({
     return state().outputPickerAnswer;
   }),
   dismissOutputPicker: jest.fn(async () => {}),
+  setPlayOnDevices: jest.fn(async (devices: PlayOnDevice[]) => {
+    state().playOnDeviceLists.push(devices);
+  }),
+  publishPlayOnPlayback: jest.fn(async (record: PlayOnPlaybackRecord) => {
+    state().playOnRecords.push(record);
+  }),
+  answerPlayOnLoad: jest.fn(
+    async (requestId: string, result: RemoteLoadResult) => {
+      state().playOnLoadAnswers.push({ requestId, result });
+    },
+  ),
+  endPlayOnSession: jest.fn(async (deviceId: string, error: string | null) => {
+    state().playOnEnds.push({ deviceId, error });
+  }),
   addChannel: jest.fn(async (namespace: string) => {
     const current = state();
     if (current.holdAdd) await current.holdAdd;

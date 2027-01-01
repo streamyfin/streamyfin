@@ -10,7 +10,6 @@ import {
   type OptionGroup,
   PlatformDropdown,
 } from "@/components/PlatformDropdown";
-import { PlayInRemoteSessionModal } from "@/components/PlayInRemoteSession";
 import {
   WatchlistSheet,
   type WatchlistSheetRef,
@@ -28,7 +27,6 @@ interface Props {
   syncPlayItems?: BaseItemDto[];
   /** Without it there is nothing to shuffle. */
   onShuffle?: () => void;
-  canPlayRemotely: boolean;
   canAddToWatchlist: boolean;
 }
 
@@ -44,7 +42,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
   canSyncPlay,
   syncPlayItems,
   onShuffle,
-  canPlayRemotely,
   canAddToWatchlist,
 }) => {
   const { t } = useTranslation();
@@ -52,7 +49,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
   const { available: syncPlayAvailable } = useSyncPlay();
   const hasStreamystats = useStreamystatsEnabled();
   const watchlistSheet = useRef<WatchlistSheetRef>(null);
-  const [isPickingDevice, setIsPickingDevice] = useState(false);
   const [open, setOpen] = useState(false);
   const hasWatchlists = canAddToWatchlist && hasStreamystats;
   const trailerUrl = item.RemoteTrailers?.[0]?.Url;
@@ -85,13 +81,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
           );
         },
       });
-    if (canPlayRemotely)
-      options.push({
-        type: "action",
-        label: t("item_card.play_on_another_device"),
-        systemImage: "play.rectangle",
-        onPress: () => setIsPickingDevice(true),
-      });
     if (trailerUrl)
       options.push({
         type: "action",
@@ -109,7 +98,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
     onShuffle,
     syncPlayAvailable,
     openSyncPlay,
-    canPlayRemotely,
     trailerUrl,
   ]);
 
@@ -127,13 +115,6 @@ export const ItemMoreMenu: React.FC<Props> = ({
         accessibilityRole='button'
       />
       {hasWatchlists && <WatchlistSheet ref={watchlistSheet} />}
-      {canPlayRemotely && isPickingDevice && (
-        <PlayInRemoteSessionModal
-          item={item}
-          visible
-          onClose={() => setIsPickingDevice(false)}
-        />
-      )}
     </>
   );
 };

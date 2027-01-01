@@ -1,6 +1,7 @@
 import { AudioPlayerController } from "@/components/audio/AudioPlayerController";
 import { CastReceiverChannelSync } from "@/components/CastReceiverChannelSync";
 import { OutputPickerActions } from "@/components/cast/OutputPickerActions";
+import { PlayOnController } from "@/components/cast/PlayOnController";
 import { RemotePlayerController } from "@/components/cast/RemotePlayerController";
 import { RemoteTargetMemory } from "@/components/cast/RemoteTargetMemory";
 import { JellyfinCastStopReporter } from "@/components/JellyfinCastStopReporter";
@@ -15,6 +16,7 @@ export const MobileEffects: React.FC = () => (
     <CastReceiverChannelSync />
     <JellyfinCastSwitchCarry />
     <RemoteTargetMemory />
+    <PlayOnController />
     <RemotePlayerController />
     <AudioPlayerController />
     <PlayerPanelController />

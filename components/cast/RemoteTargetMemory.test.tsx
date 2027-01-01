@@ -126,3 +126,13 @@ test("a connection seen before the settings load waits for them", async () => {
     },
   });
 });
+
+test("a Play On device, which has no quality to set, is not remembered", async () => {
+  mockTarget = {
+    ...mockNone,
+    state: "connected",
+    target: { ...mockSalon, kind: "playon", id: "playon:tablet" },
+  };
+  await render(<RemoteTargetMemory />);
+  expect(mockUpdateSettings).not.toHaveBeenCalled();
+});

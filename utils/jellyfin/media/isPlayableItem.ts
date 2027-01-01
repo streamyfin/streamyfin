@@ -61,10 +61,6 @@ const LIVE_TV_KINDS: ReadonlySet<BaseItemKind> = new Set<BaseItemKind>([
   "LiveTvProgram",
 ]);
 
-const SERVER_EXPANDED_KINDS: ReadonlySet<BaseItemKind> = new Set(
-  CONTAINER_KINDS,
-);
-
 /**
  * Whether the video player can be asked to play this item. The one predicate
  * behind every Play affordance and behind the stream negotiation itself, so a
@@ -103,19 +99,3 @@ export const unplayableReasonKey = (
   hasNoSource(item)
     ? "player.no_playable_source"
     : "player.unsupported_item_type";
-
-/**
- * Whether a Play command for this item is worth sending to another session.
- * Not the same question as `isPlayableItem`: the command goes through the
- * server, which replaces a container with the playable items it holds before
- * the target session receives anything, so a Series or a Playlist is a valid
- * thing to send although no player can open it directly. Only an unplayable
- * leaf, a Book or a Photo, goes out as it is and fails at the other end.
- *
- * Keyed on the kind rather than on `IsFolder`: that flag is optional in the
- * DTO, and it is false for the by-name kinds the server expands just the same.
- */
-export const canPlayInRemoteSession = (
-  item: Pick<BaseItemDto, "Type" | "MediaType" | "LocationType">,
-): boolean =>
-  isPlayableItem(item) || (!!item.Type && SERVER_EXPANDED_KINDS.has(item.Type));

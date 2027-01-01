@@ -511,7 +511,7 @@ export const SETTINGS_LAYOUT: {
             },
             {
               id: "menus",
-              rows: ["showCustomMenuLinks", "hideRemoteSessionButton"],
+              rows: ["showCustomMenuLinks"],
             },
             {
               id: "tv",

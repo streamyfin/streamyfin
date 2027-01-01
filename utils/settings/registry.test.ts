@@ -81,7 +81,7 @@ const flatten = (tree: object, prefix = ""): string[] =>
 
 describe("the settings registry", () => {
   it("has one entry per setting, four of them internal", () => {
-    expect(keys).toHaveLength(107);
+    expect(keys).toHaveLength(106);
     // The compiler holds the registry to `Settings`; this holds it to the defaults.
     expect(
       Object.keys(settings.defaultValues).filter(
@@ -99,7 +99,7 @@ describe("the settings registry", () => {
       "playbackSpeedPerMedia",
       "playbackSpeedPerShow",
     ]);
-    expect(displayed).toHaveLength(103);
+    expect(displayed).toHaveLength(102);
   });
 
   describe.each(PLATFORM_FAMILIES)("on %s", (platform) => {
@@ -281,13 +281,17 @@ describe("the settings registry", () => {
     ).toEqual(neverSeeded);
   });
 
-  it("keeps the two settings the plugin still serves to older apps", () => {
+  it("keeps the settings the plugin still serves to older apps", () => {
     expect(RETIRED_SETTINGS).toEqual([
       expect.objectContaining({
         key: "enableH265ForChromecast",
         default: false,
       }),
       expect.objectContaining({ key: "maxAutoPlayEpisodeCount", default: 3 }),
+      expect.objectContaining({
+        key: "hideRemoteSessionButton",
+        default: false,
+      }),
     ]);
     for (const retired of RETIRED_SETTINGS) {
       expect(retired.key in SETTINGS_REGISTRY).toBe(false);

@@ -15,6 +15,7 @@ import {
   createCastDoubleState,
   emitCastEvent,
   emitCastSessionEvent,
+  playOnDoubleTarget,
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -565,6 +566,7 @@ test.each([
     false,
     true,
   ],
+  ["once the target is a Play On device", playOnDoubleTarget(), false, true],
   [
     "not while the target still reads the TV left",
     castDoubleTarget("connected"),

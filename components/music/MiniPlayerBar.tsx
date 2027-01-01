@@ -15,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { TargetIcon } from "@/components/cast/TargetIcon";
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { MiniPlayerProgress } from "@/components/music/MiniPlayerProgress";
@@ -362,11 +363,13 @@ function Titles({
       {line ? (
         <View style={styles.lineRow}>
           {tv ? (
-            <MaterialCommunityIcons
-              name='cast-connected'
-              size={14}
-              color={accent}
-            />
+            <TargetIcon size={14} color={accent}>
+              <MaterialCommunityIcons
+                name='cast-connected'
+                size={14}
+                color={accent}
+              />
+            </TargetIcon>
           ) : null}
           <Text
             allowFontScaling
@@ -410,7 +413,7 @@ function Buttons({ view }: { view: MiniPlayerView }) {
       >
         <Ionicons name={isPlaying ? "pause" : "play"} size={26} color='white' />
       </BarButton>
-      {view.secondButton === "skipBack" ? (
+      {view.secondButton === "skipBack" && (
         <BarButton
           label={t("audiobooks.skip_back_seconds", {
             seconds: skipBackSeconds,
@@ -427,7 +430,8 @@ function Buttons({ view }: { view: MiniPlayerView }) {
             color='white'
           />
         </BarButton>
-      ) : (
+      )}
+      {view.secondButton === "next" && (
         <BarButton label={t("music.next_track")} onPress={view.pressSecond}>
           <Ionicons name='play-forward' size={22} color='white' />
         </BarButton>

@@ -1,3 +1,4 @@
+import { RECEIVER_ITEM_LOOKUP_TIMEOUT_MS } from "@/constants/Cast";
 import {
   NO_REMOTE_PLAYBACK,
   type RemotePlaybackState,
@@ -142,4 +143,15 @@ test("nothing loaded, or no session, is nothing", async () => {
     await resolve(api, { ...NO_REMOTE_PLAYBACK, itemId: "episode-1" }),
   ).toEqual({ kind: "nothing" });
   expect(api.mock.history.get).toEqual([]);
+});
+
+// Whoever opens the remote waits for this: without an end, no later press would open it.
+test("an item the server does not describe in time is unread", async () => {
+  const api = makeApi();
+  api.mock.onGet(/\/Items\/film-1/).timeout();
+  expect(await resolve(api, tv({ itemId: "film-1" }))).toMatchObject({
+    kind: "unread",
+    itemId: "film-1",
+  });
+  expect(api.mock.history.get[0].timeout).toBe(RECEIVER_ITEM_LOOKUP_TIMEOUT_MS);
 });

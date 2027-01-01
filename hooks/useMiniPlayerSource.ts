@@ -5,8 +5,6 @@ import { useTranslation } from "react-i18next";
 import { DEFAULT_AUDIOBOOK_SKIP_BACK_SECONDS } from "@/constants/Audiobooks";
 import { MINI_PLAYER_ARTWORK_SIZE } from "@/constants/MiniPlayer";
 import {
-  remotePlayback,
-  useCastClient,
   useRemotePlayback,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
@@ -33,6 +31,7 @@ import {
   miniPlayerSource,
 } from "@/utils/miniPlayer/miniPlayerSource";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
+import { remoteTransport } from "@/utils/remotePlayer/remoteTransport";
 
 export interface MiniPlayerTitle {
   title: string;
@@ -112,7 +111,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
   );
   const tvName = useRemoteTarget().target?.name ?? null;
   const remote = useRemotePlayback();
-  const client = useCastClient();
+  const canSeek = remote.capabilities?.seek ?? true;
   const userId = useAtomValue(userAtom)?.Id;
   const store = useStore();
   const { closePictureInPicture } = useNativePlayer();
@@ -138,7 +137,11 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
       hasBook: book !== null,
       hasTrack: track !== null,
       audio: { output, live },
-      remote: { connected: remote.connected, phase: remote.phase },
+      remote: {
+        connected: remote.connected,
+        phase: remote.phase,
+        canSeek,
+      },
     });
     if (!source) return null;
 
@@ -176,14 +179,15 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
         isPlaying: playing,
         isLoading: remote.phase === "loading" || remote.phase === "between",
         skipBackSeconds: filmSkipBackSeconds,
-        togglePlayPause: () => ask(playing ? client?.pause() : client?.play()),
+        togglePlayPause: () => {
+          const tv = remoteTransport();
+          ask(playing ? tv?.pause() : tv?.play());
+        },
         // Asked now: the state held here is as old as the TV's last event.
-        pressSecond: () =>
-          ask(
-            client?.seek(
-              Math.max(0, remotePlayback().positionSec - filmSkipBackSeconds),
-            ),
-          ),
+        pressSecond: () => {
+          const tv = remoteTransport();
+          ask(tv?.seek(Math.max(0, tv.positionSec() - filmSkipBackSeconds)));
+        },
         stop: () => {},
         open,
       };
@@ -254,7 +258,7 @@ export const useMiniPlayerSource = (): MiniPlayerView | null => {
     remote.phase,
     remote.title,
     remote.imageUrl,
-    client,
+    canSeek,
     userId,
     store,
     closePictureInPicture,

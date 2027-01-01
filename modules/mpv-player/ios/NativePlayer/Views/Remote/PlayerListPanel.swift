@@ -127,10 +127,10 @@ struct PlayerListPanel: View {
 			}
 			HStack(spacing: PlayerConstants.listCastGap) {
 				if panel.namesOutput, let tv = screen.audio?.outputName {
-					CastGlyph(connected: true)
-						.fill(accent)
-						.frame(width: PlayerConstants.listCastSize, height: PlayerConstants.listCastSize)
-						.accessibilityHidden(true)
+					TargetGlyph(
+						playOn: viewModel.targetIsPlayOn, connected: true, color: accent, size: PlayerConstants.listCastSize
+					)
+					.accessibilityHidden(true)
 					Text(tv).fontWeight(.semibold).foregroundStyle(accent).lineLimit(1)
 				}
 				// The line keeps its height without a caption.

@@ -2,7 +2,13 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render, waitFor } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import type { SelectedOptions } from "@/components/ItemContent";
+import { NO_REMOTE_TARGET } from "@/modules/mpv-player/src/cast/Cast.types";
 import { apiAtom } from "@/providers/JellyfinProvider";
+import {
+  type CastDoubleState,
+  createCastDoubleState,
+  playOnDoubleTarget,
+} from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { SeriesPlayRow } from "./SeriesPlayRow";
@@ -42,6 +48,14 @@ jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     getDownloadedItemById: () => mockRecord && { userData: mockRecord },
   }),
+}));
+
+let mockCast: CastDoubleState = createCastDoubleState();
+jest.mock("@/modules/mpv-player/src/cast/CastModule", () => ({
+  __esModule: true,
+  CastNative: jest
+    .requireActual("@/test-utils/cast")
+    .castDoubleModule(() => mockCast),
 }));
 
 const episode = (index: number, UserData?: object): BaseItemDto => ({
@@ -272,6 +286,49 @@ describe("SeriesPlayRow", () => {
     });
     await act(async () => getDefaultStore().set(apiAtom, null));
   });
+
+  // Play here can open the download, whose position is the episode's; a TV plays the version chosen, from the server.
+  test.each([
+    ["here", NO_REMOTE_TARGET, 300],
+    ["on a TV", playOnDoubleTarget(), 77],
+  ])(
+    "a downloaded episode played %s starts where that copy was left",
+    async (_where, target, positionTicks) => {
+      mockRecord = {};
+      mockCast.remoteTarget = target;
+      const api = makeApi();
+      api.mock
+        .onGet(/\/System\/Info\/Public/)
+        .reply(200, { Version: "13.0.0" });
+      api.mock.onGet(/\/Items\/b-1/).reply(200, {
+        Id: "b-1",
+        UserData: { PlaybackPositionTicks: 77 },
+      });
+      getDefaultStore().set(apiAtom, api);
+      await show([
+        {
+          ...episode(1, { PlaybackPositionTicks: 300 }),
+          MediaSources: [{ Id: "e1" }, { Id: "b-1" }],
+        },
+      ]);
+      await act(async () =>
+        (
+          mockDrawn.options as { setSelectedOptions: SetOptions }
+        ).setSelectedOptions(
+          (prev) => prev && { ...prev, mediaSource: { Id: "b-1" } },
+        ),
+      );
+
+      await waitFor(() =>
+        expect(mockDrawn.play?.item).toMatchObject({
+          UserData: { PlaybackPositionTicks: positionTicks },
+        }),
+      );
+      await act(async () => getDefaultStore().set(apiAtom, null));
+      mockRecord = undefined;
+      mockCast = createCastDoubleState();
+    },
+  );
 
   test("a series with no file yet draws nothing", async () => {
     await show([{ ...episode(1), LocationType: "Virtual" }]);

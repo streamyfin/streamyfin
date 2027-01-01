@@ -1,6 +1,7 @@
 package expo.modules.mpvplayer.nativeplayer.engine
 
 import expo.modules.mpvplayer.cast.engine.CastLoadResult
+import expo.modules.mpvplayer.cast.playback.PlayOnCapabilities
 import expo.modules.mpvplayer.cast.receiver.ReceiverPlayRequest
 import expo.modules.mpvplayer.cast.receiver.ReceiverServer
 
@@ -45,6 +46,14 @@ interface RemoteEngine : ChromeEngine {
 
     /** How the TV plays what it holds, in the receiver's word ("DirectPlay", "DirectStream", "Transcode"); null unknown. */
     val playMethod: String?
+
+    /** What a Play On device can be asked; null for a Cast receiver. */
+    val capabilities: PlayOnCapabilities?
+        get() = null
+
+    /** A Play On device's media can go on on this phone; a Cast receiver's media status says it instead. */
+    val goesOnHere: Boolean
+        get() = false
 
     /** Called on the main thread when anything but the position changed: phase, item, list, index, a track, [reconnecting], the media's title or image. */
     var onStateChanged: (() -> Unit)?

@@ -28,6 +28,9 @@ class RemotePlayback(
         private set
 
     private var server: ReceiverServer? = null
+    private var playOnFactory: (String) -> RemoteEngine? = { null }
+    // The Play On device of the session, whose engine needs no server; null over a Cast receiver.
+    private var playOnId: String? = null
     private var sessionHolds = false
     private var suspended = false
     private var screen: TransportEngine.Delegate? = null
@@ -53,6 +56,12 @@ class RemotePlayback(
         reconcile()
     }
 
+    /** The factory of a Play On device's engine, which the target's kind picks over [useFactory]'s. */
+    fun usePlayOnFactory(factory: (String) -> RemoteEngine?) {
+        playOnFactory = factory
+        reconcile()
+    }
+
     /**
      * The account's server; none, and no engine is made. Another one while an engine lives goes to it, whose next
      * commands carry it: an open screen keeps its engine through an address switched on another network or a TV
@@ -66,7 +75,8 @@ class RemotePlayback(
             engine.useServer(server)
             return
         }
-        drop()
+        // A Play On device's engine carries no server: it stays.
+        if (playOnId == null) drop()
         reconcile()
     }
 
@@ -109,8 +119,15 @@ class RemotePlayback(
         if (index < 0) engine.disableSubtitles() else engine.setSubtitleTrack(index)
     }
 
-    /** What the target hub says of the session: connected, or suspended while the SDK tries to resume it. */
-    fun targetChanged(connected: Boolean, suspended: Boolean) {
+    /**
+     * What the target hub says of the session: connected, or suspended while the SDK tries to resume it. [playOnId]:
+     * the session is with that Play On device.
+     */
+    fun targetChanged(connected: Boolean, suspended: Boolean, playOnId: String? = null) {
+        val playOn = playOnId.takeIf { connected }
+        // Another target's engine.
+        if (playOn != this.playOnId) drop()
+        this.playOnId = playOn
         sessionHolds = connected
         this.suspended = connected && suspended
         reconcile()
@@ -143,14 +160,16 @@ class RemotePlayback(
         return { errorListeners.remove(listener) }
     }
 
-    // A session that is connected and a server make an engine; a suspended session keeps the one it had but
+    // A session that is connected and a server, or a Play On device, make an engine; a suspended session keeps the one it had but
     // makes none, as the engine binds only to a connected session.
     private fun reconcile() {
         val server = server
-        if (!sessionHolds || server == null) {
+        val playOn = playOnId
+        if (!sessionHolds || (playOn == null && server == null)) {
             drop()
         } else if (engine == null && !suspended) {
-            engineFactory(server)?.let { made ->
+            val next = if (playOn != null) playOnFactory(playOn) else server?.let(engineFactory)
+            next?.let { made ->
                 engine = made
                 made.delegate = this
                 made.onStateChanged = { publish() }
@@ -179,7 +198,7 @@ class RemotePlayback(
     private fun publish() {
         val engine = engine
         val next = RemotePlaybackSnapshot(
-            connected = sessionHolds && server != null,
+            connected = sessionHolds && (server != null || playOnId != null),
             phase = engine?.phase ?: RemotePlaybackSnapshot.NONE.phase,
             reconnecting = suspended || engine?.reconnecting == true,
             itemId = engine?.currentItemId,
@@ -195,6 +214,8 @@ class RemotePlayback(
             playMethod = engine?.playMethod,
             stopRequested = engine?.stopRequested == true,
             afterFailedLoad = engine?.afterFailedLoad == true,
+            capabilities = engine?.capabilities,
+            goesOnHere = engine?.goesOnHere == true,
         )
         if (next.itemId == null) readyToSeek = false
         if (next == state) return

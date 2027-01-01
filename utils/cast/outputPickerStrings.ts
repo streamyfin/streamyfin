@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import { Platform } from "react-native";
 import { OUTPUT_PICKER_NAME_MARKER } from "@/constants/Cast";
 import type { OutputPickerStrings } from "@/modules/mpv-player/src/cast";
+import { remotePadStrings } from "./remotePadStrings";
 
 /** The output sheet's texts for presentOutputPicker, one key per sentence. */
 export const buildOutputPickerStrings = (t: TFunction): OutputPickerStrings => {
@@ -11,6 +12,7 @@ export const buildOutputPickerStrings = (t: TFunction): OutputPickerStrings => {
   // the English text rather than a sentence without the name.
   const playOn = t("player.play_on", { name: OUTPUT_PICKER_NAME_MARKER });
   return {
+    ...remotePadStrings(t),
     title: t("cast.output.title"),
     thisPhone: ios ? t("cast.output.this_iphone") : t("cast.output.this_phone"),
     thisTablet: ios ? t("cast.output.this_ipad") : t("cast.output.this_tablet"),
@@ -25,6 +27,7 @@ export const buildOutputPickerStrings = (t: TFunction): OutputPickerStrings => {
     connecting: t("cast.output.connecting"),
     cancel: t("common.cancel"),
     connected: t("cast.output.connected"),
+    connectedPlayOn: t("cast.output.connected_play_on"),
     reconnecting: t("cast.output.reconnecting"),
     change: t("cast.output.change"),
     mute: t("cast.output.mute"),

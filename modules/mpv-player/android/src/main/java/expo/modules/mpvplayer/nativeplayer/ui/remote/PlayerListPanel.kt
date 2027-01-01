@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material3.CircularProgressIndicator
@@ -168,7 +169,7 @@ internal fun PlayerListPanel(viewModel: PlayerViewModel, screen: RemoteScreenSta
         } else {
             // The large sheet, whatever the number of rows.
             Column(Modifier.fillMaxWidth().fillMaxHeight()) {
-                Header(list, screen.audio?.outputName?.takeIf { panel.namesOutput }) { id -> screen.askList { this to selectTab(id) } }
+                Header(list, screen.audio?.outputName?.takeIf { panel.namesOutput }, viewModel.playOnTarget) { id -> screen.askList { this to selectTab(id) } }
                 // Each pane opens on its own row: the scroll is not carried from one to the other.
                 key(list.id) { Rows(viewModel, screen, panel, list) }
             }
@@ -185,7 +186,7 @@ private fun Said(text: String?) {
 }
 
 @Composable
-private fun Header(list: PlayerList, outputName: String?, onTab: (String) -> Unit) {
+private fun Header(list: PlayerList, outputName: String?, playOn: Boolean, onTab: (String) -> Unit) {
     val inset = Modifier.padding(horizontal = SideMargin)
     Column(
         verticalArrangement = Arrangement.spacedBy(PlayerConstants.LIST_HEADER_GAP_DP.dp),
@@ -198,7 +199,7 @@ private fun Header(list: PlayerList, outputName: String?, onTab: (String) -> Uni
             modifier = inset,
         ) {
             outputName?.let { tv ->
-                Icon(Icons.Default.Cast, contentDescription = null, tint = accent(), modifier = Modifier.size(PlayerConstants.LIST_CAST_DP.dp))
+                Icon(if (playOn) Icons.Filled.Devices else Icons.Default.Cast, contentDescription = null, tint = accent(), modifier = Modifier.size(PlayerConstants.LIST_CAST_DP.dp))
                 Text(
                     tv, color = accent(), fontSize = TextSize, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),

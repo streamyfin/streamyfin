@@ -19,6 +19,7 @@ import { PlayButton } from "@/components/PlayButton";
 import { PLAY_ROW } from "@/constants/TintedPage";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
+import { useOpensDownload } from "@/hooks/useOpensDownload";
 import { useVersionItemState } from "@/hooks/useVersionItem";
 import { useDownload } from "@/providers/DownloadProvider";
 import { useSettings } from "@/utils/atoms/settings";
@@ -100,11 +101,11 @@ export const SeriesPlayRow: React.FC<Props> = ({
 
   // On Jellyfin 12 each version keeps its own resume point. A download has the
   // episode's, as on the item page.
-  const isDownloaded = !!target?.Id && !!getDownloadedItemById(target.Id);
+  const opensDownload = useOpensDownload(target?.Id, isOffline);
   const { versionItem, isPending: isVersionPending } = useVersionItemState(
     target,
     target?.MediaSources,
-    isDownloaded ? undefined : selectedOptions?.mediaSource?.Id,
+    opensDownload ? undefined : selectedOptions?.mediaSource?.Id,
   );
   const playItem = useMemo(
     () =>

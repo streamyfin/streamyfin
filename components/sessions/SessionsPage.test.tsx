@@ -1,8 +1,8 @@
 import type {
   BaseItemDto,
-  PlayerStateInfo,
+  SessionInfoDto,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import SessionsPage from "@/app/(auth)/(tabs)/(more)/sessions/index";
 
 // The screen's spec lives here: Expo Router turns every file under app/ into a
@@ -16,8 +16,9 @@ jest.mock(
 jest.mock("@shopify/flash-list", () => ({
   FlashList: jest.requireActual("react-native").FlatList,
 }));
-const mockNowPlaying: { item: BaseItemDto; playState?: PlayerStateInfo } = {
+const mockNowPlaying: { item: BaseItemDto; session: SessionInfoDto } = {
   item: {},
+  session: {},
 };
 jest.mock("@/hooks/useSessions", () => ({
   useSessions: () => ({
@@ -25,11 +26,16 @@ jest.mock("@/hooks/useSessions", () => ({
       {
         Id: "session-1",
         NowPlayingItem: mockNowPlaying.item,
-        PlayState: mockNowPlaying.playState,
+        ...mockNowPlaying.session,
       },
     ],
     isLoading: false,
   }),
+}));
+// Opening the remote is utils/remotePlayer/openRemoteOnDevice.test.ts; here, which card asks for it.
+const mockOpenRemote = jest.fn();
+jest.mock("@/hooks/useOpenRemoteOnDevice", () => ({
+  useOpenRemoteOnDevice: () => mockOpenRemote,
 }));
 
 // An episode of a "Season Unknown" read "Sundefined:E1100 - Example Show".
@@ -58,6 +64,41 @@ test.each([
   },
 );
 
+describe("a tap on a session", () => {
+  beforeEach(() => {
+    mockNowPlaying.item = { Id: "film", Type: "Movie", Name: "The Film" };
+  });
+  const tap = async (session: SessionInfoDto) => {
+    mockNowPlaying.session = session;
+    await render(<SessionsPage />);
+    await fireEvent.press(screen.getByText("The Film"));
+  };
+
+  test("opens the remote on a device this user may control", async () => {
+    await tap({
+      UserId: "user-1",
+      DeviceId: "tablet",
+      DeviceName: "Kitchen Tablet",
+      SupportsRemoteControl: true,
+    });
+    expect(mockOpenRemote).toHaveBeenCalledWith("tablet", "Kitchen Tablet");
+  });
+
+  test.each<[string, SessionInfoDto]>([
+    ["someone else's", { UserId: "user-2" }],
+    ["this phone's own", { DeviceId: "device-1" }],
+    ["one that takes no commands", { SupportsRemoteControl: false }],
+  ])("does nothing on %s", async (_name, session) => {
+    await tap({
+      UserId: "user-1",
+      DeviceId: "tablet",
+      SupportsRemoteControl: true,
+      ...session,
+    });
+    expect(mockOpenRemote).not.toHaveBeenCalled();
+  });
+});
+
 // Two items often play the same stream indexes, so the indexes alone do not
 // tell that the session moved on.
 test("a session that moves to another item shows that item's tracks", async () => {
@@ -69,7 +110,9 @@ test("a session that moves to another item shows that item's tracks", async () =
       { Type: "Subtitle" as const, Language: subtitle },
     ],
   });
-  mockNowPlaying.playState = { AudioStreamIndex: 1, SubtitleStreamIndex: 2 };
+  mockNowPlaying.session = {
+    PlayState: { AudioStreamIndex: 1, SubtitleStreamIndex: 2 },
+  };
   mockNowPlaying.item = playing("movie-1", "eng", "fre");
   const { rerender } = await render(<SessionsPage />);
   expect(screen.getByText("eng")).toBeOnTheScreen();

@@ -1061,16 +1061,6 @@ export const SETTINGS_REGISTRY: SettingsRegistry = {
     scope: "account",
     lockable: true,
   },
-  hideRemoteSessionButton: {
-    kind: "boolean",
-    default: false,
-    control: SWITCH,
-    titleKey: "home.settings.appearance.hide_remote_session_button",
-    descriptionKey: "home.settings.appearance.hide_remote_session_button_hint",
-    platforms: phoneOnly("The TV home has no remote session button"),
-    scope: "deviceType",
-    lockable: true,
-  },
   tvTypographyScale: {
     kind: "enum",
     tsType: "TVTypographyScale",
@@ -1570,6 +1560,12 @@ export const RETIRED_SETTINGS: readonly RetiredSetting[] = [
     default: 3,
     reason:
       "0.56 replaced it with stillWatchingPreset and reads it only to carry it over",
+  },
+  {
+    key: "hideRemoteSessionButton",
+    default: false,
+    reason:
+      "0.56 lists the other Jellyfin clients in the output sheet; 0.55 still has the button it hides",
   },
 ];
 

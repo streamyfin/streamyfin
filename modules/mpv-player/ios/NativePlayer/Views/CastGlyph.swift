@@ -61,6 +61,29 @@ struct CastGlyph: Shape {
 	}
 }
 
+/// What playback goes to, in a square of `size`: the Cast glyph, or a Jellyfin device's symbol.
+struct TargetGlyph: View {
+	let playOn: Bool
+	let connected: Bool
+	let color: Color
+	let size: CGFloat
+
+	var body: some View {
+		Group {
+			if playOn {
+				Image(systemName: RemoteTarget.playOnSymbol)
+					.resizable()
+					.scaledToFit()
+					.foregroundStyle(color)
+			} else {
+				CastGlyph(connected: connected)
+					.fill(color)
+			}
+		}
+		.frame(width: size, height: size)
+	}
+}
+
 /// The app's accent (#9334E9, Colors.primary): a connected receiver tints the glyph, and the output sheet draws
 /// with it.
 let castConnectedTint = Color(red: 147 / 255, green: 52 / 255, blue: 233 / 255)

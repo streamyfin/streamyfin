@@ -6,6 +6,9 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.platform.ComposeView
 import com.google.android.gms.common.ConnectionResult
+import expo.modules.mpvplayer.cast.engine.ManualScheduler
+import expo.modules.mpvplayer.cast.playback.PlayOnEngine
+import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.target.FakeTargetPort
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.TargetDevice
@@ -340,5 +343,27 @@ class OutputPickerPresenterTest {
 
         assertTrue(presented)
         assertTrue(sheetIn(screen.get()))
+    }
+
+    // No JS screen is behind an idle device's pad: the sheet goes, the pad takes its place and ends with the session.
+    @Test
+    fun thePadReplacesTheSheetAndGoesWithTheSession() {
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val playback = RemotePlayback.shared
+        playback.usePlayOnFactory { id -> PlayOnEngine(id, { 0.0 }, ManualScheduler().schedule) {} }
+        playback.targetChanged(connected = true, suspended = false, playOnId = "playon:web")
+        try {
+            OutputPickerPresenter.present(screen.get(), anchor = null, playingHere = null) {}
+
+            OutputPickerPresenter.presentedController?.pad()
+
+            assertFalse(OutputPickerPresenter.isPresented)
+            assertTrue(OutputPickerPresenter.isPadPresented)
+            playback.targetChanged(connected = false, suspended = false)
+            assertFalse(OutputPickerPresenter.isPadPresented)
+        } finally {
+            playback.targetChanged(connected = false, suspended = false)
+            playback.usePlayOnFactory { null }
+        }
     }
 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import expo.modules.mpvplayer.cast.playback.PlayOnEngine
 import expo.modules.mpvplayer.nativeplayer.NextEpisodeRecord
 import expo.modules.mpvplayer.nativeplayer.PlayerConstants
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
@@ -220,7 +221,7 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             if (infoPlace == TechnicalInfoPlace.SCREEN) TechnicalInfoLayer(viewModel, compact = true, reportsShown = false)
 
             // Over the top bar, not in the column: showing it moves nothing.
-            RemoteVolumeIndicator(screen.volumeIndicator, Modifier.align(Alignment.TopCenter))
+            RemoteVolumeIndicator(screen.volumeIndicator, viewModel.playOnTarget, Modifier.align(Alignment.TopCenter))
 
             if (viewModel.showEpisodeList) {
                 EpisodeListSheet(viewModel = viewModel, onDismiss = { viewModel.showEpisodeList = false })
@@ -229,6 +230,20 @@ fun RemotePlayerScreen(viewModel: PlayerViewModel, screen: RemoteScreenState) {
             // The subtitle menu's search, drawn as the local player draws it.
             if (viewModel.showSubtitleSearch) {
                 SubtitleSearchSheet(viewModel = viewModel, onDismiss = { viewModel.showSubtitleSearch = false })
+            }
+
+            // A Play On device's pad and fields, while it has any.
+            val playOn = viewModel.engine as? PlayOnEngine
+            if (playOn != null && screen.showsControls && model.controls.any) {
+                RemoteControlsPanel(
+                    playOn,
+                    model.controls,
+                    enabled = model.transportEnabled,
+                    text = { key, fallback -> viewModel.strings.get(key, fallback) },
+                    onVolumeKey = screen.onVolumeKey,
+                    onDismiss = { screen.showsControls = false },
+                    onPress = viewModel::haptic,
+                )
             }
 
             // The audio screen's list, up as long as JS publishes one.
@@ -375,6 +390,7 @@ private fun Slot(
                 spinner = model.playShowsSpinner,
                 enabled = model.transportEnabled,
                 showsPreviousNext = model.showsPreviousNext,
+                showsSeek = model.showsSeek,
                 modifier = Modifier.inert(!model.transportEnabled),
             )
         }

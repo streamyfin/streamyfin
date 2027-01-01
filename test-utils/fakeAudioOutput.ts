@@ -28,7 +28,7 @@ export interface FakeAudioOutput extends AudioOutput {
 
 export const fakeAudioOutput = (
   options: {
-    id?: "phone" | "cast";
+    id?: AudioOutput["id"];
     reportsItself?: boolean;
     autoResolve?: boolean;
     features?: OutputFeatures;

@@ -270,3 +270,17 @@ test("a lease held before a socket registers is taken by it, and by the next one
   expect(second.socket.close).toHaveBeenCalledTimes(1);
   unregisterSecond();
 });
+
+test.each([
+  [1, true],
+  [0, false],
+  [3, false],
+])("a message goes out on a socket in state %s: %s", (state, sent) => {
+  const { lifecycle, socket } = setup(state);
+  expect(lifecycle.send({ MessageType: "SessionsStart", Data: "0,1000" })).toBe(
+    sent,
+  );
+  expect(socket.send.mock.calls).toEqual(
+    sent ? [['{"MessageType":"SessionsStart","Data":"0,1000"}']] : [],
+  );
+});

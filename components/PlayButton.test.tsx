@@ -57,8 +57,6 @@ const emitTarget = (state: object) => {
 };
 // The receiver's Cast session, which a switch replaces.
 let mockSession: { id: string } | null = { id: "session-1" };
-// What the receiver plays, as its last status says.
-let mockMediaStatus: object | null = null;
 // What the remote engine says the TV plays.
 let mockRemotePlayback: RemotePlaybackState = NO_REMOTE_PLAYBACK;
 let mockOffline = false;
@@ -81,7 +79,7 @@ jest.mock("@expo/vector-icons", () => {
   const Glyph = ({ name }: { name: string }) => (
     <View testID={`glyph-${name}`} />
   );
-  return { Feather: Glyph, Ionicons: Glyph };
+  return { Feather: Glyph, Ionicons: Glyph, MaterialIcons: Glyph };
 });
 jest.mock("@expo/react-native-action-sheet", () => ({
   useActionSheet: () => ({ showActionSheetWithOptions: mockShowActionSheet }),
@@ -117,7 +115,8 @@ jest.mock("@/modules/mpv-player/src/cast", () => {
     castClientFor: (session: { id: string }) => ({
       id: `client-of-${session.id}`,
     }),
-    currentCastSession: () => mockSession,
+    currentRemoteSession: () =>
+      mockSession && { ...mockSession, castSessionId: mockSession.id },
     onRemoteTargetChanged: (listener: (state: object) => void) => {
       mockTargetListeners.add(listener);
       return { remove: () => mockTargetListeners.delete(listener) };
@@ -125,10 +124,7 @@ jest.mock("@/modules/mpv-player/src/cast", () => {
     remoteTarget: () => mockTarget,
     loadOnReceiver: jest.fn(async () => ({ outcome: "loaded" })),
     remotePlayback: () => mockRemotePlayback,
-    CastMediaPlayerState: jest.requireActual(
-      "@/modules/mpv-player/src/cast/Cast.types",
-    ).CastMediaPlayerState,
-    useCastMediaStatus: () => mockMediaStatus,
+    useRemotePlayback: () => mockRemotePlayback,
     useRemoteTarget: () => mockTarget,
   };
 });
@@ -213,7 +209,6 @@ const castSession = async (call = 0) =>
 beforeEach(() => {
   mockTarget = connectedTo(mockSalon);
   mockSession = { id: "session-1" };
-  mockMediaStatus = null;
   mockRemotePlayback = NO_REMOTE_PLAYBACK;
   getDefaultStore().set(
     apiAtom as never,
@@ -699,6 +694,14 @@ test("a connected receiver shows the cast glyph and no native Cast button", asyn
   expect(screen.queryByTestId("native-cast-button")).toBeNull();
 });
 
+test("a Play On device shows the devices glyph in its place", async () => {
+  mockTarget = connectedTo({ kind: "playon", id: "playon:web", name: "Web" });
+  await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
+  expect(screen.getByTestId("play-button-cast")).toBeTruthy();
+  expect(screen.getByTestId("glyph-devices")).toBeTruthy();
+  expect(screen.queryByTestId("glyph-cast")).toBeNull();
+});
+
 test("without a receiver the pill carries the play glyph only", async () => {
   mockTarget = mockNoTarget;
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
@@ -744,24 +747,21 @@ test("the time left is said, and gets smaller before it is cut", async () => {
   expect(label.props.minimumFontScale).toBeLessThan(1);
 });
 
-/** The receiver's status for an item it loaded, as the receiver names it in its custom data. */
-const receiverPlays = (itemId: string, playerState = "playing") => ({
-  playerState,
-  mediaInfo: {
-    metadata: { title: "Film" },
-    customData: { itemId, playSessionId: `ps-${itemId}` },
-  },
+/** What the TV plays, as native publishes it. */
+const receiverPlays = (
+  itemId: string,
+  phase: RemotePlaybackState["phase"] = "playing",
+): RemotePlaybackState => ({
+  ...NO_REMOTE_PLAYBACK,
+  connected: true,
+  phase,
+  itemId,
+  title: "Film",
 });
 
 /** The TV plays item-1, which the server knows: the remote player opens on it as it plays there. */
 const tvPlaysItem = () => {
-  mockMediaStatus = receiverPlays("item-1");
-  mockRemotePlayback = {
-    ...NO_REMOTE_PLAYBACK,
-    connected: true,
-    phase: "playing",
-    itemId: "item-1",
-  };
+  mockRemotePlayback = receiverPlays("item-1");
   const api = makeApi();
   api.mock
     .onGet(/\/Items\/item-1/)
@@ -817,7 +817,7 @@ test("Play on the item the receiver plays closes the picture in picture window f
 
 // The title is not the item: another one of the same name loads, and its remote opens.
 test("an item of the same title as the receiver's loads and opens the remote", async () => {
-  mockMediaStatus = receiverPlays("item-2");
+  mockRemotePlayback = receiverPlays("item-2");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
@@ -826,7 +826,7 @@ test("an item of the same title as the receiver's loads and opens the remote", a
 
 // Finished on the TV, the item is not playing there any more: Play loads it again.
 test("an item the receiver finished loads again and opens the remote", async () => {
-  mockMediaStatus = receiverPlays("item-1", "idle");
+  mockRemotePlayback = receiverPlays("item-1", "ended");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () => fireEvent.press(screen.getByLabelText("common.play")));
   expect(loadOnReceiver).toHaveBeenCalledTimes(1);
@@ -835,7 +835,7 @@ test("an item the receiver finished loads again and opens the remote", async () 
 
 // A long press plays on this device, whatever the TV plays.
 test("a long press on the item the receiver plays plays it here", async () => {
-  mockMediaStatus = receiverPlays("item-1");
+  mockRemotePlayback = receiverPlays("item-1");
   await render(<PlayButton item={item} selectedOptions={selectedOptions} />);
   await act(async () =>
     fireEvent(screen.getByLabelText("common.play"), "longPress"),
@@ -1029,6 +1029,33 @@ test("a play here of a downloaded item still asks which copy to play", async () 
     expect.anything(),
   );
   expect(loadOnReceiver).not.toHaveBeenCalled();
+});
+
+// With a TV connected the page has the progress of the version chosen for it, which is not the download's.
+test("a play here of a downloaded item starts where the download was left", async () => {
+  const minutes = (count: number) =>
+    ({
+      ...(item as object),
+      UserData: { PlaybackPositionTicks: count * 600_000_000, Key: "" },
+    }) as typeof item;
+  mockDownloaded = { item: minutes(5) };
+  await render(
+    <PlayButton item={minutes(20)} selectedOptions={selectedOptions} />,
+  );
+  await act(async () =>
+    fireEvent(screen.getByLabelText("item_card.resume_time_left"), "longPress"),
+  );
+  const [, choose] = mockShowActionSheet.mock.calls[0];
+  await act(async () => choose(0));
+  // Go on from there, then the downloaded file.
+  const alerts = jest.mocked(Alert.alert).mock.calls;
+  await act(async () => alerts[0][2]?.[2].onPress?.());
+  await act(async () => alerts[1][2]?.[0].onPress?.());
+  const [request] = mockPlayMedia.mock.calls[0] as unknown[];
+  expect(request).toMatchObject({
+    offline: true,
+    playbackPositionTicks: 5 * 600_000_000,
+  });
 });
 
 const connectingTo = (target: object) => ({

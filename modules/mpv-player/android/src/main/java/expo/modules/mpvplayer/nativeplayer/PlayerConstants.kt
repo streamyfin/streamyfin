@@ -191,6 +191,16 @@ object PlayerConstants {
      *  never brings the bar back. iOS: PlayerConstants.relaySeekSettleSec, relaySeekHoldMs. */
     const val RELAY_SEEK_SETTLE_SEC = 0.5
     const val RELAY_SEEK_HOLD_MS = 2000L
+    // A Play On device may report only every 5 s, the server moving its position on by one each second between:
+    // wider than the relay's, whose session answers at once.
+    const val PLAY_ON_SEEK_SETTLE_SEC = 5.0
+    const val PLAY_ON_SEEK_HOLD_MS = 8000L
+    // JS answers a load within 30 s.
+    const val PLAY_ON_LOAD_TIMEOUT_MS = 35_000L
+    // One press of a volume key, as one step of a Cast receiver's 20.
+    const val PLAY_ON_VOLUME_STEP = 0.05
+    // How long JS may take to say a level asked of the device back. Past this, what it says is the device's own.
+    const val PLAY_ON_VOLUME_ECHO_MS = 1000L
 
     /** How long a load lasts before the audio screen shows it, the bar greyed and the ring in play (LoadingDelay): the
      *  next track of a queue takes up to 370 ms on a TV, measured, and is no load to show.

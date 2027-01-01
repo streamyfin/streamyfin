@@ -10,7 +10,7 @@ const input = (
   hasBook: false,
   hasTrack: false,
   audio: { output: "phone", live: true },
-  remote: { connected: false, phase: "none" },
+  remote: { connected: false, phase: "none", canSeek: true },
   ...overrides,
 });
 const onCast = { output: "cast", live: true } as const;
@@ -22,6 +22,7 @@ const kept = { output: "phone", live: false } as const;
 const tv = (phase: MiniPlayerSourceInput["remote"]["phase"]) => ({
   connected: true,
   phase,
+  canSeek: true,
 });
 
 const source = (overrides: Partial<MiniPlayerSource>): MiniPlayerSource => ({
@@ -70,6 +71,25 @@ test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
     source({}),
   ],
   [
+    "a book on a device that does not seek has none either",
+    {
+      hasBook: true,
+      audio: { output: "playon", live: true },
+      remote: { ...tv("playing"), canSeek: false },
+    },
+    source({ ...book, ...onTv, secondButton: null }),
+  ],
+  [
+    "a book on the phone has its own, whatever the TV does",
+    { hasBook: true, remote: { ...tv("playing"), canSeek: false } },
+    source(book),
+  ],
+  [
+    "a film on a device that does not seek has no way back",
+    { remote: { ...tv("playing"), canSeek: false } },
+    { ...film, secondButton: null },
+  ],
+  [
     "a film on the TV comes before a kept queue",
     { hasTrack: true, audio: kept, remote: tv("playing") },
     film,
@@ -104,7 +124,7 @@ test.each<[string, Partial<MiniPlayerSourceInput>, MiniPlayerSource | null]>([
   ),
   [
     "a TV no longer connected shows no bar",
-    { audio: kept, remote: { connected: false, phase: "playing" } },
+    { audio: kept, remote: { ...tv("playing"), connected: false } },
     null,
   ],
 ])("%s", (_label, overrides, expected) => {

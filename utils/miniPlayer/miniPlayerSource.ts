@@ -1,4 +1,5 @@
 import type { RemotePlaybackState } from "@/modules/mpv-player/src/cast/Cast.types";
+import type { AudioOutput } from "@/services/audio/output";
 
 export type MiniPlayerKind = "music" | "book" | "remoteVideo";
 
@@ -7,13 +8,17 @@ export interface MiniPlayerSourceInput {
   hasBook: boolean;
   /** The music player holds a track. */
   hasTrack: boolean;
-  audio: { output: "phone" | "cast"; live: boolean };
-  remote: Pick<RemotePlaybackState, "connected" | "phase">;
+  audio: { output: AudioOutput["id"]; live: boolean };
+  /** `canSeek` is false on a Play On device that does not seek in what it plays. */
+  remote: Pick<RemotePlaybackState, "connected" | "phase"> & {
+    canSeek: boolean;
+  };
 }
 
 export interface MiniPlayerSource {
   kind: MiniPlayerKind;
-  secondButton: "next" | "skipBack";
+  /** None for a film or a book on a device that does not seek. */
+  secondButton: "next" | "skipBack" | null;
   /** The line under the title is the TV's name. */
   onTv: boolean;
   /** The cross that stops playback and puts the bar away. */
@@ -46,7 +51,7 @@ export const miniPlayerSource = ({
   if (tvPlays && !(hasAudio && audio.live)) {
     return {
       kind: "remoteVideo",
-      secondButton: "skipBack",
+      secondButton: remote.canSeek ? "skipBack" : null,
       onTv: true,
       showsClose: false,
       swipeDownStops: false,
@@ -54,10 +59,11 @@ export const miniPlayerSource = ({
     };
   }
   if (!hasAudio) return null;
-  const onTv = audio.output === "cast";
+  const onTv = audio.output !== "phone";
+  const canSkipBack = audio.output !== "playon" || remote.canSeek;
   return {
     kind: hasBook ? "book" : "music",
-    secondButton: hasBook ? "skipBack" : "next",
+    secondButton: hasBook ? (canSkipBack ? "skipBack" : null) : "next",
     onTv,
     // On a TV the output sheet stops playback: a slip here would stop it for
     // everyone in the room.

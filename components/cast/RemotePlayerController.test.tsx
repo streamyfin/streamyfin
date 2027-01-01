@@ -28,6 +28,7 @@ import {
   createCastDoubleState,
   emitCastEvent,
   emitRemoteTarget,
+  playOnDoubleTarget,
   requestRemotePlayer,
   setCastSession,
 } from "@/test-utils/cast";
@@ -37,6 +38,7 @@ import {
   emitNativePlayerEvent,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
+import { controlTablet, letGoOfTablet, tabletPlays } from "@/test-utils/playOn";
 import { emitAppState, stubReactNative } from "@/test-utils/reactNative";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
@@ -1965,6 +1967,26 @@ describe("technical info from the remote player", () => {
     );
   });
 
+  test("the panel reads the session of the Play On device itself", async () => {
+    mockCast.remoteTarget = playOnDoubleTarget();
+    await controlTablet(api, {
+      ...tabletPlays({ Id: "episode-1" }, 0, { PlayMethod: "Transcode" }),
+      TranscodingInfo: { VideoCodec: "av1" },
+    });
+    await render(<RemotePlayerController />);
+    await panel("onTechnicalInfoRequested");
+
+    await waitFor(() =>
+      expect(mockPlayer.technicalInfoUpdates).toHaveLength(1),
+    );
+    letGoOfTablet();
+    expect(mockPlayer.technicalInfoUpdates[0]).toEqual(
+      expect.arrayContaining([
+        { label: "player.technical_info.video_codec", value: "AV1" },
+      ]),
+    );
+  });
+
   // A name with no Latin letter reaches the receiver as the fallback with the end of the TV's id, as every sender
   // names it: the session is looked for under that same name.
   test("a TV whose name is not Latin still finds its session", async () => {
@@ -2395,6 +2417,30 @@ describe("subtitle search from the remote player", () => {
     expect(subtitles.filter((row) => row.selected)).toEqual([
       expect.objectContaining({ jellyfinIndex: 3 }),
     ]);
+  });
+
+  // A device chooses only among the streams it read as it started the item: a track picked by index is not enough.
+  test("a downloaded subtitle plays the item again on a Play On device", async () => {
+    mockCast.remoteTarget = playOnDoubleTarget();
+    api.mock.onPost(DOWNLOAD).reply(204);
+    api.mock.onGet(ITEM).reply(200, withFrench);
+    await controlTablet(api, tabletPlays(item, 90, { AudioStreamIndex: 1 }));
+    await render(<RemotePlayerController />);
+    await download();
+    await poll(1);
+
+    const played = () =>
+      api.mock.history.post
+        .map(({ url = "" }) => new URL(url))
+        .find(({ pathname }) => pathname.endsWith("/Playing"));
+    await waitFor(() => expect(played()).toBeDefined());
+    expect(Object.fromEntries(played()?.searchParams ?? [])).toMatchObject({
+      itemIds: "s1e1",
+      startPositionTicks: String(90 * JELLYFIN_TICKS_PER_SECOND),
+      subtitleStreamIndex: "3",
+    });
+    expect(mockCast.reloadCalls).toEqual([]);
+    letGoOfTablet();
   });
 
   test("a failed download says so and reloads nothing", async () => {

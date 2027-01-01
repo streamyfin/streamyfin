@@ -6,18 +6,19 @@ import type { createStore } from "jotai";
 import { AUTO_BITRATE_VALUE } from "@/constants/Bitrate";
 import {
   CAST_CONNECTED_SESSION_WAIT_MS,
+  RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
   RECEIVER_UNCAPPED_BITRATE,
 } from "@/constants/Cast";
 import {
-  currentCastSession,
+  currentRemoteSession,
   loadOnReceiver,
   onCastSessionEvent,
+  type RemoteSession,
   type RemoteTarget,
   remoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import {
   CAST_OTHER_SESSION_ERROR_CODE,
-  type CastSessionInfo,
   type ReceiverPlayItem,
   type ReceiverPlayRequest,
   type RemoteLoadResult,
@@ -48,6 +49,7 @@ import {
   takeReceiverTurn,
   toReceiverRequest,
 } from "@/utils/cast/jellyfinReceiver";
+import { playOnNotStartedMessage } from "@/utils/cast/playOnNotStartedMessage";
 import { remoteErrorMessage } from "@/utils/cast/receiverLoadErrorMessage";
 import { autoBitrateOn, bitrateRequestFor } from "@/utils/cast/remoteQuality";
 import { getJellyfinHeaders } from "@/utils/customHeaders";
@@ -163,7 +165,10 @@ export const forgetRemotePlay = (store: RemotePlayDeps["store"]): void => {
 export const notStartedMessage = (
   deps: Pick<RemotePlayDeps, "t">,
   result: RemoteLoadResult,
+  remote: Pick<RemoteTarget, "kind" | "name">,
 ): string | null => {
+  if (remote.kind === "playon")
+    return playOnNotStartedMessage(deps.t, result, remote.name);
   switch (result.outcome) {
     case "timedOut":
       // A TV that cannot reach the server and a Cast connection gone deaf time out alike: the sentence names both.
@@ -257,6 +262,7 @@ const configFor = (
     item: play.item,
     mediaSource: mediaSourceOf(play),
     targetName: remote.name,
+    targetKind: remote.kind,
     audioIndex: play.audioIndex,
     subtitleIndex: play.subtitleIndex,
     episodeList,
@@ -334,7 +340,7 @@ export const receiverBitrateFor = async (
  */
 const sessionOnceStarted = async (
   remote: RemoteTarget,
-): Promise<CastSessionInfo | null> => {
+): Promise<RemoteSession | null> => {
   const onRemote = () => {
     const target = remoteTarget();
     return target.state === "connected" && target.target?.id === remote.id;
@@ -350,30 +356,31 @@ const sessionOnceStarted = async (
     const timer = setTimeout(done, CAST_CONNECTED_SESSION_WAIT_MS);
   });
   // Any session event ends the wait: another TV taken meanwhile is not the one this play was for.
-  const session = currentCastSession();
+  const session = currentRemoteSession();
   const sameTv = (session?.device?.deviceId ?? remote.id) === remote.id;
   return onRemote() && sameTv ? session : null;
 };
 
 /**
- * The Cast session to play on `remote`: the current one, or the one a TV that just connected is starting. None when
+ * The session to play on `remote`: the current one, or the one a TV that just connected is starting. None when
  * the read throws (Android, once the module lost its React context), which the callers say as develop's send did.
  */
-export const castSessionFor = async (
+export const remoteSessionFor = async (
   remote: RemoteTarget,
-): Promise<CastSessionInfo | null> => {
+): Promise<RemoteSession | null> => {
   try {
-    return currentCastSession() ?? (await sessionOnceStarted(remote));
+    return currentRemoteSession() ?? (await sessionOnceStarted(remote));
   } catch (error) {
-    logAndCaptureError("The Cast session could not be read", error);
+    logAndCaptureError("The remote session could not be read", error);
     return null;
   }
 };
 
 /**
  * Plays on the TV through the remote player: the screen opens at once on the neutral (or takes the new play in place
- * when it is up), then the Cast session's engine loads on the receiver under the account's envelope, at the remote
- * quality's cap. The receiver reports the playback to the server itself: nothing is reported from here. A load the TV
+ * when it is up), then the session's engine loads on the TV: a Cast receiver under the account's envelope, at the
+ * remote quality's cap, a Play On device through the server, which leaves the quality to it. The TV reports the
+ * playback to the server itself: nothing is reported from here. A load the TV
  * does not start is said on the screen, with Play here; only a screen that could not open is the caller's to say.
  * With the iPad's panel closed by hand no screen opens, and what would be said on it is the caller's too.
  */
@@ -387,7 +394,7 @@ export const playOnRemote = async (
   if (isStale()) return { status: "superseded" };
   const send = ++sends;
   // The screen opens for this session's TV: a switch to another one by the time the load leaves sends nothing.
-  const session = await castSessionFor(remote);
+  const session = await remoteSessionFor(remote);
   if (isStale() || send !== sends) return { status: "superseded" };
   // No session for the TV the press named: nothing opened, the caller says it.
   if (!session) {
@@ -397,6 +404,7 @@ export const playOnRemote = async (
   // while another receiver took the session over).
   const receiver: RemoteTarget = {
     ...remote,
+    kind: session.castSessionId === null ? "playon" : "cast",
     id: session.device?.deviceId ?? remote.id,
     name: session.device?.friendlyName ?? remote.name,
   };
@@ -476,15 +484,18 @@ export const playOnRemote = async (
     return { status: "notStarted", message };
   };
   try {
-    const bitrate = await receiverBitrateFor(
-      deps.api,
-      quality,
-      settings,
-      session.device?.modelName,
-    );
+    const bitrate =
+      receiver.kind === "playon"
+        ? undefined
+        : await receiverBitrateFor(
+            deps.api,
+            quality,
+            settings,
+            session.device?.modelName,
+          );
     // A press made meanwhile owns the screen now, or another TV took the session: this one sends nothing.
     const superseded = () =>
-      isStale() || send !== sends || currentCastSession()?.id !== session.id;
+      isStale() || send !== sends || currentRemoteSession()?.id !== session.id;
     // Overtaken by what does not take the screen (a play chosen that sends nothing to the TV, another TV): the screen
     // this send holds shows an item the TV never got, so it goes with the play. A newer send keeps it. With no screen
     // to close, nothing else lets go of the play either.
@@ -553,10 +564,10 @@ export const playOnRemote = async (
         userId: deps.userId,
         ...(receiverName ? { receiverName } : {}),
         ...(receiver.id ? { receiverId: receiver.id } : {}),
-        maxBitrate: bitrate,
+        ...(bitrate === undefined ? {} : { maxBitrate: bitrate }),
       },
       request,
-      session.id,
+      session.castSessionId,
     );
     // Another session took the TV between the check above and the native load: nothing went, as if seen here.
     if (
@@ -564,7 +575,7 @@ export const playOnRemote = async (
       result.error === CAST_OTHER_SESSION_ERROR_CODE
     )
       return giveUp();
-    const message = notStartedMessage(deps, result);
+    const message = notStartedMessage(deps, result, receiver);
     if (message) {
       writeErrorLog("The TV did not start the remote play", result);
       return failed(message);
@@ -605,7 +616,10 @@ export const playOnRemote = async (
     return { status: "loaded" };
   } catch (error) {
     logAndCaptureError("The remote play failed", error);
-    return failed(deps.t("player.chromecast_playback_failed"));
+    return failed(
+      notStartedMessage(deps, { outcome: "failed" }, receiver) ??
+        deps.t("cast.output.failed"),
+    );
   }
 };
 
@@ -686,12 +700,16 @@ export const showRemoteItem = async (
     ? [...state.queueItemIds]
     : [itemId];
   const episodes = item.SeriesId
-    ? await seriesEpisodes(deps.api, deps.userId, item.SeriesId).catch(
-        (error) => {
-          writeErrorLog("The series the TV plays could not be read", error);
-          return [];
-        },
-      )
+    ? await seriesEpisodes(
+        deps.api,
+        deps.userId,
+        item.SeriesId,
+        // A press waits for the screen, which opens without the list then.
+        RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
+      ).catch((error) => {
+        writeErrorLog("The series the TV plays could not be read", error);
+        return [];
+      })
     : [];
   if (send !== sends) return;
   const nextUp = episodeAfter(episodes, itemIds.at(-1) ?? null);

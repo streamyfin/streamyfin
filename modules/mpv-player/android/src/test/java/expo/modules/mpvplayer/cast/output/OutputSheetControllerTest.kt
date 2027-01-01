@@ -601,4 +601,18 @@ class OutputSheetControllerTest {
         assertEquals(0, scheduler.pending)
     }
 
+
+    @Test
+    fun disconnectLeavesThePlayOnDevicePlaying() {
+        val web = TargetDevice("playon:web", "Browser", kind = TargetDevice.KIND_PLAYON)
+        val port = FakeTargetPort(known = listOf(web), listsOnDiscovery = true)
+        val hub = hubWith(port)
+        port.emit("started", web)
+        val sheet = sheet(hub)
+
+        sheet.disconnect()
+
+        assertEquals(listOf(false), port.disconnects)
+        assertEquals(listOf(OutputSheetOutput.DISMISS), outputs)
+    }
 }

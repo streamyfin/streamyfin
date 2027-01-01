@@ -1,7 +1,10 @@
 import { act, render } from "@testing-library/react-native";
 import { getDefaultStore } from "jotai";
 import { Alert } from "react-native";
-import { RECEIVER_ITEM_LOOKUP_TIMEOUT_MS } from "@/constants/Cast";
+import {
+  RECEIVER_ITEM_LOOKUP_TIMEOUT_MS,
+  RECEIVER_STATUS_TIMEOUT_MS,
+} from "@/constants/Cast";
 import type {
   CastMediaStatus,
   OutputPickerAction,
@@ -13,12 +16,19 @@ import {
   castDoubleTarget,
   createCastDoubleState,
   emitCastEvent,
+  playOnDoubleTarget,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import {
   createNativePlayerDoubleState,
   type NativePlayerDoubleState,
 } from "@/test-utils/nativePlayer";
+import {
+  controlTablet,
+  letGoOfTablet,
+  listed,
+  tabletPlays,
+} from "@/test-utils/playOn";
 import { appRouter } from "@/test-utils/stubModules";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { audioPlayerOpenAtom } from "@/utils/atoms/audioPlayer";
@@ -379,6 +389,129 @@ test("continue here goes on from where the receiver is when it stops", async () 
     expect.objectContaining({ playbackPositionTicks: 1_804_000_000 }),
     expect.anything(),
   );
+});
+
+describe("continue here from a Play On device", () => {
+  const film = { Id: "item-1", Type: "Movie", MediaType: "Video" };
+  const api = makeApi();
+  beforeEach(async () => {
+    mockCast.session = null;
+    mockCast.remoteTarget = playOnDoubleTarget();
+    getDefaultStore().set(apiAtom, api as never);
+    mockGetUserItemData.mockResolvedValue(film);
+    api.mock.reset();
+    await controlTablet(
+      api,
+      tabletPlays(film as never, 30, {
+        MediaSourceId: "version-2",
+        AudioStreamIndex: 1,
+        SubtitleStreamIndex: -1,
+      }),
+    );
+  });
+  afterEach(() => {
+    letGoOfTablet();
+    getDefaultStore().set(apiAtom, { basePath: "http://server" } as never);
+  });
+
+  test("goes on from where the device is now, and stops it", async () => {
+    listed.session = tabletPlays(film as never, 75, {
+      MediaSourceId: "version-2",
+      AudioStreamIndex: 1,
+      SubtitleStreamIndex: -1,
+    });
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        itemId: "item-1",
+        mediaSourceId: "version-2",
+        audioIndex: 1,
+        subtitleIndex: -1,
+        playbackPositionTicks: 750_000_000,
+      }),
+      expect.anything(),
+    );
+  });
+
+  test("a server that does not answer leaves it playing, and says so", async () => {
+    api.mock.reset();
+    api.mock.onGet(/\/Sessions/).networkError();
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  // A request may take 10 s, and it is asked twice: a tap must not hang on them.
+  test("a server that takes long is waited for as a receiver is", async () => {
+    jest.useFakeTimers();
+    api.mock.reset();
+    api.mock.onGet(/\/Sessions/).reply(() => new Promise(() => {}));
+    await continueHereFromTheSheet();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(RECEIVER_STATUS_TIMEOUT_MS);
+    });
+    jest.useRealTimers();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  // Another film can have started there while this one was looked up.
+  test("one that does not say again where it is plays on", async () => {
+    mockGetUserItemData.mockImplementation(async () => {
+      api.mock.onGet(/\/Sessions/).networkError();
+      return film;
+    });
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "cast.output.continue_here",
+      "cast.output.continue_here_failed",
+    );
+  });
+
+  test("another device chosen while the server stops it is left alone", async () => {
+    let answer = () => {};
+    api.mock.onPost(/\/Sessions\//).reply(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve([204]);
+        }),
+    );
+    await continueHereFromTheSheet();
+    mockCast.remoteTarget = playOnDoubleTarget("playon:laptop");
+    await act(async () => answer());
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  // The film would play on both.
+  test("one the server does not stop plays on, and nothing plays here", async () => {
+    api.mock.onPost(/\/Sessions\//).reply(500);
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
+
+  test("one that plays nothing any more only stops", async () => {
+    listed.session = { ...listed.session, NowPlayingItem: undefined };
+    await continueHereFromTheSheet();
+
+    expect(mockCast.disconnectCalls).toEqual([true]);
+    expect(mockPlayMedia).not.toHaveBeenCalled();
+  });
 });
 
 // The receiver stops right before the video goes on here: a play that then fails here (a native player still

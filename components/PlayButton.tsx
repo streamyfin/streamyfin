@@ -17,6 +17,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
+import { TargetIcon } from "@/components/cast/TargetIcon";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import {
   PLAY_STARTING_DELAY,
@@ -27,10 +28,10 @@ import { useActionSheet } from "@/hooks/useActionSheet";
 import { useHaptic } from "@/hooks/useHaptic";
 import type { ThemeColors } from "@/hooks/useImageColorsReturn";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
+import { useStartPosition } from "@/hooks/useStartPosition";
 import {
-  CastMediaPlayerState,
   type RemoteTarget,
-  useCastMediaStatus,
+  useRemotePlayback,
   useRemoteTarget,
 } from "@/modules/mpv-player/src/cast";
 import { getDownloadedItemById } from "@/providers/Downloads/database";
@@ -40,9 +41,7 @@ import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useOfflineMode } from "@/providers/OfflineModeProvider";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
 import { itemThemeColorAtom } from "@/utils/atoms/primaryColor";
-import { useSettings } from "@/utils/atoms/settings";
 import { toBitrateRequest } from "@/utils/bitrate";
-import { parseReceiverCustomData } from "@/utils/cast/jellyfinReceiver";
 import {
   choosePlay,
   currentPlayChoice,
@@ -56,7 +55,7 @@ import type { PlayRequest } from "@/utils/nativePlayer/playRequest";
 import { playWithCompleteItem } from "@/utils/nativePlayer/playWithCompleteItem";
 import { openPlayerScreen } from "@/utils/player/openPlayerScreen";
 import { playOnRemote } from "@/utils/remotePlayer/playOnRemote";
-import { formatDuration, runtimeTicksToMinutes } from "@/utils/time";
+import { runtimeTicksToMinutes } from "@/utils/time";
 import { Button } from "./Button";
 import { Text } from "./common/Text";
 import type { SelectedOptions } from "./ItemContent";
@@ -142,7 +141,7 @@ export const PlayButton: React.FC<Props> = ({
   const isOffline = useOfflineMode();
   const { showActionSheetWithOptions } = useActionSheet();
   const target = useRemoteTarget();
-  const mediaStatus = useCastMediaStatus();
+  const playback = useRemotePlayback();
   const { t } = useTranslation();
   const { showModal, hideModal } = useGlobalModal();
 
@@ -159,9 +158,9 @@ export const PlayButton: React.FC<Props> = ({
   const startColor = useSharedValue(effectiveColors);
   const widthProgress = useSharedValue(0);
   const colorChangeProgress = useSharedValue(0);
-  const { settings } = useSettings();
   const lightHapticFeedback = useHaptic("light");
   const playMedia = usePlayMedia();
+  const resolveStartPosition = useStartPosition();
   const { returnToPlayer, closePictureInPicture } = useNativePlayer();
   const { enabled: inSyncPlayGroup } = useSyncPlay();
   // Read when a failure comes back, which can be after a group was joined.
@@ -514,13 +513,13 @@ export const PlayButton: React.FC<Props> = ({
     ],
   );
 
-  // The receiver plays this very item (its custom data names it; a finished one is idle): Play there is its remote.
+  // The TV plays this very item: Play there is its remote.
   const receiverPlaysItem =
     !!item?.Id &&
-    !!mediaStatus &&
-    mediaStatus.playerState !== CastMediaPlayerState.IDLE &&
-    parseReceiverCustomData(mediaStatus.mediaInfo?.customData).itemId ===
-      item.Id;
+    playback.itemId === item.Id &&
+    (playback.phase === "loading" ||
+      playback.phase === "playing" ||
+      playback.phase === "paused");
 
   const play = useCallback(
     (longPress: boolean) => {
@@ -532,11 +531,7 @@ export const PlayButton: React.FC<Props> = ({
       lightHapticFeedback();
 
       // Loading it again restarted it from the saved position, behind the TV, with no remote (iPhone simulator, 15/11).
-      if (
-        receiverPlaysItem &&
-        where === "target" &&
-        target.target?.kind === "cast"
-      ) {
+      if (receiverPlaysItem && where === "target" && target.target) {
         if (!api || !user?.Id) return;
         // One remote opening at a time: a second press while it opens would be refused natively and reported.
         const run = beginStarting(currentPlayChoice(), false);
@@ -565,40 +560,13 @@ export const PlayButton: React.FC<Props> = ({
         return;
       }
 
-      // Same prompt the TV item page shows: an in-progress item asks whether
-      // to resume or restart instead of silently resuming. Users can turn the
-      // prompt off in settings, in which case playback resumes right away.
-      const progressTicks = item.UserData?.PlaybackPositionTicks ?? 0;
-      if (progressTicks > 0 && !settings.showResumeDialog) {
-        void startPlayback(progressTicks, longPress);
-        return;
-      }
-      if (progressTicks > 0) {
-        Alert.alert(
-          t("item_card.resume_playback"),
-          t("item_card.resume_playback_description"),
-          [
-            {
-              text: t("common.cancel"),
-              style: "cancel",
-            },
-            {
-              text: t("item_card.play_from_start"),
-              onPress: () => void startPlayback(0, longPress),
-            },
-            {
-              text: t("item_card.continue_from", {
-                time: formatDuration(progressTicks),
-              }),
-              onPress: () => void startPlayback(progressTicks, longPress),
-              isPreferred: true,
-            },
-          ],
-        );
-        return;
-      }
-
-      void startPlayback(0, longPress);
+      // Asked to play here with a TV connected, whose version's progress the page has: a download has its own.
+      const download =
+        longPress && item.Id ? getDownloadedItemById(item.Id) : undefined;
+      resolveStartPosition(
+        (download?.item ?? item).UserData?.PlaybackPositionTicks,
+        (positionTicks) => void startPlayback(positionTicks, longPress),
+      );
     },
     [
       item,
@@ -612,7 +580,7 @@ export const PlayButton: React.FC<Props> = ({
       dropReceiverPress,
       startPlayback,
       t,
-      settings.showResumeDialog,
+      resolveStartPosition,
       api,
       user,
       store,
@@ -826,7 +794,9 @@ export const PlayButton: React.FC<Props> = ({
                 testID='play-button-cast'
                 style={animatedTextStyle}
               >
-                <Feather name='cast' size={22} />
+                <TargetIcon size={22}>
+                  <Feather name='cast' size={22} />
+                </TargetIcon>
               </Animated.Text>
             )}
             {/* In a group a play here is for everyone in it. Downloads stay

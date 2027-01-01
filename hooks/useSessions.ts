@@ -50,28 +50,3 @@ export const useSessions = ({
 
   return { sessions: data, isLoading };
 };
-
-export const useAllSessions = ({
-  refetchInterval = 5 * 1000,
-  activeWithinSeconds = 360,
-}: useSessionsProps) => {
-  const [api] = useAtom(apiAtom);
-  const [user] = useAtom(userAtom);
-
-  const { data, isLoading } = useQuery({
-    queryKey: ["allSessions"],
-    queryFn: async () => {
-      if (!api || !user?.Policy?.IsAdministrator) {
-        return [];
-      }
-      const response = await getSessionApi(api).getSessions({
-        activeWithinSeconds: activeWithinSeconds,
-      });
-      // Same proxy caveat as useSessions above.
-      return Array.isArray(response.data) ? response.data : [];
-    },
-    refetchInterval: refetchInterval,
-  });
-
-  return { sessions: data, isLoading };
-};

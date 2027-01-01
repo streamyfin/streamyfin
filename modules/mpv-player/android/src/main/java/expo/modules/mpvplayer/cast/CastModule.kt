@@ -21,14 +21,21 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.mpvplayer.DeviceKind
 import expo.modules.mpvplayer.R
 import expo.modules.mpvplayer.cast.output.LastHeardStatus
 import expo.modules.mpvplayer.cast.output.OutputPickerPresenter
 import expo.modules.mpvplayer.cast.output.OutputPickerStrings
+import expo.modules.mpvplayer.cast.playback.PlayOnAction
+import expo.modules.mpvplayer.cast.playback.PlayOnDeviceRecord
+import expo.modules.mpvplayer.cast.playback.PlayOnEngine
+import expo.modules.mpvplayer.cast.playback.PlayOnPlaybackRecord
 import expo.modules.mpvplayer.cast.playback.ReceiverPlayRequestRecord
 import expo.modules.mpvplayer.cast.playback.ReceiverServerRecord
+import expo.modules.mpvplayer.cast.playback.RemoteLoadResultRecord
 import expo.modules.mpvplayer.cast.playback.RemotePlayback
 import expo.modules.mpvplayer.cast.receiver.ReceiverProtocol
+import expo.modules.mpvplayer.cast.target.PlayOnTargetPort
 import expo.modules.mpvplayer.cast.target.RemoteTargetHub
 import expo.modules.mpvplayer.cast.target.RemoteTargetListener
 import expo.modules.mpvplayer.cast.target.RemoteTargetSnapshot
@@ -37,7 +44,7 @@ import expo.modules.mpvplayer.cast.target.TargetDevice
 import java.util.concurrent.TimeUnit
 
 /**
- * The Cast SDK, owned by the module: context, discovery, session, custom channels and the
+ * The module of the output targets: Play On's JS calls, and the Cast SDK, of which it owns the context, discovery, session, custom channels and the
  * media status, published to JS as the events and records of Cast.types.ts. Every SDK call
  * runs on the main thread (the SDK asserts it); the synchronous getters answer from caches
  * the listeners keep current, so a screen can read them from the JS thread.
@@ -68,9 +75,18 @@ class CastModule : Module() {
     private val remoteTargets = RemoteTargetHub.shared
     // JS asks for discovery; it runs only in the foreground, paused with the app and resumed with it.
     private val appDiscovery = AppDiscovery(
-        start = { if (ensureContext() != null) remoteTargets.startDiscovery(RemoteTargetHub.APP_DISCOVERY) },
+        start = {
+            if (ensureHub() != null) {
+                ensureContext()
+                remoteTargets.startDiscovery(RemoteTargetHub.APP_DISCOVERY)
+            }
+        },
         stop = { remoteTargets.stopDiscovery(RemoteTargetHub.APP_DISCOVERY) },
     )
+    // What the Play On port and engine ask of JS.
+    private val playOnRelay: (String?, PlayOnAction) -> Unit = { deviceId, action ->
+        if (!destroyed) sendEvent("onPlayOnAction", mapOf("deviceId" to deviceId, "action" to action.body()))
+    }
     private var removeTargetRelay: (() -> Unit)? = null
     private var removePlaybackRelay: (() -> Unit)? = null
     private var removeFailureRelay: (() -> Unit)? = null
@@ -91,7 +107,7 @@ class CastModule : Module() {
         }
 
         override fun devicesChanged(devices: List<TargetDevice>) {
-            if (!destroyed) sendEvent("onDevicesChanged", mapOf("devices" to devices.map { it.toMap() }))
+            if (!destroyed) sendEvent("onDevicesChanged", mapOf("devices" to castRecords(devices)))
         }
 
         override fun receiverStopping(device: TargetDevice) {
@@ -172,6 +188,7 @@ class CastModule : Module() {
             "onOutputPickerDismissed",
             "onRemotePlayerRequested",
             "onReceiverStopping",
+            "onPlayOnAction",
         )
 
         OnCreate {
@@ -199,10 +216,17 @@ class CastModule : Module() {
             stopHearingRequests = RemotePlayerRequests.listen {
                 if (!destroyed) sendEvent("onRemotePlayerRequested", emptyMap<String, Any?>())
             }
+            // Play On needs no Cast context: its port and relays are there from the start.
+            mainHandler.post { ensureHub() }
         }
 
         OnStartObserving {
             mainHandler.post { ensureContext() }
+        }
+
+        // Only once JS listens: an action sent before that is lost.
+        OnStartObserving("onPlayOnAction") {
+            mainHandler.post { if (ensureHub() != null) PlayOnTargetPort.shared.onAction = playOnRelay }
         }
 
         // CastContext and MediaRouter outlive the module: after a JS reload the old instance
@@ -257,7 +281,7 @@ class CastModule : Module() {
             Unit
         }.runOnQueue(Queues.MAIN)
 
-        Function("getDevices") { remoteTargets.devices.map { it.toMap() } }
+        Function("getDevices") { castRecords(remoteTargets.devices) }
 
         AsyncFunction("startDiscovery") {
             appDiscovery.want()
@@ -276,11 +300,13 @@ class CastModule : Module() {
 
         // False when discovery does not know the device; the state then follows the session events.
         AsyncFunction("connectToDevice") { deviceId: String ->
-            ensureContext() != null && remoteTargets.connect(deviceId)
+            ensureContext()
+            ensureHub() != null && remoteTargets.connect(deviceId)
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("disconnect") { stopPlayback: Boolean ->
-            if (ensureContext() != null) remoteTargets.disconnect(stopPlayback)
+            ensureContext()
+            if (ensureHub() != null) remoteTargets.disconnect(stopPlayback)
             Unit
         }.runOnQueue(Queues.MAIN)
 
@@ -292,13 +318,37 @@ class CastModule : Module() {
 
         // Only for a connected receiver; the state follows what the SDK reports back.
         AsyncFunction("setTargetVolume") { level: Double ->
-            if (ensureContext() != null) remoteTargets.setVolume(level)
+            ensureContext()
+            if (ensureHub() != null) remoteTargets.setVolume(level)
             Unit
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("setTargetMuted") { muted: Boolean ->
-            if (ensureContext() != null) remoteTargets.setMuted(muted)
+            ensureContext()
+            if (ensureHub() != null) remoteTargets.setMuted(muted)
             Unit
+        }.runOnQueue(Queues.MAIN)
+
+        // Play On needs neither Cast nor Play Services. JS lists the devices and reads what the target plays.
+        AsyncFunction("setPlayOnDevices") { devices: List<PlayOnDeviceRecord> ->
+            if (ensureHub() != null) PlayOnTargetPort.shared.setDevices(devices.map { it.toDevice() })
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("publishPlayOnPlayback") { record: PlayOnPlaybackRecord ->
+            val engine = RemotePlayback.shared.engine as? PlayOnEngine
+            if (engine?.deviceId == record.deviceId) engine.publish(record)
+            record.volume?.let { PlayOnTargetPort.shared.volumeReported(record.deviceId, it, record.muted) }
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("answerPlayOnLoad") { requestId: String, result: RemoteLoadResultRecord ->
+            (RemotePlayback.shared.engine as? PlayOnEngine)?.answer(requestId, result.toResult())
+            Unit
+        }.runOnQueue(Queues.MAIN)
+
+        AsyncFunction("endPlayOnSession") { deviceId: String, error: String? ->
+            PlayOnTargetPort.shared.endSession(deviceId, error)
         }.runOnQueue(Queues.MAIN)
 
         // What the TV plays, as the holder of the remote engine publishes it.
@@ -363,6 +413,7 @@ class CastModule : Module() {
             if (destroyed) return@AsyncFunction false
             val activity = appContext.currentActivity ?: return@AsyncFunction false
             // Not gated on the Cast context: without Play Services the sheet says so and offers the fix.
+            ensureHub()
             ensureContext()
             @Suppress("UNCHECKED_CAST")
             val strings = (options["strings"] as? Map<String, Any?>).orEmpty().mapNotNull { (key, value) -> (value as? String)?.let { key to it } }
@@ -491,6 +542,34 @@ class CastModule : Module() {
             "defaultChannel" to CastReceiverChannels.channel(null, context.getString(R.string.streamyfin_cast_default_channel)).key,
         )
 
+    // JS holds the Play On devices already: its device list stays the receivers'.
+    private fun castRecords(devices: List<TargetDevice>) =
+        devices.filter { it.kind == TargetDevice.KIND_CAST }.map { it.toMap() }
+
+    // The hub and the relays of what it publishes, which need no Cast; null on a TV, which has no output sheet.
+    private fun ensureHub(): Context? {
+        if (destroyed) return null
+        val reactContext = appContext.reactContext ?: return null
+        if (DeviceKind.isTelevision(reactContext)) return null
+        // Relayed before a port is installed: a session a port finds running reaches JS as connected.
+        if (removeTargetRelay == null) removeTargetRelay = remoteTargets.addListener(targetRelay)
+        if (removePlaybackRelay == null) {
+            removePlaybackRelay = RemotePlayback.shared.addListener { snapshot ->
+                if (!destroyed) sendEvent("onRemotePlaybackChanged", snapshot.toMap())
+            }
+        }
+        // A failure of the TV with no remote screen up, with the state it came in: JS says it.
+        if (removeFailureRelay == null) {
+            removeFailureRelay = RemotePlayback.shared.addErrorListener { error ->
+                if (!destroyed) {
+                    sendEvent("onRemotePlaybackFailed", mapOf("error" to error, "state" to RemotePlayback.shared.snapshot.toMap()))
+                }
+            }
+        }
+        RemoteTargets.installPlayOn(reactContext)
+        return reactContext
+    }
+
     // Main thread only: the SDK checks it, and the caches are written here alone.
     private fun ensureContext(): CastContext? {
         // Posted to the main looper from several places: a module destroyed or a React
@@ -512,21 +591,7 @@ class CastModule : Module() {
         // Before the module's own listener and before a present session is announced: whatever JS
         // sends on hearing of a session finds the hub attached to it.
         GoogleCastChannelBinding.install(cast.sessionManager)
-        // Relayed before the port is installed: a session the port finds running reaches JS as connected.
-        if (removeTargetRelay == null) removeTargetRelay = remoteTargets.addListener(targetRelay)
-        if (removePlaybackRelay == null) {
-            removePlaybackRelay = RemotePlayback.shared.addListener { snapshot ->
-                if (!destroyed) sendEvent("onRemotePlaybackChanged", snapshot.toMap())
-            }
-        }
-        // A failure of the TV with no remote screen up, with the state it came in: JS says it.
-        if (removeFailureRelay == null) {
-            removeFailureRelay = RemotePlayback.shared.addErrorListener { error ->
-                if (!destroyed) {
-                    sendEvent("onRemotePlaybackFailed", mapOf("error" to error, "state" to RemotePlayback.shared.snapshot.toMap()))
-                }
-            }
-        }
+        ensureHub()
         RemoteTargets.installDefault(reactContext, cast)
         cast.sessionManager.addSessionManagerListener(sessionListener, CastSession::class.java)
         cast.sessionManager.currentCastSession?.let { session ->
@@ -587,6 +652,8 @@ class CastModule : Module() {
 
     private fun release() {
         appDiscovery.release()
+        // A module that came after a reload may have taken the actions already.
+        if (PlayOnTargetPort.shared.onAction === playOnRelay) PlayOnTargetPort.shared.onAction = null
         removeTargetRelay?.invoke()
         removeTargetRelay = null
         removePlaybackRelay?.invoke()

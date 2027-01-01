@@ -1,10 +1,11 @@
 import { useAtomValue, useStore } from "jotai";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AppState } from "react-native";
 import { SWITCH_CARRY_WAIT_MS, SWITCH_LOAD_WINDOW_MS } from "@/constants/Cast";
 import {
   CastMediaPlayerState,
+  type CastMediaStatus,
   onCastSessionEvent,
   onRemoteTargetChanged,
   type RemoteTarget,
@@ -46,7 +47,8 @@ interface PlayingVideo {
 /**
  * Mounted once for the whole app, next to the stop reporter. "Change" in the output sheet ends the session on the TV
  * left before the next one starts (cast-switch-ends-the-old-session): a video that TV was playing goes on on the next,
- * from where it was, as the music player carries its queue. A paused one stays, a Play chosen meanwhile wins, and an
+ * from where it was, as the music player carries its queue. The next one can be a Play On device, which has no way back:
+ * its connection dials nothing that could fail. A paused one stays, a Play chosen meanwhile wins, and an
  * end with no Cast TV asked for carries nothing to a later connection. The video goes through the remote player, which
  * takes it in place when it is up and opens on it otherwise. Renders nothing.
  */
@@ -79,12 +81,13 @@ export function JellyfinCastSwitchCarry() {
     until: number;
     choice: number;
   } | null>(null);
-  // From the session's "ending" on, statuses are the session going away, not the receiver stopping.
+  // From the "ending" of the session or of the target on, whichever comes first, statuses are the session going away,
+  // not the receiver stopping. `stoppedAt`: when its media went meanwhile.
   const ending = useRef(false);
+  const stoppedAt = useRef<number | null>(null);
+  const statusNow = useRef(mediaStatus);
 
-  useEffect(() => {
-    // The client going away clears the status before the end: not the receiver stopping.
-    if (!mediaStatus || ending.current) return;
+  const noteStatus = useCallback((mediaStatus: CastMediaStatus) => {
     const state = mediaStatus.playerState;
     // Played on the next TV, the video is that TV's. Another item playing there (another phone's cast) is not it,
     // unless a Play chosen since put it there: the video then lost the way back to it.
@@ -112,7 +115,15 @@ export function JellyfinCastSwitchCarry() {
           playing: state === CastMediaPlayerState.PLAYING,
         }
       : null;
-  }, [mediaStatus]);
+  }, []);
+  useEffect(() => {
+    statusNow.current = mediaStatus;
+    // The client going away clears the status before the end: not the receiver stopping.
+    if (!mediaStatus) return;
+    if (!ending.current) noteStatus(mediaStatus);
+    else if (mediaStatus.playerState === CastMediaPlayerState.IDLE)
+      stoppedAt.current ??= Date.now();
+  }, [mediaStatus, noteStatus]);
 
   // A Change the next TV never takes goes back to the TV left, with the carries below. On Android the Cast remote is
   // an activity of its own, which pauses the app's: an alert asked for then is lost (android-alert-lost-while-paused).
@@ -274,7 +285,7 @@ export function JellyfinCastSwitchCarry() {
           !settled ||
           typeof settled === "string" ||
           settled.state !== "connected" ||
-          settled.target?.kind !== "cast" ||
+          !settled.target ||
           ((settled.target.id === left || lost) && !cameBack) ||
           isStale()
         ) {
@@ -327,16 +338,38 @@ export function JellyfinCastSwitchCarry() {
       }
     };
 
-    const subscription = onCastSessionEvent(({ event }) => {
-      if (event === "started" || event === "resumed") ending.current = false;
-      if (event === "ending") {
-        ending.current = true;
-        choiceAtEnding = currentPlayChoice();
-      }
-      if (event !== "ended") return;
+    const begin = () => {
+      if (ending.current) return;
+      ending.current = true;
+      choiceAtEnding = currentPlayChoice();
+    };
+    const finish = () => {
       ending.current = false;
-      const choice = choiceAtEnding ?? currentPlayChoice();
       choiceAtEnding = null;
+      stoppedAt.current = null;
+    };
+    // A receiver left for a Play On device is stopped as by a Stop: the target ends first, then the media goes, and the
+    // session says it ends once the server has that stop. Heard by event: native's state is past it already.
+    const targetSubscription = onRemoteTargetChanged(({ state, target }) => {
+      if (state === "ending" && target?.kind === "cast") {
+        begin();
+      } else if (
+        ending.current &&
+        state === "connected" &&
+        target?.id === deviceRef.current
+      ) {
+        // It kept its session: what it plays now is what it said meanwhile.
+        finish();
+        if (statusNow.current) noteStatus(statusNow.current);
+      }
+    });
+    const subscription = onCastSessionEvent(({ event }) => {
+      if (event === "started" || event === "resumed") finish();
+      if (event === "ending") begin();
+      if (event !== "ended") return;
+      const choice = choiceAtEnding ?? currentPlayChoice();
+      const endedAt = stoppedAt.current ?? Date.now();
+      finish();
       const video = playing.current;
       playing.current = null;
       const sent = loading.current;
@@ -362,7 +395,7 @@ export function JellyfinCastSwitchCarry() {
           void carry(
             sent.video,
             sent.choice,
-            Date.now(),
+            endedAt,
             !onNext,
             on,
             backOnly,
@@ -384,7 +417,7 @@ export function JellyfinCastSwitchCarry() {
       void carry(
         video,
         choice,
-        Date.now(),
+        endedAt,
         !onLeft,
         video.deviceId,
         false,
@@ -393,9 +426,10 @@ export function JellyfinCastSwitchCarry() {
     });
     return () => {
       subscription.remove();
+      targetSubscription.remove();
       wait?.abort();
     };
-  }, [hasApi, userId, serverId, store]);
+  }, [hasApi, userId, serverId, store, noteStatus]);
 
   return null;
 }

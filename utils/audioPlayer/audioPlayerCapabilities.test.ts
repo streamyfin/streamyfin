@@ -74,6 +74,13 @@ const cases: Case[] = [
     { ...music, shuffleEnabled: false, queueEdit: false, sleepTimer: false },
   ],
   [
+    "music on a device that cannot repeat",
+    "music",
+    { ...fixedRatePhone, repeat: false },
+    midQueue,
+    { ...music, repeat: false },
+  ],
+  [
     "the last track",
     "music",
     fixedRatePhone,

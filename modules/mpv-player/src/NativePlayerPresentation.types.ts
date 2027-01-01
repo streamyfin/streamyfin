@@ -8,7 +8,10 @@
 
 import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import type { AudioPlayerPress } from "./AudioPlayerPresentation.types";
-import type { OutputPickerStrings } from "./cast/Cast.types";
+import type {
+  OutputPickerStrings,
+  RemotePadStringKey,
+} from "./cast/Cast.types";
 
 export type NativePlayerPlayMethod =
   "DirectPlay" | "DirectStream" | "Transcode";
@@ -287,6 +290,7 @@ export type NativePlayerStrings = Partial<
     | "pause"
     | "castConnecting"
     | "reconnecting"
+    | RemotePadStringKey
     | "playbackPosition",
     string
   >

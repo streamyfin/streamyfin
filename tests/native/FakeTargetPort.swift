@@ -56,6 +56,14 @@ final class FakeTargetPort: TargetPort {
     if refuses.contains(device.id) { events?.sessionEvent("startFailed", device: device, error: "refused") }
   }
 
+  /// The connections asked after a session's end, which the port makes as any other.
+  var afterEnds: [TargetDevice] = []
+
+  func connectAfterEnd(_ device: TargetDevice) {
+    afterEnds.append(device)
+    connect(device)
+  }
+
   func disconnect(stopPlayback: Bool) {
     disconnects.append(stopPlayback)
     if endsOnDisconnect { events?.sessionEvent("ended", device: nil, error: nil) }

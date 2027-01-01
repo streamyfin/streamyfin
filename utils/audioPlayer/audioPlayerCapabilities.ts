@@ -14,7 +14,7 @@ export type AudioPlayerQueueState = {
 /**
  * The buttons of the audio screen, from what plays and what the live output
  * can do. An output that cannot edit its queue dims shuffle and leaves the
- * list read-only; one without a sleep timer or a speed loses the button.
+ * list read-only; one without a repeat, a sleep timer or a speed loses the button.
  */
 export const audioPlayerCapabilities = (
   kind: AudioPlayerKind,
@@ -26,7 +26,7 @@ export const audioPlayerCapabilities = (
   return {
     shuffle: isMusic,
     shuffleEnabled: editsQueue,
-    repeat: isMusic,
+    repeat: isMusic && features.repeat !== false,
     favorite: isMusic,
     queue: isMusic,
     queueEdit: editsQueue,

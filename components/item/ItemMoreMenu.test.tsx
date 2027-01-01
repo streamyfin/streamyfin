@@ -12,9 +12,6 @@ jest.mock("@/components/PlatformDropdown", () => ({
   },
 }));
 jest.mock("@/components/common/HeaderIcon", () => ({ HeaderIcon: () => null }));
-jest.mock("@/components/PlayInRemoteSession", () => ({
-  PlayInRemoteSessionModal: () => null,
-}));
 jest.mock("@/components/watchlists/WatchlistSheet", () => ({
   WatchlistSheet: () => null,
 }));
@@ -43,13 +40,7 @@ const show = async (
   props: Partial<React.ComponentProps<typeof ItemMoreMenu>> = {},
 ) => {
   await render(
-    <ItemMoreMenu
-      item={MOVIE}
-      canSyncPlay
-      canPlayRemotely
-      canAddToWatchlist
-      {...props}
-    />,
+    <ItemMoreMenu item={MOVIE} canSyncPlay canAddToWatchlist {...props} />,
   );
   return (mockGroups?.[0]?.options ?? []) as ActionOption[];
 };
@@ -69,21 +60,20 @@ describe("ItemMoreMenu", () => {
       "watchlists.add_to_watchlist",
       "player.shuffle",
       "syncplay.title",
-      "item_card.play_on_another_device",
       "item_card.play_trailer",
     ]);
   });
 
   test("leaves out what is not there", async () => {
-    expect(
-      labels(await show({ canPlayRemotely: false, item: { Id: "a" } })),
-    ).toEqual(["syncplay.title"]);
+    expect(labels(await show({ item: { Id: "a" } }))).toEqual([
+      "syncplay.title",
+    ]);
   });
 
   // A "..." that opens on nothing would be a dead button.
   test("is not drawn with nothing to list", async () => {
     mockSyncPlay = false;
-    await show({ canPlayRemotely: false, item: { Id: "a" } });
+    await show({ item: { Id: "a" } });
     expect(mockGroups).toBeUndefined();
   });
 

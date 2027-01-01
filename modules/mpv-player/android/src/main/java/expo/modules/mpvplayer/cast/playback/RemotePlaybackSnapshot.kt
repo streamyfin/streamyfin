@@ -25,7 +25,16 @@ data class RemotePlaybackSnapshot(
     val stopRequested: Boolean = false,
     /** What the TV shows is from before a load of ours that failed: its stop or its end is not that load's. Native only. */
     val afterFailedLoad: Boolean = false,
+    /** What the Play On device can be asked; null for a Cast receiver, whose controls follow its own rules. */
+    val capabilities: PlayOnCapabilities? = null,
+    /** A Play On device's media can go on on this phone. Native only. */
+    val goesOnHere: Boolean = false,
 ) {
+    /** Something plays or is about to: the sheet then offers a stop and the remote. */
+    val playsSomething: Boolean
+        get() = phase == RemotePhase.LOADING || phase == RemotePhase.PLAYING || phase == RemotePhase.PAUSED ||
+            phase == RemotePhase.BETWEEN
+
     fun toMap(): Map<String, Any?> = mapOf(
         "connected" to connected,
         "phase" to phase.name.lowercase(),
@@ -41,6 +50,7 @@ data class RemotePlaybackSnapshot(
         "title" to title,
         "imageUrl" to imageUrl,
         "playMethod" to playMethod,
+        "capabilities" to capabilities?.toMap(),
     )
 
     companion object {

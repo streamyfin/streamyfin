@@ -45,10 +45,6 @@ jest.mock("@/utils/jellyfin/bitrateTest", () => ({
 jest.mock("@/utils/profiles/native", () => ({
   generateDeviceProfile: () => ({}),
 }));
-let mockCastAvailable = true;
-jest.mock("@/modules/mpv-player/src/cast", () => ({
-  isCastAvailable: () => mockCastAvailable,
-}));
 
 const mockDetectBitrate = jest.fn(async (..._args: unknown[]) => 12_000_000);
 
@@ -863,8 +859,8 @@ describe("external sidecar subtitles", () => {
   });
 });
 
-// The player's Cast button hands the video off to a receiver: only online and with Cast; the player hides it in a
-// SyncPlay group.
+// The player's Cast button hands the video off to a TV: only online, where the output sheet exists; the player hides it
+// in a SyncPlay group.
 describe("the native player's Cast button", () => {
   const castButton = async (options: { offline?: boolean } = {}) => {
     jest.mocked(getStreamUrl).mockResolvedValue({
@@ -901,7 +897,7 @@ describe("the native player's Cast button", () => {
   };
 
   afterEach(() => {
-    mockCastAvailable = true;
+    jest.restoreAllMocks();
   });
 
   test("is offered online, with the sheet's texts", async () => {
@@ -915,8 +911,8 @@ describe("the native player's Cast button", () => {
     expect((await castButton({ offline: true }))?.allowCast).toBe(false);
   });
 
-  test("is not offered without the Cast module", async () => {
-    mockCastAvailable = false;
+  test("is not offered on a TV, which has no output sheet", async () => {
+    jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
 
     expect((await castButton())?.allowCast).toBe(false);
   });

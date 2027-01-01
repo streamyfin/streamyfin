@@ -103,9 +103,10 @@ export const RECEIVER_NEXT_ITEM_WAIT_MS = 15_000;
 export const RECEIVER_STATUS_TIMEOUT_MS = 2_000;
 
 /**
- * How long "Continue here" waits for the server to describe the receiver's
- * item. The receiver plays on meanwhile; past this the tap gives up and says
- * so, instead of holding later taps and stopping the receiver much later.
+ * How long the server is waited for to describe what a TV plays, or its
+ * series. The TV plays on meanwhile; past this "Continue here" gives up and
+ * says so, and the remote opens with what the TV says itself, instead of
+ * holding later taps.
  */
 export const RECEIVER_ITEM_LOOKUP_TIMEOUT_MS = 10_000;
 

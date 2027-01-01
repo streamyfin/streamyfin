@@ -20,6 +20,7 @@ import {
   createCastDoubleState,
   emitCastSessionEvent,
   emitRemoteTarget,
+  playOnDoubleTarget,
   setCastSession,
 } from "@/test-utils/cast";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -1496,5 +1497,48 @@ describe("where the remote stands", () => {
     ).resolves.toEqual({ status: "superseded" });
     expect(mockPlayer.remotePresented).toHaveLength(0);
     expect(store.get(remotePlayAtom)).toBeNull();
+  });
+});
+
+describe("a Play On device", () => {
+  const tablet: RemoteTarget = {
+    kind: "playon",
+    id: "playon:tablet",
+    name: "Kitchen Tablet",
+    capabilities: { volume: true },
+  };
+  beforeEach(() => {
+    setCastSession(mockCast, null);
+    mockCast.remoteTarget = playOnDoubleTarget();
+  });
+
+  test("gets the play with no Cast session, no cap, and no quality to pick", async () => {
+    await expect(playOnRemote(deps(), play, tablet, fresh)).resolves.toEqual({
+      status: "loaded",
+    });
+
+    expect(mockCast.loadCalls).toHaveLength(1);
+    const { server, request, sessionId } = mockCast.loadCalls[0];
+    expect(sessionId).toBeNull();
+    expect(server).not.toHaveProperty("maxBitrate");
+    expect(request).toMatchObject({
+      items: [{ id: "episode-1" }],
+      startPositionTicks: 600_000_000,
+      mediaSourceId: "source-1",
+      audioStreamIndex: 1,
+      subtitleStreamIndex: 2,
+    });
+    expect(mockPlayer.remotePresented[0]).toMatchObject({
+      targetName: "Kitchen Tablet",
+      tracks: { quality: [] },
+    });
+  });
+
+  test("that did not start it is named in what the screen says", async () => {
+    mockCast.loadAnswer = { outcome: "timedOut" };
+    await expect(playOnRemote(deps(), play, tablet, fresh)).resolves.toEqual({
+      status: "notStarted",
+      message: "player.play_on_did_not_start",
+    });
   });
 });

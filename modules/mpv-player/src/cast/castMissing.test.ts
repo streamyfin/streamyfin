@@ -7,7 +7,6 @@ import {
   consumePendingRemotePlayerRequest,
   currentCastSession,
   disconnectRemoteTarget,
-  isCastAvailable,
   onCastSessionEvent,
   onReceiverStopping,
   onRemoteTargetChanged,
@@ -28,7 +27,6 @@ jest.mock("expo", () => ({
 }));
 
 test("every call is a no-op when the native module is missing", async () => {
-  expect(isCastAvailable()).toBe(false);
   expect(castState()).toBeNull();
   expect(castDevices()).toEqual([]);
   expect(currentCastSession()).toBeNull();
