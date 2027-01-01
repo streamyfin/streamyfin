@@ -140,7 +140,7 @@ export function getTVDetailTop(
 
 /**
  * Side margin of a detail page. Apple TV's inset is already this wide, so the
- * two are not added up: the page lines up with Home and the tab pages.
+ * two are not added up: there the page lines up with Home and the tab pages.
  */
 export function getTVDetailSidePadding(sideInset: number): number {
   return Math.max(sideInset, scaleSize(TVPadding.horizontal));

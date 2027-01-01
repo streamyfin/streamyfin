@@ -582,6 +582,7 @@ export default function TVSubtitleModal() {
   const modalState = useAtomValue(tvSubtitleModalAtom);
   const { settings, updateSettings } = useSettings();
   const typography = useScaledTVTypography();
+  const textGrowth = useTVTextGrowth();
 
   const [activeTab, setActiveTab] = useState<TabType>("tracks");
   const [subtitleDelay, setSubtitleDelay] = useState(
@@ -1080,7 +1081,7 @@ export default function TVSubtitleModal() {
               <View style={styles.section}>
                 <ScrollView
                   showsVerticalScrollIndicator={false}
-                  style={styles.settingsScroll}
+                  style={{ maxHeight: scaleSize(300) * textGrowth }}
                   contentContainerStyle={styles.settingsScrollContent}
                 >
                   {/* Subtitle Scale */}
@@ -1415,9 +1416,6 @@ const styles = StyleSheet.create({
   },
   apiKeyHintText: {},
   // Settings tab styles
-  settingsScroll: {
-    maxHeight: scaleSize(300),
-  },
   settingsScrollContent: {
     paddingHorizontal: scaleSize(48),
     paddingVertical: scaleSize(8),
