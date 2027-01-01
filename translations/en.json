@@ -227,7 +227,7 @@
         "theme_music": "Theme music",
         "display_size": "Display size",
         "display_size_small": "Small",
-        "display_size_default": "Default",
+        "display_size_medium": "Medium",
         "display_size_large": "Large",
         "display_size_extra_large": "Extra large",
         "hero_sections": "Hide sections in the hero carousel",

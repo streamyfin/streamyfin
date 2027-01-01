@@ -50,6 +50,8 @@ interface UseRemoteControlProps {
   seek?: (value: number) => void;
   play?: () => void;
   togglePlay?: () => void;
+  /** Plays or pauses, whichever is asked: the keys of a remote that has both */
+  setPlayback?: (playing: boolean) => void;
   calculateTrickplayUrl?: (progressInTicks: number) => void;
   handleSeekForward?: (seconds: number) => void;
   handleSeekBackward?: (seconds: number) => void;
@@ -65,6 +67,7 @@ interface UseRemoteControlProps {
 export function useRemoteControl({
   showControls,
   togglePlay,
+  setPlayback,
   disableSeeking = false,
   onBack,
   onHideControls,
@@ -187,6 +190,13 @@ export function useRemoteControl({
     // Handle play/pause button press on TV remote
     if (evt.eventType === "playPause") {
       togglePlay?.();
+      onInteraction?.();
+      return;
+    }
+
+    // Some Android TV remotes have a key for each
+    if (evt.eventType === "play" || evt.eventType === "pause") {
+      setPlayback?.(evt.eventType === "play");
       onInteraction?.();
       return;
     }

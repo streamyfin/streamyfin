@@ -191,6 +191,13 @@ export const SUBTITLE_FILE_REQUEST_MS = 4_000;
 export const REMOTE_SEEK_SETTLE_MS = 3_000;
 
 /**
+ * How far a paused film's reported position moves before it counts as another
+ * seek. Longer than the few frames a decoder set up again can be off by,
+ * shorter than any skip.
+ */
+export const PAUSED_SEEK_TOLERANCE_MS = 500;
+
+/**
  * The query families that show watch progress, refetched after the server's
  * played state changed under them: by a stop report, a pull to refresh, or
  * offline progress being pushed once the connection is back.
