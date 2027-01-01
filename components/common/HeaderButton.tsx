@@ -88,7 +88,12 @@ export const headerFill = ({
   Platform.OS === "android" && !Platform.isTV
     ? {
         height: HEADER_FILL.height,
-        minWidth: leading ? HEADER_FILL.leadingWidth : HEADER_FILL.width,
+        // No slop beside a word, so a short one is as wide as the target.
+        minWidth: text
+          ? HEADER_TOUCH_TARGET
+          : leading
+            ? HEADER_FILL.leadingWidth
+            : HEADER_FILL.width,
         paddingHorizontal: text ? HEADER_FILL.textInset : 0,
         marginRight: leading ? HEADER_FILL.titleGap : 0,
         borderRadius: HEADER_FILL.height / 2,
@@ -109,7 +114,7 @@ export const headerPress = ({
   headerFill()
     ? {
         hitSlop: filledHitSlop(
-          // A word is as wide as the target by itself.
+          // A word's fill is at least as wide as the target by itself.
           text
             ? HEADER_TOUCH_TARGET
             : leading

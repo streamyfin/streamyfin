@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import { HEADER_FILL, HEADER_TOUCH_TARGET } from "@/constants/Header";
-import { headerPress } from "./HeaderButton";
+import { headerFill, headerPress } from "./HeaderButton";
 
 const onPlatform = (os: typeof Platform.OS, isTV = false) => {
   jest.replaceProperty(Platform, "OS", os);
@@ -25,6 +25,14 @@ test.each([
   const { left, right, top, bottom } = slop(kind);
   expect(left + width + right).toBe(HEADER_TOUCH_TARGET);
   expect(top + HEADER_FILL.height + bottom).toBe(HEADER_TOUCH_TARGET);
+});
+
+// The downloads page shows "..." there until it knows their size.
+test("gives a button with a short word its touch target", () => {
+  onPlatform("android");
+  const { left, right } = slop({ text: true });
+  const width = Number(headerFill({ text: true })?.minWidth);
+  expect(left + width + right).toBeGreaterThanOrEqual(HEADER_TOUCH_TARGET);
 });
 
 // Two that overlap would leave the press to whichever was drawn last.
