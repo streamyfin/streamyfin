@@ -450,6 +450,20 @@ describe("on an iPhone, when an episode reaches its end", () => {
     expect(episodesAskedFor()).toEqual([]);
   });
 
+  // Paused, the page shows where the seek was asked to go. The player is still
+  // on the keyframe before it, and that is where the stream ended.
+  test("stays on it when a paused seek lands short of its end and is cut there", async () => {
+    chapterAt(291);
+    await playUpTo(200, [120]);
+    await announce({ isPaused: true, isPlaying: false });
+    await act(async () => mockCenterProps?.goToNextChapter());
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(291);
+    await tick(280);
+    await reachEnd();
+
+    expect(episodesAskedFor()).toEqual([]);
+  });
+
   // The file can end there before the player reports a position again: it
   // plays further between two reports at a higher speed.
   test.each([

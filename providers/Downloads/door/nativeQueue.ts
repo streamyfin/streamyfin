@@ -1,15 +1,28 @@
 import { isAxiosError } from "axios";
-import BackgroundDownloader from "@/modules/background-downloader";
+import { Platform } from "react-native";
+import BackgroundDownloader, {
+  type ActiveDownload,
+} from "@/modules/background-downloader";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { cancelTransfer } from "../cancelledTransfers";
 import { engineResume } from "../engine/resume";
 import { canRetry, failureCode, nextRecord } from "../engine/transitions";
 import type { NetworkAccess, TransferFailure } from "../engine/types";
-import { deleteRecordFiles } from "../fileOperations";
-import { getRecord, getRequest, putRecord } from "../store/store";
-import type { DownloadRecord, DownloadRequest } from "../store/types";
-import { resolveTransferUrl, transferHeaders } from "./address";
-import { type DoorContext, recordContext } from "./context";
+import { deleteRecordFiles, deleteUnclaimedVideo } from "../fileOperations";
+import { getRecord, listRecords, putRecord } from "../store/store";
+import type { DownloadRecord } from "../store/types";
+import {
+  isLinkOfAnother,
+  resolveTransferUrl,
+  transferHeaders,
+  withoutToken,
+} from "./address";
+import {
+  type DoorContext,
+  isOfAccount,
+  recordContext,
+  requestsOf,
+} from "./context";
 import {
   destinationPathOf,
   type HandOverOptions,
@@ -113,9 +126,6 @@ function noteRunning(record: DownloadRecord, network: NetworkAccess): void {
   }
 }
 
-const ownRequest = (record: DownloadRecord): DownloadRequest | undefined =>
-  record.wantedBy.flatMap((id) => getRequest(id) ?? [])[0];
-
 /** The record as the server would send it now: an original and a conversion share no byte. */
 function sentAs(record: DownloadRecord, transcodingUrl: string | undefined) {
   if (!record.media) return record;
@@ -143,7 +153,7 @@ async function renewTransfer(
 ): Promise<Transfer | undefined> {
   const before = getRecord(id);
   if (!before?.media) throw new Error("Nothing says what to download");
-  const request = ownRequest(before);
+  const [request] = requestsOf(before);
   const { url, mediaSource } = await resolveTransferUrl(
     before,
     request,
@@ -161,8 +171,10 @@ async function renewTransfer(
     context,
   );
   const record = getRecord(id);
+  // Cancelled, or its account has left and the address is of no use to the next one.
+  if (!record || context.signal?.aborted) return undefined;
   // With two addresses, each hand over would stop the transfer of the other.
-  if (!record || !isLatest()) return undefined;
+  if (!isLatest()) return undefined;
   const next = sentAs(record, mediaSource.TranscodingUrl ?? undefined);
   if (isTranscoded(next) !== isTranscoded(record)) forgetKeptBytes(record);
   putTransfer(id, transfer);
@@ -175,16 +187,21 @@ async function renewTransfer(
  * server or native was answering wins: a cancel or a pause finds nothing to stop until then.
  *
  * One whose address or headers cannot be made now stays in line, for the next opening of the app.
+ * So does one of another account, until that one is back.
  */
 export async function giveToNative(
   id: string,
   context: DoorContext,
   options?: HandOverOptions,
 ): Promise<HandOverOutcome> {
+  const asked = getRecord(id);
+  if (asked && !isOfAccount(asked, context)) return { outcome: "started" };
   let transfer: Transfer | undefined;
   let headers: Record<string, string> | undefined;
   let isLatest = () => true;
   try {
+    const known = getTransfer(id);
+    if (known && isLinkOfAnother(known.url, context)) deleteTransfer(id);
     transfer = getTransfer(id);
     if (!transfer) {
       isLatest = startRenewal(id);
@@ -197,6 +214,8 @@ export async function giveToNative(
     if (!record) return { outcome: "cancelled" };
     // Asked for again since: the title is up to that request, even while it still waits.
     if (!isLatest()) return { outcome: "started" };
+    // Its account has left: the refusal is not about the title, which waits for its return.
+    if (context.signal?.aborted) return { outcome: "started" };
     const status = isAxiosError(error) ? error.response?.status : undefined;
     // Not a 401: that is the session, and the title goes on once signed in again.
     if (status === 403 || status === 404) {
@@ -296,5 +315,65 @@ export async function pauseInNative(id: string): Promise<void> {
   const transfer = getTransfer(id);
   if (transfer?.taskId !== undefined) {
     putTransfer(id, { ...transfer, taskId: undefined });
+  }
+}
+
+/** The titles in the queue, for who takes them all out: from the last to the first, and the running
+ * one at the end, as native starts the next title as soon as that one leaves. */
+export function queueFromItsEnd(): DownloadRecord[] {
+  const queue = listRecords().filter(isInQueue);
+  const isRunning = ({ state }: DownloadRecord) => state === "running";
+  return [
+    ...queue.filter((record) => !isRunning(record)).reverse(),
+    ...queue.filter(isRunning),
+  ];
+}
+
+/**
+ * Takes a title out of native until its account is back, with everything that says where it comes
+ * from. It stays in line, or paused, or failed. Android keeps its bytes. On iOS they go: they hold
+ * the request as it was sent, with the token and the proxy's headers.
+ */
+export async function leaveNative(id: string): Promise<void> {
+  deleteTransfer(id);
+  const saved = getRecord(id);
+  if (!saved) return;
+  const before = withoutToken(saved);
+  if (before !== saved) putRecord(before);
+  if (isInQueue(before)) await pauseInNative(id);
+  const record = getRecord(id);
+  if (!record || record.state === "done") return;
+  const isIos = Platform.OS === "ios";
+  if (isIos) forgetKeptBytes(record);
+  const context = recordContext(record, "unmetered");
+  const { keptBytes } = engineResume(record);
+  // Paused first, for one native failed to pause. Both leave a failed one as it is.
+  const next = isInQueue(before)
+    ? nextRecord(
+        nextRecord(record, { type: "paused", keptBytes }, context),
+        { type: "resumed" },
+        context,
+      )
+    : record;
+  if (isIos || next !== record) {
+    putRecord(isIos ? { ...next, resume: undefined } : next);
+  }
+}
+
+/** Stops a transfer no record accounts for: its title was given up while native was away. */
+export async function stopUnwanted({
+  taskId,
+  url,
+  destinationPath,
+}: ActiveDownload): Promise<void> {
+  if (taskId !== -1) {
+    cancelTransfer(taskId);
+  } else if (destinationPath) {
+    // Not by its address, which a title that is wanted can share and Android can fail to read.
+    await BackgroundDownloader.pauseDownloadTo(destinationPath);
+    BackgroundDownloader.forgetPausedDownload(destinationPath);
+    deleteUnclaimedVideo(destinationPath);
+  } else {
+    BackgroundDownloader.cancelQueuedDownload(url);
   }
 }

@@ -14,7 +14,8 @@ downloads in flight:
 | Downloads in flight, under `downloads.pending.v1.json` | The same records, and a transfer each | `door/carryPending.ts` |
 
 Both stay as a backup. The first is only read. A title in flight leaves the second when the user
-cancels or deletes it, and stays there when it finishes. A phone too full to save the new entries
+cancels or deletes it, and stays there when it finishes. The whole second list goes at a sign-out,
+as it holds their addresses: an earlier version no longer finds them then. A phone too full to save the new entries
 keeps the old ones, and tries again later.
 
 The previous database looked like this:
@@ -48,6 +49,8 @@ is taken for a cancelled one, and stopped at the next opening. The music downloa
   word: the first is asked for again, the second is told
 - A failed download keeps the bytes that can still serve, and its subtitles. Asking for it again
   goes on from there
+- A title waits for the account that asked for it: at a sign-out it stops, and it goes on once that
+  account is back. Removing a server gives up what is not finished there
 - A first 401 or 403 is not shown: the title is handed over once more with a new address
 - "Delete all" and "delete by type" also remove the failed and paused downloads, which no screen
   lists yet

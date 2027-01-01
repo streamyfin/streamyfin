@@ -21,6 +21,13 @@ import { store } from "@/utils/store";
 import { Login } from "./Login";
 import { TVLogin } from "./TVLogin";
 
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/utils/atoms/settings", () => {
   const settingsModule = jest
     .requireActual("@/test-utils/settings")
