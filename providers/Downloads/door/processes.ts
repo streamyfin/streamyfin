@@ -1,4 +1,4 @@
-import { BITRATES } from "@/constants/Playback";
+import { bitrateOf } from "@/utils/bitrate";
 import { getRequest, listRecords } from "../store/store";
 import type { DownloadRecord, DownloadRecordState } from "../store/types";
 import type { JobStatus } from "../types";
@@ -16,13 +16,8 @@ const CARD_STATUS: Record<DownloadRecordState, JobStatus["status"]> = {
 };
 
 function askedBitrate({ wantedBy }: DownloadRecord): JobStatus["maxBitrate"] {
-  const value = wantedBy.flatMap((id) => getRequest(id) ?? [])[0]?.quality
-    ?.bitrate;
-  return (
-    BITRATES.find((bitrate) => bitrate.value === value) ?? {
-      key: String(value),
-      value,
-    }
+  return bitrateOf(
+    wantedBy.flatMap((id) => getRequest(id) ?? [])[0]?.quality?.bitrate,
   );
 }
 

@@ -140,6 +140,7 @@ import {
   remoteSkipOriginMs,
   remoteSkipTargetMs,
 } from "@/utils/directPlayer/remoteCommands";
+import { adjacentDownloadTracks } from "@/utils/downloads/adjacentDownloadTracks";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import { episodeCode } from "@/utils/episodeLabel";
 import { autoBitrateOptions } from "@/utils/jellyfin/autoBitrateOptions";
@@ -2129,11 +2130,7 @@ const NativePlayerProviderInner: React.FC<{
       const download = session.offline
         ? downloadUtilsRef.current.getDownloadedItemById(target.Id)
         : undefined;
-      const {
-        mediaSource: newMediaSource,
-        audioIndex: defaultAudioIndex,
-        subtitleIndex: defaultSubtitleIndex,
-      } = getDefaultPlaySettings(
+      const resolved = getDefaultPlaySettings(
         download?.mediaSource
           ? { ...target, MediaSources: [listedMediaSource(download)] }
           : target,
@@ -2151,11 +2148,15 @@ const NativePlayerProviderInner: React.FC<{
           offline: session.offline,
         },
       );
+      const { mediaSource: newMediaSource } = resolved;
 
       const req: PlayRequest = {
         itemId: target.Id,
-        audioIndex: defaultAudioIndex,
-        subtitleIndex: defaultSubtitleIndex,
+        ...adjacentDownloadTracks(download, resolved, {
+          download: session.downloadedItem,
+          audioIndex: session.currentAudioIndex,
+          subtitleIndex: session.currentSubtitleIndex,
+        }),
         mediaSourceId: newMediaSource?.Id ?? undefined,
         bitrateValue: session.bitrateValue,
         offline: session.offline,

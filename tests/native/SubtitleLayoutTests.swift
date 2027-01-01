@@ -54,8 +54,39 @@ enum SubtitleLayoutTests {
         let unknown = style.fitting(canvas: .zero, viewport: .zero, reference: .zero)
         near(unknown.scale, style.scale)
         near(unknown.position, style.position)
+        testImageSubtitles()
         try testASSMargins()
         print("PASS: subtitle font size, visible margins, wrapping bounds and fit restoration for both canvas types")
+    }
+
+    /// mpv enlarges and moves an image subtitle with sub-scale and sub-pos too, past the picture (#2679).
+    static func testImageSubtitles() {
+        // A 4K film on a phone held upright: text is enlarged close to three times.
+        let text = SubtitleLayout(scale: 2.9, position: 90, marginX: 25, marginY: 30)
+        let viewport = CGSize(width: 393, height: 852)
+        let fitted = CGSize(width: 393, height: 393.0 * 9 / 16)
+        for codec in ["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "dvb_teletext", "xsub"] {
+            let image = text.drawn(codec: codec).fitting(canvas: fitted, viewport: viewport, reference: fitted)
+            near(image.scale, 1)
+            near(image.position, 100)
+        }
+        for codec in ["subrip", "ass", "webvtt", "mov_text", nil] {
+            let kept = text.drawn(codec: codec).fitting(canvas: fitted, viewport: viewport, reference: fitted)
+            near(kept.scale, text.scale)
+            near(kept.position, text.position)
+            near(kept.marginY, text.marginY)
+        }
+        // Zoomed to fill, a line drawn low in the picture still ends above the crop.
+        let screen = CGSize(width: 852, height: 393)
+        let filled = CGSize(width: 852, height: 852.0 * 9 / 16)
+        let zoomed = text.drawn(codec: "hdmv_pgs_subtitle").fitting(
+            canvas: filled, viewport: screen, reference: CGSize(width: 393.0 * 16 / 9, height: 393))
+        let line = (top: 0.90 * Double(filled.height), height: 0.08 * Double(filled.height))
+        let moved = line.top - (100 - zoomed.position) / 100 * Double(filled.height)
+        let bottom = moved + line.height / 2 + line.height * zoomed.scale / 2
+        precondition(zoomed.scale < 1)
+        precondition(bottom <= Double(filled.height + screen.height) / 2)
+        print("PASS: image subtitles keep their own size and place, text its style")
     }
 
     static func testASSMargins() throws {

@@ -119,6 +119,9 @@ interface Props {
   togglePlay: () => void;
   /** Filled with whether "Still watching?" is up: only its answer plays on. */
   isAskingRef?: Ref<boolean>;
+  setPlayback?: (playing: boolean) => void;
+  /** OK on the play button. Left out, it toggles. */
+  onPlayButtonPress?: () => void;
   setShowControls: (shown: boolean) => void;
   /** Filled with what a Menu press does when the Apple TV's video view takes it. */
   menuPressRef?: Ref<() => void>;
@@ -277,6 +280,8 @@ export const Controls: FC<Props> = ({
   pause,
   togglePlay,
   isAskingRef,
+  setPlayback,
+  onPlayButtonPress = togglePlay,
   isPlaying,
   staysPaused,
   isSeeking,
@@ -358,7 +363,8 @@ export const Controls: FC<Props> = ({
   // The player opens with its controls up. Until the first key, the focus goes
   // to the skip or next episode card on screen, else to play. Left to itself,
   // Android gives it to the first button that turns focusable: "next episode",
-  // once that episode is known.
+  // once that episode is known. Before that nothing has it, and Android gives a
+  // key to the focused view only: a Pause pressed while the film loads was lost.
   const [isOpening, setIsOpening] = useState(showControls);
   const playTakesFocus = focusPlayButton || isOpening;
   const cardTakesFocus = !showControls || isOpening;
@@ -1267,6 +1273,7 @@ export const Controls: FC<Props> = ({
     disableSeeking: !isPlayerFocused,
     toggleControls,
     togglePlay,
+    setPlayback,
     isProgressBarFocused,
     onSeekLeft: handleProgressSeekLeft,
     onSeekRight: handleProgressSeekRight,
@@ -1300,9 +1307,9 @@ export const Controls: FC<Props> = ({
   };
 
   const handlePlayPauseButton = useCallback(() => {
-    togglePlay();
+    onPlayButtonPress();
     controlsInteractionRef.current();
-  }, [togglePlay]);
+  }, [onPlayButtonPress]);
 
   const handleToggleMuteButton = useCallback(() => {
     onToggleMute?.();
