@@ -18,7 +18,7 @@ import {
   TV_SETTINGS_CONTENT_TOP,
   TV_SETTINGS_PANEL_WIDTH,
 } from "@/constants/Settings";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP, TVPadding } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { scaleSize } from "@/utils/scaleSize";
@@ -80,7 +80,7 @@ const Panel = ({
         styles.panel,
         {
           paddingTop: top,
-          paddingBottom: insets.bottom + scaleSize(TVPadding.vertical),
+          paddingBottom: insets.bottom + scaleSize(TV_CONTENT_GAP),
           paddingLeft: insets.left + scaleSize(TVPadding.horizontal),
           gap: scaleSize(16),
         },

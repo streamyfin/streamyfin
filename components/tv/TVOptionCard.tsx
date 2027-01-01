@@ -2,7 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVTextGrowth,
+} from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -10,6 +13,8 @@ export interface TVOptionCardProps {
   label: string;
   sublabel?: string;
   selected: boolean;
+  /** Off on a card too small for the mark beside its label. */
+  showCheckmark?: boolean;
   hasTVPreferredFocus?: boolean;
   /** False keeps the focus off this card. */
   focusable?: boolean;
@@ -25,18 +30,24 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
       label,
       sublabel,
       selected,
+      showCheckmark = true,
       hasTVPreferredFocus = false,
       focusable,
       onPress,
       onFocus,
-      width = 160,
-      height = 75,
+      width: givenWidth,
+      height: givenHeight,
     },
     ref,
   ) => {
     const typography = useScaledTVTypography();
+    const textGrowth = useTVTextGrowth();
+    const width = givenWidth ?? scaleSize(160) * textGrowth;
+    const height = givenHeight ?? scaleSize(75) * textGrowth;
     const { focused, handleFocus, handleBlur, animatedStyle } =
       useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
+
+    const isMarked = selected && showCheckmark && !focused;
 
     return (
       <Pressable
@@ -76,7 +87,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
               alignItems: "center",
               justifyContent: "center",
               // Offset checkmark width only when it's shown, else label sits right.
-              paddingLeft: selected && !focused ? scaleSize(10) : 0,
+              paddingLeft: isMarked ? scaleSize(10) : 0,
             }}
           >
             <Text
@@ -91,7 +102,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
             >
               {label}
             </Text>
-            {selected && !focused && (
+            {isMarked && (
               <Ionicons
                 name='checkmark'
                 size={scaleSize(26)}

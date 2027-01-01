@@ -188,18 +188,15 @@ const HeroCard: React.FC<HeroCardProps> = React.memo(
 
 const useHeroBoxLayout = (sizes: ScaledTVSizes) => {
   const { top: topInset } = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const typography = useScaledTVTypography();
   const scale = useAtomValue(tvTypographyScaleAtom);
   // The backdrop fills the whole hero, what is under the tab bar included.
   const { height, cardsBottom, textGap, textLeavesOnScroll } = getTVHeroLayout({
     scale,
     os: Platform.OS === "android" ? "android" : "ios",
-    windowHeight,
     topInset,
-    heroHeight: sizes.padding.heroHeight,
     typography,
-    poster: sizes.posters.poster,
     episode: sizes.posters.episode,
     smallGap: sizes.gaps.small,
   });
@@ -291,7 +288,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
     };
   }, []);
 
-  const logoHeight = scaleSize(100);
+  const logoHeight = typography.display;
 
   // Get backdrop URL for active item
   const backdrop = useMemo(
@@ -652,7 +649,7 @@ const TVHeroCarouselComponent: React.FC<TVHeroCarouselProps> = ({
             style={{
               height: logoHeight,
               width: windowWidth * 0.35,
-              marginBottom: scaleSize(16),
+              marginBottom: scaleSize(TV_HERO_TITLE_GAP),
             }}
             contentFit='contain'
             contentPosition='left'

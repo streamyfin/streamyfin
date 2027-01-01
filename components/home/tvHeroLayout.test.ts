@@ -20,53 +20,49 @@ const EVERY_SIZE = Object.values(TVTypographyScale).flatMap((scale) =>
 // Read on a Google TV Streamer: a line is 78 points high for a size of 59, and
 // 20 of them are blank above the capitals.
 const LINE = { ios: 1.2, android: 1.34 } as const;
-const BLANK_ABOVE_CAPITALS = { ios: 0, android: 0.34 } as const;
+const BLANK_ABOVE_CAPITALS = { ios: 0.25, android: 0.34 } as const;
 
 // The sizes the hooks give on a 1920x1080 screen.
 const SIZES = {
   [TVTypographyScale.Small]: {
-    heroHeight: 0.318,
-    poster: 159,
-    episode: 233,
-    smallGap: 6,
-    text: { display: 42, heading: 19, body: 24, callout: 16 },
+    poster: 180,
+    episode: 264,
+    smallGap: 7,
+    text: { display: 46, heading: 29, body: 25, callout: 21 },
   },
   [TVTypographyScale.Default]: {
-    heroHeight: 0.378,
-    poster: 189,
-    episode: 277,
+    poster: 200,
+    episode: 293,
     smallGap: 8,
-    text: { display: 49, heading: 22, body: 28, callout: 18 },
+    text: { display: 51, heading: 32, body: 28, callout: 23 },
   },
   [TVTypographyScale.Large]: {
-    heroHeight: 0.462,
-    poster: 231,
-    episode: 339,
+    poster: 220,
+    episode: 322,
     smallGap: 9,
-    text: { display: 59, heading: 27, body: 34, callout: 22 },
+    text: { display: 59, heading: 37, body: 32, callout: 26 },
   },
   [TVTypographyScale.ExtraLarge]: {
-    heroHeight: 0.504,
-    poster: 252,
-    episode: 370,
+    poster: 240,
+    episode: 352,
     smallGap: 10,
-    text: { display: 69, heading: 31, body: 39, callout: 25 },
+    text: { display: 66, heading: 42, body: 36, callout: 30 },
   },
 };
 
 const layoutOf = (scale: TVTypographyScale, os: "ios" | "android") => {
-  const { text, ...sizes } = SIZES[scale];
+  const { text, episode, smallGap } = SIZES[scale];
   return getTVHeroLayout({
     scale,
     os,
-    windowHeight: SCREEN_HEIGHT,
     topInset: TOP_INSET[os],
     typography: text,
-    ...sizes,
+    episode,
+    smallGap,
   });
 };
 
-/** Where an episode with a two line summary starts, the tallest text there is. */
+/** Where the capitals of an episode with a two line summary start, the tallest text there is. */
 const textTop = (scale: TVTypographyScale, os: "ios" | "android") => {
   const { text, episode, smallGap } = SIZES[scale];
   const layout = layoutOf(scale, os);
@@ -92,16 +88,14 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("the height of the TV Home hero", () => {
-  test.each([
-    [TVTypographyScale.Small, "ios", 0.318 * 1080 + 302],
-    [TVTypographyScale.Default, "ios", 0.378 * 1080 + 302],
-  ] as const)("stays what it was in %s on %s", (scale, os, height) => {
-    const layout = layoutOf(scale, os);
-
-    expect(layout.height).toBeCloseTo(height, 5);
-    expect(layout.cardsBottom).toBe(40);
-    expect(layout.textLeavesOnScroll).toBe(false);
-  });
+  // Apple TV's tab bar floats this far below the top of the screen.
+  test.each(Object.values(TVTypographyScale))(
+    "leaves as much under Apple TV's tab bar as above it in %s",
+    (scale) => {
+      const gap = textTop(scale, "ios") - TAB_BAR_BOTTOM[scale].ios;
+      expect(Math.abs(gap - 46)).toBeLessThanOrEqual(2);
+    },
+  );
 
   test.each(EVERY_SIZE)(
     "leaves a clear space between the tabs and the title in %s on %s",

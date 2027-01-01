@@ -1,7 +1,11 @@
 import { useAtomValue } from "jotai";
 import { useMemo } from "react";
 import { Platform } from "react-native";
-import { tvTypographyScaleAtom } from "@/constants/TVTypography";
+import { TV_DETAIL_POSTER_WIDTH_RATIO } from "@/constants/TVDetailLayout";
+import {
+  type ScaledTVTypography,
+  tvTypographyScaleAtom,
+} from "@/constants/TVTypography";
 import { TVTypographyScale } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
 
@@ -23,13 +27,13 @@ import { scaleSize } from "@/utils/scaleSize";
  */
 export const TVPosterSizes = {
   /** Portrait posters (movies, series) - 10:15 aspect ratio */
-  poster: 300,
+  poster: 200,
 
   /** Landscape posters (continue watching, thumbs, hero) - 16:9 aspect ratio */
-  landscape: 470,
+  landscape: 313,
 
   /** Episode cards - 16:9 aspect ratio */
-  episode: 440,
+  episode: 293,
 } as const;
 
 /**
@@ -69,16 +73,16 @@ export const TV_TOP_TAB_BAR_CLEARANCE = 70;
  */
 export const TVGaps = {
   /** Gap between items in horizontal lists */
-  item: 24,
+  item: 16,
 
   /** Gap between sections vertically */
-  section: 32,
+  section: 21,
 
   /** Small gap for tight layouts */
-  small: 12,
+  small: 8,
 
   /** Large gap for spacious layouts */
-  large: 48,
+  large: 32,
 } as const;
 
 /**
@@ -89,14 +93,66 @@ export const TVPadding = {
   horizontal: 80,
 
   /** Padding to accommodate scale animations (1.05x) */
-  scale: 20,
+  scale: 13,
+
+  /** Room for that animation on a page whose edges do not follow the display size. */
+  pageScale: 20,
 
   /** Vertical padding for content areas */
-  vertical: 24,
-
-  /** Hero section height as percentage of screen height (0.0 - 1.0) */
-  heroHeight: 0.6,
+  vertical: 16,
 } as const;
+
+/** Gap between a page's content and Apple TV's tab bar, or the bottom of the screen, at every display size. */
+export const TV_CONTENT_GAP = 24;
+
+/** Blank above the capitals in a line of Apple's system font, in font sizes. */
+export const TV_BLANK_ABOVE_CAPITALS = 0.25;
+
+/**
+ * From Apple TV's top inset to where a page's art or title starts. The tab bar
+ * floats 46 below the screen's edge and ends 44 above the inset, so this leaves
+ * the same 46 on both sides of it.
+ */
+const TV_EVEN_TAB_BAR_GAP = 2;
+
+/** Android TV's inset does not cover its tab bar. */
+const ANDROID_TV_DETAIL_TOP = 140;
+
+/**
+ * Where a detail page's logo and picture start, from the top of the screen:
+ * level with each other, at the height that centers a portrait poster on the
+ * screen. An episode's still starts there too, so the logo stays in place from
+ * a series to its episodes. Never under the tab bar.
+ */
+export function getTVDetailTop(
+  topInset: number,
+  windowWidth: number,
+  windowHeight: number,
+): number {
+  const posterHeight = windowWidth * TV_DETAIL_POSTER_WIDTH_RATIO * 1.5;
+  const belowTabBar =
+    topInset +
+    scaleSize(
+      Platform.OS === "ios" ? TV_EVEN_TAB_BAR_GAP : ANDROID_TV_DETAIL_TOP,
+    );
+  return Math.round(Math.max(belowTabBar, (windowHeight - posterHeight) / 2));
+}
+
+/**
+ * Side margin of a detail page. Apple TV's inset is already this wide, so the
+ * two are not added up: there the page lines up with Home and the tab pages.
+ */
+export function getTVDetailSidePadding(sideInset: number): number {
+  return Math.max(sideInset, scaleSize(TVPadding.horizontal));
+}
+
+/**
+ * Pulls a text title up by the space its line has above the capitals, so it
+ * starts where a logo does.
+ */
+export function getTVTitleOffset(typography: ScaledTVTypography): number {
+  return -Math.round(typography.display * TV_BLANK_ABOVE_CAPITALS);
+}
 
 export function getTVContentTop(
   topInset: number,
@@ -106,7 +162,7 @@ export function getTVContentTop(
 
   return (
     topInset +
-    (Platform.OS === "ios" ? scaleSize(TVPadding.vertical) : androidPadding)
+    (Platform.OS === "ios" ? scaleSize(TV_CONTENT_GAP) : androidPadding)
   );
 }
 
@@ -127,10 +183,10 @@ export const TVAnimation = {
  * Applied to poster sizes and gaps.
  */
 const sizeScaleMultipliers: Record<TVTypographyScale, number> = {
-  [TVTypographyScale.Small]: 0.53,
-  [TVTypographyScale.Default]: 0.63,
-  [TVTypographyScale.Large]: 0.77,
-  [TVTypographyScale.ExtraLarge]: 0.84,
+  [TVTypographyScale.Small]: 0.9,
+  [TVTypographyScale.Default]: 1,
+  [TVTypographyScale.Large]: 1.1,
+  [TVTypographyScale.ExtraLarge]: 1.2,
 };
 
 // =============================================================================
@@ -154,7 +210,6 @@ export type ScaledTVPadding = {
   horizontal: number;
   scale: number;
   vertical: number;
-  heroHeight: number;
 };
 
 export type ScaledTVSizes = {
@@ -196,7 +251,6 @@ export const useScaledTVSizes = (): ScaledTVSizes => {
         horizontal: TVPadding.horizontal,
         scale: Math.round(scaleSize(TVPadding.scale) * scale),
         vertical: Math.round(scaleSize(TVPadding.vertical) * scale),
-        heroHeight: TVPadding.heroHeight * scale,
       },
       animation: TVAnimation,
     }),

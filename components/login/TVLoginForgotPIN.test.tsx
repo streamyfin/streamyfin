@@ -36,6 +36,7 @@ jest.mock("@/providers/JellyfinProvider", () => ({
 // The real scale reads the settings atom, which loads the whole settings UI.
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 20, heading: 28 }),
+  useTVTextGrowth: () => 1,
 }));
 jest.mock("@/components/tv", () => ({
   useTVFocusAnimation: () => ({ focused: false, animatedStyle: {} }),

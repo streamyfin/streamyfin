@@ -21,19 +21,19 @@ import { scaleSize } from "@/utils/scaleSize";
 
 export const TVTypography = {
   /** Hero titles, movie/show names */
-  display: 70,
+  display: 51,
 
   /** Episode series name, major headings */
-  title: 42,
+  title: 32,
 
   /** Section headers (Cast, Technical Details, From this Series) */
   heading: 32,
 
   /** Overview, actor names, card titles, metadata */
-  body: 40,
+  body: 28,
 
   /** Secondary text, labels, subtitles */
-  callout: 26,
+  callout: 23,
 };
 
 export type TVTypographyKey = keyof typeof TVTypography;
@@ -45,11 +45,12 @@ export const TV_LINE_HEIGHT = 1.3;
 // SCALING
 // =============================================================================
 
+/** Text steps faster than TVSizes' posters: more text, not fewer posters. */
 const scaleMultipliers: Record<TVTypographyScale, number> = {
-  [TVTypographyScale.Small]: 0.6,
-  [TVTypographyScale.Default]: 0.7,
-  [TVTypographyScale.Large]: 0.84,
-  [TVTypographyScale.ExtraLarge]: 0.98,
+  [TVTypographyScale.Small]: 0.9,
+  [TVTypographyScale.Default]: 1,
+  [TVTypographyScale.Large]: 1.15,
+  [TVTypographyScale.ExtraLarge]: 1.3,
 };
 
 // =============================================================================
@@ -93,11 +94,16 @@ export const useScaledTVTypography = (): ScaledTVTypography => {
   );
 };
 
+/** The callout size that boxes holding text are drawn for, at 1080p. */
+const TV_BOX_TEXT_SIZE = 18;
+
 /**
- * How much larger the text is than at the default size, for a box drawn to fit
- * it: 1 up to the default, so the box keeps its size for smaller text.
+ * How much larger the text is than a box was drawn for, so the box grows with
+ * it: multiply the box's scaleSize() by this. Never below 1.
  */
 export const useTVTextGrowth = (): number => {
-  const scale = scaleMultipliers[useAtomValue(tvTypographyScaleAtom)] ?? 0;
-  return Math.max(1, scale / scaleMultipliers[TVTypographyScale.Default]);
+  const scale =
+    scaleMultipliers[useAtomValue(tvTypographyScaleAtom)] ??
+    scaleMultipliers[TVTypographyScale.Default];
+  return Math.max(1, (TVTypography.callout * scale) / TV_BOX_TEXT_SIZE);
 };

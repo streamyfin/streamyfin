@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
@@ -91,7 +91,7 @@ describe("TVStudioPage", () => {
       expect(
         screen.getByTestId("studio-grid").props.contentContainerStyle,
       ).toMatchObject({
-        paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical),
+        paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET + TV_CONTENT_GAP),
       });
     },
   );

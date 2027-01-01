@@ -99,6 +99,7 @@
       "includes": [
         "**/TV*.tsx",
         "**/*.tv.tsx",
+        "app/**/tv-*.tsx",
         "components/tv/**",
         "components/seerr/tv/**"
       ],

@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react-native";
 import { getDefaultStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { Animated, Dimensions, StyleSheet } from "react-native";
+import { Animated, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
@@ -16,7 +16,7 @@ import {
   TV_BACKDROP_DEBOUNCE_MS,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
-import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
 import {
@@ -25,7 +25,7 @@ import {
   TVTypographyScale,
 } from "@/utils/atoms/settings";
 import * as scaleSizeModule from "@/utils/scaleSize";
-import { TV_HERO_TEXT_FADE_DISTANCE } from "./tvHeroLayout";
+import { getTVHeroLayout, TV_HERO_TEXT_FADE_DISTANCE } from "./tvHeroLayout";
 
 stubReactNative({ isTV: true });
 
@@ -201,11 +201,19 @@ describe("TVHeroCarousel", () => {
   });
 
   it("reserves the full hero height without asking for TV focus", async () => {
-    const { result } = await renderHook(useScaledTVSizes);
-    const heroBoxHeight =
-      Dimensions.get("window").height * result.current.padding.heroHeight +
-      scaleSizeModule.scaleSize(TVOS_TAB_BAR_TOP_INSET) +
-      scaleSizeModule.scaleSize(145);
+    const { result } = await renderHook(() => ({
+      sizes: useScaledTVSizes(),
+      typography: useScaledTVTypography(),
+    }));
+    const { sizes, typography } = result.current;
+    const { height: heroBoxHeight } = getTVHeroLayout({
+      scale: defaultValues.tvTypographyScale,
+      os: "ios",
+      topInset: 0,
+      typography,
+      episode: sizes.posters.episode,
+      smallGap: sizes.gaps.small,
+    });
     await render(<TVHeroCarouselSkeleton />, { wrapper: UnderNativeTabs });
 
     const skeleton = screen.getByTestId("tv-hero-carousel-skeleton");

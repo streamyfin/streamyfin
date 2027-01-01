@@ -7,6 +7,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SeerrIssueColors } from "@/constants/Colors";
+import { useScaledTVTypography } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -97,7 +98,13 @@ export const TVButton: React.FC<TVButtonProps> = ({
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount, onFocus, onBlur });
 
+  const typography = useScaledTVTypography();
   const buttonStyles = getButtonStyles(variant, focused);
+  // One height for every button, whether it holds an icon or text and whether
+  // it has a border, so neighbours line up at every display size.
+  const minHeight =
+    Math.max(scaleSize(28), Math.round(typography.callout * 1.2)) +
+    scaleSize(40);
 
   return (
     <Pressable
@@ -120,12 +127,13 @@ export const TVButton: React.FC<TVButtonProps> = ({
             borderWidth: buttonStyles.borderWidth,
             borderColor: buttonStyles.borderColor,
             borderRadius: scaleSize(12),
-            paddingVertical: scaleSize(18),
+            minHeight,
+            paddingVertical: scaleSize(14),
             paddingHorizontal: square ? scaleSize(18) : scaleSize(32),
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
-            minWidth: square ? undefined : scaleSize(180),
+            minWidth: square ? minHeight : scaleSize(180),
             // tvOS-only centered glow. Do NOT add elevation for Android: it
             // renders as an offset drop shadow *outside* the button (a
             // detached glow blob), and shadowOpacity/shadowRadius are iOS

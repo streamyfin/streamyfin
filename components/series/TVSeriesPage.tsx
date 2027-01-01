@@ -39,6 +39,7 @@ import {
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
 import { TVSheetTiming } from "@/constants/TVSheet";
+import { getTVDetailSidePadding, getTVDetailTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -67,9 +68,6 @@ import { seasonHeading, seasonLabel } from "@/utils/seasonLabel";
 import { replacementSeason } from "@/utils/seasonSelection";
 import { getSeriesPlaybackTarget } from "@/utils/seriesPlaybackTarget";
 
-const HORIZONTAL_PADDING = scaleSize(80);
-const TOP_PADDING = scaleSize(140);
-const SCALE_PADDING = scaleSize(20);
 // The row holds up to five buttons; an unbounded play or season label would
 // push the trailing controls out of the column and over the poster.
 const ACTION_LABEL_MAX_WIDTH = scaleSize(280);
@@ -91,6 +89,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
   const typography = useScaledTVTypography();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const sidePadding = getTVDetailSidePadding(insets.left);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const router = useRouter();
   const segments = useSegments();
@@ -481,8 +480,8 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
         ref={mainScrollRef}
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + TOP_PADDING,
-          paddingHorizontal: insets.left + HORIZONTAL_PADDING,
+          paddingTop: getTVDetailTop(insets.top, windowWidth, windowHeight),
+          paddingHorizontal: sidePadding,
           paddingBottom: insets.bottom + scaleSize(60),
         }}
         showsVerticalScrollIndicator={false}
@@ -495,7 +494,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
           }}
         >
           {/* Left side - Content */}
-          <View style={{ flex: 1, justifyContent: "center" }}>
+          <View style={{ flex: 1 }}>
             <TVSeriesHeader item={item} />
 
             {/* Action buttons */}
@@ -658,7 +657,6 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
               fontWeight: "600",
               color: "#FFFFFF",
               marginBottom: scaleSize(24),
-              marginLeft: SCALE_PADDING,
             }}
           >
             {/* A blank line while the seasons are unknown, so the row
@@ -697,7 +695,7 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
                 : t("item_card.no_episodes_for_this_season")
             }
             isLoading={episodeRow === "loading"}
-            horizontalPadding={HORIZONTAL_PADDING}
+            horizontalPadding={sidePadding}
           />
         </View>
 
@@ -706,15 +704,14 @@ export const TVSeriesPage: React.FC<TVSeriesPageProps> = ({
           people={item.People}
           onPersonPress={isOffline ? undefined : handlePersonPress}
           disabled={isSeasonModalVisible}
-          style={{ marginTop: scaleSize(40), marginLeft: SCALE_PADDING }}
+          style={{ marginTop: scaleSize(40) }}
         />
 
         {!isOffline && (
           <TVSimilarItems
             item={item}
             disabled={isSeasonModalVisible}
-            horizontalPadding={HORIZONTAL_PADDING}
-            titleInset={SCALE_PADDING}
+            horizontalPadding={sidePadding}
             style={{ marginTop: scaleSize(40), overflow: "visible" }}
           />
         )}

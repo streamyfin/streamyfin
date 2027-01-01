@@ -17,7 +17,7 @@ import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
   TV_BACKDROP_CROSSFADE_MS,
   TV_BACKDROP_DEBOUNCE_MS,
-  TVPadding,
+  TV_CONTENT_GAP,
 } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { clearTvRecommendations } from "@/modules";
@@ -866,8 +866,7 @@ describe("Home.tv behaviours", () => {
     expect(await screen.findByText("Resume 0")).toBeTruthy();
     expect(screen.queryByTestId("tv-hero-carousel-skeleton")).toBeNull();
     expect(homeVerticalLists()[0].props.contentContainerStyle).toMatchObject({
-      paddingTop:
-        scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+      paddingTop: scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TV_CONTENT_GAP),
     });
     expect(hasPreferredFocus(screen.toJSON())).toBe(true);
   });

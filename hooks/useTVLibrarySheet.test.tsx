@@ -41,6 +41,7 @@ jest.mock("@/providers/JellyfinProvider", () =>
 
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ callout: 18 }),
+  useTVTextGrowth: () => 1,
 }));
 
 const SHEET = "(auth)/tv-library-sheet-modal";

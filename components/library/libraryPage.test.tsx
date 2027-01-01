@@ -22,7 +22,7 @@ import { createContext, useContext } from "react";
 import { FlatList } from "react-native";
 import { toast } from "sonner-native";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVLibrarySheet } from "@/hooks/useTVLibrarySheet";
@@ -1428,7 +1428,7 @@ test.each([20, scaleSize(TVOS_TAB_BAR_TOP_INSET)])(
 
     await waitFor(() =>
       expect(libraryList().props.contentContainerStyle?.paddingTop).toBe(
-        scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+        scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TV_CONTENT_GAP),
       ),
     );
   },

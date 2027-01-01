@@ -80,6 +80,10 @@ and icon sizes, since it only follows the viewport, not the user's text size set
 An emoji or icon glyph is not text; mark it with
 `biome-ignore lint/plugin/tv-no-hardcoded-font-size: <reason>`.
 
+A box drawn around text (an option card, a button's `maxWidth`, a sheet's `maxHeight`)
+grows with it: multiply its `scaleSize()` by `useTVTextGrowth()`, or the text is cut at the
+larger display sizes.
+
 ## Spacing and focus scale
 
 Horizontal padding is `TV_HORIZONTAL_PADDING = 60` (the old `TV_SCALE_PADDING = 20` is

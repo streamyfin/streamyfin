@@ -139,7 +139,7 @@ export function TVCollectionContent({
     () =>
       packTVRows(
         flatData,
-        windowWidth - 2 * TVPadding.scale,
+        windowWidth - 2 * TVPadding.pageScale,
         () => posterWidth + TV_ITEM_GAP,
       ),
     [flatData, windowWidth, posterWidth],
@@ -455,7 +455,7 @@ export function TVCollectionContent({
           flexGrow: 1,
           paddingTop: getTVContentTop(insets.top),
           paddingBottom: insets.bottom + 60,
-          paddingHorizontal: TVPadding.scale,
+          paddingHorizontal: TVPadding.pageScale,
         }}
         {...pagingEvents}
       />

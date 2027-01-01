@@ -15,6 +15,7 @@ import { Text } from "@/components/common/Text";
 import { TVUserSwitchEntry } from "@/components/login/TVUserSwitchEntry";
 import { TVUserCard } from "@/components/tv/TVUserCard";
 import { TVSheetTiming } from "@/constants/TVSheet";
+import { useScaledTVTypography } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { userAtom } from "@/utils/atoms/api";
@@ -34,6 +35,7 @@ import { isRemovingAccount } from "@/utils/tvAccountRemoval";
 // Router turns everything under app/ into a route.
 export default function TVUserSwitchModalPage() {
   const { t } = useTranslation();
+  const typography = useScaledTVTypography();
   const router = useRouter();
   const modalState = useAtomValue(tvUserSwitchModalAtom);
   const userId = useAtomValue(userAtom)?.Id;
@@ -203,10 +205,12 @@ export default function TVUserSwitchModalPage() {
             trapFocusRight
             style={styles.content}
           >
-            <Text style={styles.title}>
+            <Text style={[styles.title, { fontSize: typography.callout }]}>
               {t("home.settings.switch_user.title")}
             </Text>
-            <Text style={styles.subtitle}>{modalState.serverName}</Text>
+            <Text style={[styles.subtitle, { fontSize: typography.callout }]}>
+              {modalState.serverName}
+            </Text>
             {isReady && (
               <ScrollView
                 horizontal
@@ -259,7 +263,6 @@ const styles = StyleSheet.create({
     overflow: "visible",
   },
   title: {
-    fontSize: 18,
     fontWeight: "500",
     color: "rgba(255,255,255,0.6)",
     marginBottom: 4,
@@ -268,7 +271,6 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   subtitle: {
-    fontSize: 14,
     color: "rgba(255,255,255,0.4)",
     marginBottom: 16,
     paddingHorizontal: 48,

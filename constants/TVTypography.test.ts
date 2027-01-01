@@ -20,12 +20,12 @@ const growthAt = async (tvTypographyScale: TVTypographyScale) => {
   return result.current;
 };
 
-// A box drawn for the default text keeps its size until the text outgrows it.
+// Boxes are drawn for 18 point text, and every size is larger than that.
 test.each([
-  [TVTypographyScale.Small, 1],
-  [TVTypographyScale.Default, 1],
-  [TVTypographyScale.Large, 1.2],
-  [TVTypographyScale.ExtraLarge, 1.4],
+  [TVTypographyScale.Small, 1.15],
+  [TVTypographyScale.Default, 23 / 18],
+  [TVTypographyScale.Large, (23 * 1.15) / 18],
+  [TVTypographyScale.ExtraLarge, (23 * 1.3) / 18],
 ])("at %s, boxes grow by %d", async (scale, growth) => {
   expect(await growthAt(scale)).toBeCloseTo(growth);
 });

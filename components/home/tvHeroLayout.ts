@@ -1,3 +1,4 @@
+import { TV_BLANK_ABOVE_CAPITALS } from "@/constants/TVSizes";
 import type { ScaledTVTypography } from "@/constants/TVTypography";
 import { TVTypographyScale } from "@/utils/atoms/settings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -8,16 +9,13 @@ import { scaleSize } from "@/utils/scaleSize";
 export const TV_HOME_SECTION_GAP = 24;
 /** Under the title of a TV Home row. */
 export const TV_HOME_ROW_TITLE_GAP = 20;
-/** Clears the tab bar above the hero's text. */
-const HERO_TOP_PADDING = 145;
 /** Where the tab bar ends, from the top of the screen on Apple TV, from the top inset on Android TV. */
 const TAB_BAR_BOTTOM = { ios: 114, android: 100 } as const;
 /**
- * Between the tab bar and the title, about the same to the eye on both: the
- * system font adds some blank above the capitals on Apple TV, and at Extra
- * large Android TV's bar ends 7 below TAB_BAR_BOTTOM.
+ * Between the tab bar and the title's capitals: on Apple TV about the same as
+ * above the bar. At Extra large Android TV's bar ends 7 below TAB_BAR_BOTTOM.
  */
-const TAB_BAR_GAP = { ios: 20, android: 32 } as const;
+const TAB_BAR_GAP = { ios: 45, android: 32 } as const;
 
 /** Under the hero's cards. The larger sizes have no room to spare. */
 const CARDS_BOTTOM = 40;
@@ -34,8 +32,11 @@ export const TV_HERO_SUMMARY_LINE_HEIGHT = 1.4;
 const RATING_FRAME = 6;
 /** Height of a line of the system font over its font size, rounded up. */
 const LINE_HEIGHT = { ios: 1.2, android: 1.34 } as const;
-/** The part of it Android leaves blank above the capitals. */
-const BLANK_ABOVE_CAPITALS = { ios: 0, android: 0.34 } as const;
+/** The part of it left blank above the capitals. */
+const BLANK_ABOVE_CAPITALS = {
+  ios: TV_BLANK_ABOVE_CAPITALS,
+  android: 0.34,
+} as const;
 
 /** How far the page scrolls before the hero's text is gone from under the tabs. */
 export const TV_HERO_TEXT_FADE_DISTANCE = 24;
@@ -47,31 +48,23 @@ export const isLargeTVHome = (scale: TVTypographyScale) =>
 interface TVHeroLayoutInput {
   scale: TVTypographyScale;
   os: "ios" | "android";
-  windowHeight: number;
   topInset: number;
-  /** Share of the screen, see TVPadding.heroHeight. */
-  heroHeight: number;
-  typography: Omit<ScaledTVTypography, "title">;
-  /** Scaled widths of a poster and of a hero card. */
-  poster: number;
+  typography: Pick<ScaledTVTypography, "display" | "body" | "callout">;
+  /** Scaled width of a hero card. */
   episode: number;
   smallGap: number;
 }
 
 /**
- * The TV Home hero. It never takes less than its own text needs to start
- * clear of the tabs. Small and Default give it a share of the screen. In the
- * larger sizes that share pushed the first row off the screen, so there it
- * takes what the first posters leave: in Extra large both do not fit.
+ * The TV Home hero. It is as tall as its tallest text and its cards, so no size
+ * leaves an empty band under the tabs or runs into them, and the first row gets
+ * the rest of the screen.
  */
 export const getTVHeroLayout = ({
   scale,
   os,
-  windowHeight,
   topInset,
-  heroHeight,
   typography,
-  poster,
   episode,
   smallGap,
 }: TVHeroLayoutInput) => {
@@ -93,21 +86,9 @@ export const getTVHeroLayout = ({
   const tabBarBottom =
     scaleSize(TAB_BAR_BOTTOM[os] + TAB_BAR_GAP[os]) +
     (os === "android" ? topInset : 0);
-  const needed = Math.ceil(tabBarBottom + text + cards);
-
-  const share =
-    windowHeight * heroHeight + topInset + scaleSize(HERO_TOP_PADDING);
-  // Two gaps: an empty row above the first one leaves its own.
-  const firstRow =
-    scaleSize(TV_HOME_SECTION_GAP) * 2 +
-    typography.heading * lineHeight +
-    scaleSize(TV_HOME_ROW_TITLE_GAP) +
-    smallGap +
-    poster * 1.5;
-  const wanted = large ? Math.min(share, windowHeight - firstRow) : share;
 
   return {
-    height: Math.max(needed, wanted),
+    height: Math.ceil(tabBarBottom + text + cards),
     cardsBottom,
     textGap,
     textLeavesOnScroll: large,
