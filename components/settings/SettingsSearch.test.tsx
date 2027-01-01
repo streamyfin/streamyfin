@@ -169,7 +169,7 @@ describe("the search field of the settings home", () => {
 
   // Pages that hold a field put the keyboard away when left: their rows going
   // out of the results is not leaving them.
-  it.each(["subtitle", "marlin"])(
+  it.each(["subtitle", "streamystats"])(
     "keeps the keyboard up when the results of %p go",
     async (query) => {
       const dismiss = jest.spyOn(Keyboard, "dismiss").mockReturnValue();
@@ -253,7 +253,12 @@ describe("a result", () => {
     ["a switch", "haptic", "disableHapticFeedback", "gestures"],
     ["a choice", "skip outro", "skipOutro", "segment-skip"],
     ["a stepper", "subtitle size", "subtitleSize", "audio-subtitles"],
-    ["a field", "marlin server url", "marlinServerUrl", "integrations"],
+    [
+      "a field",
+      "streamystats server url",
+      "streamyStatsServerUrl",
+      "integrations",
+    ],
   ])(
     "opens its page from the title of %s, without a write",
     async (_kind, query, key, page) => {

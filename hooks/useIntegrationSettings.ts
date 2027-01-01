@@ -168,7 +168,6 @@ export const useAskIntegrationsAgain = () => {
   const { settings } = useSettings();
   useAskAgainWhenChanged("search", [
     settings.searchEngine,
-    settings.marlinServerUrl,
     settings.streamyStatsServerUrl,
   ]);
   useAskAgainWhenChanged("streamystats", [

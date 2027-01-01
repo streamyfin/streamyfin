@@ -26,10 +26,8 @@ export const DURABLE_STORAGE_KEYS = [
   // Each integration's custom header names, and where they may be sent.
   "custom_headers_config_seerr",
   "custom_headers_config_streamystats",
-  "custom_headers_config_marlin",
   "custom_headers_origins_seerr",
   "custom_headers_origins_streamystats",
-  "custom_headers_origins_marlin",
   // Who this device is to the server, which lists it twice otherwise.
   "deviceId",
 ] as const;

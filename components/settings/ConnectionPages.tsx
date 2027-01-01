@@ -104,9 +104,6 @@ const IntegrationUrlField = ({
 const StreamystatsUrlField = (props: TextRowProps) => (
   <IntegrationUrlField {...props} integration='streamystats' />
 );
-const MarlinUrlField = (props: TextRowProps) => (
-  <IntegrationUrlField {...props} integration='marlin' />
-);
 
 const DisableStreamystats = () => {
   const { t } = useTranslation();
@@ -172,7 +169,6 @@ export const IntegrationsSettingsPage = ({
       }}
       textFields={{
         streamyStatsServerUrl: StreamystatsUrlField,
-        marlinServerUrl: MarlinUrlField,
       }}
       pieces={{
         "streamystats-docs": docs(
@@ -182,12 +178,6 @@ export const IntegrationsSettingsPage = ({
         ),
         "streamystats-disable": <DisableStreamystats />,
         "streamystats-headers": headersOf("streamystats"),
-        "marlin-docs": docs(
-          "marlin-docs",
-          t("home.settings.plugins.marlin_search.read_more_about_marlin"),
-          "https://github.com/fredrikburmester/marlin-search",
-        ),
-        "marlin-headers": headersOf("marlin"),
         "refresh-plugin-settings": <RefreshPluginSettings />,
       }}
     />

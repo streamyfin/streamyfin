@@ -532,12 +532,6 @@
             "POPULARITY": "Popularity"
           }
         },
-        "marlin_search": {
-          "url": "URL",
-          "server_url_placeholder": "http(s)://domain.org:port",
-          "marlin_search_hint": "Enter the URL for the Marlin server. The URL should include http or https and optionally the port.",
-          "read_more_about_marlin": "Read more about Marlin."
-        },
         "streamystats": {
           "disable_streamystats": "Disable Streamystats",
           "url": "URL",
@@ -748,15 +742,14 @@
         "erases_seerr_address": "Your Seerr address will be erased.",
         "erases_seerr_key": "Your Seerr API key will be erased.",
         "erases_streamystats_address": "Your Streamystats address will be erased.",
-        "erases_marlin_address": "Your Marlin address will be erased.",
         "erases_opensubtitles_key": "Your OpenSubtitles API key will be erased.",
         "seerr_sign_in_again": "You may have to sign in to Seerr again.",
         "all": "Reset all settings",
         "all_description": "Settings managed by your administrator stay as they are.",
         "all_confirm_title": "Reset all settings?",
         "all_confirm_changes": "Every setting goes back to your server's default, or to the app's when the server gives none.",
-        "all_confirm_integrations": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none, and you may have to sign in to Seerr again.",
-        "all_confirm_integrations_tv": "The addresses and keys of Seerr, Streamystats, Marlin and OpenSubtitles are cleared when the server gives none. You cannot sign in to Seerr from the TV's settings yet.",
+        "all_confirm_integrations": "The addresses and keys of Seerr, Streamystats and OpenSubtitles are cleared when the server gives none, and you may have to sign in to Seerr again.",
+        "all_confirm_integrations_tv": "The addresses and keys of Seerr, Streamystats and OpenSubtitles are cleared when the server gives none. You cannot sign in to Seerr from the TV's settings yet.",
         "all_confirm_kept": "Settings managed by your administrator, crash reports, accounts, servers, custom headers, the local network and downloads stay as they are.",
         "all_done": "Settings reset",
         "nothing_changed": "Nothing on this page was changed.",

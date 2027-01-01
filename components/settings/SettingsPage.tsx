@@ -66,7 +66,6 @@ const OWN_GROUP: ReadonlySet<CustomControl | KeylessRowId> = new Set<
   "custom-headers",
   "local-network",
   "streamystats-headers",
-  "marlin-headers",
 ]);
 
 /** The piece a row is drawn by: its custom control, or the row itself. */

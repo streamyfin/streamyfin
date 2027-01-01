@@ -6,7 +6,6 @@ const ERASES: Partial<Record<SettingKey, string>> = {
   seerrServerUrl: "home.settings.reset.erases_seerr_address",
   seerrApiKey: "home.settings.reset.erases_seerr_key",
   streamyStatsServerUrl: "home.settings.reset.erases_streamystats_address",
-  marlinServerUrl: "home.settings.reset.erases_marlin_address",
   openSubtitlesApiKey: "home.settings.reset.erases_opensubtitles_key",
 };
 

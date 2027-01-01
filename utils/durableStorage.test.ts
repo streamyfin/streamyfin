@@ -296,7 +296,7 @@ describe("keepDurableKeysAcrossPurges", () => {
     SETTINGS_BY_ACCOUNT_KEY,
     PLUGIN_SETTINGS_KEY,
     PLUGIN_SETTINGS_ACCOUNT_KEY,
-    ...(["seerr", "streamystats", "marlin"] as const).flatMap((name) => [
+    ...(["seerr", "streamystats"] as const).flatMap((name) => [
       `${INTEGRATION_CONFIG_KEY_PREFIX}${name}`,
       acceptedOriginsKey(name),
     ]),

@@ -5,7 +5,6 @@ import type { IntegrationKey } from "./types";
 export const INTEGRATION_ADDRESS_KEYS = {
   seerr: "seerrServerUrl",
   streamystats: "streamyStatsServerUrl",
-  marlin: "marlinServerUrl",
 } as const satisfies Record<IntegrationKey, string>;
 
 /**

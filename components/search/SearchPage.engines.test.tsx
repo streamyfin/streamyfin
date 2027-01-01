@@ -1,5 +1,5 @@
-// Spec for app/(auth)/(tabs)/(search)/index.tsx with Streamystats or Marlin as the
-// search engine. The rest of the page is in SearchPage.test.tsx.
+// Spec for app/(auth)/(tabs)/(search)/index.tsx with Streamystats as the search
+// engine. The rest of the page is in SearchPage.test.tsx.
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
@@ -71,7 +71,7 @@ jest.mock("@/components/seerr/SeerrIndexPage", () => ({
     .SeerrSearchSort,
 }));
 
-/** Streamystats or Marlin, whichever is the engine. */
+/** Streamystats. */
 const searchServer = new MockAdapter(axios);
 
 /** What Jellyfin has, by the ids or the types it is asked for. */
@@ -166,46 +166,5 @@ describe("SearchPage with Streamystats", () => {
 
     await waitFor(() => screen.getByText("Interstellar"));
     await waitFor(() => screen.getByText("Christopher Nolan"));
-  });
-});
-
-describe("SearchPage with Marlin", () => {
-  const { settings } = jest.requireMock("@/utils/atoms/settings").useSettings();
-
-  beforeEach(() => {
-    searchServer.reset();
-    settings.searchEngine = "Marlin";
-    settings.marlinServerUrl = "https://marlin.example.com";
-  });
-  afterEach(() => {
-    settings.searchEngine = "Streamystats";
-  });
-
-  test("shows what Marlin finds", async () => {
-    searchServer.onAny().reply(200, { ids: ["d1"] });
-
-    const api = await search("nolan");
-
-    await waitFor(() =>
-      expect(screen.getAllByText("Christopher Nolan").length).toBeGreaterThan(
-        0,
-      ),
-    );
-    expect(
-      api.mock.history.get.filter((request) =>
-        /persons/i.test(request.url ?? ""),
-      ),
-    ).toHaveLength(0);
-  });
-
-  test.each([
-    ["an error object", { error: "down" }],
-    ["a proxy's sign in page", "<!DOCTYPE html>"],
-  ])("asks Jellyfin when the answer is %s", async (_name, body) => {
-    searchServer.onAny().reply(200, body);
-
-    await search("nolan");
-
-    await waitFor(() => screen.getByText("Interstellar"));
   });
 });

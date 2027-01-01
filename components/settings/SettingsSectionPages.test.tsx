@@ -638,8 +638,7 @@ describe("the integrations page", () => {
     await fireEvent(field, "endEditing");
     await act(async () => {});
   };
-  const ENGINES = ["Jellyfin", "Marlin", "Streamystats"] as const;
-  const BOTH = { streamyStatsServerUrl: STATS, marlinServerUrl: STATS };
+  const ENGINES = ["Jellyfin", "Streamystats"] as const;
   // The engine the menu's trigger shows, its choices left aside.
   const engineShown = () =>
     ENGINES.filter((engine) =>
@@ -673,8 +672,6 @@ describe("the integrations page", () => {
       "seerr",
       "streamystats",
       "streamystats-headers",
-      "search",
-      "marlin-headers",
       "kefintweaks",
       "wikidata",
       "plugin",
@@ -698,8 +695,6 @@ describe("the integrations page", () => {
         "streamystats",
         "streamystats-headers",
         "seerr",
-        "search",
-        "marlin-headers",
         "kefintweaks",
         "wikidata",
         "plugin",
@@ -710,7 +705,7 @@ describe("the integrations page", () => {
       ["from the settings, with no group", {}],
       ["on a group it does not know", { group: "gone" }],
       ["on an empty group", { group: "" }],
-      ["on a group given twice", { group: ["streamystats", "search"] }],
+      ["on a group given twice", { group: ["streamystats", "wikidata"] }],
       ["on its first group", { group: "seerr" }],
     ])("keeps its usual order %s", async (_how, params) => {
       await openRoute(params);
@@ -749,21 +744,19 @@ describe("the integrations page", () => {
   it.each(ENGINES)(
     "names %s, the engine the searches go to",
     async (engine) => {
-      storeSettings({ searchEngine: engine, ...BOTH });
+      storeSettings({ searchEngine: engine, streamyStatsServerUrl: STATS });
       await renderPage("integrations");
 
       expect(engineShown()).toEqual([engine]);
     },
   );
 
-  // The Marlin and Streamystats pages each had a switch that wrote these.
+  // The Streamystats page had a switch that wrote these.
   it.each<[Settings["searchEngine"], Settings["searchEngine"]]>([
-    ["Jellyfin", "Marlin"],
     ["Jellyfin", "Streamystats"],
-    ["Marlin", "Jellyfin"],
     ["Streamystats", "Jellyfin"],
   ])("sends the searches from %s to %s in one menu", async (from, to) => {
-    storeSettings({ searchEngine: from, ...BOTH });
+    storeSettings({ searchEngine: from, streamyStatsServerUrl: STATS });
     await renderPage("integrations");
 
     await chooseIn("searchEngine", to);
@@ -771,10 +764,9 @@ describe("the integrations page", () => {
     expect(stored().searchEngine).toBe(to);
   });
 
-  describe.each([
-    ["Streamystats", "streamyStatsServerUrl", "Marlin", "marlinServerUrl"],
-    ["Marlin", "marlinServerUrl", "Streamystats", "streamyStatsServerUrl"],
-  ] as const)("%s among the search engines", (engine, url, other, otherUrl) => {
+  describe("Streamystats among the search engines", () => {
+    const KEY = "streamyStatsServerUrl";
+    const PICKED = { searchEngine: "Streamystats" } as const;
     const greyed = () =>
       rowOf("searchEngine")
         .getAllByRole("menuitem")
@@ -782,83 +774,75 @@ describe("the integrations page", () => {
         .map((item) => item.props.children);
 
     // Chosen without an address, every search came back empty.
-    it("cannot be chosen without its address, the other's in place", async () => {
-      storeSettings({ [otherUrl]: STATS });
+    it("cannot be chosen without its address", async () => {
       await renderPage("integrations");
-      expect(greyed()).toEqual([engine]);
+      expect(greyed()).toEqual(["Streamystats"]);
 
-      await chooseIn("searchEngine", engine);
+      await chooseIn("searchEngine", "Streamystats");
+
       expect(stored().searchEngine).toBeUndefined();
-
-      await chooseIn("searchEngine", other);
-      expect(stored().searchEngine).toBe(other);
     });
 
     it("can be chosen as soon as its address is in place", async () => {
       await renderPage("integrations");
-      expect(greyed()).toContain(engine);
-      await typeInto(url, "stats.example.com");
-      await waitFor(() => expect(greyed()).toEqual([other]));
+      await typeInto(KEY, "stats.example.com");
+      await waitFor(() => expect(greyed()).toEqual([]));
 
-      await chooseIn("searchEngine", engine);
+      await chooseIn("searchEngine", "Streamystats");
 
-      expect(stored().searchEngine).toBe(engine);
+      expect(stored().searchEngine).toBe("Streamystats");
     });
 
     // Another account of the device can have its address: the pick is kept.
     it("reads as Jellyfin, which answers, when chosen before without an address", async () => {
-      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
+      storeSettings(PICKED);
       await renderPage("integrations");
 
       expect(engineShown()).toEqual(["Jellyfin"]);
-      expect(greyed()).toEqual([engine]);
-      expect(store.get(settingsAtom)?.searchEngine).toBe(engine);
+      expect(greyed()).toEqual(["Streamystats"]);
+      expect(store.get(settingsAtom)?.searchEngine).toBe("Streamystats");
     });
 
     // The pick is the device's: another account can have its own address.
-    it.each([
-      [engine, "is answered by Jellyfin", "Jellyfin"],
-      [other, "stays", other],
-    ])(
-      "with the address emptied, %s %s, and the pick is kept",
-      async (chosen, _outcome, answers) => {
-        storeSettings({ searchEngine: chosen, ...BOTH });
+    it.each(ENGINES)(
+      "with the address emptied, Jellyfin answers and %s stays the pick",
+      async (chosen) => {
+        storeSettings({ searchEngine: chosen, [KEY]: STATS });
         await renderPage("integrations");
 
-        await typeInto(url, "");
+        await typeInto(KEY, "");
 
-        expect(stored()[url]).toBe("");
+        expect(stored()[KEY]).toBe("");
         expect(store.get(settingsAtom)?.searchEngine).toBe(chosen);
-        expect(engineShown()).toEqual([answers]);
+        expect(engineShown()).toEqual(["Jellyfin"]);
       },
     );
 
     it("stays the pick an administrator locked, with the address emptied", async () => {
-      lock({ searchEngine: engine });
-      storeSettings({ searchEngine: engine, [url]: STATS });
+      lock(PICKED);
+      storeSettings({ ...PICKED, [KEY]: STATS });
       await renderPage("integrations");
 
-      await typeInto(url, "");
+      await typeInto(KEY, "");
 
-      expect(stored()).toMatchObject({ [url]: "", searchEngine: engine });
+      expect(stored()).toMatchObject({ [KEY]: "", ...PICKED });
       expect(engineShown()).toEqual(["Jellyfin"]);
     });
 
     it("stays the engine when an administrator locked its address", async () => {
-      lock({ [url]: STATS });
-      storeSettings({ searchEngine: engine, [otherUrl]: STATS });
+      lock({ [KEY]: STATS });
+      storeSettings(PICKED);
       await renderPage("integrations");
 
-      await typeInto(url, "");
+      await typeInto(KEY, "");
 
       expect(greyed()).toEqual([]);
-      expect(engineShown()).toEqual([engine]);
+      expect(engineShown()).toEqual(["Streamystats"]);
     });
   });
 
   it.each<[string, keyof Settings]>([
     ["the Streamystats address", "streamyStatsServerUrl"],
-    ["the Marlin address", "marlinServerUrl"],
   ])("opens no keyboard on %s an administrator set", async (_what, key) => {
     lock({ [key]: STATS });
     await renderPage("integrations");
@@ -1026,8 +1010,6 @@ describe("the integrations page", () => {
       "http://down.example.com/",
       "http://down.example.com",
     ],
-    ["marlinServerUrl", "marlin.example.com", "https://marlin.example.com"],
-    ["marlinServerUrl", "http://down.example.com/", "http://down.example.com"],
   ])(
     "writes %s typed as %s as the address that answers, %s",
     async (key, typed, written) => {
@@ -1039,14 +1021,12 @@ describe("the integrations page", () => {
     },
   );
 
-  it("types the addresses on the keyboard made for them", async () => {
+  it("types the address on the keyboard made for it", async () => {
     await renderPage("integrations");
 
     expect(
-      ["streamyStatsServerUrl", "marlinServerUrl"].map(
-        (key) => screen.getByTestId(`setting-${key}`).props.keyboardType,
-      ),
-    ).toEqual(["url", "url"]);
+      screen.getByTestId("setting-streamyStatsServerUrl").props.keyboardType,
+    ).toBe("url");
   });
 
   it("says at which address the server answered", async () => {
@@ -1401,7 +1381,7 @@ describe("the integrations page", () => {
         } as never);
         storeSettings({
           [KEY]: address,
-          marlinServerUrl: "https://m.example.com",
+          useKefinTweaks: true,
         });
         await renderPage("integrations");
         await typeInto(KEY, "stats.example.com");
@@ -1410,7 +1390,10 @@ describe("the integrations page", () => {
         expect(field().props.value).toBe(address);
         await answer("stats.example.com");
 
-        expect(stored()).toMatchObject({ [KEY]: address, marlinServerUrl: "" });
+        expect(stored()).toMatchObject({
+          [KEY]: address,
+          useKefinTweaks: false,
+        });
         expect(field().props.value).toBe(address);
         expect(
           screen.queryByText(i18n.t("server_url.resolved", { url: STATS })),
@@ -1432,46 +1415,43 @@ describe("the integrations page", () => {
       expect(stored()[KEY]).toBe("");
     });
 
-    describe.each(["streamyStatsServerUrl", "marlinServerUrl"] as const)(
-      "%s, its page left",
-      (key) => {
-        const SIGNED_IN = { ServerId: "server-1", Id: "user-1" };
-        afterEach(() => store.set(userAtom, SIGNED_IN));
-        const leaveWhileResolving = async () => {
-          await act(async () => store.set(userAtom, SIGNED_IN));
-          await renderPage("integrations");
-          await typeInto(key, "stats.example.com");
-          await screen.unmount();
-        };
+    describe("its page left", () => {
+      const SIGNED_IN = { ServerId: "server-1", Id: "user-1" };
+      afterEach(() => store.set(userAtom, SIGNED_IN));
+      const leaveWhileResolving = async () => {
+        await act(async () => store.set(userAtom, SIGNED_IN));
+        await renderPage("integrations");
+        await typeInto(KEY, "stats.example.com");
+        await screen.unmount();
+      };
 
-        // The settings are shared by the accounts: written now, the address
-        // would be sent the next account's token.
-        it.each([
-          ["another user", { ServerId: "server-1", Id: "user-2" }],
-          [
-            "the same user id on another server",
-            { ServerId: "server-2", Id: "user-1" },
-          ],
-          ["nobody", null],
-        ])("is dropped with %s signed in at the answer", async (_who, user) => {
-          await leaveWhileResolving();
-          await act(async () => store.set(userAtom, user));
-          await answer("stats.example.com");
+      // The settings are shared by the accounts: written now, the address
+      // would be sent the next account's token.
+      it.each([
+        ["another user", { ServerId: "server-1", Id: "user-2" }],
+        [
+          "the same user id on another server",
+          { ServerId: "server-2", Id: "user-1" },
+        ],
+        ["nobody", null],
+      ])("is dropped with %s signed in at the answer", async (_who, user) => {
+        await leaveWhileResolving();
+        await act(async () => store.set(userAtom, user));
+        await answer("stats.example.com");
 
-          expect(stored()[key]).toBeUndefined();
-        });
+        expect(stored()[KEY]).toBeUndefined();
+      });
 
-        it("is written with the same account, its profile read again", async () => {
-          await leaveWhileResolving();
-          await act(async () =>
-            store.set(userAtom, { ...SIGNED_IN, Name: "Ada" }),
-          );
-          await answer("stats.example.com");
+      it("is written with the same account, its profile read again", async () => {
+        await leaveWhileResolving();
+        await act(async () =>
+          store.set(userAtom, { ...SIGNED_IN, Name: "Ada" }),
+        );
+        await answer("stats.example.com");
 
-          expect(stored()[key]).toBe(STATS);
-        });
-      },
-    );
+        expect(stored()[KEY]).toBe(STATS);
+      });
+    });
 
     it("shows the address in force on a page opened again", async () => {
       await renderPage("integrations");
@@ -1513,9 +1493,13 @@ describe("the integrations page", () => {
         ),
       "streamystats",
     ],
-    ["the search engine", () => chooseIn("searchEngine", "Marlin"), "search"],
+    [
+      "the search engine",
+      () => chooseIn("searchEngine", "Streamystats"),
+      "search",
+    ],
   ])("asks again what %s changes", async (_what, change, family) => {
-    storeSettings(BOTH);
+    storeSettings({ streamyStatsServerUrl: STATS });
     const client = new QueryClient({
       defaultOptions: { queries: { gcTime: Number.POSITIVE_INFINITY } },
     });
@@ -1606,17 +1590,16 @@ describe("the integrations page", () => {
     expect(stored().searchEngine).toBeUndefined();
   });
 
-  it.each([
-    ["streamystats-docs", "https://github.com/fredrikburmester/streamystats"],
-    ["marlin-docs", "https://github.com/fredrikburmester/marlin-search"],
-  ])("opens %s at %s", async (row, url) => {
+  it("opens the page about Streamystats", async () => {
     const { Linking } = require("react-native");
     const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
     await renderPage("integrations");
 
-    await fireEvent.press(screen.getByTestId(`setting-${row}`));
+    await fireEvent.press(screen.getByTestId("setting-streamystats-docs"));
 
-    expect(open).toHaveBeenCalledWith(url);
+    expect(open).toHaveBeenCalledWith(
+      "https://github.com/fredrikburmester/streamystats",
+    );
     open.mockRestore();
   });
 

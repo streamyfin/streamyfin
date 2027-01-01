@@ -3,11 +3,11 @@ import { resolveServerUrl } from "../resolve";
 import { reachabilityProbe } from "./reachability";
 
 const headers = { "X-Proxy-Secret": "example" };
-const HTTPS = "https://marlin.example.com";
-const HTTP = "http://marlin.example.com";
+const HTTPS = "https://stats.example.com";
+const HTTP = "http://stats.example.com";
 
 const resolve = () =>
-  resolveServerUrl("marlin.example.com", reachabilityProbe, {
+  resolveServerUrl("stats.example.com", reachabilityProbe, {
     headers: () => headers,
     timeoutMs: 20,
   });
@@ -64,7 +64,7 @@ test("goes on to http, headers included, when https gives no answer", async () =
 });
 
 test("does not take the 404 iOS makes up for an address it cannot read", async () => {
-  const made: FakeAnswer = { status: 404, url: "file:///marlin" };
+  const made: FakeAnswer = { status: 404, url: "file:///stats" };
   serveOrigins({ [HTTPS]: made, [HTTP]: made });
 
   await expect(resolve()).resolves.toEqual({

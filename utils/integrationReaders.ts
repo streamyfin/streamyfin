@@ -5,7 +5,6 @@ import type { IntegrationKey } from "@/utils/customHeaders";
 const READERS: Record<IntegrationKey, readonly string[]> = {
   seerr: ["search", "seerr"],
   streamystats: ["search", "streamystats"],
-  marlin: ["search"],
 };
 
 /** Asks them again once the address or the headers they go with have changed. */

@@ -139,17 +139,17 @@ describe("makeIntegrationHeadersReadableWhileLocked", () => {
 
   test("leaves an integration with nothing to move as it is", () => {
     updateIntegrationHeaderConfig(
-      "marlin",
+      "seerr",
       {
         source: "jellyfin",
         customHeaders: [],
       },
       undefined,
     );
-    const config = storage.getString("custom_headers_config_marlin");
+    const config = storage.getString("custom_headers_config_seerr");
 
     makeIntegrationHeadersReadableWhileLocked();
 
-    expect(storage.getString("custom_headers_config_marlin")).toBe(config);
+    expect(storage.getString("custom_headers_config_seerr")).toBe(config);
   });
 });

@@ -5,7 +5,6 @@ import {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import axios from "axios";
 import { useLocalSearchParams, useNavigation, useSegments } from "expo-router";
 import { useAtom } from "jotai";
 import {
@@ -52,10 +51,7 @@ import {
   SeerrIndexPage,
   SeerrSearchSort,
 } from "@/components/seerr/SeerrIndexPage";
-import {
-  SEARCH_ENGINE_TIMEOUT_MS,
-  SEARCH_RESULT_LIMIT,
-} from "@/constants/Search";
+import { SEARCH_RESULT_LIMIT } from "@/constants/Search";
 import useRouter from "@/hooks/useAppRouter";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSeerr } from "@/hooks/useSeerr";
@@ -64,7 +60,6 @@ import { useTVItemActionModal } from "@/hooks/useTVItemActionModal";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useSettings } from "@/utils/atoms/settings";
-import { getIntegrationHeaders } from "@/utils/customHeaders";
 import { isAbortLikeError } from "@/utils/errors";
 import { eventBus } from "@/utils/eventBus";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -172,8 +167,8 @@ export default function SearchPage() {
     }
   }, [q]);
 
-  // Jellyfin's own search: for the sections the other engines do not cover, and
-  // for all of them while the one picked does not answer.
+  // Jellyfin's own search: for the sections Streamystats does not cover, and
+  // for all of them while it does not answer.
   const jellyfinSearchFn = useCallback(
     async ({
       types,
@@ -218,8 +213,8 @@ export default function SearchPage() {
     [api, user?.Id, serverVersion],
   );
 
-  // The ids Streamystats or Marlin answers with, best match first.
-  const searchEngineIds = useCallback(
+  // The ids Streamystats answers with, best match first.
+  const streamystatsIds = useCallback(
     async ({
       types,
       query,
@@ -229,54 +224,30 @@ export default function SearchPage() {
       query: string;
       signal?: AbortSignal;
     }): Promise<string[]> => {
-      if (searchEngine === "Streamystats") {
-        if (!settings?.streamyStatsServerUrl || !api?.accessToken) {
-          return [];
-        }
-
-        const response = await createStreamystatsApi({
-          serverUrl: settings.streamyStatsServerUrl,
-          jellyfinToken: api.accessToken,
-        }).searchIds(
-          query,
-          (types.length === 1 && STREAMYSTATS_SEARCH_TYPES[types[0]]) ||
-            "media",
-          SEARCH_RESULT_LIMIT,
-          signal,
-        );
-
-        if (response.error) {
-          throw new Error(response.error);
-        }
-
-        // searchIds answers with every list, empty when the server's body has
-        // none: covered by utils/streamystats/api.test.ts.
-        const { movies, series, episodes, audio, people } = response.data;
-        return [...movies, ...series, ...episodes, ...people, ...audio];
-      }
-
-      if (!settings?.marlinServerUrl) {
+      if (!settings?.streamyStatsServerUrl || !api?.accessToken) {
         return [];
       }
 
-      const url = `${settings.marlinServerUrl}/search?q=${encodeURIComponent(query)}&includeItemTypes=${types
-        .map((type) => encodeURIComponent(type))
-        .join("&includeItemTypes=")}`;
-
-      const response = await axios.get(url, {
+      const response = await createStreamystatsApi({
+        serverUrl: settings.streamyStatsServerUrl,
+        jellyfinToken: api.accessToken,
+      }).searchIds(
+        query,
+        (types.length === 1 && STREAMYSTATS_SEARCH_TYPES[types[0]]) || "media",
+        SEARCH_RESULT_LIMIT,
         signal,
-        timeout: SEARCH_ENGINE_TIMEOUT_MS,
-        headers: getIntegrationHeaders("marlin", settings.marlinServerUrl),
-      });
+      );
 
-      // A proxy's sign in page or an error object is no empty result.
-      const ids: unknown = response.data?.ids;
-      if (!Array.isArray(ids)) {
-        throw new Error("The answer holds no search results");
+      if (response.error) {
+        throw new Error(response.error);
       }
-      return ids;
+
+      // searchIds answers with every list, empty when the server's body has
+      // none: covered by utils/streamystats/api.test.ts.
+      const { movies, series, episodes, audio, people } = response.data;
+      return [...movies, ...series, ...episodes, ...people, ...audio];
     },
-    [api, searchEngine, settings],
+    [api, settings],
   );
 
   // Covered by components/search/SearchPage.test.tsx.
@@ -300,16 +271,13 @@ export default function SearchPage() {
           : jellyfinSearchFn({ types, query, signal });
 
       // Streamystats has no collections.
-      if (
-        searchEngine === "Jellyfin" ||
-        (searchEngine === "Streamystats" && types.includes("BoxSet"))
-      ) {
+      if (searchEngine === "Jellyfin" || types.includes("BoxSet")) {
         return askJellyfin();
       }
 
       let ids: string[];
       try {
-        ids = await searchEngineIds({ types, query, signal });
+        ids = await streamystatsIds({ types, query, signal });
       } catch (error) {
         if (signal?.aborted) {
           return [];
@@ -343,7 +311,7 @@ export default function SearchPage() {
         return [];
       }
     },
-    [api, searchEngine, searchEngineIds, jellyfinSearchFn, searchPeopleFn],
+    [api, searchEngine, streamystatsIds, jellyfinSearchFn, searchPeopleFn],
   );
 
   type HeaderSearchBarRef = {
@@ -437,7 +405,7 @@ export default function SearchPage() {
   });
 
   // Jellyfin's own search asks the Persons API, which can leave the musicians
-  // out. Marlin and Streamystats rank people themselves, so they keep theirs.
+  // out. Streamystats ranks people itself, so it keeps its own.
   const { data: actorsFound, isFetching: l8 } = useQuery({
     // The version picks between the two ways of leaving the musicians out,
     // which do not answer alike, so an answer is only good for the version
@@ -458,7 +426,7 @@ export default function SearchPage() {
     enabled: searchType === "Library" && debouncedSearch.length > 0,
   });
 
-  // Always Jellyfin: neither Marlin nor Streamystats indexes studios.
+  // Always Jellyfin: Streamystats does not index studios.
   const { data: studiosFound, isFetching: l13 } = useQuery({
     queryKey: ["search", "studios", debouncedSearch],
     queryFn: ({ signal }) =>

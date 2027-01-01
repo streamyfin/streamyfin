@@ -880,6 +880,57 @@ describe("loading the settings", () => {
   });
 });
 
+// The plugin goes on offering Marlin to the apps that still search through it.
+describe("Marlin, sent by the plugin", () => {
+  const store = getDefaultStore();
+
+  const signInWith = async (searchEngine: {
+    locked: boolean;
+    value: string;
+  }) => {
+    store.set(apiAtom, {
+      getStreamyfinPluginSettings: async () => ({
+        searchEngine,
+        marlinServerUrl: { locked: false, value: "https://marlin.example" },
+      }),
+    } as never);
+    store.set(userAtom, { Id: "bob", ServerId: "home" } as never);
+    const { result } = await renderHook(() => useSettings());
+    await act(async () => {
+      await result.current.refreshStreamyfinPluginSettings();
+    });
+    return result;
+  };
+
+  beforeEach(() => {
+    clearMmkv();
+    store.set(settingsAtom, null);
+  });
+  afterEach(async () => {
+    await cleanup();
+    store.set(settingsAtom, null);
+    store.set(pluginSettingsAtom, undefined);
+    store.set(pluginSettingsAccountAtom, null);
+    store.set(apiAtom, null);
+    store.set(userAtom, null);
+  });
+
+  test("locked, is a lock on Jellyfin", async () => {
+    const result = await signInWith({ locked: true, value: "Marlin" });
+
+    expect(result.current.settings.searchEngine).toBe("Jellyfin");
+    expect(result.current.pluginSettings?.searchEngine?.locked).toBe(true);
+  });
+
+  test("unlocked, leaves the user's pick, and seeds no address", async () => {
+    storage.set(SETTINGS_KEY, JSON.stringify({ searchEngine: "Streamystats" }));
+    const result = await signInWith({ locked: false, value: "Marlin" });
+
+    expect(result.current.settings.searchEngine).toBe("Streamystats");
+    expect(storage.getString(SETTINGS_KEY)).not.toMatch(/marlin/i);
+  });
+});
+
 describe("the TV display size", () => {
   const store = getDefaultStore();
   const displaySize = () => store.get(effectiveSettingsAtom).tvTypographyScale;

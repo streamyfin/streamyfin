@@ -133,11 +133,16 @@ describe("the settings manifest", () => {
     ]);
   });
 
-  it("keeps serving the two settings the apps in the field still read", () => {
+  it("keeps serving the three settings the apps in the field still read", () => {
     expect(manifest.retired).toEqual([
       {
         key: "enableH265ForChromecast",
         default: false,
+        reason: expect.stringMatching(/\w/),
+      },
+      {
+        key: "marlinServerUrl",
+        default: "",
         reason: expect.stringMatching(/\w/),
       },
       {
