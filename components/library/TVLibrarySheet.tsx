@@ -37,7 +37,9 @@ const LIST_PADDING = scaleSize(20);
 const OPTION_CARD = { width: 160, height: 75 };
 // A group's card carries its label and what it is set to.
 const GROUP_CARD = { width: 260, height: 96 };
-const COMPACT_CARD = { width: 72, height: 64 };
+// One letter fits at every text size. Grown, the alphabet would run off the
+// panel, which does not scroll.
+const COMPACT_SIZE = { width: scaleSize(72), height: scaleSize(64) };
 const ROW_HEIGHT = 72;
 
 type Card = {
@@ -316,7 +318,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
             {isCompact ? (
               <View key={level.group} style={styles.grid}>
                 {cards.map((card, index) =>
-                  renderCard(card, index, scaled(COMPACT_CARD)),
+                  renderCard(card, index, COMPACT_SIZE),
                 )}
               </View>
             ) : (
