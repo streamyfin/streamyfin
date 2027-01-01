@@ -1,4 +1,5 @@
 import axios from "axios";
+import { SEARCH_ENGINE_TIMEOUT_MS } from "@/constants/Search";
 import { STREAMYSTATS_REQUEST_TIMEOUT_MS } from "@/constants/Streamystats";
 import { createStreamystatsApi } from "./api";
 
@@ -101,6 +102,7 @@ describe("search ids", () => {
     actors: [],
     directors: [],
     writers: [],
+    people: [],
     total: 0,
   };
 
@@ -112,6 +114,8 @@ describe("search ids", () => {
       const response = await streamystats().searchIds("alien");
 
       expect(response.data).toEqual(NO_RESULTS);
+      // So the page can tell it from a search that found nothing.
+      expect(response.error).toBeTruthy();
     },
   );
 
@@ -128,6 +132,46 @@ describe("search ids", () => {
       episodes: ["e1", "e2"],
       total: 3,
     });
+  });
+
+  test("keeps the order the server gives people", async () => {
+    serverAnswers({
+      data: { actors: ["a1"], directors: ["d1"], people: ["d1", "a1"] },
+    });
+
+    const response = await streamystats().searchIds("nolan", "people");
+
+    expect(response.data).toMatchObject({ people: ["d1", "a1"], total: 2 });
+  });
+
+  test("counts people when the server gives no total", async () => {
+    serverAnswers({ data: { directors: ["d1"], people: ["d1"] } });
+
+    const response = await streamystats().searchIds("nolan", "people");
+
+    expect(response.data.total).toBe(1);
+    expect(response.error).toBeUndefined();
+  });
+
+  test("puts people together for a server without that list", async () => {
+    serverAnswers({
+      data: { actors: ["a1"], directors: ["d1"], writers: ["w1"] },
+    });
+
+    const response = await streamystats().searchIds("nolan", "people");
+
+    expect(response.data.people).toEqual(["a1", "d1", "w1"]);
+  });
+
+  test("gives up on a server that does not answer", async () => {
+    serverAnswers({});
+
+    await streamystats().searchIds("alien");
+
+    expect(mockGet).toHaveBeenCalledWith(
+      expect.stringContaining("/api/search?q=alien&format=ids"),
+      expect.objectContaining({ timeout: SEARCH_ENGINE_TIMEOUT_MS }),
+    );
   });
 });
 

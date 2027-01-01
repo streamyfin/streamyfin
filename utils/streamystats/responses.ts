@@ -58,8 +58,31 @@ export const toSearchIds = (body: unknown): StreamystatsSearchIdsResponse => {
     writers: idsOf(data.writers),
   };
 
+  // Streamystats up to 2.23 only has the lists by profession.
+  const ranked = idsOf(data.people);
+  const people = ranked.length
+    ? ranked
+    : [...lists.actors, ...lists.directors, ...lists.writers];
+  const { movies, series, episodes, seasons, audio } = lists;
+
   return {
-    data: { ...lists, total: totalOf(data.total, Object.values(lists)) },
-    error,
+    data: {
+      ...lists,
+      people,
+      total: totalOf(data.total, [
+        movies,
+        series,
+        episodes,
+        seasons,
+        audio,
+        people,
+      ]),
+    },
+    // Without the lists it was no search that found nothing, but no search.
+    error:
+      error ??
+      (isRecord(body) && isRecord(body.data)
+        ? undefined
+        : "The answer holds no search results"),
   };
 };
