@@ -1,6 +1,6 @@
 import { isAxiosError } from "axios";
 import { useAtomValue } from "jotai";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiAtom } from "@/utils/atoms/api";
 import { customHeadersVersionAtom } from "@/utils/customHeaders";
@@ -11,8 +11,13 @@ const useUnsentHeaderMessage = (): string | undefined => {
   const { t } = useTranslation();
   const serverUrl = useAtomValue(apiAtom)?.basePath;
   // The header is corrected on another page, with this one still mounted.
-  useAtomValue(customHeadersVersionAtom);
-  const name = serverUrl && getUnsentHeaderName(serverUrl);
+  const version = useAtomValue(customHeadersVersionAtom);
+  // Home renders often, and each look at the saved headers reads the Keychain.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(version): a new version reads the saved headers again
+  const name = useMemo(
+    () => serverUrl && getUnsentHeaderName(serverUrl),
+    [serverUrl, version],
+  );
   return name ? t("custom_headers.not_sent", { name }) : undefined;
 };
 

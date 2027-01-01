@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { AxiosError, type AxiosResponse } from "axios";
+import * as SecureStore from "expo-secure-store";
 import { Provider } from "jotai";
 import type { PropsWithChildren } from "react";
 import { clearMmkv } from "@/test-utils/mmkv";
@@ -66,6 +67,30 @@ test("names the header that was not sent, until it is corrected", async () => {
     ]),
   );
   expect(result.current).toBe("home.server_unreachable_message");
+});
+
+// Home renders often, connected or not, and each Keychain read blocks it.
+test("reads the saved headers again only when they or the server change", async () => {
+  updateServerCustomHeaders(SERVER, [
+    { key: "X-Gateway", value: "abc", enabled: true },
+  ]);
+  const { rerender } = await renderHook(() => useServerUnreachableMessage(), {
+    wrapper,
+  });
+  const reads = jest.spyOn(SecureStore, "getItem");
+
+  await rerender({});
+  await rerender({});
+  expect(reads).not.toHaveBeenCalled();
+
+  await act(async () =>
+    updateServerCustomHeaders(SERVER, [
+      { key: "X-Other", value: "abc", enabled: true },
+    ]),
+  );
+  expect(reads).toHaveBeenCalled();
+
+  reads.mockRestore();
 });
 
 // A gateway can let the connection test through and refuse the rest.
