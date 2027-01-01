@@ -36,6 +36,17 @@ const topMarginsAbove = (text: string) => {
   return margins;
 };
 
+/** The vertical gap classes from the text up to the root. */
+const verticalGapsAbove = (text: string) => {
+  const gaps: string[] = [];
+  let node = screen.getByText(text).parent;
+  while (node) {
+    gaps.push(...(node.props.className?.match(/\bgap-y-\S+/g) ?? []));
+    node = node.parent;
+  }
+  return gaps;
+};
+
 // The slide show already spaces its parts with a gap, and a gap adds to a
 // margin: with both, all that follows the birth line stood 16 pt too low.
 test("leaves the space above the biography to the slide show's gap", async () => {
@@ -43,4 +54,5 @@ test("leaves the space above the biography to the slide show's gap", async () =>
   await render(<PersonPage />);
 
   expect(topMarginsAbove("A Canadian actor.")).toEqual([]);
+  expect(verticalGapsAbove("A Canadian actor.")).toEqual(["gap-y-4"]);
 });

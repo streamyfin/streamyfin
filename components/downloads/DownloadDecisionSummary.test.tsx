@@ -211,7 +211,7 @@ describe("DownloadDecisionSummary", () => {
 
   // Green reads as "all original files", which nothing here has shown.
   it("does not colour the count green when no check answered", async () => {
-    registerCSS(".text-green-400 { color: #4ade80; }");
+    registerCSS(".text-green-400, .text-success-light { color: #4ade80; }");
     const failed = (item: BaseItemDto): ItemDecision => ({
       item,
       status: "failed",
