@@ -2,7 +2,7 @@ import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtomValue } from "jotai";
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, TVFocusGuideView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { InfiniteScrollingCollectionList } from "@/components/home/InfiniteScrollingCollectionList.tv";
 import { TVChannelsGrid } from "@/components/livetv/TVChannelsGrid";
@@ -203,7 +203,13 @@ export const TVLiveTVPage: React.FC = () => {
     }
 
     if (activeTab === "channels") {
-      return <TVChannelsGrid />;
+      // UIKit looks for the next focus straight below the tab, and one or two
+      // channels sit further left: the guide takes Down to them.
+      return (
+        <TVFocusGuideView autoFocus={Platform.OS === "ios"} style={{ flex: 1 }}>
+          <TVChannelsGrid />
+        </TVFocusGuideView>
+      );
     }
 
     // Placeholder for other tabs

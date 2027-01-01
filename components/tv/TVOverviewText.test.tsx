@@ -35,6 +35,7 @@ jest.mock("expo-router/react-navigation", () => ({
   }),
 }));
 jest.mock("@/constants/TVTypography", () => ({
+  TV_LINE_HEIGHT: 1.3,
   useScaledTVTypography: () => ({ title: 24, body: 18, callout: 16 }),
 }));
 jest.mock(

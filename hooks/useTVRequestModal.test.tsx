@@ -49,6 +49,7 @@ jest.mock("@/hooks/useTVBackPress", () =>
 
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+  useTVTextGrowth: () => 1,
 }));
 
 // The barrel carries every TV component, down to the players. The sheets only
