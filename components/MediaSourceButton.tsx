@@ -112,16 +112,18 @@ export const MediaSourceButton: React.FC<Props> = ({
     // Bitrate group
     groups.push({
       title: t("item_card.quality"),
-      options: bitrateOptions(t, selectedOptions.bitrate).map(
-        ({ label, value: bitrate, selected }) => ({
-          type: "radio" as const,
-          label,
-          value: bitrate,
-          selected,
-          onPress: () =>
-            setSelectedOptions((prev) => prev && { ...prev, bitrate }),
-        }),
-      ),
+      options: bitrateOptions(
+        t,
+        selectedOptions.bitrate,
+        selectedOptions.mediaSource,
+      ).map(({ label, value: bitrate, selected }) => ({
+        type: "radio" as const,
+        label,
+        value: bitrate,
+        selected,
+        onPress: () =>
+          setSelectedOptions((prev) => prev && { ...prev, bitrate }),
+      })),
     });
 
     // Media Source group (only if multiple sources)

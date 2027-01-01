@@ -130,6 +130,17 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
     ),
   ).current;
 
+  // The row takes the focus as it mounts, before the list can follow it: one
+  // under the edge of the screen would hold it out of sight.
+  const list = useRef<FlatList<Line>>(null);
+  const showRowInUse = () =>
+    list.current?.scrollToIndex({
+      index: opensOn,
+      viewPosition: 0.5,
+      animated: false,
+    });
+  const isShown = useRef(false);
+
   const look = lookOf(row, t);
   const panel: TVPanelContent = {
     title: look.title,
@@ -155,11 +166,19 @@ const Choices = ({ choice }: { readonly choice: TVSettingChoice }) => {
     <TVSettingsSplit place={place} initial={panel}>
       <FlatList
         {...rowsList}
+        ref={list}
         data={lines}
         keyExtractor={(line) => line.id}
         extraData={value}
         removeClippedSubviews={false}
         initialNumToRender={opensOn + ROWS_PER_SCREEN}
+        onContentSizeChange={() => {
+          if (isShown.current) return;
+          isShown.current = true;
+          if (opensOn > 0) showRowInUse();
+        }}
+        // The rows tell their size right after the list tells its own.
+        onScrollToIndexFailed={() => requestAnimationFrame(showRowInUse)}
         ListHeaderComponent={<TVPageTitle text={look.title} />}
         renderItem={({ item, index }) => {
           if ("header" in item) return <TVGroupHeader text={item.header} />;

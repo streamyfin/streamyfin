@@ -68,7 +68,7 @@ const CHANGED = Object.fromEntries(
     if (typeof initial === "boolean") return [key, !initial];
     if (typeof initial === "number") return [key, initial + 1];
     if (key === "remotePlaybackQuality") {
-      return [key, { byKind: { cast: "4 Mb/s" }, byTarget: {}, known: [] }];
+      return [key, { byKind: { cast: "4 Mbps" }, byTarget: {}, known: [] }];
     }
     return [key, "changed"];
   }),
@@ -236,8 +236,8 @@ describe("the receivers this device met", () => {
       "quality",
       contextOf({
         remotePlaybackQuality: {
-          byKind: { cast: "4 Mb/s" },
-          byTarget: { tv: "8 Mb/s" },
+          byKind: { cast: "4 Mbps" },
+          byTarget: { tv: "8 Mbps" },
           known,
         },
       }),

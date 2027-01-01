@@ -81,18 +81,39 @@ describe("buildTrackMenus", () => {
     expect(quality.map((entry) => entry.label)).toEqual([
       "Auto",
       "Max",
-      "8 Mb/s",
-      "4 Mb/s",
-      "2 Mb/s",
-      "1 Mb/s",
-      "500 Kb/s",
-      "250 Kb/s",
+      "120 Mbps",
+      "80 Mbps",
+      "60 Mbps",
+      "40 Mbps",
+      "20 Mbps",
+      "15 Mbps",
+      "10 Mbps",
+      "8 Mbps",
+      "6 Mbps",
+      "4 Mbps",
+      "3 Mbps",
+      "1.5 Mbps",
+      "720 kbps",
+      "420 kbps",
     ]);
     expect(quality.filter((entry) => entry.selected)).toEqual([
       expect.objectContaining({ label: "Max", jellyfinIndex: -1 }),
     ]);
     expect(quality[0].jellyfinIndex).toBe(-2);
     expect(quality.every((entry) => entry.requiresReload)).toBe(true);
+  });
+
+  test("leaves out the qualities well over the file's bitrate", () => {
+    const quality =
+      menus([{ Type: "Video", Index: 0, Codec: "h264", BitRate: 1_200_000 }])
+        .quality ?? [];
+    expect(quality.map((entry) => entry.label)).toEqual([
+      "Auto",
+      "Max",
+      "1.5 Mbps",
+      "720 kbps",
+      "420 kbps",
+    ]);
   });
 
   test("shows the subtitle a transcoded download burned in as its only row, as the JS player does", () => {

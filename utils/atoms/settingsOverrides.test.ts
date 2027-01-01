@@ -214,7 +214,7 @@ describe("pendingPluginDefaults", () => {
       plugin({
         remotePlaybackQuality: {
           locked: false,
-          value: { byKind: { cast: "8 Mb/s" }, byTarget: {}, known: [] },
+          value: { byKind: { cast: "8 Mbps" }, byTarget: {}, known: [] },
         },
       }),
       {},
