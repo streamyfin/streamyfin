@@ -37,9 +37,10 @@ export const useHeaderScrolled = (isScrolled: boolean) => {
 /**
  * What a page's list needs under Android's clear header: `inset` above its
  * content, which iOS adds by itself, and `onScroll`. On iOS and on a TV both
- * are nothing.
+ * are nothing. `hasList` is for a page that shows something else at times: the
+ * list it shows next starts at its top, which no scroll tells.
  */
-export const useClearHeader = () => {
+export const useClearHeader = ({ hasList = true } = {}) => {
   const page = useContext(ClearHeaderContext);
   const inset = useClearHeaderInset();
   const setScrolled = useSetAtom(setPageScrolledAtom);
@@ -50,6 +51,12 @@ export const useClearHeader = () => {
       if (page !== null) setScrolled(page, isScrolled.current);
     }, [page, setScrolled]),
   );
+
+  useEffect(() => {
+    if (hasList) return;
+    isScrolled.current = false;
+    if (page !== null) setScrolled(page, false);
+  }, [hasList, page, setScrolled]);
 
   const onScroll = useCallback(
     ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {

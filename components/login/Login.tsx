@@ -28,6 +28,7 @@ import { QuickConnectCodeModal } from "@/components/login/QuickConnectCodeModal"
 import { PreviousServersList } from "@/components/PreviousServersList";
 import { CustomHeaderSheet } from "@/components/settings/CustomHeaderSheet";
 import { Colors } from "@/constants/Colors";
+import { HEADER_ROW_HEIGHT } from "@/constants/Header";
 import { QUICK_CONNECT_BROWSER_REOPEN_DELAY_MS } from "@/constants/QuickConnect";
 import { useLoginLink } from "@/hooks/useLoginLink";
 import { useGlobalModal } from "@/providers/GlobalModalProvider";
@@ -484,7 +485,14 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, paddingBottom: 16 }}>
+    <SafeAreaView
+      style={{
+        flex: 1,
+        // Android's clear header lies over the form, which cannot scroll.
+        paddingTop: Platform.OS === "android" ? HEADER_ROW_HEIGHT : 0,
+        paddingBottom: 16,
+      }}
+    >
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}

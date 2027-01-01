@@ -82,6 +82,10 @@ jest.mock("@/components/seerr/SeerrIndexPage", () => ({
   SeerrSearchSort: jest.requireActual("@/components/search/searchSort")
     .SeerrSearchSort,
 }));
+// Picks its menu for the platform it was loaded on.
+jest.mock("@/components/search/SearchSortMenu", () => ({
+  SearchSortMenu: () => null,
+}));
 jest.mock("@/components/search/LoadingSkeleton", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -116,6 +120,7 @@ beforeAll(() =>
 );
 
 afterEach(() => {
+  stubReactNative({ OS: "ios" });
   mockSeerrApi = undefined;
   return act(() => i18next.changeLanguage("en"));
 });
@@ -138,14 +143,19 @@ describe("SearchPage", () => {
     await render(<SearchPage />, { wrapper: createPerfWrapper().Wrapper });
     const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
     api.mock.reset();
-    api.mock.onAny().reply(() => new Promise(() => {}));
+    const asked: string[] = [];
+    api.mock.onAny().reply((config) => {
+      asked.push(`${config.url} ${JSON.stringify(config.params ?? {})}`);
+      return new Promise(() => {});
+    });
     await render(mockHeader.title!());
     await fireEvent.changeText(screen.getByTestId("search-field"), "star");
     expect(screen.getByTestId("search-field").props.value).toBe("star");
+    // The page searches too, once the typing rests.
+    await waitFor(() => expect(asked.join()).toMatch(/searchTerm\W+star/i));
 
     await fireEvent.press(screen.getByLabelText("home.settings.search.clear"));
     expect(screen.getByTestId("search-field").props.value).toBe("");
-    stubReactNative({ OS: "ios" });
   });
 
   // The skeleton lies under the results. It stayed until the slowest of the

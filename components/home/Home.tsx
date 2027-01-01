@@ -92,7 +92,6 @@ const HomeMobile = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
   const insets = useSafeAreaInsets();
-  const header = useClearHeader();
   const [loading, setLoading] = useState(false);
   const { settings, refreshStreamyfinPluginSettings } = useSettings();
   const navigation = useNavigation();
@@ -213,6 +212,10 @@ const HomeMobile = () => {
   useRemapHiddenLibraries(data, user?.Id);
   // A refresh that fails keeps the libraries it had, and the home with them.
   const e1 = isError && !data;
+  // What a lost connection or a failed load shows instead does not scroll.
+  const header = useClearHeader({
+    hasList: isConnected && serverConnected === true && !e1 && !l1,
+  });
 
   const latestMediaLibraries = useMemo(() => {
     const excludedIds = new Set([

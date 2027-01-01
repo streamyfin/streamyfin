@@ -176,6 +176,13 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     };
   });
 
+  // The picture leaves under the clock: its shade stays.
+  const clockShadeStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: Math.max(0, scrollOffset.value) * (1 - PICTURE_LAG) },
+    ],
+  }));
+
   function isCloseToBottom({
     layoutMeasurement,
     contentOffset,
@@ -233,21 +240,28 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
         >
           {headerImage}
           {followsHeader && !isClockOnLight && (
-            <LinearGradient
+            <Animated.View
               testID='picture-clock-shade'
               pointerEvents='none'
-              colors={[
-                withAlpha(Colors.black, CLOCK_SHADE_ALPHA),
-                withAlpha(Colors.black, 0),
+              style={[
+                {
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: headerInset,
+                },
+                clockShadeStyle,
               ]}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: headerInset,
-              }}
-            />
+            >
+              <LinearGradient
+                colors={[
+                  withAlpha(Colors.black, CLOCK_SHADE_ALPHA),
+                  withAlpha(Colors.black, 0),
+                ]}
+                style={StyleSheet.absoluteFill}
+              />
+            </Animated.View>
           )}
         </Animated.View>
 

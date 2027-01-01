@@ -11,11 +11,16 @@ import { initReactI18next } from "react-i18next";
 import { Keyboard } from "react-native";
 import "@/augmentations/number";
 import { SETTINGS_SEARCH_DEBOUNCE_MS } from "@/constants/Settings";
+import { ClearHeaderContext } from "@/hooks/useClearHeader";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { QueryWrapper } from "@/test-utils/queryWrapper";
 import { stubReactNative } from "@/test-utils/reactNative";
 import { appRouter } from "@/test-utils/stubModules";
 import en from "@/translations/en.json";
+import {
+  scrolledPagesAtom,
+  setPageScrolledAtom,
+} from "@/utils/atoms/scrolledPages";
 import type { Settings } from "@/utils/atoms/settings";
 import { KEYLESS_ROWS, rowsOf, settingRowKey } from "@/utils/settings/layout";
 import { SETTINGS_REGISTRY } from "@/utils/settings/registry";
@@ -165,6 +170,21 @@ describe("the search field of the settings home", () => {
     expect(row("subtitleSize")).toBeNull();
     expect(row("page-playback")).toBeTruthy();
     expect(screen.getByTestId("settings-hero")).toBeTruthy();
+  });
+
+  // A result is a page's body, and opened at the top it told the header so.
+  it("leaves the header of a scrolled Android page alone", async () => {
+    await render(
+      <ClearHeaderContext.Provider value='settings-1'>
+        <SettingsHome />
+      </ClearHeaderContext.Provider>,
+      { wrapper: QueryWrapper },
+    );
+    await act(() => store.set(setPageScrolledAtom, "settings-1", true));
+    await type("subtitle size");
+    expect(row("subtitleSize")).toBeTruthy();
+    expect(store.get(scrolledPagesAtom).has("settings-1")).toBe(true);
+    store.set(setPageScrolledAtom, "settings-1", false);
   });
 
   // Pages that hold a field put the keyboard away when left: their rows going
