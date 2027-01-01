@@ -1,20 +1,13 @@
-import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
+import type {
+  BaseItemDto,
+  MediaSourceInfo,
+} from "@jellyfin/sdk/lib/generated-client/models";
+import type { TFunction } from "i18next";
 import {
   DOWNLOAD_BITS_PER_BYTE,
   DOWNLOAD_SIZE_OVERHEAD,
-  type DownloadQualityLevel,
 } from "@/constants/Downloads";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
-
-/** Bytes of a stream at this bitrate over this duration, undefined without a duration. */
-function streamBytes(
-  bitrateValue: number,
-  runTimeTicks?: number | null,
-): number | undefined {
-  if (!runTimeTicks || runTimeTicks <= 0) return undefined;
-  const durationSeconds = runTimeTicks / JELLYFIN_TICKS_PER_SECOND;
-  return (bitrateValue * durationSeconds) / DOWNLOAD_BITS_PER_BYTE;
-}
 
 /**
  * Estimates the download file size based on bitrate and video duration.
@@ -29,10 +22,18 @@ export function estimateDownloadSize(
   bitrateValue: number,
   runTimeTicks?: number | null,
 ): number | undefined {
-  const bytes = streamBytes(bitrateValue, runTimeTicks);
-  return bytes === undefined
-    ? undefined
-    : Math.floor(bytes * DOWNLOAD_SIZE_OVERHEAD);
+  if (!runTimeTicks || runTimeTicks <= 0) return undefined;
+
+  // Convert ticks to seconds (1 tick = 100 nanoseconds)
+  const durationSeconds = runTimeTicks / JELLYFIN_TICKS_PER_SECOND;
+
+  // Calculate size in bytes: (bitrate * duration) / 8
+  // Add 10% overhead for container and metadata
+  const estimatedBytes =
+    ((bitrateValue * durationSeconds) / DOWNLOAD_BITS_PER_BYTE) *
+    DOWNLOAD_SIZE_OVERHEAD;
+
+  return Math.floor(estimatedBytes);
 }
 
 /**
@@ -52,6 +53,87 @@ export function estimateTranscodeSize(
   return estimateDownloadSize(Math.min(...bitrates), runTimeTicks);
 }
 
+/** What a download weighs, wherever the app says so. */
+export interface SizeOfDownload {
+  bytes: number;
+  /** Worked out from bitrate and length, with the 10% on top. */
+  isEstimate: boolean;
+}
+
+/**
+ * Whether the server has to convert a file to keep to a bitrate. It sends one
+ * already at or under it as it is, and one whose bitrate it does not know is
+ * taken for heavier.
+ */
+export const exceedsBitrate = (
+  source: Pick<MediaSourceInfo, "Bitrate"> | null | undefined,
+  maxBitrate: number | undefined,
+): boolean =>
+  !!maxBitrate && !(source?.Bitrate && source.Bitrate <= maxBitrate);
+
+/**
+ * What one download weighs, for the sheet, its card and the running download
+ * alike: the file's own size when it comes down as it is, and an estimate when
+ * the server converts it or gives no size. Undefined when there is not enough
+ * to tell. `isTranscoded` is what the server said, once it did.
+ */
+export function sizeOfDownload(
+  item: Pick<BaseItemDto, "RunTimeTicks">,
+  source:
+    | Pick<MediaSourceInfo, "Size" | "Bitrate" | "RunTimeTicks">
+    | null
+    | undefined,
+  {
+    maxBitrate,
+    isTranscoded = exceedsBitrate(source, maxBitrate),
+  }: { maxBitrate?: number; isTranscoded?: boolean },
+): SizeOfDownload | undefined {
+  if (!isTranscoded && source?.Size) {
+    return { bytes: source.Size, isEstimate: false };
+  }
+  const bytes = estimateTranscodeSize(
+    // A file that comes down as it is keeps its own bitrate.
+    isTranscoded ? maxBitrate : undefined,
+    source?.Bitrate,
+    // A version can have a length of its own.
+    source?.RunTimeTicks ?? item.RunTimeTicks,
+  );
+  return bytes ? { bytes, isEstimate: true } : undefined;
+}
+
+/**
+ * What several weigh together. Undefined when one is not known: a sum with a
+ * gap in it would promise less than what comes down.
+ */
+export function sizeOfDownloads(
+  sizes: readonly (SizeOfDownload | undefined)[],
+): SizeOfDownload | undefined {
+  if (sizes.length === 0) return undefined;
+  const total: SizeOfDownload = { bytes: 0, isEstimate: false };
+  for (const size of sizes) {
+    if (!size) return undefined;
+    total.bytes += size.bytes;
+    total.isEstimate ||= size.isEstimate;
+  }
+  return total;
+}
+
+/** A size in the few digits a choice needs: 1.1 GB, 22.1 GB, 598 GB. */
+export function readableDownloadSize(bytes: number): string {
+  const unit =
+    1000 ** Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1000));
+  return bytes.bytesToReadable(bytes / unit >= 100 ? 0 : 1);
+}
+
+/** The same, with the sign of an estimate before one: "≈ 13.2 GB". */
+export function downloadSizeLabel(
+  t: TFunction,
+  { bytes, isEstimate }: SizeOfDownload,
+): string {
+  const size = readableDownloadSize(bytes);
+  return isEstimate ? t("item_card.download.about_size", { size }) : size;
+}
+
 /** Direct downloads report their real length; do not seed an estimated total. */
 export function estimateDownloadActivitySize(
   mediaSource: Pick<MediaSourceInfo, "TranscodingUrl" | "Bitrate">,
@@ -60,65 +142,4 @@ export function estimateDownloadActivitySize(
 ): number | undefined {
   if (!mediaSource.TranscodingUrl) return undefined;
   return estimateTranscodeSize(maxBitrate, mediaSource.Bitrate, runTimeTicks);
-}
-
-/** What the server says of a source; a figure can be missing, or 0 when it has none. */
-export type DownloadSource = Pick<
-  MediaSourceInfo,
-  "Size" | "Bitrate" | "RunTimeTicks"
->;
-
-/** The exact size of the original, undefined when the server has none. Never a guess. */
-export function originalDownloadSize(
-  source: DownloadSource,
-): number | undefined {
-  return source.Size && source.Size > 0 ? source.Size : undefined;
-}
-
-/**
- * About what a conversion weighs, undefined without a duration. No overhead
- * here: that margin keeps a progress bar from filling too early, and would
- * announce 3.2 GB for a file that weighs 2.8.
- */
-export function convertedDownloadSize(
-  source: DownloadSource,
-  level: DownloadQualityLevel,
-): number | undefined {
-  const bytes = streamBytes(level.bitrate, source.RunTimeTicks);
-  return bytes === undefined ? undefined : Math.floor(bytes);
-}
-
-/**
- * What one source weighs at a level, or as the original without one: the
- * lighter of the two, since a level never makes a download heavier. When only
- * one of them is known it stands, as the most the download can weigh.
- */
-export function downloadSizeAt(
-  source: DownloadSource,
-  level: DownloadQualityLevel | undefined,
-): number | undefined {
-  const original = originalDownloadSize(source);
-  if (!level) return original;
-  const converted = convertedDownloadSize(source, level);
-  if (original === undefined || converted === undefined) {
-    return original ?? converted;
-  }
-  return Math.min(original, converted);
-}
-
-/**
- * What a season weighs, episode by episode. Undefined as soon as one episode
- * has no known size: a total that leaves some out would pass for the real one.
- */
-export function totalDownloadSize(
-  sources: readonly DownloadSource[],
-  level: DownloadQualityLevel | undefined,
-): number | undefined {
-  let total = 0;
-  for (const source of sources) {
-    const size = downloadSizeAt(source, level);
-    if (size === undefined) return undefined;
-    total += size;
-  }
-  return total;
 }

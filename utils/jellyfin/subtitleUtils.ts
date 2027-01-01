@@ -430,12 +430,26 @@ type LangTag = {
 };
 
 /**
+ * Tags already read. A library has some dozens, and a long series compares
+ * them for every track of hundreds of episodes.
+ */
+const parsedTags = new Map<string, LangTag>();
+
+/**
  * Split a language tag into the parts that tell two tracks apart: the language
  * as 639-2/B, plus the script, region and variants when the tag names them
  * ("pt-BR", "zh-Hant", "sr-Latn-RS", "ca-valencia", "de-CH-1901").
  * Extended-language subtags and extensions are dropped.
  */
 const parseLangTag = (raw: string): LangTag => {
+  const known = parsedTags.get(raw);
+  if (known) return known;
+  const tag = readLangTag(raw);
+  parsedTags.set(raw, tag);
+  return tag;
+};
+
+const readLangTag = (raw: string): LangTag => {
   const [primary, ...rest] = raw.trim().toLowerCase().split(/[-_]/);
   const language = LANG_CANONICAL[primary] ?? primary;
   let script: string | undefined;
@@ -517,6 +531,16 @@ const langAffinity = (a?: string | null, b?: string | null): number => {
  */
 export const langEq = (a?: string | null, b?: string | null): boolean =>
   langAffinity(a, b) > 0;
+
+/**
+ * One spelling per language tag, for counting tracks by language: "de", "deu"
+ * and "ger" are the same one, "pt-BR" and "por" are not. It reads as a tag
+ * itself, so {@link langEq} takes it.
+ */
+export const languageKey = (tag: string): string => {
+  const { language, script, region, variants } = parseLangTag(tag);
+  return [language, script, region, ...variants].filter(Boolean).join("-");
+};
 
 /**
  * The entries of `items` whose language agrees best with `lang`, in their

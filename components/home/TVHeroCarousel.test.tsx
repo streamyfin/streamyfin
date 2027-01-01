@@ -6,7 +6,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react-native";
-import { Provider as JotaiProvider } from "jotai";
+import { getDefaultStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
 import { Animated, Dimensions, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
@@ -19,7 +19,13 @@ import {
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  defaultValues,
+  settingsAtom,
+  TVTypographyScale,
+} from "@/utils/atoms/settings";
 import * as scaleSizeModule from "@/utils/scaleSize";
+import { TV_HERO_TEXT_FADE_DISTANCE } from "./tvHeroLayout";
 
 stubReactNative({ isTV: true });
 
@@ -241,6 +247,51 @@ describe("TVHeroCarousel", () => {
       backdropUrlBefore,
     );
     expect(prefetchServerImage).not.toHaveBeenCalled();
+  });
+
+  describe("when the page scrolls down to the rows", () => {
+    const store = getDefaultStore();
+    const before = store.get(settingsAtom);
+    afterEach(() => act(async () => store.set(settingsAtom, before as never)));
+
+    const openWith = async (scale: TVTypographyScale) => {
+      jest
+        .spyOn(scaleSizeModule, "scaleSize")
+        .mockImplementation((size) => size);
+      store.set(settingsAtom, { ...defaultValues, tvTypographyScale: scale });
+      const scrollY = new Animated.Value(0);
+      await render(
+        <TVHeroCarousel items={[WITH_BACKDROP]} scrollY={scrollY} />,
+        { wrapper: UnderNativeTabs },
+      );
+      return scrollY;
+    };
+    const heroText = () => screen.getByTestId("tv-hero-text");
+
+    it.each([TVTypographyScale.Large, TVTypographyScale.ExtraLarge])(
+      "takes its text from under the tab bar in %s, and back at the top",
+      async (scale) => {
+        const scrollY = await openWith(scale);
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+
+        await act(async () => scrollY.setValue(TV_HERO_TEXT_FADE_DISTANCE));
+        expect(heroText()).toHaveStyle({ opacity: 0 });
+
+        await act(async () => scrollY.setValue(0));
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+      },
+    );
+
+    it.each([TVTypographyScale.Small, TVTypographyScale.Default])(
+      "leaves its text as it was in %s",
+      async (scale) => {
+        const scrollY = await openWith(scale);
+
+        await act(async () => scrollY.setValue(400));
+
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+      },
+    );
   });
 
   // getItemImageUrl answers null for an item with no image, where the old

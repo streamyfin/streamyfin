@@ -14,3 +14,6 @@ export const UNANSWERED_READ_RETRY_MS = 15_000;
 
 /** Fallback refresh for visible TV content; playback events refresh it sooner. */
 export const TV_CONTENT_REFRESH_MS = 60_000;
+
+/** How long the server's list of languages is kept: it changes with the server's version. */
+export const CULTURES_STALE_MS = 12 * 60 * 60_000;

@@ -91,6 +91,7 @@ const renderRemote = async (initial: {
 }) => {
   const calls = {
     togglePlay: jest.fn(),
+    setPlayback: jest.fn(),
     onInteraction: jest.fn(),
     onSeekLeft: jest.fn(),
     onSeekRight: jest.fn(),
@@ -115,6 +116,32 @@ const renderRemote = async (initial: {
 };
 const press = (eventType: string, eventKeyAction = 1) =>
   mockRemote({ eventType, eventKeyAction } as TVRemoteKeyEvent);
+
+// Some remotes have two keys where others have one that does both.
+describe("a remote with separate Play and Pause keys", () => {
+  test.each([
+    { key: "pause", playing: false, showControls: true, sheet: false },
+    { key: "pause", playing: false, showControls: false, sheet: false },
+    { key: "pause", playing: false, showControls: false, sheet: true },
+    { key: "play", playing: true, showControls: true, sheet: false },
+    { key: "play", playing: true, showControls: false, sheet: false },
+    { key: "play", playing: true, showControls: false, sheet: true },
+  ])(
+    "$key asks for its own state, controls shown: $showControls, sheet open: $sheet",
+    async ({ key, playing, showControls, sheet }) => {
+      const { calls } = await renderRemote({
+        showControls,
+        disableSeeking: sheet,
+      });
+
+      press(key);
+
+      expect(calls.setPlayback.mock.calls).toEqual([[playing]]);
+      expect(calls.togglePlay).not.toHaveBeenCalled();
+      expect(calls.onInteraction).toHaveBeenCalledTimes(1);
+    },
+  );
+});
 
 // A sheet is a route above the player, and the remote's events reach both.
 describe("with a sheet open over the player", () => {

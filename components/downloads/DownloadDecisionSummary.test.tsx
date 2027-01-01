@@ -1,6 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import i18next from "i18next";
+import type { ComponentProps } from "react";
 import { initReactI18next } from "react-i18next";
 import { StyleSheet } from "react-native";
 import type {
@@ -8,7 +9,7 @@ import type {
   ItemDecision,
 } from "@/hooks/useDownloadDecisions";
 import en from "@/translations/en.json";
-import { DownloadDecisionSummary } from "./DownloadDecisionSummary";
+import { DownloadDecisionSummary as Summary } from "./DownloadDecisionSummary";
 
 // The list scrolls through gesture handler's ScrollView, which the sheet's own
 // pan defers to; here a plain one stands in for it.
@@ -30,6 +31,11 @@ beforeAll(() =>
     interpolation: { escapeValue: false },
   }),
 );
+
+/** At Max, which most of this is about. */
+const DownloadDecisionSummary = (
+  props: Omit<ComponentProps<typeof Summary>, "isCapped">,
+) => <Summary isCapped={false} {...props} />;
 
 const episode = (season: number, number: number): BaseItemDto => ({
   Id: `s${season}e${number}`,
@@ -68,14 +74,51 @@ describe("DownloadDecisionSummary", () => {
     expect(screen.toJSON()).toBeNull();
   });
 
-  it("says a single item comes down as the original file", async () => {
-    await render(
-      <DownloadDecisionSummary
-        decisions={decisionsOf([direct(episode(1, 1))])}
+  it("has nothing to say of files that come down as they are", async () => {
+    for (const items of [
+      [direct(episode(1, 1))],
+      [direct(episode(1, 1)), direct(episode(1, 2))],
+    ]) {
+      await render(<DownloadDecisionSummary decisions={decisionsOf(items)} />);
+      expect(screen.toJSON()).toBeNull();
+    }
+  });
+
+  // A lower quality is a transcode: saying so tells nothing.
+  it("leaves out a transcode that the quality picked explains", async () => {
+    const forQuality = transcode(episode(1, 1), [
+      "ContainerBitrateExceedsLimit",
+    ]);
+    const { rerender } = await render(
+      <Summary isCapped decisions={decisionsOf([forQuality])} />,
+    );
+    expect(screen.toJSON()).toBeNull();
+
+    await rerender(
+      <Summary
+        isCapped
+        decisions={decisionsOf([
+          forQuality,
+          transcode(episode(1, 2), [
+            "ContainerBitrateExceedsLimit",
+            "SubtitleCodecNotSupported",
+          ]),
+        ])}
       />,
     );
+    await fireEvent.press(screen.getByText("0 direct · 2 transcoded"));
+    expect(screen.queryByText(/S01E01/)).toBeNull();
+    expect(screen.getByText(/^S01E02 .*Subtitles burned in$/)).toBeTruthy();
+  });
 
-    expect(screen.getByText("Direct download, original file")).toBeTruthy();
+  it("does not take a transcode without a reason for the quality's", async () => {
+    await render(
+      <Summary
+        isCapped
+        decisions={decisionsOf([transcode(episode(1, 1), [])])}
+      />,
+    );
+    expect(screen.getByText("Will be transcoded")).toBeTruthy();
   });
 
   it("gives a single transcode's reasons", async () => {
@@ -104,16 +147,16 @@ describe("DownloadDecisionSummary", () => {
     expect(screen.getByText("Will be transcoded")).toBeTruthy();
   });
 
-  it("shows progress until every episode is checked", async () => {
+  it("waits until every episode is checked", async () => {
     const items: ItemDecision[] = Array.from({ length: 22 }, (_, index) =>
       index < 14
-        ? direct(episode(1, index + 1))
+        ? transcode(episode(1, index + 1), [])
         : { item: episode(1, index + 1), status: "checking" },
     );
 
     await render(<DownloadDecisionSummary decisions={decisionsOf(items)} />);
 
-    expect(screen.getByText("Checking 14 of 22…")).toBeTruthy();
+    expect(screen.toJSON()).toBeNull();
   });
 
   it("lists the episodes that transcode on press", async () => {

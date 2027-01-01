@@ -6,6 +6,7 @@ import BackgroundDownloader, {
   type DownloadErrorEvent,
   type DownloadProgressEvent,
 } from "@/modules/background-downloader";
+import { sizeOfDownload } from "@/utils/downloadSize";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import { isTranscoded } from "../door/handOver";
 import {
@@ -181,12 +182,11 @@ export function useDownloadEventHandlers({
           // Transcoding - estimate from bitrate
           const process = processes.find((p) => p.id === processId);
           if (process) {
-            const { estimateTranscodeSize } = require("@/utils/downloadSize");
-            estimatedTotalBytes = estimateTranscodeSize(
-              process.maxBitrate.value,
-              process.mediaSource?.Bitrate,
-              process.item.RunTimeTicks,
-            );
+            estimatedTotalBytes = sizeOfDownload(
+              process.item,
+              process.mediaSource,
+              { maxBitrate: process.maxBitrate.value, isTranscoded: true },
+            )?.bytes;
           }
         }
 
