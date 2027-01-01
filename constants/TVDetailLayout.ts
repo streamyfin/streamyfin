@@ -13,3 +13,6 @@ export const TV_DETAIL_EPISODE_WIDTH_RATIO = 0.35;
 // Maximum share of the window occupied by the full overview dialog.
 export const TV_OVERVIEW_MODAL_WIDTH_RATIO = 0.5;
 export const TV_OVERVIEW_MODAL_MAX_HEIGHT_RATIO = 0.8;
+
+// Height of the box a detail page draws the title's logo in, at 1080p.
+export const TV_DETAIL_LOGO_HEIGHT = 150;

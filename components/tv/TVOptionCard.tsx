@@ -2,7 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
 
@@ -29,12 +32,15 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
       focusable,
       onPress,
       onFocus,
-      width = 160,
-      height = 75,
+      width: givenWidth,
+      height: givenHeight,
     },
     ref,
   ) => {
     const typography = useScaledTVTypography();
+    const cardScale = useTVCardScale();
+    const width = givenWidth ?? 160 * cardScale;
+    const height = givenHeight ?? 75 * cardScale;
     const { focused, handleFocus, handleBlur, animatedStyle } =
       useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
 

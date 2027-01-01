@@ -5,20 +5,21 @@ import {
   TV_DETAIL_OVERVIEW_MAX_WIDTH_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
+import { getTVDetailSidePadding, getTVDetailTop } from "@/constants/TVSizes";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { scaleSize } from "@/utils/scaleSize";
 
 export const ItemContentSkeletonTV: React.FC = () => {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
   return (
     <View
       style={{
         flex: 1,
         flexDirection: "row",
-        paddingTop: insets.top + scaleSize(140),
-        paddingHorizontal: insets.left + scaleSize(80),
+        paddingTop: getTVDetailTop(insets.top, windowWidth, windowHeight),
+        paddingHorizontal: getTVDetailSidePadding(insets.left),
       }}
     >
       {/* Left side - Content placeholders */}

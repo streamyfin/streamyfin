@@ -13,7 +13,10 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv/TVOptionCard";
 import { TV_PANEL_BACKING } from "@/constants/Colors";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import type {
   TVLibrarySheetGroup,
@@ -33,11 +36,12 @@ const PANEL_WIDTH = scaleSize(560);
 const EDGE_PADDING = scaleSize(48);
 const CARD_GAP = scaleSize(12);
 const LIST_PADDING = scaleSize(20);
-const OPTION_CARD = { width: scaleSize(160), height: scaleSize(75) };
+// Card sizes are for useTVCardScale(), so they grow with the text.
+const OPTION_CARD = { width: 160, height: 75 };
 // A group's card carries its label and what it is set to.
-const GROUP_CARD = { width: scaleSize(260), height: scaleSize(96) };
-const COMPACT_CARD = { width: scaleSize(72), height: scaleSize(64) };
-const ROW_HEIGHT = scaleSize(72);
+const GROUP_CARD = { width: 260, height: 96 };
+const COMPACT_CARD = { width: 72, height: 64 };
+const ROW_HEIGHT = 72;
 
 type Card = {
   key: string;
@@ -117,6 +121,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  const cardScale = useTVCardScale();
   const onlyGroup =
     sheet.groups.length === 1
       ? sheet.groups[0]
@@ -228,14 +233,18 @@ export const TVLibrarySheet: React.FC<Props> = ({
 
   const isRight = placement === "right";
   const isCompact = !!openGroup?.compact;
+  const scaled = (card: { width: number; height: number }) => ({
+    width: card.width * cardScale,
+    height: card.height * cardScale,
+  });
   const size = isRight
     ? {
         width: PANEL_WIDTH - 2 * EDGE_PADDING,
-        height: openGroup ? ROW_HEIGHT : GROUP_CARD.height,
+        height: (openGroup ? ROW_HEIGHT : GROUP_CARD.height) * cardScale,
       }
     : openGroup
-      ? OPTION_CARD
-      : GROUP_CARD;
+      ? scaled(OPTION_CARD)
+      : scaled(GROUP_CARD);
   const title =
     openGroup && (list || !isSingleGroup)
       ? `${sheet.title} · ${openGroup.label}`
@@ -300,15 +309,25 @@ export const TVLibrarySheet: React.FC<Props> = ({
             {isCompact ? (
               <View key={level.group} style={styles.grid}>
                 {cards.map((card, index) =>
-                  renderCard(card, index, COMPACT_CARD),
+                  renderCard(card, index, scaled(COMPACT_CARD)),
                 )}
               </View>
             ) : (
               // On TV the list sits in a focus guide of its own that takes no
               // style and grows to its content, so a column had nothing to
               // scroll. Stretched across a row, it stops at the panel's height.
+              // Over the groups it is as tall as their row, which would show above.
               <View
-                style={isRight ? styles.column : list ? styles.rowOver : null}
+                style={
+                  isRight
+                    ? styles.column
+                    : list
+                      ? {
+                          minHeight:
+                            GROUP_CARD.height * cardScale + 2 * LIST_PADDING,
+                        }
+                      : null
+                }
               >
                 {/* Keyed by level, so each one mounts on the card it opens on.
                     Windowed: a language filter carries the server's whole list. */}
@@ -391,8 +410,6 @@ const styles = StyleSheet.create({
   },
   column: { flex: 1, flexDirection: "row" },
   row: { overflow: "visible" },
-  // As tall as the row of groups under it, which would show above it.
-  rowOver: { minHeight: GROUP_CARD.height + 2 * LIST_PADDING },
   listContent: {
     paddingHorizontal: EDGE_PADDING,
     paddingVertical: LIST_PADDING,

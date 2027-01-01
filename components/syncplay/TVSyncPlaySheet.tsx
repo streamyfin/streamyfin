@@ -11,7 +11,10 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVOptionCard } from "@/components/tv/TVOptionCard";
 import { SYNCPLAY_TV_SHEET_DISMISS_MS } from "@/constants/SyncPlay";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import type { SyncPlayGroup } from "@/providers/SyncPlayProvider";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
@@ -47,6 +50,7 @@ interface Props {
 export function TVSyncPlaySheet({ seed, onClose }: Props) {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  const cardScale = useTVCardScale();
   const panel = useSyncPlayPanel(seed);
   const { sync, available, others, idle, memberLine } = panel;
   const { group, groupState, canCreate, connected, busy, error } = sync;
@@ -314,8 +318,8 @@ export function TVSyncPlaySheet({ seed, onClose }: Props) {
                       selected={!!card.selected}
                       hasTVPreferredFocus={first}
                       onPress={press(card)}
-                      width={scaleSize(230)}
-                      height={scaleSize(100)}
+                      width={230 * cardScale}
+                      height={100 * cardScale}
                     />
                   </View>
                 );

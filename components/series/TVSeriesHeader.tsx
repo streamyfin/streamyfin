@@ -10,7 +10,8 @@ import { Text } from "@/components/common/Text";
 import { GenreTags } from "@/components/GenreTags";
 import { OverviewText } from "@/components/OverviewText";
 import { Colors } from "@/constants/Colors";
-import { LOGO_HEIGHT } from "@/constants/Images";
+import { TV_DETAIL_LOGO_HEIGHT } from "@/constants/TVDetailLayout";
+import { getTVTitleOffset } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
@@ -27,7 +28,7 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
   const logoUrl = useMemo(() => {
     if (!api || !item) return null;
     return getItemImageUrl(api, item, "logo", {
-      height: LOGO_HEIGHT,
+      height: scaleSize(TV_DETAIL_LOGO_HEIGHT),
     });
   }, [api, item]);
 
@@ -47,18 +48,18 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
   }, [item.StartDate, item.EndDate, item.ProductionYear]);
 
   return (
-    <View style={{ flex: 1, justifyContent: "center" }}>
+    <View>
       {/* Logo or Title */}
       {logoUrl ? (
         <Image
           source={{ uri: logoUrl }}
           style={{
-            height: scaleSize(100),
+            height: scaleSize(TV_DETAIL_LOGO_HEIGHT),
             width: "80%",
             marginBottom: scaleSize(24),
           }}
           contentFit='contain'
-          contentPosition='left'
+          contentPosition='top left'
         />
       ) : (
         <Text
@@ -66,6 +67,7 @@ export const TVSeriesHeader: React.FC<TVSeriesHeaderProps> = ({ item }) => {
             fontSize: typography.display,
             fontWeight: "bold",
             color: "#FFFFFF",
+            marginTop: getTVTitleOffset(typography),
             marginBottom: scaleSize(16),
           }}
           numberOfLines={2}

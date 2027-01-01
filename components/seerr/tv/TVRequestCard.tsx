@@ -51,7 +51,7 @@ const TVPill: React.FC<{
       )}
       <Text
         style={{
-          fontSize: typography.callout * 0.85,
+          fontSize: typography.callout,
           fontWeight: "600",
           color: colors.text,
         }}

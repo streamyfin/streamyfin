@@ -142,7 +142,7 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
               {isCurrent && (
                 <Text
                   style={{
-                    fontSize: typography.callout - 4,
+                    fontSize: typography.callout,
                     color: "rgba(255,255,255,0.3)",
                     fontStyle: "italic",
                   }}
@@ -167,7 +167,7 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
               />
               <Text
                 style={{
-                  fontSize: typography.callout - 4,
+                  fontSize: typography.callout,
                   color: getSecondaryColor(),
                 }}
                 numberOfLines={1}

@@ -59,7 +59,7 @@ export function TVOverviewText({
   const textStyle = {
     color: "#E5E7EB",
     fontSize: typography.body,
-    lineHeight: Math.max(typography.body, scaleSize(32)),
+    lineHeight: Math.round(typography.body * 1.2),
   };
 
   return (

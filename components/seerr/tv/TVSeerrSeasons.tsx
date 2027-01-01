@@ -21,7 +21,10 @@ import {
   SEERR_TV_SEASON_CARD_WIDTH,
   SEERR_TV_SECTION_GAP,
 } from "@/constants/Seerr";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrPublicSettings } from "@/hooks/useSeerrPublicSettings";
 import { scaleSize } from "@/utils/scaleSize";
@@ -99,6 +102,7 @@ export const TVSeerrSeasons: React.FC<{
 }> = ({ details, offersRequest, reloading, onRequestSeason, firstCardRef }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  const cardScale = useTVCardScale();
   const publicSettings = useSeerrPublicSettings();
   const specials = publicSettings?.enableSpecialEpisodes === true;
   const partial = publicSettings?.partialRequestsEnabled !== false;
@@ -169,7 +173,7 @@ export const TVSeerrSeasons: React.FC<{
             >
               <View
                 style={{
-                  width: scaleSize(SEERR_TV_SEASON_CARD_WIDTH),
+                  width: SEERR_TV_SEASON_CARD_WIDTH * cardScale,
                   padding: scaleSize(18),
                   borderRadius: scaleSize(16),
                   backgroundColor: selected
@@ -198,7 +202,7 @@ export const TVSeerrSeasons: React.FC<{
                   </Text>
                   <Text
                     style={{
-                      fontSize: typography.callout * 0.8,
+                      fontSize: typography.callout,
                       color: "rgba(255,255,255,0.6)",
                     }}
                   >

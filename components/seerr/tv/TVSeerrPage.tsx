@@ -37,6 +37,7 @@ import {
   TV_DETAIL_HEADER_MIN_HEIGHT_RATIO,
   TV_DETAIL_POSTER_WIDTH_RATIO,
 } from "@/constants/TVDetailLayout";
+import { getTVDetailSidePadding, getTVDetailTop } from "@/constants/TVSizes";
 import { useScaledTVTypography } from "@/constants/TVTypography";
 import { BACKGROUND_IMAGE_TRANSITION } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
@@ -177,6 +178,7 @@ const TVCastCard: React.FC<TVCastCardProps> = ({
 export const TVSeerrPage: React.FC = () => {
   const typography = useScaledTVTypography();
   const insets = useSafeAreaInsets();
+  const sidePadding = getTVDetailSidePadding(insets.left);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const params = useLocalSearchParams();
   const { t } = useTranslation();
@@ -566,9 +568,9 @@ export const TVSeerrPage: React.FC = () => {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingTop: insets.top + 140,
+          paddingTop: getTVDetailTop(insets.top, windowWidth, windowHeight),
           paddingBottom: insets.bottom + 60,
-          paddingHorizontal: insets.left + 80,
+          paddingHorizontal: sidePadding,
         }}
         showsVerticalScrollIndicator={false}
       >
@@ -624,7 +626,7 @@ export const TVSeerrPage: React.FC = () => {
           </View>
 
           {/* Right side - Content */}
-          <View style={{ flex: 1, justifyContent: "center" }}>
+          <View style={{ flex: 1 }}>
             {/* Ratings */}
             {details && (
               <SeerrRatings
@@ -883,7 +885,7 @@ export const TVSeerrPage: React.FC = () => {
             style={{
               height: 1,
               width: windowWidth,
-              marginLeft: -(insets.left + 80),
+              marginLeft: -sidePadding,
             }}
           />
         )}
@@ -893,7 +895,7 @@ export const TVSeerrPage: React.FC = () => {
             style={{
               height: 1,
               width: windowWidth,
-              marginLeft: -(insets.left + 80),
+              marginLeft: -sidePadding,
             }}
           />
         )}
@@ -933,7 +935,7 @@ export const TVSeerrPage: React.FC = () => {
                 style={{
                   height: 1,
                   width: windowWidth,
-                  marginLeft: -(insets.left + 80),
+                  marginLeft: -sidePadding,
                 }}
               />
             )}
@@ -945,7 +947,7 @@ export const TVSeerrPage: React.FC = () => {
                 style={{
                   height: 1,
                   width: windowWidth,
-                  marginLeft: -(insets.left + 80),
+                  marginLeft: -sidePadding,
                 }}
               />
             )}

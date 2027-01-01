@@ -17,7 +17,10 @@ import { TVButton } from "@/components/tv";
 import { useTVFocusAnimation } from "@/components/tv/hooks/useTVFocusAnimation";
 import { SeerrStatusColors } from "@/constants/Colors";
 import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrSeasonRequest } from "@/hooks/useSeerrSeasonRequest";
@@ -55,6 +58,8 @@ const TVSeasonToggleCard: React.FC<{
   const { t } = useTranslation();
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.08 });
+  const typography = useScaledTVTypography();
+  const cardScale = useTVCardScale();
   const interactive = choosable && !row.locked && !blocked;
   const status = seasonRowStatus(row);
   const badge = row.locked ? seerrStatusBadge(status, false) : undefined;
@@ -72,6 +77,7 @@ const TVSeasonToggleCard: React.FC<{
         style={[
           animatedStyle,
           styles.seasonCard,
+          { width: 180 * cardScale },
           {
             backgroundColor: focused
               ? "#FFFFFF"
@@ -122,7 +128,7 @@ const TVSeasonToggleCard: React.FC<{
         </Text>
         <Text
           style={[
-            styles.episodeCount,
+            { fontSize: typography.callout },
             { color: focused ? "rgba(0,0,0,0.6)" : "rgba(255,255,255,0.6)" },
           ]}
         >
@@ -443,7 +449,6 @@ const styles = StyleSheet.create({
   },
   // No flex: 1 inside: in a card that sizes itself, it hid the season's name.
   seasonCard: {
-    width: 180,
     paddingVertical: 16,
     paddingHorizontal: 16,
     borderRadius: 12,
@@ -461,9 +466,6 @@ const styles = StyleSheet.create({
   seasonTitle: {
     fontWeight: "600",
     marginBottom: 4,
-  },
-  episodeCount: {
-    fontSize: 14,
   },
   statusBadge: {
     width: 22,

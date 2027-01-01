@@ -13,7 +13,10 @@ import {
 import { Text } from "@/components/common/Text";
 import { TVButton, TVOptionCard } from "@/components/tv";
 import { TVSettingsTextInput } from "@/components/tv/settings/TVSettingsTextInput";
-import { useScaledTVTypography } from "@/constants/TVTypography";
+import {
+  useScaledTVTypography,
+  useTVCardScale,
+} from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
@@ -40,6 +43,7 @@ export default function TVIssueModal() {
   const router = useRouter();
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
+  const cardScale = useTVCardScale();
   const modalState = useAtomValue(tvIssueModalAtom);
   const { seerrApi } = useSeerr();
 
@@ -153,8 +157,8 @@ export default function TVIssueModal() {
                   selected={issueType === type}
                   hasTVPreferredFocus={index === 0}
                   onPress={() => setIssueType(type)}
-                  width={scaleSize(220)}
-                  height={scaleSize(75)}
+                  width={220 * cardScale}
+                  height={75 * cardScale}
                 />
               ))}
             </ScrollView>

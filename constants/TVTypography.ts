@@ -21,19 +21,19 @@ import { scaleSize } from "@/utils/scaleSize";
 
 export const TVTypography = {
   /** Hero titles, movie/show names */
-  display: 70,
+  display: 51,
 
   /** Episode series name, major headings */
-  title: 42,
+  title: 32,
 
   /** Section headers (Cast, Technical Details, From this Series) */
   heading: 32,
 
   /** Overview, actor names, card titles, metadata */
-  body: 40,
+  body: 28,
 
   /** Secondary text, labels, subtitles */
-  callout: 26,
+  callout: 23,
 };
 
 export type TVTypographyKey = keyof typeof TVTypography;
@@ -42,11 +42,12 @@ export type TVTypographyKey = keyof typeof TVTypography;
 // SCALING
 // =============================================================================
 
+/** Text steps faster than TVSizes' posters: more text, not fewer posters. */
 const scaleMultipliers: Record<TVTypographyScale, number> = {
-  [TVTypographyScale.Small]: 0.6,
-  [TVTypographyScale.Default]: 0.7,
-  [TVTypographyScale.Large]: 0.84,
-  [TVTypographyScale.ExtraLarge]: 0.98,
+  [TVTypographyScale.Small]: 0.9,
+  [TVTypographyScale.Default]: 1,
+  [TVTypographyScale.Large]: 1.15,
+  [TVTypographyScale.ExtraLarge]: 1.3,
 };
 
 // =============================================================================
@@ -60,6 +61,17 @@ export type ScaledTVTypography = {
   body: number;
   callout: number;
 };
+
+/** The text size the card sizes below are written for, at 1080p. */
+const TV_CARD_TEXT_SIZE = 18;
+
+/**
+ * Multiplier for the size of a card that holds text, written for
+ * TV_CARD_TEXT_SIZE at 1080p. It follows the viewport like scaleSize() and the
+ * user's text size too, so a card always fits the words in it.
+ */
+export const useTVCardScale = (): number =>
+  useScaledTVTypography().callout / TV_CARD_TEXT_SIZE;
 
 // Subscribe only to the scale: useSettings() would re-render consumers on
 // every change to any setting (plugin refresh included).
