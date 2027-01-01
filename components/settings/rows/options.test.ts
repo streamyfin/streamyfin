@@ -56,7 +56,7 @@ describe("a value and its unit", () => {
     ["megabytes", 1536, "1,536 MB"],
     ["percent", 40, "40%"],
     ["share", 0.8, "80%"],
-    ["bitrate", 8_000_000, "8 Mb/s"],
+    ["bitrate", 8_000_000, "8 Mbps"],
     ["speed", 1.25, "1.25x"],
     ["songs", 1, "1 song"],
     ["songs", 3, "3 songs"],
@@ -207,9 +207,9 @@ describe("the choices of a select", () => {
     [
       "a quality by its key",
       BITRATES,
-      { key: "8 Mb/s", value: 8_000_000, height: 1080 },
-      { key: "8 Mb/s", value: 8_000_000 },
-      "8 Mb/s",
+      { key: "8 Mbps", value: 8_000_000, height: 1080 },
+      { key: "8 Mbps", value: 8_000_000 },
+      "8 Mbps",
     ],
   ])("finds %s", (_label, control, offered, stored, text) => {
     const source = "source" in control ? control.source : "cultures";

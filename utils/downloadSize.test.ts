@@ -175,7 +175,7 @@ test("a file of unknown bitrate is taken for heavier than the quality", () => {
   expect(exceedsBitrate({ Bitrate: 5_000_000 }, undefined)).toBe(false);
 });
 
-test("sizes are written in few digits, an estimate with its sign", () => {
+test("sizes are written in few digits, an estimate with its sign, on one line", () => {
   expect(
     [1_125_000_000, 22_050_000_000, 598_400_000_000, 0].map(
       readableDownloadSize,
@@ -183,8 +183,10 @@ test("sizes are written in few digits, an estimate with its sign", () => {
   ).toEqual(["1.1 GB", "22.1 GB", "598 GB", "0 Bytes"]);
   const t = ((key: string, { size }: { size: string }) =>
     `${key} ${size}`) as never;
-  expect(downloadSizeLabel(t, { bytes: 1e9, isEstimate: false })).toBe("1 GB");
+  expect(downloadSizeLabel(t, { bytes: 1e9, isEstimate: false })).toBe(
+    "1\u00a0GB",
+  );
   expect(downloadSizeLabel(t, { bytes: 1e9, isEstimate: true })).toBe(
-    "item_card.download.about_size 1 GB",
+    "item_card.download.about_size\u00a01\u00a0GB",
   );
 });

@@ -1,8 +1,14 @@
+import type { MediaSourceInfo } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
-import { BITRATES, type Bitrate, VIDEO_BITRATES } from "@/constants/Playback";
-import { bitrateLabel, PLAYBACK_BITRATES } from "@/utils/bitrate";
+import { BITRATES, type Bitrate } from "@/constants/Playback";
+import {
+  AUTO_BITRATE,
+  bitrateLabel,
+  bitratesForFile,
+  toBitrateRequest,
+} from "@/utils/bitrate";
 import { SheetMenuRow } from "./downloads/SheetRows";
 
 // The list moved to constants/Playback.ts, which utils read without this
@@ -11,19 +17,22 @@ export type { Bitrate } from "@/constants/Playback";
 export { BITRATES };
 
 /**
- * The qualities as the settings and the item pages offer them, on the phone
- * and on TV, Auto first. Told apart by key: neither Auto nor Max carries a
+ * The qualities as the item pages offer them for the version picked, on the
+ * phone and on TV, Auto first. Told apart by key: neither Auto nor Max carries a
  * bitrate.
  */
 export const bitrateOptions = (
   t: TFunction,
-  selected?: Pick<Bitrate, "key"> | null,
+  selected?: Bitrate | null,
+  mediaSource?: MediaSourceInfo | null,
 ) =>
-  PLAYBACK_BITRATES.map((bitrate) => ({
-    label: bitrateLabel(t, bitrate),
-    value: bitrate,
-    selected: bitrate.key === selected?.key,
-  }));
+  bitratesForFile(mediaSource, toBitrateRequest(selected ?? AUTO_BITRATE)).map(
+    (bitrate) => ({
+      label: bitrateLabel(t, bitrate),
+      value: bitrate,
+      selected: bitrate.key === selected?.key,
+    }),
+  );
 
 interface Props {
   onChange: (value: Bitrate) => void;
@@ -49,9 +58,9 @@ export const BitrateSelector: React.FC<Props> = ({
       : t("item_card.download.original_quality");
     return [name, sizeOf(bitrate)].filter(Boolean).join(" · ");
   };
-  const shown = VIDEO_BITRATES.find(({ key }) => key === selected?.key);
+  const shown = BITRATES.find(({ key }) => key === selected?.key);
   // The one picked stays, also where it is not worth it: it can be the default.
-  const offered = VIDEO_BITRATES.filter(
+  const offered = BITRATES.filter(
     (bitrate) => bitrate === shown || isOffered(bitrate),
   );
 

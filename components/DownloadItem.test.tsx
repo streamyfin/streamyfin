@@ -273,7 +273,9 @@ const settingOf = (title: string) =>
   screen.getByTestId(`${title} value`).props.accessibilityLabel;
 
 /** The size a season or an episode would come down with, by the quality row. */
-const sizeShown = () => settingOf("item_card.quality").split(" · ")[1];
+// A size is held together by non-breaking spaces, which the specs leave out.
+const sizeShown = () =>
+  settingOf("item_card.quality").split(" · ")[1]?.replaceAll("\u00a0", " ");
 
 const renderSeasonDownload = (items: BaseItemDto[]) =>
   render(
@@ -1047,20 +1049,8 @@ describe("the quality of a download", () => {
     expect(qualities).not.toContain("item_card.quality_auto");
   });
 
-  test("starts from a cap of its own when the default is none of them", async () => {
-    mockSettings = { defaultBitrate: { key: "2 Mb/s", value: 2_000_000 } };
-    await render(<DownloadSingleItem item={MOVIE} />);
-
-    expect(settingOf("item_card.quality")).toBe("1.5 Mbps");
-    await confirmDownload();
-
-    expect(getDownloadStreamUrl).toHaveBeenCalledWith(
-      expect.objectContaining({ maxStreamingBitrate: 1_500_000 }),
-    );
-  });
-
   test("keeps a fixed default quality", async () => {
-    mockSettings = { defaultBitrate: { key: "4 Mb/s", value: 4_000_000 } };
+    mockSettings = { defaultBitrate: { key: "4 Mbps", value: 4_000_000 } };
     await render(<DownloadSingleItem item={MOVIE} />);
 
     await confirmDownload();

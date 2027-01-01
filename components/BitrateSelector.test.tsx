@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { BITRATES, bitrateOptions } from "./BitrateSelector";
+import { BITRATES, type Bitrate, bitrateOptions } from "./BitrateSelector";
 
 jest.mock("./PlatformDropdown", () => ({ PlatformDropdown: () => null }));
 
@@ -26,15 +26,24 @@ describe("the quality choices", () => {
     ]);
   });
 
+  test("leave out those well over the version's bitrate", () => {
+    const version = {
+      MediaStreams: [{ Type: "Video" as const, BitRate: 1_200_000 }],
+    };
+    expect(
+      bitrateOptions(t, MAX, version).map((option) => option.value.key),
+    ).toEqual(["Auto", "Max", "1.5 Mbps", "720 kbps", "420 kbps"]);
+  });
+
   // Neither carries a bitrate, so they are told apart by their key.
   test("tell Auto and Max apart", () => {
-    const picked = (selected: { key: string }) =>
+    const picked = (selected: Bitrate) =>
       bitrateOptions(t, selected)
         .filter((option) => option.selected)
         .map((option) => option.value.key);
 
     expect(picked(AUTO)).toEqual(["Auto"]);
     expect(picked(MAX)).toEqual(["Max"]);
-    expect(picked({ key: "8 Mb/s" })).toEqual(["8 Mb/s"]);
+    expect(picked({ key: "8 Mbps", value: 8_000_000 })).toEqual(["8 Mbps"]);
   });
 });
