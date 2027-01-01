@@ -195,6 +195,75 @@ class DownloadQueueTest {
     assertEquals(listOf("a 1 running"), queue.states())
   }
 
+  // An unreachable address takes up to 30 seconds to say so, out of each minute of the wait.
+  @Test
+  fun `a new try still waits for the server until its first byte`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+    transfers.last().progress(40, 100)
+
+    fail(UNREACHABLE, 40)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    host.time = host.wake!!
+    queue.advance()
+    assertEquals(listOf("a 1 running"), queue.states())
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    assertEquals(40L, host.status.shown?.bytesWritten)
+
+    transfers.last().progress(41, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+  }
+
+  // The headers alone are no byte: a server can send them and then nothing for a minute.
+  @Test
+  fun `a new try that only got its headers still waits for the server`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    fail(UNREACHABLE)
+    host.time = host.wake!!
+    queue.advance()
+
+    transfers.last().progress(0, 100)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    transfers.last().progress(1, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+  }
+
+  @Test
+  fun `a new try whose file changed runs from its first byte, not from those it had`() {
+    val queue = open()
+    queue.enqueue(title("a"))
+    transfers.last().progress(40, 100)
+    fail(UNREACHABLE, 40)
+    host.time = host.wake!!
+    queue.advance()
+
+    transfers.last().progress(0, 100)
+    assertEquals(QueueState.WAITING_SERVER, host.status.shown?.state)
+    transfers.last().progress(5, 100)
+    assertEquals(QueueState.RUNNING, host.status.shown?.state)
+    assertEquals(5L, host.status.shown?.bytesWritten)
+  }
+
+  // Its bytes are given back, so there is room for the estimate again, and again it does not fit.
+  @Test
+  fun `a conversion larger than its estimate waits for the app once the disk is full`() {
+    val queue = open()
+    queue.enqueue(title("a").copy(transcoded = true, details = DownloadDetails(estimatedTotalBytes = 400)))
+    transfers.last().progress(399, -1)
+    fail(NO_SPACE)
+    assertEquals(host.time + 60_000, host.wake)
+
+    host.time = host.wake!!
+    host.free = 400
+    queue.advance()
+    transfers.last().progress(400, -1)
+    fail(NO_SPACE)
+    assertEquals(null, host.wake)
+    assertEquals(false, host.status.goesOnAlone)
+  }
+
   @Test
   fun `each try says that it started at its first byte, under the same task`() {
     val queue = open()

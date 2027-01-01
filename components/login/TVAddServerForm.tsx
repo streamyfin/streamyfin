@@ -92,6 +92,7 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
           }}
         >
           <TVInput
+            testID='tv-login-server-url'
             placeholder={t("server.server_url_placeholder")}
             value={serverURL}
             onChangeText={setServerURL}
@@ -110,6 +111,7 @@ export const TVAddServerForm: React.FC<TVAddServerFormProps> = ({
         {/* Connect Button */}
         <View style={{ marginBottom: scaleSize(24) }}>
           <Button
+            testID='tv-login-connect'
             onPress={handleConnect}
             loading={loading}
             disabled={loading || !serverURL.trim()}

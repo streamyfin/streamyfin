@@ -1,3 +1,4 @@
+import "@/augmentations";
 import { act, render, screen } from "@testing-library/react-native";
 import {
   DOWNLOAD_SPEED_MIN_ELAPSED_MS,
@@ -86,4 +87,32 @@ describe("DownloadCard", () => {
     expect(screen.queryByText("0.00 MB/s")).toBeNull();
     expect(screen.getByText("86%")).toBeTruthy();
   });
+
+  // It counted in 1024s, and guessed the size of a file the server had given.
+  it.each([
+    ["the original", {}, "/ 9 GB"],
+    [
+      "a lower quality",
+      { maxBitrate: { key: "4 Mb/s", value: 4_000_000 }, isTranscoding: true },
+      "/ item_card.download.about_size",
+    ],
+  ])(
+    "shows the size of %s before the first progress",
+    async (_name, over, size) => {
+      await render(
+        <DownloadCard
+          process={job({
+            estimatedTotalSizeBytes: undefined,
+            mediaSource: {
+              Size: 9e9,
+              Bitrate: 20e6,
+              RunTimeTicks: 36_000_000_000,
+            },
+            ...over,
+          })}
+        />,
+      );
+      expect(screen.getByText(`372 MB ${size}`)).toBeTruthy();
+    },
+  );
 });

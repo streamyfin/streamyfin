@@ -55,6 +55,7 @@ const ROOT = join(__dirname, "..");
 /** What reads the window on purpose, and why. A page is not one of them. */
 const WINDOW_READERS = [
   // Sheets, as tall as the window allows.
+  "components/DownloadItem.tsx",
   "components/GlobalModal.tsx",
   "components/filters/FilterSheetContent.tsx",
   "components/login/QuickConnectCodeModal.tsx",

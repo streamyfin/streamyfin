@@ -3,9 +3,12 @@ import { useSetAtom } from "jotai";
 import { useCallback, useRef } from "react";
 import { usePlayMedia } from "@/hooks/usePlayMedia";
 import { useServerVersion } from "@/hooks/useServerVersion";
+import { getDownloadedItemById } from "@/providers/Downloads/database";
 import { useSettings } from "@/utils/atoms/settings";
 import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import { toBitrateRequest } from "@/utils/bitrate";
+import { adjacentDownloadTracks } from "@/utils/downloads/adjacentDownloadTracks";
+import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
 import {
   getAdjacentStartTicks,
   getDefaultPlaySettings,
@@ -64,15 +67,30 @@ export const useShuffleQueue = () => {
 
       const { playMedia, settings, serverVersion } = latest.current;
       const first = items[0];
+      // A download plays its own file, which can be another version than the
+      // server's first, in the languages it was made in, as from its page.
+      const download = options.isOffline
+        ? getDownloadedItemById(first.Id!)
+        : undefined;
       const { mediaSource, audioIndex, subtitleIndex, bitrate } =
-        getDefaultPlaySettings(first, settings);
+        getDefaultPlaySettings(
+          download?.mediaSource
+            ? { ...first, MediaSources: [listedMediaSource(download)] }
+            : first,
+          settings,
+        );
+      // Nothing carries over to the first of a queue.
+      const tracks = adjacentDownloadTracks(download, {
+        mediaSource,
+        audioIndex,
+        subtitleIndex,
+      });
 
       // The queue was just set — the chooser must not clear it.
       void playMedia(
         {
           itemId: first.Id ?? "",
-          audioIndex,
-          subtitleIndex,
+          ...tracks,
           mediaSourceId: mediaSource?.Id ?? undefined,
           bitrateValue: toBitrateRequest(bitrate),
           offline: options.isOffline ?? false,

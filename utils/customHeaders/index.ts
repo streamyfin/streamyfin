@@ -44,4 +44,8 @@ export type {
   HeaderSource,
   IntegrationKey,
 } from "./types";
-export { isUrlForBaseUrl, normalizeHttpBaseUrl } from "./urlMatching";
+export {
+  hasUrlLogin,
+  isUrlForBaseUrl,
+  normalizeHttpBaseUrl,
+} from "./urlMatching";

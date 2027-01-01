@@ -33,8 +33,9 @@ const REMOTE_URL = "https://jellyfin.example.com";
 const LAN_URL = "http://192.168.1.10:8096";
 const GATEWAY_HEADERS = { "CF-Access-Client-Id": "client-id" };
 
-/** A registration the hook sent, which lands when the test answers it. */
+/** A post or a delete the hook sent, which lands when the test answers it. */
 interface Request {
+  method: "post" | "delete";
   path: string;
   body: Record<string, unknown>;
   config?: unknown;
@@ -46,7 +47,30 @@ let requests: Request[] = [];
 // What the plugin holds for the device: the last registration that landed.
 let held: Record<string, unknown> | undefined;
 
-/** An api at `basePath` whose posts wait until the test answers them. */
+const send = (
+  method: Request["method"],
+  path: string,
+  body: Record<string, unknown>,
+  config: unknown,
+) =>
+  new Promise((resolve, reject) => {
+    const request: Request = {
+      method,
+      path,
+      body,
+      config,
+      answered: false,
+      answer: (ok = true) => {
+        request.answered = true;
+        if (!ok) return reject(new Error("refused"));
+        held = method === "post" ? body : undefined;
+        resolve({ status: 200 });
+      },
+    };
+    requests.push(request);
+  });
+
+/** An api at `basePath` whose writes wait until the test answers them. */
 const apiAt = (basePath: string) =>
   ({
     basePath,
@@ -54,22 +78,9 @@ const apiAt = (basePath: string) =>
       path: string,
       body: Record<string, unknown>,
       config?: unknown,
-    ) =>
-      new Promise((resolve, reject) => {
-        const request: Request = {
-          path,
-          body,
-          config,
-          answered: false,
-          answer: (ok = true) => {
-            request.answered = true;
-            if (!ok) return reject(new Error("refused"));
-            held = body;
-            resolve({ status: 200 });
-          },
-        };
-        requests.push(request);
-      }),
+    ) => send("post", path, body, config),
+    pluginDelete: (path: string, config?: unknown) =>
+      send("delete", path, {}, config),
   }) as unknown as Api;
 
 let store: ReturnType<typeof createStore>;
@@ -80,7 +91,7 @@ const signIn = (api = apiAt(REMOTE_URL)) => {
 };
 
 interface Props {
-  token?: string;
+  token?: string | null;
   language: string;
 }
 
@@ -406,5 +417,105 @@ describe("usePushRegistration", () => {
     await answerNewestFirst();
 
     expect(requests).toHaveLength(1);
+  });
+
+  // Only a sign out deleted the device: with notifications refused in the phone's
+  // settings, the server kept sending Expo what the phone no longer shows.
+  describe("with notifications refused", () => {
+    const refused: Props = { token: null, language: "en" };
+    const allowed: Props = { token: "token-1", language: "en" };
+
+    const methods = () => requests.map((request) => request.method);
+
+    test("has the plugin forget the device", async () => {
+      await renderRegistration(refused);
+
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        method: "delete",
+        path: "/Streamyfin/device/device-1",
+        config: { timeout: PUSH_REGISTRATION_TIMEOUT_MS },
+      });
+    });
+
+    test("asks once for the same session, however often the api and the user change", async () => {
+      await renderRegistration(refused);
+      requests[0].answer();
+      await settle();
+
+      await act(async () => signIn());
+      await act(async () => store.set(apiAtom, apiAt(LAN_URL)));
+
+      expect(requests).toHaveLength(1);
+    });
+
+    test("asks the next server too after a switch of server", async () => {
+      await renderRegistration(refused);
+      requests[0].answer();
+      await settle();
+
+      await act(async () => {
+        mockPrimaryUrl = "https://other.example.com";
+        signIn(apiAt("https://other.example.com"));
+      });
+
+      expect(methods()).toEqual(["delete", "delete"]);
+    });
+
+    test("asks nothing without a session", async () => {
+      store.set(apiAtom, null);
+      store.set(userAtom, null);
+
+      await renderRegistration(refused);
+
+      expect(requests).toHaveLength(0);
+    });
+
+    test("waits for the post in flight, and leaves the plugin with nothing", async () => {
+      const { rerender } = await renderRegistration(allowed);
+      await rerender(refused);
+      expect(methods()).toEqual(["post"]);
+
+      await answerNewestFirst();
+
+      expect(methods()).toEqual(["post", "delete"]);
+      expect(held).toBeUndefined();
+    });
+
+    test("registers again once they are allowed again", async () => {
+      const { rerender } = await renderRegistration(allowed);
+      await rerender(refused);
+      await answerNewestFirst();
+
+      await rerender(allowed);
+      await answerNewestFirst();
+
+      expect(methods()).toEqual(["post", "delete", "post"]);
+      expect(held).toMatchObject({ token: "token-1" });
+    });
+
+    test("keeps the device when they are allowed again before the delete went out", async () => {
+      const { rerender } = await renderRegistration(allowed);
+      await rerender(refused);
+      await rerender(allowed);
+
+      await answerNewestFirst();
+
+      expect(methods()).toEqual(["post"]);
+      expect(held).toMatchObject({ token: "token-1" });
+    });
+
+    test("asks again on the next run after a failure", async () => {
+      await renderRegistration(refused);
+      requests[0].answer(false);
+      await settle();
+
+      expect(writeErrorLog).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(1);
+
+      await act(async () => store.set(userAtom, { Id: "user-1" }));
+
+      expect(methods()).toEqual(["delete", "delete"]);
+    });
   });
 });

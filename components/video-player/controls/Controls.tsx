@@ -39,8 +39,8 @@ import { useSettings } from "@/utils/atoms/settings";
 import { hasChapterMarkers } from "@/utils/chapters";
 import { routeTrackSelection } from "@/utils/directPlayer/routeTrackIndexes";
 import { resolveStartTicks } from "@/utils/directPlayer/sessionPosition";
+import { adjacentDownloadTracks } from "@/utils/downloads/adjacentDownloadTracks";
 import { listedMediaSource } from "@/utils/downloads/listedMediaSource";
-import { recordedTracks } from "@/utils/downloads/recordedTracks";
 import {
   getAdjacentStartTicks,
   getDefaultPlaySettings,
@@ -58,8 +58,6 @@ import {
   releaseStillWatchingDecision,
   resetStillWatchingSession,
 } from "@/utils/stillWatching";
-import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
-import { burnedInDownloadSubtitle } from "@/utils/subtitles/trackMenu";
 import { ticksToMs } from "@/utils/time";
 import { BottomControls } from "./BottomControls";
 import { CenterControls } from "./CenterControls";
@@ -84,6 +82,8 @@ import { type AspectRatio } from "./VideoScalingModeSelector";
 interface Props {
   item: BaseItemDto;
   isPlaying: boolean;
+  /** The item played to its end and its file is closed. Only iOS says so. */
+  hasEnded?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;
   progress: SharedValue<number>;
@@ -95,7 +95,7 @@ interface Props {
   mediaSource?: MediaSourceInfo | null;
   seek: (ticks: number) => void;
   /** Another item was picked: said before the router is asked for it. */
-  onGoToItem?: (itemId: string) => void;
+  onGoToItem?: (itemId: string, isAutoPlay: boolean) => void;
   startPictureInPicture?: () => Promise<void>;
   play: () => void;
   pause: () => void;
@@ -141,6 +141,7 @@ export const Controls: FC<Props> = ({
   pause,
   togglePlay,
   isPlaying,
+  hasEnded = false,
   isSeeking,
   progress,
   isBuffering,
@@ -499,7 +500,9 @@ export const Controls: FC<Props> = ({
   );
 
   const autoPlayWanted = !!nextItem && settings.autoPlayNextEpisode !== false;
-  const inCountdownWindow = remainingTime < NEXT_EPISODE_COUNTDOWN_MS;
+  // An end the player reported is in the window wherever the last position fell.
+  const inCountdownWindow =
+    hasEnded || remainingTime < NEXT_EPISODE_COUNTDOWN_MS;
 
   // Autoplay would run at EOF but the session is long enough to ask "Still
   // watching?" there instead, with playback paused — mirroring the native
@@ -511,6 +514,9 @@ export const Controls: FC<Props> = ({
   // incoming episode. Only a progress tick from mid-playback of the episode
   // itself arms the trigger, and every navigation disarms it.
   const stillWatchingArmedRef = useRef(false);
+  // Set by every navigation, until the next item is in: the episode it leaves
+  // has nothing left to ask.
+  const hasLeftItemRef = useRef(false);
   // Decided once the credits or the countdown window start, so time passing
   // can't swap Skip Credits, the countdown and the prompt around under the
   // viewer; an input can only cancel a due prompt, as the idle rule needs. The decision lives
@@ -523,7 +529,7 @@ export const Controls: FC<Props> = ({
   const isDueNow = () =>
     isStillWatchingDueAtEnd({
       preset: settings.stillWatchingPreset,
-      remainingMs: max.get() - progress.get(),
+      remainingMs: hasEnded ? 0 : max.get() - progress.get(),
       playbackRate: playbackSpeed,
       tracksInput: true,
     });
@@ -532,8 +538,11 @@ export const Controls: FC<Props> = ({
   // a freshly mounted item starts from. Unarmed, a decision already taken for
   // this episode (before a remount, such as a track change) still holds the
   // countdown back, but nothing is decided or released on placeholder values,
-  // and only an armed player shows the prompt.
-  const stillWatchingArmed = stillWatchingArmedRef.current;
+  // and only an armed player shows the prompt. An end the player reported arms
+  // it too: back from picture in picture, no tick follows, and no decision yet
+  // is not a decision to go on.
+  const stillWatchingArmed =
+    stillWatchingArmedRef.current || (hasEnded && !hasLeftItemRef.current);
   // Only read here: React may run a render and throw it away, and the
   // decision is shared with the native player and with the next mount. The
   // effect below takes it, for the render that was kept.
@@ -548,7 +557,7 @@ export const Controls: FC<Props> = ({
   // After every render, on purpose: the window, the arming and the inputs
   // that can make a "due" decision stale all move between two of them.
   useEffect(() => {
-    if (!stillWatchingArmed || !item.Id) return;
+    if (!stillWatchingArmed || hasLeftItemRef.current || !item.Id) return;
     if (inDecisionWindow) {
       decideStillWatchingOnce(item.Id, isDueNow);
     } else {
@@ -587,18 +596,26 @@ export const Controls: FC<Props> = ({
   // episode switch today, so this mostly covers the mount itself.
   useEffect(() => {
     stillWatchingArmedRef.current = false;
+    hasLeftItemRef.current = false;
     setStillWatchingVisible(false);
   }, [item.Id]);
 
   useEffect(() => {
-    if (stillWatchingVisible || maxMs <= 0) {
+    if (stillWatchingVisible) return;
+    // Nothing plays any more, however far from the end the last position was.
+    if (hasEnded) {
+      if (!stillWatchingRequired || hasLeftItemRef.current) return;
+      setStillWatchingVisible(true);
+      pause();
       return;
     }
+    if (maxMs <= 0) return;
     if (
       currentTime > 0 &&
       remainingTime > CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS
     ) {
       stillWatchingArmedRef.current = true;
+      hasLeftItemRef.current = false;
       return;
     }
     if (
@@ -618,6 +635,7 @@ export const Controls: FC<Props> = ({
   }, [
     stillWatchingVisible,
     stillWatchingRequired,
+    hasEnded,
     maxMs,
     currentTime,
     remainingTime,
@@ -629,11 +647,12 @@ export const Controls: FC<Props> = ({
   const playingItem = item;
 
   const goToItemCommon = useCallback(
-    (item: BaseItemDto) => {
+    (item: BaseItemDto, isAutoPlay: boolean) => {
       if (!item || !settings) {
         return;
       }
       stillWatchingArmedRef.current = false;
+      hasLeftItemRef.current = true;
       lightHapticFeedback();
       // What plays now, as the player and its menus resolve it: a download
       // opens with no track in its route and plays the ones its record names.
@@ -648,12 +667,7 @@ export const Controls: FC<Props> = ({
       // version than the server's first, with the tracks its download recorded.
       const nextDownload =
         offline && item.Id ? getDownloadedItemById(item.Id) : undefined;
-      const {
-        mediaSource: newMediaSource,
-        audioIndex: defaultAudioIndex,
-        subtitleIndex: defaultSubtitleIndex,
-        carried,
-      } = getDefaultPlaySettings(
+      const resolved = getDefaultPlaySettings(
         nextDownload?.mediaSource
           ? { ...item, MediaSources: [listedMediaSource(nextDownload)] }
           : item,
@@ -668,29 +682,14 @@ export const Controls: FC<Props> = ({
           offline,
         },
       );
-      // What does not carry over is what the download recorded.
-      const recorded = recordedTracks(nextDownload?.userData);
-      const nextAudioIndex =
-        recorded && !carried?.audio
-          ? recorded.audioStreamIndex
-          : defaultAudioIndex;
-      // The one it recorded can be missing: its file never reached the device.
-      const recordedSubtitleMissing =
-        recorded?.subtitleStreamIndex !== undefined &&
-        recorded.subtitleStreamIndex !== SUBTITLES_OFF &&
-        !newMediaSource?.MediaStreams?.some(
-          ({ Type, Index }) =>
-            Type === "Subtitle" && Index === recorded.subtitleStreamIndex,
-        );
-      // A subtitle burned into the next file shows whatever carries over:
-      // another one would draw over it, with no row in the menu to turn it off.
-      const nextSubtitleIndex =
-        burnedInDownloadSubtitle(nextDownload)?.Index ??
-        (recorded && !carried?.subtitle && !recordedSubtitleMissing
-          ? recorded.subtitleStreamIndex
-          : defaultSubtitleIndex);
+      const { mediaSource: newMediaSource } = resolved;
+      const { audioIndex: nextAudioIndex, subtitleIndex: nextSubtitleIndex } =
+        adjacentDownloadTracks(nextDownload, resolved, {
+          download: offline ? downloadedItem : undefined,
+          ...previousIndexes,
+        });
 
-      onGoToItem?.(item.Id ?? "");
+      onGoToItem?.(item.Id ?? "", isAutoPlay);
       // Use setParams instead of replace to avoid unmounting/remounting the player,
       // which would create a new MPV native view and crash with "mp_initialize already initialized".
       router.setParams({
@@ -730,7 +729,7 @@ export const Controls: FC<Props> = ({
   const goToItemByUser = useCallback(
     (target: BaseItemDto) => {
       resetStillWatchingSession();
-      goToItemCommon(target);
+      goToItemCommon(target, false);
     },
     [goToItemCommon],
   );
@@ -758,7 +757,7 @@ export const Controls: FC<Props> = ({
       // on the shown prompt can make it no longer due.
       if (stillWatchingRequired || stillWatchingVisible) return;
       recordStillWatchingAutoplay();
-      goToItemCommon(nextItem);
+      goToItemCommon(nextItem, true);
     },
     [
       nextItem,
@@ -941,6 +940,7 @@ export const Controls: FC<Props> = ({
             max={max}
             isSeeking={isSeeking}
             isPlaying={isPlaying}
+            hasEnded={hasEnded}
             itemId={item.Id}
             nextIsEpisode={nextItem?.Type === "Episode"}
             skipIntro={onSkipSegment}

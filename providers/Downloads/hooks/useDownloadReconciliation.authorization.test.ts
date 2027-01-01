@@ -118,14 +118,14 @@ describe("the headers of a download handed back to native", () => {
     },
   );
 
-  // The header wins over the token in the link: a download another account started would be asked
-  // for with the rights of the one signed in now.
-  it.each([
-    ["a server that is not the connected one", ELSEWHERE],
-    ["a download of another account", OTHER_ACCOUNT],
-  ])("leave Authorization out for %s", (_label, url) => {
-    expect(sentHeaders.has(url)).toBe(true);
-    expect(sentHeaders.get(url)).toBeUndefined();
+  it("leave Authorization out for a server that is not the connected one", () => {
+    expect(sentHeaders.has(ELSEWHERE)).toBe(true);
+    expect(sentHeaders.get(ELSEWHERE)).toBeUndefined();
+  });
+
+  // It would be asked for with the rights of another account: a new address comes first.
+  it("are not sent at all with the link of another account", () => {
+    expect(sentHeaders.has(OTHER_ACCOUNT)).toBe(false);
   });
 
   // Only proxy headers are worth asking native again for, and it keeps the place of the download.

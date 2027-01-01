@@ -15,6 +15,7 @@ jest.mock("./PlatformDropdown", () => ({
 
 const source: MediaSourceInfo = {
   Id: "source",
+  Name: "Remux",
   MediaStreams: [
     { Type: "Video", Index: 0, DisplayTitle: "360p H264 SDR" },
     { Type: "Audio", Index: 1, DisplayTitle: "AAC - Stereo" },
@@ -26,19 +27,21 @@ const source: MediaSourceInfo = {
 test.each([
   [
     "item_card.quality",
-    "Max",
+    "item_card.download.original_quality · 9 GB",
     <BitrateSelector
       key='quality'
       onChange={() => {}}
       selected={{ key: "Max", value: undefined }}
+      sizeOf={() => "9 GB"}
+      isOffered={() => true}
     />,
   ],
   [
-    "item_card.video",
-    "360p H264 SDR",
+    "item_card.download.version",
+    "Remux",
     <MediaSourceSelector
       key='video'
-      item={{ MediaSources: [source] }}
+      item={{ MediaSources: [source, { Id: "other" }] }}
       onChange={() => {}}
       selected={source}
     />,
@@ -54,7 +57,7 @@ test.each([
     />,
   ],
   [
-    "item_card.subtitles.label",
+    "player.menu.subtitles",
     "English - SUBRIP",
     <SubtitleTrackSelector
       key='subtitles'

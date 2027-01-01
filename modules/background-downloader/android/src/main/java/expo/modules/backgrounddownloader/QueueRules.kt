@@ -86,13 +86,18 @@ internal object QueueRules {
   fun interrupted(running: QueuedDownload, keptBytes: Long): QueuedDownload =
     withKeptBytes(running, keptBytes).copy(state = QueueState.QUEUED)
 
-  /** The download after a failed transfer, or null when that was its last. */
+  /**
+   * The download after a failed transfer, or null when that was its last.
+   *
+   * @param received what the transfer had, more than [keptBytes] for one that starts over.
+   */
   fun afterFailure(
     running: QueuedDownload,
     failure: TransferFailure,
     keptBytes: Long,
     network: NetworkAccess,
-    now: Long
+    now: Long,
+    received: Long = keptBytes
   ): QueuedDownload? {
     val download = withKeptBytes(running, keptBytes)
     val rule = ruleFor(failure)
@@ -107,7 +112,11 @@ internal object QueueRules {
 
     val retry = download.retry ?: return null
     if (rule == Rule.SPACE) {
-      val retryAt = if (spaceNeeded(download) == null) null else now + retry.intervalMs
+      // Past its estimate, nothing tells the size any more: the room for it would be there at each
+      // look, and the file would start over each time.
+      val isSized = spaceNeeded(download) != null &&
+        (download.totalBytes > 0 || received < download.details.estimatedTotalBytes)
+      val retryAt = if (isSized) now + retry.intervalMs else null
       // The looks at the disk, from here on: the tries on a server are over.
       return download.copy(state = QueueState.WAITING_SPACE, tries = 1, retryAt = retryAt)
     }

@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";
+import { TV_HOME_ROW_TITLE_GAP } from "@/components/home/tvHeroLayout";
 import { TVFocusablePoster } from "@/components/tv/TVFocusablePoster";
 import { TVPosterCard } from "@/components/tv/TVPosterCard";
 import { TV_CONTENT_REFRESH_MS } from "@/constants/Query";
@@ -289,7 +290,7 @@ const InfiniteScrollingCollectionListComponent: React.FC<Props> = ({
           fontSize: typography.heading,
           fontWeight: "700",
           color: "#FFFFFF",
-          marginBottom: scaleSize(20),
+          marginBottom: scaleSize(TV_HOME_ROW_TITLE_GAP),
           marginLeft: sizes.padding.horizontal,
           letterSpacing: 0.5,
         }}

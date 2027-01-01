@@ -13,6 +13,17 @@ struct SubtitleLayout {
     var marginY: Double = 22
     var alignmentY: String = "bottom"
 
+    /// mpv's names for the subtitles it draws from images.
+    private static let imageCodecs: Set<String> = [
+        "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "dvb_teletext", "xsub",
+    ]
+
+    /// The style is made for text. mpv applies its size and position to an image too, which
+    /// already has its own, made for the picture: an image gets neither.
+    func drawn(codec: String?) -> SubtitleLayout {
+        codec.map(Self.imageCodecs.contains) == true ? SubtitleLayout() : self
+    }
+
     func fitting(canvas: CGSize, viewport: CGSize, reference: CGSize) -> SubtitleLayout {
         guard [canvas.width, canvas.height, viewport.width, viewport.height,
                reference.width, reference.height].allSatisfy({ $0.isFinite && $0 > 0 }) else { return self }

@@ -15,9 +15,9 @@
         "@react-navigation/native": "7.5.5",
         "@sentry/react-native": "8.35.0",
         "@shopify/flash-list": "2.3.3",
-        "@tanstack/query-sync-storage-persister": "5.108.11",
-        "@tanstack/react-query": "5.108.11",
-        "@tanstack/react-query-persist-client": "5.108.11",
+        "@tanstack/query-sync-storage-persister": "5.109.0",
+        "@tanstack/react-query": "5.109.0",
+        "@tanstack/react-query-persist-client": "5.109.0",
         "axios": "1.23.0",
         "eventemitter3": "^5.0.4",
         "expo": "58.0.23",
@@ -53,7 +53,7 @@
         "expo-symbols": "~58.0.4",
         "expo-task-manager": "~58.0.13",
         "expo-web-browser": "~58.0.7",
-        "fflate": "0.8.2",
+        "fflate": "0.8.3",
         "i18next": "27.2.17",
         "jotai": "3.1.1",
         "lodash": "4.18.1",
@@ -87,7 +87,7 @@
         "@expo/repack-app": "0.10.4",
         "@react-native-tvos/config-tv": "0.1.7",
         "@react-native/jest-preset": "0.88.1",
-        "@testing-library/react-native": "14.1.1",
+        "@testing-library/react-native": "14.2.0",
         "@types/bun": "1.5.0",
         "@types/jest": "30.0.0",
         "@types/lodash": "4.17.28",
@@ -115,12 +115,12 @@
   ],
   "patchedDependencies": {
     "react-native-screens@4.30.1": "patches/react-native-screens@4.30.1.patch",
+    "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
+    "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
     "react-native-udp@4.1.7": "patches/react-native-udp@4.1.7.patch",
     "react-native-worklets@0.13.1": "patches/react-native-worklets@0.13.1.patch",
-    "expo-symbols@58.0.5": "patches/expo-symbols@58.0.5.patch",
     "react-native-pager-view@10.0.3": "patches/react-native-pager-view@10.0.3.patch",
     "@gorhom/bottom-sheet@5.2.14": "patches/@gorhom%2Fbottom-sheet@5.2.14.patch",
-    "react-native-drax@1.1.0": "patches/react-native-drax@1.1.0.patch",
   },
   "packages": {
     "2g": ["2g@1.0.1", "", { "peerDependencies": { "typescript": ">=5.8.0" }, "optionalPeers": ["typescript"], "bin": { "2g": "bin/cli.js" } }, "sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA=="],
@@ -759,17 +759,17 @@
 
     "@sinonjs/fake-timers": ["@sinonjs/fake-timers@10.3.0", "", { "dependencies": { "@sinonjs/commons": "^3.0.0" } }, "sha512-V4BG07kuYSUkTCSBHG8G8TNhM+F19jXFWnQtzj+we8DrkpSBCee9Z3Ms8yiGer/dlmhe35/Xdgyo3/0rQKg7YA=="],
 
-    "@tanstack/query-core": ["@tanstack/query-core@5.108.11", "", {}, "sha512-+sNEl9tmsH9Zb2uQYH72ykLzINthofxFpaJP0F4vXpER7ok+EDXeJDq4bv50rMEpADd/RsTWuVkFecUOmnfbhQ=="],
+    "@tanstack/query-core": ["@tanstack/query-core@5.109.0", "", {}, "sha512-D4HU6uqb2+PQfew0sr2nPJNrN3r10DNohrrlRoqaPXu8UznIt0VlIpfVRAlihfnmt3J0clIc/inD5qja5c2Weg=="],
 
-    "@tanstack/query-persist-client-core": ["@tanstack/query-persist-client-core@5.108.11", "", { "dependencies": { "@tanstack/query-core": "5.108.11" } }, "sha512-oh+3uGDos6VrS49gETPI5zMsI4GlHWz9uUb2qz8F/qTyJO4mUnPLdgndElI8mszgAxmfWq2Gwkk/fsq0k30w4g=="],
+    "@tanstack/query-persist-client-core": ["@tanstack/query-persist-client-core@5.109.0", "", { "dependencies": { "@tanstack/query-core": "5.109.0" } }, "sha512-cZppOZ2tHLUyCcHFX0jlPI+brMmmFF5fx3+R0hJn3UEmyg9jUvpef/qIhjBv2obtbh+UdU7iMepAmQimd/fkBw=="],
 
-    "@tanstack/query-sync-storage-persister": ["@tanstack/query-sync-storage-persister@5.108.11", "", { "dependencies": { "@tanstack/query-core": "5.108.11", "@tanstack/query-persist-client-core": "5.108.11" } }, "sha512-qRWSW9JEOSk8eDdd8O6NjDZDVnkS/G7zz5qMBRzGB4v6kF6st/n/kF7Sc/f/DyWqVAZpOMJSwJbXo+NyT4MZ4g=="],
+    "@tanstack/query-sync-storage-persister": ["@tanstack/query-sync-storage-persister@5.109.0", "", { "dependencies": { "@tanstack/query-core": "5.109.0", "@tanstack/query-persist-client-core": "5.109.0" } }, "sha512-0zZDMj5k4WYGwAtjYSK7OZadU2eiTkV/DLTgow8rOU/iL3RYp5QL/abiayjC+6Vtti/yDVng1wIu0uJv3wm6aw=="],
 
-    "@tanstack/react-query": ["@tanstack/react-query@5.108.11", "", { "dependencies": { "@tanstack/query-core": "5.108.11" }, "peerDependencies": { "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-ehgquVaqgCi8s+HfFvqKx/EZkiO3+RdO969OsdRI5EyIN1jiHXRGymWcGyOapIaP+573eNsqOaNwzprciAKJNg=="],
+    "@tanstack/react-query": ["@tanstack/react-query@5.109.0", "", { "dependencies": { "@tanstack/query-core": "5.109.0" }, "peerDependencies": { "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-qjyRLMe2kAm2yfoKdj+epKcQ/OcFggVDvDAr1MHxrOnoRKTx9oHqdynnVXjuIG8NsP861td1QvwD4OTesUSdwg=="],
 
-    "@tanstack/react-query-persist-client": ["@tanstack/react-query-persist-client@5.108.11", "", { "dependencies": { "@tanstack/query-persist-client-core": "5.108.11" }, "peerDependencies": { "@tanstack/react-query": "^5.108.11", "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-BBw6ins3iu1ZOJlsT5QG9HE8WFK+jnhzGYoZmfDdZljNd3ICW3DzNNspKLDXXZ61gpJmbUAOnxBUsVcmkRL/ZA=="],
+    "@tanstack/react-query-persist-client": ["@tanstack/react-query-persist-client@5.109.0", "", { "dependencies": { "@tanstack/query-persist-client-core": "5.109.0" }, "peerDependencies": { "@tanstack/react-query": "^5.109.0", "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-32lZAwJPVxD6SJT3sXWhKRVCd4a424ncLIEvwwYIjJd2omGx/yFoCTe5AX/ZQyWtefLCr8IAhdtNiTkCvBqytw=="],
 
-    "@testing-library/react-native": ["@testing-library/react-native@14.1.1", "", { "dependencies": { "jest-matcher-utils": "^30.4.1", "picocolors": "^1.1.1", "pretty-format": "^30.4.1", "redent": "^3.0.0" }, "peerDependencies": { "jest": ">=29.0.0", "react": ">=19.0.0", "react-native": ">=0.78", "test-renderer": "^1.0.0" }, "optionalPeers": ["jest"] }, "sha512-93qSPzqiZhSttjmLNYo8kl/2eSNGvue+/l9ovox981DzdvRbu9FhnikZb2mcwHFlzGaD2VDjTgpjsLWcZAYS+A=="],
+    "@testing-library/react-native": ["@testing-library/react-native@14.2.0", "", { "dependencies": { "jest-matcher-utils": "^30.4.1", "picocolors": "^1.1.1", "pretty-format": "^30.4.1", "redent": "^3.0.0" }, "peerDependencies": { "jest": ">=29.0.0", "react": ">=19.0.0", "react-native": ">=0.78", "test-renderer": "^1.0.0" }, "optionalPeers": ["jest"] }, "sha512-JXADac9gRBkqQtQzjPhLHgNf/v87gQTK+ehvYkJ6HskGRy6/HRjwm4cml4uxINXOzy68SXeZ46ffcddTRp+RIg=="],
 
     "@tokenizer/token": ["@tokenizer/token@0.3.0", "", {}, "sha512-OvjF+z51L3ov0OyAU0duzsYuvO01PH7x4t6DJx+guahgTnBHkhJdG7soQeTSFLWN3efnHyibZ4Z8l2EuWwJN3A=="],
 
@@ -1293,7 +1293,7 @@
 
     "fetch-nodeshim": ["fetch-nodeshim@0.4.10", "", {}, "sha512-m6I8ALe4L4XpdETy7MJZWs6L1IVMbjs99bwbpIKphxX+0CTns4IKDWJY0LWfr4YsFjfg+z1TjzTMU8lKl8rG0w=="],
 
-    "fflate": ["fflate@0.8.2", "", {}, "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A=="],
+    "fflate": ["fflate@0.8.3", "", {}, "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="],
 
     "file-type": ["file-type@16.5.4", "", { "dependencies": { "readable-web-to-node-stream": "^3.0.0", "strtok3": "^6.2.4", "token-types": "^4.1.1" } }, "sha512-/yFHK0aGjFEgDJjEKP0pWCplsPFPhwyfwevf/pVxiN0tmE4L9LmwWxWukdJSHdoCli4VgQLehjJtwQBnqmsKcw=="],
 

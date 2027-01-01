@@ -2,7 +2,7 @@ import type {
   BaseItemDto,
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
-import { BITRATES, type Bitrate } from "@/constants/Playback";
+import { bitrateOf } from "@/utils/bitrate";
 import { getOrSetDeviceId } from "@/utils/device";
 import { estimateDownloadActivitySize } from "@/utils/downloadSize";
 import { writeErrorLog } from "@/utils/log";
@@ -20,12 +20,6 @@ interface NewTransfer {
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
 }
-
-const bitrateOf = (value: number | undefined): Bitrate =>
-  BITRATES.find((bitrate) => bitrate.value === value) ?? {
-    key: String(value),
-    value,
-  };
 
 /** What native needs to download a title, with the text of its Live Activity. */
 export async function newTransfer(
@@ -47,7 +41,7 @@ export async function newTransfer(
       estimatedTotalBytes: estimateDownloadActivitySize(
         mediaSource,
         bitrate,
-        item.RunTimeTicks,
+        mediaSource.RunTimeTicks ?? item.RunTimeTicks,
       ),
     });
   } catch (error) {

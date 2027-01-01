@@ -8,6 +8,11 @@ export function normalizeHttpBaseUrl(url: string): string {
   return withHttpProtocol(url).replace(/\/+$/, "");
 }
 
+/** Whether `url` carries a login of its own: `https://user:password@host/`. */
+export function hasUrlLogin(url: string): boolean {
+  return /^https?:\/\/[^/?#]*@/i.test(url);
+}
+
 /**
  * Whether `url` is served by `baseUrl` — same origin, and below the base path
  * when the base URL has one (a reverse proxy may host Jellyfin under /jellyfin).
