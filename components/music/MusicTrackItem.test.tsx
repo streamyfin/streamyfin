@@ -2,7 +2,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, render, screen } from "@testing-library/react-native";
 import { Provider } from "jotai";
 import { MusicTrackItem } from "@/components/music/MusicTrackItem";
-import { audioStorageEvents } from "@/providers/AudioStorage";
+import { deleteTrack, downloadTrack } from "@/providers/AudioStorage";
+import { fakeAudioDownloads } from "@/test-utils/fakeAudioDownloads";
 
 jest.mock(
   "react-native-reanimated",
@@ -28,13 +29,15 @@ jest.mock(
   "@/hooks/useNetworkStatus",
   () => jest.requireActual("@/test-utils/appProviders").networkStatusModule,
 );
-jest.mock("@/providers/AudioStorage", () => ({
-  getLocalPath: () => null,
-  isCached: () => false,
-  isPermanentDownloading: () => false,
-  isPermanentlyDownloaded: () => false,
-  audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
-}));
+jest.mock(
+  "expo-file-system",
+  () => jest.requireActual("@/test-utils/fileSystem").fileSystemModule,
+);
+jest.mock(
+  "@/modules",
+  () =>
+    jest.requireActual("@/test-utils/fakeAudioDownloads").audioDownloadsModule,
+);
 jest.mock("@expo/vector-icons", () => ({
   Ionicons: ({ name }: { name: string }) => {
     const { View } = jest.requireActual("react-native");
@@ -74,21 +77,51 @@ test("shows the placeholder when the track has no image at all", async () => {
   expect(imageUris()).toEqual([]);
 });
 
-test("the downloaded mark goes with the download", async () => {
-  await renderTrack({ Id: "track-3", Name: "Song" });
+describe("a song's download", () => {
   const mark = () => screen.queryByTestId("icon checkmark-circle");
-
-  await act(async () => {
-    audioStorageEvents.emit("complete", {
-      itemId: "track-3",
-      localPath: "/track-3.mp3",
-      permanent: true,
+  const ring = () => screen.queryByTestId("download-ring");
+  const percent = () => ring()?.props.accessibilityValue.now;
+  const start = (itemId: string) =>
+    act(async () => {
+      await downloadTrack(itemId, "https://jellyfin.example/stream", {
+        permanent: true,
+      });
     });
-  });
-  expect(mark()).toBeOnTheScreen();
 
-  await act(async () => {
-    audioStorageEvents.emit("removed", { itemId: "track-3" });
+  // The row stayed as it was until the file was there: the press seemed lost.
+  test("shows from the press on, how far it is, and that it is here", async () => {
+    await renderTrack({ Id: "track-3", Name: "Song" });
+    expect(ring()).toBeNull();
+
+    await start("track-3");
+    expect(ring()).toBeOnTheScreen();
+    expect(percent()).toBe(0);
+
+    await act(async () => fakeAudioDownloads.progress("track-3", 0.42));
+    expect(percent()).toBe(42);
+
+    await act(async () => fakeAudioDownloads.complete("track-3"));
+    expect(ring()).toBeNull();
+    expect(mark()).toBeOnTheScreen();
+
+    await act(async () => {
+      await deleteTrack("track-3");
+    });
+    expect(mark()).toBeNull();
   });
-  expect(mark()).toBeNull();
+
+  test("a row opened meanwhile shows how far it is", async () => {
+    await start("track-4");
+    fakeAudioDownloads.progress("track-4", 0.7);
+    await renderTrack({ Id: "track-4", Name: "Song" });
+    expect(percent()).toBe(70);
+  });
+
+  test("a failed one leaves the row as before", async () => {
+    await renderTrack({ Id: "track-5", Name: "Song" });
+    await start("track-5");
+    await act(async () => fakeAudioDownloads.fail("track-5"));
+    expect(ring()).toBeNull();
+    expect(mark()).toBeNull();
+  });
 });

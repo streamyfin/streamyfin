@@ -1,3 +1,5 @@
+import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+
 /**
  * Audio Storage Types
  *
@@ -30,6 +32,8 @@ export interface DownloadOptions {
   /** A song when left out. */
   kind?: StoredTrackKind;
   container?: string; // File extension/format (e.g., "mp3", "flac", "m4a")
+  /** The song, kept with a user download: the downloads screen lists it without a server. */
+  song?: BaseItemDto;
   /** Custom proxy auth headers for a Jellyfin behind an access gateway. */
   headers?: Record<string, string>;
 }
@@ -43,10 +47,27 @@ export interface DownloadCompleteEvent {
 export interface DownloadErrorEvent {
   itemId: string;
   error: string;
+  /** A download the user asked for; the look-ahead cache fails unseen. */
+  permanent: boolean;
+  kind: StoredTrackKind;
 }
 
 export interface TrackRemovedEvent {
   itemId: string;
+}
+
+export interface TrackChangedEvent {
+  itemId: string;
+}
+
+/** A song the user downloaded, or is downloading. */
+export interface SongDownload {
+  song: BaseItemDto;
+  isDownloading: boolean;
+  /** Bytes on the device, 0 until the file is there. */
+  size: number;
+  /** When the file arrived, in ms; 0 until it is there. */
+  storedAt: number;
 }
 
 export interface DownloadProgressEvent {

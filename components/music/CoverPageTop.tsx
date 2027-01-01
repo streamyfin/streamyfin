@@ -10,6 +10,8 @@ import {
 import { Text } from "@/components/common/Text";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
 import { CoverGradient } from "@/components/music/CoverGradient";
+import { DownloadRing } from "@/components/music/DownloadRing";
+import { Colors } from "@/constants/Colors";
 import {
   PLAY_ROW,
   TINTED_ROUND_BUTTON_COLOR,
@@ -55,6 +57,8 @@ interface Props {
   /** Without it there is no download button. */
   onDownload?: () => void;
   isDownloading?: boolean;
+  /** How far the download is, 0 to 100. */
+  downloadPercent?: number;
   isDownloaded?: boolean;
 }
 
@@ -77,6 +81,7 @@ export const CoverPageTop = ({
   isShuffling = false,
   onDownload,
   isDownloading = false,
+  downloadPercent = 0,
   isDownloaded = false,
 }: Props) => {
   const { t } = useTranslation();
@@ -188,9 +193,11 @@ export const CoverPageTop = ({
           <TouchableOpacity
             accessibilityRole='button'
             accessibilityLabel={t(
-              isDownloaded
-                ? "music.track_options.downloaded"
-                : "music.track_options.download",
+              isDownloading
+                ? "music.track_options.downloading"
+                : isDownloaded
+                  ? "music.track_options.downloaded"
+                  : "music.track_options.download",
             )}
             accessibilityState={{ busy: isDownloading }}
             onPress={onDownload}
@@ -199,7 +206,11 @@ export const CoverPageTop = ({
             className='items-center justify-center rounded-full'
           >
             {isDownloading ? (
-              <ActivityIndicator size={20} color='white' />
+              <DownloadRing
+                size={22}
+                percent={downloadPercent}
+                color={Colors.white}
+              />
             ) : (
               <Ionicons
                 name={isDownloaded ? "checkmark-circle" : "download-outline"}

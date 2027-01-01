@@ -46,7 +46,7 @@ import {
   playerPanelPinnedAtom,
 } from "@/utils/atoms/playerPanel";
 import { sleepTimerForMinutes } from "@/utils/audiobooks/sleepTimer";
-import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
+import { downloadSongs } from "@/utils/music/trackDownloads";
 import type { PlayerScreenPlace } from "@/utils/player/playerPanel";
 import { AudioPlayerController } from "./AudioPlayerController";
 
@@ -152,7 +152,7 @@ jest.mock("@/providers/AudioStorage", () => ({
 }));
 jest.mock("@/utils/music/trackDownloads", () => ({
   ...jest.requireActual("@/utils/music/trackDownloads"),
-  downloadTrackPermanently: jest.fn(async () => {}),
+  downloadSongs: jest.fn(async () => {}),
 }));
 const mockAdd = jest.fn(async (..._args: unknown[]) => {});
 const mockCreate = jest.fn(
@@ -782,11 +782,9 @@ describe("the options of the track playing", () => {
   test("a download, said as soon as it is on its way, then once it is there", async () => {
     await openOn();
     await choose("track.download");
-    expect(downloadTrackPermanently).toHaveBeenCalledWith(
-      expect.anything(),
-      "user-1",
-      "item-1",
-    );
+    expect(downloadSongs).toHaveBeenCalledWith(expect.anything(), "user-1", [
+      expect.objectContaining({ Id: "item-1" }),
+    ]);
     const sent = updates().length;
     expect(sent).toBeGreaterThan(0);
 

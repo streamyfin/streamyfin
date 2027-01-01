@@ -36,6 +36,13 @@ describe("DownloadSize", () => {
     expect(screen.getByText((3072).bytesToReadable())).toBeTruthy();
   });
 
+  // The page said "0 Bytes" over a list of albums.
+  test("counts the music kept apart from the items", async () => {
+    await render(<DownloadSize items={[]} extraBytes={24_000_000} />);
+
+    expect(screen.getByText((24_000_000).bytesToReadable())).toBeTruthy();
+  });
+
   // REACT-NATIVE-4N: every header render re-ran an effect that added the
   // sizes up again and set state, which is where React gave up with "Maximum
   // update depth exceeded" when something kept re-rendering the header.

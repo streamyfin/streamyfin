@@ -7,10 +7,13 @@ import { useDownload } from "@/providers/DownloadProvider";
 
 interface DownloadSizeProps extends TextProps {
   items: BaseItemDto[];
+  /** Added to the items' own: the music, which is kept apart from them. */
+  extraBytes?: number;
 }
 
 export const DownloadSize: React.FC<DownloadSizeProps> = ({
   items,
+  extraBytes = 0,
   ...props
 }) => {
   const { getDownloadedItemSize, downloadedItems } = useDownload();
@@ -23,12 +26,12 @@ export const DownloadSize: React.FC<DownloadSizeProps> = ({
   const idsKey = items.map((item) => item.Id ?? "").join(",");
   const size = useMemo(() => {
     if (!downloadedItems) return undefined;
-    let bytes = 0;
+    let bytes = extraBytes;
     for (const id of idsKey.split(",")) {
       if (id) bytes += getDownloadedItemSize(id) || 0;
     }
     return bytes.bytesToReadable();
-  }, [idsKey, downloadedItems, getDownloadedItemSize]);
+  }, [idsKey, extraBytes, downloadedItems, getDownloadedItemSize]);
 
   return (
     <Text className='text-xs text-neutral-500' {...props}>

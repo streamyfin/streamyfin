@@ -12,6 +12,10 @@ let mockArtist: BaseItemDto;
 let mockAlbums: BaseItemDto[] = [];
 let mockTopTracks: BaseItemDto[] = [];
 
+jest.mock(
+  "react-native-reanimated",
+  () => jest.requireActual("@/test-utils/reanimated").reanimatedModule,
+);
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ artistId: "mira" }),
   useNavigation: () => ({ setOptions: jest.fn() }),

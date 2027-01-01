@@ -1,27 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtom } from "jotai";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo } from "react";
 import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { AnimatedEqualizer } from "@/components/music/AnimatedEqualizer";
 import { ArtworkImage } from "@/components/music/ArtworkImage";
-import { Colors } from "@/constants/Colors";
+import { DownloadRing } from "@/components/music/DownloadRing";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
-import {
-  audioStorageEvents,
-  getLocalPath,
-  isCached,
-  isPermanentDownloading,
-  isPermanentlyDownloaded,
-} from "@/providers/AudioStorage";
+import { useSongsDownloadState } from "@/hooks/useSongsDownloadState";
+import { getLocalPath } from "@/providers/AudioStorage";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { formatDuration } from "@/utils/time";
 
 const ARTWORK_SIZE = 44;
+const DOWNLOAD_RING_SIZE = 16;
 
 interface Props {
   track: BaseItemDto;
@@ -59,54 +55,10 @@ export const MusicTrackItem: React.FC<Props> = ({
   const isCurrentTrack = currentTrack?.Id === track.Id;
   const isTrackLoading = loadingTrackId === track.Id;
 
-  // Track download status with reactivity to completion events
-  const [downloadStatus, setDownloadStatus] = useState<
-    "none" | "downloading" | "downloaded" | "cached"
-  >(() => {
-    if (isPermanentlyDownloaded(track.Id)) return "downloaded";
-    if (isPermanentDownloading(track.Id)) return "downloading";
-    if (isCached(track.Id)) return "cached";
-    return "none";
-  });
+  const { isDownloaded, isDownloading, percent } = useSongsDownloadState(
+    track.Id,
+  );
 
-  // Listen for download completion, error and removal events
-  useEffect(() => {
-    const onComplete = (event: { itemId: string; permanent: boolean }) => {
-      if (event.itemId === track.Id) {
-        setDownloadStatus(event.permanent ? "downloaded" : "cached");
-      }
-    };
-    const onGone = (event: { itemId: string }) => {
-      if (event.itemId === track.Id) {
-        setDownloadStatus("none");
-      }
-    };
-
-    audioStorageEvents.on("complete", onComplete);
-    audioStorageEvents.on("error", onGone);
-    audioStorageEvents.on("removed", onGone);
-
-    return () => {
-      audioStorageEvents.off("complete", onComplete);
-      audioStorageEvents.off("error", onGone);
-      audioStorageEvents.off("removed", onGone);
-    };
-  }, [track.Id]);
-
-  // Re-check status when track changes (for list item recycling)
-  useEffect(() => {
-    if (isPermanentlyDownloaded(track.Id)) {
-      setDownloadStatus("downloaded");
-    } else if (isPermanentDownloading(track.Id)) {
-      setDownloadStatus("downloading");
-    } else if (isCached(track.Id)) {
-      setDownloadStatus("cached");
-    } else {
-      setDownloadStatus("none");
-    }
-  }, [track.Id]);
-
-  const _isDownloaded = downloadStatus === "downloaded";
   // Check if available locally (either cached or permanently downloaded)
   const isAvailableLocally = !!getLocalPath(track.Id);
   // Consider offline if either no network connection OR server is unreachable
@@ -201,15 +153,13 @@ export const MusicTrackItem: React.FC<Props> = ({
         </Text>
       </View>
 
-      {/* Download/cache status indicator */}
-      {downloadStatus === "downloading" && (
-        <ActivityIndicator
-          size={14}
-          color={Colors.primary}
-          style={{ marginRight: 8 }}
-        />
+      {/* Download status indicator */}
+      {isDownloading && (
+        <View style={{ marginRight: 8 }}>
+          <DownloadRing size={DOWNLOAD_RING_SIZE} percent={percent} />
+        </View>
       )}
-      {downloadStatus === "downloaded" && (
+      {isDownloaded && (
         <Ionicons
           name='checkmark-circle'
           size={14}

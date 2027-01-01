@@ -55,6 +55,15 @@ export const MUSIC_PLAYLISTS_VIEW_KEY = "music_playlists_view";
 /** MMKV key of the index of stored tracks: user downloads and the look-ahead cache. */
 export const AUDIO_STORAGE_INDEX_KEY = "audio_storage.v1.json";
 
+/**
+ * MMKV key, before its id, of what a downloaded song is: its title, its album. A key per song,
+ * so a download writes one song and not the whole list again.
+ */
+export const AUDIO_STORAGE_SONG_KEY_PREFIX = "audio_storage.song.";
+
+/** Songs asked for at once when the details of older downloads are read from the server. */
+export const MUSIC_DOWNLOAD_DETAILS_BATCH = 100;
+
 /** How many upcoming songs the music cache can fetch ahead, as its settings offer. */
 export const MUSIC_LOOKAHEAD_COUNTS = [1, 2, 3, 5] as const;
 
@@ -88,3 +97,9 @@ export const MUSIC_RESUME_END_MARGIN_SECONDS = 2;
  * color, on its way to black. White text keeps a contrast of 5 on the lightest.
  */
 export const MUSIC_COVER_TINT_TONES = { top: 42, bottom: 18 } as const;
+
+/**
+ * The toast that says a song's download broke off. One id: an album whose songs
+ * fail together says it once.
+ */
+export const MUSIC_DOWNLOAD_FAILED_TOAST_ID = "music-download-failed";

@@ -1,13 +1,15 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtomValue } from "jotai";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  audioStorageEvents,
-  isPermanentDownloading,
-  isPermanentlyDownloaded,
-} from "@/providers/AudioStorage";
+import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner-native";
+import { useSongsDownloadState } from "@/hooks/useSongsDownloadState";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
-import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
+import { logAndCaptureError } from "@/utils/log";
+import {
+  downloadSongs,
+  songsDownloadError,
+} from "@/utils/music/trackDownloads";
 
 /**
  * The download button of an album or a playlist. Only the user's own downloads
@@ -16,59 +18,36 @@ import { downloadTrackPermanently } from "@/utils/music/trackDownloads";
 export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const [isDownloading, setIsDownloading] = useState(false);
-
-  // A download is only started below: its file arrives later, or goes, with an event.
-  const [storageVersion, setStorageVersion] = useState(0);
-  useEffect(() => {
-    const reread = ({ itemId }: { itemId: string }) => {
-      if (tracks?.some((track) => track.Id === itemId))
-        setStorageVersion((version) => version + 1);
-    };
-    audioStorageEvents.on("complete", reread);
-    audioStorageEvents.on("error", reread);
-    audioStorageEvents.on("removed", reread);
-    return () => {
-      audioStorageEvents.off("complete", reread);
-      audioStorageEvents.off("error", reread);
-      audioStorageEvents.off("removed", reread);
-    };
-  }, [tracks]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies(storageVersion): a new storageVersion reads the phone's storage again
-  const isDownloaded = useMemo(
-    () =>
-      !!tracks?.length &&
-      tracks.every((track) => isPermanentlyDownloaded(track.Id)),
-    [tracks, storageVersion],
-  );
-
-  // Every song still missing is on its way: nothing is left to ask for.
-  const isArriving =
-    !isDownloaded &&
-    !!tracks?.length &&
-    tracks.every(
-      (track) =>
-        isPermanentlyDownloaded(track.Id) || isPermanentDownloading(track.Id),
-    );
+  const { t } = useTranslation();
+  const { isDownloaded, isDownloading, hasMissing, percent } =
+    useSongsDownloadState(tracks);
+  // The songs start one after the other: between two, none may be on its way.
+  const [isStarting, setIsStarting] = useState(false);
+  // One song downloading by itself leaves the button free for the others. After a
+  // press on it, those the server only transcodes stay missing: it is busy all the same.
+  const [isAsked, setIsAsked] = useState(false);
+  if (isAsked && !isStarting && !isDownloading) setIsAsked(false);
 
   const download = useCallback(async () => {
-    if (!tracks || !api || !user?.Id || isDownloading) return;
-    setIsDownloading(true);
+    if (!tracks || !api || !user?.Id || isStarting) return;
+    setIsStarting(true);
+    setIsAsked(true);
     try {
-      for (const track of tracks) {
-        if (!track.Id || isPermanentlyDownloaded(track.Id)) continue;
-        await downloadTrackPermanently(api, user.Id, track.Id);
-      }
-    } catch {
-      // Silent fail
+      const error = songsDownloadError(
+        await downloadSongs(api, user.Id, tracks),
+      );
+      if (error) toast.error(t(error));
+    } catch (error) {
+      logAndCaptureError("Starting a music download failed", error);
+      toast.error(t("home.downloads.toasts.download_failed"));
     }
-    setIsDownloading(false);
-  }, [tracks, api, user?.Id, isDownloading]);
+    setIsStarting(false);
+  }, [tracks, api, user?.Id, isStarting, t]);
 
   return {
     isDownloaded,
-    isDownloading: isDownloading || isArriving,
+    isDownloading: isStarting || (isDownloading && (isAsked || !hasMissing)),
+    percent,
     download,
   };
 };
