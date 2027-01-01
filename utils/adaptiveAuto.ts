@@ -450,8 +450,12 @@ export class AdaptiveAuto {
   }
 
   private canProbe(now: number): boolean {
-    const { cap, streamBitrate, mediaBitrate, cacheTarget } = this.stream;
-    if (cap === undefined) return false;
+    const { cap, playMethod, streamBitrate, mediaBitrate, cacheTarget } =
+      this.stream;
+    // Only a transcode can carry less than its file. A file played as is or
+    // remuxed is the original whatever its cap, also when the server names
+    // no bitrate for it.
+    if (cap === undefined || playMethod !== "Transcode") return false;
     if (
       streamBitrate !== undefined &&
       mediaBitrate !== undefined &&

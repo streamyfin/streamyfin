@@ -914,6 +914,31 @@ describe("stepping up", () => {
     ).toBeNull();
   });
 
+  // Jellyfin names no bitrate for some files: the stream is the original all
+  // the same, and a new one at a higher cap would be the same file again.
+  test.each(["DirectPlay", "DirectStream"] as const)(
+    "not measure a file played by %s whose bitrate is unknown",
+    (playMethod) => {
+      const auto = started({
+        now: 0,
+        playMethod,
+        cap: 12 * MB,
+        streamBitrate: undefined,
+        mediaBitrate: undefined,
+        cacheTarget: 10,
+      });
+
+      expect(
+        auto.tick({
+          now: 121_000,
+          position: 121,
+          duration: 3_600,
+          cacheSeconds: 9,
+        }),
+      ).toBeNull();
+    },
+  );
+
   test("step up to the measure", () => {
     const auto = started(lowered(0));
     auto.tick({

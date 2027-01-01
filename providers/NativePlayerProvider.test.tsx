@@ -501,7 +501,8 @@ jest.mock("@/utils/nativePlayer/buildNativePlayerConfig", () => ({
             : 12_000_000,
         subtitleIndex: mockSeed.subtitleIndex,
         startTicks: 0,
-        playMethod: "DirectPlay",
+        // A stream a swap asked for at a cap is the server's transcode of it.
+        playMethod: params.maxStreamingBitrate ? "Transcode" : "DirectPlay",
         subtitleDelivery: { remoteUrls: mockDeliveryPlan.remoteUrls },
       },
     };
