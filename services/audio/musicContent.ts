@@ -10,6 +10,7 @@ import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.t
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom, settingsAtom } from "@/utils/atoms/settings";
+import { lookaheadBudgetBytes } from "@/utils/audio/lookahead";
 import type { RepeatMode } from "@/utils/audio/queue";
 import { ticksToSecondsExact } from "@/utils/audiobooks/books";
 import type { SleepTimer } from "@/utils/audiobooks/sleepTimer";
@@ -87,6 +88,8 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
   let sleepCountedFrom: number | null = null;
   // Counts the timers set: the same time picked again is a new timer.
   let sleepGeneration = 0;
+  // The size of each song fetched ahead: storage knows it only once the file is there.
+  const aheadBytes = new Map<string, number>();
   // One look-ahead at a time: the newest knows what comes next.
   let lookaheadGeneration = 0;
 
@@ -126,16 +129,27 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
     // Required on first use: AudioStorage loads the native downloader.
     const audioStorage =
       require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
-    const upcoming = entries.slice(index + 1, index + 1 + count);
+    const upcoming = entries
+      .slice(index + 1, index + 1 + count)
+      .flatMap(({ item }) => item.Id ?? []);
+    const isHere = (itemId: string) =>
+      !!audioStorage.getLocalPath(itemId) || audioStorage.isDownloading(itemId);
+    // Kept by the user, or about to be: such a song takes no place in the cache.
+    const isUserDownload = (itemId: string) =>
+      audioStorage.isPermanentlyDownloaded(itemId) ||
+      audioStorage.isPermanentDownloading(itemId);
+    let bytesLeft = lookaheadBudgetBytes(settings);
+    // The songs a queue before this one still fetches end in the cache as well.
+    const fetching = [...aheadBytes.keys()].filter(audioStorage.isDownloading);
+    // The cache's own copies have their share already, not what the user downloaded.
+    for (const itemId of new Set([...upcoming.filter(isHere), ...fetching])) {
+      if (!isUserDownload(itemId))
+        bytesLeft -=
+          audioStorage.getStoredSize(itemId) ?? aheadBytes.get(itemId) ?? 0;
+    }
     void (async () => {
-      for (const { item } of upcoming) {
-        const itemId = item.Id;
-        if (
-          !itemId ||
-          audioStorage.getLocalPath(itemId) ||
-          audioStorage.isDownloading(itemId)
-        )
-          continue;
+      for (const itemId of upcoming) {
+        if (isHere(itemId)) continue;
         const stream = await getAudioStreamUrl(
           api,
           userId,
@@ -147,8 +161,15 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
         // Another account since: caching for the old one is waste. So is a copy of what a TV plays now.
         if (store.get(apiAtom) !== api) return;
         if (session.getSnapshot().output !== "phone") return;
+        // Downloaded by the user since.
+        if (isUserDownload(itemId)) continue;
         // A transcode is made on the fly: nothing to keep.
         if (!stream?.url || stream.isTranscoding) continue;
+        // Too big, or of a size the server does not say: it streams, and the next one may fit.
+        const size = stream.mediaSource?.Size ?? 0;
+        if (!size || size > bytesLeft) continue;
+        bytesLeft -= size;
+        aheadBytes.set(itemId, size);
         audioStorage
           .downloadTrack(itemId, stream.url, {
             permanent: false,
@@ -431,11 +452,20 @@ export const createMusicContent = ({ session }: MusicContentDeps) => {
       effectiveSettingsAtom,
       applyCacheSize,
     );
+    // The next track may be armed by the path of a copy now gone, one a download
+    // replaces included: the engine could not open it, and would skip the song.
+    const { audioStorageEvents } =
+      require("@/providers/AudioStorage") as typeof import("@/providers/AudioStorage");
+    const onCopyRemoved = ({ itemId }: { itemId: string }) => {
+      if (isMusic() && prefersLocalCopies("music")) session.rearmNext(itemId);
+    };
+    audioStorageEvents.on("removed", onCopyRemoved);
     return () => {
       unsubscribeEvents();
       unsubscribeSleepTime();
       unsubscribeSettings();
       unsubscribeCacheSize();
+      audioStorageEvents.off("removed", onCopyRemoved);
     };
   };
 

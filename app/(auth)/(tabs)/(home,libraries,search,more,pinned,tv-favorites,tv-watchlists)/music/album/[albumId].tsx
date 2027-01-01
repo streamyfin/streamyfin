@@ -20,14 +20,9 @@ import { TrackOptionsSheet } from "@/components/music/TrackOptionsSheet";
 import useRouter from "@/hooks/useAppRouter";
 import { useCoverPage } from "@/hooks/useCoverPage";
 import { useHeaderHasButtons } from "@/hooks/useHeaderHasButtons";
-import {
-  downloadTrack,
-  isPermanentlyDownloaded,
-} from "@/providers/AudioStorage";
+import { useTracksDownload } from "@/hooks/useTracksDownload";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
-import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { trackArtistId } from "@/utils/music/trackDownloads";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
@@ -44,7 +39,6 @@ export default function AlbumDetailScreen() {
   const [trackOptionsOpen, setTrackOptionsOpen] = useState(false);
   const [playlistPickerOpen, setPlaylistPickerOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
-  const [isDownloading, setIsDownloading] = useState(false);
 
   const handleTrackOptionsPress = useCallback((track: BaseItemDto) => {
     setSelectedTrack(track);
@@ -140,33 +134,7 @@ export default function AlbumDetailScreen() {
     });
   }, [artistId, router]);
 
-  // Check if all tracks are already permanently downloaded
-  const allTracksDownloaded = useMemo(() => {
-    if (!tracks || tracks.length === 0) return false;
-    return tracks.every((track) => isPermanentlyDownloaded(track.Id));
-  }, [tracks]);
-
-  const handleDownloadAlbum = useCallback(async () => {
-    if (!tracks || !api || !user?.Id || isDownloading) return;
-
-    setIsDownloading(true);
-    try {
-      for (const track of tracks) {
-        if (!track.Id || isPermanentlyDownloaded(track.Id)) continue;
-        const result = await getAudioStreamUrl(api, user.Id, track.Id);
-        if (result?.url && !result.isTranscoding) {
-          await downloadTrack(track.Id, result.url, {
-            permanent: true,
-            container: result.mediaSource?.Container || undefined,
-            headers: getJellyfinHeadersForUrl(result.url, api?.basePath),
-          });
-        }
-      }
-    } catch {
-      // Silent fail
-    }
-    setIsDownloading(false);
-  }, [tracks, api, user?.Id, isDownloading]);
+  const { isDownloaded, isDownloading, download } = useTracksDownload(tracks);
 
   const isLoading = loadingAlbum || loadingTracks;
 
@@ -206,9 +174,9 @@ export default function AlbumDetailScreen() {
             .join(" · ")}
           onPlay={handlePlayAll}
           onShuffle={handleShuffle}
-          onDownload={handleDownloadAlbum}
+          onDownload={download}
           isDownloading={isDownloading}
-          isDownloaded={allTracksDownloaded}
+          isDownloaded={isDownloaded}
         />
       }
       renderItem={({ item, index }) => (

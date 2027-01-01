@@ -62,6 +62,14 @@ export const MUSIC_LOOKAHEAD_COUNTS = [1, 2, 3, 5] as const;
 export const MUSIC_CACHE_SIZES_MB = [100, 250, 500, 1024, 2048] as const;
 
 /**
+ * The share of the audio cache that the songs, or the book part, fetched ahead
+ * may fill together. The cache drops its oldest files first: one file past its
+ * whole size pushes out every other, then itself. The other half keeps what
+ * plays now.
+ */
+export const AUDIO_LOOKAHEAD_CACHE_SHARE = 0.5;
+
+/**
  * Seconds into a track past which Previous goes back to its start rather than
  * to the track before, on the phone and on a Cast receiver, as most players do.
  */

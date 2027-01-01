@@ -13,6 +13,7 @@ import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
 import { followLocalStart } from "@/utils/audio/localStarts";
+import { lookaheadBudgetBytes } from "@/utils/audio/lookahead";
 import {
   type Audiobook,
   type AudiobookChapter,
@@ -427,11 +428,11 @@ export const createBookContent = ({
       // A live transcode is no file to keep.
       if (!stream?.url || stream.isTranscoding) return;
       const size = stream.mediaSource?.Size ?? 0;
-      // At most half the cache, so a part never pushes out everything else.
-      const cacheBytes =
-        ((settings()?.audioMaxCacheSizeMB ?? 500) * 1024 * 1024) / 2;
-      if (!size || size > Math.min(AUDIOBOOK_LOOKAHEAD_MAX_BYTES, cacheBytes))
-        return;
+      const maxBytes = Math.min(
+        AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
+        lookaheadBudgetBytes(settings()),
+      );
+      if (!size || size > maxBytes) return;
       await audioStorage.downloadTrack(next.Id, stream.url, {
         permanent: false,
         kind: "audiobook",
