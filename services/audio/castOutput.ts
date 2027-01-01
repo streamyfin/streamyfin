@@ -3,6 +3,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import {
   MUSIC_CAST_PROGRESS_TICK_MS,
   MUSIC_CAST_RESUME_END_MARGIN_SECONDS,
+  RECEIVER_LATE_ADD_WAIT_MS,
   RECEIVER_LOAD_TIMEOUT_MS,
   RECEIVER_MAX_QUEUE_ITEMS,
   RECEIVER_NEXT_ITEM_WAIT_MS,
@@ -291,10 +292,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let skipTarget: number | null = null;
   /**
    * The index the receiver finished, the session's next after it (-1 for
-   * none), and whether the TV goes first to an entry the session removed.
+   * none), whether the TV goes first to an entry the session removed, and
+   * whether that next one was asked for here since.
    */
-  let finished: { index: number; next: number; toRemoved: boolean } | null =
-    null;
+  let finished: {
+    index: number;
+    next: number;
+    toRemoved: boolean;
+    asked: boolean;
+  } | null = null;
   /** The play of an entry removed that the session answered: its reports are not moves. */
   let answeredPlaySession: string | null = null;
   /** The receiver reports idle while it fetches the next item or reloads a stream; past the wait, it stopped. */
@@ -345,6 +351,8 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   let editResent = false;
   /** Items of a PlayLast sent again: it names no version, so the first one, late after all, adds them once more. */
   let resentItems: string[] | null = null;
+  /** When that PlayLast went again. */
+  let resentAt = 0;
   /** When the TV was last asked for its queue. */
   let queueCheckedAt = Number.NEGATIVE_INFINITY;
   /** The account that edit, or the question for the queue, went out for: only it asks again. */
@@ -1065,6 +1073,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
       edit.command === "PlayLast"
         ? edit.options.items.map((item) => item.Id ?? "")
         : null;
+    resentAt = Date.now();
   };
 
   /**
@@ -1074,6 +1083,15 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
   const holdLateCopies = (queue: ReceiverQueue) => {
     const copies = resentItems;
     if (!copies) return;
+    // The first add may still come just after a track change. Later, the same
+    // tracks at the end of the queue are another phone's add.
+    if (
+      movedAt >= resentAt &&
+      Date.now() - resentAt >= RECEIVER_LATE_ADD_WAIT_MS
+    ) {
+      resentItems = null;
+      return;
+    }
     const from = receiverQueue.length;
     if (
       queue.ids.length !== from + copies.length ||
@@ -1499,11 +1517,19 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
     if (firstReport) replacedItems.clear();
     if (newLoad) {
       movedAt = Date.now();
-      resentItems = null;
-      // Its chapter, or what it was to stop, is over.
+      if (firstReport) resentItems = null;
+      // Its chapter, its track, or what it was to stop, is over.
       if (
         unheardSleep &&
-        (stopped || (moved && unheardSleep.request.mode === "position"))
+        (stopped ||
+          (moved &&
+            (unheardSleep.request.mode === "position" ||
+              // What was asked here (a Next, a track tapped) keeps it, for the track it goes to.
+              (unheardSleep.request.mode === "endOfItem" &&
+                !firstReport &&
+                !pendingStart &&
+                !finished?.asked &&
+                skipTarget === null))))
       ) {
         unheardSleep.settled = true;
       }
@@ -1626,6 +1652,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
                   ? -1
                   : (index + 1) % receiverQueue.length,
             toRemoved,
+            asked: false,
           };
         }
       }
@@ -1944,6 +1971,7 @@ export const createCastOutput = (deps: CastOutputDeps): AudioOutput => {
         if (goingOn) {
           // Where the receiver goes already: nothing to send.
           if (finished?.next === target) {
+            finished = { ...finished, asked: true };
             await applyPlan(plan, owner);
             await syncRate(owner);
             return;

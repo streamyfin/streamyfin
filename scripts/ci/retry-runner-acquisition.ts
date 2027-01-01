@@ -13,8 +13,10 @@ import { setTimeout as delay } from "node:timers/promises";
  * every unsuccessful need must trace back to a runner acquisition failure.
  *
  * Nothing is re-run once the run's branch has left its commit: the re-run would
- * cancel the newer run of a pull request, or hold a Mac for a merge queue entry
- * that is gone.
+ * cancel the newer run of a pull request. A merge queue entry is never re-run:
+ * by the end of its run the queue has dropped it or is merging it, and a re-run
+ * would put its required checks back to pending. Build Apps gives the entry a
+ * second try for a Mac inside the run instead.
  *
  * Usage: `bun scripts/ci/retry-runner-acquisition.ts <run id> <attempt> [--check]`
  * with GH_TOKEN and GITHUB_REPOSITORY set, from a checkout of the default branch.
@@ -141,6 +143,9 @@ export const decideRetry = (
       reason: `run concluded ${run.conclusion}, not failure`,
     };
   }
+  if (run.event === "merge_group") {
+    return { retry: false, reason: "the merge queue waits for no re-run" };
+  }
   if ((run.run_attempt ?? 0) >= MAX_ATTEMPTS) {
     return {
       retry: false,
@@ -244,7 +249,7 @@ const attemptJobs = async (
 
 // A push starts these again on the new commit. The weekly full build and a
 // manual run have no such successor.
-const REPLACED_BY_A_PUSH = new Set(["pull_request", "merge_group", "push"]);
+const REPLACED_BY_A_PUSH = new Set(["pull_request", "push"]);
 
 /** True when the run's branch is gone or has left the run's commit. */
 const isReplaced = async (run: Run): Promise<boolean> => {

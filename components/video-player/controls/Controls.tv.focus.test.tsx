@@ -4,7 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { type ComponentProps, useState } from "react";
-import { StyleSheet, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, type ViewStyle } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
@@ -352,22 +352,27 @@ describe("OK as the TV player opens", () => {
   });
 
   // The viewer may be on the progress bar by the time the intro ends.
-  test("does not call the viewer back to play when the card goes", async () => {
-    const { focus, settled } = await open(20, {
-      introSegments: range(5, 90),
-    });
-    focus.pageBelowLeaves();
-    await settled({ nextItem: ep2 });
-    await focus.downToButtons();
-    jest.mocked(requestTVFocus).mockClear();
+  test.each(["android", "ios"] as const)(
+    "does not call the viewer back to play when the card goes, %s",
+    async (platform) => {
+      const os = jest.replaceProperty(Platform, "OS", platform);
+      const { focus, settled } = await open(20, {
+        introSegments: range(5, 90),
+      });
+      focus.pageBelowLeaves();
+      await settled({ nextItem: ep2 });
+      await focus.downToButtons();
+      jest.mocked(requestTVFocus).mockClear();
 
-    await act(async () => progress.set(95_000));
-    await settled({ nextItem: ep2 });
-    await act(async () => jest.advanceTimersByTime(500));
+      await act(async () => progress.set(95_000));
+      await settled({ nextItem: ep2 });
+      await act(async () => jest.advanceTimersByTime(500));
+      os.restore();
 
-    expect(screen.queryByText("player.skip_intro")).toBeNull();
-    expect(requestTVFocus).not.toHaveBeenCalled();
-  });
+      expect(screen.queryByText("player.skip_intro")).toBeNull();
+      expect(requestTVFocus).not.toHaveBeenCalled();
+    },
+  );
 
   test("hands the focus to play when the card goes by itself", async () => {
     const { focus, settled } = await open(20, {

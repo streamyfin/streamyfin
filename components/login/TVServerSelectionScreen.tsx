@@ -126,6 +126,7 @@ export const TVServerSelectionScreen: React.FC<
 
           {/* Add Server Button */}
           <TVAddIcon
+            testID='tv-login-add-server'
             label={t("server.add_server")}
             onPress={onAddServer}
             hasTVPreferredFocus={!hasServers}

@@ -16,6 +16,8 @@ module.exports = {
     "^expo-router$": "<rootDir>/test-utils/expoRouterModule.ts",
     "^@expo/vector-icons$": "<rootDir>/test-utils/vectorIconsModule.ts",
     "^react-native-mmkv$": "<rootDir>/test-utils/mmkvModule.ts",
+    // What react-native's index loads for `Settings`.
+    "/Libraries/Settings/Settings$": "<rootDir>/test-utils/nativeSettings.ts",
     "^react-i18next$": "<rootDir>/test-utils/i18nextModule.ts",
     "^@gorhom/bottom-sheet$": "<rootDir>/test-utils/bottomSheetModule.ts",
     "^@react-native-community/netinfo$":

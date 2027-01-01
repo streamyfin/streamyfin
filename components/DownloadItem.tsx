@@ -2,31 +2,44 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetScrollView,
+  type BottomSheetFooterProps,
+  type BottomSheetHandleProps,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { type Href } from "expo-router";
 import { t } from "i18next";
-import { useAtom } from "jotai";
+import { atom, useAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform, View, type ViewProps } from "react-native";
+import {
+  Alert,
+  BackHandler,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewProps,
+} from "react-native";
 import { toast } from "sonner-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { HEADER_ICON_SIZE } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
-import { SettingSwitch } from "@/components/common/SettingSwitch";
+import { SheetScrollView } from "@/components/common/SheetContent";
+import { RowText } from "@/components/settings/rows/RowFrame";
+import { SwitchRow } from "@/components/settings/rows/SwitchRow";
 import { Colors } from "@/constants/Colors";
 import type { Bitrate } from "@/constants/Playback";
 import {
   TINTED_ROUND_BUTTON_COLOR,
   TINTED_ROUND_BUTTON_SIZE,
 } from "@/constants/TintedPage";
+import { SHEET_MAX_HEIGHT_RATIO } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import useDefaultPlaySettings from "@/hooks/useDefaultPlaySettings";
 import { useDownloadDecisions } from "@/hooks/useDownloadDecisions";
 import { useDownload } from "@/providers/DownloadProvider";
+import { NO_SUBTITLES, pickOf } from "@/providers/Downloads/downloadLanguages";
 import {
   buildDownloadRequest,
   downloadTracksFor,
@@ -37,13 +50,34 @@ import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { queueAtom } from "@/utils/atoms/queue";
 import { useSettings } from "@/utils/atoms/settings";
 import { toDownloadBitrate } from "@/utils/bitrate";
-import type { DownloadChoice } from "@/utils/downloads/seriesDownloadChoices";
+import {
+  downloadSizeLabel,
+  exceedsBitrate,
+  readableDownloadSize,
+  type SizeOfDownload,
+  sizeOfDownload,
+  sizeOfDownloads,
+} from "@/utils/downloadSize";
+import { freeSpace } from "@/utils/downloads/freeSpace";
+import {
+  type DownloadChoice,
+  type DownloadSeason,
+  downloadSeasons,
+  seasonKey,
+  seasonNumbers,
+  startingSeason,
+  versionToDownload,
+} from "@/utils/downloads/seriesDownloadChoices";
+import { episodeCode } from "@/utils/episodeLabel";
+import type { LanguagePicks } from "@/utils/jellyfin/getDefaultPlaySettings";
 import { getDownloadStreamUrl } from "@/utils/jellyfin/media/getStreamUrl";
 import {
   type TrackPicks,
   tracksOnVersion,
 } from "@/utils/jellyfin/tracksOnVersion";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
+import { seasonLabel } from "@/utils/seasonLabel";
+import { SUBTITLES_OFF } from "@/utils/subtitles/subtitleIndex";
 import { AudioTrackSelector } from "./AudioTrackSelector";
 import { BitrateSelector } from "./BitrateSelector";
 import { Button } from "./Button";
@@ -51,9 +85,16 @@ import {
   SingleItemDownloadedIcon,
   SingleItemDownloadIcon,
 } from "./common/DownloadIcons";
-import { Text } from "./common/Text";
-import { DownloadChoiceList } from "./downloads/DownloadChoiceList";
 import { DownloadDecisionSummary } from "./downloads/DownloadDecisionSummary";
+import { DownloadLanguagePickers } from "./downloads/DownloadLanguages";
+import {
+  DownloadSeasonFooter,
+  DownloadSeasonHeader,
+  DownloadSeasonList,
+  type SeasonDraftAtom,
+} from "./downloads/DownloadSeasonList";
+import { DownloadTabs } from "./downloads/DownloadTabs";
+import { SheetCard, SheetLinkRow, SheetRow } from "./downloads/SheetRows";
 import { Loader } from "./Loader";
 import { MediaSourceSelector } from "./MediaSourceSelector";
 import ProgressCircle from "./ProgressCircle";
@@ -79,7 +120,8 @@ const PROGRESS_RING_SCALE = 0.79;
 const PROGRESS_RING_SIZE = Math.round(HEADER_ICON_SIZE * PROGRESS_RING_SCALE);
 const PROGRESS_RING_WIDTH = 2.5;
 
-const PICKER_ROW = { gap: 10 };
+/** One object, so that nothing picked stays the same from render to render. */
+const NO_LANGUAGES: LanguagePicks = {};
 const PENDING_BUTTON = { opacity: 0.5 };
 const PAGE_BUTTON = {
   width: TINTED_ROUND_BUTTON_SIZE,
@@ -88,17 +130,43 @@ const PAGE_BUTTON = {
   backgroundColor: TINTED_ROUND_BUTTON_COLOR,
 };
 
+/**
+ * The parts of a series in the order the sheet opens on one: the season Play is
+ * on, or what is left once that is on the device.
+ */
+const OPENING_ORDER = ["season", "series", "episode"] as const;
+
+/** What the sheet is about, under its title. */
+const subjectOf = (
+  [first]: BaseItemDto[],
+  { isPartOfSeries, isBatch }: { isPartOfSeries: boolean; isBatch: boolean },
+): string => {
+  if (!first) return "";
+  if (first.Type !== "Episode") return first.Name ?? "";
+  if (isPartOfSeries) return first.SeriesName ?? "";
+  return (
+    isBatch
+      ? [
+          first.SeriesName,
+          seasonLabel(t, first.SeasonName, first.ParentIndexNumber),
+        ]
+      : [episodeCode(first, " "), first.Name]
+  )
+    .filter(Boolean)
+    .join(" · ");
+};
+
 export type { SelectedOptions };
 
 interface DownloadProps extends ViewProps {
   items: BaseItemDto[];
   MissingDownloadIconComponent: () => React.ReactElement;
   DownloadedIconComponent: () => React.ReactElement;
+  /** What the button is called for screen readers. */
   title?: string;
-  subtitle?: string;
   size?: "default" | "large";
   buttonStyle?: ViewProps["style"];
-  /** Parts of `items` to pick from in the sheet, the first one that is not downloaded picked. */
+  /** Parts of `items` to pick from in the sheet, which opens on the season. */
   choices?: DownloadChoice[];
   /** What to download from is still on its way: the sheet waits for it. */
   isPending?: boolean;
@@ -109,7 +177,6 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   MissingDownloadIconComponent,
   DownloadedIconComponent,
   title = "Download",
-  subtitle = "",
   size = "default",
   buttonStyle,
   choices,
@@ -149,6 +216,16 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   );
   // A default is not a choice, so only a picked track follows a version change.
   const [picks, setPicks] = useState<TrackPicks>({});
+  // Several episodes share no track, so for them a language is picked. Kept
+  // from one choice to the next, and for these items only, as the quality is.
+  const [pickedLanguages, setPickedLanguages] = useState<{
+    languages: LanguagePicks;
+    itemId?: string;
+  }>();
+  const languages =
+    pickedLanguages?.itemId === firstItemId && pickedLanguages
+      ? pickedLanguages.languages
+      : NO_LANGUAGES;
 
   const userCanDownload = useMemo(
     () => user?.Policy?.EnableContentDownloading,
@@ -197,20 +274,65 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   );
 
   const [pickedChoice, setPickedChoice] = useState<DownloadChoice["kind"]>();
-  const hasLeft = (choice: DownloadChoice) => choice.items.some(isLeft);
+  // The seasons ticked in the list, for these items only, as the quality is.
+  const [pickedSeasons, setPickedSeasons] = useState<{
+    keys: string[];
+    itemId?: string;
+  }>();
+  const isPicking = pickedSeasons?.itemId === firstItemId;
   // With "Unwatched only" on, a season seen to its end has none to download.
-  const hasSomeToDownload = ({ kind, items }: DownloadChoice) =>
-    items.some(
-      (item) =>
-        isLeft(item) &&
-        !(downloadUnwatchedOnly && kind !== "episode" && item.UserData?.Played),
+  const isWanted = useCallback(
+    (item: BaseItemDto) =>
+      isLeft(item) && !(downloadUnwatchedOnly && item.UserData?.Played),
+    [isLeft, downloadUnwatchedOnly],
+  );
+  const seasons = useMemo(() => {
+    const series = choices?.find(({ kind }) => kind === "series");
+    return series ? downloadSeasons(series.items) : [];
+  }, [choices]);
+  const currentEpisode = choices?.find(({ kind }) => kind === "season")
+    ?.items[0];
+  const currentSeason = currentEpisode && seasonKey(currentEpisode);
+  const chosenSeasons = useMemo(() => {
+    const some =
+      (test: (item: BaseItemDto) => boolean) => (s: DownloadSeason) =>
+        s.items.some(test);
+    // One whose last episode has come down since has nothing left to offer.
+    const picked = seasons.filter(
+      (s) =>
+        isPicking && pickedSeasons?.keys.includes(s.key) && some(isLeft)(s),
     );
+    if (picked.length > 0) return picked;
+    const start =
+      startingSeason(seasons, currentSeason, some(isWanted)) ??
+      startingSeason(seasons, currentSeason, some(isLeft)) ??
+      seasons.find(({ key }) => key === currentSeason);
+    return start ? [start] : [];
+  }, [seasons, currentSeason, isPicking, pickedSeasons, isLeft, isWanted]);
+  // A series of one season has none to pick.
+  const hasSeasons = seasons.length > 1;
+  const shownChoices = useMemo(
+    () =>
+      choices?.map((c) =>
+        c.kind === "season" && hasSeasons
+          ? { ...c, items: chosenSeasons.flatMap(({ items }) => items) }
+          : c,
+      ),
+    [choices, hasSeasons, chosenSeasons],
+  );
+  const hasLeft = (choice: DownloadChoice) => choice.items.some(isLeft);
+  const hasSomeToDownload = ({ kind, items }: DownloadChoice) =>
+    items.some(kind === "episode" ? isLeft : isWanted);
+  const inOpeningOrder = (test: (choice: DownloadChoice) => boolean) =>
+    OPENING_ORDER.flatMap(
+      (kind) => shownChoices?.filter((c) => c.kind === kind) ?? [],
+    ).find(test);
   // A pick whose last episode has come down since has nothing left to offer.
   const choice =
-    choices?.find((c) => c.kind === pickedChoice && hasLeft(c)) ??
-    choices?.find(hasSomeToDownload) ??
-    choices?.find(hasLeft) ??
-    choices?.at(-1);
+    shownChoices?.find((c) => c.kind === pickedChoice && hasLeft(c)) ??
+    inOpeningOrder(hasSomeToDownload) ??
+    inOpeningOrder(hasLeft) ??
+    shownChoices?.at(-1);
   // What the sheet is about. The button outside it stays about all of `items`.
   const sheetItems = choice?.items ?? items;
   // Not by how many are left: a season with one episode to go is still one.
@@ -232,7 +354,14 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     defaultBitrate: defaultPlaybackBitrate,
     defaultMediaSource,
     defaultSubtitleIndex,
-  } = useDefaultPlaySettings(optionsItem, settings);
+    isAudioPicked,
+    isSubtitlePicked,
+  } = useDefaultPlaySettings(
+    optionsItem,
+    settings,
+    // Picked for several, and still wanted when the choice comes down to one.
+    itemsNotDownloaded.length === 1 ? languages : undefined,
+  );
   // The sheet offers no Auto: a download is made at Max instead.
   const defaultBitrate = toDownloadBitrate(defaultPlaybackBitrate);
 
@@ -244,13 +373,35 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       subtitleIndex: defaultSubtitleIndex ?? -1,
       audioIndex: defaultAudioIndex,
     }));
-    setPicks({});
+    // A track in a picked language is a pick, which follows a version change.
+    const pickOf = (index: number | undefined) =>
+      defaultMediaSource && index !== undefined
+        ? { source: defaultMediaSource, index }
+        : undefined;
+    setPicks({
+      audio: isAudioPicked ? pickOf(defaultAudioIndex) : undefined,
+      subtitle: isSubtitlePicked ? pickOf(defaultSubtitleIndex) : undefined,
+    });
   }, [
     defaultAudioIndex,
     defaultBitrate,
     defaultSubtitleIndex,
     defaultMediaSource,
+    isAudioPicked,
+    isSubtitlePicked,
   ]);
+
+  const pickTrack = (kind: keyof TrackPicks, index: number) => {
+    setSelectedOptions(
+      (prev) =>
+        prev && {
+          ...prev,
+          [kind === "audio" ? "audioIndex" : "subtitleIndex"]: index,
+        },
+    );
+    const source = selectedOptions?.mediaSource;
+    if (source) setPicks((prev) => ({ ...prev, [kind]: { source, index } }));
+  };
 
   const itemsToDownload = useMemo(() => {
     // The switch is there for several items, and only counts for them.
@@ -280,6 +431,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         item,
         batch: itemsNotDownloaded.length > 1,
         selected: selectedOptions,
+        languages,
         defaultBitrate,
         settings,
       }),
@@ -292,6 +444,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
     selectedOptions,
     itemsNotDownloaded.length,
     itemsToDownload,
+    languages,
     defaultBitrate,
     settings,
   ]);
@@ -303,7 +456,176 @@ export const DownloadItems: React.FC<DownloadProps> = ({
   const handleSheetDismiss = useCallback(() => {
     setSheetOpen(false);
     setPickedChoice(undefined);
+    setPickedSeasons(undefined);
+    setListsSeasons(false);
   }, []);
+
+  // Whether the seasons to tick are in the sheet, in place of its options.
+  const [listsSeasons, setListsSeasons] = useState(false);
+  const [draftAtom] = useState<SeasonDraftAtom>(() => atom<string[]>([]));
+  const [draft, setDraft] = useAtom(draftAtom);
+
+  // A track picked for one item is the wish for its language, once several are
+  // to come: they share no track.
+  const keepPickedTracks = () => {
+    if (itemsNotDownloaded.length !== 1) return;
+    const streamOf = (pick: TrackPicks["audio"]) =>
+      pick?.source.MediaStreams?.find(({ Index }) => Index === pick.index);
+    const audio = pickOf(streamOf(picks.audio), "audio");
+    const subtitle =
+      picks.subtitle?.index === SUBTITLES_OFF
+        ? NO_SUBTITLES
+        : pickOf(streamOf(picks.subtitle), "subtitle");
+    if (!audio && !subtitle) return;
+    setPickedLanguages({
+      languages: {
+        audio: audio ?? languages.audio,
+        subtitle: subtitle ?? languages.subtitle,
+      },
+      itemId: firstItemId,
+    });
+  };
+  const selectChoice = (kind: DownloadChoice["kind"]) => {
+    if (kind === choice?.kind) return;
+    keepPickedTracks();
+    setPickedChoice(kind);
+  };
+
+  const openSeasons = () => {
+    setDraft(chosenSeasons.map(({ key }) => key));
+    setListsSeasons(true);
+  };
+  // One asked for before can reach the queue while the list is open: it is no
+  // longer one to choose.
+  useEffect(() => {
+    if (!listsSeasons) return;
+    const isOpen = (key: string) =>
+      seasons.some((s) => s.key === key && s.items.some(isLeft));
+    setDraft((keys) => (keys.every(isOpen) ? keys : keys.filter(isOpen)));
+  }, [listsSeasons, seasons, isLeft, setDraft]);
+  const closeSeasons = useCallback(() => setListsSeasons(false), []);
+  const chooseSeasons = () => {
+    keepPickedTracks();
+    setPickedChoice("season");
+    setPickedSeasons({ keys: draft, itemId: firstItemId });
+    setListsSeasons(false);
+  };
+  // The library mounts a footer again whenever it is another component.
+  const chooseRef = useRef(chooseSeasons);
+  useEffect(() => {
+    chooseRef.current = chooseSeasons;
+  });
+  const renderSeasonFooter = useCallback(
+    (props: BottomSheetFooterProps) => (
+      <DownloadSeasonFooter
+        {...props}
+        draftAtom={draftAtom}
+        onChoose={() => chooseRef.current()}
+      />
+    ),
+    [draftAtom],
+  );
+
+  const renderSeasonHeader = useCallback(
+    (props: BottomSheetHandleProps) => (
+      <DownloadSeasonHeader
+        {...props}
+        indicatorStyle={styles.handle}
+        onBack={closeSeasons}
+      />
+    ),
+    [closeSeasons],
+  );
+
+  // Android's back goes a step back in the sheet, then closes it: the page
+  // under it would go instead.
+  useEffect(() => {
+    if (Platform.OS !== "android" || !sheetOpen) return;
+    const { remove } = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (listsSeasons) closeSeasons();
+      else closeModal();
+      return true;
+    });
+    return remove;
+  }, [sheetOpen, listsSeasons, closeSeasons, closeModal]);
+
+  const { height: windowHeight } = useWindowDimensions();
+
+  // A version is picked for a single item only.
+  const pickedSource =
+    itemsNotDownloaded.length === 1 ? selectedOptions?.mediaSource : undefined;
+  // What the server said of the download as it is chosen now.
+  const isTranscoded = new Map(
+    decisions.items.map(({ item, decision }) => [
+      item.Id,
+      decision && decision.kind === "transcode",
+    ]),
+  );
+  /** What `items` weigh at a quality, nothing when that cannot be told. */
+  const weigh = (
+    items: BaseItemDto[],
+    bitrate = selectedOptions?.bitrate,
+  ): SizeOfDownload | undefined => {
+    const isChosen = bitrate?.key === selectedOptions?.bitrate.key;
+    return sizeOfDownloads(
+      items.map((item) =>
+        sizeOfDownload(item, versionToDownload(item, pickedSource), {
+          maxBitrate: bitrate?.value,
+          isTranscoded: isChosen ? isTranscoded.get(item.Id) : undefined,
+        }),
+      ),
+    );
+  };
+  const sizeLabel = (size: SizeOfDownload | undefined) =>
+    size && downloadSizeLabel(t, size);
+  const seasonDetail = ({ items }: DownloadSeason) => {
+    const wanted = items.filter(isWanted);
+    if (wanted.length === 0) return t("item_card.download.all_watched");
+    return [
+      t("item_card.download.episodes", { count: wanted.length }),
+      sizeLabel(weigh(wanted)),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+  const seasonsValue =
+    chosenSeasons.length === 1
+      ? seasonLabel(
+          t,
+          chosenSeasons[0].items[0].SeasonName,
+          chosenSeasons[0].items[0].ParentIndexNumber,
+        )
+      : (seasonNumbers(seasons, chosenSeasons) ??
+        t("item_card.download.seasons", { count: chosenSeasons.length }));
+
+  const free = sheetOpen ? freeSpace() : undefined;
+  const totalSize = sheetOpen ? weigh(itemsToDownload) : undefined;
+  // What comes down for certain: the files the server sends as they are.
+  const certainSize = itemsToDownload.reduce((bytes, item) => {
+    const size = isTranscoded.get(item.Id) === false && weigh([item]);
+    return size && !size.isEstimate ? bytes + size.bytes : bytes;
+  }, 0);
+  // Download is refused on that alone. An estimate is the most a file can
+  // weigh, and often well over what it does, and a file the server has not
+  // answered for may be converted to something smaller: those only warn.
+  const isTooLarge = free !== undefined && certainSize > free;
+  const sizeNeeded =
+    totalSize ??
+    (isTooLarge ? { bytes: certainSize, isEstimate: false } : undefined);
+  const isShortOfSpace =
+    sizeNeeded !== undefined && free !== undefined && sizeNeeded.bytes > free;
+
+  const downloadLabel = () => {
+    if (isBatch) {
+      return t("item_card.download.download_episodes", {
+        count: itemsToDownload.length,
+      });
+    }
+    const type = sheetItems[0]?.Type;
+    if (type === "Episode") return t("item_card.download.download_episode");
+    if (type === "Movie") return t("item_card.download.download_movie");
+    return t("item_card.download.download_button");
+  };
 
   const allItemsDownloaded = useMemo(() => {
     if (items.length === 0) return false;
@@ -385,6 +707,9 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         toast.error(t("home.downloads.toasts.no_media_source_to_download"));
         return;
       }
+      // One time for the whole batch, before the wait for each episode's turn: a
+      // track picked in the player since then wins over the languages here.
+      const askedAt = Date.now();
       const downloadDetailsPromises = items.map(async (item) => {
         // Ensure the snapshot we store offline carries the Chapters array.
         // Page-level fetches sometimes use a fields filter that omits it; the
@@ -411,6 +736,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           item: itemForDownload,
           batch: itemsNotDownloaded.length > 1,
           selected: selectedOptions,
+          languages,
           settings,
         };
         const request = buildDownloadRequest({
@@ -419,7 +745,8 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           userId: user.Id!,
           defaultBitrate,
         });
-        const { audioIndex, subtitleIndex } = downloadTracksFor(choice);
+        const { audioIndex, subtitleIndex, pickedTracks } =
+          downloadTracksFor(choice);
 
         // Awaited with Promise.all over a season: a throw would abort the batch.
         const downloadDetails = await getDownloadStreamUrl(request).catch(
@@ -437,6 +764,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           mediaSource: downloadDetails?.mediaSource,
           audioIndex,
           subtitleIndex,
+          pickedTracks: pickedTracks && { ...pickedTracks, at: askedAt },
         };
       });
 
@@ -447,6 +775,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         mediaSource,
         audioIndex,
         subtitleIndex,
+        pickedTracks,
       } of downloadDetails) {
         if (!url) {
           Alert.alert(
@@ -464,14 +793,20 @@ export const DownloadItems: React.FC<DownloadProps> = ({
           );
           continue;
         }
-        await startBackgroundDownload(
-          url,
-          item,
-          mediaSource,
-          selectedOptions?.bitrate || defaultBitrate,
-          audioIndex,
-          subtitleIndex,
-        );
+        try {
+          await startBackgroundDownload(
+            url,
+            item,
+            mediaSource,
+            selectedOptions?.bitrate || defaultBitrate,
+            audioIndex,
+            subtitleIndex,
+            pickedTracks,
+          );
+        } catch (error) {
+          // The user has been told already. The next item may well start.
+          console.warn("[DownloadItem] a download did not start", error);
+        }
       }
     },
     [
@@ -479,6 +814,7 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       user?.Id,
       itemsNotDownloaded,
       selectedOptions,
+      languages,
       settings,
       defaultBitrate,
       startBackgroundDownload,
@@ -585,9 +921,10 @@ export const DownloadItems: React.FC<DownloadProps> = ({
       <BottomSheetModal
         ref={bottomSheetModalRef}
         enableDynamicSizing
-        handleIndicatorStyle={{
-          backgroundColor: Colors.white,
-        }}
+        maxDynamicContentSize={windowHeight * SHEET_MAX_HEIGHT_RATIO}
+        footerComponent={listsSeasons ? renderSeasonFooter : undefined}
+        handleComponent={listsSeasons ? renderSeasonHeader : undefined}
+        handleIndicatorStyle={styles.handle}
         backgroundStyle={{
           backgroundColor: Colors.surface,
         }}
@@ -600,62 +937,54 @@ export const DownloadItems: React.FC<DownloadProps> = ({
         keyboardBehavior='interactive'
         keyboardBlurBehavior='restore'
       >
-        {/* The sheet stops at the screen's height, which a phone held sideways
-            reaches: Download is then a scroll away instead of out of reach. */}
-        <BottomSheetScrollView>
-          <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
-            <View>
-              <Text className='font-bold text-2xl text-foreground'>
-                {choice ? t("item_card.download.download_button") : title}
-              </Text>
-              {!choice && (
-                <Text className='text-foreground-soft'>
-                  {subtitle ||
-                    t("item_card.download.download_x_item", {
-                      item_count: itemsToDownload.length,
-                    })}
-                </Text>
-              )}
-            </View>
-            {choices && choice && (
-              <DownloadChoiceList
-                choices={choices}
-                selected={choice.kind}
-                onSelect={setPickedChoice}
-                isDownloaded={isDownloaded}
-                isOnItsWay={isOnItsWay}
-                // The size known is the original file's. Max sends that one,
-                // unless the server says it has to transcode.
-                showSizes={
-                  !selectedOptions?.bitrate.value && decisions.transcode === 0
-                }
-                unwatchedOnly={downloadUnwatchedOnly}
-                pickedSource={
-                  itemsNotDownloaded.length === 1
-                    ? selectedOptions?.mediaSource
-                    : undefined
-                }
-              />
-            )}
-            {/* A style, not a class: NativeWind's gap is made of margins. */}
-            <View className='flex-row flex-wrap w-full' style={PICKER_ROW}>
-              <View className='items-start'>
-                <BitrateSelector
-                  onChange={(bitrate) =>
-                    setPickedBitrate({ bitrate, itemId: firstItemId })
-                  }
-                  selected={selectedOptions?.bitrate}
-                />
+        {listsSeasons ? (
+          <DownloadSeasonList
+            seasons={seasons}
+            draftAtom={draftAtom}
+            current={chosenSeasons[0]?.key}
+            isDownloaded={isDownloaded}
+            detailOf={seasonDetail}
+            hasLeft={({ items }) => items.some(isLeft)}
+          />
+        ) : (
+          // It stops short of the screen's height, which a phone held sideways
+          // reaches: Download is then a scroll away instead of out of reach.
+          <SheetScrollView>
+            <View style={styles.sheet}>
+              <View>
+                <RowText accessibilityRole='header' style={styles.title}>
+                  {t("item_card.download.download_button")}
+                </RowText>
+                <RowText numberOfLines={1} style={styles.subject}>
+                  {subjectOf(sheetItems, { isPartOfSeries: !!choice, isBatch })}
+                </RowText>
               </View>
-              {itemsNotDownloaded.length === 1 && (
-                <>
-                  <View className='items-start'>
-                    <MediaSourceSelector
-                      item={optionsItem}
-                      onChange={(val) =>
-                        setSelectedOptions((prev) => {
-                          if (!prev) return prev;
-                          return {
+              {shownChoices && choice && shownChoices.length > 1 && (
+                <DownloadTabs
+                  choices={shownChoices}
+                  selected={choice.kind}
+                  onSelect={selectChoice}
+                  hasLeft={hasLeft}
+                  isDownloaded={isDownloaded}
+                />
+              )}
+              {choice?.kind === "season" && hasSeasons && (
+                <SheetCard>
+                  <SheetLinkRow
+                    title={t("item_card.seasons")}
+                    value={seasonsValue}
+                    onPress={openSeasons}
+                  />
+                </SheetCard>
+              )}
+              <SheetCard>
+                {itemsNotDownloaded.length === 1 && (
+                  <MediaSourceSelector
+                    item={optionsItem}
+                    onChange={(val) =>
+                      setSelectedOptions(
+                        (prev) =>
+                          prev && {
                             ...prev,
                             mediaSource: val,
                             ...tracksOnVersion(
@@ -664,89 +993,110 @@ export const DownloadItems: React.FC<DownloadProps> = ({
                               settings,
                               picks,
                             ),
-                          };
-                        })
-                      }
-                      selected={selectedOptions?.mediaSource}
-                    />
-                  </View>
-                  {selectedOptions?.mediaSource && (
+                          },
+                      )
+                    }
+                    selected={selectedOptions?.mediaSource}
+                  />
+                )}
+                <BitrateSelector
+                  onChange={(bitrate) =>
+                    setPickedBitrate({ bitrate, itemId: firstItemId })
+                  }
+                  selected={selectedOptions?.bitrate}
+                  sizeOf={(bitrate) =>
+                    sheetOpen
+                      ? sizeLabel(weigh(itemsToDownload, bitrate))
+                      : undefined
+                  }
+                  isOffered={({ value }) =>
+                    !value ||
+                    itemsToDownload.some((item) =>
+                      exceedsBitrate(
+                        versionToDownload(item, pickedSource),
+                        value,
+                      ),
+                    )
+                  }
+                />
+                {itemsNotDownloaded.length > 1 && (
+                  <DownloadLanguagePickers
+                    items={itemsToDownload}
+                    allItems={items}
+                    settings={settings}
+                    picks={languages}
+                    onChange={(picked) =>
+                      setPickedLanguages({
+                        languages: picked,
+                        itemId: firstItemId,
+                      })
+                    }
+                  />
+                )}
+                {itemsNotDownloaded.length === 1 &&
+                  selectedOptions?.mediaSource && (
                     <>
                       <AudioTrackSelector
                         source={selectedOptions.mediaSource}
-                        onChange={(val) => {
-                          setSelectedOptions(
-                            (prev) =>
-                              prev && {
-                                ...prev,
-                                audioIndex: val,
-                              },
-                          );
-                          const source = selectedOptions.mediaSource;
-                          if (source) {
-                            setPicks((prev) => ({
-                              ...prev,
-                              audio: { source, index: val },
-                            }));
-                          }
-                        }}
+                        onChange={(val) => pickTrack("audio", val)}
                         selected={selectedOptions.audioIndex}
                       />
                       <SubtitleTrackSelector
                         source={selectedOptions.mediaSource}
-                        onChange={(val) => {
-                          setSelectedOptions(
-                            (prev) =>
-                              prev && {
-                                ...prev,
-                                subtitleIndex: val,
-                              },
-                          );
-                          const source = selectedOptions.mediaSource;
-                          if (source) {
-                            setPicks((prev) => ({
-                              ...prev,
-                              subtitle: { source, index: val },
-                            }));
-                          }
-                        }}
+                        onChange={(val) => pickTrack("subtitle", val)}
                         selected={selectedOptions.subtitleIndex}
                       />
                     </>
                   )}
-                </>
-              )}
-            </View>
-            {isBatch && (
-              <View className='flex flex-row items-center justify-between w-full py-2'>
-                <Text>{t("item_card.download.download_unwatched_only")}</Text>
-                <SettingSwitch
-                  onValueChange={setDownloadUnwatchedOnly}
-                  value={downloadUnwatchedOnly}
-                  accessibilityLabel={t(
-                    "item_card.download.download_unwatched_only",
-                  )}
-                />
+                {isBatch && (
+                  <SheetRow>
+                    <SwitchRow
+                      look={{
+                        rowTestID: "download-unwatched-only-row",
+                        testID: "download-unwatched-only",
+                        title: t("item_card.download.download_unwatched_only"),
+                        dimmed: false,
+                        canOpen: true,
+                      }}
+                      value={downloadUnwatchedOnly}
+                      onChange={setDownloadUnwatchedOnly}
+                    />
+                  </SheetRow>
+                )}
+              </SheetCard>
+
+              <DownloadDecisionSummary
+                decisions={decisions}
+                isCapped={!!selectedOptions?.bitrate.value}
+              />
+
+              <View style={styles.confirm}>
+                {free !== undefined && (
+                  <RowText
+                    style={[styles.space, isShortOfSpace && styles.warning]}
+                  >
+                    {isShortOfSpace
+                      ? t("item_card.download.not_enough_space", {
+                          needed: sizeLabel(sizeNeeded),
+                          free: readableDownloadSize(free),
+                        })
+                      : t("item_card.download.free_space", {
+                          size: readableDownloadSize(free),
+                        })}
+                  </RowText>
+                )}
+                <Button
+                  onPress={acceptDownloadOptions}
+                  color='purple'
+                  textClassName='text-center'
+                  disabled={itemsToDownload.length === 0 || isTooLarge}
+                >
+                  {downloadLabel()}
+                </Button>
               </View>
-            )}
-
-            <DownloadDecisionSummary decisions={decisions} />
-
-            <Button
-              onPress={acceptDownloadOptions}
-              color='purple'
-              disabled={itemsToDownload.length === 0}
-            >
-              {!choice
-                ? t("item_card.download.download_button")
-                : choice.kind === "episode"
-                  ? t("item_card.download.download_episode")
-                  : t("item_card.download.download_episodes", {
-                      count: itemsToDownload.length,
-                    })}
-            </Button>
-          </View>
-        </BottomSheetScrollView>
+            </View>
+          </SheetScrollView>
+        )}
       </BottomSheetModal>
     </View>
   );
@@ -766,7 +1116,6 @@ export const DownloadSingleItem: React.FC<{
           ? t("item_card.download.download_episode")
           : t("item_card.download.download_movie")
       }
-      subtitle={item.Name!}
       items={[item]}
       MissingDownloadIconComponent={SingleItemDownloadIcon}
       DownloadedIconComponent={SingleItemDownloadedIcon}
@@ -785,7 +1134,6 @@ const PageDownloadedIcon = () => (
 export const DownloadPageItems: React.FC<{
   items: BaseItemDto[];
   title: string;
-  subtitle?: string;
   choices?: DownloadChoice[];
   isPending?: boolean;
 }> = (props) =>
@@ -809,8 +1157,18 @@ export const DownloadPageItem: React.FC<{
         ? t("item_card.download.download_episode")
         : t("item_card.download.download_movie")
     }
-    subtitle={item.Name ?? ""}
     items={[item]}
     isPending={isPending}
   />
 );
+
+const styles = StyleSheet.create({
+  handle: { backgroundColor: Colors.white },
+  // Not NativeWind's gap, which is made of margins and takes those of a child.
+  sheet: { gap: 14 },
+  title: { fontSize: 24, fontWeight: "bold" },
+  subject: { fontSize: 15, color: Colors.foregroundMuted, marginTop: 2 },
+  confirm: { gap: 10 },
+  space: { fontSize: 13, color: Colors.foregroundMuted, marginLeft: 2 },
+  warning: { color: Colors.warningLight },
+});

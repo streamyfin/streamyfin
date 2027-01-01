@@ -11,6 +11,7 @@ import {
   type MusicPlayerContextType,
   type TrackMediaInfo,
 } from "@/providers/music/MusicPlayerContext";
+import { useNativePlayer } from "@/providers/NativePlayerProvider";
 import { useNetworkStatus } from "@/providers/NetworkStatusProvider";
 import { useWebSocketContext } from "@/providers/WebSocketProvider";
 import {
@@ -129,6 +130,17 @@ export const SessionMusicPlayerProvider: React.FC<{
       unsubscribePlaystate();
     };
   }, [subscribe]);
+
+  // A film left in its picture in picture window (iOS) would sound over the song or the book that starts here,
+  // from a page, a headset or the lock screen.
+  const { closePictureInPicture } = useNativePlayer();
+  const soundsHere = snapshot.output === "phone" && isPlayingOf(snapshot);
+  useEffect(() => {
+    if (!soundsHere) return;
+    closePictureInPicture().catch((error) =>
+      logAndCaptureError("The film's window failed to close", error),
+    );
+  }, [soundsHere, closePictureInPicture]);
 
   const isMusic = snapshot.kind === "music";
   const queueEdit = snapshot.features.queueEdit;

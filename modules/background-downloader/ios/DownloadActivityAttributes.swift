@@ -9,7 +9,59 @@ public enum DownloadActivityState: String, Codable, Hashable {
   case downloading
   case completed
   case failed
+  /// In line, or handed to iOS and without a byte yet.
   case queued
+  case waitingServer = "waiting_server"
+  case noSpace = "no_space"
+  /// Under way for iOS, and nothing has come in for a while: the server or the network is gone.
+  case stalled
+}
+
+/// What a state looks like, for the widget. Out of the guard too, so that it has a check that runs
+/// without a simulator (`scripts/ios/test-download-activity-state.sh`).
+extension DownloadActivityState {
+  var isWaiting: Bool {
+    switch self {
+    case .queued, .waitingServer, .noSpace, .stalled: return true
+    case .downloading, .completed, .failed: return false
+    }
+  }
+
+  /// Whether it can stop being true without the app: iOS goes on with a transfer while the app is
+  /// suspended, one that had stalled too.
+  var getsOld: Bool { self == .downloading || self == .stalled }
+
+  /// The interval of a bar that iOS moves by itself, app suspended or not. Nil for a bar that stays
+  /// where it is: only a download that gets its bytes may move without us, and no further than the
+  /// end it was thought to have, past which the activity is stale.
+  func movingBar(from start: Date?, to end: Date?, isStale: Bool) -> ClosedRange<Date>? {
+    guard !isStale, self == .downloading, let start, let end, end > start else { return nil }
+    return start...end
+  }
+
+  func barProgress(_ measured: Double) -> Double {
+    self == .completed ? 1 : min(max(measured, 0), 1)
+  }
+
+  /// An activity keeps the labels it was opened with: one from an earlier version of the app has
+  /// none for what a download waits for.
+  func label(in labels: [String: String]) -> String {
+    labels[rawValue] ?? (isWaiting ? labels[Self.queued.rawValue] : nil) ?? ""
+  }
+}
+
+/// What the activity last said of a title, to tell whether it has something else to say.
+struct DownloadActivitySnapshot: Equatable {
+  var state: DownloadActivityState
+  var bytes: Int64
+  var total: Int64
+  /// The titles behind it.
+  var queuedCount: Int
+
+  /// One that downloads is left to its progress, which knows the speed.
+  func replaces(_ last: DownloadActivitySnapshot) -> Bool {
+    state.isWaiting && self != last
+  }
 }
 
 #if os(iOS)
@@ -97,7 +149,7 @@ public enum DownloadActivityState: String, Codable, Hashable {
     }
 
     public func label(for state: DownloadActivityState) -> String {
-      labels[state.rawValue] ?? ""
+      state.label(in: labels)
     }
   }
 

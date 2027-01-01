@@ -1,7 +1,18 @@
 import { requireOnPlatform } from "@/test-utils/reactNative";
 
 // Native: the local modules' index, which the old player's imports loaded.
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/modules", () => ({}));
+// Native too: the session provider closes the film's window through it.
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({ closePictureInPicture: async () => {} }),
+}));
 
 // Until the old player was removed, a gate chose it for store builds and the
 // session for development builds, which `EXPO_PUBLIC_AUDIO_SESSION=0` closed.

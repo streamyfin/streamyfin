@@ -23,8 +23,14 @@ interface Props extends TouchableOpacityProps {
   library: BaseItemDto;
 }
 
-/** The card's height (`h-20`), in points. */
+/** The card's height (`h-20`) on a phone, in points. */
 const CARD_HEIGHT = 80;
+
+/**
+ * How many times wider than high a cover card may be. An upright phone stays
+ * under it; past it the card grows, or the artwork is cut down to a strip.
+ */
+const COVER_MAX_RATIO = 5.5;
 
 /** The thumbnail beside the title: the card less its `p-2`, at 2:1. */
 const THUMBNAIL_BOX = { width: 128, height: 64 };
@@ -35,6 +41,10 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
   const { settings } = useSettings();
   const { width: windowWidth } = usePageDimensions();
   const isCover = settings?.libraryOptions?.imageStyle === "cover";
+  const coverHeight = Math.max(
+    CARD_HEIGHT,
+    Math.round(windowWidth / COVER_MAX_RATIO),
+  );
 
   const { t } = useTranslation();
   const showSheet = useTabBarLibrarySheet(library);
@@ -45,9 +55,9 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
         api,
         library,
         "primary",
-        isCover ? { width: windowWidth, height: CARD_HEIGHT } : THUMBNAIL_BOX,
+        isCover ? { width: windowWidth, height: coverHeight } : THUMBNAIL_BOX,
       ),
-    [api, library, isCover, windowWidth],
+    [api, library, isCover, windowWidth, coverHeight],
   );
 
   const itemType = useMemo(() => {
@@ -142,7 +152,11 @@ export const LibraryItemCard: React.FC<Props> = ({ library, ...props }) => {
         onLongPress={showSheet}
         className='w-full'
       >
-        <View className='flex justify-center rounded-xl w-full relative border border-neutral-900 h-20 '>
+        <View
+          testID='library-cover'
+          style={{ height: coverHeight }}
+          className='flex justify-center rounded-xl w-full relative border border-neutral-900'
+        >
           <View
             style={{
               width: "100%",

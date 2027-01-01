@@ -8,8 +8,12 @@ name: 🚀 Release (EAS build + submit)
 #   1. iOS phone        → App Store (auto-submit)   [production-ios]
 #   2. tvOS             → App Store (auto-submit)   [production-tvos]
 #   3. Android AAB      → Google Play (auto-submit) [production-android]
-#   4. Android phone APK→ downloadable artifact     [production-android-apk]
-#   5. Android TV APK   → downloadable artifact     [production-android-tv-apk]
+#   4. Android TV AAB   → Google Play (auto-submit) [production-android-tv]
+#   5. Android phone APK→ downloadable artifact     [production-android-apk]
+#   6. Android TV APK   → downloadable artifact     [production-android-tv-apk]
+# The Android TV AAB goes to open testing, a public beta, on Google Play's own
+# Android TV track (tv:beta in eas.json), which exists once the app opted in to
+# it in the Play Console: Test and release > Advanced settings > Form factors.
 # NOTE: these environments must exist with required reviewers configured —
 # GitHub auto-creates missing environments WITHOUT protection rules.
 # Note: EAS queues builds based on your plan's concurrency; parallel jobs
@@ -54,6 +58,11 @@ jobs:
             profile: production
             submit: true
             environment: production-android
+          - name: 📺 Android TV AAB
+            platform: android
+            profile: production_tv
+            submit: true
+            environment: production-android-tv
           - name: 🤖 Android APK
             platform: android
             profile: production-apk
@@ -106,7 +115,7 @@ jobs:
       # tvOS uses credentialsSource: local — restore the gitignored
       # credentials.json + cert + provisioning profiles from secrets.
       - name: 🔐 Restore tvOS signing credentials
-        if: matrix.profile == 'production_tv'
+        if: matrix.platform == 'ios' && matrix.profile == 'production_tv'
         env:
           EAS_CREDENTIALS_JSON: ${{ secrets.EAS_CREDENTIALS_JSON }}
           TVOS_DIST_CERT_P12_BASE64: ${{ secrets.TVOS_DIST_CERT_P12_BASE64 }}

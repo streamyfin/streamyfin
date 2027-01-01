@@ -2,27 +2,6 @@ export const DOWNLOAD_BITS_PER_BYTE = 8;
 // Leave 10% room for the container and metadata in transcoded estimates.
 export const DOWNLOAD_SIZE_OVERHEAD = 1.1;
 
-/** What a conversion is asked for: a picture that fits this box, at most this many bits a second. */
-export type DownloadQualityLevel = {
-  maxWidth: number;
-  maxHeight: number;
-  bitrate: number;
-};
-// The conversions a download can ask for instead of the original, heaviest first. All three numbers
-// go to the server: Jellyfin 10.11 to 13 drop a maximum height sent without a width, and then size
-// the picture by the bitrate alone, 720 for a 480 asked at 2 Mb/s.
-export const DOWNLOAD_QUALITY_LEVELS: readonly DownloadQualityLevel[] = [
-  { maxWidth: 1920, maxHeight: 1080, bitrate: 8_000_000 },
-  { maxWidth: 1280, maxHeight: 720, bitrate: 4_000_000 },
-  { maxWidth: 854, maxHeight: 480, bitrate: 2_000_000 },
-  { maxWidth: 640, maxHeight: 360, bitrate: 1_000_000 },
-  { maxWidth: 426, maxHeight: 240, bitrate: 500_000 },
-  { maxWidth: 256, maxHeight: 144, bitrate: 250_000 },
-];
-// How much of a level's height or width the original needs for that level to be offered. A film
-// cropped to 1916x1036 is still 1080p; the closest two levels are 25% apart, so none passes for another.
-export const DOWNLOAD_LEVEL_FIT_RATIO = 0.9;
-
 // A direct download below this fraction of its source's Size was cut. Size is exact, but it is
 // what the last library scan saw: a source replaced by a smaller file since then is whole.
 export const DOWNLOAD_MIN_COMPLETION_FRACTION = 0.5;
@@ -47,6 +26,8 @@ export const DOWNLOAD_TRICKPLAY_DIR_SUFFIX = "_trickplay";
 // Android stages the transfer in `<destination>.part` and renames it once it is complete
 // (PartialFile.kt). The native side owns the value; this mirrors it.
 export const DOWNLOAD_PART_FILE_SUFFIX = ".part";
+// Next to it, which file of the server those bytes are from. Same owner.
+export const DOWNLOAD_PART_VALIDATOR_SUFFIX = ".part.validator";
 
 // Longest a small file (subtitle, trickplay sheet, cover) is waited for when it goes through the
 // app's own client, which has no limit by itself: a film's download waits for these files. On
@@ -74,8 +55,8 @@ export const DOWNLOAD_SPEED_WINDOW_MS = 15_000;
 // The least time the window must span before the card shows a speed: one burst read over half a
 // second would show a rate the download never keeps.
 export const DOWNLOAD_SPEED_MIN_ELAPSED_MS = 2_000;
-// How long a running download goes without progress before its card says so instead of keeping
-// the last speed on screen.
+// How long a running download goes without progress before its card, and the iOS Live Activity, say
+// so instead of keeping the last speed on screen.
 export const DOWNLOAD_STALL_AFTER_MS = 15_000;
 // Sanity cap on calculated download speed (1 GB/s): a rate above this indicates a bogus spike
 // from a bad timestamp or byte jump and is discarded instead of shown.
@@ -110,6 +91,9 @@ export const DOWNLOAD_STORE_INDEX_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}index`;
 // The single JSON every finished download was kept in before the store. It is read to carry them
 // over, and never written: it stays as the backup.
 export const LEGACY_DOWNLOADS_KEY = "downloads.v2.json";
+// The downloads that version had in flight. They are only read and removed since, all of them at a
+// sign-out: it holds their addresses.
+export const LEGACY_PENDING_DOWNLOADS_KEY = "downloads.pending.v1.json";
 // Set once the finished videos of that JSON are all in the store. One key per source: the pending
 // downloads and the audio index are carried over on their own, each when the store starts to serve
 // them.
@@ -117,6 +101,15 @@ export const DOWNLOAD_VIDEO_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.v
 // The ids of the titles deleted or downloaded again before those videos were all carried over.
 // Only there while a phone without room refuses the carry-over.
 export const DOWNLOAD_VIDEO_SETTLED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}settled.video`;
+// What native needs to download a title and its record does not say, one key per record
+// (providers/Downloads/door/transferStore.ts). It holds the address, and so the user's token: it
+// goes as soon as the title is finished, failed for good or removed.
+export const DOWNLOAD_TRANSFER_KEY_PREFIX = `${DOWNLOAD_STORE_KEY_PREFIX}transfer.`;
+// Set while the user has paused the queue, so that a pause outlives the app.
+export const DOWNLOAD_QUEUE_PAUSED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}paused`;
+// Set once the downloads that waited in the previous version are all in the store, next to
+// DOWNLOAD_VIDEO_CARRIED_KEY for the finished ones.
+export const DOWNLOAD_PENDING_CARRIED_KEY = `${DOWNLOAD_STORE_KEY_PREFIX}carried.pending`;
 
 // How many downloads run at once in each lane (providers/Downloads/engine/lanes.ts), so that a
 // long film does not hold back the music. One video at a time is what the native queue has always
