@@ -93,6 +93,25 @@ test("pages through both types without a gap or a repeat", async () => {
   ]);
 });
 
+// The server has a title with only a year at the start of that year, and orders
+// it by name against one that premiered on that day.
+test("keeps the server's order of a tie that a page ends in", async () => {
+  const newer = titles("Movie", 2026, PAGE_SIZE - 1);
+  serve({
+    Movie: [
+      ...newer,
+      { Id: "A, only 2020", Type: "Movie", ProductionYear: 2020 },
+      { ...titles("Movie", 2020, 1)[0], Id: "B, 1 January 2020" },
+    ],
+  });
+
+  expect(await allPages()).toEqual([
+    ...newer.map(({ Id }) => Id),
+    "A, only 2020",
+    "B, 1 January 2020",
+  ]);
+});
+
 test("ends on an empty page when the titles fill the last one", async () => {
   serve({ Movie: titles("Movie", 2026, PAGE_SIZE) });
 

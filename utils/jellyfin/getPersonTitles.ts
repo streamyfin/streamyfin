@@ -12,9 +12,20 @@ const premiereKey = ({ PremiereDate, ProductionYear }: BaseItemDto) =>
   PremiereDate ??
   (ProductionYear ? String(ProductionYear).padStart(4, "0") : "");
 
-/** Newest premiere first, a title with neither date nor year last. */
-const byNewestPremiere = (a: BaseItemDto, b: BaseItemDto) =>
-  premiereKey(b).localeCompare(premiereKey(a));
+/**
+ * Two lists the server sorted, as one. Each keeps the order it came in: sorted
+ * again here, titles the server has as equal could change places between two
+ * pages, and the row would miss one.
+ */
+const mergeNewestFirst = (a: BaseItemDto[], b: BaseItemDto[]) => {
+  const merged: BaseItemDto[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    merged.push(premiereKey(b[j]) > premiereKey(a[i]) ? b[j++] : a[i++]);
+  }
+  return [...merged, ...a.slice(i), ...b.slice(j)];
+};
 
 /**
  * A page of the movies and series a person is in, as one list, newest first.
@@ -60,10 +71,12 @@ export const getPersonTitles = async ({
     ),
   );
 
-  const found = responses.flatMap((response) => response.data.Items ?? []);
+  const found = responses
+    .map((response) => response.data.Items ?? [])
+    .reduce(mergeNewestFirst, []);
   const uniqueItems = [
     ...new Map(found.map((item) => [item.Id, item])).values(),
   ];
 
-  return uniqueItems.sort(byNewestPremiere).slice(startIndex, end);
+  return uniqueItems.slice(startIndex, end);
 };
