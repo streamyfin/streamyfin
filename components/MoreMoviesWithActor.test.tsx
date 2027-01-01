@@ -91,8 +91,8 @@ test("asks for the movies and the series in a request each", async () => {
     expect(request).toMatchObject({
       personIds: ["actor"],
       excludeItemIds: ["show", "episode"],
-      sortBy: ["PremiereDate"],
-      sortOrder: ["Descending"],
+      sortBy: ["PremiereDate", "ProductionYear", "SortName"],
+      sortOrder: ["Descending", "Descending", "Ascending"],
       limit: MORE_WITH_ACTOR_LIMIT,
     });
   }
