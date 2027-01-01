@@ -22,6 +22,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -239,6 +240,9 @@ class NativePlayerSession(
                 // The menus follow the engine built here: a later load never swaps it.
                 viewModel.isMpvEngine = NativeEngineKind.of(config.engine) == NativeEngineKind.MPV
                 this.engine = newEngine
+
+                val accessibility = activity.getSystemService(AccessibilityManager::class.java)
+                viewModel.isTalkBackOn = { accessibility?.isTouchExplorationEnabled == true }
 
                 // Initialize controllers
                 if (!isTv) {
