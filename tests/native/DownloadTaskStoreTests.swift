@@ -79,6 +79,23 @@ enum DownloadTaskStoreTests {
             "/containers/new/Documents/a", "/containers/new/Documents/c",
         ])
 
+        // A new process says of a title what was saved of it: with its first byte in, it leaves what
+        // the lock screen measured since alone. Without it, the title would go back to "queued".
+        queue = DownloadQueue()
+        let first = try! queue.enqueue(
+            entry("/containers/new/Documents/a", options: options, createdAt: now))
+        queue.begin(first, attempt: "one", notBefore: nil)
+        let measured = DownloadActivitySnapshot(
+            state: .downloading, bytes: 50, total: 100, queuedCount: 0)
+        func saysAgain() -> Bool {
+            store().save(queue)
+            let restored = store().load(now: now)!
+            return restored.activitySnapshot(of: restored[first]!).replaces(measured)
+        }
+        precondition(saysAgain())
+        _ = queue.progressed(first, received: 1, expected: 100, now: now)
+        precondition(!saysAgain())
+
         defaults.set(Data("damaged".utf8), forKey: prefix + "titles")
         precondition(store().load(now: now) == nil)
         precondition(defaults.data(forKey: prefix + "titles") == Data("damaged".utf8))
