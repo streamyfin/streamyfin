@@ -32,9 +32,9 @@ import type { Settings } from "@/utils/atoms/settings";
 import { getActivePlayerType } from "@/utils/atoms/settings";
 import {
   type BitrateRequest,
+  bitratesForFile,
   forcesOriginalFile,
   liveTvBitrateRequest,
-  PLAYBACK_BITRATES,
   toBitrateRequest,
   toNativeQualityIndex,
   withDefaultBitrate,
@@ -474,15 +474,17 @@ export const buildTrackMenus = (options: {
   // always re-negotiates the stream, so every entry is requiresReload.
   const qualityItems: NativePlayerTrackMenuItem[] = options.offline
     ? []
-    : PLAYBACK_BITRATES.map((bitrate) => {
-        const index = toNativeQualityIndex(toBitrateRequest(bitrate));
-        return {
-          label: options.qualityLabel(bitrate),
-          jellyfinIndex: index,
-          selected: index === toNativeQualityIndex(options.bitrateValue),
-          requiresReload: true,
-        };
-      });
+    : bitratesForFile(options.mediaSource, options.bitrateValue).map(
+        (bitrate) => {
+          const index = toNativeQualityIndex(toBitrateRequest(bitrate));
+          return {
+            label: options.qualityLabel(bitrate),
+            jellyfinIndex: index,
+            selected: index === toNativeQualityIndex(options.bitrateValue),
+            requiresReload: true,
+          };
+        },
+      );
 
   return { subtitles: subtitleItems, audio: audioItems, quality: qualityItems };
 };

@@ -93,7 +93,7 @@ describe("DownloadCard", () => {
     ["the original", {}, "/ 9 GB"],
     [
       "a lower quality",
-      { maxBitrate: { key: "4 Mb/s", value: 4_000_000 }, isTranscoding: true },
+      { maxBitrate: { key: "4 Mbps", value: 4_000_000 }, isTranscoding: true },
       "/ item_card.download.about_size",
     ],
   ])(

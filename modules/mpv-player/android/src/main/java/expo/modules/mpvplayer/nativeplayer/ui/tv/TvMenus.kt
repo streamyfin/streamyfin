@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -173,6 +174,11 @@ private fun ChaptersMenu(viewModel: PlayerViewModel) {
 @Composable
 private fun QualityMenu(viewModel: PlayerViewModel) {
     val items = viewModel.qualityMenu
+    // The list is longer than the panel: it opens on the quality in use, with some of those above it in sight.
+    val current = remember { items.indexOfFirst { it.selected }.coerceAtLeast(0) }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (current - PlayerConstants.TV_MENU_ROWS_ABOVE_CURRENT).coerceAtLeast(0)
+    )
     val firstFocus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -180,6 +186,7 @@ private fun QualityMenu(viewModel: PlayerViewModel) {
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(bottom = 16.dp)
@@ -192,7 +199,7 @@ private fun QualityMenu(viewModel: PlayerViewModel) {
                     viewModel.selectQuality(item)
                     viewModel.closeTvMenu()
                 },
-                modifier = if (index == 0) Modifier.focusRequester(firstFocus) else Modifier
+                modifier = if (index == current) Modifier.focusRequester(firstFocus) else Modifier
             )
         }
     }

@@ -227,7 +227,7 @@ describe("the default quality", () => {
 
     runStorageMigrations(store);
 
-    expect(storedQuality()).toEqual({ key: "8 Mb/s", value: 8_000_000 });
+    expect(storedQuality()).toEqual({ key: "8 Mbps", value: 8_000_000 });
   });
 
   // The plugin's Max is a default without a value, which the app now reads as
@@ -269,6 +269,71 @@ describe("the default quality", () => {
 
     expect(data.has("settings")).toBe(false);
     expect(version()).toBe(LATEST_SCHEMA_VERSION);
+  });
+});
+
+describe("a default quality of the list before jellyfin-web's", () => {
+  const APPLIED = "STREAMYFIN_PLUGIN_APPLIED_DEFAULTS";
+  const qualityIn = (key: string) =>
+    JSON.parse(data.get(key) as string).defaultBitrate;
+
+  beforeEach(() => {
+    data.set("storageSchemaVersion", 7);
+  });
+
+  test.each([
+    ["8 Mb/s", 8_000_000, "8 Mbps", 8_000_000],
+    ["4 Mb/s", 4_000_000, "4 Mbps", 4_000_000],
+    ["2 Mb/s", 2_000_000, "1.5 Mbps", 1_500_000],
+    ["1 Mb/s", 1_000_000, "720 kbps", 720_000],
+    ["500 Kb/s", 500_000, "420 kbps", 420_000],
+    ["250 Kb/s", 250_000, "420 kbps", 420_000],
+    // One an admin typed, which the app stored under its number.
+    ["25000000", 25_000_000, "20 Mbps", 20_000_000],
+  ])("moves %s to the closest one below", (key, value, name, bitrate) => {
+    data.set(
+      "settings",
+      JSON.stringify({ defaultBitrate: { key, value }, forwardSkipTime: 15 }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(qualityIn("settings")).toEqual({ key: name, value: bitrate });
+    expect(JSON.parse(data.get("settings") as string).forwardSkipTime).toBe(15);
+    expect(version()).toBe(LATEST_SCHEMA_VERSION);
+  });
+
+  test.each(["Auto", "Max"])("keeps %s", (key) => {
+    const stored = JSON.stringify({ defaultBitrate: { key } });
+    data.set("settings", stored);
+
+    runStorageMigrations(store);
+
+    expect(data.get("settings")).toBe(stored);
+  });
+
+  // Otherwise the plugin's default would look new, and go over what the user
+  // picked since.
+  test("moves the record of the plugin's default with it", () => {
+    data.set("settings", JSON.stringify({ defaultBitrate: { key: "Max" } }));
+    data.set(
+      APPLIED,
+      JSON.stringify({ defaultBitrate: { key: "2 Mb/s", value: 2_000_000 } }),
+    );
+
+    runStorageMigrations(store);
+
+    expect(qualityIn("settings")).toEqual({ key: "Max" });
+    expect(qualityIn(APPLIED)).toEqual({ key: "1.5 Mbps", value: 1_500_000 });
+  });
+
+  test("has nothing to move without a quality", () => {
+    data.set("settings", "{}");
+
+    runStorageMigrations(store);
+
+    expect(data.get("settings")).toBe("{}");
+    expect(data.has(APPLIED)).toBe(false);
   });
 });
 

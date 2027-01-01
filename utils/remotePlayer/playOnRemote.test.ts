@@ -377,7 +377,7 @@ test("never transcoding at Max changes nothing to a cast at Max", async () => {
 test("the envelope carries the bitrate cap of the remote quality setting", async () => {
   store.set(settingsAtom, {
     remotePlaybackQuality: {
-      byKind: { cast: "8 Mb/s" },
+      byKind: { cast: "8 Mbps" },
       byTarget: {},
       known: [],
     },
@@ -435,21 +435,21 @@ test("uses the quality of the receiver the session is on, not the one the press 
   });
   store.set(settingsAtom, {
     remotePlaybackQuality: {
-      byKind: { cast: "4 Mb/s" },
-      byTarget: { [livingRoom.id]: "8 Mb/s", "bedroom-tv": "2 Mb/s" },
+      byKind: { cast: "4 Mbps" },
+      byTarget: { [livingRoom.id]: "8 Mbps", "bedroom-tv": "3 Mbps" },
       known: [],
     },
   });
 
   await playOnRemote(deps(), play, livingRoom, fresh);
 
-  expect(mockCast.loadCalls[0].server.maxBitrate).toBe(2_000_000);
+  expect(mockCast.loadCalls[0].server.maxBitrate).toBe(3_000_000);
   const shown = mockPlayer.remotePresented[0] as {
     tracks: { quality: { jellyfinIndex: number; selected: boolean }[] };
   };
   expect(
     shown.tracks.quality.find(({ selected }) => selected)?.jellyfinIndex,
-  ).toBe(2_000_000);
+  ).toBe(3_000_000);
 });
 
 // The receiver reports the playback to the server itself; a report from the phone would be a second session.

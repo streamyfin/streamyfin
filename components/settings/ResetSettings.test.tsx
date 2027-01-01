@@ -263,7 +263,7 @@ describe("a page's reset", () => {
     const known = [{ id: "tv", name: "Living room", kind: "cast" as const }];
     set({
       remotePlaybackQuality: {
-        byKind: { cast: "4 Mb/s" },
+        byKind: { cast: "4 Mbps" },
         byTarget: {},
         known,
       },

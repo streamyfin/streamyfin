@@ -19,7 +19,7 @@ import {
   readIntegrationBlocks,
   renameLegacySeerrSettings,
 } from "@/utils/atoms/settingsOverrides";
-import { AUTO_BITRATE } from "@/utils/bitrate";
+import { AUTO_BITRATE, toOfferedBitrate } from "@/utils/bitrate";
 import {
   acceptedOriginsKey,
   agreement,
@@ -248,6 +248,30 @@ const MIGRATIONS: Migration[] = [
         store.remove(LOGS_STORAGE_KEY);
       } else {
         store.set(LOGS_STORAGE_KEY, redacted);
+      }
+    },
+  },
+  {
+    version: 8,
+    description:
+      "move the default quality to the closest one at or below it on jellyfin-web's list, which replaced the shorter one",
+    run: (store) => {
+      // The defaults the plugin set are recorded to be applied once. Left as it
+      // was, that record would no longer match what the plugin's value reads
+      // as, and its default would be applied again over the user's own pick.
+      // The receivers' qualities are only keys, moved as the settings load.
+      for (const key of [SETTINGS_KEY, PLUGIN_APPLIED_DEFAULTS_KEY]) {
+        const stored = readStoredObject(store, key);
+        const quality = stored?.defaultBitrate as
+          | { key?: unknown; value?: unknown }
+          | null
+          | undefined;
+        if (!stored || !quality) continue;
+        const offered =
+          toOfferedBitrate(quality.value) ?? toOfferedBitrate(quality.key);
+        if (!offered || offered.key === quality.key) continue;
+        stored.defaultBitrate = offered;
+        store.set(key, JSON.stringify(stored));
       }
     },
   },

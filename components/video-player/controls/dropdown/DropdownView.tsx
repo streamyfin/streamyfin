@@ -326,6 +326,7 @@ const DropdownView = ({
           bitrateValue,
           settings.defaultBitrate,
           item,
+          mediaSource,
         ).map((option) => ({
           type: "radio" as const,
           ...option,
@@ -427,6 +428,7 @@ const DropdownView = ({
     isOffline,
     bitrateValue,
     settings.defaultBitrate,
+    mediaSource,
     changeBitrate,
     subtitleTracksKey,
     audioTracksKey,

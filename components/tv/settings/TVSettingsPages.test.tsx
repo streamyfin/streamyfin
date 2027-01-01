@@ -332,7 +332,7 @@ describe("quality", () => {
       "measure-now",
     ]);
     expect(row("defaultBitrate").getByText("Auto")).toBeOnTheScreen();
-    expect(row("last-measure").getByText("42.3 Mb/s")).toBeOnTheScreen();
+    expect(row("last-measure").getByText("42.3 Mbps")).toBeOnTheScreen();
     expect(preferred()).toEqual(["setting-defaultBitrate"]);
   });
 
