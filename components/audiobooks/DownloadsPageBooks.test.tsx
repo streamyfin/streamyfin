@@ -8,6 +8,13 @@ import {
   unregisterDownloadedBook,
 } from "@/utils/audiobooks/storage";
 
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     downloadedItems: [],

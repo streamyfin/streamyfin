@@ -34,6 +34,7 @@ jest.mock("@/hooks/useTVBackPress", () =>
 
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 18 }),
+  useTVTextGrowth: () => 1,
 }));
 jest.mock(
   "@/providers/InactivityProvider",
@@ -44,6 +45,13 @@ jest.mock("@/components/tv", () => ({
   TVOptionCard: jest.requireActual("@/components/tv/TVOptionCard").TVOptionCard,
 }));
 // The provider is only here for its guard.
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/utils/atoms/settings", () =>
   jest.requireActual("@/test-utils/settings").makeSettingsModule(),
 );

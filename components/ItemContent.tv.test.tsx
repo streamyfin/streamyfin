@@ -1,4 +1,7 @@
-import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
+import {
+  type BaseItemDto,
+  SubtitlePlaybackMode,
+} from "@jellyfin/sdk/lib/generated-client/models";
 import {
   act,
   fireEvent,
@@ -6,15 +9,22 @@ import {
   screen,
   within,
 } from "@testing-library/react-native";
+import { getDefaultStore } from "jotai";
 import { ItemContentTV } from "@/components/ItemContent.tv";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
+import { apiAtom } from "@/providers/JellyfinProvider";
+import type { makeApi } from "@/test-utils/jellyfinApi";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 import {
   type Settings,
   settingsAtom,
   VideoPlayer,
 } from "@/utils/atoms/settings";
+import { tvOptionModalAtom } from "@/utils/atoms/tvOptionModal";
+import { tvSubtitleModalAtom } from "@/utils/atoms/tvSubtitleModal";
 import { choosePlay } from "@/utils/cast/playTarget";
+import { store } from "@/utils/store";
+import { localSubtitleIndex } from "@/utils/subtitles/subtitleIndex";
 
 // The same doubles as the page's perf scenario: decoding, the providers and
 // the sheets are native or heavy, and none of them is under test.
@@ -88,6 +98,11 @@ jest.mock("@/hooks/useVersionItem", () => ({
   }),
 }));
 
+let mockSavedSubtitles: { name: string; filePath: string }[] = [];
+jest.mock("@/utils/subtitles/savedSubtitles", () => ({
+  savedSubtitleFiles: () => mockSavedSubtitles,
+}));
+
 const movie: BaseItemDto = {
   Id: "movie-1",
   Name: "The Movie",
@@ -128,6 +143,7 @@ const playOptions = () => mockPlayMedia.mock.calls.map((call) => call[1]);
 
 beforeEach(() => {
   mockPlayMedia.mockClear();
+  mockSavedSubtitles = [];
   mockLoadFullItem = async () => movieWithSources;
 });
 
@@ -307,4 +323,172 @@ test("the time left is one sentence, in the order of the language", async () => 
 
   expect(await screen.findByText("Reste 1h 5m")).toBeTruthy();
   translation.mockRestore();
+});
+
+// Each version numbers its streams on its own, and flags a forced track as the
+// default one, as many releases do.
+const version = (
+  Id: string,
+  indexes: { eng: number; ger: number; forced: number; full: number },
+) => ({
+  Id,
+  Name: Id,
+  DefaultAudioStreamIndex: indexes.eng,
+  DefaultSubtitleStreamIndex: indexes.forced,
+  MediaStreams: [
+    {
+      Type: "Audio" as const,
+      Index: indexes.eng,
+      Language: "eng",
+      IsDefault: true,
+      DisplayTitle: "English audio",
+    },
+    {
+      Type: "Audio" as const,
+      Index: indexes.ger,
+      Language: "ger",
+      DisplayTitle: "German audio",
+    },
+    {
+      Type: "Subtitle" as const,
+      Index: indexes.forced,
+      Language: "fre",
+      IsForced: true,
+      IsDefault: true,
+      DisplayTitle: "French forced",
+    },
+    {
+      Type: "Subtitle" as const,
+      Index: indexes.full,
+      Language: "fre",
+      DisplayTitle: "French full",
+    },
+  ],
+});
+const twoVersions: BaseItemDto = {
+  ...movieWithSources,
+  MediaSources: [
+    version("movie-1", { eng: 1, ger: 2, forced: 3, full: 4 }),
+    version("second-cut", { eng: 5, ger: 6, forced: 7, full: 8 }),
+  ],
+};
+
+describe("switching to another version of the item", () => {
+  /** Picks `label` in the option sheet the button `opener` opens. */
+  const pick = async (opener: string, label: string) => {
+    await fireEvent.press(screen.getByText(opener));
+    const sheet = store.get(tvOptionModalAtom);
+    await act(async () => {
+      sheet?.onSelect(
+        sheet.options.find((option) => option.label === label)?.value,
+      );
+    });
+  };
+  const played = async () => {
+    await pressPlay();
+    return mockPlayMedia.mock.calls[0][0];
+  };
+  const french = { ThreeLetterISOLanguageName: "fra" };
+
+  test("applies the subtitle mode and language, not the file's default track", async () => {
+    await renderPage(twoVersions, {
+      subtitleMode: SubtitlePlaybackMode.Always,
+      defaultSubtitleLanguage: french,
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: 8,
+    });
+  });
+
+  test("keeps subtitles off when the mode is None", async () => {
+    await renderPage(twoVersions, { subtitleMode: SubtitlePlaybackMode.None });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({ subtitleIndex: -1 });
+  });
+
+  test("applies the audio language", async () => {
+    await renderPage(twoVersions, {
+      defaultAudioLanguage: { ThreeLetterISOLanguageName: "deu" },
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({ audioIndex: 6 });
+  });
+
+  test("keeps a subtitle saved on this device", async () => {
+    mockSavedSubtitles = [{ name: "Saved", filePath: "file:///saved.srt" }];
+    await renderPage(twoVersions);
+    await fireEvent.press(screen.getByText("item_card.subtitles.label"));
+    await act(async () => {
+      store
+        .get(tvSubtitleModalAtom)
+        ?.subtitleTracks?.find((track) => track.isLocal)
+        ?.setTrack();
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: localSubtitleIndex(0),
+      subtitlePath: "file:///saved.srt",
+    });
+  });
+
+  test("keeps subtitles turned off by hand on the version left", async () => {
+    await renderPage(twoVersions);
+    await fireEvent.press(screen.getByText("French forced"));
+    await act(async () => {
+      store.get(tvSubtitleModalAtom)?.onDisableSubtitles?.();
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: -1,
+    });
+  });
+
+  // The list is fetched again after a download, before the page's own query
+  // brings the item back: only that list has the new track.
+  test("keeps a subtitle picked from the list fetched after its download", async () => {
+    const german = (Index: number) => ({
+      Type: "Subtitle" as const,
+      Index,
+      Language: "ger",
+      DisplayTitle: "German full",
+    });
+    const [first, second] = twoVersions.MediaSources!;
+    const withGerman = (source: typeof first, index: number) => ({
+      ...source,
+      MediaStreams: [...source.MediaStreams!, german(index)],
+    });
+    const page = {
+      ...twoVersions,
+      MediaSources: [first, withGerman(second, 9)],
+    };
+    const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
+    api.mock.onGet(/\/Items\/movie-1/).reply(200, {
+      ...page,
+      MediaSources: [withGerman(first, 5), withGerman(second, 9)],
+    });
+    await renderPage(page);
+    await fireEvent.press(screen.getByText("item_card.subtitles.label"));
+    await act(async () => {
+      const tracks = await store
+        .get(tvSubtitleModalAtom)
+        ?.refreshSubtitleTracks?.();
+      tracks?.find((track) => track.name.includes("German"))?.setTrack();
+    });
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({
+      mediaSourceId: "second-cut",
+      subtitleIndex: 9,
+    });
+  });
+
+  test("keeps an audio track picked by hand on the version left", async () => {
+    await renderPage(twoVersions);
+    await pick("item_card.audio", "German audio");
+    await pick("item_card.video", "second-cut");
+    expect(await played()).toMatchObject({ audioIndex: 6 });
+  });
 });

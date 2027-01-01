@@ -116,6 +116,8 @@ internal class DownloadQueue(
     var stop: Stop? = null
     var onPaused: ((Long?) -> Unit)? = null
     var hasStarted = false
+    /** The first report of a try comes with the headers, before anything is read. */
+    var hasReceived = false
     var bytesWritten = 0L
   }
 
@@ -374,9 +376,16 @@ internal class DownloadQueue(
       isLongWait = running == null && QueueRules.isLongWait(downloads, network),
       shown = shown?.let {
         val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
-        QueueStatus.Shown(it.details, it.state, bytes ?: it.keptBytes, it.totalBytes)
+        QueueStatus.Shown(it.details, shownState(it), bytes ?: it.keptBytes, it.totalBytes)
       }
     )
+  }
+
+  /** A new try has the server to reach first, which can take as long as giving up on it. */
+  private fun shownState(download: QueuedDownload): QueueState {
+    val isRetrying = download.state == QueueState.RUNNING && download.tries > 0
+    return if (isRetrying && running?.hasReceived != true) QueueState.WAITING_SERVER
+    else download.state
   }
 
   private fun start(download: QueuedDownload, permission: QueuePermission) {
@@ -405,6 +414,8 @@ internal class DownloadQueue(
   private fun progressed(current: Running, bytesWritten: Long, totalBytes: Long) {
     if (current.stop != null) return
     var download = find(current.download.destinationPath) ?: return
+    // Not against the bytes kept: a file that changed on the server starts over, from fewer.
+    if (bytesWritten > current.bytesWritten) current.hasReceived = true
     current.bytesWritten = bytesWritten
     if (totalBytes > 0 && totalBytes != download.totalBytes) {
       download = download.copy(totalBytes = totalBytes)
@@ -460,7 +471,7 @@ internal class DownloadQueue(
         // process that turn out to be worth nothing.
         val mayGoOn = download.retry != null || current.download.keptBytes > 0
         val waiting = if (!mayGoOn) null else QueueRules.afterFailure(
-          download, result.failure, result.keptBytes, network, host.now()
+          download, result.failure, result.keptBytes, network, host.now(), current.bytesWritten
         )
         if (waiting == null) return fail(download, result.failure, result.keptBytes, result.message)
         waitAgain(current, waiting, result.failure)

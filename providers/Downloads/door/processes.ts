@@ -2,7 +2,10 @@ import { bitrateOf } from "@/utils/bitrate";
 import { getRequest, listRecords } from "../store/store";
 import type { DownloadRecord, DownloadRecordState } from "../store/types";
 import type { JobStatus } from "../types";
+import { isOfAccount } from "./context";
+import { cancelEach } from "./door";
 import { isInQueue } from "./nativeQueue";
+import { currentDoorContext } from "./openings";
 import { getTransfer } from "./transferStore";
 
 /** A card knows neither a wait nor a pause: both read as a title in line. */
@@ -54,6 +57,16 @@ export function toJobStatus(record: DownloadRecord): JobStatus | undefined {
 export const isOnItsWay = (record: DownloadRecord): boolean =>
   isInQueue(record) || record.state === "paused";
 
+const isOurs = (record: DownloadRecord): boolean =>
+  isOfAccount(record, currentDoorContext());
+
+/** The titles still to come of the accounts that are not signed in. They have no card. */
+export const listOfOthers = (): DownloadRecord[] =>
+  listRecords().filter((record) => isOnItsWay(record) && !isOurs(record));
+
+/** Gives them up, with the bytes they kept. */
+export const cancelOfOthers = (): number => cancelEach(listOfOthers());
+
 /** One that shows how its download ended, for the moment before it leaves the screen. */
 export const isOver = ({ status }: JobStatus): boolean =>
   status === "error" || status === "completed";
@@ -78,7 +91,7 @@ function refreshed(card: JobStatus, status: JobStatus["status"]): JobStatus {
 export function listJobs(onScreen: JobStatus[]): JobStatus[] {
   const onTheirWay = new Map(
     listRecords()
-      .filter(isOnItsWay)
+      .filter((record) => isOnItsWay(record) && isOurs(record))
       .map((record) => [record.itemId, record]),
   );
   const jobs = onScreen.flatMap((card) => {

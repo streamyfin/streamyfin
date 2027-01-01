@@ -69,25 +69,27 @@ export const MusicTrackItem: React.FC<Props> = ({
     return "none";
   });
 
-  // Listen for download completion/error events
+  // Listen for download completion, error and removal events
   useEffect(() => {
     const onComplete = (event: { itemId: string; permanent: boolean }) => {
       if (event.itemId === track.Id) {
         setDownloadStatus(event.permanent ? "downloaded" : "cached");
       }
     };
-    const onError = (event: { itemId: string }) => {
+    const onGone = (event: { itemId: string }) => {
       if (event.itemId === track.Id) {
         setDownloadStatus("none");
       }
     };
 
     audioStorageEvents.on("complete", onComplete);
-    audioStorageEvents.on("error", onError);
+    audioStorageEvents.on("error", onGone);
+    audioStorageEvents.on("removed", onGone);
 
     return () => {
       audioStorageEvents.off("complete", onComplete);
-      audioStorageEvents.off("error", onError);
+      audioStorageEvents.off("error", onGone);
+      audioStorageEvents.off("removed", onGone);
     };
   }, [track.Id]);
 

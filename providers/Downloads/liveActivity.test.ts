@@ -3,19 +3,20 @@ import axios from "axios";
 import MockAdapter from "axios-mock-adapter";
 import type { TFunction } from "i18next";
 import { PixelRatio } from "react-native";
+import { DOWNLOAD_STALL_AFTER_MS } from "@/constants/Downloads";
 import { setJellyfinHeaders } from "@/test-utils/customHeaders";
 import { fakeFiles } from "@/test-utils/fileSystem";
 import { makeApi } from "@/test-utils/jellyfinApi";
-import { stubReactNative } from "@/test-utils/reactNative";
+import { requireOnPlatform, stubReactNative } from "@/test-utils/reactNative";
+import en from "@/translations/en.json";
 
 // The Live Activity only exists on the iPhone and the iPad.
 stubReactNative({ OS: "ios", isTV: false });
-let mockDirectory: string | null = "/app-group/LiveActivity";
 jest.mock("@/modules/background-downloader", () => ({
   __esModule: true,
   default: {
     // The native side hands back a plain path, not a file:// URI.
-    getLiveActivityDirectory: () => mockDirectory,
+    getLiveActivityDirectory: () => "/app-group/LiveActivity",
   },
 }));
 
@@ -213,52 +214,110 @@ describe("the subtitle of the download Live Activity", () => {
   });
 });
 
-// Kotlin has no translations either: its notification says what these labels say.
-describe("on Android", () => {
-  afterEach(() => {
-    stubReactNative({ OS: "ios", isTV: false });
-    mockDirectory = "/app-group/LiveActivity";
-  });
+describe("the text native shows of a download", () => {
+  const movie: BaseItemDto = {
+    Id: "movie-1",
+    Type: "Movie",
+    Name: "Some Movie",
+    ProductionYear: 2019,
+    ImageTags: { Primary: "tag-1" },
+  };
 
-  test("sends the labels of the notification, and stages no poster", async () => {
-    stubReactNative({ OS: "android", isTV: false });
-    // As the module answers there: it is no app group of iOS.
-    mockDirectory = null;
-
-    const metadata = await stage({
-      Id: "movie-1",
-      Type: "Movie",
-      Name: "Heat",
+  // Each platform gets modules of its own, the double of the file system included.
+  const on = async (
+    platform: Parameters<typeof requireOnPlatform>[0],
+    item = movie,
+  ) => {
+    const { build, files } = requireOnPlatform(platform, () => ({
+      build: (require("./liveActivity") as typeof import("./liveActivity"))
+        .buildDownloadActivityMetadata,
+      files: (
+        require("@/test-utils/fileSystem") as typeof import("@/test-utils/fileSystem")
+      ).fakeFiles,
+    }));
+    const metadata = await build({
+      item,
+      api,
+      t,
+      estimatedTotalBytes: 1000,
     });
+    return { metadata, posters: files.downloads().length };
+  };
 
-    expect(metadata).toMatchObject({
-      itemId: "movie-1",
-      labels: {
-        downloading: "home.downloads.live_activity.downloading",
-        queued: "home.downloads.live_activity.queued",
-      },
-    });
+  // The Android notification had neither a title nor a word: it said "Streamyfin" and a number.
+  test.each(["ios", "android"] as const)(
+    "says on %s what the download does, or waits for",
+    async (OS) => {
+      const { metadata } = await on({ OS, isTV: false });
+
+      expect(metadata).toMatchObject({
+        itemId: "movie-1",
+        title: "Some Movie",
+        subtitle: "2019",
+        estimatedTotalBytes: 1000,
+        // The same silence as on the downloads page.
+        stallAfterMs: DOWNLOAD_STALL_AFTER_MS,
+        labels: {
+          downloading: "home.downloads.live_activity.downloading",
+          completed: "home.downloads.live_activity.completed",
+          failed: "home.downloads.live_activity.failed",
+          queued: "home.downloads.live_activity.queued",
+          waiting_server: "home.downloads.live_activity.waiting_server",
+          no_space: "home.downloads.live_activity.no_space",
+          stalled: "home.downloads.stalled",
+          channel: "home.downloads.downloads_title",
+        },
+      });
+    },
+  );
+
+  // The one line Android has for it: every episode of a series would read the same without them.
+  test.each([
+    ["all of it", { ParentIndexNumber: 5 }, "Lost · S05E14 · Pilot"],
+    ["no season", {}, "Lost · E14 · Pilot"],
+    ["no number", { IndexNumber: undefined }, "Lost · Pilot"],
+    ["no series", { SeriesName: null, ParentIndexNumber: 5 }, "S05E14 · Pilot"],
+    ["no name", { Name: null, ParentIndexNumber: 5 }, "Lost · S05E14"],
+  ])(
+    "says which episode on Android, given %s",
+    async (_label, given, title) => {
+      const item: BaseItemDto = {
+        Id: "episode-1",
+        Type: "Episode",
+        Name: "Pilot",
+        SeriesName: "Lost",
+        IndexNumber: 14,
+        ...given,
+      };
+      const { metadata } = await on({ OS: "android", isTV: false }, item);
+      expect(metadata?.title).toBe(title);
+    },
+  );
+
+  test("fetches a poster for iOS alone, as the Android notification has none", async () => {
+    expect((await on({ OS: "ios", isTV: false })).posters).toBe(1);
+
+    const { metadata, posters } = await on({ OS: "android", isTV: false });
+    expect(metadata?.title).toBe("Some Movie");
     expect(metadata?.posterFileName).toBeUndefined();
-    expect(fakeFiles.downloads()).toEqual([]);
+    expect(posters).toBe(0);
   });
 
-  // It shows no subtitle: a season in the queue would be the same title every time.
-  test("names an episode by its own name, not its series", async () => {
-    stubReactNative({ OS: "android", isTV: false });
-    mockDirectory = null;
-
-    const metadata = await stage({
-      Id: "episode-1",
-      Type: "Episode",
-      Name: "Pilot",
-      SeriesName: "Lost",
-    });
-
-    expect(metadata?.title).toBe("Pilot");
+  test("is not made on a TV, which downloads nothing", async () => {
+    for (const OS of ["ios", "android"] as const) {
+      expect((await on({ OS, isTV: true })).metadata).toBeUndefined();
+    }
   });
 
-  test("sends nothing from a TV, which shows no notification", async () => {
-    stubReactNative({ OS: "android", isTV: true });
-    expect(await stage({ Id: "movie-1", Type: "Movie" })).toBeUndefined();
+  test.each([
+    "downloading",
+    "completed",
+    "failed",
+    "queued",
+    "waiting_server",
+    "no_space",
+  ])("has a sentence in the app's language for %s", (state) => {
+    const { live_activity } = en.home.downloads;
+    expect(live_activity[state as keyof typeof live_activity]).toBeTruthy();
   });
 });

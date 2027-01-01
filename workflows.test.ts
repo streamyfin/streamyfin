@@ -1153,6 +1153,141 @@ test("no parallel group runs a local action", () => {
   ).toEqual([]);
 });
 
+// GitHub gives up on a job when no Mac takes it within 15 to 28 minutes. The
+// signing job, which the merge queue requires, then had no IPA and failed, and
+// the queue dropped a green pull request (runs 52512931891 and 52545054528).
+describe("the merge queue's second try for a Mac", () => {
+  const FIRST = "build-ios-phone-unsigned";
+  const SECOND = "build-ios-phone-unsigned-retry";
+  const jobs = withoutComments(readWorkflow("build-apps.yml")).split(
+    /^ {2}(?=[\w-]+:\s*$)/m,
+  );
+  const jobOf = (id: string) =>
+    jobs.find((job) => job.startsWith(`${id}:\n`)) ?? "";
+
+  type Need = { result: string; outputs?: Record<string, string> };
+
+  /** What GitHub makes of the expression under `key`. */
+  const evaluate = (
+    id: string,
+    key: string,
+    needs: Record<string, Need>,
+    { event = "merge_group", cancelled = false } = {},
+  ) => {
+    const expression =
+      jobOf(id).match(
+        new RegExp(`^ {4,6}${key}: \\$\\{\\{ (.+) \\}\\}$`, "m"),
+      )?.[1] ?? "undefined";
+    return runInNewContext(
+      expression.replace(/\bneeds\.([\w-]+)/g, 'needs["$1"]'),
+      {
+        needs,
+        github: { event_name: event, event: { head_commit: {} } },
+        always: () => true,
+        cancelled: () => cancelled,
+        contains: (list: string | string[] | undefined, item: string) =>
+          (list ?? "").includes(item),
+        fromJSON: JSON.parse,
+      },
+    );
+  };
+
+  const RUNNER = "GitHub Actions 1";
+
+  test.each([
+    // What GitHub hands the next jobs, though its API says "cancelled".
+    ["starts after no Mac took the first one", "abandoned", "", true],
+    ["starts when GitHub calls that cancelled", "cancelled", "", true],
+    ["starts when GitHub calls that a failure", "failure", "", true],
+    ["is not for a build that failed", "failure", RUNNER, false],
+    ["is not for a build that ran out of time", "cancelled", RUNNER, false],
+    ["is not for a build that passed", "success", RUNNER, false],
+    ["is not for a repack that spared the build", "skipped", "", false],
+  ])("%s", (_, result, runner, starts) => {
+    const needs = {
+      "repack-ios-phone": { result: "skipped" },
+      [FIRST]: { result, outputs: { runner } },
+    };
+    expect(evaluate(SECOND, "if", needs)).toBe(starts);
+    // The signed IPA is there: the signing job is skipped, and needs no input.
+    expect(
+      evaluate(SECOND, "if", {
+        ...needs,
+        "repack-ios-phone": { result: "success" },
+      }),
+    ).toBe(false);
+    // A push cancels the whole run: it must not start again.
+    expect(evaluate(SECOND, "if", needs, { cancelled: true })).toBe(false);
+    // A re-run of the finished run does it there, and drops nothing.
+    expect(evaluate(SECOND, "if", needs, { event: "pull_request" })).toBe(
+      false,
+    );
+  });
+
+  test("knows whether a runner took the first one", () => {
+    expect(jobOf(FIRST)).toMatch(/^ {6}runner: \$\{\{ runner\.name \}\}$/m);
+  });
+
+  test("waits for the first one, and the signing job for both", () => {
+    const needsOf = (id: string) =>
+      jobOf(id)
+        .match(/^ {4}needs: \[(.+)\]$/m)?.[1]
+        .split(", ");
+    expect(needsOf(SECOND)).toEqual(
+      expect.arrayContaining(["repack-ios-phone", FIRST]),
+    );
+    expect(needsOf("build-ios-phone")).toEqual(
+      expect.arrayContaining([FIRST, SECOND]),
+    );
+  });
+
+  test.each([
+    ["repack-ios-phone-unsigned", "1"],
+    [FIRST, "2"],
+    [SECOND, "3"],
+    ["none", ""],
+  ])("signs the IPA of %s", (source, artifact) => {
+    const needs = Object.fromEntries(
+      ["repack-ios-phone-unsigned", FIRST, SECOND].map((id, i) => [
+        id,
+        id === source
+          ? { result: "success", outputs: { artifact_id: String(i + 1) } }
+          : { result: "cancelled", outputs: { artifact_id: "" } },
+      ]),
+    );
+    expect(evaluate("build-ios-phone", "UNSIGNED_ARTIFACT_ID", needs)).toBe(
+      artifact,
+    );
+  });
+
+  // An alias cannot drift from its anchor, unlike a copy of the steps.
+  test("runs the steps of the first one", () => {
+    const anchor = jobOf(FIRST).match(/^ {4}steps: &([\w-]+)$/m)?.[1];
+    expect(anchor).toBeDefined();
+    expect(jobOf(SECOND)).toMatch(new RegExp(`^ {4}steps: \\*${anchor}$`, "m"));
+    expect(runnerOf(readWorkflow("build-apps.yml"), SECOND)).toBe(
+      runnerOf(readWorkflow("build-apps.yml"), FIRST),
+    );
+  });
+});
+
+// By default the action installs its delete tool with a script it downloads on
+// every run. GitHub answered 503 to that download and five jobs failed.
+test("Free Disk Space deletes with rm, which every runner has", () => {
+  const steps = workflowFiles.flatMap((file) =>
+    withoutComments(readWorkflow(file))
+      .split(/\n(?=[ \t]*- (?:name|uses|parallel):)/)
+      .filter((step) => step.includes("uses: BRAINSia/free-disk-space@"))
+      .map((step) => ({ file, step })),
+  );
+  expect(steps).not.toEqual([]);
+  expect(
+    steps
+      .filter(({ step }) => !/^ +removalmode: rm$/m.test(step))
+      .map(({ file }) => file),
+  ).toEqual([]);
+});
+
 describe("notification.yml", () => {
   const patterns = listUnder(triggersOf("notification.yml"), "workflows");
   const followed = patterns.map((pattern) => pattern.replace(/\\(.)/g, "$1"));

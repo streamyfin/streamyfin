@@ -227,7 +227,7 @@
         "theme_music": "Theme music",
         "display_size": "Display size",
         "display_size_small": "Small",
-        "display_size_default": "Default",
+        "display_size_medium": "Medium",
         "display_size_large": "Large",
         "display_size_extra_large": "Extra large",
         "hero_sections": "Hide sections in the hero carousel",
@@ -816,11 +816,16 @@
       "could_not_get_stream_url_from_jellyfin": "Could not get the stream URL from Jellyfin",
       "eta": "ETA {{eta}}",
       "stalled": "Waiting for data",
+      "waiting_for_other_account": "{{count}} titles are waiting for another account",
+      "waiting_for_other_account_one": "{{count}} title is waiting for another account",
+      "waiting_for_other_account_other": "{{count}} titles are waiting for another account",
       "live_activity": {
         "downloading": "Downloading",
         "completed": "Downloaded",
         "failed": "Download failed",
-        "queued": "Queued"
+        "queued": "Queued",
+        "waiting_server": "Waiting for server",
+        "no_space": "Not enough space"
       },
       "toasts": {
         "you_are_not_allowed_to_download_files": "You are not allowed to download files.",
