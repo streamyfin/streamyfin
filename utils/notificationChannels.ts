@@ -1,6 +1,6 @@
 import {
-  NATIVE_NOTIFICATION_CHANNELS,
   NOTIFICATION_FAMILIES,
+  PLAYBACK_NOTIFICATION_CHANNEL,
 } from "@/constants/Notifications";
 
 /**
@@ -31,23 +31,6 @@ export const NOTIFICATION_CHANNELS = [
   },
 ] as const;
 
-/**
- * The channels of the native modules, which have no translations. Whoever comes first creates
- * them, so they are described here as they are there: quiet and without a badge.
- */
-export const NATIVE_CHANNELS = [
-  {
-    id: NATIVE_NOTIFICATION_CHANNELS.downloadProgress,
-    nameKey: "home.downloads.downloads_title",
-    descriptionKey: "home.downloads.notification_channel_description",
-  },
-  {
-    id: NATIVE_NOTIFICATION_CHANNELS.playback,
-    nameKey: "player.playback_channel_name",
-    descriptionKey: "player.playback_channel_description",
-  },
-] as const;
-
 type ChannelApi = {
   setNotificationChannelAsync: (
     id: string,
@@ -74,12 +57,16 @@ export const createNotificationChannels = async (
         : notifications.AndroidImportance.DEFAULT,
     });
   }
-  for (const channel of NATIVE_CHANNELS) {
-    await notifications.setNotificationChannelAsync(channel.id, {
-      name: t(channel.nameKey),
-      description: t(channel.descriptionKey),
+  // Kotlin has no translations. Whoever comes first creates it, so it is described as it is
+  // there: quiet and without a badge. The channel of the download progress is not here: the
+  // labels of each download name it (providers/Downloads/liveActivity.ts).
+  await notifications.setNotificationChannelAsync(
+    PLAYBACK_NOTIFICATION_CHANNEL,
+    {
+      name: t("player.playback_channel_name"),
+      description: t("player.playback_channel_description"),
       importance: notifications.AndroidImportance.LOW,
       showBadge: false,
-    });
-  }
+    },
+  );
 };

@@ -22,7 +22,7 @@ describe("the Android channels", () => {
       "account",
       "server-alerts",
     ]);
-    expect(setNotificationChannelAsync).toHaveBeenCalledTimes(6);
+    expect(setNotificationChannelAsync).toHaveBeenCalledTimes(5);
     expect(setNotificationChannelAsync).toHaveBeenCalledWith(
       "server-alerts",
       expect.objectContaining({
@@ -57,13 +57,12 @@ describe("the Android channels", () => {
       requests: 3,
       account: 4,
       "server-alerts": 3,
-      download_channel: 2,
       streamyfin_video_playback: 2,
     });
   });
 
   // Kotlin has no translations: the channel it posts to is named here, or stays in English.
-  test("are the native modules' own, under the ids Kotlin posts to", async () => {
+  test("name the player's channel, under the id Kotlin posts to", async () => {
     const setNotificationChannelAsync = jest.fn();
     await createNotificationChannels(
       {
@@ -73,25 +72,14 @@ describe("the Android channels", () => {
       (key: string) => englishText(key) ?? "",
     );
 
-    expect(setNotificationChannelAsync.mock.calls.slice(-2)).toEqual([
-      [
-        "download_channel",
-        {
-          name: "Downloads",
-          description: "Video download progress",
-          importance: 2,
-          showBadge: false,
-        },
-      ],
-      [
-        "streamyfin_video_playback",
-        {
-          name: "Video playback",
-          description: "Controls for the video that is playing",
-          importance: 2,
-          showBadge: false,
-        },
-      ],
-    ]);
+    expect(setNotificationChannelAsync).toHaveBeenLastCalledWith(
+      "streamyfin_video_playback",
+      {
+        name: "Video playback",
+        description: "Controls for the video that is playing",
+        importance: 2,
+        showBadge: false,
+      },
+    );
   });
 });

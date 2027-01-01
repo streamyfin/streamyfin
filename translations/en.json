@@ -856,8 +856,7 @@
         "connection": "The connection to the server dropped while downloading {{item}}.",
         "other": "Something went wrong while downloading {{item}}. The app logs have the details."
       },
-      "unknown_item": "Unknown item",
-      "notification_channel_description": "Video download progress"
+      "unknown_item": "Unknown item"
     }
   },
   "common": {
