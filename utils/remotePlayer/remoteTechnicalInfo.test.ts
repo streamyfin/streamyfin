@@ -83,7 +83,7 @@ test("a transcode names its reasons", () => {
       {
         label: "player.technical_info.transcode_reasons",
         value:
-          "player.transcode_reasons.ContainerBitrateExceedsLimit, player.transcode_reasons.AudioCodecNotSupported",
+          "item_card.download.transcode_reasons.container_bitrate_exceeds_limit, item_card.download.transcode_reasons.audio_codec_not_supported",
       },
     ],
   );

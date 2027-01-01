@@ -63,7 +63,3 @@ export const getPlayMethodLabel = (
       return method;
   }
 };
-
-/** @param reason As the server spells it. One the catalogue does not have shows as it is. */
-export const formatTranscodeReason = (reason: string, t: TFunction): string =>
-  t(`player.transcode_reasons.${reason}`, { defaultValue: reason });

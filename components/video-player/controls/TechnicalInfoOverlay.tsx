@@ -28,10 +28,10 @@ import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
 import {
   formatBitrate,
   formatCodec,
-  formatTranscodeReason,
   getPlayMethodLabel,
   type PlayMethod,
 } from "@/utils/jellyfin/media/technicalInfoFormat";
+import { transcodeReasonLabel } from "@/utils/jellyfin/transcodeReasonLabel";
 import { HEADER_LAYOUT } from "./constants";
 
 interface TechnicalInfoOverlayProps {
@@ -270,7 +270,7 @@ export const TechnicalInfoOverlay: FC<TechnicalInfoOverlayProps> = memo(
           {transcodeReasons && transcodeReasons.length > 0 && (
             <Text style={[textStyle, reasonStyle]}>
               {transcodeReasons
-                .map((reason) => formatTranscodeReason(reason, t))
+                .map((reason) => transcodeReasonLabel(t, reason))
                 .join(", ")}
             </Text>
           )}

@@ -1962,7 +1962,8 @@ describe("technical info from the remote player", () => {
         { label: "player.technical_info.video_codec", value: "H.264" },
         {
           label: "player.technical_info.transcode_reasons",
-          value: "player.transcode_reasons.ContainerBitrateExceedsLimit",
+          value:
+            "item_card.download.transcode_reasons.container_bitrate_exceeds_limit",
         },
       ]),
     );
