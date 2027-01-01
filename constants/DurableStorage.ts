@@ -28,6 +28,10 @@ export const DURABLE_STORAGE_KEYS = [
   "custom_headers_config_streamystats",
   "custom_headers_origins_seerr",
   "custom_headers_origins_streamystats",
+  // Marlin's are gone from the app. Listed for migration 9, which finds the
+  // secret values through them and clears both copies.
+  "custom_headers_config_marlin",
+  "custom_headers_origins_marlin",
   // Who this device is to the server, which lists it twice otherwise.
   "deviceId",
 ] as const;
