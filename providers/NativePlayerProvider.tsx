@@ -529,11 +529,7 @@ const adaptiveAutoFor = (
     return undefined;
   }
   const adaptive =
-    carried ??
-    new AdaptiveAuto({
-      ceiling: seed.maxStreamingBitrate,
-      ratio: autoBitrateOptions(settings).ratio,
-    });
+    carried ?? new AdaptiveAuto({ ratio: autoBitrateOptions(settings).ratio });
   adaptive.startStream({
     now: Date.now(),
     playMethod: seed.playMethod,

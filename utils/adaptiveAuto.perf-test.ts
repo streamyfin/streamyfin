@@ -24,10 +24,7 @@ const streamAt = (now: number, cap: number) => ({
 test("a two-hour adaptive auto-bitrate session", async () => {
   await measureFunction(
     () => {
-      const adaptive = new AdaptiveAuto({
-        ceiling: 20_000_000,
-        ratio: 0.8,
-      });
+      const adaptive = new AdaptiveAuto({ ratio: 0.8 });
       adaptive.startStream(streamAt(0, STARTING_BITRATE));
 
       let actionCount = 0;
