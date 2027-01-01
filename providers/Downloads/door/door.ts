@@ -4,6 +4,7 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client/models";
 import type { Bitrate } from "@/components/BitrateSelector";
 import { DOWNLOAD_QUEUE_PAUSED_KEY } from "@/constants/Downloads";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 import { logAndCaptureError, writeErrorLog } from "@/utils/log";
 import { storage } from "@/utils/mmkv";
 import { downloadAdditionalAssets } from "../additionalDownloads";
@@ -51,6 +52,7 @@ export interface RequestDownloadInput {
   maxBitrate: Bitrate;
   audioStreamIndex?: number;
   subtitleStreamIndex?: number;
+  pickedTracks?: PickedTracks;
   saveImage: (itemId: string, url?: string) => Promise<void>;
   saveSeriesImage: (item: BaseItemDto) => Promise<void>;
   /** The title is in the store, and native, which can take a while to answer, does not have it. */
@@ -130,6 +132,7 @@ function wantedFrom(
         audioStreamIndex: input.audioStreamIndex ?? 0,
         subtitleStreamIndex: input.subtitleStreamIndex ?? -1,
         isTranscoded: !!mediaSource.TranscodingUrl,
+        pickedTracks: input.pickedTracks,
       },
     },
     itemId,

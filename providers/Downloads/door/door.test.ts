@@ -123,6 +123,14 @@ describe("asking for a title", () => {
     );
   });
 
+  // The player goes back to them after an episode that lacks the language.
+  test("keeps which of its tracks were picked", async () => {
+    const pickedTracks = { audio: true, at: 1000 };
+    await requestDownload(input({ pickedTracks }), context);
+    resetStoreCache();
+    expect(getRecord(ID)?.media?.userData?.pickedTracks).toEqual(pickedTracks);
+  });
+
   test("says that it is saved before native answers", async () => {
     let answer = (_taskId: number) => {};
     nativeDownloads.answerEnqueue(
