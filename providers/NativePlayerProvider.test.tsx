@@ -3718,6 +3718,8 @@ describe("a play from another client, by what it starts with", () => {
     await act(async () => void play("item-2"));
     await act(async () => socketMessage("Play", { ItemIds: ["song-1"] }));
     await waitFor(() => expect(startMusic).toHaveBeenCalled());
+    // Told at once, or the server goes on converting under the songs.
+    expect(abandonedNegotiations()).toEqual([true]);
     await releaseNegotiations();
     expect(mockNative.presented).toEqual([]);
   });

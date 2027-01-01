@@ -3594,9 +3594,7 @@ const NativePlayerProviderInner: React.FC<{
         const video = await receiveRemotePlay(data, {
           subscribe,
           isInGroup: () => syncRef.current.enabled,
-          onSongs: () => {
-            playRequestTokenRef.current += 1;
-          },
+          onSongs: supersedePlayRequest,
         });
         if (!video) return;
         const { req, item } = video;
@@ -3651,7 +3649,7 @@ const NativePlayerProviderInner: React.FC<{
           }
         })().finally(video.opened);
       }),
-    [subscribe, presentFromRequest, store],
+    [subscribe, presentFromRequest, store, supersedePlayRequest],
   );
 
   // Remote control while the native player is up. The JS player route and a
