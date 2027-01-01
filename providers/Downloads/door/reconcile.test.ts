@@ -860,6 +860,33 @@ test("a late refusal of a second new address leaves the download that got one al
   expect(getTransfer(ID)?.url).toBe(NEW_URL);
 });
 
+// The first refusal asks for one more address, the second fails the title and deletes what it had.
+test("refusals that come once the account has left do not count against its title", async () => {
+  const resume = { keptBytes: 40, reachedBytes: 40, tries: 0 };
+  given("queued", { resume });
+  deleteTransfer(ID);
+  fakeFiles.add(VIDEO);
+  for (const status of [403, 404]) {
+    const account = new AbortController();
+    mockStreamUrl.mockImplementationOnce(async () => {
+      account.abort();
+      throw Object.assign(new Error("refused"), {
+        isAxiosError: true,
+        response: { status },
+      });
+    });
+    expect(
+      await giveToNative(ID, { ...context, signal: account.signal }),
+    ).toEqual({ outcome: "started" });
+  }
+
+  expect(mockStreamUrl).toHaveBeenCalledTimes(2);
+  expect(getRecord(ID)).toMatchObject({ state: "queued", resume });
+  expect(getRecord(ID)?.lastError).toBeUndefined();
+  expect(fakeFiles.remaining()).toEqual([VIDEO]);
+  expect(nativeDownloads.calls()).toEqual([]);
+});
+
 describe("an address asked for before another one", () => {
   const OLD_URL = `${urlOf("film")}?api_key=token&old=1`;
   type Answer = { url: string; mediaSource: typeof original };

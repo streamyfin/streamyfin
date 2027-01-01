@@ -29,6 +29,7 @@ export const context: DoorContext = {
     deviceInfo: { id: "device-1", name: "Phone" },
   } as Api,
   userId: "user-1",
+  serverUrl: SERVER,
   network: "unmetered",
   t: ((key: string) => key) as DoorContext["t"],
 };
@@ -61,6 +62,9 @@ export const request = (
   id: `movie:${itemId}:src`,
   kind: "movie",
   itemId,
+  serverId: "server-1",
+  userId: "user-1",
+  serverUrl: SERVER,
   mediaSourceId: "src",
   origin: "manual",
   allowMetered: true,

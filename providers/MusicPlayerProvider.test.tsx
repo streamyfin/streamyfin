@@ -1,6 +1,13 @@
 import { requireOnPlatform } from "@/test-utils/reactNative";
 
 // Native: the local modules' index, which the old player's imports loaded.
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("@/modules", () => ({}));
 // Native too: the session provider closes the film's window through it.
 jest.mock("@/providers/NativePlayerProvider", () => ({

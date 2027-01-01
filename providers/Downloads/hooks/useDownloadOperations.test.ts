@@ -34,7 +34,12 @@ const mockDownloader = {
   cancelDownload: jest.fn(),
   cancelQueuedDownload: jest.fn(),
   forgetPausedDownload: jest.fn(),
+  getActiveDownloads: async () => [],
 };
+const mockStreamUrl = jest.fn();
+jest.mock("@/utils/jellyfin/media/getStreamUrl", () => ({
+  getDownloadStreamUrl: () => mockStreamUrl(),
+}));
 jest.mock("@/modules/background-downloader", () => ({
   __esModule: true,
   managedDownload: (options: unknown) => options,
@@ -73,6 +78,8 @@ import {
   getAllDownloadedItems,
   getDownloadedItemById,
 } from "../database";
+import { stopDownloads } from "../door/account";
+import { listOfOthers } from "../door/processes";
 import { toRecord } from "../store/downloadedItem";
 import {
   getRecord,
@@ -125,7 +132,7 @@ const maxBitrate = { key: "Max", value: undefined };
 
 const api = {
   basePath: "https://jellyfin.example",
-  accessToken: "token",
+  accessToken: "SECRET_TOKEN",
   deviceInfo: { id: "device-1" },
 } as Api;
 
@@ -628,6 +635,73 @@ describe("startBackgroundDownload", () => {
     expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
   });
 
+  // Signed out and back in while its subtitles were being written: the opening of that return came
+  // before the title was saved, and nothing else gave it to native until the next one.
+  it("starts a title whose account left and came back while it was prepared", async () => {
+    const newUrl = `${url}?api_key=NEW`;
+    mockStreamUrl.mockResolvedValue({ url: newUrl, mediaSource });
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(apiAtom, { ...api, accessToken: "NEW" } as Api);
+      return writeSidecars();
+    });
+    expect(await start()).toBeUndefined();
+    expect(mockDownloader.enqueueDownload).toHaveBeenCalledTimes(1);
+    expect(mockDownloader.enqueueDownload.mock.calls[0][0]).toBe(newUrl);
+  });
+
+  it("says that native refused a title whose account left and came back", async () => {
+    mockStreamUrl.mockResolvedValue({ url, mediaSource });
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(apiAtom, { ...api, accessToken: "NEW" } as Api);
+      return writeSidecars();
+    });
+    mockDownloader.enqueueDownload.mockRejectedValue(new Error("refused"));
+    const { operations, getProcesses } = await renderOperations();
+
+    await act(async () => {
+      await expect(
+        operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+      ).rejects.toThrow("refused");
+    });
+
+    expect(toast.error).toHaveBeenCalledWith(
+      "home.downloads.toasts.failed_to_start_download",
+      { description: "refused" },
+    );
+    expect(getProcesses()).toEqual([]);
+  });
+
+  // Their line only reads the store again when the downloads screen is told to.
+  it("has the titles of other accounts counted again once one more waits", async () => {
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(userAtom, { Id: "user-2" });
+      return writeSidecars();
+    });
+    const waiting: number[] = [];
+    const { operations } = await renderOperations([], () =>
+      waiting.push(listOfOthers().length),
+    );
+    await act(() =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate),
+    );
+    expect(waiting).toEqual([1]);
+  });
+
+  it("says nothing of it to another account, and does not start it", async () => {
+    mockDownloadAdditionalAssets.mockImplementation(async () => {
+      await stopDownloads();
+      store.set(userAtom, { Id: "user-2" });
+      return writeSidecars();
+    });
+    await start();
+    expect(getRecord("item-1.source-1")?.state).toBe("queued");
+    expect(mockDownloader.enqueueDownload).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   // The video is named after the Jellyfin item id, which the server chooses: a separator in it
   // used to put the video outside Documents.
   it("hands native a path directly in Documents for an item whose id has a separator", async () => {
@@ -654,7 +728,7 @@ describe("startBackgroundDownload", () => {
   describe("sends native the headers of the video request", () => {
     const converted = "/Videos/item-1/stream.mp4?VideoBitrate=8000000";
     const authorization = {
-      Authorization: 'MediaBrowser DeviceId="device-1", Token="token"',
+      Authorization: 'MediaBrowser DeviceId="device-1", Token="SECRET_TOKEN"',
     };
     const headersSentFor = async (videoUrl: string) => {
       const { operations } = await renderOperations();
@@ -753,6 +827,22 @@ describe("startBackgroundDownload", () => {
       ),
     ).rejects.toThrow("Missing required params");
     expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
+  });
+
+  // A season is asked for title by title, from the screen of the account that asked: signed out in
+  // the middle, the next titles would start for the next account, with the token of the first.
+  it("starts nothing for an account that has left since", async () => {
+    const { operations } = await renderOperations();
+    const start = () =>
+      operations.startBackgroundDownload(url, item, mediaSource, maxBitrate);
+
+    store.set(apiAtom, null);
+    await expect(start()).rejects.toThrow("account");
+    store.set(apiAtom, { ...api, accessToken: "OTHER_TOKEN" } as Api);
+    await expect(start()).rejects.toThrow("account");
+
+    expect(mockDownloadAdditionalAssets).not.toHaveBeenCalled();
+    expect(listRecords()).toEqual([]);
   });
 
   it("names the toast that says the download started after the item", async () => {
