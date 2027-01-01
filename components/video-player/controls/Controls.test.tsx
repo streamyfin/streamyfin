@@ -897,6 +897,7 @@ describe("at the end of an episode", () => {
       previousItem: episode("ep0"),
       isPlaying: true,
       staysPaused: false,
+      hasEnded: false,
       isBuffering: false,
       showControls,
       setShowControls,
@@ -943,6 +944,11 @@ describe("at the end of an episode", () => {
       playing: async (isPlaying: boolean) => {
         props.isPlaying = isPlaying;
         if (isPlaying) props.staysPaused = false;
+        await rerender(player());
+      },
+      /** The file ended, wherever the last position fell. Only iOS says so. */
+      end: async () => {
+        props.hasEnded = true;
         await rerender(player());
       },
       /** The viewer paused, or sought while paused, on any device. */
@@ -1028,6 +1034,31 @@ describe("at the end of an episode", () => {
       await to(RUNTIME_MS - 1_000);
 
       expect(pause).toHaveBeenCalledTimes(asked);
+    });
+  });
+
+  // At 2x mpv's last position falls short of the last moments.
+  describe("an end the TV's last position missed", () => {
+    test("asks once the session is long enough", async () => {
+      watchLong();
+      const { to, end } = await start(TVControls);
+      await to(RUNTIME_MS - 1_900);
+      expect(pause).not.toHaveBeenCalled();
+      await end();
+
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    test("goes on to the next episode, once", async () => {
+      const { to, end } = await start(TVControls);
+      await to(RUNTIME_MS - 1_900);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await end();
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      await to(RUNTIME_MS);
+
+      expect(mockReplace).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1407,6 +1438,32 @@ describe("at the end of an episode", () => {
       await to(RUNTIME_MS - 1_000);
 
       expect(mockCountInactivity).toHaveBeenCalled();
+    });
+
+    // At 2x mpv's last position falls short of the last moments.
+    test("counts again at an end its last position missed", async () => {
+      const { to, end } = await start(TVControls, {
+        autoPlayNextEpisode: false,
+      });
+      await to(RUNTIME_MS - 1_900);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await end();
+
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+    });
+
+    test("counts again while a sheet holds the next episode", async () => {
+      const { to, focus } = await start(TVControls);
+      await to(RUNTIME_MS - 9_000);
+      await focus(false);
+      expect(mockCountInactivity).not.toHaveBeenCalled();
+      await to(RUNTIME_MS);
+      expect(mockCountInactivity).toHaveBeenCalledTimes(1);
+      expect(mockReplace).not.toHaveBeenCalled();
+      await focus(true);
+
+      expect(mockHoldInactivity).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledTimes(1);
     });
 
     test("counts again at the end of a film", async () => {

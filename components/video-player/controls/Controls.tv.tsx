@@ -111,6 +111,8 @@ interface Props {
   isPlaying: boolean;
   /** Paused by the viewer: the end does not start the next episode. */
   staysPaused?: boolean;
+  /** The item played to its end and its file is closed. Only iOS says so. */
+  hasEnded?: boolean;
   isSeeking: SharedValue<boolean>;
   cacheProgress: SharedValue<number>;
   progress: SharedValue<number>;
@@ -284,6 +286,7 @@ export const Controls: FC<Props> = ({
   onPlayButtonPress = togglePlay,
   isPlaying,
   staysPaused,
+  hasEnded,
   isSeeking,
   progress,
   cacheProgress,
@@ -632,6 +635,7 @@ export const Controls: FC<Props> = ({
     currentTime,
     remainingTime,
     isOutroActive,
+    hasEnded,
     playbackSpeed,
     staysPaused,
     pause,
@@ -640,11 +644,16 @@ export const Controls: FC<Props> = ({
   // Live TV detection - check for both Program (when playing from guide) and TvChannel (when playing from channels)
   const isLiveTV = isLiveTvItem(item);
 
+  // Every sheet the player opens is a route above it, so the player loses the
+  // navigation focus for exactly as long as one is up.
+  const isPlayerFocused = useIsFocused();
+
   // The video holds the TV's inactivity sign-out off, and mpv on Apple TV
   // reaches the end without the pause event that lets go of it. A channel goes
-  // on past the runtime of its programme.
+  // on past the runtime of its programme. An open sheet holds the next episode.
   const { pauseInactivityTimer, resumeInactivityTimer } = useInactivity();
-  const staysAtEnd = isInLastMoments && !willShowNextEpisode && !isLiveTV;
+  const staysAtEnd =
+    isInLastMoments && (!willShowNextEpisode || !isPlayerFocused) && !isLiveTV;
   const endLetGoRef = useRef(false);
   useEffect(() => {
     if (staysAtEnd) {
@@ -1240,10 +1249,6 @@ export const Controls: FC<Props> = ({
     exitingRef.current = false;
     setIsExiting(false);
   }, []);
-
-  // Every sheet the player opens is a route above it, so the player loses the
-  // navigation focus for exactly as long as one is up.
-  const isPlayerFocused = useIsFocused();
 
   // A card is asked for by hand too, like play and the overlay above. Its
   // hasTVPreferredFocus works the first time only: a card that comes back is

@@ -179,9 +179,10 @@ export function useStillWatchingPrompt({
 
   // A real tick, not the 0/0 a freshly mounted item starts from.
   const isInLastMoments =
-    currentTime > 0 &&
-    maxMs > 0 &&
-    remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS;
+    hasEnded ||
+    (currentTime > 0 &&
+      maxMs > 0 &&
+      remainingTime <= CONTROLS_CONSTANTS.STILL_WATCHING_EOF_WINDOW_MS);
 
   // A due or unanswered prompt holds autoplay, whoever asks for it; a tap on
   // the shown prompt can make it no longer due.

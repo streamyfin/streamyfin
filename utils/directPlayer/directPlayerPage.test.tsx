@@ -156,6 +156,7 @@ type ControlsProps = {
   isBuffering: boolean;
   staysPaused?: boolean;
   isAskingRef?: { current: boolean | null };
+  hasEnded?: boolean;
   setShowControls: (shown: boolean) => void;
   menuPressRef?: React.RefObject<(() => void) | null>;
   isPlaying?: boolean;
@@ -3135,6 +3136,24 @@ describe("direct player stop report", () => {
 
         expect(mockControlsProps?.staysPaused).toBe(false);
       });
+    });
+
+    // At 2x the last position can be too far from the end to tell.
+    test("hands the controls the end the player reports", async () => {
+      await openPlayer();
+      await announcePlaying();
+      await tick(RUNTIME_TICKS / 10_000_000 - 1.9);
+      expect(mockControlsProps?.hasEnded).toBe(false);
+      await act(async () =>
+        mockPlayerProps?.onPlaybackEnd?.({
+          nativeEvent: {
+            isInPictureInPicture: false,
+            isPictureInPictureStarting: false,
+          },
+        }),
+      );
+
+      expect(mockControlsProps?.hasEnded).toBe(true);
     });
 
     // Only its answer may: the episode went on playing behind the question.

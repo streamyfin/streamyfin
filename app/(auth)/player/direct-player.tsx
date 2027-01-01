@@ -1728,10 +1728,17 @@ export default function DirectPlayerPage() {
   const navigation = useNavigation();
   const leavePlayer = useLeavePlayer(() => navigation.isFocused());
   const endedStreamRef = useRef<Stream | null>(null);
-  // The stream that played to its item's end: the phone's controls go on to the
-  // next episode. mpv ends one the network cut short as well, so this is judged
+  // The stream that played to its item's end: the controls go on to the next
+  // episode. mpv ends one the network cut short as well, so this is judged
   // where it ended, not where the slider is dragged afterwards.
   const [endedStream, setEndedStream] = useState<Stream | null>(null);
+  // Not once the route has moved on to another episode, nor once the end closed
+  // the window and stopped the session.
+  const hasEnded =
+    !!endedStream &&
+    endedStream === stream &&
+    item?.Id === itemId &&
+    !isPlaybackStopped;
   const hasReachedItemEnd = () => {
     if (!stream) return false;
     const durationMs = ticksToMs(
@@ -2797,6 +2804,7 @@ export default function DirectPlayerPage() {
                     onPlayButtonPress={pressPlayButton}
                     isPlaying={isPlaying}
                     staysPaused={staysPaused}
+                    hasEnded={hasEnded}
                     isAskingRef={isAskingRef}
                     isSeeking={isSeeking}
                     progress={progress}
@@ -2838,13 +2846,7 @@ export default function DirectPlayerPage() {
                     item={item}
                     togglePlay={togglePlay}
                     isPlaying={isPlaying}
-                    // Not once the route has moved on to another episode, nor
-                    // once the end closed the window and stopped the session.
-                    hasEnded={
-                      endedStream === stream &&
-                      item.Id === itemId &&
-                      !isPlaybackStopped
-                    }
+                    hasEnded={hasEnded}
                     isSeeking={isSeeking}
                     progress={progress}
                     cacheProgress={cacheProgress}
