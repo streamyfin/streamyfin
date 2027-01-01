@@ -1,5 +1,4 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { useAtom } from "jotai";
@@ -18,6 +17,7 @@ import {
 import { TVActorPage } from "@/components/persons/TVActorPage";
 import { usePageDimensions } from "@/hooks/usePageDimensions";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
+import { getPersonTitles } from "@/utils/jellyfin/getPersonTitles";
 import { getItemImageUrl } from "@/utils/jellyfin/image/getItemImageUrl";
 import { getUserItemData } from "@/utils/jellyfin/user-library/getUserItemData";
 
@@ -58,25 +58,13 @@ const MobileActorPage: React.FC<{ personId: string }> = ({ personId }) => {
     async ({ pageParam }: { pageParam: number }): Promise<BaseItemDto[]> => {
       if (!api || !user?.Id) return [];
 
-      const response = await getLibraryApi(api).getItems({
+      return getPersonTitles({
+        api,
         userId: user.Id,
-        personIds: [personId],
+        personId,
         startIndex: pageParam,
         limit: PAGE_SIZE,
-        sortOrder: ["Descending", "Descending", "Ascending"],
-        includeItemTypes: ["Movie", "Series"],
-        recursive: true,
-        fields: [
-          "ParentId",
-          "PrimaryImageAspectRatio",
-          "ParentId",
-          "PrimaryImageAspectRatio",
-        ],
-        sortBy: ["PremiereDate", "ProductionYear", "SortName"],
-        collapseBoxSetItems: false,
       });
-
-      return response.data.Items ?? [];
     },
     [api, user?.Id, personId],
   );
