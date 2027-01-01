@@ -11,14 +11,12 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { Linking, Platform, ScrollView } from "react-native";
 import {
   KeyboardAvoidingView,
-  Linking,
-  Platform,
-  ScrollView,
   TouchableOpacity,
   View,
-} from "react-native";
+} from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { Text } from "@/components/common/Text";
 import { PinInput } from "@/components/inputs/PinInput";
@@ -300,7 +298,7 @@ export const CompanionLoginScreen: React.FC = () => {
             {errorMessage}
           </Text>
 
-          <View className='mt-4 flex-row gap-3'>
+          <View className='flex-row gap-3'>
             <Button
               onPress={handleScanAgain}
               color='purple'
@@ -443,7 +441,7 @@ export const CompanionLoginScreen: React.FC = () => {
       />
 
       {/* Dark overlay */}
-      <View className='absolute inset-0 bg-black/60' />
+      <View className='absolute bg-black/60' />
 
       {/* Center scan area */}
       <View className='items-center'>

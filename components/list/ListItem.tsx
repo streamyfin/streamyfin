@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { PropsWithChildren, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
+import { Platform, type ViewProps } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { RowChevron } from "@/components/common/RowChevron";
 import { Colors } from "@/constants/Colors";
 import { Text } from "../common/Text";

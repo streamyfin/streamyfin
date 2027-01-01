@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react-native";
-import { StyleSheet, Switch, TextInput } from "react-native";
+import { Switch, TextInput } from "react-native";
 import { ListItem } from "./ListItem";
 
 // Android's wider font wrapped settings hints past a two-line cap, so they
@@ -33,8 +33,6 @@ describe("ListItem", () => {
     );
 
     const control = screen.getByDisplayValue(url).parent;
-    expect(StyleSheet.flatten(control?.props.style)).toMatchObject({
-      maxWidth: "70%",
-    });
+    expect(control?.props.className).toContain("max-w-[70%]");
   });
 });

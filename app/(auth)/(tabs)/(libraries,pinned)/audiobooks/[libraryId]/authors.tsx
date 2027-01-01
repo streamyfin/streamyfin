@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { FlashList } from "@shopify/flash-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { AudiobookCover } from "@/components/audiobooks/AudiobookCover";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { Text } from "@/components/common/Text";

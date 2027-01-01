@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { useIntegrationHeaders } from "@/hooks/useIntegrationHeaders";
 import { SeerrApi, useSeerr } from "@/hooks/useSeerr";

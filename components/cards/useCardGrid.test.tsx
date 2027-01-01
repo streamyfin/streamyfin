@@ -1,8 +1,9 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
-import { renderHook } from "@testing-library/react-native";
+import { render, renderHook, screen } from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { PixelRatio } from "react-native";
 import { PageFrame } from "@/test-utils/pageFrame";
+import { CARD_LAYOUTS } from "./CardData";
 import { useCardGrid } from "./useCardGrid";
 
 const mockWindow = { width: 430, height: 932, scale: 3, fontScale: 1 };
@@ -85,4 +86,20 @@ describe("useCardGrid artwork size", () => {
     expect(await fillWidthOf(6)).not.toBe(inWindowOf800);
     expect(await fillWidthOf(6, 800)).toBe(inWindowOf800);
   });
+});
+
+// The lists were given a new separator on each render, so every one on screen
+// was mounted again.
+test("gives the list the same row separator from one render to the next", async () => {
+  const { result, rerender } = await renderHook(
+    ({ columns }: { columns: number }) =>
+      useCardGrid({ items: [MOVIE], columns }),
+    { initialProps: { columns: 3 } },
+  );
+  const Separator = result.current.ItemSeparatorComponent;
+  await rerender({ columns: 4 });
+
+  expect(result.current.ItemSeparatorComponent).toBe(Separator);
+  await render(<Separator />);
+  expect(screen.root).toHaveStyle({ height: CARD_LAYOUTS.portrait.spacing });
 });

@@ -9,15 +9,18 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import {
+  Pressable,
   Text,
   TouchableOpacity,
   View,
-  type ViewStyle,
-} from "react-native";
+} from "react-native-css/components";
 import { useHaptic } from "@/hooks/useHaptic";
 import { scaleSize } from "@/utils/scaleSize";
+import { withClassName } from "@/utils/withClassName";
 import { Loader } from "./Loader";
 
 const getColorClasses = (
@@ -72,7 +75,8 @@ const getColorClasses = (
   }
 };
 
-// Each side on its own, as NativeWind writes them: they win over borderColor.
+// Each side on its own: they win over the border color of the caller, however it
+// is written.
 const FOCUSED_BORDER = {
   borderTopColor: "#FFFFFF",
   borderRightColor: "#FFFFFF",
@@ -83,7 +87,6 @@ const FOCUSED_BORDER = {
 export interface ButtonProps
   extends React.ComponentProps<typeof TouchableOpacity> {
   onPress?: () => void;
-  className?: string;
   style?: StyleProp<ViewStyle>;
   textClassName?: string;
   disabled?: boolean;
@@ -96,9 +99,8 @@ export interface ButtonProps
   justify?: "center" | "between";
 }
 
-export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
+const BaseButton: React.FC<PropsWithChildren<ButtonProps>> = ({
   onPress,
-  className = "",
   textClassName = "",
   disabled = false,
   loading = false,
@@ -191,7 +193,6 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
         p-3 rounded-xl items-center justify-center
         ${inactive && "opacity-50"}
         ${colorClasses}
-        ${className}
       `}
       onPress={() => {
         if (!inactive && onPress) {
@@ -222,8 +223,7 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
           {iconLeft ?? (justify === "between" && <View className='w-4' />)}
           <Text
             className={`
-          ${textColorClass} font-bold text-base
-          ${disabled ? "text-gray-300" : ""}
+          ${disabled ? "text-gray-300" : textColorClass} font-bold text-base
           ${textClassName}
           ${iconRight ? "mr-2" : ""}
           ${iconLeft ? "ml-2" : ""}
@@ -237,3 +237,5 @@ export const Button: React.FC<PropsWithChildren<ButtonProps>> = ({
     </TouchableOpacity>
   );
 };
+
+export const Button = withClassName(BaseButton);

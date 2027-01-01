@@ -14,14 +14,8 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 // React Native's Pressable rather than the gesture handler's: it takes the
 // touch, so a paste does not also reach the area that closes the keyboard.
-import {
-  AccessibilityInfo,
-  Alert,
-  Keyboard,
-  Platform,
-  Pressable,
-  View,
-} from "react-native";
+import { AccessibilityInfo, Alert, Keyboard, Platform } from "react-native";
+import { Pressable, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { Colors } from "@/constants/Colors";
@@ -323,7 +317,7 @@ export const QuickConnect: React.FC = () => {
       >
         <BottomSheetView>
           <DismissKeyboardArea>
-            <View className='flex flex-col space-y-4 px-4 pb-8 pt-2'>
+            <View className='flex flex-col gap-y-4 px-4 pb-8 pt-2'>
               <View>
                 <Text className='font-bold text-2xl text-foreground'>
                   {t("home.settings.quick_connect.quick_connect_title")}
@@ -353,7 +347,7 @@ export const QuickConnect: React.FC = () => {
                     />
                   </View>
                 )}
-                <View className='p-4 border border-outline rounded-xl bg-surface w-full space-y-4'>
+                <View className='p-4 border border-outline rounded-xl bg-surface w-full gap-y-4'>
                   <Text className='text-foreground-muted text-center'>
                     {t(
                       "home.settings.quick_connect.enter_the_quick_connect_code",
@@ -393,7 +387,6 @@ export const QuickConnect: React.FC = () => {
                 </View>
               </View>
               <Button
-                className='mt-auto'
                 onPress={() => authorize(quickConnectCode)}
                 disabled={quickConnectCode.length !== CODE_LENGTH}
                 loading={authorizing}

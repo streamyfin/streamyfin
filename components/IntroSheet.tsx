@@ -7,7 +7,8 @@ import {
 import { Image } from "expo-image";
 import { forwardRef, useCallback, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, Platform, TouchableOpacity, View } from "react-native";
+import { Linking, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { InertSwitch } from "@/components/common/SettingSwitch";
@@ -76,7 +77,7 @@ export const IntroSheet = forwardRef<IntroSheetRef>((_, ref) => {
           paddingRight: Math.max(16, insets.right),
         }}
       >
-        <View className={Platform.isTV ? "py-5 space-y-4" : "py-4 space-y-6"}>
+        <View className={Platform.isTV ? "py-5 gap-y-4" : "py-4 gap-y-6"}>
           <View>
             <Text className='text-3xl font-bold text-center mb-2'>
               {t("home.intro.welcome_to_streamyfin")}

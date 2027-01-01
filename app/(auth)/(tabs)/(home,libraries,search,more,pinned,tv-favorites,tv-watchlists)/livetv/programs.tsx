@@ -2,7 +2,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { useAtom } from "jotai";
 import { useTranslation } from "react-i18next";
-import { Platform, ScrollView, View } from "react-native";
+import { Platform, ScrollView } from "react-native";
+import { View } from "react-native-css/components";
 import { ScrollingCollectionList } from "@/components/home/ScrollingCollectionList";
 import { TVLiveTVPage } from "@/components/livetv/TVLiveTVPage";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -35,7 +36,7 @@ function MobileLiveTVPrograms() {
         paddingTop: 8,
       }}
     >
-      <View className='flex flex-col space-y-2'>
+      <View className='flex flex-col gap-y-2'>
         <ScrollingCollectionList
           queryKey={["livetv", "recommended"]}
           title={t("live_tv.on_now")}

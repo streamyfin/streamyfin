@@ -241,7 +241,6 @@ jest.mock("@/components/cards/useCardGrid", () => {
           <Text>{item.Name}</Text>
         ),
         keyExtractor: (item: BaseItemDto) => item.Id,
-        rowGap: 0,
         actionSheet: null,
       };
     },

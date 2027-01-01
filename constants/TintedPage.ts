@@ -25,10 +25,7 @@ export const LANDSCAPE_HEADER_HEIGHT = 230;
 /** A page lower than this is a phone on its side, in layout points. */
 export const LOW_PAGE_HEIGHT = 500;
 
-/**
- * The row of Play and its round buttons, on music pages too. A style, not a
- * class: NativeWind makes `gap-*` of margins, and undoes `mt-*`.
- */
+/** The row of Play and its round buttons, on music pages too. */
 export const PLAY_ROW = { gap: 14, marginTop: 16 };
 
 /** CIELAB lightness (L*) of Play on a page colored by its picture: black text reads on it. */

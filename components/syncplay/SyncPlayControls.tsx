@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { Image } from "@/components/common/ServerImage";
 import { SettingSwitch } from "@/components/common/SettingSwitch";

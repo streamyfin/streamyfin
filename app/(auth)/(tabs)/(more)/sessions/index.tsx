@@ -10,7 +10,8 @@ import { FlashList } from "@shopify/flash-list";
 import { useAtomValue } from "jotai";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { Badge } from "@/components/Badge";
 import { Text } from "@/components/common/Text";
 import { Loader } from "@/components/Loader";
@@ -226,8 +227,8 @@ const SessionCard = ({ session }: SessionCardProps) => {
             </Text>
           </View>
           <View className='flex-1' />
-          <View className='flex flex-col align-bottom'>
-            <View className='flex flex-row justify-between align-bottom mb-1'>
+          <View className='flex flex-col'>
+            <View className='flex flex-row justify-between mb-1'>
               <Text className='-ml-0.5 text-xs opacity-50 align-left text-left'>
                 {!session.PlayState?.IsPaused ? (
                   <Ionicons name='play' size={14} color='white' />
@@ -239,7 +240,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
                 {formatTimeString(remainingTicks, "tick")} left
               </Text>
             </View>
-            <View className='align-bottom bg-gray-800 h-1'>
+            <View className='bg-gray-800 h-1'>
               <View
                 className={"bg-purple-600 h-full"}
                 style={{
@@ -249,7 +250,7 @@ const SessionCard = ({ session }: SessionCardProps) => {
             </View>
 
             {/* Session controls */}
-            <View className='flex flex-row mt-2 space-x-4 justify-center'>
+            <View className='flex flex-row mt-2 gap-x-4 justify-center'>
               <TouchableOpacity
                 onPress={handlePrevious}
                 disabled={isControlLoading[PlaystateCommand.PreviousTrack]}
@@ -405,7 +406,7 @@ const TranscodingBadges = ({ properties }: TranscodingBadgesProps) => {
       <Badge
         key={key}
         variant='gray'
-        className='m-0 p-0 pt-0.5 mr-1'
+        className='m-0 px-0 pt-0.5 pb-0 mr-1'
         text={formatVal(key, properties[key as keyof StreamProps])}
         iconLeft={icon(key)}
       />

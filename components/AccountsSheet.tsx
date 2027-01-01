@@ -7,7 +7,8 @@ import {
 import type React from "react";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, TouchableOpacity, View } from "react-native";
+import { Alert, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Colors } from "@/constants/Colors";

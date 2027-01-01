@@ -16,7 +16,8 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
@@ -385,7 +386,7 @@ const MobilePage: React.FC = () => {
                   <Text className='opacity-50'>{releaseYear}</Text>
                 </View>
                 <Image
-                  className='absolute bottom-1 right-1 rounded-lg w-28 border-2 border-neutral-800/50 drop-shadow-2xl'
+                  className='absolute bottom-1 right-1 rounded-lg w-28 border-2 border-neutral-800/50'
                   // As a style: a release build drops the aspect-[10/15] class
                   // from an image, and the poster came out as a thin bar.
                   style={{ aspectRatio: POSTER_ASPECT_RATIO }}
@@ -422,7 +423,7 @@ const MobilePage: React.FC = () => {
                   <View className='flex flex-row mt-4' style={{ gap: 8 }}>
                     {jellyfinMediaId && (
                       <Button
-                        className='flex-1 bg-purple-600/50 border-purple-400 ring-purple-400 text-white'
+                        className='flex-1 bg-purple-600/50 border-purple-400 text-white'
                         onPress={() => {
                           router.push({
                             pathname:
@@ -517,7 +518,7 @@ const MobilePage: React.FC = () => {
                   </View>
                   <View className='flex flex-row' style={{ gap: 8 }}>
                     <Button
-                      className='flex-1 bg-green-600/50 border-green-400 ring-green-400 text-green-100'
+                      className='flex-1 bg-green-600/50 border-green-400 text-green-100'
                       color='transparent'
                       onPress={handleApproveRequest}
                       iconLeft={
@@ -535,7 +536,7 @@ const MobilePage: React.FC = () => {
                       <Text className='text-sm'>{t("seerr.approve")}</Text>
                     </Button>
                     <Button
-                      className='flex-1 bg-red-600/50 border-red-400 ring-red-400 text-red-100'
+                      className='flex-1 bg-red-600/50 border-red-400 text-red-100'
                       color='transparent'
                       onPress={handleDeclineRequest}
                       iconLeft={

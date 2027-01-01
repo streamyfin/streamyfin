@@ -1,5 +1,6 @@
 import type React from "react";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 
 interface SkipButtonProps extends ViewProps {

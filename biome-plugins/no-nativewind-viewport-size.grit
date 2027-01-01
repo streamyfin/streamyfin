@@ -9,5 +9,5 @@ JsxAttribute(name=$name, initializer=$initializer) as $attribute where {
   } where {
     $classList <: r"(?s)^['\x22]?(?:.*\s)?(?:[^\s:]+:)*!?(?:w-screen|h-screen)(?:\s.*)?['\x22]?$"
   },
-  register_diagnostic(span=$attribute, message="NativeWind caches w-screen and h-screen at stylesheet registration. Size to the parent, or use useWindowDimensions() when you need the live window size.", severity="error")
+  register_diagnostic(span=$attribute, message="w-screen and h-screen take the size of the window, not of the space the view has. Size to the parent, or use useWindowDimensions() when you need the live window size.", severity="error")
 }

@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import type { PropsWithChildren } from "react";
-import { Platform, type ViewProps } from "react-native";
+import { Platform, type ViewProps, type ViewStyle } from "react-native";
 // Gesture Handler 3 renamed its 2.x Pressable to LegacyPressable, whose
 // native press handling the responder claim below is written for.
 import { LegacyPressable as Pressable } from "react-native-gesture-handler";
@@ -39,7 +39,14 @@ export const RoundButton: React.FC<PropsWithChildren<Props>> = ({
   const isLarge = size === "large";
   // Large is the header variant: a glyph-sized box matching HeaderButton, with
   // spacing owned by the surrounding HeaderButtonGroup rather than the button.
-  const buttonSize = isLarge ? "h-6 w-6" : "h-9 w-9";
+  // A style, not classes: neither Pressable nor BlurView below is React Native's.
+  const boxStyle: ViewStyle = {
+    width: isLarge ? 24 : 36,
+    height: isLarge ? 24 : 36,
+    borderRadius: 9999,
+    alignItems: "center",
+    justifyContent: "center",
+  };
   const lightHapticFeedback = useHaptic("light");
 
   const handlePress = () => {
@@ -63,8 +70,8 @@ export const RoundButton: React.FC<PropsWithChildren<Props>> = ({
         onPress={handlePress}
         onStartShouldSetResponder={claimResponder}
         hitSlop={isLarge ? LARGE_HIT_SLOP : undefined}
-        className={`rounded-full ${buttonSize} flex items-center justify-center`}
         {...(viewProps as any)}
+        style={[boxStyle, viewProps.style]}
       >
         {children}
       </Pressable>
@@ -78,10 +85,7 @@ export const RoundButton: React.FC<PropsWithChildren<Props>> = ({
       hitSlop={isLarge ? LARGE_HIT_SLOP : undefined}
       {...(viewProps as any)}
     >
-      <BlurView
-        intensity={90}
-        className={`rounded-full overflow-hidden ${buttonSize} flex items-center justify-center`}
-      >
+      <BlurView intensity={90} style={[boxStyle, { overflow: "hidden" }]}>
         {children}
       </BlurView>
     </Pressable>

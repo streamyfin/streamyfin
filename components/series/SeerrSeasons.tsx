@@ -11,7 +11,8 @@ import { t } from "i18next";
 import orderBy from "lodash/orderBy";
 import type React from "react";
 import { useCallback, useContext, useMemo, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   measure,
   scrollTo,

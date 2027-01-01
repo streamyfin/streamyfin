@@ -1,0 +1,92 @@
+@import "tailwindcss" source(none);
+@import "nativewind/theme";
+@source "./app";
+@source "./components";
+
+/* NativeWind 2 used 16px for 1rem; the NativeWind 5 engine defaults to 14. */
+:root {
+  font-size: 16px;
+}
+
+/* The palette of constants/Colors.ts, which CSS cannot import. */
+@theme {
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-primary: #9334e9;
+  --color-primary-subtle: rgba(147, 52, 233, 0.2);
+  --color-accent: #c084fc;
+  --color-foreground: #ecedee;
+  --color-foreground-soft: rgba(255, 255, 255, 0.8);
+  --color-foreground-muted: #9ca3af;
+  --color-foreground-disabled: #737373;
+  --color-surface: #171717;
+  --color-surface-raised: #262626;
+  --color-surface-high: #404040;
+  --color-surface-translucent: rgba(23, 23, 23, 0.9);
+  --color-outline: #404040;
+  --color-danger: #ef4444;
+  --color-danger-dark: #dc2626;
+  --color-danger-light: #f87171;
+  --color-danger-subtle: rgba(239, 68, 68, 0.2);
+  --color-success: #22c55e;
+  --color-success-light: #4ade80;
+  --color-success-subtle: rgba(34, 197, 94, 0.2);
+  --color-warning: #f59e0b;
+  --color-warning-light: #fbbf24;
+  --color-warning-subtle: rgba(245, 158, 11, 0.2);
+  --color-info: #3b82f6;
+  --color-info-light: #60a5fa;
+  --color-info-subtle: rgba(59, 130, 246, 0.2);
+  --color-favorite: #ec4899;
+}
+
+/* Tailwind 3's own colors, for the classes that are not on the palette yet. */
+@theme {
+  --color-amber-200: #fde68a;
+  --color-blue-400: #60a5fa;
+  --color-blue-600: #2563eb;
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;
+  --color-gray-300: #d1d5db;
+  --color-gray-400: #9ca3af;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;
+  --color-gray-800: #1f2937;
+  --color-green-100: #dcfce7;
+  --color-green-400: #4ade80;
+  --color-green-500: #22c55e;
+  --color-green-600: #16a34a;
+  --color-indigo-100: #e0e7ff;
+  --color-indigo-400: #818cf8;
+  --color-indigo-500: #6366f1;
+  --color-neutral-100: #f5f5f5;
+  --color-neutral-200: #e5e5e5;
+  --color-neutral-300: #d4d4d4;
+  --color-neutral-400: #a3a3a3;
+  --color-neutral-500: #737373;
+  --color-neutral-700: #404040;
+  --color-neutral-800: #262626;
+  --color-neutral-900: #171717;
+  --color-purple-400: #c084fc;
+  /* Colors.primary to the digit. */
+  --color-purple-600: #9334e9;
+  --color-red-100: #fee2e2;
+  --color-red-400: #f87171;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+  --color-yellow-100: #fef9c3;
+  --color-yellow-400: #facc15;
+  --color-yellow-500: #eab308;
+}
+
+@theme {
+  --tracking-wider: 0.5px;
+}
+
+/* Tailwind 4 turns rounded-full into an infinite radius; keep the 9999px of today. */
+@layer utilities {
+  .rounded-full {
+    border-radius: 9999px;
+  }
+}

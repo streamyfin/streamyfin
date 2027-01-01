@@ -8,6 +8,7 @@ import { CardRow } from "@/components/cards/CardRow";
 import { MORE_WITH_ACTOR_LIMIT } from "@/constants/CastCrew";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { getPersonTitles } from "@/utils/jellyfin/getPersonTitles";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   actorId: string;
@@ -15,7 +16,7 @@ interface Props extends ViewProps {
   currentItem: BaseItemDto;
 }
 
-export const MoreMoviesWithActor: React.FC<Props> = ({
+const BaseMoreMoviesWithActor: React.FC<Props> = ({
   actorId,
   actorName,
   currentItem,
@@ -53,3 +54,5 @@ export const MoreMoviesWithActor: React.FC<Props> = ({
     />
   );
 };
+
+export const MoreMoviesWithActor = withClassName(BaseMoreMoviesWithActor);

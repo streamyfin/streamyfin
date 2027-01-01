@@ -2,13 +2,15 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import uniqBy from "lodash/uniqBy";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { useSeerr } from "@/hooks/useSeerr";
 import { countryFlagEmoji } from "@/utils/seerr/countryFlag";
 import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
 import { formatSeerrDate, seerrLocaleTag } from "@/utils/seerr/dates";
 import type { MovieDetails, TvDetails } from "@/utils/seerr/types";
+import { withClassName } from "@/utils/withClassName";
 
 interface Release {
   certification: string;
@@ -25,7 +27,10 @@ const Facts: React.FC<
   facts?.length > 0 && (
     // On one line, as on Seerr's site: the name on the left, what it says on
     // the right, several values stacked there.
-    <View className='flex flex-row justify-between py-2' {...props}>
+    <View
+      className='flex flex-row justify-between py-2 border-t-2 border-neutral-800'
+      {...props}
+    >
       <Text className='font-bold mr-4'>{title}</Text>
 
       <View className='flex-1 flex-col items-end'>
@@ -50,7 +55,7 @@ const Fact: React.FC<{ title: string; fact?: string | null } & ViewProps> = ({
 
 const DetailFacts: React.FC<
   { details?: MovieDetails | TvDetails } & ViewProps
-> = ({ details, className, ...props }) => {
+> = ({ details, ...props }) => {
   const { seerrRegion: region, seerrLocale: locale } = useSeerr();
   const { t } = useTranslation();
   const tag = seerrLocaleTag(locale, region);
@@ -124,11 +129,12 @@ const DetailFacts: React.FC<
     details && (
       <View className='px-4'>
         <Text className='text-lg font-bold mb-2'>{t("seerr.details")}</Text>
-        <View
-          className={`${className} flex flex-col justify-center divide-y-2 divide-neutral-800`}
-          {...props}
-        >
-          <Fact title={t("seerr.status")} fact={details?.status} />
+        <View className='flex flex-col justify-center' {...props}>
+          <Fact
+            title={t("seerr.status")}
+            fact={details?.status}
+            style={{ borderTopWidth: 0 }}
+          />
           <Fact
             title={t("seerr.original_title")}
             fact={(details as TvDetails)?.originalName}
@@ -203,4 +209,4 @@ const DetailFacts: React.FC<
   );
 };
 
-export default DetailFacts;
+export default withClassName(DetailFacts);

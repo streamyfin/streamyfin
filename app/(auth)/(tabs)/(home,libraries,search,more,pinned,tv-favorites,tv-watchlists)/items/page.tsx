@@ -7,7 +7,8 @@ import { useLocalSearchParams } from "expo-router";
 import type React from "react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -108,8 +109,11 @@ const Page: React.FC = () => {
         {!item && (
           <Animated.View
             pointerEvents={"none"}
-            style={[StyleSheet.absoluteFill, animatedStyle]}
-            className='items-start z-50 bg-black'
+            style={[
+              { alignItems: "flex-start", zIndex: 50, backgroundColor: "#000" },
+              StyleSheet.absoluteFill,
+              animatedStyle,
+            ]}
           >
             {Platform.isTV && ItemContentSkeletonTV ? (
               <ItemContentSkeletonTV />

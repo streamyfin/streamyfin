@@ -1,5 +1,6 @@
 import type React from "react";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import SeerrPoster from "@/components/posters/SeerrPoster";
 import Slide, { type SlideProps } from "@/components/seerr/discover/Slide";
 import type { SeerrApi } from "@/hooks/useSeerr";

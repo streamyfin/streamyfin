@@ -568,6 +568,16 @@ describe("Login server address", () => {
     expect(mockJellyfin.setServer).not.toHaveBeenCalled();
   });
 
+  // The two lists carry their own top margin. With the gap of the column on top
+  // of it, the centered form grew by 16 dp and its logo moved up.
+  test("adds no gap above the discovery and the saved servers", async () => {
+    await render(<Login />);
+
+    let node = screen.getByText("saved server").parent;
+    while (node && !node.props.className) node = node.parent;
+    expect(node?.props.className).toBe("-mt-2");
+  });
+
   test("says where the address redirects when no server answers there", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     jest

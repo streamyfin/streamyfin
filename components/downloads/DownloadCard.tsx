@@ -2,12 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ActivityIndicator,
-  TouchableOpacity,
-  type TouchableOpacityProps,
-  View,
-} from "react-native";
+import { ActivityIndicator, type TouchableOpacityProps } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
 import { POSTER_ASPECT_RATIO } from "@/constants/Values";
@@ -139,7 +135,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     >
       {process.status === "downloading" && (
         <View
-          className={`bg-purple-600 h-1 absolute bottom-0 left-0 ${isTranscoding ? "animate-pulse" : ""}`}
+          className='bg-purple-600 h-1 absolute bottom-0 left-0'
           style={{
             width:
               sanitizedProgress > 0
@@ -165,8 +161,6 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             <View
               testID='download-card-poster'
               className='w-14 rounded-lg overflow-hidden mr-4'
-              // As a style: NativeWind keeps an aspect-[10/15] class empty once a
-              // view showed it before this page loaded.
               style={{ aspectRatio: POSTER_ASPECT_RATIO }}
             >
               <Image
@@ -214,8 +208,6 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
             </View>
 
             {/* Row 2: Speed + ETA */}
-            {/* No fragment here: NativeWind 2 spaces gap-x by cloning each direct
-                child with a style, and a fragment cannot take one. */}
             <View className='flex flex-row items-center gap-x-2 mt-0.5'>
               {isStalled && (
                 <Text className='text-xs text-yellow-400'>

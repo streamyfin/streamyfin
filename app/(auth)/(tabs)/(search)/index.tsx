@@ -17,13 +17,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Platform,
-  RefreshControl,
-  ScrollView,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Platform, RefreshControl, ScrollView } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { CardRow } from "@/components/cards/CardRow";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
@@ -1149,7 +1144,7 @@ export default function SearchPage() {
               </Text>
             </View>
           ) : debouncedSearch.length === 0 ? (
-            <View className='mt-2 flex flex-col items-center space-y-2'>
+            <View className='mt-2 flex flex-col items-center gap-y-2'>
               {exampleSearches.map((e) => (
                 <TouchableOpacity
                   onPress={() => {

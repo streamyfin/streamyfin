@@ -1,9 +1,12 @@
-import resolveConfig from "tailwindcss/resolveConfig";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { contrastRatio } from "@/utils/remotePlayer/remoteTint";
-import tailwindConfig from "../tailwind.config";
 import { Colors } from "./Colors";
 
-/** Tailwind writes these as an opacity: `white/10` for `white10`. */
+/**
+ * Tailwind writes these as an opacity: `white/10` for `white10`. It takes any
+ * whole number, so they need nothing in the theme.
+ */
 const TRANSLUCENT = /^(?:white|black)(\d\d)$/;
 const NO_CLASS = new Set([
   "primaryLightRGB",
@@ -17,28 +20,52 @@ const NO_CLASS = new Set([
 const kebab = (name: string) =>
   name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+/** The colors a stylesheet gives the theme, by class name. */
+const colorsIn = (css: string) =>
+  Object.fromEntries(
+    Array.from(
+      css
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .matchAll(/^\s*--color-([\w-]+):\s*([^;]+);/gm),
+      ([, name, value]) => [name, value.toLowerCase()],
+    ),
+  );
+
+const themeColors = colorsIn(
+  readFileSync(join(__dirname, "../global.css"), "utf8"),
+);
+
 describe("the palette", () => {
   test("Tailwind has every token, with the same value", () => {
     const expected = Object.fromEntries(
       Object.entries(Colors)
         // The translucent ones are opacities, and the old names have no class.
         .filter(([name]) => !TRANSLUCENT.test(name) && !NO_CLASS.has(name))
-        .map(([name, value]) => [kebab(name), value]),
+        .map(([name, value]) => [kebab(name), value.toLowerCase()]),
     );
 
-    expect(tailwindConfig.theme?.extend?.colors).toMatchObject(expected);
+    expect(themeColors).toMatchObject(expected);
   });
 
-  test("every translucent white and black has its Tailwind opacity", () => {
-    const { opacity } = resolveConfig(tailwindConfig).theme as {
-      opacity: Record<string, string>;
-    };
-    const steps = Object.keys(Colors)
-      .map((name) => TRANSLUCENT.exec(name)?.[1])
-      .filter((step) => step !== undefined)
-      .map((step) => String(Number(step)));
+  test("a color in a comment is not in the theme", () => {
+    const css = `@theme {
+      /* Off for now:
+      --color-primary: #9334e9;
+      */
+      --color-accent: #C084FC;
+    }`;
 
-    expect(steps.filter((step) => !(step in opacity))).toEqual([]);
+    expect(colorsIn(css)).toEqual({ accent: "#c084fc" });
+  });
+
+  // The class says the opacity in its name: white10 has to be 10%.
+  test("every translucent white and black has the opacity of its name", () => {
+    const wrong = Object.entries(Colors).filter(([name, value]) => {
+      const step = TRANSLUCENT.exec(name)?.[1];
+      return step && !value.endsWith(`, ${Number(step) / 100})`);
+    });
+
+    expect(wrong).toEqual([]);
   });
 });
 

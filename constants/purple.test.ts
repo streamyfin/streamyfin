@@ -11,15 +11,54 @@ const FOLDERS = ["app", "components"];
 
 const OTHER_CLASS =
   /\b(?:purple-(?!400\b|600\b)|violet-|fuchsia-)(?:50|[1-9]00|950)\b/g;
-// Tailwind's own purples as hex, and three that were written by hand.
-const { purple, violet, fuchsia } = require("tailwindcss/colors");
-const SHADES: string[] = [purple, violet, fuchsia]
-  .flatMap((shades) => Object.values<string>(shades))
-  .concat(["#9334e9", "#c9a3ff", "#bb86fc"]);
+// Tailwind's own purples as hex, written out because Tailwind 4 only has them in
+// oklch, and three that were written by hand.
+const SHADES = [
+  // purple
+  "#faf5ff",
+  "#f3e8ff",
+  "#e9d5ff",
+  "#d8b4fe",
+  "#c084fc",
+  "#a855f7",
+  "#9333ea",
+  "#7e22ce",
+  "#6b21a8",
+  "#581c87",
+  "#3b0764",
+  // violet
+  "#f5f3ff",
+  "#ede9fe",
+  "#ddd6fe",
+  "#c4b5fd",
+  "#a78bfa",
+  "#8b5cf6",
+  "#7c3aed",
+  "#6d28d9",
+  "#5b21b6",
+  "#4c1d95",
+  "#2e1065",
+  // fuchsia
+  "#fdf4ff",
+  "#fae8ff",
+  "#f5d0fe",
+  "#f0abfc",
+  "#e879f9",
+  "#d946ef",
+  "#c026d3",
+  "#a21caf",
+  "#86198f",
+  "#701a75",
+  "#4a044e",
+  // by hand
+  "#9334e9",
+  "#c9a3ff",
+  "#bb86fc",
+];
 const HEX = new RegExp(`(?:${SHADES.join("|")})\\b`, "gi");
 // The same as rgb() or rgba(). The two of the app may be written so, for a tint
 // that lets the background through.
-const OWN = [Colors.primary.toLowerCase(), purple[400]];
+const OWN = [Colors.primary.toLowerCase(), "#c084fc"];
 const RGB = new RegExp(
   `rgba?\\(\\s*(?:${SHADES.filter((hex) => !OWN.includes(hex.toLowerCase()))
     .map((hex) =>
@@ -83,7 +122,9 @@ describe("the app's two purples", () => {
   });
 
   it("gives purple-600 the value of Colors.primary", () => {
-    const { theme } = require("../tailwind.config.js");
-    expect(theme.extend.colors.purple[600]).toBe(Colors.primary);
+    const theme = readFileSync(join(ROOT, "global.css"), "utf8");
+    expect(theme).toContain(
+      `--color-purple-600: ${Colors.primary.toLowerCase()};`,
+    );
   });
 });

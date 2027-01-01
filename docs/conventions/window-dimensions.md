@@ -53,9 +53,8 @@ landscape.
   captures the launch-time value forever.
 - Do not bake `Dimensions.get` results into `StyleSheet.create` or constants computed
   once at import time.
-- Avoid NativeWind's `w-screen` and `h-screen` in native UI. These classes can
-  retain the dimensions resolved at stylesheet registration after a window
-  resize. Use `flex: 1` for a view that fills its parent, or
+- Avoid NativeWind's `w-screen` and `h-screen` in native UI. They take the size of
+  the window, not of the space the view has. Use `flex: 1` for a view that fills its parent, or
   `StyleSheet.absoluteFill` for an overlay.
 
 `utils/scaleSize.ts` is a known exception in progress: it snapshots the window at

@@ -5,13 +5,12 @@ import { useNavigation } from "expo-router";
 import type * as SharingType from "expo-sharing";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { type ColorValue, Platform } from "react-native";
 import {
-  type ColorValue,
-  Platform,
   ScrollView,
   TouchableOpacity,
   View,
-} from "react-native";
+} from "react-native-css/components";
 import { toast } from "sonner-native";
 import { CHIP_GAP } from "@/components/common/ChipRow";
 import { HeaderButton } from "@/components/common/HeaderButton";
@@ -163,7 +162,7 @@ export default function Page() {
           multiple={true}
         />
       </View>
-      <View className='flex flex-col space-y-2 px-4'>
+      <View className='flex flex-col gap-y-2 px-4'>
         {filteredLogs?.map((log, index) => (
           <View className='bg-surface rounded-xl p-3' key={index}>
             <TouchableOpacity
@@ -199,7 +198,7 @@ export default function Page() {
 
             {/* Mounted only while open: a closed row skips stringifying its payload. */}
             {log.data && state[log.timestamp] && (
-              <View className='mt-2 flex flex-col space-y-2'>
+              <View className='mt-2 flex flex-col gap-y-2'>
                 <ScrollView
                   className='rounded-xl'
                   style={codeBlockStyle}

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 import type { ServerUrlResolverState } from "@/hooks/useServerUrlResolver";
+import { registerCSS } from "@/test-utils/registerCSS";
 import { ServerUrlStatusText } from "./ServerUrlStatusText";
 
 const unreachable: ServerUrlResolverState = {
@@ -9,9 +10,17 @@ const unreachable: ServerUrlResolverState = {
 };
 
 describe("ServerUrlStatusText", () => {
-  // The component used to read `className`, which NativeWind has already
-  // turned into `style` by the time the props arrive. Every caller's spacing
-  // was dropped, and the message sat against the edge of the input above it.
+  beforeEach(() => {
+    registerCSS(`
+      .mt-2 { margin-top: 8px; }
+      .px-4 { padding-inline: 16px; }
+      .text-red-500 { color: #ef4444; }
+    `);
+  });
+
+  // `withClassName` makes a style of the classes. The component used to read
+  // `className`: every caller's spacing was dropped, and the message sat against
+  // the edge of the input above it.
   test("keeps the spacing its caller asks for", async () => {
     await render(
       <ServerUrlStatusText state={unreachable} className='mt-2 px-4' />,
@@ -20,8 +29,7 @@ describe("ServerUrlStatusText", () => {
     const message = screen.getByText("server_url.unreachable");
     expect(StyleSheet.flatten(message.props.style)).toMatchObject({
       marginTop: 8,
-      paddingLeft: 16,
-      paddingRight: 16,
+      paddingHorizontal: 16,
     });
   });
 

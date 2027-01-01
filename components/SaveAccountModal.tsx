@@ -7,7 +7,8 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -240,7 +241,7 @@ export const SaveAccountModal: React.FC<SaveAccountModalProps> = ({
           )}
 
           {/* Buttons */}
-          <View className='flex-row gap-3 mt-4'>
+          <View className='flex-row gap-3 mt-7'>
             <Button onPress={handleCancel} color='black' className='flex-1'>
               {t("save_account.cancel_button")}
             </Button>

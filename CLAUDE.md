@@ -37,6 +37,7 @@ Read the relevant one before writing code in that area.
 | [docs/conventions/images.md](docs/conventions/images.md) | Building or rendering a Jellyfin item image |
 | [docs/conventions/performance.md](docs/conventions/performance.md) | Claiming a change is faster, or writing a Reassure scenario |
 | [docs/conventions/settings.md](docs/conventions/settings.md) | Adding, retiring or changing a setting, or reading the manifest the plugin reads |
+| [docs/conventions/styling.md](docs/conventions/styling.md) | Writing a `className`, adding a component that takes one, or moving NativeWind or Tailwind |
 | [docs/conventions/testing.md](docs/conventions/testing.md) | Before writing or reviewing tests, adding or changing mocks, or claiming a fix works |
 | [docs/conventions/tv.md](docs/conventions/tv.md) | Touching anything that renders on Apple TV or Android TV |
 | [docs/conventions/window-dimensions.md](docs/conventions/window-dimensions.md) | Reading window width or height in a component, screen, or hook |
@@ -68,7 +69,7 @@ UI and headers:
 - `ios-list-top-is-above-zero` | under a transparent header the top of an iOS list is `-headerHeight`, and `scrollTo` stops at 0 without `scrollToOverflowEnabled`; FlashList then follows the old top item into new results unless `maintainVisibleContentPosition` is disabled. Use `ResultsFlashList` with a `resultKey`, not a `key` on the list
 - `ios-late-scroll-view-misses-inset-and-blur` | react-native-screens insets a page's scroll view and sets its header blur once, as the screen opens; one that mounts with its data gets neither, so the page opens at two heights. Set `contentInsetAdjustmentBehavior` yourself; `ParallaxScrollView` does
 - `switch-pointerevents-ignored` | Switch ignores its own pointerEvents (Android); wrap in a View pointerEvents="none"
-- `nativewind-classname-arrives-as-style` | a className passed to one of our own components reaches it as `style`; forward that, reading `className` drops it silently
+- `nativewind-classname-arrives-as-style` | a className on one of our own components reaches it as `style`, and only when its export is made by `withClassName`; without it the classes do nothing, silently
 - `view-flattening-change-crashes-leaving-screen` | a View whose pointerEvents turns to none while its screen is being removed crashes Android ("already has a parent"); give it collapsable={false}
 - `bottom-sheet-dismiss-before-present` | dismiss() on a BottomSheetModal that is not on screen leaves it unable to present, silently; follow `open` with useSheetOpenState
 - `sheets-draw-under-the-android-nav-bar` | use `@/hooks/useActionSheet`, which also supplies the dark palette; `showModal` content goes in `SheetView` / `SheetScrollView`, a sheet's FlatList takes `useSheetContentPadding()`
@@ -226,6 +227,7 @@ bun run ios:install-metal-toolchain   # Fixes "missing Metal Toolchain" build er
 - **State**: Jotai for global state, React Query for server state
 - **API**: Jellyfin SDK 1.0 (`@jellyfin/sdk`)
 - **Navigation**: Expo Router, file based
+- **Styling**: NativeWind 5 with Tailwind 4, theme in `global.css`
 - **Lint and format**: Biome
 - **Tests**: Jest with the `jest-expo` preset, React Native Testing Library
 - **Storage**: `react-native-mmkv`
@@ -392,7 +394,7 @@ import { apiAtom } from "@/utils/atoms/api";
 
 - TypeScript everywhere. The only exceptions are the config files whose loaders cannot
   parse TypeScript: `babel.config.js`, `fingerprint.config.js`, `jest.perf.config.js`, `metro.config.js`,
-  `react-native.config.js`, `tailwind.config.js`.
+  `postcss.config.mjs`, `react-native.config.js`.
 - Functional components with hooks.
 - Biome formatting: two space indent, semicolons, LF endings.
 - Reuse the existing atoms, hooks and utilities before adding new ones.

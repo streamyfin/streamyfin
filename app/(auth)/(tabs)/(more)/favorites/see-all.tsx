@@ -10,7 +10,8 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { t } from "i18next";
 import { useAtom } from "jotai";
 import { useCallback, useMemo } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { View } from "react-native-css/components";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { LoadError } from "@/components/common/LoadError";
 import { Text } from "@/components/common/Text";
@@ -157,9 +158,7 @@ export default function FavoritesSeeAllScreen() {
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          ItemSeparatorComponent={() => (
-            <View style={{ height: grid.rowGap }} />
-          )}
+          ItemSeparatorComponent={grid.ItemSeparatorComponent}
           ListEmptyComponent={
             <View className='flex flex-col items-center justify-center h-full py-12'>
               {data ? (

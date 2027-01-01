@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { useMemo } from "react";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { useSeerr } from "@/hooks/useSeerr";
 import type {
   MovieDetails,
@@ -36,14 +36,13 @@ export const SeerrRatings: React.FC<{
       !!result.voteCount ||
       (data?.criticsRating && !!data?.criticsScore) ||
       (data?.audienceRating && !!data?.audienceScore)) && (
-      <View className='flex flex-row flex-wrap space-x-1'>
+      <View className='flex flex-row flex-wrap gap-x-1'>
         {data?.criticsRating && !!data?.criticsScore && (
           <Badge
             text={`${data.criticsScore}%`}
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={
                   data?.criticsRating === "Rotten"
                     ? require("@/assets/images/rt_rotten.svg")
@@ -52,6 +51,7 @@ export const SeerrRatings: React.FC<{
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }
@@ -63,7 +63,6 @@ export const SeerrRatings: React.FC<{
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={
                   data?.audienceRating === "Spilled"
                     ? require("@/assets/images/rt_aud_rotten.svg")
@@ -72,6 +71,7 @@ export const SeerrRatings: React.FC<{
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }
@@ -83,13 +83,13 @@ export const SeerrRatings: React.FC<{
             variant='gray'
             iconLeft={
               <Image
-                className='mr-1'
                 source={require("@/assets/images/tmdb_logo.svg")}
                 // The logo is wider than tall: cover, the default, cut it.
                 contentFit='contain'
                 style={{
                   width: 14,
                   height: 14,
+                  marginRight: 4,
                 }}
               />
             }

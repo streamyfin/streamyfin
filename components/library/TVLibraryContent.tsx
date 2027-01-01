@@ -17,8 +17,8 @@ import {
   Platform,
   TVFocusGuideView,
   useWindowDimensions,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { getItemNavigation } from "@/components/common/TouchableItemRouter";

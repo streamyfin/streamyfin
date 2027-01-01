@@ -16,6 +16,9 @@ module.exports = {
     "^expo-router$": "<rootDir>/test-utils/expoRouterModule.ts",
     "^@expo/vector-icons$": "<rootDir>/test-utils/vectorIconsModule.ts",
     "^react-native-mmkv$": "<rootDir>/test-utils/mmkvModule.ts",
+    // Tests read the className a component was given: the engine would resolve
+    // it, against a global.css that Jest never compiles.
+    "^react-native-css/components$": "react-native",
     // What react-native's index loads for `Settings`.
     "/Libraries/Settings/Settings$": "<rootDir>/test-utils/nativeSettings.ts",
     "^react-i18next$": "<rootDir>/test-utils/i18nextModule.ts",

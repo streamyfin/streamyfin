@@ -10,21 +10,20 @@ import { useMyNotifications } from "@/hooks/useMyNotifications";
 import { awaitRequestFrom, showsAwaitButton } from "@/utils/awaitedTitles";
 import type { MediaType, MovieDetails, TvDetails } from "@/utils/seerr/types";
 import { createSubmission } from "@/utils/submission";
+import { withClassName } from "@/utils/withClassName";
 
 /**
  * Lets the person wait for a title the server does not have, and be told when it arrives,
  * by Seerr or by hand (streamyfin/jellyfin-plugin-streamyfin#225). A second press stops.
  * Phone only: a TV gets no notifications, and its Seerr page is another component.
  */
-export const AwaitTitleButton: React.FC<{
+const BaseAwaitTitleButton: React.FC<{
   details: MovieDetails | TvDetails | undefined;
   mediaType: MediaType;
   /** The person's Seerr account, to tell a title they requested themselves. */
   seerrUserId: number | undefined;
-  className?: string;
-  // NativeWind hands the classes a caller gives as this style.
   style?: StyleProp<ViewStyle>;
-}> = ({ details, mediaType, seerrUserId, className = "", style }) => {
+}> = ({ details, mediaType, seerrUserId, style }) => {
   const { t } = useTranslation();
   const { mine } = useMyNotifications();
   // Read only where the plugin offers the event: there is nothing to wait for otherwise.
@@ -58,7 +57,7 @@ export const AwaitTitleButton: React.FC<{
   );
   return (
     <Button
-      className={`bg-purple-600/50 border-purple-400 ring-purple-400 text-white ${className}`}
+      className='bg-purple-600/50 border-purple-400 text-white'
       style={[{ borderWidth: 1, borderStyle: "solid" }, style]}
       accessibilityLabel={label}
       accessibilityHint={waiting ? t("seerr.awaited.stop_hint") : undefined}
@@ -88,3 +87,5 @@ export const AwaitTitleButton: React.FC<{
     </Button>
   );
 };
+
+export const AwaitTitleButton = withClassName(BaseAwaitTitleButton);

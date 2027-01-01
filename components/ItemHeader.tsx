@@ -3,7 +3,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Image } from "expo-image";
 import type React from "react";
 import { Fragment, type ReactNode, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { AwardsBadge } from "@/components/AwardsBadge";
 import { Image as ServerImage } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";

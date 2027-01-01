@@ -4,7 +4,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, Platform, TouchableOpacity, View } from "react-native";
+import { Alert, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -446,7 +447,7 @@ export const PlayButton: React.FC<Props> = ({
                   {t("player.downloaded_file_message")}
                 </Text>
               </View>
-              <View className='space-y-3'>
+              <View className='gap-y-3'>
                 <Button
                   onPress={() => {
                     hideModal();
@@ -794,17 +795,24 @@ export const PlayButton: React.FC<Props> = ({
 
         <Animated.View
           style={[
+            {
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              borderRadius: 9999,
+            },
             animatedAverageStyle,
             // Nothing watched: one solid color, not the rest of a progress bar.
             { opacity: !progressTicksShown ? 1 : 0.5 },
           ]}
-          className='absolute w-full h-full top-0 left-0 rounded-full'
         />
         <View className='flex flex-row items-center justify-center bg-transparent rounded-full z-20 h-12'>
           <View style={LABEL_SIDE_ROOM} />
           {/* Shrinks to the pill: a receiver's name can be long, and the glyphs stay beside it. */}
           <View
-            className='flex flex-row items-center space-x-2 px-3'
+            className='flex flex-row items-center gap-x-2 px-3'
             style={{ flexShrink: 1, maxWidth: "100%" }}
           >
             <Animated.Text style={animatedTextStyle}>

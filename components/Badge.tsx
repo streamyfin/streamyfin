@@ -2,6 +2,7 @@ import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, View, type ViewProps } from "react-native";
 import { Colors } from "@/constants/Colors";
 import { useScaledTVTypography } from "@/constants/TVTypography";
+import { withClassName } from "@/utils/withClassName";
 import { GlassSurface } from "./common/GlassSurface";
 import { Text } from "./common/Text";
 
@@ -11,7 +12,7 @@ interface Props extends ViewProps {
   iconLeft?: React.ReactNode;
 }
 
-export const Badge: React.FC<Props> = ({
+const BaseBadge: React.FC<Props> = ({
   iconLeft,
   text,
   variant = "purple",
@@ -105,6 +106,8 @@ export const Badge: React.FC<Props> = ({
     </View>
   );
 };
+
+export const Badge = withClassName(BaseBadge);
 
 const styles = StyleSheet.create({
   container: {

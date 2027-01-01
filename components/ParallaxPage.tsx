@@ -17,9 +17,9 @@ import {
   type NativeScrollEvent,
   Platform,
   StyleSheet,
-  View,
   type ViewProps,
 } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   type AnimatedRef,
   FadeIn,
@@ -36,6 +36,7 @@ import { LOGO_HEIGHT } from "@/constants/Images";
 import { PICTURE_OVERLAP } from "@/constants/TintedPage";
 import { useAdjustedListBottomInset } from "@/hooks/useSafeAreaInsets";
 import { withAlpha } from "@/utils/color";
+import { withClassName } from "@/utils/withClassName";
 
 /**
  * The page's scroll, for content that follows it, such as a header that stays
@@ -80,7 +81,7 @@ const TINT_FADE_MS = 250;
 /** How far above the end of the picture the highest title starts: a logo. */
 const TITLE_RISE = 90;
 
-export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
+const BaseParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
   children,
   headerImage,
   episodePoster,
@@ -293,3 +294,5 @@ export const ParallaxScrollView: React.FC<PropsWithChildren<Props>> = ({
     </View>
   );
 };
+
+export const ParallaxScrollView = withClassName(BaseParallaxScrollView);

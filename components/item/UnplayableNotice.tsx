@@ -1,15 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useTranslation } from "react-i18next";
-import { type StyleProp, View, type ViewStyle } from "react-native";
+import { type StyleProp, type ViewStyle } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { UnplayableNoticeColors } from "@/constants/Colors";
 import { unplayableReasonKey } from "@/utils/jellyfin/media/isPlayableItem";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props {
   item: BaseItemDto;
-  /** Typed for callers only: NativeWind hands it over as `style`. */
-  className?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -18,14 +18,14 @@ interface Props {
  * has nothing to play. Grey text there read as one more line of metadata, so
  * the missing button went unexplained.
  */
-export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
+const BaseUnplayableNotice: React.FC<Props> = ({ item, style }) => {
   const { t } = useTranslation();
 
   return (
     <View
       accessible
       accessibilityRole='alert'
-      className='flex flex-row items-center min-h-12 px-4 py-2 rounded-full'
+      className='flex flex-row items-center px-4 py-2 rounded-full'
       style={[
         {
           borderWidth: 1,
@@ -47,3 +47,5 @@ export const UnplayableNotice: React.FC<Props> = ({ item, style }) => {
     </View>
   );
 };
+
+export const UnplayableNotice = withClassName(BaseUnplayableNotice);

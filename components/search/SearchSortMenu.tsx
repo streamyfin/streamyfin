@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { Platform, Pressable } from "react-native";
+import { View } from "react-native-css/components";
 import { FixedOrderMenu } from "@/components/common/FixedOrderMenu";
 import { Text as RNText } from "@/components/common/Text";
 import type { SortOrder } from "@/components/search/searchSort";

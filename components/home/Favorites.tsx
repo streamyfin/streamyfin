@@ -3,7 +3,7 @@ import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { t } from "i18next";
 import { useAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, View } from "react-native-css/components";
 // PNG ASSET
 import heart from "@/assets/icons/heart.fill.png";
 import { Image } from "@/components/common/ServerImage";

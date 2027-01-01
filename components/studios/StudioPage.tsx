@@ -2,7 +2,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useNavigation } from "expo-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { LoadError } from "@/components/common/LoadError";
 import { Text } from "@/components/common/Text";
@@ -66,7 +66,7 @@ export const StudioPage: React.FC<{ studioId: string }> = ({ studioId }) => {
           paddingLeft: insets.left,
           paddingRight: insets.right,
         }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
+        ItemSeparatorComponent={grid.ItemSeparatorComponent}
       />
       {grid.actionSheet}
     </>

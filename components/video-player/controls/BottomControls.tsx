@@ -5,8 +5,8 @@ import type {
 } from "@jellyfin/sdk/lib/generated-client";
 import { type FC, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pressable, View } from "react-native";
 import { Slider } from "react-native-awesome-slider";
+import { Pressable, View } from "react-native-css/components";
 import { type SharedValue } from "react-native-reanimated";
 import { ChapterList } from "@/components/chapters/ChapterList";
 import { ChapterTicks } from "@/components/chapters/ChapterTicks";
@@ -183,7 +183,7 @@ export const BottomControls: FC<BottomControlsProps> = ({
             </Text>
           ) : null}
         </View>
-        <View className='flex flex-row items-end space-x-2 shrink-0 pr-2 pb-1'>
+        <View className='flex flex-row items-end shrink-0 pr-2 pb-1'>
           {hasChapters && (
             <Pressable
               onPress={() => setChapterListVisible(true)}

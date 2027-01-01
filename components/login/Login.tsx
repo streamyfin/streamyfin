@@ -12,9 +12,8 @@ import {
   KeyboardAvoidingView,
   type NativeEventSubscription,
   Platform,
-  TouchableOpacity,
-  View,
 } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { toast } from "sonner-native";
 import { Button } from "@/components/Button";
@@ -492,7 +491,7 @@ export const Login: React.FC = () => {
         {api?.basePath ? (
           <View className='flex flex-col flex-1 justify-center'>
             <View className='px-4 w-full'>
-              <View className='flex flex-col space-y-2'>
+              <View className='flex flex-col gap-y-2'>
                 <Text className='text-2xl font-bold -mb-2'>
                   {serverName ? (
                     <>
@@ -611,7 +610,7 @@ export const Login: React.FC = () => {
           </View>
         ) : (
           <View className='flex flex-col flex-1 items-center justify-center w-full'>
-            <View className='flex flex-col gap-y-2 px-4 w-full -mt-36'>
+            <View className='flex flex-col gap-y-2 px-4 w-full -mt-34'>
               <Image
                 style={{
                   width: 100,
@@ -675,26 +674,29 @@ export const Login: React.FC = () => {
                 </View>
               </TouchableOpacity>
 
-              {/* The headers above belong to the URL that was typed with them.
-                  A server picked from a list connects with its own saved ones —
-                  passing these would overwrite them. */}
-              <JellyfinServerDiscovery
-                onServerSelect={async (server) => {
-                  setServerURL(server.address);
-                  if (server.serverName) {
-                    setServerName(server.serverName);
-                  }
-                  await handleConnect(server.address);
-                }}
-              />
-              <PreviousServersList
-                onServerSelect={async (s) => {
-                  await handleConnect(s.address);
-                }}
-                onQuickLogin={handleQuickLoginWithSavedCredential}
-                onPasswordLogin={handlePasswordLogin}
-                onAddAccount={handleAddAccount}
-              />
+              {/* Each list has its own top margin: this takes the gap back. */}
+              <View className='-mt-2'>
+                {/* The headers above belong to the URL that was typed with them.
+                    A server picked from a list connects with its own saved ones —
+                    passing these would overwrite them. */}
+                <JellyfinServerDiscovery
+                  onServerSelect={async (server) => {
+                    setServerURL(server.address);
+                    if (server.serverName) {
+                      setServerName(server.serverName);
+                    }
+                    await handleConnect(server.address);
+                  }}
+                />
+                <PreviousServersList
+                  onServerSelect={async (s) => {
+                    await handleConnect(s.address);
+                  }}
+                  onQuickLogin={handleQuickLoginWithSavedCredential}
+                  onPasswordLogin={handlePasswordLogin}
+                  onAddAccount={handleAddAccount}
+                />
+              </View>
             </View>
           </View>
         )}

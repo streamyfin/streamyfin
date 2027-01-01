@@ -6,7 +6,8 @@ import {
   type ReactNode,
   useRef,
 } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet } from "react-native";
+import { View } from "react-native-css/components";
 import { ChipRow } from "@/components/common/ChipRow";
 import { useChipTabsInset } from "@/hooks/useChipTabsInset";
 

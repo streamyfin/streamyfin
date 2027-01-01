@@ -2,12 +2,8 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  type StyleProp,
-  TouchableOpacity,
-  View,
-  type ViewStyle,
-} from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { ScrollView } from "react-native-gesture-handler";
 import { Text } from "@/components/common/Text";
 import type {

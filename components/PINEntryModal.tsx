@@ -6,14 +6,8 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Alert,
-  Animated,
-  Keyboard,
-  Platform,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Alert, Animated, Keyboard, Platform } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DismissKeyboardArea } from "@/components/common/DismissKeyboardArea";
 import { useHaptic } from "@/hooks/useHaptic";
@@ -194,8 +188,15 @@ export const PINEntryModal: React.FC<PINEntryModalProps> = ({
 
           {/* PIN Input */}
           <Animated.View
-            style={{ transform: [{ translateX: shakeAnimation }] }}
-            className='p-4 border border-neutral-800 rounded-xl bg-neutral-900 mb-4'
+            style={{
+              padding: 16,
+              borderWidth: 1,
+              borderColor: "#262626",
+              borderRadius: 12,
+              backgroundColor: "#171717",
+              marginBottom: 16,
+              transform: [{ translateX: shakeAnimation }],
+            }}
           >
             <PinInput
               value={pinCode}

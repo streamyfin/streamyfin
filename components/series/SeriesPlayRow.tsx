@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { DownloadPageItems } from "@/components/DownloadItem";
 import type { SelectedOptions } from "@/components/ItemContent";

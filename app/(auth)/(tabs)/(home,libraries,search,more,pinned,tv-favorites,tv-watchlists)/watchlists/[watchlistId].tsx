@@ -11,8 +11,8 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import {
@@ -398,7 +398,7 @@ export default function WatchlistDetailScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
         }
         renderItem={grid.renderItem}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
+        ItemSeparatorComponent={grid.ItemSeparatorComponent}
       />
       {grid.actionSheet}
     </>

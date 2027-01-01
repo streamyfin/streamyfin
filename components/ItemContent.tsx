@@ -11,7 +11,8 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { View } from "react-native-css/components";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import type { BottomSheetModal } from "@/components/common/BottomSheetModal";

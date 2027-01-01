@@ -27,7 +27,8 @@ import React, {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { View } from "react-native-css/components";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { CHIP_ROW_HEIGHT } from "@/components/common/ChipRow";
@@ -1219,9 +1220,7 @@ const LibraryPage = () => {
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
-          ItemSeparatorComponent={() => (
-            <View style={{ height: grid.rowGap }} />
-          )}
+          ItemSeparatorComponent={grid.ItemSeparatorComponent}
         />
       </FloatingChips>
       {isReady && canJumpToLetter && (

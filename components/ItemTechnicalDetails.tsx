@@ -11,12 +11,13 @@ import type {
 import type React from "react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { Colors } from "@/constants/Colors";
 import { formatBitrate } from "@/utils/bitrate";
 import { getStreamFrameRate } from "@/utils/jellyfin/media/getStreamFrameRate";
 import { Badge } from "./Badge";
+import { BadgeRow } from "./BadgeRow";
 import { Text } from "./common/Text";
 
 interface Props {
@@ -47,14 +48,12 @@ export const ItemTechnicalDetailsSheet: React.FC<Props> = ({ source, ref }) => {
       )}
     >
       <BottomSheetScrollView>
-        <View className='flex flex-col space-y-2 p-4 mb-4'>
+        <View className='flex flex-col gap-y-2 p-4 mb-4'>
           <View>
             <Text className='text-lg font-bold mb-4'>
               {t("item_card.video")}
             </Text>
-            <View className='flex flex-row space-x-2'>
-              <VideoStreamInfo source={source} />
-            </View>
+            <VideoStreamInfo source={source} />
           </View>
 
           <View>
@@ -100,7 +99,7 @@ const SubtitleStreamInfo = ({
           <Text className='text-xs mb-3 text-foreground-muted'>
             {stream.DisplayTitle}
           </Text>
-          <View className='flex flex-row flex-wrap gap-2'>
+          <BadgeRow>
             <Badge
               variant='gray'
               iconLeft={
@@ -123,7 +122,7 @@ const SubtitleStreamInfo = ({
                 />
               }
             />
-          </View>
+          </BadgeRow>
         </View>
       ))}
     </View>
@@ -138,7 +137,7 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
           <Text className='mb-3 text-foreground-muted text-xs'>
             {audioStreams.DisplayTitle}
           </Text>
-          <View className='flex-row flex-wrap gap-2'>
+          <BadgeRow>
             <Badge
               variant='gray'
               iconLeft={
@@ -183,7 +182,7 @@ const AudioStreamInfo = ({ audioStreams }: { audioStreams: MediaStream[] }) => {
               }
               text={formatBitrate(audioStreams.BitRate)}
             />
-          </View>
+          </BadgeRow>
         </View>
       ))}
     </View>
@@ -208,7 +207,7 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
     videoStream.DvVersionMinor != null;
 
   return (
-    <View className='flex-row flex-wrap gap-2'>
+    <BadgeRow>
       <Badge
         variant='gray'
         iconLeft={
@@ -276,7 +275,7 @@ const VideoStreamInfo = ({ source }: { source?: MediaSourceInfo }) => {
         }
         text={frameRate != null ? `${frameRate.toFixed(0)} fps` : ""}
       />
-    </View>
+    </BadgeRow>
   );
 };
 

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { View, type ViewProps } from "react-native";
+import { type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -55,7 +56,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
   const releaseYear = useMemo(() => getYear(item), [item, getYear]);
   const mediaType = useMemo(() => getMediaType(item), [item, getMediaType]);
 
-  const size = useMemo(() => (horizontal ? "h-28" : "w-28"), [horizontal]);
+  const size = horizontal ? "h-28" : "w-28";
   const ratio = horizontal ? 1 / POSTER_ASPECT_RATIO : POSTER_ASPECT_RATIO;
 
   const [canRequest] = useSeerrCanRequest(item);
@@ -69,12 +70,10 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
       posterSrc={posterSrc!}
       mediaType={mediaType}
     >
-      <View className={"flex flex-col mr-2 h-auto"}>
+      <View className='flex flex-col mr-2'>
         <View
           testID='seerr-poster-box'
           className={`relative rounded-lg overflow-hidden border border-neutral-900 ${size}`}
-          // As a style: NativeWind keeps a class built at run time empty for the
-          // whole app when no loaded module declares it.
           style={{ aspectRatio: ratio }}
         >
           <Animated.View style={imageAnimatedStyle}>
@@ -114,9 +113,7 @@ const SeerrPoster: React.FC<Props> = ({ item, horizontal }) => {
         {/* One line: a row takes the height of its tallest poster, so a
             single long title left an empty line under every other one. */}
         <Text numberOfLines={1}>{title || ""}</Text>
-        <Text className='text-xs opacity-50 align-bottom'>
-          {releaseYear || ""}
-        </Text>
+        <Text className='text-xs opacity-50'>{releaseYear || ""}</Text>
       </View>
     </TouchableSeerrRouter>
   );

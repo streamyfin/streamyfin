@@ -19,7 +19,8 @@ import { useAtom, useSetAtom } from "jotai";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { View } from "react-native-css/components";
 import { posterGridColumns } from "@/components/cards/posterGridColumns";
 import { useCardGrid } from "@/components/cards/useCardGrid";
 import { TVCollectionContent } from "@/components/collections/TVCollectionContent";
@@ -502,7 +503,7 @@ const page: React.FC = () => {
         }
         ListHeaderComponent={filterBar}
         contentContainerStyle={{ paddingBottom: 24 }}
-        ItemSeparatorComponent={() => <View style={{ height: grid.rowGap }} />}
+        ItemSeparatorComponent={grid.ItemSeparatorComponent}
       />
       {grid.actionSheet}
     </>

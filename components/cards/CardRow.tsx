@@ -1,10 +1,12 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, View, type ViewProps } from "react-native";
+import { ActivityIndicator, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { SectionHeader } from "@/components/common/SectionHeader";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { withClassName } from "@/utils/withClassName";
 import { Card } from "./Card";
 import {
   CARD_LAYOUTS,
@@ -91,7 +93,7 @@ interface Props extends ViewProps {
  * It draws the heading, the loading skeleton, the empty state and the cards
  * themselves, so a section only has to say which items it wants shown.
  */
-export const CardRow: React.FC<Props> = ({
+const BaseCardRow: React.FC<Props> = ({
   title,
   onPressSeeAll,
   seeAllLabel,
@@ -248,3 +250,5 @@ export const CardRow: React.FC<Props> = ({
     </View>
   );
 };
+
+export const CardRow = withClassName(BaseCardRow);

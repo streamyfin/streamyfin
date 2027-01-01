@@ -2,7 +2,8 @@ import { getLiveTvApi } from "@jellyfin/sdk/lib/utils/api";
 import { FlashList } from "@shopify/flash-list";
 import { useQuery } from "@tanstack/react-query";
 import { useAtom } from "jotai";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { View } from "react-native-css/components";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
@@ -39,7 +40,7 @@ export default function LiveTvChannelsPage() {
         }}
         renderItem={({ item }) => (
           <View className='flex flex-row items-center px-4 mb-2'>
-            <View className='w-22 mr-4 rounded-lg overflow-hidden'>
+            <View className='mr-4 rounded-lg overflow-hidden'>
               <ItemImage
                 style={{
                   aspectRatio: "1/1",

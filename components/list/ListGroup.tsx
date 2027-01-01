@@ -5,8 +5,10 @@ import React, {
   type PropsWithChildren,
   type ReactElement,
 } from "react";
-import { StyleSheet, View, type ViewProps, type ViewStyle } from "react-native";
+import { StyleSheet, type ViewProps, type ViewStyle } from "react-native";
+import { View } from "react-native-css/components";
 import { Colors } from "@/constants/Colors";
+import { withClassName } from "@/utils/withClassName";
 import { Text } from "../common/Text";
 
 interface Props extends ViewProps {
@@ -14,7 +16,7 @@ interface Props extends ViewProps {
   description?: ReactElement;
 }
 
-export const ListGroup: React.FC<PropsWithChildren<Props>> = ({
+const BaseListGroup: React.FC<PropsWithChildren<Props>> = ({
   title,
   children,
   description,
@@ -51,6 +53,8 @@ export const ListGroup: React.FC<PropsWithChildren<Props>> = ({
     </View>
   );
 };
+
+export const ListGroup = withClassName(BaseListGroup);
 
 const styles = StyleSheet.create({
   borderBottom: {

@@ -90,7 +90,7 @@ test("is not there when the page has nothing a group can play", async () => {
 });
 
 test("takes its spacing from the gap alone, not from the row around it", async () => {
-  // What a `space-x-*` row does to each of its children.
+  // A parent may clone its children with a margin.
   const fromRow = { style: { marginLeft: 8 } };
   await render(
     <SyncPlayQueueButton items={season} trailingGap={12} {...fromRow} />,

@@ -1,7 +1,8 @@
 import { FlashList } from "@shopify/flash-list";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { RefreshControl, View } from "react-native";
+import { RefreshControl } from "react-native";
+import { View } from "react-native-css/components";
 import { AudiobookCard } from "@/components/audiobooks/AudiobookCard";
 import { useAudiobookLibraryId } from "@/components/audiobooks/AudiobookLibraryContext";
 import { HorizontalScroll } from "@/components/common/HorizontalScroll";

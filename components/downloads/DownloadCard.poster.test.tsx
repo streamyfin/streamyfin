@@ -1,8 +1,9 @@
 import { render, screen } from "@testing-library/react-native";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 import { POSTER_ASPECT_RATIO } from "@/constants/Values";
 import type { JobStatus } from "@/providers/Downloads/types";
 import { storage } from "@/utils/mmkv";
+import { DownloadCard } from "./DownloadCard";
 
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({ cancelDownload: jest.fn() }),
@@ -23,21 +24,12 @@ const job = {
   maxBitrate: { key: "Max", value: undefined },
 } as JobStatus;
 
-// #2253: NativeWind remembers a class as empty for good when it is rendered before a module
-// that declares it has loaded. A Seerr poster built this one at run time, so the card's
-// poster lost its height, and the card grew past the screen.
-it("keeps the poster's shape when a Seerr poster was shown before the downloads page loaded", async () => {
+// #2253: without a shape of its own the poster stretched, and the card grew past the screen.
+it("gives the poster its shape", async () => {
   storage.set("item", "/9j/4AAQ");
-  const ratio = "10/15";
-  await render(<View className={`aspect-[${ratio}]`} />);
-
-  const { DownloadCard } =
-    require("./DownloadCard") as typeof import("./DownloadCard");
   await render(<DownloadCard process={job} />);
 
-  const poster = StyleSheet.flatten(
-    screen.getByTestId("download-card-poster").props.style,
-  );
-  expect(poster.width).toBe(56);
-  expect(poster.aspectRatio).toBeCloseTo(POSTER_ASPECT_RATIO);
+  const { className, style } = screen.getByTestId("download-card-poster").props;
+  expect(className.split(" ")).toContain("w-14");
+  expect(StyleSheet.flatten(style)?.aspectRatio).toBe(POSTER_ASPECT_RATIO);
 });

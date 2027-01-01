@@ -966,8 +966,7 @@
       "show_titles": "Show titles",
       "show_stats": "Show stats",
       "show_in_tab_bar": "Show in tab bar",
-      "remove_from_tab_bar": "Remove from tab bar",
-      "options_title": "Options"
+      "remove_from_tab_bar": "Remove from tab bar"
     },
     "filters": {
       "genres": "Genres",

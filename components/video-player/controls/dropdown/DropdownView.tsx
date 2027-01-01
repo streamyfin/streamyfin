@@ -6,15 +6,9 @@ import {
 import { useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Modal, Platform, Pressable, StyleSheet } from "react-native";
 import { Slider } from "react-native-awesome-slider";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSharedValue } from "react-native-reanimated";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
@@ -91,7 +85,7 @@ const SubtitleScaleControl = ({ onClose }: { onClose?: () => void }) => {
       </View>
       {Platform.OS === "android" ? (
         <View
-          className={`flex-row items-center${disabled ? " opacity-50" : ""}`}
+          className={`flex-row items-center ${disabled ? "opacity-50" : ""}`}
         >
           <Text className='text-sm'>A</Text>
           <View

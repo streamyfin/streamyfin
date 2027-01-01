@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { useHeldBackHeaders } from "@/hooks/useHeldBackHeaders";
 import type { IntegrationKey } from "@/utils/customHeaders";

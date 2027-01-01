@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View, type ViewProps } from "react-native";
+import { Platform, TouchableOpacity, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { plainText, tc } from "@/utils/textTools";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props extends ViewProps {
   text?: string | null;
@@ -15,7 +17,7 @@ const TVOverviewText:
   | typeof import("./tv/TVOverviewText").TVOverviewText
   | null = Platform.isTV ? require("./tv/TVOverviewText").TVOverviewText : null;
 
-export const OverviewText: React.FC<Props> = ({
+const BaseOverviewText: React.FC<Props> = ({
   text: description,
   characterLimit,
   lines,
@@ -38,6 +40,8 @@ export const OverviewText: React.FC<Props> = ({
     />
   );
 };
+
+export const OverviewText = withClassName(BaseOverviewText);
 
 const MobileOverviewText: React.FC<Props> = ({
   text,

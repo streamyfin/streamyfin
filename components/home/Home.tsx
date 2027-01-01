@@ -17,8 +17,8 @@ import {
   RefreshControl,
   ScrollView,
   type ScrollViewInstance,
-  View,
 } from "react-native";
+import { View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { HeaderButton } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
@@ -606,7 +606,7 @@ const HomeMobile = () => {
       }}
     >
       <View
-        className='flex flex-col space-y-4'
+        className='flex flex-col'
         style={{ paddingTop: Platform.OS === "android" ? 10 : 0 }}
       >
         <HomeHeroCarousel />
@@ -627,7 +627,7 @@ const HomeMobile = () => {
             index === streamystatsIndex && hasStreamystatsContent ? (
               <View
                 key='streamystats-sections'
-                className='flex flex-col space-y-4'
+                className='flex flex-col mt-4 gap-y-4'
               >
                 {settings.streamyStatsMovieRecommendations && (
                   <StreamystatsRecommendations
@@ -670,7 +670,7 @@ const HomeMobile = () => {
             return (
               <View
                 key={sectionKey(section.queryKey)}
-                className='flex flex-col space-y-4'
+                className='flex flex-col mt-4'
               >
                 <InfiniteScrollingCollectionList
                   title={section.title}
@@ -697,7 +697,7 @@ const HomeMobile = () => {
             return (
               <View
                 key={sectionKey(section.queryKey)}
-                className='flex flex-col space-y-4'
+                className='flex flex-col mt-4'
               >
                 <MediaListSection
                   queryKey={section.queryKey}

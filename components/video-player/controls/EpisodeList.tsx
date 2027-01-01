@@ -4,7 +4,7 @@ import { getShowApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { atom, useAtom } from "jotai";
 import { useEffect, useMemo } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { buildItemCards, type CardData } from "@/components/cards/CardData";
 import { CardRow } from "@/components/cards/CardRow";
 import { Text } from "@/components/common/Text";

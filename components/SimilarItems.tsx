@@ -3,15 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { ViewProps } from "react-native";
 import { CardRow } from "@/components/cards/CardRow";
 import { useSimilarItems } from "@/hooks/useSimilarItems";
+import { withClassName } from "@/utils/withClassName";
 
 interface SimilarItemsProps extends ViewProps {
   item?: Pick<BaseItemDto, "Id" | "Type"> | null;
 }
 
-export const SimilarItems: React.FC<SimilarItemsProps> = ({
-  item,
-  ...props
-}) => {
+const BaseSimilarItems: React.FC<SimilarItemsProps> = ({ item, ...props }) => {
   const { t } = useTranslation();
   const { data: similarItems, isLoading } = useSimilarItems(item);
 
@@ -27,3 +25,5 @@ export const SimilarItems: React.FC<SimilarItemsProps> = ({
     />
   );
 };
+
+export const SimilarItems = withClassName(BaseSimilarItems);

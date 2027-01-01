@@ -1,7 +1,8 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, TouchableOpacity } from "react-native";
+import { View } from "react-native-css/components";
 import { seasonLabel } from "@/utils/seasonLabel";
 import { findRememberedSeason } from "@/utils/seasonSelection";
 import { Text } from "../common/Text";

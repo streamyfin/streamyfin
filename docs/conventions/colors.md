@@ -11,10 +11,9 @@ import { Colors } from "@/constants/Colors";
 <View className='bg-surface' />
 ```
 
-`tailwind.config.js` cannot import TypeScript, so it repeats the values. Change a color
-in both files. `constants/Colors.test.ts` fails when they differ. After editing
-`tailwind.config.js`, restart Metro with `--clear` and run `bunx jest --clearCache`, or
-the old classes stay in their caches.
+`global.css` cannot import TypeScript, so its `@theme` repeats the values. Change a color
+in both files. `constants/Colors.test.ts` fails when they differ. If the old color stays on
+screen after an edit of `global.css`, restart Metro with `--clear`.
 
 Never build a class name at runtime. Tailwind generates only the classes it can read
 whole in the source, so `bg-${token}` renders nothing, with no error. Choose between

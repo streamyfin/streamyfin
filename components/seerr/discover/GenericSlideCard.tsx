@@ -1,10 +1,12 @@
 import type { ImageContentFit } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import type React from "react";
-import { StyleSheet, View, type ViewProps } from "react-native";
+import { StyleSheet, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import { Image } from "@/components/common/ServerImage";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
+import { withClassName } from "@/utils/withClassName";
 
 export const textShadowStyle = StyleSheet.create({
   shadow: {
@@ -41,7 +43,7 @@ const GenericSlideCard: React.FC<
       colors={colors}
       start={{ x: 0.5, y: 1.75 }}
       end={{ x: 0.5, y: 0 }}
-      className='rounded-xl'
+      style={{ borderRadius: 12 }}
     >
       <View className='rounded-xl' {...props}>
         <Image
@@ -69,4 +71,4 @@ const GenericSlideCard: React.FC<
   </>
 );
 
-export default GenericSlideCard;
+export default withClassName(GenericSlideCard);

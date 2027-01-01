@@ -24,7 +24,6 @@ module.exports = (api) => {
   return {
     presets: ["babel-preset-expo"],
     plugins: [
-      "nativewind/babel",
       ["react-native-worklets/plugin", { hermesBytecode: true, getHBCBinary }],
     ],
   };

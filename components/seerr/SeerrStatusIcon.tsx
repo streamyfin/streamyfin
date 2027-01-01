@@ -1,10 +1,12 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { TouchableOpacity, View, type ViewProps } from "react-native";
+import { TouchableOpacity, type ViewProps } from "react-native";
+import { View } from "react-native-css/components";
 import {
   type SeerrStatusTone,
   seerrStatusBadge,
 } from "@/utils/seerr/statusBadge";
 import { MediaStatus } from "@/utils/seerr/types";
+import { withClassName } from "@/utils/withClassName";
 
 interface Props {
   mediaStatus?: MediaStatus;
@@ -17,11 +19,11 @@ interface Props {
 // Seerr's colours for each tone (StatusBadgeMini); a season row lays its own
 // background over the request "+" through className.
 const TONE_CLASSES: Record<SeerrStatusTone, string> = {
-  processing: "bg-indigo-500 border-indigo-400 ring-indigo-400 text-indigo-100",
-  available: "bg-purple-600 border-green-400 ring-green-400 text-green-100",
-  pending: "bg-yellow-500 border-yellow-400 ring-yellow-400 text-yellow-100",
+  processing: "bg-indigo-500 border-indigo-400 text-indigo-100",
+  available: "bg-purple-600 border-green-400 text-green-100",
+  pending: "bg-yellow-500 border-yellow-400 text-yellow-100",
   blocklisted: "bg-red-500 border-white-400 ring-white-400 text-white",
-  partial: "bg-green-500 border-green-400 ring-green-400 text-green-100",
+  partial: "bg-green-500 border-green-400 text-green-100",
   request: "bg-green-600",
 };
 
@@ -40,7 +42,7 @@ const SeerrStatusIcon: React.FC<Props & ViewProps> = ({
     badge && (
       <TouchableOpacity onPress={onPress} disabled={onPress === undefined}>
         <View
-          className={`${TONE_CLASSES[badge.tone]} rounded-full ${small ? "h-5 w-5" : "h-6 w-6"} flex items-center justify-center ${props.className}`}
+          className={`${TONE_CLASSES[badge.tone]} rounded-full ${small ? "h-5 w-5" : "h-6 w-6"} flex items-center justify-center`}
           {...props}
         >
           <MaterialCommunityIcons
@@ -54,4 +56,4 @@ const SeerrStatusIcon: React.FC<Props & ViewProps> = ({
   );
 };
 
-export default SeerrStatusIcon;
+export default withClassName(SeerrStatusIcon);

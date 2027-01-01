@@ -5,12 +5,8 @@ import {
 } from "@gorhom/bottom-sheet";
 import React, { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  StyleSheet,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
 import { SheetScrollView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";

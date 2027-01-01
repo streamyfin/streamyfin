@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Alert, TouchableOpacity, View } from "react-native";
+import { Alert } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/common/Input";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
@@ -195,9 +196,6 @@ export function CustomHeaderList({
         groups.map((group) => (
           <View
             key={rowIds[group.indices[0]]}
-            // Spacing is explicit rather than `gap-y-*`: that utility lands as
-            // a leading margin on every child here, so a nested one indents the
-            // whole card away from its own top padding.
             className='bg-surface border border-outline rounded-xl p-4'
           >
             {group.preset ? (

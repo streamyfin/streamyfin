@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AppState, TouchableOpacity, View } from "react-native";
+import { AppState } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { Text } from "@/components/common/Text";
 import { Notifications } from "@/utils/notifications";
 import { openNotificationSettings } from "@/utils/openNotificationSettings";

@@ -38,29 +38,16 @@ const item: MovieResult = {
   posterPath: "/dune.jpg",
 };
 
-// #2253: NativeWind keeps a class empty for good when it is rendered before a module that
-// declares it has loaded. The poster built its aspect class at run time, and emptied it for
-// every view that loaded later.
-it("leaves the aspect class working for a view that loads after it", async () => {
-  await render(<SeerrPoster item={item} />);
+it.each([
+  ["a poster", false, "w-28", POSTER_ASPECT_RATIO],
+  ["a backdrop", true, "h-28", 1 / POSTER_ASPECT_RATIO],
+] as const)(
+  "gives its own box the shape of %s",
+  async (_, horizontal, size, ratio) => {
+    await render(<SeerrPoster item={item} horizontal={horizontal} />);
 
-  const { GridSkeleton } =
-    require("@/components/seerr/GridSkeleton") as typeof import("@/components/seerr/GridSkeleton");
-  await render(<GridSkeleton index={0} />);
-
-  const ratios = screen.container
-    .queryAll((node) => node.type === "View")
-    .map((node) => StyleSheet.flatten(node.props.style)?.aspectRatio)
-    .filter((ratio) => ratio !== undefined);
-  expect(ratios).toEqual([POSTER_ASPECT_RATIO]);
-});
-
-it("gives its own box the shape of a poster", async () => {
-  await render(<SeerrPoster item={item} />);
-
-  const box = StyleSheet.flatten(
-    screen.getByTestId("seerr-poster-box").props.style,
-  );
-  expect(box.width).toBe(112);
-  expect(box.aspectRatio).toBeCloseTo(POSTER_ASPECT_RATIO);
-});
+    const { className, style } = screen.getByTestId("seerr-poster-box").props;
+    expect(className.split(" ")).toContain(size);
+    expect(StyleSheet.flatten(style)?.aspectRatio).toBe(ratio);
+  },
+);

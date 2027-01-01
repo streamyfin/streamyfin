@@ -116,6 +116,13 @@ export function useCardGrid({
     [cardWidth, cellHeight, columnOffset, kind, handlePress, handleLongPress],
   );
 
+  // One component for good: the engine's View would cost each row, and a new
+  // function on each render would mount every separator again.
+  const ItemSeparatorComponent = useCallback(
+    () => <View style={{ height: layout.spacing }} />,
+    [layout.spacing],
+  );
+
   const keyExtractor = useCallback((card: CardData) => card.id, []);
 
   return {
@@ -123,8 +130,8 @@ export function useCardGrid({
     data: cards,
     renderItem,
     keyExtractor,
-    /** Vertical gap between rows. */
-    rowGap: layout.spacing,
+    /** The vertical gap between rows. */
+    ItemSeparatorComponent,
     /** Mount alongside the list; renders nothing until a long press. */
     actionSheet,
   };

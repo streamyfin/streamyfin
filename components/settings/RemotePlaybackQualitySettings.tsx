@@ -1,7 +1,7 @@
 import { useStore } from "jotai";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { RowChevron } from "@/components/common/RowChevron";
 import { Text } from "@/components/common/Text";
 import { PlatformDropdown } from "@/components/PlatformDropdown";

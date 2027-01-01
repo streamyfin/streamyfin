@@ -4,10 +4,11 @@ import {
   ActivityIndicator,
   type StyleProp,
   type TextStyle,
-  View,
   type ViewStyle,
 } from "react-native";
+import { View } from "react-native-css/components";
 import type { ServerUrlResolverState } from "@/hooks/useServerUrlResolver";
+import { withClassName } from "@/utils/withClassName";
 import { Text } from "./Text";
 
 /** What the resolver has to say, or nothing while idle. */
@@ -41,19 +42,12 @@ export const serverUrlStatusMessage = (
  * (e.g. ListItem rows) doesn't fit the full `ServerUrlField`. Renders nothing
  * while idle.
  */
-export function ServerUrlStatusText({
+function BaseServerUrlStatusText({
   state,
   style,
 }: {
   state: ServerUrlResolverState;
-  /**
-   * Spacing from the caller. NativeWind resolves a `className` written on
-   * this component into `style` before the props get here, so `style` is the
-   * one to read: reading `className` left every caller's margin and padding
-   * unapplied.
-   */
   style?: StyleProp<ViewStyle & TextStyle>;
-  className?: string;
 }) {
   const { t } = useTranslation();
 
@@ -84,3 +78,5 @@ export function ServerUrlStatusText({
     </Text>
   );
 }
+
+export const ServerUrlStatusText = withClassName(BaseServerUrlStatusText);

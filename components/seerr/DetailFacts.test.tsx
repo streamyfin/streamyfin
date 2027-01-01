@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 import DetailFacts from "@/components/seerr/DetailFacts";
 import { formatSeerrDate, seerrLocaleTag } from "@/utils/seerr/dates";
 import type { MovieDetails } from "@/utils/seerr/types";
@@ -51,3 +52,22 @@ test.each([
     expect(screen.queryByText(shownDate(US_RELEASE, "FR"))).toBeNull();
   },
 );
+
+describe("the lines between the rows", () => {
+  const border = (label: string) => {
+    const { className, style } = screen.getByText(label).parent!.props;
+    return {
+      drawn: className.split(" ").includes("border-t-2"),
+      ...StyleSheet.flatten(style),
+    };
+  };
+
+  test("start under the first row", async () => {
+    mockRegion = "FR";
+    await render(<DetailFacts details={{ ...details, status: "Released" }} />);
+
+    expect(border("seerr.status")).toEqual({ drawn: true, borderTopWidth: 0 });
+    expect(border("seerr.release_dates")).toEqual({ drawn: true });
+    expect(border("seerr.currently_streaming_on")).toEqual({ drawn: true });
+  });
+});

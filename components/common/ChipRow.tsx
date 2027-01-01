@@ -7,9 +7,8 @@ import {
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
-  TouchableOpacity,
-  View,
 } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { GlassSurface } from "@/components/common/GlassSurface";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";

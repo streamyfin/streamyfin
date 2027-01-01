@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import type React from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator } from "react-native";
+import { TouchableOpacity, View } from "react-native-css/components";
 import { SettingSwitch } from "@/components/common/SettingSwitch";
 import { Text } from "@/components/common/Text";
 
@@ -31,7 +32,8 @@ export const MusicPlayAllHeader: React.FC<Props> = ({
 
   return (
     <View className='px-4 pt-4 pb-2'>
-      <View className='flex flex-row flex-wrap items-center gap-y-3'>
+      {/* Raised by half its gap, which its padding gives back to the list. */}
+      <View className='flex flex-row flex-wrap items-center gap-y-3 -mt-1.5 pb-1.5'>
         <TouchableOpacity
           onPress={onPlayAll}
           disabled={isStarting}

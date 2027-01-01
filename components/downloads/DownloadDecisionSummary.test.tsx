@@ -8,6 +8,7 @@ import type {
   DownloadDecisions,
   ItemDecision,
 } from "@/hooks/useDownloadDecisions";
+import { registerCSS } from "@/test-utils/registerCSS";
 import en from "@/translations/en.json";
 import { DownloadDecisionSummary as Summary } from "./DownloadDecisionSummary";
 
@@ -210,6 +211,7 @@ describe("DownloadDecisionSummary", () => {
 
   // Green reads as "all original files", which nothing here has shown.
   it("does not colour the count green when no check answered", async () => {
+    registerCSS(".text-green-400, .text-success-light { color: #4ade80; }");
     const failed = (item: BaseItemDto): ItemDecision => ({
       item,
       status: "failed",
@@ -221,7 +223,6 @@ describe("DownloadDecisionSummary", () => {
     );
 
     const count = screen.getByText("0 direct · 0 transcoded");
-    // What NativeWind makes of text-green-400.
     expect(StyleSheet.flatten(count.props.style).color).not.toBe("#4ade80");
   });
 

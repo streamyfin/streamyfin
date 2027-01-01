@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -74,9 +74,9 @@ export const StorageUsage = () => {
             </>
           )}
         </View>
-        <View className='flex flex-row gap-x-2'>
+        <View className='flex flex-row'>
           {size && (
-            <View className='flex flex-row gap-x-2'>
+            <View className='flex flex-row gap-x-2 ml-2'>
               <View className='flex flex-row items-center'>
                 <View className='w-3 h-3 rounded-full bg-primary mr-1' />
                 <Text className='text-foreground text-xs'>

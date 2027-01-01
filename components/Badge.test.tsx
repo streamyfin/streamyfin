@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet } from "react-native";
 import { Colors } from "@/constants/Colors";
+import { registerCSS } from "@/test-utils/registerCSS";
 import { Badge } from "./Badge";
 
 describe("Badge on Android", () => {
@@ -28,9 +29,11 @@ describe("Badge on iOS", () => {
   test.each(["purple", "gray"] as const)(
     "the text of a %s badge",
     async (variant) => {
+      const foreground = Colors.foreground.toLowerCase();
+      registerCSS(`.text-foreground { color: ${foreground}; }`);
       await render(<Badge text='4K' variant={variant} />);
       expect(StyleSheet.flatten(screen.getByText("4K").props.style).color).toBe(
-        Colors.foreground,
+        foreground,
       );
     },
   );

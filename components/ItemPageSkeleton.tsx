@@ -1,5 +1,5 @@
 import type React from "react";
-import { View } from "react-native";
+import { View } from "react-native-css/components";
 import {
   PICTURE_OVERLAP,
   PLAY_ROW,
