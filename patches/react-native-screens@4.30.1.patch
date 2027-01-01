@@ -1,3 +1,17 @@
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackFragment.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackFragment.kt
+index 10b64cf..2d4061c 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackFragment.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackFragment.kt
+@@ -224,6 +224,9 @@ class ScreenStackFragment :
+                     // role. On top of that it breaks screens animations when alfa offscreen compositing is off
+                     // (which is the default)
+                     setBackgroundColor(Color.TRANSPARENT)
++                    // Material 1.14 paints even a transparent bar with its "lifted" color once a page with a
++                    // RefreshControl scrolls, and hides the page behind a translucent header.
++                    isLiftOnScroll = false
+                     layoutParams =
+                         AppBarLayout.LayoutParams(
+                             AppBarLayout.LayoutParams.MATCH_PARENT,
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
 index 5da1196..eb93551 100644
 --- a/ios/RNSScreenStack.mm
