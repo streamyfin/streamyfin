@@ -23,15 +23,13 @@ import {
  * scaling off; a settings row grows with the text instead.
  */
 export const RowText = ({ style, ...props }: TextProps) => (
-  <RNText style={[styles.white, style]} {...props} />
+  <RNText style={[styles.foreground, style]} {...props} />
 );
 
 const TITLE_SIZE = 16;
 /** A line of the system's fonts, for its size: about 1.2 on both platforms. */
 const LINE_HEIGHT = 1.2;
 const DOT_SIZE = 6;
-
-const LOCK_GREY = "#8D8D9B";
 
 /**
  * Why a row cannot be changed: the admin's mention with a lock, or the
@@ -50,7 +48,7 @@ export const LockNotice = ({
       <Ionicons
         name='lock-closed'
         size={12}
-        color={LOCK_GREY}
+        color={Colors.foregroundMuted}
         allowFontScaling
         maxFontSizeMultiplier={SETTINGS_LOCK_MAX_FONT_SCALE}
       />
@@ -127,6 +125,8 @@ interface RowFrameProps
   readonly accessory?: ReactNode;
   /** Puts the accessory under the title at any text size: a text field. */
   readonly stackAccessory?: boolean;
+  /** The accessory takes all the title leaves, and it shrinks, not the title. */
+  readonly wideAccessory?: boolean;
   /** The whole row acts: its press, and its test id. */
   readonly onPress?: () => void;
   readonly pressTestID?: string;
@@ -151,6 +151,7 @@ export const RowFrame = ({
   dimmed,
   accessory,
   stackAccessory = false,
+  wideAccessory = false,
   onPress,
   pressTestID,
   disabled,
@@ -211,7 +212,11 @@ export const RowFrame = ({
       {notice ? <LockNotice {...notice} /> : null}
     </>
   );
-  const textStyle = stacked && !leading ? styles.textStacked : styles.text;
+  const wide = wideAccessory && !stacked;
+  const textStyle = [
+    stacked && !leading ? styles.textStacked : styles.text,
+    wide && styles.textKept,
+  ];
   const text = place ? (
     <Pressable
       testID={`${testID}-open`}
@@ -250,6 +255,7 @@ export const RowFrame = ({
         <View
           style={[
             stacked ? styles.accessoryStacked : styles.accessory,
+            wide && styles.accessoryWide,
             dimmed && styles.dimmed,
           ]}
         >
@@ -282,7 +288,7 @@ export const RowFrame = ({
 };
 
 const styles = StyleSheet.create({
-  white: { color: "white" },
+  foreground: { color: Colors.foreground },
   row: {
     flexDirection: "row",
     alignItems: "center",
@@ -307,21 +313,23 @@ const styles = StyleSheet.create({
     width: DOT_SIZE,
     height: DOT_SIZE,
     borderRadius: DOT_SIZE / 2,
-    backgroundColor: Colors.primaryLightRGB,
+    backgroundColor: Colors.primary,
   },
   // In the row's own margin, of 16.
   rowDot: { left: -11 },
-  description: { fontSize: 12, marginTop: 2, color: "#9899A1" },
-  place: { fontSize: 12, marginTop: 2, color: "#9899A1" },
+  description: { fontSize: 12, marginTop: 2, color: Colors.foregroundMuted },
+  place: { fontSize: 12, marginTop: 2, color: Colors.foregroundMuted },
   notice: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     marginTop: 3,
   },
-  noticeText: { fontSize: 12, color: LOCK_GREY, flexShrink: 1 },
+  noticeText: { fontSize: 12, color: Colors.foregroundMuted, flexShrink: 1 },
   accessory: { flexShrink: 0, maxWidth: "60%", alignItems: "flex-end" },
+  textKept: { flexShrink: 0 },
+  accessoryWide: { flexShrink: 1, maxWidth: undefined },
   accessoryStacked: { alignSelf: "stretch", alignItems: "flex-start" },
   dimmed: { opacity: 0.5 },
-  pressed: { backgroundColor: "#262626" },
+  pressed: { backgroundColor: Colors.surfaceRaised },
 });

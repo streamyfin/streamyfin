@@ -1,0 +1,40 @@
+# Signs in on a phone by name and password, and closes the intro. Needs SERVER_URL, USERNAME and PASSWORD for
+# a server the device reaches.
+appId: com.fredrikburmester.streamyfin
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: login-server-url
+    timeout: 60000
+- tapOn:
+    id: login-server-url
+- inputText: ${SERVER_URL}
+- tapOn:
+    id: login-connect
+- extendedWaitUntil:
+    visible:
+      id: login-username
+    timeout: 30000
+- tapOn:
+    id: login-username
+- inputText: ${USERNAME}
+- tapOn:
+    id: login-password
+- inputText: ${PASSWORD}
+# Enter closes the keyboard by blurring the field; hideKeyboard would press back with none open, and leave the screen.
+- pressKey: Enter
+- tapOn:
+    id: login-submit
+# The intro opens over Home a second after the first sign in; its button closes it, at the end of its list.
+- scrollUntilVisible:
+    element:
+      id: intro-done
+    timeout: 60000
+- tapOn:
+    id: intro-done
+- extendedWaitUntil:
+    notVisible:
+      id: intro-done
+    timeout: 15000

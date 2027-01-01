@@ -31,7 +31,7 @@ import { AwaitTitleButton } from "@/components/seerr/AwaitTitleButton";
 import Cast from "@/components/seerr/Cast";
 import DetailFacts from "@/components/seerr/DetailFacts";
 import RequestModal from "@/components/seerr/RequestModal";
-import { SeerrDetailsError } from "@/components/seerr/SeerrDetailsError";
+import { SeerrLoadError } from "@/components/seerr/SeerrLoadError";
 import { SeerrRequestIcon } from "@/components/seerr/SeerrRequestIcon";
 import { TVSeerrPage } from "@/components/seerr/tv";
 import SeerrSeasons from "@/components/series/SeerrSeasons";
@@ -50,7 +50,7 @@ import { useSeerrAutoRequest } from "@/hooks/useSeerrAutoRequest";
 import { useSeerrRequestOffer } from "@/hooks/useSeerrRequestOffer";
 import { isAbortLikeError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
-import { ANIME_KEYWORD_ID } from "@/utils/seerr/data";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seerrTabGroupOrHome } from "@/utils/seerr/navigation";
 import { hasPermission, Permission } from "@/utils/seerr/permissions";
 import type { SeerrDetailRouteParams } from "@/utils/seerr/seriesRequest";
@@ -287,13 +287,6 @@ const MobilePage: React.FC = () => {
     onOpen: request,
   });
 
-  const isAnime = useMemo(
-    () =>
-      (details?.keywords.some((k) => k.id === ANIME_KEYWORD_ID) || false) &&
-      mediaType === MediaType.TV,
-    [details],
-  );
-
   const issueTypeOptionGroups = useMemo(
     () => [
       {
@@ -418,7 +411,10 @@ const MobilePage: React.FC = () => {
                   className='mt-4'
                 />
               ) : detailsUnavailable ? (
-                <SeerrDetailsError onRetry={refetch} />
+                <SeerrLoadError
+                  message={t("seerr.details_unavailable")}
+                  onRetry={refetch}
+                />
               ) : (
                 (jellyfinMediaId || offersRequest) && (
                   // As on Seerr's page: play, then request, then the issue
@@ -592,7 +588,7 @@ const MobilePage: React.FC = () => {
         title={mediaTitle}
         id={result.id!}
         type={mediaType}
-        isAnime={isAnime}
+        isAnime={isAnimeSeries(details)}
         details={
           mediaType === MediaType.TV ? (details as TvDetails) : undefined
         }

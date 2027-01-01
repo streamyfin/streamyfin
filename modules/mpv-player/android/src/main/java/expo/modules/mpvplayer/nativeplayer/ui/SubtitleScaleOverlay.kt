@@ -22,7 +22,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,25 +30,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import expo.modules.mpvplayer.nativeplayer.PlayerViewModel
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
 fun SubtitleScaleOverlay(viewModel: PlayerViewModel) {
-    LaunchedEffect(viewModel.subtitleScaleOverlayActivity) {
-        delay(5_000)
-        viewModel.showSubtitleScaleOverlay = false
-        viewModel.scheduleAutoHide()
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
-                detectTapGestures {
-                    viewModel.subtitleScaleOverlayActivity++
-                    viewModel.controlsVisible = false
-                }
+                // The picture stays in reach under the panel, as on iOS: a tap hides the controls or brings them back.
+                detectTapGestures { viewModel.toggleControls() }
             }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp),

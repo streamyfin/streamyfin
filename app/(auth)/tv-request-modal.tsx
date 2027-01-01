@@ -24,14 +24,15 @@ import { useSeerr } from "@/hooks/useSeerr";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVOptionModal } from "@/hooks/useTVOptionModal";
 import { tvRequestModalAtom } from "@/utils/atoms/tvRequestModal";
-import { canRequestForOthers, requestTagIds } from "@/utils/seerr/requests";
+import {
+  canRequestForOthers,
+  picksFor,
+  requestDefaults,
+  requestTagIds,
+  stillOffered,
+} from "@/utils/seerr/requests";
 import { rootFolderLabel } from "@/utils/seerr/rootFolder";
-import type {
-  MediaRequestBody,
-  QualityProfile,
-  RootFolder,
-  ServarrTag as Tag,
-} from "@/utils/seerr/types";
+import type { MediaRequestBody } from "@/utils/seerr/types";
 import { store } from "@/utils/store";
 import { createSubmission } from "@/utils/submission";
 
@@ -40,40 +41,6 @@ const REQUEST_ROUTE = "(auth)/tv-request-modal";
 const FOLDER_CARD_WIDTH = 280;
 
 type Selector = "profile" | "folder" | "user";
-
-/**
- * The picks that hold for a service: what was picked from another one means
- * nothing to it, only the user the request is for stays.
- */
-const picksFor = (
-  picks: Partial<MediaRequestBody>,
-  serverId: number | undefined,
-): Partial<MediaRequestBody> =>
-  picks.serverId === serverId ? picks : { userId: picks.userId, serverId };
-
-/**
- * The picks still on offer. A refresh can remove an entry already picked, or
- * one an open list still shows: its row falls back to the default, and so does
- * the request. A dropped key is left out, undefined would hide the default.
- * Of picked tags, only those left are sent, as the row shows them.
- */
-const stillOffered = (
-  { profileId, rootFolder, userId, tags, ...rest }: Partial<MediaRequestBody>,
-  service:
-    | { profiles: QualityProfile[]; rootFolders: RootFolder[]; tags: Tag[] }
-    | undefined,
-  users: { id: number }[] | undefined,
-): Partial<MediaRequestBody> => ({
-  ...rest,
-  ...(service?.profiles.some((p) => p.id === profileId) && { profileId }),
-  ...(service?.rootFolders.some((f) => f.path === rootFolder) && {
-    rootFolder,
-  }),
-  ...(users?.some((u) => u.id === userId) && { userId }),
-  ...(tags && {
-    tags: tags.filter((id) => service?.tags.some((tag) => tag.id === id)),
-  }),
-});
 
 // Its lists are covered by hooks/useTVRequestModal.test.tsx.
 export default function TVRequestModalPage() {
@@ -175,29 +142,14 @@ export default function TVRequestModalPage() {
     [picks, serverId, defaultServiceDetails, users],
   );
 
-  const defaultProfile: QualityProfile | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.profiles.find(
-        (p) => p.id === defaultServiceDetails.server?.activeProfileId,
-      ),
-    [defaultServiceDetails],
+  const {
+    profile: defaultProfile,
+    folder: defaultFolder,
+    tags: defaultTags,
+  } = useMemo(
+    () => requestDefaults(defaultServiceDetails, !!modalState?.isAnime),
+    [defaultServiceDetails, modalState?.isAnime],
   );
-
-  const defaultFolder: RootFolder | undefined = useMemo(
-    () =>
-      defaultServiceDetails?.rootFolders.find(
-        (f) => f.path === defaultServiceDetails.server?.activeDirectory,
-      ),
-    [defaultServiceDetails],
-  );
-
-  const defaultTags: Tag[] = useMemo(() => {
-    return (
-      defaultServiceDetails?.tags.filter((t) =>
-        defaultServiceDetails?.server.activeTags?.includes(t.id),
-      ) ?? []
-    );
-  }, [defaultServiceDetails]);
 
   // Option builders
   const qualityProfileOptions: TVOptionItem<number>[] = useMemo(

@@ -26,7 +26,7 @@ import type { Track } from "@/components/video-player/controls/types";
 import { TVSheetTiming } from "@/constants/TVSheet";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import {
@@ -59,7 +59,7 @@ const TVTrackCard = React.forwardRef<
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.05 });
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
 
   return (
     <Pressable
@@ -72,7 +72,10 @@ const TVTrackCard = React.forwardRef<
       <Animated.View
         style={[
           styles.trackCard,
-          { width: 200 * cardScale, height: 80 * cardScale },
+          {
+            width: scaleSize(200) * textGrowth,
+            height: scaleSize(80) * textGrowth,
+          },
           animatedStyle,
           {
             backgroundColor: focused
@@ -135,7 +138,7 @@ const LanguageCard = React.forwardRef<
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.05 });
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
 
   return (
     <Pressable
@@ -148,7 +151,10 @@ const LanguageCard = React.forwardRef<
       <Animated.View
         style={[
           styles.languageCard,
-          { width: 140 * cardScale, height: 60 * cardScale },
+          {
+            width: scaleSize(140) * textGrowth,
+            height: scaleSize(60) * textGrowth,
+          },
           animatedStyle,
           {
             backgroundColor: focused
@@ -209,7 +215,7 @@ const SubtitleResultCard = React.forwardRef<
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.03 });
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const { t } = useTranslation();
 
   return (
@@ -225,7 +231,10 @@ const SubtitleResultCard = React.forwardRef<
         testID={`subtitle-result-${result.id}`}
         style={[
           styles.resultCard,
-          { width: 260 * cardScale, height: 160 * cardScale },
+          {
+            width: scaleSize(260) * textGrowth,
+            height: scaleSize(160) * textGrowth,
+          },
           animatedStyle,
           {
             backgroundColor: focused ? "#fff" : "rgba(255,255,255,0.08)",
@@ -466,7 +475,7 @@ const TVStepperControl: React.FC<{
   hasTVPreferredFocus,
 }) => {
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const canDecrease = value > min;
   const canIncrease = value < max;
 
@@ -492,7 +501,12 @@ const TVStepperControl: React.FC<{
         disabled={!canDecrease}
         hasTVPreferredFocus={hasTVPreferredFocus}
       />
-      <View style={[styles.sizeValueContainer, { width: 80 * cardScale }]}>
+      <View
+        style={[
+          styles.sizeValueContainer,
+          { width: scaleSize(80) * textGrowth },
+        ]}
+      >
         <Text style={[styles.sizeValueText, { fontSize: typography.body }]}>
           {formatValue(value)}
         </Text>

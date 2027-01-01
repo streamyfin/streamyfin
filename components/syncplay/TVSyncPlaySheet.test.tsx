@@ -14,6 +14,7 @@ jest.mock("react-i18next", () => ({
 }));
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ heading: 22, callout: 18 }),
+  useTVTextGrowth: () => 1,
 }));
 jest.mock("@/providers/JellyfinProvider", () => ({
   userAtom: jest.requireActual("jotai").atom({ Name: "Fredrik" }),

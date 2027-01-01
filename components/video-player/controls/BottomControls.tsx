@@ -3,7 +3,7 @@ import type {
   BaseItemDto,
   ChapterInfo,
 } from "@jellyfin/sdk/lib/generated-client";
-import { type FC, useMemo, useState } from "react";
+import { type FC, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pressable, View } from "react-native";
 import { Slider } from "react-native-awesome-slider";
@@ -18,6 +18,7 @@ import {
   hasChapterMarkers,
 } from "@/utils/chapters";
 import { episodeSubtitle } from "@/utils/episodeLabel";
+import { useControlsHold } from "./contexts/ControlsHoldContext";
 import { useVideoTime } from "./hooks/useVideoTime";
 import { TimeDisplay } from "./TimeDisplay";
 import { TrickplayBubble } from "./TrickplayBubble";
@@ -100,6 +101,11 @@ export const BottomControls: FC<BottomControlsProps> = ({
   const { t } = useTranslation();
   const insets = useControlsSafeAreaInsets();
   const [chapterListVisible, setChapterListVisible] = useState(false);
+  const holdControls = useControlsHold();
+  useEffect(
+    () => holdControls(chapterListVisible),
+    [holdControls, chapterListVisible],
+  );
 
   // The per-second feed lives here so it only re-renders this bar, and only
   // while the controls can be seen.

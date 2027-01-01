@@ -77,7 +77,7 @@ import {
   withoutRedundantSaves,
 } from "@/utils/queryPersistence";
 import { shouldRetryQuery } from "@/utils/queryRetry";
-import { reportDataError } from "@/utils/reportDataError";
+import { reportDataError, reportQueryError } from "@/utils/reportDataError";
 import {
   applySentryConsent,
   initializeSentryIfConsented,
@@ -282,7 +282,7 @@ onlineManager.setEventListener((setOnline) => {
 // utils/reportDataError.ts.
 const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) => reportDataError("query", query.queryKey, error),
+    onError: reportQueryError,
   }),
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) =>
@@ -353,7 +353,7 @@ function MobileNotificationEffects({ language }: { language: string }) {
   useNotificationActions(queryClient);
   useNotificationSettingsLink();
   const expoPushToken = useNotificationRegistration();
-  usePushRegistration(expoPushToken?.data, language);
+  usePushRegistration(expoPushToken, language);
   return null;
 }
 
@@ -499,6 +499,14 @@ function Layout() {
                                           />
                                           <Stack.Screen
                                             name='(auth)/tv-series-season-modal'
+                                            options={{
+                                              headerShown: false,
+                                              presentation: "transparentModal",
+                                              animation: "fade",
+                                            }}
+                                          />
+                                          <Stack.Screen
+                                            name='tv-login-option-modal'
                                             options={{
                                               headerShown: false,
                                               presentation: "transparentModal",

@@ -16,7 +16,6 @@ struct SpeedMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("speed", "Speed"))
 	}
 }
@@ -64,7 +63,6 @@ struct AudioMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("audio", "Audio"))
 	}
 
@@ -151,7 +149,6 @@ struct SubtitleMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("subtitles", "Subtitles"))
 	}
 }
@@ -284,6 +281,15 @@ struct MoreMenu<MenuLabel: View>: View {
 					Label(viewModel.str("lockControls", "Lock controls"), systemImage: "lock")
 				}
 			}
+			if viewModel.capabilities.onScreenPeople, viewModel.canNameOnScreenPeople {
+				Button {
+					viewModel.toggleOnScreenPeople()
+				} label: {
+					Label(
+						viewModel.str("onScreenPeople", "Who's on screen"),
+						systemImage: viewModel.namesOnScreenPeople ? "checkmark" : "person.crop.rectangle")
+				}
+			}
 			if viewModel.capabilities.technicalInfo {
 				Button {
 					viewModel.showTechnicalInfo.toggle()
@@ -300,7 +306,6 @@ struct MoreMenu<MenuLabel: View>: View {
 			label()
 		}
 		.menuOrder(.fixed)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 	}
 
 	private var sleepTimerMenu: some View {

@@ -20,13 +20,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import expo.modules.networksession.ImageRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -70,11 +70,12 @@ internal class RemoteImageLoader(private val disk: RemoteImageDiskCache) {
 
     /** Kept on disk only once it proved to be an image, and only from a plain 200. */
     private fun fetch(url: String, headers: Map<String, String>?): Bitmap? {
-        val request = remoteImageRequest(url, headers)
-        val bytes = request.inputStream.use { it.readBytes() }
-        val bitmap = decode(bytes)
-        if (bitmap != null && request.responseCode == HttpURLConnection.HTTP_OK) disk.write(url, bytes)
-        return bitmap
+        ImageRequests.get(url, headers).use { response ->
+            val bytes = response.body?.takeIf { response.isSuccessful }?.bytes() ?: return null
+            val bitmap = decode(bytes)
+            if (bitmap != null && response.code == HttpURLConnection.HTTP_OK) disk.write(url, bytes)
+            return bitmap
+        }
     }
 
     private fun decode(bytes: ByteArray): Bitmap? = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -94,17 +95,6 @@ internal class RemoteImageLoader(private val disk: RemoteImageDiskCache) {
         }
     }
 }
-
-/**
- * The request for an image on the server, with [headers]: the user's proxy auth headers, without which a server
- * behind an access gateway answers 403. Nothing is sent until the caller reads it.
- */
-internal fun remoteImageRequest(url: String, headers: Map<String, String>?): HttpURLConnection =
-    (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 10000
-        readTimeout = 20000
-        headers?.forEach { (name, value) -> setRequestProperty(name, value) }
-    }
 
 /**
  * The headers an image is asked for with: its own (the artwork's, typed loosely as the config sends them) when

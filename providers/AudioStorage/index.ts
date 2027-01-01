@@ -30,6 +30,7 @@ import type {
   DownloadProgressEvent,
   StoredTrackInfo,
   StoredTrackKind,
+  TrackRemovedEvent,
 } from "./types";
 
 interface ActiveDownload {
@@ -58,6 +59,8 @@ class AudioStorageEventEmitter extends EventEmitter<{
   error: (event: DownloadErrorEvent) => void;
   /** A user download moving on; the look-ahead cache reports none. */
   progress: (event: DownloadProgressEvent) => void;
+  /** A stored track gone, whatever removed it: its path leads nowhere now. */
+  removed: (event: TrackRemovedEvent) => void;
 }> {}
 
 export const audioStorageEvents = new AudioStorageEventEmitter();
@@ -387,6 +390,7 @@ async function handleDownloadComplete(
     console.error(`[AudioStorage] Error handling download complete:`, error);
     activeDownloads.delete(event.taskId);
     endDownload(itemId);
+    audioStorageEvents.emit("error", { itemId, error: String(error) });
   }
 }
 
@@ -704,6 +708,7 @@ export async function deleteTrack(itemId: string): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Deleted track: ${itemId}`);
+  audioStorageEvents.emit("removed", { itemId });
 }
 
 /**
@@ -743,6 +748,7 @@ async function evictCacheIfNeeded(
 
     index.totalCacheSize -= oldest.size;
     delete index.tracks[oldest.itemId];
+    audioStorageEvents.emit("removed", { itemId: oldest.itemId });
   }
 
   saveStorageIndex();
@@ -772,6 +778,8 @@ export async function clearCache(): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Cache cleared`);
+  for (const { itemId } of cacheEntries)
+    audioStorageEvents.emit("removed", { itemId });
 }
 
 /**
@@ -803,6 +811,8 @@ export async function clearPermanentDownloads(): Promise<void> {
   saveStorageIndex();
 
   console.log(`[AudioStorage] Permanent downloads cleared`);
+  for (const { itemId } of permanentEntries)
+    audioStorageEvents.emit("removed", { itemId });
 }
 
 const isOnDisk = (track: StoredTrackInfo): boolean => {

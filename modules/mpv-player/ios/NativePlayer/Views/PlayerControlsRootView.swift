@@ -63,6 +63,7 @@ struct PlayerControlsRootView: View {
 				// middle isn't tappable.
 				topChrome(
 					compact: size.width < 500,
+					isUpright: size.height > size.width,
 					// The fold makes room for the Cast button: without it the row fits.
 					foldsPictureInPicture: size.width < PlayerTopBar.pictureInPictureFoldWidth
 						&& viewModel.capabilities.cast && !viewModel.isSyncPlayActive
@@ -445,9 +446,17 @@ struct PlayerControlsRootView: View {
 		viewModel.scheduleAutoHide()
 	}
 
-	private func topChrome(compact: Bool, foldsPictureInPicture: Bool) -> some View {
+	private func topChrome(compact: Bool, isUpright: Bool, foldsPictureInPicture: Bool) -> some View {
 		VStack(spacing: 0) {
 			PlayerTopBar(viewModel: viewModel, compact: compact, foldsPictureInPicture: foldsPictureInPicture)
+			// The subtitle size panel and the technical info take the same corner.
+			if !viewModel.isScrubbing, !viewModel.showSubtitleScaleControl, !viewModel.showTechnicalInfo {
+				OnScreenPeopleStrip(model: viewModel.onScreenPeople, imageHeaders: viewModel.imageHeaders)
+					.padding(.top, 8)
+					// On its side the sliders come up beside a second row.
+					.padding(.horizontal, isUpright ? 0 : 26)
+					.transition(.opacity)
+			}
 			Spacer()
 		}
 		.padding(.horizontal, 24)
@@ -467,10 +476,7 @@ struct PlayerControlsRootView: View {
 	private func adaptivePlaybackChrome(bottomSafeAreaInset: CGFloat) -> some View {
 		HStack {
 			if brightnessSliderVisible {
-				BrightnessSliderView(
-					viewModel: viewModel,
-					controller: viewModel.brightnessController
-				)
+				BrightnessSliderView(controller: viewModel.brightnessController)
 				.anchorPreference(
 					key: PlayerChromeAnchorPreferenceKey.self,
 					value: .bounds
@@ -505,10 +511,7 @@ struct PlayerControlsRootView: View {
 				)
 				.transition(.opacity)
 			} else if viewModel.controlsVisible && brightnessSliderVisible {
-				BrightnessSliderView(
-					viewModel: viewModel,
-					controller: viewModel.brightnessController
-				)
+				BrightnessSliderView(controller: viewModel.brightnessController)
 				.hidden()
 				.allowsHitTesting(false)
 				.accessibilityHidden(true)

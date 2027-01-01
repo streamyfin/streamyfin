@@ -1,5 +1,6 @@
 import { JELLYFIN_TICKS_PER_MS } from "@/constants/Jellyfin";
 import {
+  SYNCPLAY_CATCH_UP_HOLD_MS,
   SYNCPLAY_CLOCK_FAST_INTERVAL_MS,
   SYNCPLAY_CLOCK_FAST_SAMPLES,
   SYNCPLAY_CLOCK_INTERVAL_MS,
@@ -137,6 +138,11 @@ export class SyncPlayController {
   private resumingAway = false;
   /** The Unpause this client buffered under: no longer a basis for drift. */
   private staleDriftCommand: SyncPlayCommand | null = null;
+  private catchUpHoldMs = SYNCPLAY_CATCH_UP_HOLD_MS;
+  /** No drift check before this: playback has yet to hold after a stall. */
+  private catchUpAt = 0;
+  /** The last correction was a catch-up, and no stall has judged it yet. */
+  private catchUpTried = false;
 
   constructor(
     private readonly transport: SyncPlayTransport,
@@ -503,6 +509,8 @@ export class SyncPlayController {
     this.playbackQueueUpdatedAt = 0;
     this.command = this.pendingCommand = null;
     this.staleDriftCommand = null;
+    this.catchUpHoldMs = SYNCPLAY_CATCH_UP_HOLD_MS;
+    this.catchUpTried = false;
     this.away = false;
     this.restoring = null;
     this.loadingPlaylistId = this.readyPlaylistId = null;
@@ -1012,6 +1020,12 @@ export class SyncPlayController {
       latest.PositionTicks === command.PositionTicks &&
       latest.PlaylistItemId === command.PlaylistItemId
     ) {
+      // The answer to the Ready that ended a stall: the group did not wait,
+      // so this command's timeline is still the group's.
+      if (latest === this.staleDriftCommand && !this.readyPending) {
+        this.staleDriftCommand = null;
+        this.catchUpAt = Date.now() + this.catchUpHoldMs;
+      }
       // A duplicate can be the server correcting an inaccurate Ready
       // report. Apply it again when local state no longer matches.
       if (
@@ -1070,6 +1084,7 @@ export class SyncPlayController {
       return;
     this.pendingCommand = null;
     this.command = command;
+    this.catchUpAt = 0;
     const generation = this.generation;
     const queueGeneration = this.queueGeneration;
     const player = this.player;
@@ -1408,9 +1423,18 @@ export class SyncPlayController {
     this.readyPending = true;
     // Jellyfin re-times the group around a member that stalled while playing
     // and sends the new Unpause to everyone but that member. This client's
-    // command then describes a timeline the group has left.
-    if (this.command?.Command === "Unpause")
+    // command then describes a timeline the group has left, unless the server
+    // repeats it in answer to Ready; see handleCommand.
+    if (this.command?.Command === "Unpause") {
       this.staleDriftCommand = this.command;
+      // Only the first stall after a catch-up says whether the link can take one.
+      if (this.catchUpTried)
+        this.catchUpHoldMs =
+          Date.now() - this.lastCorrectionAt < this.catchUpHoldMs
+            ? this.catchUpHoldMs * 2
+            : SYNCPLAY_CATCH_UP_HOLD_MS;
+      this.catchUpTried = false;
+    }
     this.startReadyTimeout();
     const generation = this.generation;
     const queueGeneration = this.queueGeneration;
@@ -1449,13 +1473,17 @@ export class SyncPlayController {
     const now = Date.now();
     if (
       now - this.commandAppliedAt < SYNCPLAY_DRIFT_GRACE_MS ||
-      now - this.lastCorrectionAt < SYNCPLAY_DRIFT_COOLDOWN_MS
+      now - this.lastCorrectionAt < SYNCPLAY_DRIFT_COOLDOWN_MS ||
+      now < this.catchUpAt
     )
       return;
     const target = this.estimatePosition(command);
     if (Math.abs(target - state.positionTicks) < SYNCPLAY_DRIFT_THRESHOLD_TICKS)
       return;
     this.lastCorrectionAt = now;
+    // Every jump under this command, not only the first: one that lands short
+    // is followed by another, and the stall after it is the same verdict.
+    this.catchUpTried = this.catchUpAt > 0;
     void Promise.resolve(this.player?.seek(target)).catch(() =>
       this.fail("playback_failed"),
     );

@@ -8,9 +8,8 @@ import SwiftUI
 ///
 /// Dropdowns are NATIVE SwiftUI Menus — the system Liquid Glass popup with
 /// system focus handling — mirroring the iOS PlayerTopBar pattern 1:1
-/// (Button rows with checkmark Labels, .menuOrder(.fixed), and
-/// menuInteractionStarted for the longer auto-hide grace while a menu is
-/// open, since SwiftUI cannot observe the popup's open state).
+/// (Button rows with checkmark Labels, .menuOrder(.fixed)). The chrome stays
+/// up while one is open: see UIViewController.hasOpenOverlay.
 ///
 /// tvOS 26+ only by design: Menu needs tvOS 17 and the glass button style
 /// needs 26, and pre-26 boxes keep the recognizer-driven transport without
@@ -264,7 +263,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("quality", "Quality"))
 	}
 
@@ -313,7 +311,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("audio", "Audio"))
 	}
 
@@ -364,7 +361,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("subtitles", "Subtitles"))
 	}
 
@@ -384,7 +380,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("speed", "Speed"))
 	}
 
@@ -410,7 +405,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 		.accessibilityLabel(viewModel.str("chapters", "Chapters"))
 	}
 
@@ -421,6 +415,14 @@ struct TVControlsRow: View {
 				selected: viewModel.isZoomedToFill
 			) {
 				viewModel.toggleZoomToFill()
+			}
+			if viewModel.canNameOnScreenPeople {
+				menuRow(
+					label: viewModel.str("onScreenPeople", "Who's on screen"),
+					selected: viewModel.namesOnScreenPeople
+				) {
+					viewModel.toggleOnScreenPeople()
+				}
 			}
 			menuRow(
 				label: viewModel.str("technicalInfo", "Technical info"),
@@ -434,7 +436,6 @@ struct TVControlsRow: View {
 		.menuOrder(.fixed)
 		.buttonStyle(.glass)
 		.buttonBorderShape(.circle)
-		.simultaneousGesture(TapGesture().onEnded { viewModel.menuInteractionStarted() })
 	}
 
 	private func offsetLabel(_ offset: Double) -> String {

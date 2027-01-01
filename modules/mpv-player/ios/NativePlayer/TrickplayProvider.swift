@@ -16,7 +16,7 @@ actor TrickplayProvider {
 		// Decoded sheets are big (grid JPEGs); cap by pixel cost ≈ 50 MB.
 		cache.totalCostLimit = 50 * 1024 * 1024
 
-		urlSession = URLSession(configuration: TrickplaySession.configuration(headers: config.headers))
+		urlSession = URLSession(configuration: TrickplaySession.configuration())
 	}
 
 	nonisolated var isAvailable: Bool {
@@ -84,8 +84,8 @@ actor TrickplayProvider {
 		guard index >= 0, index < config.sheetUrls.count,
 			  let url = URL(string: config.sheetUrls[index]) else { return nil }
 
-		let task = Task<UIImage?, Never> { [urlSession] in
-			guard let (data, _) = try? await urlSession.data(from: url),
+		let task = Task<UIImage?, Never> { [urlSession, headers = config.headers] in
+			guard let data = try? await TrickplaySession.data(url, headers: headers, in: urlSession),
 				  let image = UIImage(data: data) else { return nil }
 			return image
 		}

@@ -10,25 +10,23 @@ import {
 } from "react-native";
 import { toast } from "sonner-native";
 import { Text } from "@/components/common/Text";
+import { POSTER_ASPECT_RATIO } from "@/constants/Values";
 import useRouter from "@/hooks/useAppRouter";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useDownload } from "@/providers/DownloadProvider";
 import { calculateSmoothedETA } from "@/providers/Downloads/hooks/useDownloadSpeedCalculator";
 import { useDownloadStalled } from "@/providers/Downloads/hooks/useDownloadStalled";
 import { JobStatus } from "@/providers/Downloads/types";
-import { estimateTranscodeSize } from "@/utils/downloadSize";
+import {
+  downloadSizeLabel,
+  readableDownloadSize,
+  sizeOfDownload,
+} from "@/utils/downloadSize";
 import { storage } from "@/utils/mmkv";
 import { formatTimeString } from "@/utils/time";
 
 const bytesToMB = (bytes: number) => {
   return bytes / 1024 / 1024;
-};
-
-const formatBytes = (bytes: number): string => {
-  if (bytes >= 1024 * 1024 * 1024) {
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(0)} MB`;
 };
 
 interface DownloadCardProps extends TouchableOpacityProps {
@@ -71,27 +69,34 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     return formatTimeString(secondsRemaining, "s");
   }, [process?.id, process?.bytesDownloaded, process?.estimatedTotalSizeBytes]);
 
-  const estimatedSize = useMemo(() => {
-    if (process?.estimatedTotalSizeBytes)
-      return process.estimatedTotalSizeBytes;
+  const isTranscoding = process?.isTranscoding || false;
 
-    return estimateTranscodeSize(
-      process?.maxBitrate?.value,
-      process?.mediaSource?.Bitrate,
-      process?.item?.RunTimeTicks,
+  const totalSize = useMemo(() => {
+    if (process?.estimatedTotalSizeBytes) {
+      return {
+        bytes: process.estimatedTotalSizeBytes,
+        isEstimate: isTranscoding,
+      };
+    }
+    // Before the first bytes: what the sheet said of it.
+    return (
+      process?.item &&
+      sizeOfDownload(process.item, process.mediaSource, {
+        maxBitrate: process.maxBitrate?.value,
+        isTranscoded: isTranscoding || !!process.mediaSource?.TranscodingUrl,
+      })
     );
   }, [
     process?.maxBitrate?.value,
-    process?.mediaSource?.Bitrate,
-    process?.item?.RunTimeTicks,
+    process?.mediaSource,
+    process?.item,
     process?.estimatedTotalSizeBytes,
+    isTranscoding,
   ]);
-
-  const isTranscoding = process?.isTranscoding || false;
 
   const downloadedAmount = useMemo(() => {
     if (!process?.bytesDownloaded) return null;
-    return formatBytes(process.bytesDownloaded);
+    return readableDownloadSize(process.bytesDownloaded);
   }, [process?.bytesDownloaded]);
 
   const base64Image = useMemo(() => {
@@ -120,9 +125,11 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
     return null;
   }
 
+  // A title between two tries is in line again, with what was measured before still in its job.
+  const isMoving = process.status === "downloading" && !isStalled;
   const activeSpeed =
-    !isStalled && (process.speed ?? 0) > 0 ? process.speed : undefined;
-  const activeEta = !isStalled ? eta : null;
+    isMoving && (process.speed ?? 0) > 0 ? process.speed : undefined;
+  const activeEta = isMoving ? eta : null;
 
   return (
     <TouchableOpacity
@@ -155,7 +162,13 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
       <View className='px-3 py-1.5 flex flex-col w-full'>
         <View className='flex flex-row items-center w-full'>
           {base64Image && (
-            <View className='w-14 aspect-[10/15] rounded-lg overflow-hidden mr-4'>
+            <View
+              testID='download-card-poster'
+              className='w-14 rounded-lg overflow-hidden mr-4'
+              // As a style: NativeWind keeps an aspect-[10/15] class empty once a
+              // view showed it before this page loaded.
+              style={{ aspectRatio: POSTER_ASPECT_RATIO }}
+            >
               <Image
                 source={{
                   uri: `data:image/jpeg;base64,${base64Image}`,
@@ -195,9 +208,7 @@ export const DownloadCard = ({ process, ...props }: DownloadCardProps) => {
               {downloadedAmount && (
                 <Text className='text-xs opacity-75'>
                   {downloadedAmount}
-                  {estimatedSize
-                    ? ` / ${isTranscoding ? "~" : ""}${formatBytes(estimatedSize)}`
-                    : ""}
+                  {totalSize ? ` / ${downloadSizeLabel(t, totalSize)}` : ""}
                 </Text>
               )}
             </View>

@@ -2,6 +2,7 @@ import type {
   MediaSourceInfo,
   MediaStream,
 } from "@jellyfin/sdk/lib/generated-client";
+import { closestLanguageMatches } from "@/utils/jellyfin/subtitleUtils";
 
 abstract class StreamRankerStrategy {
   abstract streamType: string;
@@ -23,6 +24,7 @@ abstract class StreamRankerStrategy {
     stream: MediaStream,
     prevRelIndex: number,
     newRelIndex: number,
+    isSameLanguage: boolean,
   ): number {
     let score = 0;
 
@@ -41,15 +43,19 @@ abstract class StreamRankerStrategy {
     // The language alone clears the threshold: another version or release of
     // the same film often encodes the track differently (AAC against TrueHD),
     // titles it differently and lists it elsewhere, and the pick must survive.
-    if (
-      prevStream.Language &&
-      prevStream.Language !== "und" &&
-      prevStream.Language === stream.Language
-    ) {
+    if (isSameLanguage) {
       score += 3;
     }
 
     return score;
+  }
+
+  /** The tracks in the picked language that a pick may land on. */
+  protected narrow(
+    _prevStream: MediaStream,
+    sameLanguage: MediaStream[],
+  ): MediaStream[] {
+    return sameLanguage;
   }
 
   protected rank(
@@ -103,6 +109,23 @@ abstract class StreamRankerStrategy {
       prevRelIndex += 1;
     }
 
+    // Two files can tag one language differently ("swe" and "sv"). Only the
+    // closest tags count, so "pt-BR" is not taken for a bare "por" beside it.
+    const sameLanguage =
+      prevStream.Language === "und"
+        ? []
+        : closestLanguageMatches(
+            mediaStreams.filter((stream) => stream.Type === this.streamType),
+            prevStream.Language,
+            (stream) => stream.Language,
+          );
+
+    // The language comes before a likeness in codec, title or place. Without
+    // it in this file, every track is weighed.
+    const candidates = sameLanguage.length
+      ? this.narrow(prevStream, sameLanguage)
+      : null;
+
     let newRelIndex = 0;
     for (const stream of mediaStreams) {
       if (stream.Type !== this.streamType) {
@@ -114,12 +137,14 @@ abstract class StreamRankerStrategy {
         stream,
         prevRelIndex,
         newRelIndex,
+        sameLanguage.includes(stream),
       );
 
       console.debug(
         `AutoSet ${this.streamType} - Score ${score} for ${stream.Index} - ${stream.DisplayTitle}`,
       );
-      if (score > bestStreamScore && score >= 3) {
+      const isCandidate = !candidates || candidates.includes(stream);
+      if (isCandidate && score > bestStreamScore && score >= 3) {
         bestStreamScore = score;
         bestStreamIndex = stream.Index;
       }
@@ -145,12 +170,26 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
   streamType = "Subtitle";
 
   /**
+   * Forced subtitles hold a few lines and regular ones all of them, so a pick
+   * stays on its kind whenever the file has it in that language.
+   */
+  protected narrow(
+    prevStream: MediaStream,
+    sameLanguage: MediaStream[],
+  ): MediaStream[] {
+    const sameKind = sameLanguage.filter(
+      (stream) => !!stream.IsForced === !!prevStream.IsForced,
+    );
+    return sameKind.length ? sameKind : sameLanguage;
+  }
+
+  /**
    * Subtitle scoring that retains both language and mode across episodes.
    *
    * - When the previous track has a language: a language match is weighted high
    *   (+3) so it clears the threshold even when codec / title / position differ,
-   *   and mode (forced / hearing-impaired) acts as a tiebreaker among
-   *   same-language tracks. Different-language candidates get no language or mode
+   *   and mode (forced / hearing-impaired) comes first among same-language
+   *   tracks. Different-language candidates get no language or mode
    *   points, so they can never be selected on mode alone (no cross-language
    *   hijack).
    * - When the previous track has NO usable language (common for SRT/SUBRIP):
@@ -163,6 +202,7 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
     stream: MediaStream,
     prevRelIndex: number,
     newRelIndex: number,
+    isSameLanguage: boolean,
   ): number {
     let score = 0;
 
@@ -181,10 +221,8 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
 
     const prevHasLanguage =
       !!prevStream.Language && prevStream.Language !== "und";
-    const languageMatches =
-      prevHasLanguage && prevStream.Language === stream.Language;
 
-    if (languageMatches) {
+    if (isSameLanguage) {
       score += 3;
     } else if (prevHasLanguage) {
       // Previous track had a language but this candidate's differs — do not award
@@ -195,11 +233,22 @@ class SubtitleStreamRanker extends StreamRankerStrategy {
     // Either the language matched, or the previous track had no language (so mode
     // is the primary identity). Normalize the flags to booleans since
     // IsForced / IsHearingImpaired may be undefined.
-    if (!!prevStream.IsForced === !!stream.IsForced) {
+    const sameForced = !!prevStream.IsForced === !!stream.IsForced;
+    const sameHearingImpaired =
+      !!prevStream.IsHearingImpaired === !!stream.IsHearingImpaired;
+    if (sameForced) {
       score += 2;
     }
-    if (!!prevStream.IsHearingImpaired === !!stream.IsHearingImpaired) {
+    if (sameHearingImpaired) {
       score += 1;
+    }
+    // The same mode outweighs codec, position and title together (4). narrow()
+    // only sorts forced tracks, and only in a known language: this covers the
+    // hearing impaired ones, and the tracks that have no language.
+    const sameLanguage =
+      isSameLanguage || !stream.Language || stream.Language === "und";
+    if (sameForced && sameHearingImpaired && sameLanguage) {
+      score += 4;
     }
 
     return score;

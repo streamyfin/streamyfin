@@ -42,6 +42,7 @@ import { scrubDeep } from "@/utils/sentry";
 import {
   checkJellyfinServer,
   HttpNotTriedError,
+  RedirectedElsewhereError,
   ServerTooOldError,
 } from "./checkServer";
 
@@ -467,6 +468,67 @@ describe("checkJellyfinServer keeps the custom headers off http", () => {
     expect(probed()).toEqual([`https://${HOST}`]);
     expect(result).toBeInstanceOf(HttpNotTriedError);
     expect(persistedHeaders).toHaveLength(0);
+  });
+
+  // The headers stay with the server asked, so the one the redirect leads to
+  // refuses: an address with www, an old name, a gateway's login page.
+  test.each([
+    ["is refused there", async () => statusResponse(403)],
+    ["shows a login page there", loginPage],
+  ])("names where a redirect led when the check %s", async (_, answer) => {
+    routes({
+      https: async () => ({
+        ...(await answer()),
+        url: "https://www.media.example.com/System/Info/Public",
+      }),
+      http: async () => okResponse(),
+    });
+
+    const result = await check(HOST, secret);
+
+    expect(probed()).toEqual([`https://${HOST}`]);
+    expect(result).toBeInstanceOf(RedirectedElsewhereError);
+    expect(result).toMatchObject({ address: "https://www.media.example.com" });
+    expect(persistedHeaders).toHaveLength(0);
+  });
+
+  test("names where the address as typed leads, not where the root does", async () => {
+    fetchImpl = async (url) => ({
+      ...statusResponse(403),
+      url: url.includes("/emby/")
+        ? "https://www.media.example.com/emby/System/Info/Public"
+        : "https://login.example.com/",
+    });
+
+    expect(await check(`https://${HOST}/emby`, secret)).toMatchObject({
+      address: "https://www.media.example.com/emby",
+    });
+  });
+
+  // It leads nowhere else: what is left to say is that http would send them in clear text.
+  test("a redirect to the same address over http is no other address", async () => {
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: `http://${HOST}/System/Info/Public`,
+      }),
+      http: async () => okResponse(),
+    });
+
+    expect(await check(HOST, secret)).toBeInstanceOf(HttpNotTriedError);
+    expect(probed()).toEqual([`https://${HOST}`]);
+  });
+
+  test("a redirect does not hide the server that then answers", async () => {
+    routes({
+      https: async () => ({
+        ...statusResponse(403),
+        url: "https://login.example.com/",
+      }),
+      http: async () => okResponse(),
+    });
+
+    expect(await check(HOST)).toMatchObject({ url: `http://${HOST}` });
   });
 
   const stalled =

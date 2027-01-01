@@ -30,6 +30,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,16 @@ import expo.modules.mpvplayer.nativeplayer.audio.AudioMenuLine
 // the same ones. Each takes the content of its button, called with what opens the menu; the menu reads the
 // capabilities as it did in the bar. Twin: PlayerMenus.swift.
 
+/** Keeps the controls up while a menu is [open]: it is drawn with them and would leave with them. */
+@Composable
+private fun HoldControlsWhile(open: Boolean, viewModel: PlayerViewModel) {
+    DisposableEffect(open, viewModel) {
+        if (open) viewModel.menuOpened()
+        // The menu's button can go while it is open, in a bar that folds it into another.
+        onDispose { if (open) viewModel.menuClosed() }
+    }
+}
+
 /** Playback speed presets. */
 @Composable
 fun SpeedMenu(
@@ -58,36 +69,37 @@ fun SpeedMenu(
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    HoldControlsWhile(open = expanded, viewModel)
     Box {
-        button {
-            expanded = true
-            viewModel.menuInteractionStarted()
-        }
+        button { expanded = true }
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-                viewModel.scheduleAutoHide()
-            }
+            onDismissRequest = { expanded = false }
         ) {
-            PlayerConstants.SPEED_PRESETS.forEach { opt ->
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(speedLabel(opt))
-                            if (kotlin.math.abs(viewModel.speed - opt) < 0.01) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                ChosenCheck()
-                            }
-                        }
-                    },
-                    onClick = {
-                        viewModel.setSpeed(opt)
-                        expanded = false
-                    }
-                )
-            }
+            SpeedMenuItems(viewModel) { expanded = false }
         }
+    }
+}
+
+/** The speed presets, as the entries of a menu: the speed menu's, or a section of More in a compact bar. */
+@Composable
+private fun SpeedMenuItems(viewModel: PlayerViewModel, onPicked: () -> Unit) {
+    PlayerConstants.SPEED_PRESETS.forEach { opt ->
+        DropdownMenuItem(
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(speedLabel(opt))
+                    if (kotlin.math.abs(viewModel.speed - opt) < 0.01) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ChosenCheck()
+                    }
+                }
+            },
+            onClick = {
+                viewModel.setSpeed(opt)
+                onPicked()
+            }
+        )
     }
 }
 
@@ -100,18 +112,13 @@ fun AudioMenu(
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    HoldControlsWhile(open = expanded && enabled, viewModel)
     LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
-        button {
-            expanded = true
-            viewModel.menuInteractionStarted()
-        }
+        button { expanded = true }
         DropdownMenu(
             expanded = expanded && enabled,
-            onDismissRequest = {
-                expanded = false
-                viewModel.scheduleAutoHide()
-            }
+            onDismissRequest = { expanded = false }
         ) {
             Text(
                 text = viewModel.strings.get("audio", "Audio Tracks"),
@@ -247,18 +254,13 @@ fun SubtitleMenu(
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    HoldControlsWhile(open = expanded && enabled, viewModel)
     LaunchedEffect(enabled) { if (!enabled) expanded = false }
     Box {
-        button {
-            expanded = true
-            viewModel.menuInteractionStarted()
-        }
+        button { expanded = true }
         DropdownMenu(
             expanded = expanded && enabled,
-            onDismissRequest = {
-                expanded = false
-                viewModel.scheduleAutoHide()
-            }
+            onDismissRequest = { expanded = false }
         ) {
             Text(
                 text = viewModel.strings.get("subtitles", "Subtitles"),
@@ -300,7 +302,6 @@ fun SubtitleMenu(
                     text = { Text("${viewModel.subtitleScale}×") },
                     onClick = {
                         expanded = false
-                        viewModel.subtitleScaleOverlayActivity++
                         viewModel.showSubtitleScaleOverlay = true
                     }
                 )
@@ -421,8 +422,8 @@ private fun MenuHeading(text: String) = Text(
 )
 
 /**
- * Zoom when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info; the audio screen's own
- * lines ([audio]) come first.
+ * Zoom and speed when the bar is compact, quality, chapters, sleep timer, rotate, lock and technical info; the audio
+ * screen's own lines ([audio]) come first.
  */
 @Composable
 fun MoreMenu(
@@ -433,17 +434,12 @@ fun MoreMenu(
     button: @Composable (open: () -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    HoldControlsWhile(open = expanded, viewModel)
     Box {
-        button {
-            expanded = true
-            viewModel.menuInteractionStarted()
-        }
+        button { expanded = true }
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = {
-                expanded = false
-                viewModel.scheduleAutoHide()
-            }
+            onDismissRequest = { expanded = false }
         ) {
             AudioLineItems(audio?.lines.orEmpty()) {
                 expanded = false
@@ -458,6 +454,13 @@ fun MoreMenu(
                         expanded = false
                     }
                 )
+                HorizontalDivider()
+            }
+
+            // Speed, under the same conditions as the button a wide bar has for it.
+            if (compact && viewModel.canChangeSpeed && viewModel.capabilities.speed) {
+                MenuHeading(viewModel.strings.get("speed", "Speed"))
+                SpeedMenuItems(viewModel) { expanded = false }
                 HorizontalDivider()
             }
 

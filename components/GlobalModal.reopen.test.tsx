@@ -181,6 +181,13 @@ jest.mock("@gorhom/bottom-sheet", () => {
 });
 
 const mockServer = { address: "http://server.test", accounts: [] };
+jest.mock(
+  "@/modules/background-downloader/src/BackgroundDownloaderModule",
+  () =>
+    jest
+      .requireActual("@/test-utils/backgroundDownloader")
+      .nativeDownloaderModule(),
+);
 jest.mock("react-native-mmkv", () => ({
   ...jest.requireActual("@/test-utils/mmkv").mmkvModule,
   useMMKVString: () => [JSON.stringify([mockServer]), () => {}],
@@ -307,6 +314,18 @@ describe("GlobalModal, opened again", () => {
     await settle();
     expect(isUp()).toBe(true);
     expect(screen.getByText("sort")).toBeTruthy();
+    expect(modal.isVisible).toBe(true);
+  });
+
+  // An action in Android's menu: the menu closes, and the action opens SyncPlay
+  // in the same press.
+  it("opens what is asked for in the same press that closed it", async () => {
+    modal.hideModal();
+    tapChip("syncplay");
+    await settle();
+    expect(isUp()).toBe(true);
+    expect(screen.getByText("syncplay")).toBeTruthy();
+    expect(screen.queryByText("filters")).toBeNull();
     expect(modal.isVisible).toBe(true);
   });
 

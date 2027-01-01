@@ -15,6 +15,7 @@ jest.mock("@/components/tv", () => ({
 jest.mock("@/components/inputs/TVPinInput", () => ({ TVPinInput: () => null }));
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 20 }),
+  useTVTextGrowth: () => 1,
 }));
 
 const renderSheet = () =>

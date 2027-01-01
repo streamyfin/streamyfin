@@ -8,7 +8,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react-native";
+import { Platform } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import { Controls } from "@/components/video-player/controls/Controls";
 import { Controls as TVControls } from "@/components/video-player/controls/Controls.tv";
@@ -318,6 +320,94 @@ describe("TV arrows with a sheet over the player", () => {
   );
 });
 
+test("TV hands the remote's Pause and Play keys to the page", async () => {
+  const setPlayback = jest.fn();
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={true}
+      showControls={false}
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      setPlayback={setPlayback}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(60_000) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+
+  for (const eventType of ["pause", "play"]) {
+    await act(async () =>
+      mockRemote({ eventType, eventKeyAction: 1 } as TVRemoteKeyEvent),
+    );
+  }
+
+  expect(setPlayback.mock.calls).toEqual([[false], [true]]);
+});
+
+// Android gives a key to the focused view only: with none, a Pause pressed
+// while the film loads never reached the page.
+test("Android TV focuses the play button as the player opens", async () => {
+  const os = jest.replaceProperty(Platform, "OS", "android");
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={false}
+      showControls={true}
+      setShowControls={() => {}}
+      togglePlay={() => {}}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(0) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+
+  const focused = screen.container.queryAll(
+    (node) => node.props.hasTVPreferredFocus === true,
+  );
+  os.restore();
+  expect(focused).toHaveLength(1);
+  expect(within(focused[0]).getByText("play")).toBeTruthy();
+});
+
+test("TV hands OK on the play button to the page", async () => {
+  const onPlayButtonPress = jest.fn();
+  const togglePlay = jest.fn();
+  await render(
+    <TVControls
+      item={episode("ep1")}
+      mediaSource={release("ep1-source")}
+      isPlaying={false}
+      showControls={true}
+      setShowControls={() => {}}
+      togglePlay={togglePlay}
+      onPlayButtonPress={onPlayButtonPress}
+      play={() => {}}
+      pause={() => {}}
+      seek={() => {}}
+      progress={makeSharedValue(0) as unknown as SharedValue<number>}
+      isSeeking={makeSharedValue(false) as unknown as SharedValue<boolean>}
+      cacheProgress={makeSharedValue(0) as unknown as SharedValue<number>}
+    />,
+    { wrapper: JotaiQueryWrapper },
+  );
+
+  await fireEvent.press(screen.getByText("play"));
+
+  expect(onPlayButtonPress).toHaveBeenCalledTimes(1);
+  expect(togglePlay).not.toHaveBeenCalled();
+});
+
 test.each([
   ["phone", Controls],
   ["TV", TVControls],
@@ -416,7 +506,7 @@ describe("Controls, moving to the next episode", () => {
   test("tells the page which one before the router", async () => {
     await advanceFrom({});
 
-    expect(mockGoToItem.mock.calls).toEqual([["ep2"]]);
+    expect(mockGoToItem.mock.calls).toEqual([["ep2", true]]);
     expect(mockGoToItem.mock.invocationCallOrder[0]).toBeLessThan(
       mockSetParams.mock.invocationCallOrder[0],
     );

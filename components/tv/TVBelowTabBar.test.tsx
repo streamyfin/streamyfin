@@ -1,6 +1,6 @@
 import { render, renderHook, screen } from "@testing-library/react-native";
 import { Platform, StyleSheet, Text } from "react-native";
-import { TV_TOP_TAB_BAR_CLEARANCE, TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP, TV_TOP_TAB_BAR_CLEARANCE } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import * as scaleSizeModule from "@/utils/scaleSize";
@@ -85,6 +85,6 @@ test("keeps Apple TV Settings in place as the tab bar settles", async () => {
   mockTopInset = TVOS_TAB_BAR_TOP_INSET;
   await rerender(undefined);
 
-  expect(result.current).toBe(TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical);
+  expect(result.current).toBe(TVOS_TAB_BAR_TOP_INSET + TV_CONTENT_GAP);
   expect(initialTop).toBe(result.current);
 });

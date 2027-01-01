@@ -49,6 +49,8 @@ export const TVHorizontalListBatching = {
   windowSize: 5,
 } as const;
 
+export const TV_CHANNEL_GRID_PAGE_SIZE = 24;
+
 /**
  * How long, in milliseconds, focus rests on a TV Home item before the backdrop
  * and the hero switch to its art, so moving along a row does not load the art
@@ -93,18 +95,18 @@ export const TVPadding = {
   /** Padding to accommodate scale animations (1.05x) */
   scale: 13,
 
+  /** Room for that animation on a page whose edges do not follow the display size. */
+  pageScale: 20,
+
   /** Vertical padding for content areas */
   vertical: 16,
 } as const;
 
-/** Gap between Apple TV's tab bar and a page's content, at every display size. */
-const TV_CONTENT_TOP_GAP = 24;
+/** Gap between a page's content and Apple TV's tab bar, or the bottom of the screen, at every display size. */
+export const TV_CONTENT_GAP = 24;
 
-/** Height of a line of the system font, relative to its size. */
-const TEXT_LINE_HEIGHT = 1.2;
-
-/** Space in a line above the system font's capitals, relative to its size. */
-const TEXT_CAPITAL_OFFSET = 0.25;
+/** Blank above the capitals in a line of Apple's system font, in font sizes. */
+export const TV_BLANK_ABOVE_CAPITALS = 0.25;
 
 /**
  * From Apple TV's top inset to where a page's art or title starts. The tab bar
@@ -149,56 +151,7 @@ export function getTVDetailSidePadding(sideInset: number): number {
  * starts where a logo does.
  */
 export function getTVTitleOffset(typography: ScaledTVTypography): number {
-  return -Math.round(typography.display * TEXT_CAPITAL_OFFSET);
-}
-
-/**
- * The TV Home hero, in points at 1080p. Its height is worked out from its
- * tallest content, a title with an episode line and a two line overview, so no
- * display size leaves an empty band under the tab bar or runs into it.
- */
-export const TVHero = {
-  textGap: 12,
-  overviewLines: 2,
-  overviewLineHeight: 1.4,
-  overviewGap: 16,
-  cardsGap: 20,
-  bottom: 40,
-} as const;
-
-/** Height of the hero's title, and of the logo that can take its place. */
-export function getTVHeroTitleHeight(typography: ScaledTVTypography): number {
-  return Math.round(typography.display * TEXT_LINE_HEIGHT);
-}
-
-/** Where the hero's content starts, below the top safe area. */
-export function getTVHeroTop(typography: ScaledTVTypography): number {
-  // Apple TV's inset already covers its tab bar, Android TV's does not.
-  if (Platform.OS !== "ios") return scaleSize(TV_TOP_TAB_BAR_CLEARANCE);
-  return scaleSize(TV_EVEN_TAB_BAR_GAP) + getTVTitleOffset(typography);
-}
-
-/** Height of the hero's content, from its title to below its cards. */
-export function getTVHeroContentHeight(
-  sizes: ScaledTVSizes,
-  typography: ScaledTVTypography,
-): number {
-  const text =
-    getTVHeroTitleHeight(typography) +
-    scaleSize(TVHero.textGap * 2 + TVHero.overviewGap) +
-    typography.body *
-      (TEXT_LINE_HEIGHT + TVHero.overviewLines * TVHero.overviewLineHeight) +
-    typography.callout * TEXT_LINE_HEIGHT;
-  return Math.round(text + getTVHeroCardsHeight(sizes));
-}
-
-/** Height of the hero's card row with the space above and below it. */
-export function getTVHeroCardsHeight(sizes: ScaledTVSizes): number {
-  return (
-    scaleSize(TVHero.bottom + TVHero.cardsGap) +
-    sizes.posters.episode * (9 / 16) +
-    sizes.gaps.small * 2
-  );
+  return -Math.round(typography.display * TV_BLANK_ABOVE_CAPITALS);
 }
 
 export function getTVContentTop(
@@ -209,7 +162,7 @@ export function getTVContentTop(
 
   return (
     topInset +
-    (Platform.OS === "ios" ? scaleSize(TV_CONTENT_TOP_GAP) : androidPadding)
+    (Platform.OS === "ios" ? scaleSize(TV_CONTENT_GAP) : androidPadding)
   );
 }
 

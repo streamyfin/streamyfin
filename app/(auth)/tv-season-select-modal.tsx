@@ -19,7 +19,7 @@ import { SeerrStatusColors } from "@/constants/Colors";
 import { SEERR_BLOCKED_OPACITY } from "@/constants/Seerr";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import useRouter from "@/hooks/useAppRouter";
 import { useSeerr } from "@/hooks/useSeerr";
@@ -27,6 +27,8 @@ import { useSeerrSeasonRequest } from "@/hooks/useSeerrSeasonRequest";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import { useTVRequestModal } from "@/hooks/useTVRequestModal";
 import { tvSeasonSelectModalAtom } from "@/utils/atoms/tvSeasonSelectModal";
+import { scaleSize } from "@/utils/scaleSize";
+import { isAnimeSeries } from "@/utils/seerr/media";
 import { seasonQuotaText } from "@/utils/seerr/quota";
 import { type SeasonRow, seasonRowStatus } from "@/utils/seerr/seasons";
 import { seerrStatusBadge } from "@/utils/seerr/statusBadge";
@@ -59,7 +61,7 @@ const TVSeasonToggleCard: React.FC<{
   const { focused, handleFocus, handleBlur, animatedStyle } =
     useTVFocusAnimation({ scaleAmount: 1.08 });
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const interactive = choosable && !row.locked && !blocked;
   const status = seasonRowStatus(row);
   const badge = row.locked ? seerrStatusBadge(status, false) : undefined;
@@ -77,7 +79,7 @@ const TVSeasonToggleCard: React.FC<{
         style={[
           animatedStyle,
           styles.seasonCard,
-          { width: 180 * cardScale },
+          { width: scaleSize(180) * textGrowth },
           {
             backgroundColor: focused
               ? "#FFFFFF"
@@ -241,6 +243,7 @@ export default function TVSeasonSelectModalPage() {
         title: modalState.title,
         id: modalState.mediaId,
         mediaType: MediaType.TV,
+        isAnime: isAnimeSeries(modalState.series),
         onRequested: modalState.onRequested,
       });
       return;

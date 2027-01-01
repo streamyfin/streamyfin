@@ -13,6 +13,8 @@ export interface TVUserCardProps {
   securityType: AccountSecurityType;
   hasTVPreferredFocus?: boolean;
   isCurrent?: boolean;
+  focusable?: boolean;
+  onFocus?: () => void;
   onPress: () => void;
 }
 
@@ -23,6 +25,8 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
       securityType,
       hasTVPreferredFocus = false,
       isCurrent = false,
+      focusable = true,
+      onFocus,
       onPress,
     },
     ref,
@@ -30,7 +34,10 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
     const { t } = useTranslation();
     const typography = useScaledTVTypography();
     const { focused, handleFocus, handleBlur, animatedStyle } =
-      useTVFocusAnimation({ scaleAmount: isCurrent ? 1.02 : 1.05 });
+      useTVFocusAnimation({
+        scaleAmount: isCurrent ? 1.02 : 1.05,
+        onFocus,
+      });
 
     const getSecurityIcon = (): keyof typeof Ionicons.glyphMap => {
       switch (securityType) {
@@ -82,6 +89,7 @@ export const TVUserCard = React.forwardRef<ViewInstance, TVUserCardProps>(
         onFocus={handleFocus}
         onBlur={handleBlur}
         hasTVPreferredFocus={hasTVPreferredFocus}
+        focusable={focusable}
       >
         <Animated.View
           style={[

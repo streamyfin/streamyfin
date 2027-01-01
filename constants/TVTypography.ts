@@ -38,6 +38,9 @@ export const TVTypography = {
 
 export type TVTypographyKey = keyof typeof TVTypography;
 
+/** The room a line of text takes, in font sizes, also in taller scripts. */
+export const TV_LINE_HEIGHT = 1.3;
+
 // =============================================================================
 // SCALING
 // =============================================================================
@@ -61,17 +64,6 @@ export type ScaledTVTypography = {
   body: number;
   callout: number;
 };
-
-/** The text size the card sizes below are written for, at 1080p. */
-const TV_CARD_TEXT_SIZE = 18;
-
-/**
- * Multiplier for the size of a card that holds text, written for
- * TV_CARD_TEXT_SIZE at 1080p. It follows the viewport like scaleSize() and the
- * user's text size too, so a card always fits the words in it.
- */
-export const useTVCardScale = (): number =>
-  useScaledTVTypography().callout / TV_CARD_TEXT_SIZE;
 
 // Subscribe only to the scale: useSettings() would re-render consumers on
 // every change to any setting (plugin refresh included).
@@ -100,4 +92,18 @@ export const useScaledTVTypography = (): ScaledTVTypography => {
     }),
     [scale],
   );
+};
+
+/** The callout size that boxes holding text are drawn for, at 1080p. */
+const TV_BOX_TEXT_SIZE = 18;
+
+/**
+ * How much larger the text is than a box was drawn for, so the box grows with
+ * it: multiply the box's scaleSize() by this. Never below 1.
+ */
+export const useTVTextGrowth = (): number => {
+  const scale =
+    scaleMultipliers[useAtomValue(tvTypographyScaleAtom)] ??
+    scaleMultipliers[TVTypographyScale.Default];
+  return Math.max(1, (TVTypography.callout * scale) / TV_BOX_TEXT_SIZE);
 };

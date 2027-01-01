@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { Platform } from "react-native";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { apiAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -89,7 +89,7 @@ describe("TVLibraries", () => {
 
       expect(screen.root).toHaveStyle({
         paddingTop:
-          scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TVPadding.vertical),
+          scaleSize(TVOS_TAB_BAR_TOP_INSET) + scaleSize(TV_CONTENT_GAP),
       });
     },
   );

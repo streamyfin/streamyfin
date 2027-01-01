@@ -21,7 +21,7 @@ import { TVOptionCard, useTVFocusAnimation } from "@/components/tv";
 import { tvSheetBacking } from "@/components/tv/tvSheetBacking";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import type { AccountSecurityType } from "@/utils/secureCredentials";
@@ -188,7 +188,7 @@ export const TVSaveAccountModal: React.FC<TVSaveAccountModalProps> = ({
   allowPassword = true,
 }) => {
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const { t } = useTranslation();
   const [isReady, setIsReady] = useState(false);
   const [step, setStep] = useState<"select" | "pin">("select");
@@ -364,8 +364,8 @@ export const TVSaveAccountModal: React.FC<TVSaveAccountModalProps> = ({
                       selected={selectedType === option.type}
                       hasTVPreferredFocus={isReady && index === 0}
                       onPress={() => handleOptionSelect(option.type)}
-                      width={220 * cardScale}
-                      height={100 * cardScale}
+                      width={scaleSize(220) * textGrowth}
+                      height={scaleSize(100) * textGrowth}
                     />
                   ))}
                 </ScrollView>

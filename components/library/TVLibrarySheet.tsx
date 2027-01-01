@@ -15,7 +15,7 @@ import { TVOptionCard } from "@/components/tv/TVOptionCard";
 import { TV_PANEL_BACKING } from "@/constants/Colors";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import { useTVBackPress } from "@/hooks/useTVBackPress";
 import type {
@@ -23,10 +23,7 @@ import type {
   TVLibrarySheetOption,
   TVLibrarySheetState,
 } from "@/utils/atoms/tvLibrarySheet";
-import {
-  leadsFilterList,
-  type TVLibrarySheetPlacement,
-} from "@/utils/library/librarySheet";
+import type { TVLibrarySheetPlacement } from "@/utils/library/librarySheet";
 import { requestTVFocus } from "@/utils/requestTVFocus";
 import { scaleSize } from "@/utils/scaleSize";
 import { selectedFirst } from "@/utils/selectedFirst";
@@ -36,7 +33,7 @@ const PANEL_WIDTH = scaleSize(560);
 const EDGE_PADDING = scaleSize(48);
 const CARD_GAP = scaleSize(12);
 const LIST_PADDING = scaleSize(20);
-// Card sizes are for useTVCardScale(), so they grow with the text.
+// Card sizes are for useTVTextGrowth(), so they grow with the text.
 const OPTION_CARD = { width: 160, height: 75 };
 // A group's card carries its label and what it is set to.
 const GROUP_CARD = { width: 260, height: 96 };
@@ -75,13 +72,13 @@ const openLevel = (group: TVLibrarySheetGroup): Level => {
   // The letters are an alphabet to jump in, not a list to pick from.
   const opened = group.compact
     ? group.options
-    : selectedFirst(group.options, leadsFilterList);
+    : selectedFirst(group.options, ({ selected }) => selected);
   return {
     group: group.key,
     opened,
     focusIndex: Math.max(
       0,
-      opened.findIndex((option) => option.selected),
+      [...(group.settings ?? []), ...opened].findIndex((card) => card.selected),
     ),
   };
 };
@@ -121,7 +118,7 @@ export const TVLibrarySheet: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const onlyGroup =
     sheet.groups.length === 1
       ? sheet.groups[0]
@@ -183,22 +180,31 @@ export const TVLibrarySheet: React.FC<Props> = ({
     return true;
   }, [openGroup, isSingleGroup, onClose]);
 
-  const select = (group: TVLibrarySheetGroup, value: string) => {
+  const select = (group: TVLibrarySheetGroup, apply: () => void) => {
     // Applied while the sheet is up: a page that re-renders after the focus
     // has gone back to it takes the focus with it.
-    group.onSelect(value);
+    apply();
     if (group.multi) return;
     if (isSingleGroup) onClose();
     else backToGroups(group.key);
   };
 
   const cards: Card[] = openGroup
-    ? inOpeningOrder(openGroup, level.opened).map((option) => ({
-        key: option.value,
-        label: option.label,
-        selected: option.selected,
-        onPress: () => select(openGroup, option.value),
-      }))
+    ? [
+        ...(openGroup.settings ?? []).map((setting) => ({
+          key: `setting:${setting.key}`,
+          label: setting.label,
+          selected: setting.selected,
+          onPress: () => select(openGroup, setting.onSelect),
+        })),
+        ...inOpeningOrder(openGroup, level.opened).map((option) => ({
+          key: `option:${option.value}`,
+          label: option.label,
+          selected: option.selected,
+          onPress: () =>
+            select(openGroup, () => openGroup.onSelect(option.value)),
+        })),
+      ]
     : [
         ...sheet.groups.map((group, index) => ({
           key: group.key,
@@ -234,13 +240,14 @@ export const TVLibrarySheet: React.FC<Props> = ({
   const isRight = placement === "right";
   const isCompact = !!openGroup?.compact;
   const scaled = (card: { width: number; height: number }) => ({
-    width: card.width * cardScale,
-    height: card.height * cardScale,
+    width: scaleSize(card.width) * textGrowth,
+    height: scaleSize(card.height) * textGrowth,
   });
   const size = isRight
     ? {
         width: PANEL_WIDTH - 2 * EDGE_PADDING,
-        height: (openGroup ? ROW_HEIGHT : GROUP_CARD.height) * cardScale,
+        height:
+          scaleSize(openGroup ? ROW_HEIGHT : GROUP_CARD.height) * textGrowth,
       }
     : openGroup
       ? scaled(OPTION_CARD)
@@ -324,7 +331,8 @@ export const TVLibrarySheet: React.FC<Props> = ({
                     : list
                       ? {
                           minHeight:
-                            GROUP_CARD.height * cardScale + 2 * LIST_PADDING,
+                            scaleSize(GROUP_CARD.height) * textGrowth +
+                            2 * LIST_PADDING,
                         }
                       : null
                 }

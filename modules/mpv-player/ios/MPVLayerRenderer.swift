@@ -238,7 +238,7 @@ final class MPVLayerRenderer {
         get { stateQueue.sync { _isReadyToSeek } }
         set { stateQueue.async(flags: .barrier) { [weak self] in self?._isReadyToSeek = newValue } }
     }
-    private var isSeeking: Bool {
+    private(set) var isSeeking: Bool {
         get { stateQueue.sync { _isSeeking } }
         set { stateQueue.async(flags: .barrier) { [weak self] in self?._isSeeking = newValue } }
     }
@@ -1804,7 +1804,10 @@ final class MPVLayerRenderer {
             let zoom = subtitleFill ? fill : fit
             canvas = CGSize(width: w * zoom, height: h * zoom)
         }
-        let layout = subtitleStyle.fitting(canvas: canvas, viewport: subtitleViewport, reference: reference)
+        var sid: Int64 = -1
+        _ = getProperty(handle: handle, name: "sid", format: MPV_FORMAT_INT64, value: &sid)
+        let codec = sid >= 0 ? subtitleCodec(handle: handle, trackId: sid) : nil
+        let layout = subtitleStyle.drawn(codec: codec).fitting(canvas: canvas, viewport: subtitleViewport, reference: reference)
         setProperty(name: "sub-scale", value: String(layout.scale))
         setProperty(name: "sub-pos", value: String(layout.position))
         setProperty(name: "sub-margin-x", value: String(Int(layout.marginX.rounded())))
@@ -1820,9 +1823,6 @@ final class MPVLayerRenderer {
             canvas: canvas, viewport: subtitleViewport, reference: reference,
             position: subtitleStyle.position
         ) ?? []
-        var sid: Int64 = -1
-        _ = getProperty(handle: handle, name: "sid", format: MPV_FORMAT_INT64, value: &sid)
-        let codec = sid >= 0 ? subtitleCodec(handle: handle, trackId: sid) : nil
         let isASS = codec == "ass" || codec == "ssa"
         let overrides = (isASS ? ["Encoding=-1"] : []) + marginOverrides
         guard overrides != subtitleASSOverrides else { return }

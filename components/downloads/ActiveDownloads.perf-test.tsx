@@ -9,6 +9,11 @@ import { makeItems } from "@/test-utils/baseItems";
 import { resetPerfRunState } from "@/test-utils/perfRun";
 import { createPerfWrapper } from "@/test-utils/queryWrapper";
 
+// The cards are the scenario's own: nothing is in the store to settle them with.
+jest.mock("@/providers/Downloads/hooks/useDownloadReconciliation", () => ({
+  useDownloadReconciliation: () => {},
+}));
+
 const makeJob = (id: string, progress = 0): JobStatus => ({
   id,
   itemId: id,

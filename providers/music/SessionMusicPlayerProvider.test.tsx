@@ -127,6 +127,10 @@ jest.mock("@/modules/mpv-player/src/NativePlayerPresentation", () => ({
   ...jest.requireActual("@/modules/mpv-player/src/NativePlayerPresentation"),
   dismissNativePlayer: () => mockDismissNativePlayer(),
 }));
+const mockClosePictureInPicture = jest.fn(async () => {});
+jest.mock("@/providers/NativePlayerProvider", () => ({
+  useNativePlayer: () => ({ closePictureInPicture: mockClosePictureInPicture }),
+}));
 const mockUnwatch = jest.fn();
 jest.mock("@/services/audio/outputSwitch", () => ({
   watchAudioOutput: jest.fn(() => mockUnwatch),
@@ -146,6 +150,7 @@ jest.mock("@/providers/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockNetwork,
 }));
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: { on: () => {}, off: () => {} },
   getLocalPath: jest.fn(() => null),
   isDownloading: jest.fn(() => false),
   downloadTrack: jest.fn(() => Promise.resolve()),
@@ -306,6 +311,53 @@ describe("SessionMusicPlayerProvider", () => {
 
     expect(store.get(audioPlayerOpenAtom)).toBe(opens);
     store.set(playerPanelFitsAtom, false);
+  });
+
+  // Heard on an iPhone: the film left in its picture in picture window and the song, both at once.
+  describe("a film left in its picture in picture window", () => {
+    it.each(["music", "book"] as const)(
+      "closes when %s starts here, and when it plays again after a pause",
+      async (kind) => {
+        await render();
+        await act(async () => {
+          await test$().session.playEntries(kind, items("a", "b"), {
+            index: 0,
+          });
+        });
+        await flush();
+        expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+        await emit(playing("k0", 1));
+        await emit(progress("k0", 2));
+        expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+
+        await act(async () => test$().session.pause());
+        await flush();
+        expect(mockClosePictureInPicture).toHaveBeenCalledTimes(1);
+        await act(async () => test$().session.play());
+        await flush();
+        expect(mockClosePictureInPicture).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("stays for a queue left from the last launch", async () => {
+      await leaveQueueFromLastLaunch();
+      const { result } = await render();
+      expect(result.current.currentTrack?.Id).toBe("b");
+      expect(mockClosePictureInPicture).not.toHaveBeenCalled();
+    });
+
+    it("stays while the music plays on the TV", async () => {
+      await render();
+      await act(async () => {
+        await test$().session.setOutput(
+          fakeAudioOutput({ id: "cast", reportsItself: true }),
+        );
+        await test$().session.playEntries("music", items("a"), { index: 0 });
+      });
+      await flush();
+      expect(test$().session.getSnapshot().playWhenReady).toBe(true);
+      expect(mockClosePictureInPicture).not.toHaveBeenCalled();
+    });
   });
 
   // D-M5: the button showed play while the next track loaded.

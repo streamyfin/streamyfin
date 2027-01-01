@@ -44,7 +44,9 @@ Native code has its own two places. Kotlin is tested with JUnit under
 AVFoundation is tested by a standalone check: `tests/native/<Name>Tests.swift`, compiled
 with the sources it covers by `scripts/ios/test-<name>.sh`, with no Xcode target and no
 simulator. A source that needs UIKit can be built for Mac Catalyst the same way, as
-`test-now-playing-artwork.sh` does. `scripts/ios/run-native-checks.sh` runs every check,
+`test-now-playing-artwork.sh` does. One that imports `ExpoModulesCore` builds against
+`tests/native/Stubs/ExpoModulesCore.swift`: `test-player-auto-hide.sh` runs the native
+player's real view model that way. `scripts/ios/run-native-checks.sh` runs every check,
 and CI runs both kinds when a module, a check or the receiver vectors change. The receiver protocol vectors in
 `e2e/fixtures/receiver-protocol` are replayed by Jest, the bench, JUnit and the Swift
 check alike: a new case goes there first, see its README.
@@ -265,6 +267,9 @@ jest.mock(
   reports the reorder a frame later. `dropRowOutside(index)` drops a row off the list,
   `sortableResets()` counts the resets of its rows, and `moveDraxRoot()` with
   `draxRootOffset()` stand for the provider's place on screen.
+- `nativeDownloaderModule()`: for the native half of `modules/background-downloader`, under the
+  module's real JS. `nativeDownloads` sets what native answers, emits its events and gives the
+  calls it received, in order (`providers/Downloads/door/door.test.ts`).
 - `castDoubleModule()`: for the native Cast module behind
   `@/modules/mpv-player/src/cast/CastModule`, driven by a `createCastDoubleState()` state:
   availability, devices, session, media status, channels and what was sent on them.
@@ -332,6 +337,8 @@ the bench itself and the shared receiver protocol vectors (`bun run test:unit` a
 and real devices driven from a developer machine. In Maestro flows, always add a `testID`
 to the component rather than using percentage-based `point:` tap areas; see `e2e/README.md`
 for the full selector rules, commands, private configuration rules, and evidence paths.
+On Android TV a flow moves the remote's focus from `testID` to `testID` and never taps, so the
+`testID` goes on the element that takes the focus (`e2e/suites/playback/README.md`).
 
 ### TV modal focus checklist
 

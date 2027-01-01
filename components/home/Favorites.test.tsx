@@ -11,7 +11,7 @@ import {
 import { act, render, screen, waitFor } from "@testing-library/react-native";
 import { createStore, Provider as JotaiProvider } from "jotai";
 import { Platform } from "react-native";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP } from "@/constants/TVSizes";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { makeApi } from "@/test-utils/jellyfinApi";
 import { queryDehydrateOptions } from "@/utils/queryPersistence";
@@ -188,7 +188,7 @@ describe("Favorites on TV", () => {
 
     expect(screen.root?.props.contentInsetAdjustmentBehavior).toBe("automatic");
     expect(screen.root?.props.contentContainerStyle).toMatchObject({
-      paddingTop: scaleSize(TVPadding.vertical),
+      paddingTop: scaleSize(TV_CONTENT_GAP),
       paddingBottom: 60,
     });
   });

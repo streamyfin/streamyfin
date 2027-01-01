@@ -55,8 +55,18 @@ import {
   updatePlaybackSpeedSettings,
 } from "@/components/video-player/controls/utils/playback-speed-settings";
 import { VideoPlayerView } from "@/components/video-player/VideoPlayerView";
-import { STREAM_AUTHORIZATION } from "@/constants/Jellyfin";
-import { PROGRESS_REPORT_INTERVAL } from "@/constants/Playback";
+import {
+  JELLYFIN_TICKS_PER_SECOND,
+  STREAM_AUTHORIZATION,
+} from "@/constants/Jellyfin";
+import {
+  AUTOPLAY_STARTED_INACTIVE_MS,
+  NEXT_EPISODE_COUNTDOWN_MS,
+  PAUSED_SEEK_TOLERANCE_MS,
+  PROGRESS_REPORT_INTERVAL,
+  REMOTE_SEEK_SETTLE_MS,
+  UNREPORTED_END_MS,
+} from "@/constants/Playback";
 import useRouter from "@/hooks/useAppRouter";
 import { useHaptic } from "@/hooks/useHaptic";
 import { useLeavePlayer } from "@/hooks/useLeavePlayer";
@@ -90,7 +100,12 @@ import {
   parseBitrateParam,
   withDefaultBitrate,
 } from "@/utils/bitrate";
-import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
+import {
+  getJellyfinHeadersForUrl,
+  hasHeaders,
+  hasUrlLogin,
+  isUrlForBaseUrl,
+} from "@/utils/customHeaders";
 import {
   type PausedRouteParams,
   pausedQuery,
@@ -114,6 +129,7 @@ import {
   type SubtitleDelayRouteParams,
   subtitleDelayQuery,
 } from "@/utils/directPlayer/subtitleDelayParam";
+import { receivesSubtitleFile } from "@/utils/directPlayer/subtitleFile";
 import { createVolumeStepper } from "@/utils/directPlayer/volumeStepper";
 import { isExpectedError } from "@/utils/errors";
 import { withAcceptLanguageForUrl } from "@/utils/jellyfin/acceptLanguage";
@@ -171,7 +187,7 @@ import {
   applySubtitleStyle,
   buildSubtitleStyle,
 } from "@/utils/subtitles/subtitleStyle";
-import { msToTicks, ticksToMs, ticksToSeconds } from "@/utils/time";
+import { msToTicks, ticksToMs } from "@/utils/time";
 import { useVideoSession } from "@/utils/videoSession";
 import { generateDeviceProfile } from "../../../utils/profiles/native";
 
@@ -204,7 +220,7 @@ export default function DirectPlayerPage() {
     isPlaybackStoppedRef.current = true;
     setIsPlaybackStopped(true);
   }, []);
-  const [showControls, _setShowControls] = useState(true);
+  const [showControls, setShowControls] = useState(true);
   const [isPipMode, setIsPipMode] = useState(false);
   // Android: the app was left while playing, and a window may follow or not.
   const [isPipExpected, setIsPipExpected] = useState(false);
@@ -220,6 +236,7 @@ export default function DirectPlayerPage() {
   const isPlayingRef = useRef(false);
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    if (playing) pausedSeekRef.current = null;
     // A drag of the slider pauses the player too, and plays on by itself.
     if (playing || !isSeeking.get()) pausedRef.current = !playing;
     setIsPlaying(playing);
@@ -261,6 +278,20 @@ export default function DirectPlayerPage() {
   const livePositionStreamRef = useRef<Stream | null>(null);
   // The last seek asked for: a remote skip that follows at once adds to it.
   const askedSeekRef = useRef<AskedSeek | null>(null);
+  // The last seek asked for while paused. mpv lands on the keyframe before it,
+  // and a next step counted from there would drift further with every press.
+  // `landedAt` is when it landed, Infinity while the player still loads.
+  const pausedSeekRef = useRef<
+    (AskedSeek & { landedAt: number; landedMs?: number }) | null
+  >(null);
+  // The last position the player itself reported. `progress` also takes what
+  // the controls write: a seek's target, or where the route says to start.
+  const reportedPositionRef = useRef<{
+    stream: Stream;
+    ms: number;
+    /** When, in ms since the epoch. */
+    at: number;
+  } | null>(null);
   const isSeeking = useSharedValue(false);
   const cacheProgress = useSharedValue(0);
   const downloadUtils = useDownload();
@@ -274,11 +305,6 @@ export default function DirectPlayerPage() {
   const revalidateProgressCache = useInvalidatePlaybackProgressCache();
 
   const lightHapticFeedback = useHaptic("light");
-
-  const setShowControls = useCallback((show: boolean) => {
-    _setShowControls(show);
-    lightHapticFeedback();
-  }, []);
 
   const routeParams = useLocalSearchParams<
     {
@@ -313,6 +339,8 @@ export default function DirectPlayerPage() {
   // What the player last said of a stream that opens paused, until its file is
   // open: the page takes that on then. Null for any other stream.
   const openingRef = useRef<{ paused: boolean } | null>(null);
+  // The stream whose file is open.
+  const openStreamRef = useRef<Stream | null>(null);
   const { lockOrientation, unlockOrientation } = useOrientation();
   // A video is on screen for as long as this page is: the music player reads
   // it to leave a remote's shuffle or repeat command to the video.
@@ -479,11 +507,12 @@ export default function DirectPlayerPage() {
       ? handleSubtitleDelayChange
       : undefined;
 
+  const holdSpeed = settings?.holdToSpeedRate ?? 2.0;
   const handleHoldSpeedStart = useCallback(async () => {
     if (speedBeforeHoldRef.current !== null) return;
     speedBeforeHoldRef.current = currentPlaybackSpeed;
-    await videoRef.current?.setSpeed?.(settings?.holdToSpeedRate ?? 2.0);
-  }, [currentPlaybackSpeed, settings?.holdToSpeedRate]);
+    await videoRef.current?.setSpeed?.(holdSpeed);
+  }, [currentPlaybackSpeed, holdSpeed]);
 
   const handleHoldSpeedEnd = useCallback(async () => {
     const previousSpeed = speedBeforeHoldRef.current;
@@ -658,6 +687,15 @@ export default function DirectPlayerPage() {
     isError: false,
   });
 
+  // The subtitle whose file is on its way. Dropped by a later pick, and with
+  // the player it was made for: the next one applies the selection itself.
+  const subtitlePickRef = useRef<AbortController | null>(null);
+  const dropSubtitlePick = useCallback(() => {
+    subtitlePickRef.current?.abort();
+    subtitlePickRef.current = null;
+  }, []);
+  useEffect(() => dropSubtitlePick, [itemId, dropSubtitlePick]);
+
   // Ref to store the stream fetch function for refreshing subtitle tracks
   const refetchStreamRef = useRef<(() => Promise<Stream | null>) | null>(null);
 
@@ -693,9 +731,8 @@ export default function DirectPlayerPage() {
     currentItemIdRef.current = itemId;
     routeItemIdRef.current = itemId;
   }, [itemId]);
-  const handleGoToItem = useCallback((nextItemId: string) => {
-    routeItemIdRef.current = nextItemId;
-  }, []);
+  // The episode autoplay went on to, until it has played in the app.
+  const autoPlayedItemIdRef = useRef<string | null>(null);
 
   /** Whether MPV has reported a position for the current stream. */
   const hasLivePosition = useCallback(
@@ -776,6 +813,7 @@ export default function DirectPlayerPage() {
     // can hold up for seconds, then neither plays nor fails anything.
     let current = true;
     const fetchStreamData = async (): Promise<Stream | null> => {
+      dropSubtitlePick();
       // A remote Stop can end playback with the page still up, when there is
       // no screen to go back to: a stopped page negotiates nothing more.
       if (isPlaybackStoppedRef.current) return null;
@@ -945,6 +983,7 @@ export default function DirectPlayerPage() {
     user?.Id,
     downloadedItem,
     offline,
+    dropSubtitlePick,
   ]);
 
   useEffect(() => {
@@ -1001,6 +1040,32 @@ export default function DirectPlayerPage() {
     } else {
       videoRef.current?.play();
     }
+  };
+
+  /** Not a toggle: Pause on a paused film must not play it. */
+  const setPlayback = (playing: boolean) => {
+    if (playing !== isPlayingRef.current) {
+      void togglePlay();
+      return;
+    }
+    // Not playing yet, but about to: the film opens paused from here on.
+    if (!playing && !hasPlaybackStarted && !pausedRef.current) {
+      if (openStreamRef.current === stream) setHasPlaybackStarted(true);
+      else openingRef.current = { paused: true };
+      setPlaying(false);
+      void videoRef.current?.pause();
+    }
+  };
+
+  /**
+   * On Android the play button has the focus as the film opens, so a second OK
+   * on the film lands on it: nothing to pause or play until the file is open.
+   * By address: the same one handed again is not loaded again.
+   */
+  const pressPlayButton = () => {
+    if (Platform.OS === "android" && openStreamRef.current?.url !== stream?.url)
+      return;
+    void togglePlay();
   };
 
   // Key of the last "stopped" report, to dedupe the double teardown. The
@@ -1105,6 +1170,7 @@ export default function DirectPlayerPage() {
     // episode's player) mounts while the old 4K decoder is still alive,
     // causing OOM on low-RAM devices. Native stop() is idempotent so the
     // later React unmount cleanup is still safe.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
     // Pre-libmpv-1.0 used `stop()`:
     // videoRef.current?.stop();
@@ -1120,6 +1186,7 @@ export default function DirectPlayerPage() {
   }, [
     videoRef,
     reportPlaybackStopped,
+    dropSubtitlePick,
     releaseStream,
     stream,
     markPlaybackStopped,
@@ -1273,13 +1340,39 @@ export default function DirectPlayerPage() {
       livePositionStreamRef.current = stream;
 
       // MPV reports position in seconds, convert to ms
-      const currentTime = position * 1000;
+      const reportedMs = position * 1000;
+      const pausedSeek = pausedSeekRef.current;
+      // Once that seek has landed, only another one moves a paused film: one
+      // the page did not ask for, from the lock screen or a headset.
+      const hasMovedSince =
+        pausedSeek?.landedMs !== undefined &&
+        Date.now() - pausedSeek.landedAt >= REMOTE_SEEK_SETTLE_MS &&
+        Math.abs(reportedMs - pausedSeek.landedMs) >= PAUSED_SEEK_TOLERANCE_MS;
+      if (pausedSeek?.playback !== stream || hasMovedSince)
+        pausedSeekRef.current = null;
+      else pausedSeek.landedMs = reportedMs;
+      const currentTime = pausedSeekRef.current?.positionMs ?? reportedMs;
+
+      // Either way: it can open on an image before its resume point.
+      const movedMs = Math.abs(currentTime - ticksToMs(stream.startTicks));
+      if (
+        item.Id === autoPlayedItemIdRef.current &&
+        (AppState.currentState === "active"
+          ? movedMs > 0
+          : movedMs >= AUTOPLAY_STARTED_INACTIVE_MS)
+      )
+        autoPlayedItemIdRef.current = null;
 
       if (isBuffering && !nativeLoadingRef.current) {
         setIsBuffering(false);
       }
 
       progress.set(currentTime);
+      reportedPositionRef.current = {
+        stream,
+        ms: reportedMs,
+        at: Date.now(),
+      };
 
       // Update cache progress (current position + buffered seconds ahead)
       if (cacheSeconds !== undefined && cacheSeconds > 0) {
@@ -1396,7 +1489,9 @@ export default function DirectPlayerPage() {
       isTranscoding,
     );
 
-    const startPos = ticksToSeconds(stream.startTicks);
+    // Not rounded to the second: the controls count from the exact position. A
+    // player that starts behind it takes a card at its limit off the screen.
+    const startPos = stream.startTicks / JELLYFIN_TICKS_PER_SECOND;
 
     // Build source config - headers only needed for online streaming
     const source: MpvVideoSource = {
@@ -1427,8 +1522,23 @@ export default function DirectPlayerPage() {
       const isRemoteStream =
         mediaSource?.IsRemote && mediaSource?.Protocol === "Http";
 
-      // Only for what the Jellyfin server serves, not a remote stream.
-      if (!isRemoteStream) headers.Authorization = STREAM_AUTHORIZATION;
+      // What the source requires is for whoever fetches it: the server, unless
+      // the player streams the source's own Path (remote and not transcoded).
+      const required =
+        isRemoteStream && !mediaSource?.TranscodingUrl
+          ? stream.requiredHttpHeaders
+          : undefined;
+      // Only for what the Jellyfin server serves, a remote source it transcodes
+      // included, and never next to headers the source requires or to the login
+      // in its address.
+      if (
+        !isRemoteStream ||
+        (!hasHeaders(required) &&
+          !hasUrlLogin(stream.url) &&
+          isUrlForBaseUrl(stream.url, api?.basePath ?? ""))
+      ) {
+        headers.Authorization = STREAM_AUTHORIZATION;
+      }
 
       // Custom proxy auth headers, but only when the stream really comes from
       // the Jellyfin server: MPV applies headers to every request it makes, so
@@ -1438,15 +1548,7 @@ export default function DirectPlayerPage() {
         getJellyfinHeadersForUrl(stream.url, api?.basePath) ?? {},
       );
 
-      // What the source requires is for whoever fetches it: the server, unless
-      // the player streams the source's own Path (remote and not transcoded).
-      if (
-        isRemoteStream &&
-        !mediaSource?.TranscodingUrl &&
-        stream?.requiredHttpHeaders
-      ) {
-        Object.assign(headers, stream.requiredHttpHeaders);
-      }
+      Object.assign(headers, required);
 
       // Last, so a custom or required header of the same name is kept as is.
       const withLanguage = withAcceptLanguageForUrl(
@@ -1513,7 +1615,13 @@ export default function DirectPlayerPage() {
   const onPlaybackStateChanged = useCallback(
     async (e: { nativeEvent: MpvOnPlaybackStateChangePayload }) => {
       const { isPaused, isPlaying: playing, isLoading } = e.nativeEvent;
-      if (isLoading !== undefined) nativeLoadingRef.current = isLoading;
+      if (isLoading !== undefined) {
+        nativeLoadingRef.current = isLoading;
+        const seek = pausedSeekRef.current;
+        // Later than that, it is another seek that loads.
+        if (seek && Date.now() - seek.landedAt < REMOTE_SEEK_SETTLE_MS)
+          seek.landedAt = isLoading ? Number.POSITIVE_INFINITY : Date.now();
+      }
 
       if (playing) {
         setPlaying(true);
@@ -1554,6 +1662,7 @@ export default function DirectPlayerPage() {
         isReadyToSeek,
         isRequested,
       } = e.nativeEvent;
+      if (isReadyToSeek) openStreamRef.current = stream;
       const opening = openingRef.current;
       if (!opening) return onPlaybackStateChanged(e);
 
@@ -1583,7 +1692,7 @@ export default function DirectPlayerPage() {
         nativeEvent: { isPaused: opening.paused, isPlaying: !opening.paused },
       });
     },
-    [item?.Id, onPlaybackStateChanged, setPlaying],
+    [item?.Id, onPlaybackStateChanged, setPlaying, stream],
   );
 
   // Behind a picture in picture window the controls, which see to the end on
@@ -1594,6 +1703,35 @@ export default function DirectPlayerPage() {
   const navigation = useNavigation();
   const leavePlayer = useLeavePlayer(() => navigation.isFocused());
   const endedStreamRef = useRef<Stream | null>(null);
+  // The stream that played to its item's end: the phone's controls go on to the
+  // next episode. mpv ends one the network cut short as well, so this is judged
+  // where it ended, not where the slider is dragged afterwards.
+  const [endedStream, setEndedStream] = useState<Stream | null>(null);
+  const hasReachedItemEnd = () => {
+    if (!stream) return false;
+    const durationMs = ticksToMs(
+      getPlayingRunTimeTicks(item ?? {}, stream.mediaSource),
+    );
+    if (durationMs <= 0) return false;
+    const reported = reportedPositionRef.current;
+    // A position that comes right after a seek can date from before it: until a
+    // later one, only where the seek went tells. A seek to the last moments can
+    // end the file before any report, one away from them has left the end.
+    const asked = askedSeekRef.current;
+    if (
+      asked?.playback === stream &&
+      !(reported && reported.at - asked.at >= UNREPORTED_END_MS)
+    ) {
+      const askedLeftMs = durationMs - asked.positionMs;
+      const speed =
+        speedBeforeHoldRef.current === null ? currentPlaybackSpeed : holdSpeed;
+      if (askedLeftMs <= UNREPORTED_END_MS * speed) return true;
+      if (askedLeftMs > NEXT_EPISODE_COUNTDOWN_MS) return false;
+    }
+    const reportedMs =
+      reported?.stream === stream ? reported.ms : ticksToMs(stream.startTicks);
+    return durationMs - reportedMs <= NEXT_EPISODE_COUNTDOWN_MS;
+  };
   const stopEndedInWindow = useCallback(() => {
     if (!stream || endedStreamRef.current !== stream) return;
     // Another item was asked for, and this stream is still up until the page
@@ -1604,6 +1742,45 @@ export default function DirectPlayerPage() {
     stop();
     leavePlayer();
   }, [stream, item?.Id, itemId, stop, leavePlayer]);
+
+  // The app left as the episode ended, before iOS opened its window: the one
+  // autoplay goes on to has none, and would play behind another app, sound
+  // only. The session ends, as it does in the window. Only once iOS says
+  // "background": "inactive" is also Control Center, a notification or a call.
+  const endAutoPlayLeftBehind = useCallback(() => {
+    autoPlayedItemIdRef.current = null;
+    if (isPlaybackStoppedRef.current) return;
+    writeToLog("INFO", "Next episode not played: the app left at the end");
+    stopRef.current();
+    leavePlayer();
+  }, [leavePlayer]);
+  // The stream that ended as the app went to the background, for an autoplay
+  // that only runs after that. Not one that ends later, behind a locked screen.
+  const leftEndedStreamRef = useRef<Stream | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "background") return;
+      leftEndedStreamRef.current = endedStreamRef.current;
+      if (autoPlayedItemIdRef.current) endAutoPlayLeftBehind();
+    });
+    return () => subscription.remove();
+  }, [endAutoPlayLeftBehind]);
+
+  const handleGoToItem = useCallback(
+    (nextItemId: string, isAutoPlay: boolean) => {
+      routeItemIdRef.current = nextItemId;
+      autoPlayedItemIdRef.current = isAutoPlay ? nextItemId : null;
+      if (
+        isAutoPlay &&
+        AppState.currentState === "background" &&
+        stream &&
+        leftEndedStreamRef.current === stream
+      )
+        endAutoPlayLeftBehind();
+    },
+    [stream, endAutoPlayLeftBehind],
+  );
 
   const _onPictureInPictureChange = useCallback(
     (e: { nativeEvent: { isActive: boolean; isExpected?: boolean } }) => {
@@ -1618,7 +1795,7 @@ export default function DirectPlayerPage() {
       setIsPipMode(isActive);
       setIsPipExpected(isExpected);
       if (isActive) {
-        _setShowControls(false);
+        setShowControls(false);
         stopEndedInWindow();
       }
     },
@@ -1640,7 +1817,7 @@ export default function DirectPlayerPage() {
   // Memoize video ref functions to prevent unnecessary re-renders
   const startPictureInPicture = useCallback(async () => {
     // Hide controls BEFORE entering PiP so the window captures a clean view
-    _setShowControls(false);
+    setShowControls(false);
     setIsPipMode(true);
     return videoRef.current?.startPictureInPicture?.();
   }, []);
@@ -1654,7 +1831,9 @@ export default function DirectPlayerPage() {
   }, []);
 
   const seek = useCallback(
-    (position: number) => {
+    (askedPosition: number) => {
+      // A remote can ask for less than the start: the player stops there.
+      const position = Math.max(0, askedPosition);
       // A seek made before MPV has reported a position is where the session
       // is now. Without this a seek to 0:00 is lost: the tick it produces is
       // indistinguishable from the one MPV sends before it has a position,
@@ -1663,11 +1842,30 @@ export default function DirectPlayerPage() {
         progress.set(position);
         livePositionStreamRef.current = stream;
       }
-      if (stream) askedSeekRef.current = askSeek(stream, position);
+      if (stream) {
+        // The player stops at the end, and no later report would say so. A
+        // channel's length is only its programme's.
+        const endMs = isLiveTvItem(item)
+          ? 0
+          : ticksToMs(getPlayingRunTimeTicks(item ?? {}, stream.mediaSource));
+        const asked = askSeek(
+          stream,
+          endMs > 0 ? Math.min(position, endMs) : position,
+        );
+        askedSeekRef.current = asked;
+        pausedSeekRef.current = isPlayingRef.current
+          ? null
+          : {
+              ...asked,
+              landedAt: nativeLoadingRef.current
+                ? Number.POSITIVE_INFINITY
+                : asked.at,
+            };
+      }
       // MPV expects seconds, convert from ms
       videoRef.current?.seekTo?.(position / 1000);
     },
-    [stream, hasLivePosition, progress],
+    [stream, item, hasLivePosition, progress],
   );
 
   const skipRemotely = (command: "Rewind" | "FastForward") => {
@@ -1735,6 +1933,7 @@ export default function DirectPlayerPage() {
         // goToNextItem/goToPreviousItem: Expo Router briefly holds two players
         // during the transition, and two simultaneous decoders OOM-kill low-RAM
         // devices. Resume is preserved via the playbackPosition param.
+        dropSubtitlePick();
         videoRef.current?.destroy().catch(() => {});
         router.replace(`player/direct-player?${queryParams}` as any);
         return;
@@ -1752,8 +1951,11 @@ export default function DirectPlayerPage() {
       getSessionPositionTicks,
       getSubtitleDelay,
       getIsPaused,
+      dropSubtitlePick,
     ],
   );
+
+  const playsWithExoPlayer = getActivePlayerType(settings) === "exoplayer";
 
   // TV subtitle track change handler
   /**
@@ -1764,19 +1966,55 @@ export default function DirectPlayerPage() {
    * fired again after each external sub-add) and runtime changes.
    */
   const applySubtitleSelection = useCallback(
-    async (jellyfinSubtitleIndex: number) => {
+    async (jellyfinSubtitleIndex: number, { pickedAgain = false } = {}) => {
+      dropSubtitlePick();
+      const pick = new AbortController();
+      subtitlePickRef.current = pick;
+      const { signal } = pick;
       const subtitleStreams = stream?.mediaSource?.MediaStreams?.filter(
         (s) => s.Type === "Subtitle",
       );
+      const getExpectedExternalUrl = (s: MediaStream) =>
+        getExternalSubtitleUrl(s, { offline, basePath: api?.basePath });
+      // ExoPlayer stops loading the film while the file of the subtitle it
+      // shows is on its way, and freezes once its buffer is played. So the
+      // server has to send the file once before ExoPlayer asks for it. mpv
+      // opens each file on a thread of its own.
+      const canShow = async (trackId: number) => {
+        // Dropped while the player listed its tracks.
+        if (signal.aborted) return false;
+        const sub = subtitleStreams?.find(
+          (s) => s.Index === jellyfinSubtitleIndex,
+        );
+        const url =
+          sub?.DeliveryMethod === "External"
+            ? getExpectedExternalUrl(sub)
+            : undefined;
+        if (!api || !sub || !url?.startsWith("http")) return true;
+        if (pickedAgain) {
+          const shown = await videoRef.current
+            ?.getCurrentSubtitleTrack?.()
+            .catch(() => 0);
+          // On screen already: its file, asked for again, would take it off.
+          if (shown === trackId) return false;
+        }
+        // A later pick may be on screen already.
+        if (signal.aborted) return false;
+        // Not turned off, the last subtitle only stays a little longer.
+        await videoRef.current?.disableSubtitles?.().catch(() => {});
+        const received = await receivesSubtitleFile({ sub, url, api, signal });
+        // The pick stays, as with mpv: the next episode asks for it too.
+        return received && !signal.aborted;
+      };
       return applyMpvSubtitleSelection(videoRef.current, {
         subtitleStreams,
         jellyfinSubtitleIndex,
-        getExpectedExternalUrl: (s) =>
-          getExternalSubtitleUrl(s, { offline, basePath: api?.basePath }),
+        getExpectedExternalUrl,
         isTranscoding: Boolean(stream?.mediaSource?.TranscodingUrl),
+        canShow: playsWithExoPlayer ? canShow : undefined,
       });
     },
-    [stream?.mediaSource, offline, api?.basePath],
+    [stream?.mediaSource, offline, api, playsWithExoPlayer, dropSubtitlePick],
   );
 
   // Saved files given to mpv again because it had not kept them, this item.
@@ -1843,6 +2081,7 @@ export default function DirectPlayerPage() {
       // or on a page a Stop is taking down: neither may start a stream.
       if (AppState.currentState !== "active" || isPlaybackStoppedRef.current)
         return;
+      dropSubtitlePick();
       const queryParams = new URLSearchParams({
         itemId: item?.Id ?? "",
         audioIndex: params.audioIndex ?? String(currentAudioIndex ?? ""),
@@ -1872,6 +2111,7 @@ export default function DirectPlayerPage() {
       getSessionPositionTicks,
       getSubtitleDelay,
       getIsPaused,
+      dropSubtitlePick,
     ],
   );
 
@@ -1919,6 +2159,7 @@ export default function DirectPlayerPage() {
         return;
       }
 
+      dropSubtitlePick();
       setCurrentSubtitleIndex(index);
       if (updateRoute) router.setParams({ subtitleIndex: String(index) });
       if (isLocalSubtitleIndex(index)) {
@@ -1929,12 +2170,16 @@ export default function DirectPlayerPage() {
         return;
       }
 
-      const result = await applySubtitleSelection(index);
+      const result = await applySubtitleSelection(index, {
+        pickedAgain: index === currentSubtitleIndex,
+      });
       // Safety net: a menu-listed sub the player can't select (server-burned
       // Encode, sidecar never sub-added) needs the server to re-process the
       // stream with it.
       if (
         !offline &&
+        // None once the pick was dropped with its player.
+        subtitlePickRef.current &&
         currentItemIdRef.current === itemId &&
         (result.kind === "notFound" || result.kind === "burnedIn")
       ) {
@@ -1943,6 +2188,7 @@ export default function DirectPlayerPage() {
     },
     [
       applySubtitleSelection,
+      dropSubtitlePick,
       replaceWithTrackSelection,
       stream?.mediaSource,
       currentSubtitleIndex,
@@ -2088,6 +2334,7 @@ export default function DirectPlayerPage() {
     // Free the current mpv instance before navigating, matching goToNextItem —
     // otherwise two decoders/surfaces overlap during the transition and can
     // OOM-kill low-RAM devices.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
     router.replace(`player/direct-player?${queryParams}` as any);
   }, [
@@ -2101,6 +2348,7 @@ export default function DirectPlayerPage() {
     router,
     offline,
     serverVersion,
+    dropSubtitlePick,
   ]);
 
   // TV: Add subtitle file to player (for client-side downloaded subtitles)
@@ -2115,10 +2363,11 @@ export default function DirectPlayerPage() {
       const pos = locals.findIndex((s) => s.filePath === path);
       const index = localSubtitleIndex(Math.max(pos, 0));
       playerAddedSubtitleRef.current = { index, path };
+      dropSubtitlePick();
       setCurrentSubtitleIndex(index);
       await videoRef.current?.addSubtitleFile?.(path, true);
     },
-    [itemId],
+    [itemId, dropSubtitlePick],
   );
 
   // TV: Refresh subtitle tracks after server-side subtitle download
@@ -2191,6 +2440,7 @@ export default function DirectPlayerPage() {
     // for two 4K HDR10+ decoders) and OOM-kills the app on low-RAM
     // devices. Native stop() is idempotent so the subsequent React
     // unmount cleanup is still safe.
+    dropSubtitlePick();
     videoRef.current?.destroy().catch(() => {});
 
     router.replace(`player/direct-player?${queryParams}` as any);
@@ -2207,6 +2457,7 @@ export default function DirectPlayerPage() {
     videoRef,
     offline,
     serverVersion,
+    dropSubtitlePick,
   ]);
 
   // Apply subtitle settings after MPV has enumerated tracks; applying them on
@@ -2233,11 +2484,21 @@ export default function DirectPlayerPage() {
       buildSubtitleStyle(settings, {
         scale: effectiveScale,
         marginY: effectiveMarginY,
+        subtitle: stream?.mediaSource?.MediaStreams?.find(
+          (s) => s.Type === "Subtitle" && s.Index === currentSubtitleIndex,
+        ),
       }),
     ).catch((error: unknown) => {
       console.error("Failed to apply subtitle settings:", error);
     });
-  }, [tracksReady, settings, stream?.mediaSource, windowWidth, windowHeight]);
+  }, [
+    tracksReady,
+    settings,
+    stream?.mediaSource,
+    currentSubtitleIndex,
+    windowWidth,
+    windowHeight,
+  ]);
 
   // Apply initial playback speed when video loads
   useEffect(() => {
@@ -2286,6 +2547,13 @@ export default function DirectPlayerPage() {
 
     preloadLocalSubtitles();
   }, [isVideoLoaded, itemId]);
+
+  // The loader takes the player down: the next one opens its file again, at the
+  // same address or not.
+  useEffect(() => {
+    if (itemStatus.isLoading || streamStatus.isLoading)
+      openStreamRef.current = null;
+  }, [itemStatus.isLoading, streamStatus.isLoading]);
 
   const hasError = itemStatus.isError || streamStatus.isError;
   if (
@@ -2382,6 +2650,17 @@ export default function DirectPlayerPage() {
                 onPictureInPictureChange={_onPictureInPictureChange}
                 onPlaybackEnd={(e) => {
                   endedStreamRef.current = stream;
+                  // Not once another episode was asked for: the route can
+                  // still name this one, and it would go on a second time.
+                  if (routeItemIdRef.current === itemId && hasReachedItemEnd())
+                    setEndedStream(stream);
+                  // iOS is opening the window by itself: the controls go, as
+                  // they do when the button asks for it, and come back if it
+                  // does not open.
+                  if (e.nativeEvent.isPictureInPictureStarting) {
+                    setIsPipMode(true);
+                    leftEndedStreamRef.current = stream;
+                  }
                   if (e.nativeEvent.isInPictureInPicture) stopEndedInWindow();
                 }}
                 onLoad={() => setIsVideoLoaded(true)}
@@ -2486,6 +2765,8 @@ export default function DirectPlayerPage() {
                     mediaSource={trackMediaSource}
                     item={item}
                     togglePlay={togglePlay}
+                    setPlayback={setPlayback}
+                    onPlayButtonPress={pressPlayButton}
                     isPlaying={isPlaying}
                     isSeeking={isSeeking}
                     progress={progress}
@@ -2525,6 +2806,13 @@ export default function DirectPlayerPage() {
                     item={item}
                     togglePlay={togglePlay}
                     isPlaying={isPlaying}
+                    // Not once the route has moved on to another episode, nor
+                    // once the end closed the window and stopped the session.
+                    hasEnded={
+                      endedStream === stream &&
+                      item.Id === itemId &&
+                      !isPlaybackStopped
+                    }
                     isSeeking={isSeeking}
                     progress={progress}
                     cacheProgress={cacheProgress}

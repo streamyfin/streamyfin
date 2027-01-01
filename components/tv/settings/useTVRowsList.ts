@@ -27,7 +27,7 @@ export const useTVRowsList = ({
     contentContainerStyle: {
       paddingTop: underField ? underFieldTop : top,
       paddingBottom: bottom,
-      paddingLeft: scaleSize(TVPadding.scale * 2),
+      paddingLeft: scaleSize(TVPadding.pageScale * 2),
       paddingRight: insets.right + scaleSize(TVPadding.horizontal),
       gap: scaleSize(8),
     },

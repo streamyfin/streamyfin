@@ -23,7 +23,7 @@ import {
 } from "@/constants/Seerr";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import { useSeerr } from "@/hooks/useSeerr";
 import { useSeerrPublicSettings } from "@/hooks/useSeerrPublicSettings";
@@ -102,7 +102,7 @@ export const TVSeerrSeasons: React.FC<{
 }> = ({ details, offersRequest, reloading, onRequestSeason, firstCardRef }) => {
   const { t } = useTranslation();
   const typography = useScaledTVTypography();
-  const cardScale = useTVCardScale();
+  const textGrowth = useTVTextGrowth();
   const publicSettings = useSeerrPublicSettings();
   const specials = publicSettings?.enableSpecialEpisodes === true;
   const partial = publicSettings?.partialRequestsEnabled !== false;
@@ -173,7 +173,7 @@ export const TVSeerrSeasons: React.FC<{
             >
               <View
                 style={{
-                  width: SEERR_TV_SEASON_CARD_WIDTH * cardScale,
+                  width: scaleSize(SEERR_TV_SEASON_CARD_WIDTH) * textGrowth,
                   padding: scaleSize(18),
                   borderRadius: scaleSize(16),
                   backgroundColor: selected

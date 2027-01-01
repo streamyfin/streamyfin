@@ -21,8 +21,11 @@ export interface TVButtonProps {
   scaleAmount?: number;
   square?: boolean;
   refSetter?: (ref: ViewInstance | null) => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   nextFocusDown?: number;
   nextFocusUp?: number;
+  testID?: string;
 }
 
 const getButtonStyles = (
@@ -86,11 +89,14 @@ export const TVButton: React.FC<TVButtonProps> = ({
   scaleAmount = 1.04,
   square = false,
   refSetter,
+  onFocus,
+  onBlur,
   nextFocusDown,
   nextFocusUp,
+  testID,
 }) => {
   const { focused, handleFocus, handleBlur, animatedStyle } =
-    useTVFocusAnimation({ scaleAmount });
+    useTVFocusAnimation({ scaleAmount, onFocus, onBlur });
 
   const typography = useScaledTVTypography();
   const buttonStyles = getButtonStyles(variant, focused);
@@ -102,6 +108,7 @@ export const TVButton: React.FC<TVButtonProps> = ({
 
   return (
     <Pressable
+      testID={testID}
       ref={refSetter}
       accessibilityRole='button'
       onPress={onPress}

@@ -183,6 +183,11 @@ Add the modal route to `app/_layout.tsx`:
 />
 ```
 
+A screen shown before sign-in cannot open a route of `(auth)`: with no user, the guard
+(`redirectForAuth`) replaces it with a new sign-in page, and what was typed is lost. Such a
+modal needs a route outside `(auth)`, as `tv-account-select-modal` has. `useTVOptionModal`
+serves both sides: signed out, it opens the same sheet at `/tv-login-option-modal`.
+
 ### Usage
 
 ```typescript
@@ -417,7 +422,8 @@ Select and directional navigation throughout the page.
 The JS close handler clears the atom before the pop. On tvOS Menu, unmount clears
 it instead. The page waits for both a cleared atom and navigation focus before
 handing focus back to the Switch user row. Android TV also waits
-`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen.
+`TVSheetTiming.focusReturnDelayMs`, for the route to leave the screen. The row
+stays reachable, greyed, once "Forgot PIN?" has left nobody to switch to.
 
 ---
 

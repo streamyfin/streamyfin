@@ -1,13 +1,18 @@
 /** Result of probing a single candidate URL for a specific service. */
 export type ServerProbeOutcome =
   | { status: "ok"; meta?: Record<string, unknown> }
-  | { status: "wrong-service" }
+  /** `redirectedTo`: the other server a redirect led to, which gave the answer. */
+  | { status: "wrong-service"; redirectedTo?: string }
   /**
    * `answered`: the server replied, to refuse the request (a 403) or because
    * it is failing (a 502, or a body that never ends). Left out, nothing is
    * known to have answered.
    */
-  | { status: "unreachable"; answered?: "refused" | "failed" };
+  | {
+      status: "unreachable";
+      answered?: "refused" | "failed";
+      redirectedTo?: string;
+    };
 
 /**
  * Validates one fully-qualified candidate URL for a given service.

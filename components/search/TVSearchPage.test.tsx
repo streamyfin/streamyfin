@@ -1,7 +1,7 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
-import { TVPadding } from "@/constants/TVSizes";
+import { TV_CONTENT_GAP } from "@/constants/TVSizes";
 import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import * as scaleSizeModule from "@/utils/scaleSize";
@@ -81,7 +81,7 @@ test("keeps the Apple TV search field in place as the tab bar settles", async ()
   jest.spyOn(scaleSizeModule, "scaleSize").mockImplementation((size) => size);
   const { rerender } = await renderPage({});
 
-  const paddingTop = TVOS_TAB_BAR_TOP_INSET + TVPadding.vertical;
+  const paddingTop = TVOS_TAB_BAR_TOP_INSET + TV_CONTENT_GAP;
   expect(screen.root?.children[0]).toHaveStyle({ paddingTop });
   mockTopInset = TVOS_TAB_BAR_TOP_INSET;
   await rerender();

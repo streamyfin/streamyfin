@@ -10,6 +10,7 @@ import {
   hideSystemVolumeIndicator,
   setSystemVolume,
 } from "@/modules/system-volume";
+import { useControlsHold } from "./contexts/ControlsHoldContext";
 
 interface AudioSliderProps {
   setVisibility: (show: boolean) => void;
@@ -17,6 +18,7 @@ interface AudioSliderProps {
 
 const AudioSlider: React.FC<AudioSliderProps> = ({ setVisibility }) => {
   const isTv = Platform.isTV;
+  const holdControls = useControlsHold();
 
   const volume = useSharedValue<number>(50); // Explicitly type as number
   const min = useSharedValue<number>(0); // Explicitly type as number
@@ -95,6 +97,8 @@ const AudioSlider: React.FC<AudioSliderProps> = ({ setVisibility }) => {
         minimumValue={min}
         maximumValue={max}
         thumbWidth={0}
+        onSlidingStart={() => holdControls(true)}
+        onSlidingComplete={() => holdControls(false)}
         onValueChange={handleValueChange}
         renderBubble={() => null}
         renderThumb={() => null}

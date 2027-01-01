@@ -51,11 +51,15 @@ const {
   migrateStillWatchingSetting,
   pluginSettingsAccountAtom,
   pluginSettingsAtom,
+  readPluginValue,
+  recordDefaultsReset,
   redactPluginSettings,
   settingsAtom,
   useSettings,
   VideoPlayer,
 } = require("./settings") as typeof import("./settings");
+const { resetPlan } =
+  require("@/utils/settings/reset") as typeof import("@/utils/settings/reset");
 const { apiAtom, userAtom } =
   require("@/utils/atoms/api") as typeof import("@/utils/atoms/api");
 
@@ -106,17 +110,24 @@ describe("engine vs chrome resolution on Android TV", () => {
     expect(getActivePlayerType(s)).toBe("exoplayer");
   });
 
-  test("toggle on from the mpv default keeps the mpv profile", () => {
-    const s = { nativeVideoPlayerAndroidTV: true };
-    expect(isNativeChromeActive(s)).toBe(true);
-    expect(getActivePlayerType(s)).toBe("mpv");
-    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.MPV);
-    expect(getActiveVideoPlayerEngine({})).toBe(VideoPlayer.MPV);
+  test("an unset engine pick is ExoPlayer on Android TV", () => {
+    expect(isNativeChromeActive({})).toBe(false);
+    expect(getActivePlayerType({})).toBe("exoplayer");
+    expect(getActiveVideoPlayer({})).toBe(VideoPlayer.ExoPlayer);
+    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.ExoPlayer);
   });
 
-  test("an unset engine pick resolves to mpv everywhere", () => {
-    expect(getActivePlayerType({})).toBe("mpv");
-    expect(getActiveVideoPlayerEngine(undefined)).toBe(VideoPlayer.MPV);
+  test("an explicit MPV pick keeps MPV, chrome on or off", () => {
+    const s = {
+      videoPlayer: VideoPlayer.MPV,
+      nativeVideoPlayerAndroidTV: true,
+    };
+    expect(isNativeChromeActive(s)).toBe(true);
+    expect(getActivePlayerType(s)).toBe("mpv");
+    expect(getActiveVideoPlayerEngine(s)).toBe(VideoPlayer.MPV);
+    expect(getActiveVideoPlayer({ videoPlayer: VideoPlayer.MPV })).toBe(
+      VideoPlayer.MPV,
+    );
   });
 });
 
@@ -866,6 +877,146 @@ describe("loading the settings", () => {
     expect(
       JSON.parse(storage.getString(SETTINGS_KEY) ?? "{}").remotePlaybackQuality,
     ).toEqual(expected);
+  });
+});
+
+describe("the TV display size", () => {
+  const store = getDefaultStore();
+  const displaySize = () => store.get(effectiveSettingsAtom).tvTypographyScale;
+
+  beforeEach(() => {
+    clearMmkv();
+    store.set(settingsAtom, null);
+  });
+
+  afterEach(() => {
+    store.set(settingsAtom, null);
+    store.set(pluginSettingsAtom, undefined);
+  });
+
+  // #2984: from a sofa, the text of a first launch was too small to read.
+  test("is large on a first launch", async () => {
+    await renderHook(() => useSettings());
+
+    expect(displaySize()).toBe("large");
+  });
+
+  test.each(["small", "default", "extraLarge"])(
+    "stays %s for a viewer who has it",
+    async (size) => {
+      storage.set(SETTINGS_KEY, JSON.stringify({ tvTypographyScale: size }));
+      await renderHook(() => useSettings());
+
+      expect(displaySize()).toBe(size);
+    },
+  );
+
+  test("is the one the admin locked", async () => {
+    await renderHook(() => useSettings());
+    await act(async () => {
+      store.set(pluginSettingsAtom, {
+        tvTypographyScale: { locked: true, value: "default" },
+      } as never);
+    });
+
+    expect(displaySize()).toBe("default");
+  });
+
+  describe("on a server with the plugin", () => {
+    type Served = { locked: boolean; value: string };
+
+    /** Signs in, and hands back what the settings page would call. */
+    const signIn = async (served: Served) => {
+      let sent = served;
+      store.set(apiAtom, {
+        getStreamyfinPluginSettings: async () => ({ tvTypographyScale: sent }),
+      } as never);
+      store.set(userAtom, { Id: "bob", ServerId: "home" } as never);
+      const { result } = await renderHook(() => useSettings());
+      const refresh = () =>
+        act(async () => {
+          await result.current.refreshStreamyfinPluginSettings();
+        });
+      await refresh();
+      return {
+        choose: (tvTypographyScale: string) =>
+          act(async () => {
+            result.current.updateSettings({ tvTypographyScale } as never);
+          }),
+        serve: (next: Served) => {
+          sent = next;
+          return refresh();
+        },
+        reset: () =>
+          act(async () => {
+            const { pluginSettings, settings } = result.current;
+            const plan = resetPlan("interface", {
+              settings,
+              stored: store.get(settingsAtom),
+              plugin: pluginSettings,
+              platform: "androidtv",
+              normalize: readPluginValue,
+            } as never);
+            result.current.updateSettings(plan.app);
+            recordDefaultsReset(plan.keys, pluginSettings, "home:bob");
+          }),
+        refresh,
+      };
+    };
+
+    afterEach(async () => {
+      await cleanup();
+      store.set(apiAtom, null);
+      store.set(userAtom, null);
+      store.set(pluginSettingsAccountAtom, null);
+    });
+
+    // The plugin sends its own "default" to every server, chosen or not.
+    test("stays large when the plugin sends its own default", async () => {
+      await signIn({ locked: false, value: "default" });
+
+      expect(displaySize()).toBe("large");
+    });
+
+    test.each(["small", "large", "extraLarge"])(
+      "is the %s the admin proposes",
+      async (size) => {
+        await signIn({ locked: false, value: size });
+
+        expect(displaySize()).toBe(size);
+      },
+    );
+
+    test("is the default the admin locks, until the lock goes", async () => {
+      const { serve } = await signIn({ locked: true, value: "default" });
+      expect(displaySize()).toBe("default");
+
+      await serve({ locked: false, value: "default" });
+      expect(displaySize()).toBe("large");
+    });
+
+    test.each(["small", "default", "extraLarge"])(
+      "stays %s for a viewer who has it",
+      async (size) => {
+        storage.set(SETTINGS_KEY, JSON.stringify({ tvTypographyScale: size }));
+        await signIn({ locked: false, value: "default" });
+
+        expect(displaySize()).toBe(size);
+      },
+    );
+
+    test("goes back to large on a reset, and stays there", async () => {
+      const { choose, refresh, reset } = await signIn({
+        locked: false,
+        value: "default",
+      });
+      await choose("small");
+      expect(displaySize()).toBe("small");
+
+      await reset();
+      await refresh();
+      expect(displaySize()).toBe("large");
+    });
   });
 });
 

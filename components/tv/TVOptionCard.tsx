@@ -4,7 +4,7 @@ import { Animated, Pressable, View, type ViewInstance } from "react-native";
 import { Text } from "@/components/common/Text";
 import {
   useScaledTVTypography,
-  useTVCardScale,
+  useTVTextGrowth,
 } from "@/constants/TVTypography";
 import { scaleSize } from "@/utils/scaleSize";
 import { useTVFocusAnimation } from "./hooks/useTVFocusAnimation";
@@ -38,9 +38,9 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
     ref,
   ) => {
     const typography = useScaledTVTypography();
-    const cardScale = useTVCardScale();
-    const width = givenWidth ?? 160 * cardScale;
-    const height = givenHeight ?? 75 * cardScale;
+    const textGrowth = useTVTextGrowth();
+    const width = givenWidth ?? scaleSize(160) * textGrowth;
+    const height = givenHeight ?? scaleSize(75) * textGrowth;
     const { focused, handleFocus, handleBlur, animatedStyle } =
       useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
 

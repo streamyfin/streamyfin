@@ -4,6 +4,7 @@ import { TVOptionSelector } from "./TVOptionSelector";
 
 jest.mock("@/constants/TVTypography", () => ({
   useScaledTVTypography: () => ({ heading: 30, body: 20, callout: 20 }),
+  useTVTextGrowth: () => 1,
 }));
 // The hook only drives the focus scale; its import drags in the provider graph.
 jest.mock("@/components/tv/hooks/useTVFocusAnimation", () => ({

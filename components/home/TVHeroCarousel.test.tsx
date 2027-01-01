@@ -6,9 +6,9 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react-native";
-import { Provider as JotaiProvider } from "jotai";
+import { getDefaultStore, Provider as JotaiProvider } from "jotai";
 import type { ReactNode } from "react";
-import { Animated, Dimensions, StyleSheet } from "react-native";
+import { Animated, StyleSheet } from "react-native";
 import * as SafeAreaContext from "react-native-safe-area-context";
 import { prefetchServerImage } from "@/components/common/ServerImage";
 import {
@@ -16,10 +16,16 @@ import {
   TV_BACKDROP_DEBOUNCE_MS,
   useScaledTVSizes,
 } from "@/constants/TVSizes";
-import { TVOS_TAB_BAR_TOP_INSET } from "@/constants/Values";
+import { useScaledTVTypography } from "@/constants/TVTypography";
 import { UnderNativeTabs } from "@/test-utils/nativeTabs";
 import { stubReactNative } from "@/test-utils/reactNative";
+import {
+  defaultValues,
+  settingsAtom,
+  TVTypographyScale,
+} from "@/utils/atoms/settings";
 import * as scaleSizeModule from "@/utils/scaleSize";
+import { getTVHeroLayout, TV_HERO_TEXT_FADE_DISTANCE } from "./tvHeroLayout";
 
 stubReactNative({ isTV: true });
 
@@ -195,11 +201,19 @@ describe("TVHeroCarousel", () => {
   });
 
   it("reserves the full hero height without asking for TV focus", async () => {
-    const { result } = await renderHook(useScaledTVSizes);
-    const heroBoxHeight =
-      Dimensions.get("window").height * result.current.padding.heroHeight +
-      scaleSizeModule.scaleSize(TVOS_TAB_BAR_TOP_INSET) +
-      scaleSizeModule.scaleSize(145);
+    const { result } = await renderHook(() => ({
+      sizes: useScaledTVSizes(),
+      typography: useScaledTVTypography(),
+    }));
+    const { sizes, typography } = result.current;
+    const { height: heroBoxHeight } = getTVHeroLayout({
+      scale: defaultValues.tvTypographyScale,
+      os: "ios",
+      topInset: 0,
+      typography,
+      episode: sizes.posters.episode,
+      smallGap: sizes.gaps.small,
+    });
     await render(<TVHeroCarouselSkeleton />, { wrapper: UnderNativeTabs });
 
     const skeleton = screen.getByTestId("tv-hero-carousel-skeleton");
@@ -241,6 +255,51 @@ describe("TVHeroCarousel", () => {
       backdropUrlBefore,
     );
     expect(prefetchServerImage).not.toHaveBeenCalled();
+  });
+
+  describe("when the page scrolls down to the rows", () => {
+    const store = getDefaultStore();
+    const before = store.get(settingsAtom);
+    afterEach(() => act(async () => store.set(settingsAtom, before as never)));
+
+    const openWith = async (scale: TVTypographyScale) => {
+      jest
+        .spyOn(scaleSizeModule, "scaleSize")
+        .mockImplementation((size) => size);
+      store.set(settingsAtom, { ...defaultValues, tvTypographyScale: scale });
+      const scrollY = new Animated.Value(0);
+      await render(
+        <TVHeroCarousel items={[WITH_BACKDROP]} scrollY={scrollY} />,
+        { wrapper: UnderNativeTabs },
+      );
+      return scrollY;
+    };
+    const heroText = () => screen.getByTestId("tv-hero-text");
+
+    it.each([TVTypographyScale.Large, TVTypographyScale.ExtraLarge])(
+      "takes its text from under the tab bar in %s, and back at the top",
+      async (scale) => {
+        const scrollY = await openWith(scale);
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+
+        await act(async () => scrollY.setValue(TV_HERO_TEXT_FADE_DISTANCE));
+        expect(heroText()).toHaveStyle({ opacity: 0 });
+
+        await act(async () => scrollY.setValue(0));
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+      },
+    );
+
+    it.each([TVTypographyScale.Small, TVTypographyScale.Default])(
+      "leaves its text as it was in %s",
+      async (scale) => {
+        const scrollY = await openWith(scale);
+
+        await act(async () => scrollY.setValue(400));
+
+        expect(heroText()).toHaveStyle({ opacity: 1 });
+      },
+    );
   });
 
   // getItemImageUrl answers null for an item with no image, where the old

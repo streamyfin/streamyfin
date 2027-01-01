@@ -1,3 +1,4 @@
+import { PlaystateCommand } from "@jellyfin/sdk/lib/generated-client/models";
 import {
   AUDIOBOOK_AUTO_REWIND_STEPS,
   AUDIOBOOK_CHAPTER_STOP_SETTLE_SECONDS,
@@ -11,6 +12,8 @@ import type { AudioRemoteControls } from "@/modules/mpv-player/src/audio/Audio.t
 import { accountKeyFor } from "@/utils/accountKey";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { effectiveSettingsAtom } from "@/utils/atoms/settings";
+import { followLocalStart } from "@/utils/audio/localStarts";
+import { lookaheadBudgetBytes } from "@/utils/audio/lookahead";
 import {
   type Audiobook,
   type AudiobookChapter,
@@ -53,6 +56,7 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import { trackArtwork } from "@/utils/jellyfin/image/trackArtwork";
 import { generateAudioProfile } from "@/utils/profiles/audio";
 import { store } from "@/utils/store";
+import { isVideoSessionOpen } from "@/utils/videoSession";
 import { type AudioSession, audioSession } from "./AudioSession";
 
 // Read by the TV output too, which this module cannot be imported from: it lives with the book.
@@ -321,9 +325,10 @@ export const createBookContent = ({
     const { book, chapters, sleepTimer } = state;
     if (!book || sleepTimer.mode !== "chapter" || !isBook()) return;
     const position = bookPositionSeconds ?? bookPosition().position;
-    const chapter = chapters[chapterIndexAt(chapters, position)];
+    // Past the server's length, the file playing is still this part's.
+    const chapter = chapters[chapterInPlay(chapters, position)];
     if (!chapter) return;
-    const { partIndex } = locateBookPosition(book, position);
+    const partIndex = partIndexNow();
     const offset = partOffsets(book)[partIndex];
     const partEnd =
       offset + ticksToSecondsExact(book.parts[partIndex]?.RunTimeTicks);
@@ -423,11 +428,11 @@ export const createBookContent = ({
       // A live transcode is no file to keep.
       if (!stream?.url || stream.isTranscoding) return;
       const size = stream.mediaSource?.Size ?? 0;
-      // At most half the cache, so a part never pushes out everything else.
-      const cacheBytes =
-        ((settings()?.audioMaxCacheSizeMB ?? 500) * 1024 * 1024) / 2;
-      if (!size || size > Math.min(AUDIOBOOK_LOOKAHEAD_MAX_BYTES, cacheBytes))
-        return;
+      const maxBytes = Math.min(
+        AUDIOBOOK_LOOKAHEAD_MAX_BYTES,
+        lookaheadBudgetBytes(settings()),
+      );
+      if (!size || size > maxBytes) return;
       await audioStorage.downloadTrack(next.Id, stream.url, {
         permanent: false,
         kind: "audiobook",
@@ -519,8 +524,12 @@ export const createBookContent = ({
     // Another device may have listened since this one paused: its point wins,
     // stepped back by its age, or this one would send the server back.
     if (!isPlaying() && pausedFor >= AUDIOBOOK_RESUME_CHECK_MIN_PAUSE_MS) {
+      const filmBefore = isVideoSessionOpen();
       const ahead = await serverPointAhead(book);
       if (asked !== intent || state.book?.id !== book.id) return;
+      // A film opened here meanwhile: no book under it. On a TV, the book plays on its own.
+      const filmCame = !filmBefore && isVideoSessionOpen();
+      if (filmCame && session.getSnapshot().output === "phone") return;
       if (ahead) {
         const { point } = ahead;
         // A book finished elsewhere starts over.
@@ -601,11 +610,23 @@ export const createBookContent = ({
         startSeconds: target.partPosition,
       });
     }
+    settleSeek(position, picked);
+  };
+
+  const settleSeek = (position: number, picked: boolean) => {
     armChapterStop(position);
     showChapter();
     // A place picked by hand is where Play starts: no step back for the pause before it.
     if (picked) pausedAt = null;
     persist(picked ? { pickedAt: now() } : {});
+  };
+
+  /** To a place of the file that plays, even past the length the server says. */
+  const seekInPart = async (book: Audiobook, partPosition: number) => {
+    const place = Math.max(partPosition, 0);
+    const position = toBookPosition(book, partIndexNow(), place);
+    await session.seekTo(place);
+    settleSeek(position, true);
   };
 
   const resumeBook = async (
@@ -618,6 +639,8 @@ export const createBookContent = ({
     const owner = account();
     loadingBookId = listed.id;
     isLatestPlay = session.claimPlay();
+    // A song asked for just before may have set its own: the book playing goes on until this one is read.
+    if (isBook()) session.setRemoteControls(remoteControls()).catch(() => {});
     const book =
       lacksPartDetail(listed) && state.book?.id !== listed.id
         ? await detailed(listed)
@@ -658,6 +681,17 @@ export const createBookContent = ({
     // A finished book starts over.
     if (point.finished) return load(book, 0, 0, playing);
     return load(book, point.partIndex, point.partPosition, playing);
+  };
+
+  /** A book pressed here: songs another client adds while it is read wait for it. */
+  const startBook = (listed: Audiobook, options?: ResumeBookOptions) => {
+    const started = resumeBook(listed, options);
+    const request = opening;
+    // The claim is read again each time: closing another book gives this one a new claim.
+    const endStart = followLocalStart(
+      () => request === opening && isLatestPlay(),
+    );
+    return started.finally(endStart);
   };
 
   const seekBook = (bookPositionSeconds: number) =>
@@ -739,13 +773,13 @@ export const createBookContent = ({
   // With nothing loaded there is nothing to wait for; a book still being read for its start counts as loaded.
   const bookAhead = () => state.book?.id ?? loadingBookId;
   const addToQueue = (book: Audiobook) => {
-    if (!bookAhead()) return void resumeBook(book);
+    if (!bookAhead()) return void startBook(book);
     if (bookAhead() === book.id) return;
     if (state.queue.some((queued) => queued.id === book.id)) return;
     setState({ queue: [...state.queue, book] });
   };
   const playNext = (book: Audiobook) => {
-    if (!bookAhead()) return void resumeBook(book);
+    if (!bookAhead()) return void startBook(book);
     if (bookAhead() === book.id) return;
     setState({
       queue: [book, ...state.queue.filter((queued) => queued.id !== book.id)],
@@ -765,7 +799,7 @@ export const createBookContent = ({
     const book = state.queue[index];
     if (!book) return;
     setState({ queue: state.queue.filter((_, i) => i !== index) });
-    void resumeBook(book);
+    void startBook(book);
   };
 
   /**
@@ -866,6 +900,39 @@ export const createBookContent = ({
   const handleBookRemoteRequest = (request: "next" | "previous" | "play") => {
     if (request === "play") void play();
     else void skipChapter(request);
+  };
+
+  /** A Playstate command another device sent through the server's socket. */
+  const handleServerCommand = (data: unknown) => {
+    // The socket is one for the app: a film on screen, or music, has its own.
+    // A book left alone since the launch plays nothing to act on.
+    const { book } = state;
+    if (!book || !isBook() || !session.getSnapshot().live) return;
+    if (isVideoSessionOpen()) return;
+    const command = data as {
+      Command?: string;
+      SeekPositionTicks?: number | null;
+    } | null;
+    switch (command?.Command) {
+      case PlaystateCommand.PlayPause:
+        void toggle();
+        break;
+      case PlaystateCommand.Pause:
+        void pause();
+        break;
+      case PlaystateCommand.Unpause:
+        void play();
+        break;
+      case PlaystateCommand.Stop:
+        void stop();
+        break;
+      case PlaystateCommand.Seek:
+        // The server knows the part as the item playing.
+        if (typeof command.SeekPositionTicks === "number") {
+          void seekInPart(book, ticksToSecondsExact(command.SeekPositionTicks));
+        }
+        break;
+    }
   };
 
   const attach = () => {
@@ -1126,7 +1193,7 @@ export const createBookContent = ({
         listeners.delete(listener);
       };
     },
-    resumeBook,
+    resumeBook: startBook,
     play,
     pause,
     toggle,
@@ -1149,6 +1216,7 @@ export const createBookContent = ({
     markFinishedHere,
     markUnfinishedHere,
     handleBookRemoteRequest,
+    handleServerCommand,
     bookPosition,
     attach,
     keepAttached,

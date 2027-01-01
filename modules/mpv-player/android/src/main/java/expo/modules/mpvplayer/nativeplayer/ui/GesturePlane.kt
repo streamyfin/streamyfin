@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,21 +68,29 @@ fun GesturePlane(
     var dragSuppressed by remember { mutableStateOf(false) }
     var pinchFlipped by remember { mutableStateOf(false) }
 
+    // A drag cut short by the lock never reaches its end, and a slider left held would keep the controls up for good.
+    DisposableEffect(viewModel.controlsLocked) {
+        onDispose {
+            viewModel.brightnessController?.isUserInteracting = false
+            viewModel.volumeController?.isUserInteracting = false
+        }
+    }
+
+    val doubleTapSeeks = viewModel.uiOptions.doubleTapToSeekEnabled && !viewModel.controlsLocked && !viewModel.isLive
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(doubleTapSeeks) {
                 detectTapGestures(
                     onTap = {
                         viewModel.toggleControls()
                     },
-                    onDoubleTap = { offset ->
-                        if (viewModel.uiOptions.doubleTapToSeekEnabled && !viewModel.controlsLocked && !viewModel.isLive) {
-                            val isRightHalf = offset.x >= (size.width / 2)
-                            viewModel.doubleTapSeek(forward = isRightHalf)
-                        } else {
-                            viewModel.toggleControls()
-                        }
+                    // Null unless it seeks: with one, every tap waits to see whether a second follows.
+                    onDoubleTap = if (doubleTapSeeks) {
+                        { offset -> viewModel.doubleTapSeek(forward = offset.x >= size.width / 2) }
+                    } else {
+                        null
                     },
                     onLongPress = {
                         if (!viewModel.controlsLocked && viewModel.uiOptions.holdToSpeedEnabled) {

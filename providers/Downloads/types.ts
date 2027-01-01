@@ -3,6 +3,7 @@ import type {
   MediaSourceInfo,
 } from "@jellyfin/sdk/lib/generated-client/models";
 import { Bitrate } from "@/components/BitrateSelector";
+import type { PickedTracks } from "@/utils/downloads/recordedTracks";
 
 /**
  * Represents the data for downloaded trickplay files.
@@ -23,6 +24,8 @@ interface UserData {
   audioStreamIndex: number;
   /** Whether the downloaded file was transcoded (has only one audio track). */
   isTranscoded: boolean;
+  /** Which tracks were picked by language in the sheet of a season or series. */
+  pickedTracks?: PickedTracks;
 }
 
 /** Represents a segment of time in a media item, used for intro/credit skipping. */
