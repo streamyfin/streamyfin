@@ -21,11 +21,22 @@ jest.mock("@/utils/atoms/api", () => {
   return { apiAtom: atom(null), userAtom: atom(null) };
 });
 
+const mockToggleFavorite = jest.fn();
+jest.mock("@/hooks/useFavorite", () => ({
+  useFavorite: () => ({
+    isFavorite: false,
+    toggleFavorite: mockToggleFavorite,
+  }),
+}));
+
 const DELETE = 0;
 const CANCEL = 1;
 
 /** Opens the sheet; the server answers what the playlist itself allows. */
-const show = async (canDelete?: boolean) => {
+const show = async (
+  canDelete?: boolean,
+  props: Partial<React.ComponentProps<typeof PlaylistOptionsSheet>> = {},
+) => {
   const api = makeApi();
   const answer = { status: canDelete === undefined ? 503 : 200, canDelete };
   api.mock
@@ -54,6 +65,7 @@ const show = async (canDelete?: boolean) => {
           // What a list of playlists says of another user's, too.
           playlist={{ Id: "playlist-1", Name: "Gym", CanDelete: true }}
           onDeleted={onDeleted}
+          {...props}
         />
       </QueryClientProvider>
     </Provider>,
@@ -98,4 +110,25 @@ test("says when it could not check, and checks again", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "home.retry" }));
   await allowed();
   expect(screen.queryByText("music.playlists.delete_not_checked")).toBeNull();
+});
+
+// Android's header keeps two buttons: these stand beside the menu on iOS.
+test("holds what the header has no room for, and closes on it", async () => {
+  const setOpen = jest.fn();
+  const onShuffle = jest.fn();
+  await show(true, { setOpen, onShuffle, hasFavorite: true });
+
+  await fireEvent.press(screen.getByText("player.shuffle"));
+  expect(onShuffle).toHaveBeenCalledTimes(1);
+  await fireEvent.press(
+    screen.getByText("music.track_options.add_to_favorites"),
+  );
+  expect(mockToggleFavorite).toHaveBeenCalledTimes(1);
+  expect(setOpen.mock.calls).toEqual([[false], [false]]);
+});
+
+test("has only the playlist's own options where they have buttons", async () => {
+  await show(true);
+  expect(screen.queryByText("player.shuffle")).toBeNull();
+  expect(screen.queryByText("music.track_options.add_to_favorites")).toBeNull();
 });

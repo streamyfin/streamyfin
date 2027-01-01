@@ -5,13 +5,16 @@ import { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { AddToFavorites } from "@/components/AddToFavorites";
 import { OutputButton } from "@/components/cast/OutputButton";
-import { HeaderButtonGroup } from "@/components/common/HeaderButton";
+import {
+  HeaderButtonGroup,
+  headerKeepsTwo,
+} from "@/components/common/HeaderButton";
 import { Image } from "@/components/common/ServerImage";
 import {
   ItemPageSkeleton,
   PlayRowSkeleton,
 } from "@/components/ItemPageSkeleton";
-import { ItemMoreMenu } from "@/components/item/ItemMoreMenu";
+import { ItemMoreMenu, ItemOverflowMenu } from "@/components/item/ItemMoreMenu";
 import { ParallaxScrollView } from "@/components/ParallaxPage";
 import { SimilarItems } from "@/components/SimilarItems";
 import { NextUp } from "@/components/series/NextUp";
@@ -162,13 +165,15 @@ const page: React.FC = () => {
       return;
     }
 
+    const keepsTwo = headerKeepsTwo();
+    const Menu = keepsTwo ? ItemOverflowMenu : ItemMoreMenu;
     navigation.setOptions({
       headerRight: () =>
         !Platform.isTV && !isLoading && item ? (
           <HeaderButtonGroup>
             <OutputButton offline={isOffline} />
-            <AddToFavorites item={item} />
-            <ItemMoreMenu
+            {!keepsTwo && <AddToFavorites item={item} />}
+            <Menu
               item={item}
               // The trailer is there without episodes, a group is not.
               canSyncPlay={!!allEpisodes?.length}

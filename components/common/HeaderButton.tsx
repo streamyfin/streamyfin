@@ -123,6 +123,12 @@ export const headerPress = ({
       }
     : undefined;
 
+/**
+ * Whether the header ends with two buttons at most: the page's first, and a
+ * "..." with the rest of them in its menu. Material's rule, on Android only.
+ */
+export const headerKeepsTwo = (): boolean => headerFill() !== null;
+
 /** The box of a glyph that opens a menu, as large as a `HeaderButton`'s. */
 export const HeaderGlyph: React.FC<PropsWithChildren> = ({ children }) => (
   <View style={{ height: HEADER_ICON_SIZE, width: HEADER_ICON_SIZE }}>

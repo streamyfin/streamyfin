@@ -15,13 +15,16 @@ import { Platform, View } from "react-native";
 import { type Bitrate } from "@/components/BitrateSelector";
 import { OutputButton } from "@/components/cast/OutputButton";
 import type { BottomSheetModal } from "@/components/common/BottomSheetModal";
-import { HeaderButtonGroup } from "@/components/common/HeaderButton";
+import {
+  HeaderButtonGroup,
+  headerKeepsTwo,
+} from "@/components/common/HeaderButton";
 import { ItemImage } from "@/components/common/ItemImage";
 import { Text } from "@/components/common/Text";
 import { DownloadPageItem } from "@/components/DownloadItem";
 import { ItemCollections } from "@/components/ItemCollections";
 import { ItemCredits } from "@/components/item/ItemCredits";
-import { ItemMoreMenu } from "@/components/item/ItemMoreMenu";
+import { ItemMoreMenu, ItemOverflowMenu } from "@/components/item/ItemMoreMenu";
 import { ItemPeopleSections } from "@/components/item/ItemPeopleSections";
 import { UnplayableNotice } from "@/components/item/UnplayableNotice";
 import { MediaSourceButton } from "@/components/MediaSourceButton";
@@ -181,40 +184,45 @@ const ItemContentMobile: React.FC<ItemContentProps> = ({
     if (!headerHasButtons || !itemWithSources || isItemProvisional) {
       navigation.setOptions({ headerRight: undefined });
     } else if (!Platform.isTV) {
+      const menu = item && {
+        item,
+        // A group plays from the server: a downloaded copy has
+        // nothing to start one with.
+        canSyncPlay: !isOffline,
+        // Sends the item's id to another session as a Play command.
+        // The server expands a container into its items on the way,
+        // so only an unplayable leaf (a Book, a Photo) has nothing
+        // to offer the other session.
+        canPlayRemotely:
+          canPlayInRemoteSession(item) &&
+          !!user?.Policy?.IsAdministrator &&
+          !settings.hideRemoteSessionButton,
+        canAddToWatchlist:
+          !!settings.streamyStatsServerUrl && !settings.hideWatchlistsTab,
+      };
+      const isProgram = item?.Type === "Program";
+      const keepsTwo = headerKeepsTwo();
       navigation.setOptions({
         headerRight: () =>
-          item && (
+          menu && (
             <HeaderButtonGroup>
               <OutputButton offline={isOffline} />
               {/* Until the selected version's own state is in, the
                   toggle would mark the primary version instead. */}
-              {item.Type !== "Program" && (
+              {!isProgram && !keepsTwo && (
                 <PlayedStatus
-                  items={[versionItem ?? item]}
+                  items={[versionItem ?? menu.item]}
                   size='large'
                   pointerEvents={isVersionPending ? "none" : "auto"}
                 />
               )}
-              {item.Type !== "Program" && <AddToFavorites item={item} />}
-              {item.Type !== "Program" && (
-                <ItemMoreMenu
-                  item={item}
-                  // A group plays from the server: a downloaded copy has
-                  // nothing to start one with.
-                  canSyncPlay={!isOffline}
-                  // Sends the item's id to another session as a Play command.
-                  // The server expands a container into its items on the way,
-                  // so only an unplayable leaf (a Book, a Photo) has nothing
-                  // to offer the other session.
-                  canPlayRemotely={
-                    canPlayInRemoteSession(item) &&
-                    !!user?.Policy?.IsAdministrator &&
-                    !settings.hideRemoteSessionButton
-                  }
-                  canAddToWatchlist={
-                    !!settings.streamyStatsServerUrl &&
-                    !settings.hideWatchlistsTab
-                  }
+              {!isProgram && !keepsTwo && <AddToFavorites item={menu.item} />}
+              {!isProgram && !keepsTwo && <ItemMoreMenu {...menu} />}
+              {!isProgram && keepsTwo && (
+                <ItemOverflowMenu
+                  {...menu}
+                  playedItem={versionItem ?? menu.item}
+                  isPlayedPending={isVersionPending}
                 />
               )}
             </HeaderButtonGroup>

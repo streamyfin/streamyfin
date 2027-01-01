@@ -87,6 +87,7 @@ jest.mock("@/components/syncplay/SyncPlayButton", () => ({
 }));
 jest.mock("@/components/item/ItemMoreMenu", () => ({
   ItemMoreMenu: () => null,
+  ItemOverflowMenu: () => null,
 }));
 jest.mock("@/components/ParallaxPage", () => ({
   ParallaxScrollView: () => null,

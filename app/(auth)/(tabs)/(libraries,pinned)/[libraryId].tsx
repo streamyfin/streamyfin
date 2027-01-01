@@ -35,6 +35,7 @@ import { FloatingChips } from "@/components/common/FloatingChips";
 import {
   HeaderButton,
   HeaderButtonGroup,
+  headerKeepsTwo,
 } from "@/components/common/HeaderButton";
 import { HeaderIcon } from "@/components/common/HeaderIcon";
 import { LoadError } from "@/components/common/LoadError";
@@ -1059,7 +1060,7 @@ const LibraryPage = () => {
             canQueue ? (
               <LibraryPlayButtons
                 onPlayAll={playAll}
-                onShuffle={shuffle}
+                onShuffle={headerKeepsTwo() ? undefined : shuffle}
                 disabled={isEmpty || isStarting}
               >
                 {playlistMenu}
@@ -1249,6 +1250,11 @@ const LibraryPage = () => {
           open={playlistOptionsOpen}
           setOpen={setPlaylistOptionsOpen}
           playlist={library ?? null}
+          onShuffle={
+            canQueue && headerKeepsTwo() && !isEmpty && !isStarting
+              ? shuffle
+              : undefined
+          }
         />
       )}
     </>

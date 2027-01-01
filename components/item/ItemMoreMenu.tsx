@@ -15,6 +15,8 @@ import {
   WatchlistSheet,
   type WatchlistSheetRef,
 } from "@/components/watchlists/WatchlistSheet";
+import { useFavorite } from "@/hooks/useFavorite";
+import { useMarkAsPlayed } from "@/hooks/useMarkAsPlayed";
 import { useSyncPlaySheet } from "@/hooks/useSyncPlaySheet";
 import { useStreamystatsEnabled } from "@/hooks/useWatchlists";
 import { useSyncPlay } from "@/providers/SyncPlayProvider";
@@ -30,6 +32,8 @@ interface Props {
   onShuffle?: () => void;
   canPlayRemotely: boolean;
   canAddToWatchlist: boolean;
+  /** What the menu starts with. */
+  firstOptions?: ActionOption[];
 }
 
 const TRIGGER = (
@@ -46,6 +50,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
   onShuffle,
   canPlayRemotely,
   canAddToWatchlist,
+  firstOptions,
 }) => {
   const { t } = useTranslation();
   const openSyncPlay = useSyncPlaySheet();
@@ -58,7 +63,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
   const trailerUrl = item.RemoteTrailers?.[0]?.Url;
 
   const groups = useMemo<OptionGroup[]>(() => {
-    const options: ActionOption[] = [];
+    const options: ActionOption[] = [...(firstOptions ?? [])];
     if (hasWatchlists)
       options.push({
         type: "action",
@@ -103,6 +108,7 @@ export const ItemMoreMenu: React.FC<Props> = ({
   }, [
     t,
     item,
+    firstOptions,
     hasWatchlists,
     canSyncPlay,
     syncPlayItems,
@@ -137,4 +143,71 @@ export const ItemMoreMenu: React.FC<Props> = ({
       )}
     </>
   );
+};
+
+interface OverflowProps extends Omit<Props, "firstOptions"> {
+  /** What is marked as played, the version picked. Without it, nothing is. */
+  playedItem?: BaseItemDto;
+  /** Until that version's own state is in, another one would be marked. */
+  isPlayedPending?: boolean;
+}
+
+/**
+ * The menu where the header keeps two buttons: it starts with the ones that
+ * stand beside the menu on iOS, `PlayedStatus` and `AddToFavorites`.
+ */
+export const ItemOverflowMenu: React.FC<OverflowProps> = ({
+  playedItem,
+  isPlayedPending = false,
+  ...menu
+}) => {
+  const { t } = useTranslation();
+  const { isFavorite, favoriteMutation } = useFavorite(menu.item);
+  const { mutate: setFavorite } = favoriteMutation;
+  const playedItems = useMemo(
+    () => (playedItem ? [playedItem] : []),
+    [playedItem],
+  );
+  const markAsPlayed = useMarkAsPlayed(playedItems);
+  const isPlayed = !!playedItem?.UserData?.Played;
+  const canMarkPlayed = !!playedItem;
+
+  const firstOptions = useMemo<ActionOption[]>(
+    () => [
+      ...(canMarkPlayed
+        ? [
+            {
+              type: "action" as const,
+              label: t(
+                isPlayed
+                  ? "common.mark_as_not_played"
+                  : "common.mark_as_played",
+              ),
+              disabled: isPlayedPending,
+              onPress: () => void markAsPlayed(!isPlayed),
+            },
+          ]
+        : []),
+      {
+        type: "action",
+        label: t(
+          isFavorite
+            ? "music.track_options.remove_from_favorites"
+            : "music.track_options.add_to_favorites",
+        ),
+        onPress: () => setFavorite(!isFavorite),
+      },
+    ],
+    [
+      t,
+      canMarkPlayed,
+      isPlayed,
+      isPlayedPending,
+      markAsPlayed,
+      isFavorite,
+      setFavorite,
+    ],
+  );
+
+  return <ItemMoreMenu {...menu} firstOptions={firstOptions} />;
 };
