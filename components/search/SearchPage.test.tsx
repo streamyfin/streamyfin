@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react-native";
 import i18next from "i18next";
 import { getDefaultStore } from "jotai";
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 import { initReactI18next } from "react-i18next";
 import SearchPage from "@/app/(auth)/(tabs)/(search)/index";
 import { apiAtom } from "@/providers/JellyfinProvider";
@@ -30,7 +30,7 @@ const mockSearchBar: {
   placeholder?: string;
   onChangeText?: (e: { nativeEvent: { text: string } }) => void;
 } = {};
-const mockHeader: { title?: () => ReactNode } = {};
+const mockHeader: { title?: () => ReactElement } = {};
 jest.mock("expo-router", () => {
   const navigation = {
     setOptions: ({
@@ -38,7 +38,7 @@ jest.mock("expo-router", () => {
       headerTitle,
     }: {
       headerSearchBarOptions?: typeof mockSearchBar;
-      headerTitle?: () => ReactNode;
+      headerTitle?: () => ReactElement;
     }) => {
       Object.assign(mockSearchBar, headerSearchBarOptions);
       mockHeader.title = headerTitle;
@@ -139,7 +139,7 @@ describe("SearchPage", () => {
     const api = getDefaultStore().get(apiAtom) as ReturnType<typeof makeApi>;
     api.mock.reset();
     api.mock.onAny().reply(() => new Promise(() => {}));
-    await render(mockHeader.title?.());
+    await render(mockHeader.title!());
     await fireEvent.changeText(screen.getByTestId("search-field"), "star");
     expect(screen.getByTestId("search-field").props.value).toBe("star");
 

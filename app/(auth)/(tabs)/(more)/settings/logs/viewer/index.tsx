@@ -147,7 +147,10 @@ export default function Page() {
         className={`flex flex-row justify-end py-2 px-4 ${header.inset ? "" : "bg-black"}`}
         // On Android the chips stay below the clear header, and the logs pass
         // behind both.
-        style={{ gap: CHIP_GAP, paddingTop: header.inset + 8 }}
+        style={{
+          gap: CHIP_GAP,
+          ...(header.inset ? { paddingTop: header.inset + 8 } : null),
+        }}
       >
         <FilterButton
           id={orderFilterId}
