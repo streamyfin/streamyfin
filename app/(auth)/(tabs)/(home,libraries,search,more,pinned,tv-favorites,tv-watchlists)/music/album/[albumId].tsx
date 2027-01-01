@@ -25,6 +25,7 @@ import { useLeaveWhenGone } from "@/hooks/useLeaveWhenGone";
 import { useTracksDownload } from "@/hooks/useTracksDownload";
 import { apiAtom, userAtom } from "@/providers/JellyfinProvider";
 import { useMusicPlayer } from "@/providers/MusicPlayerProvider";
+import { OfflineModeProvider } from "@/providers/OfflineModeProvider";
 import { trackArtistId } from "@/utils/music/trackDownloads";
 import { runtimeTicksToMinutes } from "@/utils/time";
 
@@ -171,62 +172,65 @@ export default function AlbumDetailScreen() {
     );
   }
 
+  // The sheets of the songs lead on from here: they keep the album offline.
   return (
-    <FlashList
-      data={tracks || []}
-      {...listProps}
-      ListHeaderComponent={
-        <CoverPageTop
-          {...topProps}
-          placeholderIcon='disc'
-          artist={album.AlbumArtist || album.Artists?.join(", ")}
-          onArtistPress={artistId ? handleArtistPress : undefined}
-          details={[
-            album.ProductionYear,
-            tracks && t("music.song_count", { count: tracks.length }),
-            totalDuration,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          onPlay={handlePlayAll}
-          onShuffle={handleShuffle}
-          onDownload={isOffline ? undefined : download}
-          isDownloading={isDownloading}
-          downloadPercent={percent}
-          isDownloaded={isDownloaded}
-        />
-      }
-      renderItem={({ item, index }) => (
-        <MusicTrackItem
-          track={item}
-          index={index + 1}
-          queue={tracks}
-          showArtwork={false}
-          onOptionsPress={handleTrackOptionsPress}
-        />
-      )}
-      keyExtractor={(item) => item.Id!}
-      ListFooterComponent={
-        <>
-          <TrackOptionsSheet
-            open={trackOptionsOpen}
-            setOpen={setTrackOptionsOpen}
-            track={selectedTrack}
-            onAddToPlaylist={handleAddToPlaylist}
+    <OfflineModeProvider isOffline={isOffline}>
+      <FlashList
+        data={tracks || []}
+        {...listProps}
+        ListHeaderComponent={
+          <CoverPageTop
+            {...topProps}
+            placeholderIcon='disc'
+            artist={album.AlbumArtist || album.Artists?.join(", ")}
+            onArtistPress={artistId ? handleArtistPress : undefined}
+            details={[
+              album.ProductionYear,
+              tracks && t("music.song_count", { count: tracks.length }),
+              totalDuration,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            onPlay={handlePlayAll}
+            onShuffle={handleShuffle}
+            onDownload={isOffline ? undefined : download}
+            isDownloading={isDownloading}
+            downloadPercent={percent}
+            isDownloaded={isDownloaded}
           />
-          <PlaylistPickerSheet
-            open={playlistPickerOpen}
-            setOpen={setPlaylistPickerOpen}
-            trackToAdd={selectedTrack}
-            onCreateNew={handleCreateNewPlaylist}
+        }
+        renderItem={({ item, index }) => (
+          <MusicTrackItem
+            track={item}
+            index={index + 1}
+            queue={tracks}
+            showArtwork={false}
+            onOptionsPress={handleTrackOptionsPress}
           />
-          <CreatePlaylistModal
-            open={createPlaylistOpen}
-            setOpen={setCreatePlaylistOpen}
-            initialTrackId={selectedTrack?.Id}
-          />
-        </>
-      }
-    />
+        )}
+        keyExtractor={(item) => item.Id!}
+        ListFooterComponent={
+          <>
+            <TrackOptionsSheet
+              open={trackOptionsOpen}
+              setOpen={setTrackOptionsOpen}
+              track={selectedTrack}
+              onAddToPlaylist={handleAddToPlaylist}
+            />
+            <PlaylistPickerSheet
+              open={playlistPickerOpen}
+              setOpen={setPlaylistPickerOpen}
+              trackToAdd={selectedTrack}
+              onCreateNew={handleCreateNewPlaylist}
+            />
+            <CreatePlaylistModal
+              open={createPlaylistOpen}
+              setOpen={setCreatePlaylistOpen}
+              initialTrackId={selectedTrack?.Id}
+            />
+          </>
+        }
+      />
+    </OfflineModeProvider>
   );
 }

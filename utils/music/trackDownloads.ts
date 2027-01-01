@@ -12,6 +12,7 @@ import {
   cancelDownload,
   deleteTrack,
   downloadTrack,
+  getSongDownloads,
   getStoredSize,
   getUnknownSongDownloads,
   isCached,
@@ -24,6 +25,8 @@ import { getJellyfinHeadersForUrl } from "@/utils/customHeaders";
 import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import {
   type AlbumDownload,
+  albumDownloads,
+  isOfAlbum,
   slimSong,
   songGroupId,
 } from "@/utils/music/songDownloads";
@@ -63,8 +66,14 @@ const tellFailures = () => {
 };
 
 // Lists still being started, one song after the other, each with the albums
-// cancelled meanwhile: none of their songs starts after that.
-const startingLists = new Set<Set<string>>();
+// cancelled meanwhile: none of their songs starts after that. Deleting all the
+// music cancels every one of them, an album included that has no song on its
+// way yet.
+interface StartingList {
+  cancelledAlbums: Set<string>;
+  isAllCancelled: boolean;
+}
+const startingLists = new Set<StartingList>();
 
 /** Keeps songs on the phone: those not there yet, and not on their way. */
 export const downloadSongs = async (
@@ -74,11 +83,15 @@ export const downloadSongs = async (
 ): Promise<SongsDownloadResult> => {
   tellFailures();
   const result = { started: 0, unavailable: 0, failed: 0 };
-  const cancelledAlbums = new Set<string>();
-  startingLists.add(cancelledAlbums);
+  const list: StartingList = {
+    cancelledAlbums: new Set(),
+    isAllCancelled: false,
+  };
+  startingLists.add(list);
   try {
     for (const song of songs) {
-      const isCancelled = () => cancelledAlbums.has(songGroupId(song));
+      const isCancelled = () =>
+        list.isAllCancelled || list.cancelledAlbums.has(songGroupId(song));
       if (!song.Id || isCancelled()) continue;
       if (isPermanentlyDownloaded(song.Id) || isPermanentDownloading(song.Id))
         continue;
@@ -95,7 +108,7 @@ export const downloadSongs = async (
         result.unavailable += 1;
         continue;
       }
-      await downloadTrack(song.Id, stream.url, {
+      const hasStarted = await downloadTrack(song.Id, stream.url, {
         permanent: true,
         song: slimSong(song),
         container: stream.mediaSource?.Container || undefined,
@@ -103,29 +116,48 @@ export const downloadSongs = async (
       });
       // Cancelled while this one was starting: the cancel missed it.
       if (isCancelled()) cancelDownload(song.Id);
+      // A start the phone refused sends no event: it is told with the result.
+      else if (!hasStarted) result.failed += 1;
       else result.started += 1;
     }
   } finally {
-    startingLists.delete(cancelledAlbums);
+    startingLists.delete(list);
   }
   return result;
 };
 
+// The album as the screen showed it can be old by the time its button is
+// pressed, or its question answered: a song has arrived since, or another one
+// started. What is stopped and deleted is read from the storage then.
+const songsOfAlbumNow = (download: AlbumDownload) =>
+  getSongDownloads().filter(
+    ({ song }) => !!song.Id && isOfAlbum(song, download),
+  );
+
 /** Stops what is still on its way of an album; the songs already here stay. */
-export const cancelAlbumDownload = ({ id, downloading }: AlbumDownload) => {
-  for (const cancelledAlbums of startingLists) cancelledAlbums.add(id);
-  for (const song of downloading) if (song.Id) cancelDownload(song.Id);
+export const cancelAlbumDownload = (download: AlbumDownload) => {
+  for (const list of startingLists) list.cancelledAlbums.add(download.id);
+  for (const { song, isDownloading } of songsOfAlbumNow(download))
+    if (isDownloading && song.Id) cancelDownload(song.Id);
 };
 
 /** Takes an album off the phone, with what is still on its way. */
 export const deleteAlbumDownload = async (download: AlbumDownload) => {
   cancelAlbumDownload(download);
-  for (const song of download.songs) if (song.Id) await deleteTrack(song.Id);
+  for (const { song } of songsOfAlbumNow(download))
+    if (song.Id) await deleteTrack(song.Id);
 };
 
-/** Takes the listed albums off the phone: the music the downloads screen shows. */
-export const deleteAlbumDownloads = async (downloads: AlbumDownload[]) => {
-  for (const download of downloads) await deleteAlbumDownload(download);
+/**
+ * Takes the music of a server off the phone, with what is on its way and what
+ * was about to start. The songs nothing is known of go too: they are on no
+ * album's card, and no other button would reach them.
+ */
+export const deleteAllMusic = async (serverId: string | null | undefined) => {
+  for (const list of startingLists) list.isAllCancelled = true;
+  for (const download of albumDownloads(getSongDownloads(), serverId))
+    await deleteAlbumDownload(download);
+  for (const itemId of getUnknownSongDownloads()) await deleteTrack(itemId);
 };
 
 /**

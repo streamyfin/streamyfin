@@ -44,7 +44,7 @@ import {
   getDownloadedBooks,
 } from "@/utils/audiobooks/storage";
 import { writeToLog } from "@/utils/log";
-import { deleteAlbumDownloads } from "@/utils/music/trackDownloads";
+import { deleteAllMusic } from "@/utils/music/trackDownloads";
 
 /** Room under each card for its two text lines and the file size. */
 const CARD_FOOTER_HEIGHT = 78;
@@ -312,7 +312,7 @@ export default function DownloadsPage() {
 
   // Music is no file of the video downloads: "Delete all" left it on the phone.
   const deleteMusic = () =>
-    deleteAlbumDownloads(albumDownloads)
+    deleteAllMusic(user?.ServerId)
       .then(() =>
         toast.success(
           t("home.downloads.toasts.deleted_all_music_successfully"),

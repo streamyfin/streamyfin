@@ -10,6 +10,7 @@ import {
   rememberSongDownloads,
 } from "@/providers/AudioStorage";
 import { fakeAudioDownloads } from "@/test-utils/fakeAudioDownloads";
+import { fakeFiles } from "@/test-utils/fileSystem";
 import { storage } from "@/utils/mmkv";
 import { albumDownloads, slimSong, watchSongsDownload } from "./songDownloads";
 
@@ -58,6 +59,19 @@ describe("the songs downloaded", () => {
     fakeAudioDownloads.complete("a");
     expect(listed()).toEqual([["a", "here"]]);
     expect(getSongDownloads()[0].song.Album).toBe("Golden Hour");
+  });
+
+  // The file went missing, the record of it stayed: the new download was
+  // listed as here, with the old size and nothing to cancel it by.
+  test("a song downloaded again for its lost file is on its way", async () => {
+    await start(song("a"));
+    fakeAudioDownloads.complete("a");
+    fakeFiles.clear();
+    await start(song("a"));
+
+    expect(fakeAudioDownloads.running()).toEqual(["a"]);
+    expect(listed()).toEqual([["a", "on its way"]]);
+    expect(getSongDownloads()[0].size).toBe(0);
   });
 
   test.each([
@@ -286,6 +300,23 @@ describe("following the download of songs", () => {
       isDownloaded: false,
       isDownloading: false,
       percent: 0,
+    });
+    stop();
+  });
+
+  // React subscribes a moment after it first reads: what ended in between was
+  // heard by nobody, and the ring stayed where it was.
+  test("knows of a song that arrived before anyone listened", async () => {
+    await start(song("a"));
+    const watched = watchSongsDownload(["a"]);
+    fakeAudioDownloads.complete("a");
+    const listener = jest.fn();
+    const stop = watched.subscribe(listener);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(watched.getSnapshot()).toMatchObject({
+      isDownloaded: true,
+      percent: 100,
     });
     stop();
   });

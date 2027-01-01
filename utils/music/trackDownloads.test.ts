@@ -4,7 +4,9 @@ import {
   cancelDownload,
   deleteTrack,
   downloadTrack,
+  getSongDownloads,
   getStoredSize,
+  getUnknownSongDownloads,
   isCached,
   isPermanentDownloading,
   isPermanentlyDownloaded,
@@ -14,7 +16,7 @@ import { getAudioStreamUrl } from "@/utils/jellyfin/audio/getAudioStreamUrl";
 import {
   cancelAlbumDownload,
   deleteAlbumDownload,
-  deleteAlbumDownloads,
+  deleteAllMusic,
   downloadSongs,
   songsDownloadError,
   trackOptionState,
@@ -24,8 +26,10 @@ jest.mock("@/providers/AudioStorage", () => ({
   audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
   cancelDownload: jest.fn(),
   deleteTrack: jest.fn(async () => {}),
-  downloadTrack: jest.fn(async () => {}),
+  downloadTrack: jest.fn(async () => true),
+  getSongDownloads: jest.fn(() => []),
   getStoredSize: jest.fn(),
+  getUnknownSongDownloads: jest.fn(() => []),
   isCached: jest.fn(),
   isPermanentDownloading: jest.fn(),
   isPermanentlyDownloaded: jest.fn(),
@@ -50,10 +54,29 @@ const songs = [
 ];
 const startedIds = () =>
   jest.mocked(downloadTrack).mock.calls.map(([itemId]) => itemId);
+/** What the storage lists when it is asked: `[id, album, on its way]`. */
+const stores = (...listed: [string, string, boolean?][]) =>
+  jest.mocked(getSongDownloads).mockReturnValue(
+    listed.map(([Id, AlbumId, isDownloading = false]) => ({
+      song: { Id, AlbumId },
+      isDownloading,
+      size: 1,
+      storedAt: 0,
+    })),
+  );
+const album = (id: string) => ({
+  id,
+  album: {},
+  songs: [],
+  downloading: [],
+  size: 0,
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(downloadTrack).mockImplementation(async () => {});
+  jest.mocked(downloadTrack).mockImplementation(async () => true);
+  jest.mocked(getSongDownloads).mockReturnValue([]);
+  jest.mocked(getUnknownSongDownloads).mockReturnValue([]);
   jest.mocked(isPermanentDownloading).mockReturnValue(false);
   jest.mocked(isPermanentlyDownloaded).mockReturnValue(false);
 });
@@ -111,14 +134,8 @@ test("songs here or on their way are not asked for again", async () => {
 test("cancelling an album starts none of its songs any more, the others go on", async () => {
   stream(false);
   jest.mocked(downloadTrack).mockImplementation(async (itemId) => {
-    if (itemId !== "a") return;
-    cancelAlbumDownload({
-      id: "one",
-      album: {},
-      songs: [],
-      downloading: [],
-      size: 0,
-    });
+    if (itemId === "a") cancelAlbumDownload(album("one"));
+    return true;
   });
   await downloadSongs(makeApi(), "user-1", songs);
 
@@ -127,15 +144,53 @@ test("cancelling an album starts none of its songs any more, the others go on", 
   expect(jest.mocked(cancelDownload).mock.calls).toEqual([["a"]]);
 });
 
+// The phone can refuse a download before it has a task: no event follows.
+test("a song the phone does not start counts as failed", async () => {
+  stream(false);
+  jest.mocked(downloadTrack).mockImplementation(async (id) => id !== "b");
+  const result = await downloadSongs(makeApi(), "user-1", songs);
+
+  expect(result).toEqual({ started: 2, unavailable: 0, failed: 1 });
+  expect(songsDownloadError(result)).toBe(
+    "home.downloads.toasts.download_failed",
+  );
+});
+
 test("deleting an album stops what is on its way and removes what is here", async () => {
+  stores(["a", "one"], ["b", "two"], ["c", "one", true]);
+  await deleteAlbumDownload(album("one"));
+  expect(jest.mocked(cancelDownload).mock.calls).toEqual([["c"]]);
+  expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"], ["c"]]);
+});
+
+// The question is answered a while after the album was read: "c" was on its
+// way then, and survived the delete.
+test("deletes the songs that arrived while the question was open", async () => {
+  stores(["a", "one"], ["c", "one"]);
   await deleteAlbumDownload({
-    id: "one",
-    album: {},
+    ...album("one"),
     songs: [{ Id: "a" }],
     downloading: [{ Id: "c" }],
-    size: 1,
   });
-  expect(jest.mocked(cancelDownload).mock.calls).toEqual([["c"]]);
+  expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"], ["c"]]);
+});
+
+test("leaves the album of the same id on another server", async () => {
+  jest.mocked(getSongDownloads).mockReturnValue([
+    {
+      song: { Id: "a", AlbumId: "one", ServerId: "here" },
+      isDownloading: false,
+      size: 1,
+      storedAt: 0,
+    },
+    {
+      song: { Id: "z", AlbumId: "one", ServerId: "elsewhere" },
+      isDownloading: false,
+      size: 1,
+      storedAt: 0,
+    },
+  ]);
+  await deleteAlbumDownload({ ...album("one"), album: { ServerId: "here" } });
   expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"]]);
 });
 
@@ -202,17 +257,44 @@ test("says a song's download broke off, not what the cache or a book lost", asyn
   );
 });
 
-test("takes every listed album off the phone", async () => {
-  await deleteAlbumDownloads([
-    { id: "one", album: {}, songs: [{ Id: "a" }], downloading: [], size: 1 },
-    {
-      id: "two",
-      album: {},
-      songs: [{ Id: "b" }],
-      downloading: [{ Id: "c" }],
-      size: 1,
-    },
-  ]);
-  expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"], ["b"]]);
-  expect(jest.mocked(cancelDownload).mock.calls).toEqual([["c"]]);
+describe("deleting all the music", () => {
+  test("takes every album off the phone, with what is on its way", async () => {
+    stores(["a", "one"], ["b", "two"], ["c", "two", true]);
+    await deleteAllMusic(undefined);
+    expect(jest.mocked(cancelDownload).mock.calls).toEqual([["c"]]);
+    expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"], ["b"], ["c"]]);
+  });
+
+  // Downloaded before the app kept what a song is, and the server never said:
+  // on no album's card, the button was the only way to them.
+  test("takes the songs nothing is known of too", async () => {
+    stores(["a", "one"]);
+    jest.mocked(getUnknownSongDownloads).mockReturnValue(["old"]);
+    await deleteAllMusic(undefined);
+    expect(jest.mocked(deleteTrack).mock.calls).toEqual([["a"], ["old"]]);
+  });
+
+  // An album waiting for its first stream has no song on its way yet.
+  test("starts none of the songs that were about to", async () => {
+    stream(false);
+    let answer = () => {};
+    jest.mocked(getAudioStreamUrl).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = () =>
+            resolve({
+              url,
+              sessionId: null,
+              mediaSource: { Container: "flac" },
+              isTranscoding: false,
+            });
+        }),
+    );
+    const starting = downloadSongs(makeApi(), "user-1", songs);
+    await deleteAllMusic(undefined);
+    answer();
+
+    expect(await starting).toEqual({ started: 0, unavailable: 0, failed: 0 });
+    expect(downloadTrack).not.toHaveBeenCalled();
+  });
 });

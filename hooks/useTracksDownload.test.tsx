@@ -104,6 +104,19 @@ test("offers a song that failed again, and is done once it has arrived", async (
   });
 });
 
+// The button was only free again once the last of the others had arrived.
+test("offers a failed song again while the others still download", async () => {
+  const result = await show(tracks);
+  await press(result);
+  await act(async () => fakeAudioDownloads.fail("a"));
+  expect(fakeAudioDownloads.running()).toEqual(["b"]);
+  expect(result.current.isDownloading).toBe(false);
+
+  await press(result);
+  expect(fakeAudioDownloads.running()).toEqual(["b", "a"]);
+  expect(result.current.isDownloading).toBe(true);
+});
+
 test("is not downloaded any more after one song is removed", async () => {
   const result = await show(tracks);
   await press(result);

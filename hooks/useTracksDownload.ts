@@ -1,9 +1,10 @@
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { useAtomValue } from "jotai";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner-native";
 import { useSongsDownloadState } from "@/hooks/useSongsDownloadState";
+import { audioStorageEvents } from "@/providers/AudioStorage";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { logAndCaptureError } from "@/utils/log";
 import {
@@ -27,16 +28,28 @@ export const useTracksDownload = (tracks: BaseItemDto[] | undefined) => {
   // press on it, those the server only transcodes stay missing: it is busy all the same.
   const [isAsked, setIsAsked] = useState(false);
   if (isAsked && !isStarting && !isDownloading) setIsAsked(false);
+  // A song that failed is missing for another reason: the button is free for it
+  // at once, not only when the last of the others has arrived.
+  useEffect(() => {
+    if (!isAsked) return;
+    const onError = ({ itemId }: { itemId: string }) => {
+      if (tracks?.some((track) => track.Id === itemId)) setIsAsked(false);
+    };
+    audioStorageEvents.on("error", onError);
+    return () => {
+      audioStorageEvents.off("error", onError);
+    };
+  }, [isAsked, tracks]);
 
   const download = useCallback(async () => {
     if (!tracks || !api || !user?.Id || isStarting) return;
     setIsStarting(true);
     setIsAsked(true);
     try {
-      const error = songsDownloadError(
-        await downloadSongs(api, user.Id, tracks),
-      );
+      const result = await downloadSongs(api, user.Id, tracks);
+      const error = songsDownloadError(result);
       if (error) toast.error(t(error));
+      if (result.failed > 0) setIsAsked(false);
     } catch (error) {
       logAndCaptureError("Starting a music download failed", error);
       toast.error(t("home.downloads.toasts.download_failed"));

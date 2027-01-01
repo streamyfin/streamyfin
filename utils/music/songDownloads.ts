@@ -58,6 +58,11 @@ export interface AlbumDownload {
   size: number;
 }
 
+/** Whether a song is one of the album's: a song of another server is not. */
+export const isOfAlbum = (song: BaseItemDto, { id, album }: AlbumDownload) =>
+  songGroupId(song) === id &&
+  (!song.ServerId || !album.ServerId || song.ServerId === album.ServerId);
+
 const albumOf = (id: string, song: BaseItemDto): BaseItemDto => ({
   Id: id,
   Type: "MusicAlbum",
@@ -191,6 +196,10 @@ export const watchSongsDownload = (itemIds: string[]) => {
       };
       audioStorageEvents.on("changed", onEvent);
       audioStorageEvents.on("progress", onEvent);
+      // What ended between the first reading and now had nobody listening.
+      let hasChanged = false;
+      for (const itemId of songs.keys()) if (reread(itemId)) hasChanged = true;
+      if (hasChanged) listener();
       return () => {
         audioStorageEvents.off("changed", onEvent);
         audioStorageEvents.off("progress", onEvent);

@@ -162,7 +162,7 @@ function songOf(itemId: string): BaseItemDto | null {
 const pendingStarts = new Map<string, Promise<void>>();
 
 // User downloads under way, by item, until their download has started.
-const permanentRequests = new Map<string, Promise<void>>();
+const permanentRequests = new Map<string, Promise<boolean>>();
 
 // Cached index (loaded from storage on init)
 let storageIndex: AudioStorageIndex | null = null;
@@ -569,17 +569,21 @@ export function getDownloadProgress(itemId: string): number {
 
 /** The songs the user downloaded and those on their way, as far as it is known what they are. */
 export function getSongDownloads(): SongDownload[] {
+  // A song downloaded again because its file went missing still has its old
+  // record: it is on its way, not here.
   const stored = Object.values(getStorageIndex().tracks).filter(
-    (track) => track.permanent && isSong(track),
+    (track) =>
+      track.permanent &&
+      isSong(track) &&
+      !permanentDownloadingItems.has(track.itemId),
   );
-  const storedIds = new Set(stored.map((track) => track.itemId));
   const downloads = stored.flatMap(({ itemId, size, storedAt }) => {
     const song = songOf(itemId);
     return song ? [{ song, isDownloading: false, size, storedAt }] : [];
   });
   for (const itemId of permanentDownloadingItems) {
-    // A part of an audiobook is kept with its book, not as a song.
-    const song = storedIds.has(itemId) ? null : songOf(itemId);
+    // A part of an audiobook is kept with its book, not as a song: it has none.
+    const song = songOf(itemId);
     if (song)
       downloads.push({ song, isDownloading: true, size: 0, storedAt: 0 });
   }
@@ -676,12 +680,14 @@ export function isCached(itemId: string | undefined): boolean {
  * @param itemId - Jellyfin item ID
  * @param url - Stream URL to download from
  * @param options - Download options (permanent: true for user downloads, false for cache)
+ * @returns false when the download could not be started; true also for a track
+ *   that is here already or on its way
  */
 export function downloadTrack(
   itemId: string,
   url: string,
   options: DownloadOptions = { permanent: false },
-): Promise<void> {
+): Promise<boolean> {
   if (!options.permanent) return startTrackDownload(itemId, url, options);
   // A second user download of the item joins the first.
   const running = permanentRequests.get(itemId);
@@ -697,13 +703,13 @@ async function startTrackDownload(
   itemId: string,
   url: string,
   options: DownloadOptions,
-): Promise<void> {
+): Promise<boolean> {
   const { permanent, kind = "song" } = options;
 
   // Skip if already downloading, unless a user download asks for an item the
   // look-ahead cache is fetching: that download would end in the cache only.
   if (isDownloading(itemId)) {
-    if (!permanent || isPermanentDownloading(itemId)) return;
+    if (!permanent || isPermanentDownloading(itemId)) return true;
     // Its task id comes with the native answer: a cancel before finds none.
     await pendingStarts.get(itemId);
     cancelDownload(itemId);
@@ -711,7 +717,7 @@ async function startTrackDownload(
 
   // Skip if already permanently downloaded
   if (isPermanentlyDownloaded(itemId)) {
-    return;
+    return true;
   }
 
   // If requesting permanent download and file is only cached, delete cached version first
@@ -724,7 +730,7 @@ async function startTrackDownload(
 
   // Skip if already cached and not requesting permanent
   if (!permanent && getLocalPath(itemId)) {
-    return;
+    return true;
   }
 
   // Ensure listeners are set up
@@ -736,7 +742,7 @@ async function startTrackDownload(
 
   if (!targetDir) {
     console.warn("[AudioStorage] Target directory not initialized");
-    return;
+    return false;
   }
 
   // Use the actual container format as extension, fallback to m4a. The id and the container are
@@ -778,10 +784,12 @@ async function startTrackDownload(
     console.log(
       `[AudioStorage] Download started with taskId=${taskId}, tracking ${activeDownloads.size} downloads`,
     );
+    return true;
   } catch (error) {
     console.error(`[AudioStorage] Failed to start download:`, error);
     pendingStarts.delete(itemId);
     endDownload(itemId);
+    return false;
   }
 }
 
