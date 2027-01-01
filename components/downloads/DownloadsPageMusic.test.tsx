@@ -8,6 +8,7 @@ import {
   cancelDownload,
   clearPermanentDownloads,
   downloadTrack,
+  getUnknownSongDownloads,
 } from "@/providers/AudioStorage";
 import { fakeAudioDownloads } from "@/test-utils/fakeAudioDownloads";
 import { makeApi } from "@/test-utils/jellyfinApi";
@@ -167,11 +168,22 @@ test.each([
   },
 );
 
-test("offers no music to delete when there is none", async () => {
+// Downloaded before the app kept what a song is, and the server does not know
+// it any more: on no album's card, so only these buttons reach it.
+test.each([
+  "home.downloads.delete_all_music_button",
+  "home.downloads.delete_all_button",
+])("%s takes a song that shows nowhere", async (button) => {
+  await start("old");
+  fakeAudioDownloads.complete("old");
+  mockGetItems.mockResolvedValue({ data: { Items: [] } });
   await render(<DownloadsPage />);
-  expect(
-    screen.queryByText("home.downloads.delete_all_music_button"),
-  ).toBeNull();
+  expect(nothingHere()).toBeOnTheScreen();
+  expect(getUnknownSongDownloads()).toEqual(["old"]);
+
+  await fireEvent.press(screen.getByText(button));
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  expect(getUnknownSongDownloads()).toEqual([]);
 });
 
 // Downloaded before the app kept what a song is.

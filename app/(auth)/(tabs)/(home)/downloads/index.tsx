@@ -311,6 +311,8 @@ export default function DownloadsPage() {
     );
 
   // Music is no file of the video downloads: "Delete all" left it on the phone.
+  // Offered whatever is listed: a song the server never named is on no card,
+  // and an album about to start has no song on its way yet.
   const deleteMusic = () =>
     deleteAllMusic(user?.ServerId)
       .then(() =>
@@ -328,7 +330,7 @@ export default function DownloadsPage() {
       deleteMovies(),
       deleteShows(),
       deleteOtherMedia(),
-      ...(albumDownloads.length > 0 ? [deleteMusic()] : []),
+      deleteMusic(),
     ]);
 
   // Bulk deletes wipe every matching download, so always ask first.
@@ -483,17 +485,15 @@ export default function DownloadsPage() {
                 {t("home.downloads.delete_all_other_media_button")}
               </Button>
             )}
-            {albumDownloads.length > 0 && (
-              <Button
-                color='purple'
-                onPress={confirmBulkDelete(
-                  t("home.downloads.delete_all_music_button"),
-                  deleteMusic,
-                )}
-              >
-                {t("home.downloads.delete_all_music_button")}
-              </Button>
-            )}
+            <Button
+              color='purple'
+              onPress={confirmBulkDelete(
+                t("home.downloads.delete_all_music_button"),
+                deleteMusic,
+              )}
+            >
+              {t("home.downloads.delete_all_music_button")}
+            </Button>
             <Button
               color='red'
               onPress={confirmBulkDelete(
