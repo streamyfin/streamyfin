@@ -266,6 +266,8 @@ export const TVLibrarySheet: React.FC<Props> = ({
       label={card.label}
       sublabel={card.sublabel}
       selected={card.selected}
+      // A letter has no room beside it: its border marks the pick.
+      showCheckmark={!isCompact}
       hasTVPreferredFocus={index === focusIndex}
       focusable={!isFocusHeld || index === focusIndex}
       onFocus={isFocusHeld ? () => setIsFocusHeld(false) : undefined}

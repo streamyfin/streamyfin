@@ -994,6 +994,16 @@ describe("the TV display size", () => {
       expect(displaySize()).toBe("default");
     });
 
+    // Unlocked, that value is ignored. Locked, it is the admin's choice.
+    test("is the medium the admin locks, over the viewer's own size", async () => {
+      storage.set(SETTINGS_KEY, JSON.stringify({ tvTypographyScale: "large" }));
+      const { serve } = await signIn({ locked: true, value: "default" });
+      expect(displaySize()).toBe("default");
+
+      await serve({ locked: false, value: "default" });
+      expect(displaySize()).toBe("large");
+    });
+
     test.each(["small", "large", "extraLarge"])(
       "stays %s for a viewer who has it",
       async (size) => {

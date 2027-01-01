@@ -275,15 +275,15 @@ describe.each(["bottom", "right"] as const)(
       // The alphabet does not scroll, so grown cards would leave the panel.
       test("keeps the letters' cards the same size for larger text", async () => {
         const letters = group({ key: "Letters", compact: true });
-        const sizeOf = async () => {
+        const sizesOf = async () => {
           const view = await render(sheetWith([letters]));
           const card = view.toJSON();
           await view.unmount();
-          return JSON.stringify(card).match(/"width":\d+(\.\d+)?/g);
+          return JSON.stringify(card).match(/"(width|height)":\d+(\.\d+)?/g);
         };
-        const before = await sizeOf();
+        const before = await sizesOf();
         mockTextGrowth = 1.6;
-        const after = await sizeOf();
+        const after = await sizesOf();
         mockTextGrowth = 1;
 
         expect(before?.length).toBeGreaterThan(0);

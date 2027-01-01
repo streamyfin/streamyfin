@@ -13,6 +13,8 @@ export interface TVOptionCardProps {
   label: string;
   sublabel?: string;
   selected: boolean;
+  /** Off on a card too small for the mark beside its label. */
+  showCheckmark?: boolean;
   hasTVPreferredFocus?: boolean;
   /** False keeps the focus off this card. */
   focusable?: boolean;
@@ -28,6 +30,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
       label,
       sublabel,
       selected,
+      showCheckmark = true,
       hasTVPreferredFocus = false,
       focusable,
       onPress,
@@ -43,6 +46,8 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
     const height = givenHeight ?? scaleSize(75) * textGrowth;
     const { focused, handleFocus, handleBlur, animatedStyle } =
       useTVFocusAnimation({ scaleAmount: 1.05, onFocus });
+
+    const isMarked = selected && showCheckmark && !focused;
 
     return (
       <Pressable
@@ -82,7 +87,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
               alignItems: "center",
               justifyContent: "center",
               // Offset checkmark width only when it's shown, else label sits right.
-              paddingLeft: selected && !focused ? scaleSize(10) : 0,
+              paddingLeft: isMarked ? scaleSize(10) : 0,
             }}
           >
             <Text
@@ -97,7 +102,7 @@ export const TVOptionCard = React.forwardRef<ViewInstance, TVOptionCardProps>(
             >
               {label}
             </Text>
-            {selected && !focused && (
+            {isMarked && (
               <Ionicons
                 name='checkmark'
                 size={scaleSize(26)}
