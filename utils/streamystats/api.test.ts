@@ -114,6 +114,8 @@ describe("search ids", () => {
       const response = await streamystats().searchIds("alien");
 
       expect(response.data).toEqual(NO_RESULTS);
+      // So the page can tell it from a search that found nothing.
+      expect(response.error).toBeTruthy();
     },
   );
 
@@ -140,6 +142,15 @@ describe("search ids", () => {
     const response = await streamystats().searchIds("nolan", "people");
 
     expect(response.data).toMatchObject({ people: ["d1", "a1"], total: 2 });
+  });
+
+  test("counts people when the server gives no total", async () => {
+    serverAnswers({ data: { directors: ["d1"], people: ["d1"] } });
+
+    const response = await streamystats().searchIds("nolan", "people");
+
+    expect(response.data.total).toBe(1);
+    expect(response.error).toBeUndefined();
   });
 
   test("puts people together for a server without that list", async () => {

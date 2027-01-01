@@ -131,11 +131,33 @@ describe("SearchPage with Streamystats", () => {
     expect(screen.getAllByText("Interstellar")).toHaveLength(1);
   });
 
+  test("takes an empty answer for what it is", async () => {
+    streamystats.onAny().reply(200, { data: { movies: [], total: 0 } });
+
+    const api = await search("nolan");
+
+    await waitFor(() => screen.getByText("Nolan Collection"));
+    expect(screen.queryByText("Interstellar")).toBeNull();
+    expect(
+      api.mock.history.get.filter((request) =>
+        /persons/i.test(request.url ?? ""),
+      ),
+    ).toHaveLength(0);
+  });
+
   // It used to say there were no results.
   test.each([
     ["is down", () => streamystats.onAny().networkError()],
     ["does not answer", () => streamystats.onAny().timeout()],
     ["fails", () => streamystats.onAny().reply(502)],
+    [
+      "answers with an error",
+      () => streamystats.onAny().reply(200, { error: "Server not found" }),
+    ],
+    [
+      "is behind a proxy's sign in page",
+      () => streamystats.onAny().reply(200, "<!DOCTYPE html>"),
+    ],
   ])("asks Jellyfin when Streamystats %s", async (_name, fail) => {
     fail();
 

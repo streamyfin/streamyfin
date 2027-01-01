@@ -245,6 +245,10 @@ export default function SearchPage() {
           signal,
         );
 
+        if (response.error) {
+          throw new Error(response.error);
+        }
+
         // searchIds answers with every list, empty when the server's body has
         // none: covered by utils/streamystats/api.test.ts.
         const { movies, series, episodes, audio, people } = response.data;
