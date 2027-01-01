@@ -20,6 +20,7 @@ import {
   downloadSongs,
   songsDownloadError,
   trackOptionState,
+  unknownSongBytes,
 } from "./trackDownloads";
 
 jest.mock("@/providers/AudioStorage", () => ({
@@ -255,6 +256,15 @@ test("says a song's download broke off, not what the cache or a book lost", asyn
   expect(jest.mocked(toast.error).mock.calls[0][0]).toBe(
     "home.downloads.toasts.download_failed",
   );
+});
+
+// The total on the downloads screen said 0 Bytes with only such songs there.
+test("the songs nothing is known of count by what they take", () => {
+  jest.mocked(getUnknownSongDownloads).mockReturnValue(["old", "older"]);
+  jest
+    .mocked(getStoredSize)
+    .mockImplementation((id) => (id === "old" ? 1_000 : undefined));
+  expect(unknownSongBytes()).toBe(1_000);
 });
 
 describe("deleting all the music", () => {

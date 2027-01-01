@@ -160,6 +160,13 @@ export const deleteAllMusic = async (serverId: string | null | undefined) => {
   for (const itemId of getUnknownSongDownloads()) await deleteTrack(itemId);
 };
 
+/** The bytes of the songs nothing is known of: on no album's card, on the phone all the same. */
+export const unknownSongBytes = () =>
+  getUnknownSongDownloads().reduce(
+    (bytes, itemId) => bytes + (getStoredSize(itemId) ?? 0),
+    0,
+  );
+
 /**
  * Reads from the server what the songs are that were downloaded before the app
  * kept it. A song of another server, or gone from this one, stays unknown.

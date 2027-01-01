@@ -44,7 +44,7 @@ import {
   getDownloadedBooks,
 } from "@/utils/audiobooks/storage";
 import { writeToLog } from "@/utils/log";
-import { deleteAllMusic } from "@/utils/music/trackDownloads";
+import { deleteAllMusic, unknownSongBytes } from "@/utils/music/trackDownloads";
 
 /** Room under each card for its two text lines and the file size. */
 const CARD_FOOTER_HEIGHT = 78;
@@ -237,8 +237,12 @@ export default function DownloadsPage() {
     () => albumDownloads.filter((album) => album.songs.length > 0),
     [albumDownloads],
   );
+  // With the songs the server never named: they take room, and "Delete all
+  // music" frees it. The albums are read again whenever the storage changes.
   const musicBytes = useMemo(
-    () => albumDownloads.reduce((bytes, album) => bytes + album.size, 0),
+    () =>
+      albumDownloads.reduce((bytes, album) => bytes + album.size, 0) +
+      unknownSongBytes(),
     [albumDownloads],
   );
 
