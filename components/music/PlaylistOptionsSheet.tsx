@@ -2,22 +2,21 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   BottomSheetBackdrop,
   type BottomSheetBackdropProps,
-  BottomSheetView,
 } from "@gorhom/bottom-sheet";
 import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { getLibraryApi } from "@jellyfin/sdk/lib/utils/api";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
-import React, { useCallback, useMemo, useRef } from "react";
+import React, { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TouchableOpacity, View } from "react-native";
 import { BottomSheetModal } from "@/components/common/BottomSheetModal";
+import { SheetView } from "@/components/common/SheetContent";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
 import { useConfirmDelete } from "@/hooks/useConfirmDelete";
 import { useFavorite } from "@/hooks/useFavorite";
 import { useDeletePlaylist } from "@/hooks/usePlaylistMutations";
-import { useSafeAreaInsets } from "@/hooks/useSafeAreaInsets";
 import { useSheetOpenState } from "@/hooks/useSheetOpenState";
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 
@@ -82,7 +81,6 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
 }) => {
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { t } = useTranslation();
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
@@ -108,11 +106,6 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
     enabled: Boolean(open && api && user?.Id && playlist?.Id),
   });
   const canDelete = details?.canDelete === true;
-
-  const snapPoints = useMemo(
-    () => [hasFavorite || onShuffle ? "32%" : "25%"],
-    [hasFavorite, onShuffle],
-  );
 
   const handleDismissed = useSheetOpenState(bottomSheetModalRef, open);
 
@@ -163,8 +156,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
     <BottomSheetModal
       ref={bottomSheetModalRef}
       onDismiss={handleDismissed}
-      index={0}
-      snapPoints={snapPoints}
+      enableDynamicSizing
       onChange={handleSheetChanges}
       backdropComponent={renderBackdrop}
       handleIndicatorStyle={{
@@ -174,14 +166,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
         backgroundColor: "#171717",
       }}
     >
-      <BottomSheetView
-        style={{
-          flex: 1,
-          paddingLeft: Math.max(16, insets.left),
-          paddingRight: Math.max(16, insets.right),
-          paddingBottom: insets.bottom,
-        }}
-      >
+      <SheetView>
         <View className='flex-col rounded-xl overflow-hidden bg-neutral-800'>
           {onShuffle && (
             <ActionRow
@@ -227,7 +212,7 @@ export const PlaylistOptionsSheet: React.FC<Props> = ({
             <Text className='text-purple-400 text-sm'>{t("home.retry")}</Text>
           </TouchableOpacity>
         )}
-      </BottomSheetView>
+      </SheetView>
     </BottomSheetModal>
   );
 };

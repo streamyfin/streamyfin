@@ -67,6 +67,15 @@ public class MpvPlayerModule: Module {
       return VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
     }
 
+    /// Whether a SwiftUI menu is open, for the Classic player, whose menus are SwiftUI's too. Not
+    /// `hasOpenOverlay`: the screens around that player may be presented ones, which would always say yes.
+    AsyncFunction("hasOpenMenu") { () -> Bool in
+      UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows)
+        .contains { $0.hasHeldButton }
+    }.runOnQueue(.main)
+
     // Defines a JavaScript function that always returns a Promise and whose native code
     // is by default dispatched on the different thread than the JavaScript runtime runs on.
     AsyncFunction("setValueAsync") { (value: String) in

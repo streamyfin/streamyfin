@@ -41,6 +41,7 @@ jest.mock("@/utils/audio/trackSource", () => ({
 const mockKept = new Set<string>();
 const mockArrivals: Record<string, () => void> = {};
 jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: new (jest.requireActual("eventemitter3").EventEmitter)(),
   setMaxCacheSizeMB: () => undefined,
   getLocalPath: (itemId: string) =>
     itemId.startsWith("kept") || mockKept.has(itemId)

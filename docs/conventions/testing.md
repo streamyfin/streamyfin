@@ -44,7 +44,9 @@ Native code has its own two places. Kotlin is tested with JUnit under
 AVFoundation is tested by a standalone check: `tests/native/<Name>Tests.swift`, compiled
 with the sources it covers by `scripts/ios/test-<name>.sh`, with no Xcode target and no
 simulator. A source that needs UIKit can be built for Mac Catalyst the same way, as
-`test-now-playing-artwork.sh` does. `scripts/ios/run-native-checks.sh` runs every check,
+`test-now-playing-artwork.sh` does. One that imports `ExpoModulesCore` builds against
+`tests/native/Stubs/ExpoModulesCore.swift`: `test-player-auto-hide.sh` runs the native
+player's real view model that way. `scripts/ios/run-native-checks.sh` runs every check,
 and CI runs both kinds when a module, a check or the receiver vectors change. The receiver protocol vectors in
 `e2e/fixtures/receiver-protocol` are replayed by Jest, the bench, JUnit and the Swift
 check alike: a new case goes there first, see its README.

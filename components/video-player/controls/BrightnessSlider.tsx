@@ -7,9 +7,11 @@ import { useSharedValue } from "react-native-reanimated";
 const Brightness = !Platform.isTV ? require("expo-brightness") : null;
 
 import { Ionicons } from "@expo/vector-icons";
+import { useControlsHold } from "./contexts/ControlsHoldContext";
 
 const BrightnessSlider = () => {
   const isTv = Platform.isTV;
+  const holdControls = useControlsHold();
 
   const brightness = useSharedValue(50);
   const min = useSharedValue(0);
@@ -87,6 +89,8 @@ const BrightnessSlider = () => {
         minimumValue={min}
         maximumValue={max}
         thumbWidth={0}
+        onSlidingStart={() => holdControls(true)}
+        onSlidingComplete={() => holdControls(false)}
         onValueChange={handleValueChange}
         renderBubble={() => null}
         renderThumb={() => null}

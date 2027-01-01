@@ -31,7 +31,9 @@ jest.mock("@/providers/JellyfinProvider", () =>
 jest.mock("@/providers/MusicPlayerProvider", () => ({
   useMusicPlayer: () => ({ playQueue: jest.fn() }),
 }));
-jest.mock("@/providers/AudioStorage", () => ({}));
+jest.mock("@/providers/AudioStorage", () => ({
+  audioStorageEvents: { on: () => {}, off: () => {} },
+}));
 jest.mock("@/hooks/useHeaderHasButtons", () => ({
   useHeaderHasButtons: () => false,
 }));

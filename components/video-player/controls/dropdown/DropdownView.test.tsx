@@ -60,6 +60,10 @@ jest.mock("../contexts/PlayerContext", () => ({
     },
   }),
 }));
+jest.mock(
+  "@/providers/GlobalModalProvider",
+  () => jest.requireActual("@/test-utils/appProviders").globalModalModule,
+);
 jest.mock("@/providers/OfflineModeProvider", () => ({
   useOfflineMode: () => mockOffline,
 }));
